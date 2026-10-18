@@ -121,21 +121,29 @@ fn every_record_and_enumerated_value_survives_reopen() {
         }
     );
     let creation = store
-        .start_epoch(entries[0].ordinal, EpochReason::Creation, TimestampMs(106))
+        .start_live_context(
+            entries[0].ordinal,
+            ContextReason::Creation,
+            TimestampMs(106),
+        )
         .unwrap();
     let completed = store
-        .complete_epoch(creation.sequence, TimestampMs(107))
+        .complete_live_context(creation.sequence, TimestampMs(107))
         .unwrap();
-    let reduction = store
-        .start_epoch(entries[5].ordinal, EpochReason::Reduction, TimestampMs(108))
+    let compaction = store
+        .start_live_context(
+            entries[5].ordinal,
+            ContextReason::Compaction,
+            TimestampMs(108),
+        )
         .unwrap();
-    let artifact = ArtifactRecord {
-        id: ArtifactId::new("output-1").unwrap(),
+    let output = OutputFile {
+        id: OutputFileId::new("output-1").unwrap(),
         path: "tools/output.txt".into(),
         byte_count: ByteCount(12345),
         created_at: TimestampMs(109),
     };
-    store.record_artifact(&artifact).unwrap();
+    store.record_output_file(&output).unwrap();
     drop(store);
 
     let store = fixture.open();
@@ -150,9 +158,15 @@ fn every_record_and_enumerated_value_survives_reopen() {
         store.pending_inputs_after(None, page(10)).unwrap(),
         vec![pending]
     );
-    assert_eq!(store.epoch(completed.sequence).unwrap(), Some(completed));
-    assert_eq!(store.epoch(reduction.sequence).unwrap(), Some(reduction));
-    assert_eq!(store.artifact(&artifact.id).unwrap(), Some(artifact));
+    assert_eq!(
+        store.live_context(completed.sequence).unwrap(),
+        Some(completed)
+    );
+    assert_eq!(
+        store.live_context(compaction.sequence).unwrap(),
+        Some(compaction)
+    );
+    assert_eq!(store.output_file(&output.id).unwrap(), Some(output));
     assert!(!fixture.directory().join("test").exists());
 }
 
@@ -258,15 +272,10 @@ fn admissions_remain_ordered_and_delivery_cannot_be_repeated() {
 }
 
 #[test]
-fn empty_previous_schema_migrates_and_reopening_is_idempotent() {
+fn fresh_databases_initialize_and_reopening_is_idempotent() {
     let fixture = Fixture::new();
     let connection = fixture.sql();
-    assert_eq!(
-        connection
-            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
+    assert_eq!(user_table_count(&connection), 0);
     drop(connection);
     let mut store = fixture.open();
     let entry = store
@@ -274,12 +283,7 @@ fn empty_previous_schema_migrates_and_reopening_is_idempotent() {
         .unwrap();
     drop(store);
     let connection = fixture.sql();
-    assert_eq!(
-        connection
-            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
-            .unwrap(),
-        1
-    );
+    assert_eq!(user_table_count(&connection), 5);
     assert_eq!(
         connection
             .pragma_query_value(None, "journal_mode", |row| row.get::<_, String>(0))
@@ -296,10 +300,12 @@ fn empty_previous_schema_migrates_and_reopening_is_idempotent() {
 }
 
 #[test]
-fn newer_schema_is_refused_without_modifying_the_file() {
+fn databases_with_unexpected_schema_are_refused_without_modification() {
     let fixture = Fixture::new();
     let connection = fixture.sql();
-    connection.execute_batch("CREATE TABLE future (value TEXT); INSERT INTO future VALUES ('keep'); PRAGMA user_version = 2;").unwrap();
+    connection
+        .execute_batch("CREATE TABLE future (value TEXT); INSERT INTO future VALUES ('keep');")
+        .unwrap();
     drop(connection);
     let before = fs::read(fixture.path()).unwrap();
     assert!(matches!(
@@ -308,49 +314,29 @@ fn newer_schema_is_refused_without_modifying_the_file() {
             &SessionId::new("test").unwrap(),
             TimestampMs(0)
         ),
-        Err(StoreError::NewerSchema {
-            found: 2,
-            supported: 1,
-            ..
-        })
+        Err(StoreError::UnexpectedSchema { .. })
     ));
     assert_eq!(fs::read(fixture.path()).unwrap(), before);
     assert!(!fixture.directory().join("test.db-wal").exists());
-}
 
-#[test]
-fn failed_migration_rolls_back_schema_and_version() {
     let fixture = Fixture::new();
     let connection = fixture.sql();
-    connection.execute_batch("CREATE TABLE durable_input (keep TEXT); INSERT INTO durable_input VALUES ('original');").unwrap();
-    assert!(
+    connection
+        .execute_batch("CREATE TABLE durable_input (keep TEXT); INSERT INTO durable_input VALUES ('original');")
+        .unwrap();
+    assert!(matches!(
         SessionStore::open(
             &fixture.directory(),
             &SessionId::new("test").unwrap(),
             TimestampMs(0)
-        )
-        .is_err()
-    );
+        ),
+        Err(StoreError::UnexpectedSchema { .. })
+    ));
     assert_eq!(
         connection
-            .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
-            .unwrap(),
-        0
-    );
-    assert_eq!(
-        connection
-            .query_row(
-                "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table'",
-                [],
-                |row| row.get::<_, i64>(0)
-            )
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        connection
-            .query_row("SELECT keep FROM durable_input", [], |row| row
-                .get::<_, String>(0))
+            .query_row("SELECT keep FROM durable_input", [], |row| {
+                row.get::<_, String>(0)
+            })
             .unwrap(),
         "original"
     );
@@ -391,9 +377,9 @@ fn constraints_reject_invalid_domains_references_and_mutations() {
         "UPDATE session_metadata SET active_leaf = 999",
         "INSERT INTO durable_input VALUES (1, '{}', 1, 1, NULL)",
         "INSERT INTO durable_input VALUES (1, '{}', 1, NULL, 2)",
-        "INSERT INTO context_epoch VALUES (1, 1, 'unknown', 1, NULL)",
-        "INSERT INTO context_epoch VALUES (1, 999, 'creation', 1, NULL)",
-        "INSERT INTO artifact VALUES ('id', 'file', -1, 1)",
+        "INSERT INTO live_context VALUES (1, 1, 'unknown', 1, NULL)",
+        "INSERT INTO live_context VALUES (1, 999, 'creation', 1, NULL)",
+        "INSERT INTO output_file VALUES ('id', 'file', -1, 1)",
     ] {
         let error = connection.execute_batch(sql).unwrap_err();
         assert_eq!(
@@ -402,20 +388,20 @@ fn constraints_reject_invalid_domains_references_and_mutations() {
             "{sql}: {error}"
         );
     }
-    let epoch = store
-        .start_epoch(entry.ordinal, EpochReason::Creation, TimestampMs(2))
+    let context = store
+        .start_live_context(entry.ordinal, ContextReason::Creation, TimestampMs(2))
         .unwrap();
     store
-        .complete_epoch(epoch.sequence, TimestampMs(3))
+        .complete_live_context(context.sequence, TimestampMs(3))
         .unwrap();
     assert!(matches!(
-        store.complete_epoch(epoch.sequence, TimestampMs(4)),
-        Err(StoreError::EpochNotOpen { sequence }) if sequence == epoch.sequence
+        store.complete_live_context(context.sequence, TimestampMs(4)),
+        Err(StoreError::ContextNotOpen { sequence }) if sequence == context.sequence
     ));
     assert!(matches!(
-        store.complete_epoch(EpochSeq(999), TimestampMs(4)),
-        Err(StoreError::EpochNotOpen {
-            sequence: EpochSeq(999)
+        store.complete_live_context(ContextSeq(999), TimestampMs(4)),
+        Err(StoreError::ContextNotOpen {
+            sequence: ContextSeq(999)
         })
     ));
     assert!(
@@ -427,15 +413,15 @@ fn constraints_reject_invalid_domains_references_and_mutations() {
 }
 
 #[test]
-fn artifact_paths_and_ids_are_validated_and_natural_keys_are_unique() {
+fn output_paths_and_ids_are_validated_and_natural_keys_are_unique() {
     for id in ["", "../other", "a/b", "a\\b", ".", "a.db", "é"] {
         assert!(SessionId::new(id).is_err());
     }
     assert!(SessionId::new("x".repeat(129)).is_err());
     let fixture = Fixture::new();
     let mut store = fixture.open();
-    let artifact = ArtifactRecord {
-        id: ArtifactId::new("one").unwrap(),
+    let output = OutputFile {
+        id: OutputFileId::new("one").unwrap(),
         path: "output.txt".into(),
         byte_count: ByteCount(1),
         created_at: TimestampMs(1),
@@ -452,31 +438,31 @@ fn artifact_paths_and_ids_are_validated_and_natural_keys_are_unique() {
         "a\0b",
     ] {
         assert!(matches!(
-            store.record_artifact(&ArtifactRecord {
+            store.record_output_file(&OutputFile {
                 path: path.into(),
-                ..artifact.clone()
+                ..output.clone()
             }),
-            Err(StoreError::InvalidArtifactPath(_))
+            Err(StoreError::InvalidOutputPath(_))
         ));
     }
-    store.record_artifact(&artifact).unwrap();
+    store.record_output_file(&output).unwrap();
     assert!(
         store
-            .record_artifact(&ArtifactRecord {
-                id: ArtifactId::new("two").unwrap(),
-                ..artifact.clone()
+            .record_output_file(&OutputFile {
+                id: OutputFileId::new("two").unwrap(),
+                ..output.clone()
             })
             .is_err()
     );
     assert!(
         store
-            .record_artifact(&ArtifactRecord {
+            .record_output_file(&OutputFile {
                 path: "different.txt".into(),
-                ..artifact.clone()
+                ..output.clone()
             })
             .is_err()
     );
-    assert_eq!(store.artifact(&artifact.id).unwrap(), Some(artifact));
+    assert_eq!(store.output_file(&output.id).unwrap(), Some(output));
 }
 
 #[test]
@@ -506,4 +492,14 @@ fn project_location_can_change_without_a_workspace_identity_record() {
         ),
         Err(StoreError::SessionMismatch { .. })
     ));
+}
+
+fn user_table_count(connection: &Connection) -> i64 {
+    connection
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
 }

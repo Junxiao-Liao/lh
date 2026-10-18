@@ -6,23 +6,21 @@ use std::{
 
 use rusqlite::{Connection, Error as SqlError};
 
-use super::records::{AdmissionSeq, EpochSeq};
+use super::records::{AdmissionSeq, ContextSeq};
 
 #[derive(Debug)]
 pub enum StoreError {
     InvalidId(String),
-    InvalidArtifactPath(String),
+    InvalidOutputPath(String),
     InvalidTitle,
     InputNotPending {
         sequence: AdmissionSeq,
     },
-    EpochNotOpen {
-        sequence: EpochSeq,
+    ContextNotOpen {
+        sequence: ContextSeq,
     },
-    NewerSchema {
+    UnexpectedSchema {
         path: PathBuf,
-        found: i64,
-        supported: i64,
     },
     SessionMismatch {
         path: PathBuf,
@@ -43,9 +41,9 @@ impl fmt::Display for StoreError {
                 f,
                 "invalid record id {id:?}: expected 1–128 ASCII letters, digits, hyphens or underscores"
             ),
-            Self::InvalidArtifactPath(path) => write!(
+            Self::InvalidOutputPath(path) => write!(
                 f,
-                "invalid artifact path {path:?}: expected a normalized relative path with slash separators and no NUL bytes"
+                "invalid output path {path:?}: expected a normalized relative path with slash separators and no NUL bytes"
             ),
             Self::InvalidTitle => write!(f, "invalid session title: titles must not be empty"),
             Self::InputNotPending { sequence } => write!(
@@ -53,18 +51,14 @@ impl fmt::Display for StoreError {
                 "admitted input {} is not pending: unknown or already delivered",
                 sequence.0
             ),
-            Self::EpochNotOpen { sequence } => write!(
+            Self::ContextNotOpen { sequence } => write!(
                 f,
-                "context epoch {} is not open: unknown or already completed",
+                "live context {} is not open: unknown or already completed",
                 sequence.0
             ),
-            Self::NewerSchema {
-                path,
-                found,
-                supported,
-            } => write!(
+            Self::UnexpectedSchema { path } => write!(
                 f,
-                "open {}: schema {found} is newer than supported schema {supported}",
+                "open {}: session database schema does not match this build",
                 path.display()
             ),
             Self::SessionMismatch {

@@ -30,16 +30,16 @@ CREATE TABLE durable_input (
     CHECK ((delivered_to IS NULL) = (delivered_at_ms IS NULL))
 ) STRICT;
 
-CREATE TABLE context_epoch (
-    epoch_seq INTEGER PRIMARY KEY CHECK (epoch_seq > 0),
+CREATE TABLE live_context (
+    context_seq INTEGER PRIMARY KEY CHECK (context_seq > 0),
     start_entry INTEGER NOT NULL REFERENCES message_entry(ordinal) ON DELETE RESTRICT,
-    reason TEXT NOT NULL CHECK (reason IN ('creation', 'reduction')),
+    reason TEXT NOT NULL CHECK (reason IN ('creation', 'compaction')),
     started_at_ms INTEGER NOT NULL,
     completed_at_ms INTEGER
 ) STRICT;
 
-CREATE TABLE artifact (
-    artifact_id TEXT PRIMARY KEY NOT NULL,
+CREATE TABLE output_file (
+    output_file_id TEXT PRIMARY KEY NOT NULL,
     path TEXT NOT NULL UNIQUE CHECK (length(path) > 0),
     byte_count INTEGER NOT NULL CHECK (byte_count >= 0),
     created_at_ms INTEGER NOT NULL

@@ -1,11 +1,11 @@
-mod artifacts;
 mod entries;
-mod epochs;
 mod error;
 mod inputs;
+mod live_contexts;
 mod metadata;
-mod migrations;
+mod output_files;
 mod records;
+mod schema;
 
 pub use error::StoreError;
 pub use records::*;
@@ -41,7 +41,7 @@ impl SessionStore {
                 connection.pragma_update(None, "foreign_keys", true)
             },
         )?;
-        migrations::run(&mut connection, &database, id, now)?;
+        schema::ensure(&mut connection, &database, id, now)?;
         error::run(
             &mut connection,
             &database,
@@ -123,32 +123,32 @@ impl SessionStore {
         inputs::pending(&self.connection, &self.database, after, limit)
     }
 
-    pub fn start_epoch(
+    pub fn start_live_context(
         &mut self,
         entry: EntryOrdinal,
-        reason: EpochReason,
+        reason: ContextReason,
         now: TimestampMs,
-    ) -> Result<ContextEpoch, StoreError> {
-        epochs::start(&self.connection, &self.database, entry, reason, now)
+    ) -> Result<LiveContext, StoreError> {
+        live_contexts::start(&self.connection, &self.database, entry, reason, now)
     }
 
-    pub fn complete_epoch(
+    pub fn complete_live_context(
         &mut self,
-        sequence: EpochSeq,
+        sequence: ContextSeq,
         now: TimestampMs,
-    ) -> Result<ContextEpoch, StoreError> {
-        epochs::complete(&self.connection, &self.database, sequence, now)
+    ) -> Result<LiveContext, StoreError> {
+        live_contexts::complete(&self.connection, &self.database, sequence, now)
     }
 
-    pub fn epoch(&self, sequence: EpochSeq) -> Result<Option<ContextEpoch>, StoreError> {
-        epochs::read(&self.connection, &self.database, sequence)
+    pub fn live_context(&self, sequence: ContextSeq) -> Result<Option<LiveContext>, StoreError> {
+        live_contexts::read(&self.connection, &self.database, sequence)
     }
 
-    pub fn record_artifact(&mut self, artifact: &ArtifactRecord) -> Result<(), StoreError> {
-        artifacts::record(&self.connection, &self.database, artifact)
+    pub fn record_output_file(&mut self, output: &OutputFile) -> Result<(), StoreError> {
+        output_files::record(&self.connection, &self.database, output)
     }
 
-    pub fn artifact(&self, id: &ArtifactId) -> Result<Option<ArtifactRecord>, StoreError> {
-        artifacts::read(&self.connection, &self.database, id)
+    pub fn output_file(&self, id: &OutputFileId) -> Result<Option<OutputFile>, StoreError> {
+        output_files::read(&self.connection, &self.database, id)
     }
 }

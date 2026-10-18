@@ -2,28 +2,23 @@ use std::path::{Component, Path};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{ArtifactId, ArtifactRecord, StoreError, error};
+use super::{OutputFile, OutputFileId, StoreError, error};
 
 pub(super) fn record(
     connection: &Connection,
     database: &Path,
-    artifact: &ArtifactRecord,
+    output: &OutputFile,
 ) -> Result<(), StoreError> {
-    validate_path(&artifact.path)?;
+    validate_path(&output.path)?;
     connection
         .execute(
-            "INSERT INTO artifact (artifact_id, path, byte_count, created_at_ms)
+            "INSERT INTO output_file (output_file_id, path, byte_count, created_at_ms)
              VALUES (?1, ?2, ?3, ?4)",
-            params![
-                artifact.id,
-                artifact.path,
-                artifact.byte_count,
-                artifact.created_at
-            ],
+            params![output.id, output.path, output.byte_count, output.created_at],
         )
         .map_err(error::failure(
             database,
-            format!("record artifact {:?}", artifact.id),
+            format!("record output file {:?}", output.id),
         ))?;
     Ok(())
 }
@@ -31,16 +26,17 @@ pub(super) fn record(
 pub(super) fn read(
     connection: &Connection,
     database: &Path,
-    id: &ArtifactId,
-) -> Result<Option<ArtifactRecord>, StoreError> {
+    id: &OutputFileId,
+) -> Result<Option<OutputFile>, StoreError> {
     connection
         .query_row(
-            "SELECT artifact_id, path, byte_count, created_at_ms FROM artifact WHERE artifact_id = ?1",
+            "SELECT output_file_id, path, byte_count, created_at_ms
+             FROM output_file WHERE output_file_id = ?1",
             [id],
-            artifact_row,
+            output_row,
         )
         .optional()
-        .map_err(error::failure(database, format!("read artifact {id:?}")))
+        .map_err(error::failure(database, format!("read output file {id:?}")))
 }
 
 fn validate_path(path: &str) -> Result<(), StoreError> {
@@ -52,13 +48,13 @@ fn validate_path(path: &str) -> Result<(), StoreError> {
             .components()
             .all(|part| matches!(part, Component::Normal(_)))
     {
-        return Err(StoreError::InvalidArtifactPath(path.into()));
+        return Err(StoreError::InvalidOutputPath(path.into()));
     }
     Ok(())
 }
 
-fn artifact_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ArtifactRecord> {
-    Ok(ArtifactRecord {
+fn output_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OutputFile> {
+    Ok(OutputFile {
         id: row.get(0)?,
         path: row.get(1)?,
         byte_count: row.get(2)?,
