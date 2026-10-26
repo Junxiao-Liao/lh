@@ -1,12 +1,8 @@
-use std::{
-    error::Error,
-    fmt,
-    path::{Path, PathBuf},
-};
+use std::{error::Error, fmt, path::PathBuf};
 
-use rusqlite::{Connection, Error as SqlError};
+use rusqlite::Error as SqlError;
 
-use super::records::{AdmissionSeq, ContextSeq};
+use super::{input_queue::AdmissionSeq, live_contexts::ContextSeq};
 
 #[derive(Debug)]
 pub enum StoreError {
@@ -86,26 +82,4 @@ impl Error for StoreError {
             _ => None,
         }
     }
-}
-
-pub(super) fn failure(
-    path: &Path,
-    operation: impl Into<String>,
-) -> impl Fn(SqlError) -> StoreError {
-    let path = path.to_path_buf();
-    let operation = operation.into();
-    move |source| StoreError::Database {
-        path: path.clone(),
-        operation: operation.clone(),
-        source,
-    }
-}
-
-pub(super) fn run<T>(
-    connection: &mut Connection,
-    database: &Path,
-    operation: impl Into<String>,
-    action: impl FnOnce(&mut Connection) -> Result<T, SqlError>,
-) -> Result<T, StoreError> {
-    action(connection).map_err(failure(database, operation))
 }

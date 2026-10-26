@@ -1,32 +1,29 @@
-use std::{num::NonZeroU16, path::Path};
+use std::num::NonZeroU16;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::{AdmissionSeq, DurableInput, EntryOrdinal, InputState, StoreError, TimestampMs, error};
+use super::super::{EntryOrdinal, TimestampMs};
+use super::types::{AdmissionSeq, DurableInput, InputState};
 
-pub(super) fn admit(
+pub(crate) fn admit(
     connection: &Connection,
-    database: &Path,
     payload: &str,
     now: TimestampMs,
-) -> Result<DurableInput, StoreError> {
-    connection
-        .query_row(
-            "INSERT INTO durable_input (payload, admitted_at_ms) VALUES (?1, ?2)
+) -> rusqlite::Result<DurableInput> {
+    connection.query_row(
+        "INSERT INTO durable_input (payload, admitted_at_ms) VALUES (?1, ?2)
              RETURNING admission_seq, payload, admitted_at_ms, delivered_to, delivered_at_ms",
-            params![payload, now],
-            input_row,
-        )
-        .map_err(error::failure(database, "admit input"))
+        params![payload, now],
+        input_row,
+    )
 }
 
-pub(super) fn deliver(
+pub(crate) fn deliver(
     connection: &Connection,
-    database: &Path,
     sequence: AdmissionSeq,
     entry: EntryOrdinal,
     now: TimestampMs,
-) -> Result<DurableInput, StoreError> {
+) -> rusqlite::Result<Option<DurableInput>> {
     connection
         .query_row(
             "UPDATE durable_input SET delivered_to = ?1, delivered_at_ms = ?2
@@ -36,18 +33,12 @@ pub(super) fn deliver(
             input_row,
         )
         .optional()
-        .map_err(error::failure(
-            database,
-            format!("deliver admitted input {sequence:?} to entry {entry:?}"),
-        ))?
-        .ok_or(StoreError::InputNotPending { sequence })
 }
 
-pub(super) fn read(
+pub(crate) fn read(
     connection: &Connection,
-    database: &Path,
     sequence: AdmissionSeq,
-) -> Result<Option<DurableInput>, StoreError> {
+) -> rusqlite::Result<Option<DurableInput>> {
     connection
         .query_row(
             "SELECT admission_seq, payload, admitted_at_ms, delivered_to, delivered_at_ms
@@ -56,34 +47,24 @@ pub(super) fn read(
             input_row,
         )
         .optional()
-        .map_err(error::failure(
-            database,
-            format!("read admitted input {sequence:?}"),
-        ))
 }
 
-pub(super) fn pending(
+pub(crate) fn pending(
     connection: &Connection,
-    database: &Path,
     after: Option<AdmissionSeq>,
     limit: NonZeroU16,
-) -> Result<Vec<DurableInput>, StoreError> {
-    let error = error::failure(database, format!("page pending inputs after {after:?}"));
-    let mut statement = connection
-        .prepare(
-            "SELECT admission_seq, payload, admitted_at_ms, delivered_to, delivered_at_ms
+) -> rusqlite::Result<Vec<DurableInput>> {
+    let mut statement = connection.prepare(
+        "SELECT admission_seq, payload, admitted_at_ms, delivered_to, delivered_at_ms
              FROM durable_input WHERE delivered_to IS NULL AND admission_seq > ?1
              ORDER BY admission_seq LIMIT ?2",
-        )
-        .map_err(&error)?;
+    )?;
     statement
         .query_map(
             params![after.unwrap_or(AdmissionSeq(0)), limit.get()],
             input_row,
-        )
-        .map_err(&error)?
-        .collect::<rusqlite::Result<_>>()
-        .map_err(&error)
+        )?
+        .collect()
 }
 
 fn input_row(row: &Row<'_>) -> rusqlite::Result<DurableInput> {

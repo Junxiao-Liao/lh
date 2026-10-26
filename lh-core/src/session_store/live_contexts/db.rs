@@ -1,35 +1,27 @@
-use std::path::Path;
-
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::{ContextReason, ContextSeq, EntryOrdinal, LiveContext, StoreError, TimestampMs, error};
+use super::super::{EntryOrdinal, TimestampMs};
+use super::types::{ContextReason, ContextSeq, LiveContext};
 
-pub(super) fn start(
+pub(crate) fn start(
     connection: &Connection,
-    database: &Path,
     entry: EntryOrdinal,
     reason: ContextReason,
     now: TimestampMs,
-) -> Result<LiveContext, StoreError> {
-    connection
-        .query_row(
-            "INSERT INTO live_context (start_entry, reason, started_at_ms) VALUES (?1, ?2, ?3)
+) -> rusqlite::Result<LiveContext> {
+    connection.query_row(
+        "INSERT INTO live_context (start_entry, reason, started_at_ms) VALUES (?1, ?2, ?3)
              RETURNING context_seq, start_entry, reason, started_at_ms, completed_at_ms",
-            params![entry, reason, now],
-            context_row,
-        )
-        .map_err(error::failure(
-            database,
-            format!("start {reason:?} live context at entry {entry:?}"),
-        ))
+        params![entry, reason, now],
+        context_row,
+    )
 }
 
-pub(super) fn complete(
+pub(crate) fn complete(
     connection: &Connection,
-    database: &Path,
     sequence: ContextSeq,
     now: TimestampMs,
-) -> Result<LiveContext, StoreError> {
+) -> rusqlite::Result<Option<LiveContext>> {
     connection
         .query_row(
             "UPDATE live_context SET completed_at_ms = ?1
@@ -39,18 +31,12 @@ pub(super) fn complete(
             context_row,
         )
         .optional()
-        .map_err(error::failure(
-            database,
-            format!("complete live context {sequence:?}"),
-        ))?
-        .ok_or(StoreError::ContextNotOpen { sequence })
 }
 
-pub(super) fn read(
+pub(crate) fn read(
     connection: &Connection,
-    database: &Path,
     sequence: ContextSeq,
-) -> Result<Option<LiveContext>, StoreError> {
+) -> rusqlite::Result<Option<LiveContext>> {
     connection
         .query_row(
             "SELECT context_seq, start_entry, reason, started_at_ms, completed_at_ms
@@ -59,10 +45,6 @@ pub(super) fn read(
             context_row,
         )
         .optional()
-        .map_err(error::failure(
-            database,
-            format!("read live context {sequence:?}"),
-        ))
 }
 
 fn context_row(row: &Row<'_>) -> rusqlite::Result<LiveContext> {
