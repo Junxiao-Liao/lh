@@ -5,7 +5,7 @@ use crate::{
     writer_lock::OwnerGuard,
 };
 
-use super::{error::RunnerError, projection};
+use super::{error::RunnerError, text_payload::text_payload};
 
 pub struct SubmitHandle {
     store: SessionStore,
@@ -37,6 +37,6 @@ pub(super) fn admit_input(
     if text.is_empty() {
         return Err(RunnerError::EmptyInput);
     }
-    let payload = projection::text_payload(text)?;
+    let payload = text_payload(text)?;
     store.admit_input(&payload, now).map_err(RunnerError::from)
 }

@@ -1,7 +1,7 @@
-mod completion;
+mod complete;
 mod error;
 mod types;
 
-pub use completion::Provider;
+pub use complete::Provider;
 pub use error::ProviderError;
 pub use types::{ModelMessage, ModelRequest, ModelResponse, Role};

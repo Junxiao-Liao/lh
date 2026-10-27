@@ -13,10 +13,12 @@ use crate::{
 };
 
 use super::{
+    completed_turn::CompletedTurn,
     error::RunnerError,
-    projection,
+    model_request::model_request,
     submit::{SubmitHandle, admit_input},
-    types::CompletedTurn,
+    text_payload::text_payload,
+    title,
 };
 
 pub struct SessionRunner {
@@ -80,17 +82,15 @@ impl SessionRunner {
     ) -> Result<CompletedTurn, RunnerError> {
         let leaf = claimed[claimed.len() - 1].entry.ordinal;
         let start = self.context_start(leaf, now())?;
-        self.ensure_title(now())?;
-        let request = projection::model_request(&self.store, leaf, start)?;
+        title::ensure_title(&mut self.store, now())?;
+        let request = model_request(&self.store, leaf, start)?;
         let ModelResponse { text } = self
             .provider
             .complete(&request)
             .map_err(RunnerError::from)?;
-        let assistant_entry = self.store.append_entry(
-            EntryKind::AssistantMessage,
-            &projection::text_payload(&text)?,
-            now(),
-        )?;
+        let assistant_entry =
+            self.store
+                .append_entry(EntryKind::AssistantMessage, &text_payload(&text)?, now())?;
         let boundary_entry = self
             .store
             .append_entry(EntryKind::TurnBoundary, "{}", now())?;
@@ -109,21 +109,23 @@ impl SessionRunner {
         if let Some(open) = self.store.open_live_context()? {
             return Ok(open.start_entry);
         }
-        let root = projection::chain_root(&self.store, leaf)?;
+        let root = chain_root(&self.store, leaf)?;
         self.store
             .start_live_context(root, ContextReason::Creation, now)?;
         Ok(root)
     }
+}
 
-    fn ensure_title(&mut self, now: TimestampMs) -> Result<(), RunnerError> {
-        if self.store.metadata()?.title.is_some() {
-            return Ok(());
+fn chain_root(store: &SessionStore, leaf: EntryOrdinal) -> Result<EntryOrdinal, RunnerError> {
+    let mut current = leaf;
+    loop {
+        let entry = store
+            .entry(current)?
+            .ok_or(RunnerError::InvalidTranscript { ordinal: current })?;
+        match entry.parent {
+            Some(parent) => current = parent,
+            None => return Ok(current),
         }
-        if let Some(entry) = projection::first_user_entry(&self.store)? {
-            let title = projection::derived_title(projection::entry_text(&entry)?);
-            self.store.set_title(&title, now)?;
-        }
-        Ok(())
     }
 }
 

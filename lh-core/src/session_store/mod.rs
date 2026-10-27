@@ -5,6 +5,7 @@ mod live_contexts;
 mod metadata;
 mod output_files;
 mod schema;
+mod types;
 
 pub use entry_tree::{EntryKind, EntryOrdinal, MessageEntry};
 pub use error::StoreError;
@@ -12,6 +13,8 @@ pub use input_queue::{AdmissionSeq, ClaimedInput, DurableInput, InputState};
 pub use live_contexts::{ContextReason, ContextSeq, LiveContext};
 pub use metadata::{SessionId, SessionMetadata};
 pub use output_files::{ByteCount, OutputFile, OutputFileId};
+pub use types::TimestampMs;
+pub(crate) use types::valid_id;
 
 use std::{
     num::NonZeroU16,
@@ -19,33 +22,7 @@ use std::{
     time::Duration,
 };
 
-use rusqlite::{
-    Connection, Error as SqlError,
-    types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, ValueRef},
-};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct TimestampMs(pub i64);
-
-impl FromSql for TimestampMs {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        i64::column_result(value).map(Self)
-    }
-}
-
-impl ToSql for TimestampMs {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        self.0.to_sql()
-    }
-}
-
-fn valid_id(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-}
+use rusqlite::{Connection, Error as SqlError};
 
 pub struct SessionStore {
     connection: Connection,
