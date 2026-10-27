@@ -1,6 +1,6 @@
 use rusqlite::types::{FromSql, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
 
-use super::super::{EntryOrdinal, TimestampMs};
+use super::super::{EntryOrdinal, MessageEntry, TimestampMs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct AdmissionSeq(pub i64);
@@ -32,4 +32,10 @@ pub struct DurableInput {
     pub payload: String,
     pub admitted_at: TimestampMs,
     pub state: InputState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClaimedInput {
+    pub input: DurableInput,
+    pub entry: MessageEntry,
 }

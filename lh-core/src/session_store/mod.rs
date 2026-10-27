@@ -8,7 +8,7 @@ mod schema;
 
 pub use entry_tree::{EntryKind, EntryOrdinal, MessageEntry};
 pub use error::StoreError;
-pub use input_queue::{AdmissionSeq, DurableInput, InputState};
+pub use input_queue::{AdmissionSeq, ClaimedInput, DurableInput, InputState};
 pub use live_contexts::{ContextReason, ContextSeq, LiveContext};
 pub use metadata::{SessionId, SessionMetadata};
 pub use output_files::{ByteCount, OutputFile, OutputFileId};
@@ -184,6 +184,14 @@ impl SessionStore {
         ))
     }
 
+    pub fn claim_pending_inputs(
+        &mut self,
+        now: TimestampMs,
+    ) -> Result<Vec<ClaimedInput>, StoreError> {
+        input_queue::claim(&mut self.connection, now)
+            .map_err(failure(&self.database, "claim pending inputs"))
+    }
+
     pub fn start_live_context(
         &mut self,
         entry: EntryOrdinal,
@@ -214,6 +222,11 @@ impl SessionStore {
             &self.database,
             format!("read live context {sequence:?}"),
         ))
+    }
+
+    pub fn open_live_context(&self) -> Result<Option<LiveContext>, StoreError> {
+        live_contexts::open(&self.connection)
+            .map_err(failure(&self.database, "read open live context"))
     }
 
     pub fn record_output_file(&mut self, output: &OutputFile) -> Result<(), StoreError> {

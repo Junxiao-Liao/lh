@@ -47,6 +47,18 @@ pub(crate) fn read(
         .optional()
 }
 
+pub(crate) fn open(connection: &Connection) -> rusqlite::Result<Option<LiveContext>> {
+    connection
+        .query_row(
+            "SELECT context_seq, start_entry, reason, started_at_ms, completed_at_ms
+             FROM live_context WHERE completed_at_ms IS NULL
+             ORDER BY context_seq DESC LIMIT 1",
+            [],
+            context_row,
+        )
+        .optional()
+}
+
 fn context_row(row: &Row<'_>) -> rusqlite::Result<LiveContext> {
     Ok(LiveContext {
         sequence: row.get(0)?,
