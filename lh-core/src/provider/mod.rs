@@ -1,5 +1,6 @@
 mod complete;
 mod error;
+mod strings;
 mod types;
 
 pub use complete::Provider;

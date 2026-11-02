@@ -1,5 +1,9 @@
 use std::{error::Error, fmt, io, path::PathBuf};
 
+use rust_i18n::t;
+
+use super::strings::{BUSY, IO};
+
 #[derive(Debug)]
 pub enum LockError {
     Busy {
@@ -15,16 +19,21 @@ pub enum LockError {
 impl fmt::Display for LockError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Busy { path } => write!(
-                f,
-                "session writer lock {} is held by another owner",
-                path.display()
-            ),
+            Self::Busy { path } => write!(f, "{}", t!(BUSY, path = path.display())),
             Self::Io {
                 path,
                 operation,
                 source,
-            } => write!(f, "{operation} at {}: {source}", path.display()),
+            } => write!(
+                f,
+                "{}",
+                t!(
+                    IO,
+                    operation = operation.as_str(),
+                    path = path.display(),
+                    source = source
+                )
+            ),
         }
     }
 }

@@ -5,6 +5,7 @@ mod live_contexts;
 mod metadata;
 mod output_files;
 mod schema;
+mod strings;
 mod types;
 
 pub use entry_tree::{EntryKind, EntryOrdinal, MessageEntry};
@@ -23,6 +24,17 @@ use std::{
 };
 
 use rusqlite::{Connection, Error as SqlError};
+use rust_i18n::t;
+
+use self::strings::{
+    OPERATION_ADMIT_INPUT, OPERATION_APPEND_ENTRY, OPERATION_CLAIM_PENDING_INPUTS,
+    OPERATION_COMPLETE_LIVE_CONTEXT, OPERATION_CONFIGURE_CONNECTION, OPERATION_CONFIGURE_JOURNAL,
+    OPERATION_DELIVER_INPUT, OPERATION_INITIALIZE, OPERATION_OPEN, OPERATION_PAGE_ENTRIES,
+    OPERATION_PAGE_PENDING_INPUTS, OPERATION_READ_ENTRY, OPERATION_READ_INPUT,
+    OPERATION_READ_LIVE_CONTEXT, OPERATION_READ_METADATA, OPERATION_READ_OPEN_LIVE_CONTEXT,
+    OPERATION_READ_OUTPUT_FILE, OPERATION_RECORD_OUTPUT_FILE, OPERATION_SET_ACTIVE_LEAF,
+    OPERATION_SET_TITLE, OPERATION_START_LIVE_CONTEXT,
+};
 
 pub struct SessionStore {
     connection: Connection,
@@ -36,16 +48,22 @@ impl SessionStore {
         now: TimestampMs,
     ) -> Result<Self, StoreError> {
         let database = sessions_directory.join(format!("{}.db", id.as_str()));
-        let mut connection =
-            Connection::open(&database).map_err(failure(&database, "open session"))?;
+        let mut connection = Connection::open(&database)
+            .map_err(failure(&database, t!(OPERATION_OPEN).to_string()))?;
         connection
             .busy_timeout(Duration::from_secs(5))
-            .map_err(failure(&database, "configure connection"))?;
+            .map_err(failure(
+                &database,
+                t!(OPERATION_CONFIGURE_CONNECTION).to_string(),
+            ))?;
         connection
             .pragma_update(None, "foreign_keys", true)
-            .map_err(failure(&database, "configure connection"))?;
+            .map_err(failure(
+                &database,
+                t!(OPERATION_CONFIGURE_CONNECTION).to_string(),
+            ))?;
         match schema::ensure(&mut connection, id, now)
-            .map_err(failure(&database, "initialize session"))?
+            .map_err(failure(&database, t!(OPERATION_INITIALIZE).to_string()))?
         {
             schema::Recognition::Foreign => {
                 return Err(StoreError::UnexpectedSchema {
@@ -63,10 +81,16 @@ impl SessionStore {
         }
         connection
             .pragma_update(None, "journal_mode", "WAL")
-            .map_err(failure(&database, "configure journal"))?;
+            .map_err(failure(
+                &database,
+                t!(OPERATION_CONFIGURE_JOURNAL).to_string(),
+            ))?;
         connection
             .pragma_update(None, "synchronous", "FULL")
-            .map_err(failure(&database, "configure journal"))?;
+            .map_err(failure(
+                &database,
+                t!(OPERATION_CONFIGURE_JOURNAL).to_string(),
+            ))?;
         Ok(Self {
             connection,
             database,
@@ -74,7 +98,10 @@ impl SessionStore {
     }
 
     pub fn metadata(&self) -> Result<SessionMetadata, StoreError> {
-        metadata::read(&self.connection).map_err(failure(&self.database, "read metadata"))
+        metadata::read(&self.connection).map_err(failure(
+            &self.database,
+            t!(OPERATION_READ_METADATA).to_string(),
+        ))
     }
 
     pub fn set_title(&mut self, title: &str, now: TimestampMs) -> Result<(), StoreError> {
@@ -82,7 +109,7 @@ impl SessionStore {
             return Err(StoreError::InvalidTitle);
         }
         metadata::set_title(&self.connection, title, now)
-            .map_err(failure(&self.database, "set title"))
+            .map_err(failure(&self.database, t!(OPERATION_SET_TITLE).to_string()))
     }
 
     pub fn set_active_leaf(
@@ -90,8 +117,10 @@ impl SessionStore {
         leaf: Option<EntryOrdinal>,
         now: TimestampMs,
     ) -> Result<(), StoreError> {
-        metadata::set_active_leaf(&self.connection, leaf, now)
-            .map_err(failure(&self.database, format!("set active leaf {leaf:?}")))
+        metadata::set_active_leaf(&self.connection, leaf, now).map_err(failure(
+            &self.database,
+            t!(OPERATION_SET_ACTIVE_LEAF, leaf = format!("{leaf:?}")).to_string(),
+        ))
     }
 
     pub fn append_entry(
@@ -100,13 +129,17 @@ impl SessionStore {
         payload: &str,
         now: TimestampMs,
     ) -> Result<MessageEntry, StoreError> {
-        entry_tree::append(&mut self.connection, kind, payload, now)
-            .map_err(failure(&self.database, format!("append {kind:?} entry")))
+        entry_tree::append(&mut self.connection, kind, payload, now).map_err(failure(
+            &self.database,
+            t!(OPERATION_APPEND_ENTRY, kind = format!("{kind:?}")).to_string(),
+        ))
     }
 
     pub fn entry(&self, ordinal: EntryOrdinal) -> Result<Option<MessageEntry>, StoreError> {
-        entry_tree::read(&self.connection, ordinal)
-            .map_err(failure(&self.database, format!("read entry {ordinal:?}")))
+        entry_tree::read(&self.connection, ordinal).map_err(failure(
+            &self.database,
+            t!(OPERATION_READ_ENTRY, ordinal = format!("{ordinal:?}")).to_string(),
+        ))
     }
 
     pub fn entries_after(
@@ -116,7 +149,7 @@ impl SessionStore {
     ) -> Result<Vec<MessageEntry>, StoreError> {
         entry_tree::page(&self.connection, after, limit).map_err(failure(
             &self.database,
-            format!("page entries after {after:?}"),
+            t!(OPERATION_PAGE_ENTRIES, after = format!("{after:?}")).to_string(),
         ))
     }
 
@@ -125,8 +158,10 @@ impl SessionStore {
         payload: &str,
         now: TimestampMs,
     ) -> Result<DurableInput, StoreError> {
-        input_queue::admit(&self.connection, payload, now)
-            .map_err(failure(&self.database, "admit input"))
+        input_queue::admit(&self.connection, payload, now).map_err(failure(
+            &self.database,
+            t!(OPERATION_ADMIT_INPUT).to_string(),
+        ))
     }
 
     pub fn deliver_input(
@@ -138,7 +173,12 @@ impl SessionStore {
         input_queue::deliver(&self.connection, sequence, entry, now)
             .map_err(failure(
                 &self.database,
-                format!("deliver admitted input {sequence:?} to entry {entry:?}"),
+                t!(
+                    OPERATION_DELIVER_INPUT,
+                    sequence = format!("{sequence:?}"),
+                    entry = format!("{entry:?}")
+                )
+                .to_string(),
             ))?
             .ok_or(StoreError::InputNotPending { sequence })
     }
@@ -146,7 +186,7 @@ impl SessionStore {
     pub fn input(&self, sequence: AdmissionSeq) -> Result<Option<DurableInput>, StoreError> {
         input_queue::read(&self.connection, sequence).map_err(failure(
             &self.database,
-            format!("read admitted input {sequence:?}"),
+            t!(OPERATION_READ_INPUT, sequence = format!("{sequence:?}")).to_string(),
         ))
     }
 
@@ -157,7 +197,7 @@ impl SessionStore {
     ) -> Result<Vec<DurableInput>, StoreError> {
         input_queue::pending(&self.connection, after, limit).map_err(failure(
             &self.database,
-            format!("page pending inputs after {after:?}"),
+            t!(OPERATION_PAGE_PENDING_INPUTS, after = format!("{after:?}")).to_string(),
         ))
     }
 
@@ -165,8 +205,10 @@ impl SessionStore {
         &mut self,
         now: TimestampMs,
     ) -> Result<Vec<ClaimedInput>, StoreError> {
-        input_queue::claim(&mut self.connection, now)
-            .map_err(failure(&self.database, "claim pending inputs"))
+        input_queue::claim(&mut self.connection, now).map_err(failure(
+            &self.database,
+            t!(OPERATION_CLAIM_PENDING_INPUTS).to_string(),
+        ))
     }
 
     pub fn start_live_context(
@@ -177,7 +219,12 @@ impl SessionStore {
     ) -> Result<LiveContext, StoreError> {
         live_contexts::start(&self.connection, entry, reason, now).map_err(failure(
             &self.database,
-            format!("start {reason:?} live context at entry {entry:?}"),
+            t!(
+                OPERATION_START_LIVE_CONTEXT,
+                reason = format!("{reason:?}"),
+                entry = format!("{entry:?}")
+            )
+            .to_string(),
         ))
     }
 
@@ -189,7 +236,11 @@ impl SessionStore {
         live_contexts::complete(&self.connection, sequence, now)
             .map_err(failure(
                 &self.database,
-                format!("complete live context {sequence:?}"),
+                t!(
+                    OPERATION_COMPLETE_LIVE_CONTEXT,
+                    sequence = format!("{sequence:?}")
+                )
+                .to_string(),
             ))?
             .ok_or(StoreError::ContextNotOpen { sequence })
     }
@@ -197,26 +248,38 @@ impl SessionStore {
     pub fn live_context(&self, sequence: ContextSeq) -> Result<Option<LiveContext>, StoreError> {
         live_contexts::read(&self.connection, sequence).map_err(failure(
             &self.database,
-            format!("read live context {sequence:?}"),
+            t!(
+                OPERATION_READ_LIVE_CONTEXT,
+                sequence = format!("{sequence:?}")
+            )
+            .to_string(),
         ))
     }
 
     pub fn open_live_context(&self) -> Result<Option<LiveContext>, StoreError> {
-        live_contexts::open(&self.connection)
-            .map_err(failure(&self.database, "read open live context"))
+        live_contexts::open(&self.connection).map_err(failure(
+            &self.database,
+            t!(OPERATION_READ_OPEN_LIVE_CONTEXT).to_string(),
+        ))
     }
 
     pub fn record_output_file(&mut self, output: &OutputFile) -> Result<(), StoreError> {
         output_files::validate_path(&output.path)?;
         output_files::record(&self.connection, output).map_err(failure(
             &self.database,
-            format!("record output file {:?}", output.id),
+            t!(
+                OPERATION_RECORD_OUTPUT_FILE,
+                id = format!("{:?}", output.id)
+            )
+            .to_string(),
         ))
     }
 
     pub fn output_file(&self, id: &OutputFileId) -> Result<Option<OutputFile>, StoreError> {
-        output_files::read(&self.connection, id)
-            .map_err(failure(&self.database, format!("read output file {id:?}")))
+        output_files::read(&self.connection, id).map_err(failure(
+            &self.database,
+            t!(OPERATION_READ_OUTPUT_FILE, id = format!("{id:?}")).to_string(),
+        ))
     }
 }
 

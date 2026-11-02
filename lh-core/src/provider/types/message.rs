@@ -2,6 +2,7 @@
 pub enum Role {
     User,
     Assistant,
+    Tool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

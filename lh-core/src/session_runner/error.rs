@@ -1,5 +1,8 @@
 use std::{error::Error, fmt, path::PathBuf};
 
+use rust_i18n::t;
+
+use super::strings::{BUSY, EMPTY_INPUT, INVALID_TRANSCRIPT, PAYLOAD_ENCODE};
 use crate::{
     provider::ProviderError,
     session_store::{EntryOrdinal, StoreError},
@@ -32,21 +35,19 @@ impl From<ProviderError> for RunnerError {
 impl fmt::Display for RunnerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Busy { lock_file } => write!(
-                f,
-                "session is owned by another process: {}",
-                lock_file.display()
-            ),
+            Self::Busy { lock_file } => {
+                write!(f, "{}", t!(BUSY, lock_file = lock_file.display()))
+            }
             Self::Lock(source) => write!(f, "{source}"),
-            Self::EmptyInput => write!(f, "submitted input must not be empty"),
+            Self::EmptyInput => write!(f, "{}", t!(EMPTY_INPUT)),
             Self::Store(source) => write!(f, "{source}"),
             Self::Provider(source) => write!(f, "{source}"),
-            Self::PayloadEncode { source } => write!(f, "encode text payload: {source}"),
-            Self::InvalidTranscript { ordinal } => write!(
-                f,
-                "transcript entry {} is missing or carries no text payload",
-                ordinal.0
-            ),
+            Self::PayloadEncode { source } => {
+                write!(f, "{}", t!(PAYLOAD_ENCODE, source = source))
+            }
+            Self::InvalidTranscript { ordinal } => {
+                write!(f, "{}", t!(INVALID_TRANSCRIPT, ordinal = ordinal.0))
+            }
         }
     }
 }

@@ -3,6 +3,7 @@
 mod state_error;
 mod state_tree_creation;
 mod state_tree_plan;
+mod strings;
 mod workspace_root;
 
 pub use state_error::StateError;
