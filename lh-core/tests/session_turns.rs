@@ -14,7 +14,7 @@ use std::{
 
 use lh_core::{
     project_state::ensure_state_tree,
-    provider::{ModelRequest, ModelResponse, Provider, ProviderError, Role},
+    provider::{ModelMessage, ModelRequest, ModelResponse, Provider, ProviderError},
     session_runner::{RunnerError, SessionRunner, payload_text},
     session_store::{
         AdmissionSeq, ContextReason, EntryKind, InputState, SessionId, SessionStore, TimestampMs,
@@ -57,7 +57,7 @@ impl Fixture {
     }
 
     fn runner(&self, provider: StubProvider) -> SessionRunner {
-        SessionRunner::open(&self.sessions, &self.id, Box::new(provider), TimestampMs(1)).unwrap()
+        SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1)).unwrap()
     }
 }
 
@@ -118,7 +118,10 @@ impl Provider for StubProvider {
             state.script.pop_front()
         };
         match step {
-            Some(Step::Respond(text)) => Ok(ModelResponse { text }),
+            Some(Step::Respond(text)) => Ok(ModelResponse {
+                text: Some(text),
+                tool_calls: Vec::new(),
+            }),
             Some(Step::Fail(message)) => Err(ProviderError::new(message)),
             Some(Step::Gated {
                 notify,
@@ -127,10 +130,25 @@ impl Provider for StubProvider {
             }) => {
                 let _ = notify.send(());
                 let _ = release.recv_timeout(Duration::from_secs(30));
-                Ok(ModelResponse { text: respond })
+                Ok(ModelResponse {
+                    text: Some(respond),
+                    tool_calls: Vec::new(),
+                })
             }
             None => Err(ProviderError::new("script exhausted")),
         }
+    }
+}
+
+fn user(text: &str) -> ModelMessage {
+    ModelMessage::User {
+        text: text.to_owned(),
+    }
+}
+
+fn assistant(text: &str) -> ModelMessage {
+    ModelMessage::Assistant {
+        text: text.to_owned(),
     }
 }
 
@@ -156,13 +174,7 @@ fn one_turn_records_context_title_and_boundary() {
     );
     assert_eq!(turn.boundary_entry.kind, EntryKind::TurnBoundary);
     assert_eq!(stub.requests().len(), 1);
-    assert_eq!(
-        stub.requests()[0].messages,
-        vec![lh_core::provider::ModelMessage {
-            role: Role::User,
-            text: "hello there".into()
-        }]
-    );
+    assert_eq!(stub.requests()[0].messages, vec![user("hello there")]);
     let store = fixture.store();
     let metadata = store.metadata().unwrap();
     assert_eq!(metadata.title.as_deref(), Some("hello there"));
@@ -222,18 +234,9 @@ fn pending_inputs_promote_to_own_messages_in_one_turn() {
         );
     }
     let requests = stub.requests();
-    let roles: Vec<_> = requests[0]
-        .messages
-        .iter()
-        .map(|message| (message.role, message.text.as_str()))
-        .collect();
     assert_eq!(
-        roles,
-        [
-            (Role::User, "one"),
-            (Role::User, "two"),
-            (Role::User, "three")
-        ]
+        requests[0].messages,
+        vec![user("one"), user("two"), user("three")]
     );
 }
 
@@ -278,18 +281,13 @@ fn mid_turn_input_rides_the_next_turn_as_its_own_message() {
         payload_text(&follow_up.assistant_entry.payload).unwrap(),
         "second reply"
     );
-    let roles: Vec<_> = requests[1]
-        .messages
-        .iter()
-        .map(|message| (message.role, message.text.as_str()))
-        .collect();
     assert_eq!(
-        roles,
-        [
-            (Role::User, "first"),
-            (Role::Assistant, "first reply"),
-            (Role::User, "second"),
-            (Role::User, "third")
+        requests[1].messages,
+        vec![
+            user("first"),
+            assistant("first reply"),
+            user("second"),
+            user("third"),
         ]
     );
 }
@@ -323,12 +321,7 @@ fn provider_failure_leaves_an_incomplete_turn_without_losing_input() {
     let completed = runner.run_turns(&mut clock(50)).unwrap();
     assert_eq!(completed.len(), 1);
     let requests = stub.requests();
-    let roles: Vec<_> = requests[1]
-        .messages
-        .iter()
-        .map(|message| (message.role, message.text.as_str()))
-        .collect();
-    assert_eq!(roles, [(Role::User, "first"), (Role::User, "follow-up")]);
+    assert_eq!(requests[1].messages, vec![user("first"), user("follow-up")]);
 }
 
 #[test]
@@ -351,12 +344,7 @@ fn request_follows_the_active_branch_not_ordinal_order() {
     let completed = runner.run_turns(&mut clock(50)).unwrap();
     assert_eq!(completed.len(), 1);
     let requests = stub.requests();
-    let roles: Vec<_> = requests[1]
-        .messages
-        .iter()
-        .map(|message| (message.role, message.text.as_str()))
-        .collect();
-    assert_eq!(roles, [(Role::User, "root"), (Role::User, "branch")]);
+    assert_eq!(requests[1].messages, vec![user("root"), user("branch")]);
 }
 
 #[test]
@@ -420,7 +408,7 @@ fn second_runner_in_the_same_process_is_refused_busy() {
     let fixture = Fixture::new();
     let runner = fixture.runner(StubProvider::scripted(Vec::new()));
     let result = SessionRunner::open(
-        &fixture.sessions,
+        &fixture.root,
         &fixture.id,
         Box::new(StubProvider::scripted(Vec::new())),
         TimestampMs(5),
@@ -428,7 +416,7 @@ fn second_runner_in_the_same_process_is_refused_busy() {
     assert!(matches!(result, Err(RunnerError::Busy { .. })));
     drop(runner);
     SessionRunner::open(
-        &fixture.sessions,
+        &fixture.root,
         &fixture.id,
         Box::new(StubProvider::scripted(Vec::new())),
         TimestampMs(6),

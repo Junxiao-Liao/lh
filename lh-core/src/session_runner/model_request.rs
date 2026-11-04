@@ -1,7 +1,9 @@
+use std::collections::HashMap;
+
 use crate::{
-    provider::{ModelMessage, ModelRequest, Role},
+    provider::{ModelMessage, ModelRequest},
     session_store::{EntryKind, EntryOrdinal, SessionStore},
-    tools::{payload_tool_result, render_tool_result},
+    tools::{payload_tool_call, payload_tool_result, render_tool_result},
 };
 
 use super::{error::RunnerError, text_payload::entry_text};
@@ -11,7 +13,7 @@ pub fn model_request(
     leaf: EntryOrdinal,
     start: EntryOrdinal,
 ) -> Result<ModelRequest, RunnerError> {
-    let mut messages = Vec::new();
+    let mut walked = Vec::new();
     let mut current = Some(leaf);
     while let Some(ordinal) = current {
         if ordinal < start {
@@ -21,26 +23,47 @@ pub fn model_request(
             .entry(ordinal)?
             .ok_or(RunnerError::InvalidTranscript { ordinal })?;
         current = entry.parent;
-        match entry.kind {
-            EntryKind::UserMessage => messages.push(ModelMessage {
-                role: Role::User,
+        let message = match entry.kind {
+            EntryKind::UserMessage => ModelMessage::User {
                 text: entry_text(&entry)?.to_owned(),
-            }),
-            EntryKind::AssistantMessage => messages.push(ModelMessage {
-                role: Role::Assistant,
+            },
+            EntryKind::AssistantMessage => ModelMessage::Assistant {
                 text: entry_text(&entry)?.to_owned(),
-            }),
+            },
+            EntryKind::ToolCall => {
+                let call = payload_tool_call(&entry.payload)
+                    .map_err(|_| RunnerError::InvalidTranscript { ordinal })?;
+                ModelMessage::AssistantToolCall { call }
+            }
             EntryKind::ToolResult => {
                 let result = payload_tool_result(&entry.payload)
                     .map_err(|_| RunnerError::InvalidTranscript { ordinal })?;
-                messages.push(ModelMessage {
-                    role: Role::Tool,
+                ModelMessage::ToolResult {
+                    call_id: result.call_id.clone(),
                     text: render_tool_result(&result),
-                });
+                }
+            }
+            _ => continue,
+        };
+        walked.push((ordinal, message));
+    }
+    walked.reverse();
+    let mut messages = Vec::new();
+    let mut call_ids: HashMap<String, EntryOrdinal> = HashMap::new();
+    for (ordinal, message) in walked {
+        match &message {
+            ModelMessage::AssistantToolCall { call } => {
+                call_ids.insert(call.call_id.clone(), ordinal);
+            }
+            ModelMessage::ToolResult { call_id, .. } if call_ids.remove(call_id).is_none() => {
+                return Err(RunnerError::InvalidTranscript { ordinal });
             }
             _ => {}
         }
+        messages.push(message);
     }
-    messages.reverse();
+    if let Some((_, ordinal)) = call_ids.iter().min_by_key(|(_, ordinal)| ordinal.0) {
+        return Err(RunnerError::InvalidTranscript { ordinal: *ordinal });
+    }
     Ok(ModelRequest { messages })
 }

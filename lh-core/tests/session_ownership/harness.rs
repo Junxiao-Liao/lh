@@ -19,7 +19,7 @@ use lh_core::{
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) struct Fixture {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     pub(crate) sessions: PathBuf,
     pub(crate) id: SessionId,
 }
@@ -65,7 +65,7 @@ impl ChildProcess {
     pub(crate) fn spawn(fixture: &Fixture, mode: &str, signals: &str) -> Self {
         let child = Command::new(std::env::current_exe().unwrap())
             .arg(mode)
-            .arg(&fixture.sessions)
+            .arg(&fixture.root)
             .arg(fixture.id.as_str())
             .arg(fixture.signal(signals))
             .spawn()
@@ -125,7 +125,8 @@ impl Provider for ResponseStub {
     fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         self.requests.lock().unwrap().push(request.clone());
         Ok(ModelResponse {
-            text: self.text.into(),
+            text: Some(self.text.into()),
+            tool_calls: Vec::new(),
         })
     }
 }

@@ -10,6 +10,7 @@ fn main() {
         Some("hold") => child::hold(&args[1], &args[2], &args[3]),
         Some("probe") => child::probe(&args[1], &args[2], &args[3]),
         Some("blocked") => child::blocked(&args[1], &args[2], &args[3]),
+        Some("tool-crash") => child::tool_crash(&args[1], &args[2], &args[3]),
         _ => run_checks(),
     }
 }

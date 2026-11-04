@@ -2,7 +2,7 @@ use std::{error::Error, fmt, path::PathBuf};
 
 use rust_i18n::t;
 
-use super::strings::{BUSY, EMPTY_INPUT, INVALID_TRANSCRIPT, PAYLOAD_ENCODE};
+use super::strings::{BUSY, EMPTY_INPUT, INTERRUPTED, INVALID_TRANSCRIPT, PAYLOAD_ENCODE};
 use crate::{
     provider::ProviderError,
     session_store::{EntryOrdinal, StoreError},
@@ -18,6 +18,7 @@ pub enum RunnerError {
     Provider(ProviderError),
     PayloadEncode { source: serde_json::Error },
     InvalidTranscript { ordinal: EntryOrdinal },
+    Interrupted,
 }
 
 impl From<StoreError> for RunnerError {
@@ -48,6 +49,7 @@ impl fmt::Display for RunnerError {
             Self::InvalidTranscript { ordinal } => {
                 write!(f, "{}", t!(INVALID_TRANSCRIPT, ordinal = ordinal.0))
             }
+            Self::Interrupted => write!(f, "{}", t!(INTERRUPTED)),
         }
     }
 }

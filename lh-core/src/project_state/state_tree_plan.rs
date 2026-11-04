@@ -2,9 +2,10 @@ use std::path::{Path, PathBuf};
 
 pub(crate) const ROOT_MARKER: &str = "AGENTS.md";
 
-const AGENTS_DIR: &str = ".agents";
+pub(crate) const AGENTS_DIR: &str = ".agents";
+pub(crate) const SESSIONS_DIR: &str = "sessions";
 const GITIGNORE: &str = ".gitignore";
-const PRIVATE_DIRECTORIES: [&str; 3] = ["sessions", "permissions", "cache"];
+const PRIVATE_DIRECTORIES: [&str; 3] = [SESSIONS_DIR, "permissions", "cache"];
 const PRIVATE_IGNORE_CONTENTS: &str = "*\n";
 const AGENTS_IGNORE_CONTENTS: &str = ".gitignore\nconfig.db*\n";
 

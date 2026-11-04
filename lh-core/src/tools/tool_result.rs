@@ -29,12 +29,23 @@ pub enum ReachedLimit {
     Bytes,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Termination {
+    #[serde(rename = "timed_out")]
+    TimedOut { seconds: u64 },
+    #[serde(rename = "interrupted")]
+    Interrupted,
+    #[serde(rename = "signaled")]
+    Signaled { signal: i32 },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Omission {
     pub reached_limit: ReachedLimit,
     pub omitted_lines: u64,
     pub omitted_bytes: u64,
+    pub first_line_partial: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,10 +58,13 @@ pub struct OutputFileReference {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolResult {
+    pub call_id: String,
     pub tool_name: String,
     pub operation: String,
     pub execution_outcome: ExecutionOutcome,
     pub effect_outcome: EffectOutcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub termination: Option<Termination>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -59,4 +73,10 @@ pub struct ToolResult {
     pub omission: Option<Omission>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_file: Option<OutputFileReference>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub output_unavailable: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }

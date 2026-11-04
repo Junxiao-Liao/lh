@@ -1,12 +1,14 @@
 //! Workspace root resolution and the additive `.agents/` state tree.
 
 mod state_error;
+mod state_paths;
 mod state_tree_creation;
 mod state_tree_plan;
 mod strings;
 mod workspace_root;
 
 pub use state_error::StateError;
+pub use state_paths::{session_output_directory, session_output_recorded_path, sessions_directory};
 pub use workspace_root::resolve_workspace_root;
 
 use std::path::{Path, PathBuf};

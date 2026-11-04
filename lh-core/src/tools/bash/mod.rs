@@ -1,0 +1,108 @@
+mod bash_arguments;
+mod bash_execution;
+mod bash_result;
+
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use crate::{
+    project_state::{session_output_directory, session_output_recorded_path},
+    provider::ToolCall,
+    session_store::OutputFileId,
+};
+
+use super::{
+    output_bounds::{DEFAULT_OUTPUT_LIMITS, bound_output},
+    tool::{Tool, ToolCallContext},
+    tool_result::{EffectOutcome, ExecutionOutcome, ToolResult},
+};
+
+pub const DEFAULT_TIMEOUT_SECONDS: u64 = 120;
+
+pub struct BashTool {
+    workspace_root: PathBuf,
+    session_id: String,
+}
+
+impl BashTool {
+    pub fn new(workspace_root: &Path, session_id: &str) -> Self {
+        Self {
+            workspace_root: workspace_root.to_path_buf(),
+            session_id: session_id.to_owned(),
+        }
+    }
+}
+
+impl Tool for BashTool {
+    fn name(&self) -> &str {
+        "bash"
+    }
+
+    fn execute(&mut self, call: &ToolCall, context: &mut ToolCallContext<'_>) -> ToolResult {
+        let arguments = match bash_arguments::parse_arguments(&call.arguments) {
+            Ok(arguments) => arguments,
+            Err(error) => return rejected_result(call, error.message()),
+        };
+        let timeout = arguments
+            .timeout_seconds
+            .map(Duration::from_secs)
+            .unwrap_or(Duration::from_secs(DEFAULT_TIMEOUT_SECONDS));
+        let file_stem = format!("bash-{}", context.call_entry.0);
+        let file_name = format!("{file_stem}.log");
+        let spool_path =
+            session_output_directory(&self.workspace_root, &self.session_id).join(&file_name);
+        let mut run = bash_execution::run_command(
+            &arguments.command,
+            &self.workspace_root,
+            timeout,
+            context.interrupt,
+            &spool_path,
+            DEFAULT_OUTPUT_LIMITS,
+        );
+        let bounded = bound_output(
+            run.tail.window(),
+            run.tail.window_starts_mid_line(),
+            run.tail.total_bytes(),
+            run.tail.total_lines(),
+            &DEFAULT_OUTPUT_LIMITS,
+        );
+        let output_file = match run.spool.take() {
+            Some(spool) => match OutputFileId::new(&file_stem) {
+                Ok(id) => {
+                    let recorded_path = session_output_recorded_path(&self.session_id, &file_name);
+                    match spool.finish(context.store, &id, &recorded_path, context.now) {
+                        Ok(reference) => Some(reference),
+                        Err(_) => {
+                            run.spool_failed = true;
+                            None
+                        }
+                    }
+                }
+                Err(_) => {
+                    run.spool_failed = true;
+                    None
+                }
+            },
+            None => None,
+        };
+        bash_result::from_run(call, &arguments, run, bounded, output_file)
+    }
+}
+
+fn rejected_result(call: &ToolCall, message: String) -> ToolResult {
+    ToolResult {
+        call_id: call.call_id.clone(),
+        tool_name: call.tool_name.clone(),
+        operation: call.arguments.clone(),
+        execution_outcome: ExecutionOutcome::Rejected,
+        effect_outcome: EffectOutcome::None,
+        termination: None,
+        exit_code: None,
+        bounded_output: Some(message),
+        omission: None,
+        output_file: None,
+        output_unavailable: false,
+    }
+}

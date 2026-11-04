@@ -49,6 +49,10 @@ mod tests {
             "transcript entry 7 is missing or carries a payload invalid for its kind"
         );
         assert_eq!(
+            RunnerError::Interrupted.to_string(),
+            "turn interrupted by the user; the session can resume"
+        );
+        assert_eq!(
             StoreError::InvalidTitle.to_string(),
             "invalid session title: titles must not be empty"
         );
@@ -69,5 +73,20 @@ mod tests {
             ProviderError::new("boom").to_string(),
             "provider failed: boom"
         );
+    }
+
+    #[test]
+    fn every_catalog_key_resolves() {
+        use rust_i18n::t;
+
+        for line in include_str!("../locales/en.toml").lines() {
+            let Some(rest) = line.strip_prefix('"') else {
+                continue;
+            };
+            let Some(key) = rest.split('"').next() else {
+                continue;
+            };
+            assert_ne!(&*t!(key), key, "catalog key {key} does not resolve");
+        }
     }
 }

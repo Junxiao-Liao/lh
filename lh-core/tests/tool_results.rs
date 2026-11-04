@@ -12,14 +12,14 @@ use std::{
 
 use lh_core::{
     project_state::ensure_state_tree,
-    provider::{ModelMessage, ModelRequest, ModelResponse, Provider, ProviderError, Role},
+    provider::{ModelMessage, ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
     session_runner::{RunnerError, SessionRunner},
     session_store::{
         ByteCount, EntryKind, OutputFile, OutputFileId, SessionId, SessionStore, TimestampMs,
     },
     tools::{
         EffectOutcome, ExecutionOutcome, Omission, OutputFileReference, ReachedLimit, ToolResult,
-        payload_tool_result, render_tool_result, tool_result_payload,
+        payload_tool_result, render_tool_result, tool_call_payload, tool_result_payload,
     },
 };
 
@@ -27,7 +27,6 @@ static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture {
     root: PathBuf,
-    sessions: PathBuf,
     id: SessionId,
 }
 
@@ -43,20 +42,24 @@ impl Fixture {
             std::process::id()
         ));
         fs::create_dir(&root).unwrap();
-        let agents = ensure_state_tree(&root).unwrap();
+        ensure_state_tree(&root).unwrap();
         Self {
             root,
-            sessions: agents.join("sessions"),
             id: SessionId::new("results").unwrap(),
         }
     }
 
     fn store(&self) -> SessionStore {
-        SessionStore::open(&self.sessions, &self.id, TimestampMs(0)).unwrap()
+        SessionStore::open(
+            &lh_core::project_state::sessions_directory(&self.root),
+            &self.id,
+            TimestampMs(0),
+        )
+        .unwrap()
     }
 
     fn runner(&self, provider: RecordedProvider) -> SessionRunner {
-        SessionRunner::open(&self.sessions, &self.id, Box::new(provider), TimestampMs(1)).unwrap()
+        SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1)).unwrap()
     }
 }
 
@@ -75,7 +78,8 @@ impl Provider for RecordedProvider {
     fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         self.requests.lock().unwrap().push(request.clone());
         Ok(ModelResponse {
-            text: "acknowledged".into(),
+            text: Some("acknowledged".into()),
+            tool_calls: Vec::new(),
         })
     }
 }
@@ -103,10 +107,12 @@ fn every_execution_and_effect_outcome_round_trips_through_storage() {
     for (i, execution_outcome) in executions.iter().enumerate() {
         for (j, effect_outcome) in effects.iter().enumerate() {
             let result = ToolResult {
+                call_id: format!("call-{i}-{j}"),
                 tool_name: "bash".into(),
                 operation: format!("run {i}-{j}"),
                 execution_outcome: *execution_outcome,
                 effect_outcome: *effect_outcome,
+                termination: None,
                 exit_code: (j % 2 == 0).then_some(i as i32),
                 bounded_output: (i % 2 == 0).then(|| format!("output {i}-{j}")),
                 omission: (j % 2 == 1).then_some(Omission {
@@ -117,11 +123,13 @@ fn every_execution_and_effect_outcome_round_trips_through_storage() {
                     },
                     omitted_lines: 12,
                     omitted_bytes: 3400,
+                    first_line_partial: false,
                 }),
                 output_file: ((i + j) % 3 == 0).then(|| OutputFileReference {
                     output_file_id: OutputFileId::new(format!("out-{i}-{j}")).unwrap(),
                     path: format!("out-{i}-{j}.log"),
                 }),
+                output_unavailable: false,
             };
             let payload = tool_result_payload(&result).unwrap();
             let entry = store
@@ -150,21 +158,25 @@ fn output_file_reference_round_trips_and_resolves() {
         created_at: TimestampMs(10),
     };
     let result = ToolResult {
+        call_id: "call-1".into(),
         tool_name: "bash".into(),
         operation: "cargo test".into(),
         execution_outcome: ExecutionOutcome::Completed,
         effect_outcome: EffectOutcome::Committed,
+        termination: None,
         exit_code: Some(0),
         bounded_output: Some("test result: ok".into()),
         omission: Some(Omission {
             reached_limit: ReachedLimit::Lines,
             omitted_lines: 12,
             omitted_bytes: 3400,
+            first_line_partial: false,
         }),
         output_file: Some(OutputFileReference {
             output_file_id: id,
             path: "run-1.out".into(),
         }),
+        output_unavailable: false,
     };
     let mut store = fixture.store();
     store.record_output_file(&output).unwrap();
@@ -188,24 +200,39 @@ fn output_file_reference_round_trips_and_resolves() {
 }
 
 #[test]
-fn tool_results_render_into_the_request_as_tool_messages() {
+fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
     let fixture = Fixture::new();
+    let call = ToolCall {
+        call_id: "call-9".into(),
+        tool_name: "read".into(),
+        arguments: "{}".into(),
+    };
     let result = ToolResult {
+        call_id: "call-9".into(),
         tool_name: "read".into(),
         operation: "src/lib.rs".into(),
         execution_outcome: ExecutionOutcome::Completed,
         effect_outcome: EffectOutcome::None,
+        termination: None,
         exit_code: None,
         bounded_output: Some("fn main() {}".into()),
         omission: None,
         output_file: None,
+        output_unavailable: false,
     };
     let mut store = fixture.store();
     store
         .append_entry(
+            EntryKind::ToolCall,
+            &tool_call_payload(&call).unwrap(),
+            TimestampMs(1),
+        )
+        .unwrap();
+    store
+        .append_entry(
             EntryKind::ToolResult,
             &tool_result_payload(&result).unwrap(),
-            TimestampMs(1),
+            TimestampMs(2),
         )
         .unwrap();
     let provider = RecordedProvider::default();
@@ -217,13 +244,13 @@ fn tool_results_render_into_the_request_as_tool_messages() {
     assert_eq!(
         requests[0].messages,
         vec![
-            ModelMessage {
-                role: Role::Tool,
+            ModelMessage::AssistantToolCall { call: call.clone() },
+            ModelMessage::ToolResult {
+                call_id: "call-9".into(),
                 text: render_tool_result(&result),
             },
-            ModelMessage {
-                role: Role::User,
-                text: "continue".into(),
+            ModelMessage::User {
+                text: "continue".into()
             },
         ]
     );
@@ -248,13 +275,49 @@ fn a_corrupt_tool_result_payload_fails_with_its_entry_ordinal() {
 }
 
 #[test]
+fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
+    let fixture = Fixture::new();
+    let result = ToolResult {
+        call_id: "call-9".into(),
+        tool_name: "bash".into(),
+        operation: "cargo test".into(),
+        execution_outcome: ExecutionOutcome::Completed,
+        effect_outcome: EffectOutcome::None,
+        termination: None,
+        exit_code: None,
+        bounded_output: None,
+        omission: None,
+        output_file: None,
+        output_unavailable: false,
+    };
+    let mut store = fixture.store();
+    let entry = store
+        .append_entry(
+            EntryKind::ToolResult,
+            &tool_result_payload(&result).unwrap(),
+            TimestampMs(1),
+        )
+        .unwrap();
+    let provider = RecordedProvider::default();
+    let mut runner = fixture.runner(provider.clone());
+    runner.submit("hello", TimestampMs(2)).unwrap();
+    let error = runner.run_turns(&mut || TimestampMs(3)).unwrap_err();
+    match error {
+        RunnerError::InvalidTranscript { ordinal } => assert_eq!(ordinal, entry.ordinal),
+        other => panic!("expected InvalidTranscript, got {other}"),
+    }
+}
+
+#[test]
 fn an_output_file_reference_without_a_registered_record_still_renders() {
     let fixture = Fixture::new();
     let result = ToolResult {
+        call_id: "call-1".into(),
         tool_name: "bash".into(),
         operation: "cargo test".into(),
         execution_outcome: ExecutionOutcome::Completed,
         effect_outcome: EffectOutcome::Committed,
+        termination: None,
         exit_code: Some(0),
         bounded_output: None,
         omission: None,
@@ -262,6 +325,7 @@ fn an_output_file_reference_without_a_registered_record_still_renders() {
             output_file_id: OutputFileId::new("never-registered").unwrap(),
             path: "never-registered.log".into(),
         }),
+        output_unavailable: false,
     };
     assert!(render_tool_result(&result).contains("Full output: never-registered.log"));
     let mut store = fixture.store();

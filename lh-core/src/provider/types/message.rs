@@ -1,12 +1,9 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    User,
-    Assistant,
-    Tool,
-}
+use super::tool_call::ToolCall;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ModelMessage {
-    pub role: Role,
-    pub text: String,
+pub enum ModelMessage {
+    User { text: String },
+    Assistant { text: String },
+    AssistantToolCall { call: ToolCall },
+    ToolResult { call_id: String, text: String },
 }
