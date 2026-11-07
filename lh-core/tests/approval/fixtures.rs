@@ -48,12 +48,13 @@ impl Fixture {
         }
     }
 
-    pub fn store(&self) -> SessionStore {
+    pub async fn store(&self) -> SessionStore {
         SessionStore::open(
             &lh_core::project_state::sessions_directory(&self.root),
             &self.id,
             TimestampMs(0),
         )
+        .await
         .unwrap()
     }
 
@@ -61,7 +62,7 @@ impl Fixture {
         ApprovalGate::new(&self.root)
     }
 
-    pub fn call_entry(&self, store: &mut SessionStore) -> EntryOrdinal {
+    pub async fn call_entry(&self, store: &mut SessionStore) -> EntryOrdinal {
         let call = ToolCall {
             call_id: "call-1".into(),
             tool_name: "bash".into(),
@@ -73,6 +74,7 @@ impl Fixture {
                 &tool_call_payload(&call).unwrap(),
                 TimestampMs(1),
             )
+            .await
             .unwrap()
             .ordinal
     }
@@ -134,8 +136,9 @@ impl ScriptedReviewer {
     }
 }
 
+#[async_trait::async_trait]
 impl Reviewer for ScriptedReviewer {
-    fn review(&mut self, request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
+    async fn review(&mut self, request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
         self.records.lock().unwrap().push(ReviewRecord {
             action: request.action.clone(),
             working_directory: request.working_directory.to_path_buf(),
@@ -176,8 +179,9 @@ impl ScriptedAnswerer {
     }
 }
 
+#[async_trait::async_trait]
 impl Answerer for ScriptedAnswerer {
-    fn decide(&mut self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
+    async fn decide(&mut self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
         self.prompts.lock().unwrap().push(PromptRecord {
             action: prompt.action.clone(),
             verdict: prompt.verdict.clone(),
@@ -203,8 +207,9 @@ impl ScriptedProvider {
     }
 }
 
+#[async_trait::async_trait]
 impl Provider for ScriptedProvider {
-    fn complete(&mut self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&mut self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         self.responses
             .pop_front()
             .ok_or_else(|| ProviderError::new("provider script exhausted"))
@@ -219,9 +224,10 @@ pub fn bash_call(command: &str) -> ToolCall {
     }
 }
 
-pub fn tool_results(store: &SessionStore) -> Vec<ToolResult> {
+pub async fn tool_results(store: &SessionStore) -> Vec<ToolResult> {
     store
         .entries_after(None, 100.try_into().unwrap())
+        .await
         .unwrap()
         .into_iter()
         .filter(|entry| entry.kind == EntryKind::ToolResult)

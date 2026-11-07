@@ -44,8 +44,10 @@ impl Fixture {
         }
     }
 
-    pub(crate) fn store(&self) -> SessionStore {
-        SessionStore::open(&self.sessions, &self.id, TimestampMs(0)).unwrap()
+    pub(crate) async fn store(&self) -> SessionStore {
+        SessionStore::open(&self.sessions, &self.id, TimestampMs(0))
+            .await
+            .unwrap()
     }
 
     pub(crate) fn signal(&self, name: &str) -> PathBuf {
@@ -98,10 +100,6 @@ pub(crate) fn wait_for(path: &Path, what: &str) {
     panic!("timed out waiting for {what} at {}", path.display());
 }
 
-pub(crate) fn read_signal(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|error| error.to_string())
-}
-
 #[derive(Clone)]
 pub(crate) struct ResponseStub {
     pub(crate) text: &'static str,
@@ -121,8 +119,9 @@ impl ResponseStub {
     }
 }
 
+#[async_trait::async_trait]
 impl Provider for ResponseStub {
-    fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         self.requests.lock().unwrap().push(request.clone());
         Ok(ModelResponse {
             text: Some(self.text.into()),

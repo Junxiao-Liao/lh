@@ -1,70 +1,85 @@
-use rusqlite::{Connection, OptionalExtension, Row, params};
-
-use super::super::{EntryOrdinal, TimestampMs};
+use super::super::{EntryOrdinal, TimestampMs, schema::LiveContextRow};
 use super::types::{ContextReason, ContextSeq, LiveContext};
 
-pub(crate) fn start(
-    connection: &Connection,
+pub(crate) async fn start(
+    db: &mut toasty::Db,
     entry: EntryOrdinal,
     reason: ContextReason,
     now: TimestampMs,
-) -> rusqlite::Result<LiveContext> {
-    connection.query_row(
-        "INSERT INTO live_context (start_entry, reason, started_at_ms) VALUES (?1, ?2, ?3)
-             RETURNING context_seq, start_entry, reason, started_at_ms, completed_at_ms",
-        params![entry, reason, now],
-        context_row,
-    )
+) -> toasty::Result<LiveContext> {
+    let row = toasty::create!(LiveContextRow {
+        start_entry: entry,
+        reason,
+        started_at_ms: now,
+    })
+    .exec(db)
+    .await?;
+    Ok(row.into())
 }
 
-pub(crate) fn complete(
-    connection: &Connection,
+pub(crate) async fn complete(
+    db: &mut toasty::Db,
     sequence: ContextSeq,
     now: TimestampMs,
-) -> rusqlite::Result<Option<LiveContext>> {
-    connection
-        .query_row(
-            "UPDATE live_context SET completed_at_ms = ?1
-             WHERE context_seq = ?2 AND completed_at_ms IS NULL
-             RETURNING context_seq, start_entry, reason, started_at_ms, completed_at_ms",
-            params![now, sequence],
-            context_row,
-        )
-        .optional()
+) -> toasty::Result<Option<LiveContext>> {
+    let mut tx = db.transaction().await?;
+    let row = LiveContextRow::filter_by_context_seq(sequence.0)
+        .exec(&mut tx)
+        .await?
+        .into_iter()
+        .next();
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    if row.completed_at_ms.is_some() {
+        return Ok(None);
+    }
+    LiveContextRow::filter_by_context_seq(sequence.0)
+        .update()
+        .completed_at_ms(Some(now))
+        .exec(&mut tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Some(LiveContext {
+        sequence,
+        start_entry: row.start_entry,
+        reason: row.reason,
+        started_at: row.started_at_ms,
+        completed_at: Some(now),
+    }))
 }
 
-pub(crate) fn read(
-    connection: &Connection,
+pub(crate) async fn read(
+    db: &mut toasty::Db,
     sequence: ContextSeq,
-) -> rusqlite::Result<Option<LiveContext>> {
-    connection
-        .query_row(
-            "SELECT context_seq, start_entry, reason, started_at_ms, completed_at_ms
-             FROM live_context WHERE context_seq = ?1",
-            [sequence],
-            context_row,
-        )
-        .optional()
+) -> toasty::Result<Option<LiveContext>> {
+    let row = LiveContextRow::filter_by_context_seq(sequence.0)
+        .exec(db)
+        .await?
+        .into_iter()
+        .next();
+    Ok(row.map(Into::into))
 }
 
-pub(crate) fn open(connection: &Connection) -> rusqlite::Result<Option<LiveContext>> {
-    connection
-        .query_row(
-            "SELECT context_seq, start_entry, reason, started_at_ms, completed_at_ms
-             FROM live_context WHERE completed_at_ms IS NULL
-             ORDER BY context_seq DESC LIMIT 1",
-            [],
-            context_row,
-        )
-        .optional()
+pub(crate) async fn open(db: &mut toasty::Db) -> toasty::Result<Option<LiveContext>> {
+    let row = LiveContextRow::filter(LiveContextRow::fields().completed_at_ms().is_none())
+        .order_by(LiveContextRow::fields().context_seq().desc())
+        .limit(1)
+        .exec(db)
+        .await?
+        .into_iter()
+        .next();
+    Ok(row.map(Into::into))
 }
 
-fn context_row(row: &Row<'_>) -> rusqlite::Result<LiveContext> {
-    Ok(LiveContext {
-        sequence: row.get(0)?,
-        start_entry: row.get(1)?,
-        reason: row.get(2)?,
-        started_at: row.get(3)?,
-        completed_at: row.get(4)?,
-    })
+impl From<LiveContextRow> for LiveContext {
+    fn from(row: LiveContextRow) -> Self {
+        Self {
+            sequence: ContextSeq(row.context_seq),
+            start_entry: row.start_entry,
+            reason: row.reason,
+            started_at: row.started_at_ms,
+            completed_at: row.completed_at_ms,
+        }
+    }
 }

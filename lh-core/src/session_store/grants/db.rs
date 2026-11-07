@@ -1,71 +1,167 @@
-use rusqlite::{Connection, Row, params, types::Type};
-
-use super::super::TimestampMs;
+use super::super::{
+    TimestampMs,
+    schema::{GrantKindRow, ProjectGrantRow, SessionGrantRow},
+};
 use super::types::{GrantColumns, GrantId, GrantKind, GrantRow};
 
-pub(crate) fn insert(
-    connection: &Connection,
-    columns: &GrantColumns,
-    now: TimestampMs,
-) -> rusqlite::Result<GrantRow> {
-    connection.execute(
-        "INSERT OR IGNORE INTO session_grant
-             (kind, program, argument_prefix, path_scope, host, created_at_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            columns.kind.as_str(),
-            columns.program,
-            columns.argument_prefix,
-            columns.path_scope,
-            columns.host,
-            now
-        ],
-    )?;
-    connection.query_row(
-        "SELECT grant_id, kind, program, argument_prefix, path_scope, host, created_at_ms
-         FROM session_grant
-         WHERE kind = ?1
-           AND IFNULL(program, '') = IFNULL(?2, '')
-           AND IFNULL(argument_prefix, '') = IFNULL(?3, '')
-           AND IFNULL(path_scope, '') = IFNULL(?4, '')
-           AND IFNULL(host, '') = IFNULL(?5, '')",
-        params![
-            columns.kind.as_str(),
-            columns.program,
-            columns.argument_prefix,
-            columns.path_scope,
-            columns.host
-        ],
-        grant_row,
-    )
+pub(crate) mod session {
+    use super::*;
+
+    pub(crate) async fn insert(
+        db: &mut toasty::Db,
+        columns: &GrantColumns,
+        now: TimestampMs,
+    ) -> toasty::Result<GrantRow> {
+        let mut tx = db.transaction().await?;
+        let existing = SessionGrantRow::all().exec(&mut tx).await?;
+        let mut matched = None;
+        for row in existing {
+            let grant: GrantRow = row.into();
+            if grant.columns == *columns {
+                matched = Some(grant);
+                break;
+            }
+        }
+        let grant = match matched {
+            Some(grant) => grant,
+            None => {
+                let row = toasty::create!(SessionGrantRow {
+                    kind: GrantKindRow::from(columns.kind),
+                    program: columns.program.clone(),
+                    argument_prefix: columns.argument_prefix.clone(),
+                    path_scope: columns.path_scope.clone(),
+                    host: columns.host.clone(),
+                    created_at_ms: now,
+                })
+                .exec(&mut tx)
+                .await?;
+                row.into()
+            }
+        };
+        tx.commit().await?;
+        Ok(grant)
+    }
+
+    pub(crate) async fn list(db: &mut toasty::Db) -> toasty::Result<Vec<GrantRow>> {
+        let rows = SessionGrantRow::all()
+            .order_by(SessionGrantRow::fields().grant_id().asc())
+            .exec(db)
+            .await?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    pub(crate) async fn revoke(db: &mut toasty::Db, id: GrantId) -> toasty::Result<()> {
+        SessionGrantRow::filter_by_grant_id(id.0)
+            .delete()
+            .exec(db)
+            .await?;
+        Ok(())
+    }
+
+    impl From<SessionGrantRow> for GrantRow {
+        fn from(row: SessionGrantRow) -> Self {
+            Self {
+                id: GrantId(row.grant_id),
+                columns: GrantColumns {
+                    kind: row.kind.into(),
+                    program: row.program,
+                    argument_prefix: row.argument_prefix,
+                    path_scope: row.path_scope,
+                    host: row.host,
+                },
+                created_at: row.created_at_ms,
+            }
+        }
+    }
 }
 
-pub(crate) fn list(connection: &Connection) -> rusqlite::Result<Vec<GrantRow>> {
-    let mut statement = connection.prepare(
-        "SELECT grant_id, kind, program, argument_prefix, path_scope, host, created_at_ms
-         FROM session_grant ORDER BY grant_id",
-    )?;
-    statement.query_map([], grant_row)?.collect()
+pub(crate) mod project {
+    use super::*;
+
+    pub(crate) async fn insert(
+        db: &mut toasty::Db,
+        columns: &GrantColumns,
+        now: TimestampMs,
+    ) -> toasty::Result<GrantRow> {
+        let mut tx = db.transaction().await?;
+        let existing = ProjectGrantRow::all().exec(&mut tx).await?;
+        let mut matched = None;
+        for row in existing {
+            let grant: GrantRow = row.into();
+            if grant.columns == *columns {
+                matched = Some(grant);
+                break;
+            }
+        }
+        let grant = match matched {
+            Some(grant) => grant,
+            None => {
+                let row = toasty::create!(ProjectGrantRow {
+                    kind: GrantKindRow::from(columns.kind),
+                    program: columns.program.clone(),
+                    argument_prefix: columns.argument_prefix.clone(),
+                    path_scope: columns.path_scope.clone(),
+                    host: columns.host.clone(),
+                    created_at_ms: now,
+                })
+                .exec(&mut tx)
+                .await?;
+                row.into()
+            }
+        };
+        tx.commit().await?;
+        Ok(grant)
+    }
+
+    pub(crate) async fn list(db: &mut toasty::Db) -> toasty::Result<Vec<GrantRow>> {
+        let rows = ProjectGrantRow::all()
+            .order_by(ProjectGrantRow::fields().grant_id().asc())
+            .exec(db)
+            .await?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    pub(crate) async fn revoke(db: &mut toasty::Db, id: GrantId) -> toasty::Result<()> {
+        ProjectGrantRow::filter_by_grant_id(id.0)
+            .delete()
+            .exec(db)
+            .await?;
+        Ok(())
+    }
+
+    impl From<ProjectGrantRow> for GrantRow {
+        fn from(row: ProjectGrantRow) -> Self {
+            Self {
+                id: GrantId(row.grant_id),
+                columns: GrantColumns {
+                    kind: row.kind.into(),
+                    program: row.program,
+                    argument_prefix: row.argument_prefix,
+                    path_scope: row.path_scope,
+                    host: row.host,
+                },
+                created_at: row.created_at_ms,
+            }
+        }
+    }
 }
 
-pub(crate) fn revoke(connection: &Connection, id: GrantId) -> rusqlite::Result<()> {
-    connection.execute("DELETE FROM session_grant WHERE grant_id = ?1", [id])?;
-    Ok(())
+impl From<GrantKind> for GrantKindRow {
+    fn from(kind: GrantKind) -> Self {
+        match kind {
+            GrantKind::Command => Self::Command,
+            GrantKind::Path => Self::PathScope,
+            GrantKind::Egress => Self::Egress,
+        }
+    }
 }
 
-fn grant_row(row: &Row<'_>) -> rusqlite::Result<GrantRow> {
-    let kind: String = row.get(1)?;
-    let kind = GrantKind::parse(&kind)
-        .ok_or_else(|| rusqlite::Error::InvalidColumnType(1, "kind".into(), Type::Text))?;
-    Ok(GrantRow {
-        id: row.get(0)?,
-        columns: GrantColumns {
-            kind,
-            program: row.get(2)?,
-            argument_prefix: row.get(3)?,
-            path_scope: row.get(4)?,
-            host: row.get(5)?,
-        },
-        created_at: row.get(6)?,
-    })
+impl From<GrantKindRow> for GrantKind {
+    fn from(kind: GrantKindRow) -> Self {
+        match kind {
+            GrantKindRow::Command => Self::Command,
+            GrantKindRow::PathScope => Self::Path,
+            GrantKindRow::Egress => Self::Egress,
+        }
+    }
 }

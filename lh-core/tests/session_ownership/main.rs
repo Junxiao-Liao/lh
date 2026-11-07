@@ -4,21 +4,21 @@ mod harness;
 
 use checks::CHECKS;
 
-fn main() {
+#[tokio::main]
+async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("hold") => child::hold(&args[1], &args[2], &args[3]),
-        Some("probe") => child::probe(&args[1], &args[2], &args[3]),
-        Some("blocked") => child::blocked(&args[1], &args[2], &args[3]),
-        Some("tool-crash") => child::tool_crash(&args[1], &args[2], &args[3]),
-        _ => run_checks(),
+        Some("hold") => child::hold(&args[1], &args[2], &args[3]).await,
+        Some("blocked") => child::blocked(&args[1], &args[2], &args[3]).await,
+        Some("tool-crash") => child::tool_crash(&args[1], &args[2], &args[3]).await,
+        _ => run_checks().await,
     }
 }
 
-fn run_checks() {
+async fn run_checks() {
     let mut failures = 0;
     for (name, check) in CHECKS {
-        match check() {
+        match check().await {
             Ok(()) => println!("passed: {name}"),
             Err(failure) => {
                 failures += 1;

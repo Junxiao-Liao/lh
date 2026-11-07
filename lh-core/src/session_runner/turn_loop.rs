@@ -17,7 +17,6 @@ use crate::{
         Answerer, ApprovalGate, Reviewer, Termination, Tool, ToolCallContext, ToolRegistry,
         tool_call_payload, tool_result_payload,
     },
-    writer_lock::{LockError, OwnerGuard, WriterLock},
 };
 
 use super::{
@@ -26,6 +25,7 @@ use super::{
     interrupt::Interrupt,
     lost_result::reconcile_lost_results,
     model_request::model_request,
+    ownership::SessionOwnership,
     submit::{SubmitHandle, admit_input},
     text_payload::text_payload,
     title,
@@ -35,7 +35,7 @@ pub struct SessionRunner {
     sessions_directory: PathBuf,
     id: SessionId,
     store: SessionStore,
-    ownership: Arc<OwnerGuard>,
+    ownership: Arc<SessionOwnership>,
     provider: Box<dyn Provider>,
     tools: ToolRegistry,
     approval: ApprovalGate,
@@ -43,16 +43,17 @@ pub struct SessionRunner {
 }
 
 impl SessionRunner {
-    pub fn open(
+    pub async fn open(
         workspace_root: &Path,
         id: &SessionId,
         provider: Box<dyn Provider>,
         now: TimestampMs,
     ) -> Result<Self, RunnerError> {
         let sessions_directory = sessions_directory(workspace_root);
-        let lock = WriterLock::for_session(&sessions_directory, id);
-        let ownership = Arc::new(map_lock(lock.try_acquire())?);
-        let store = SessionStore::open(&sessions_directory, id, now)?;
+        let database = sessions_directory.join(format!("{}.db", id.as_str()));
+        let ownership = SessionOwnership::acquire(database)
+            .map_err(|lock_file| RunnerError::Busy { lock_file })?;
+        let store = SessionStore::open(&sessions_directory, id, now).await?;
         Ok(Self {
             sessions_directory,
             id: id.clone(),
@@ -81,32 +82,37 @@ impl SessionRunner {
         Interrupt::from_state(&self.interrupt_state)
     }
 
-    pub fn submit(&mut self, text: &str, now: TimestampMs) -> Result<DurableInput, RunnerError> {
-        admit_input(&mut self.store, text, now)
+    pub async fn submit(
+        &mut self,
+        text: &str,
+        now: TimestampMs,
+    ) -> Result<DurableInput, RunnerError> {
+        admit_input(&mut self.store, text, now).await
     }
 
-    pub fn submit_handle(&self, now: TimestampMs) -> Result<SubmitHandle, RunnerError> {
+    pub async fn submit_handle(&self, now: TimestampMs) -> Result<SubmitHandle, RunnerError> {
         SubmitHandle::open(
             &self.sessions_directory,
             &self.id,
             Arc::clone(&self.ownership),
             now,
         )
+        .await
     }
 
-    pub fn run_turns(
+    pub async fn run_turns(
         &mut self,
         now: &mut dyn FnMut() -> TimestampMs,
     ) -> Result<Vec<CompletedTurn>, RunnerError> {
         self.interrupt_state.store(false, Ordering::Relaxed);
-        reconcile_lost_results(&mut self.store, now)?;
+        reconcile_lost_results(&mut self.store, now).await?;
         let mut completed = Vec::new();
         loop {
-            let claimed = self.store.claim_pending_inputs(now())?;
+            let claimed = self.store.claim_pending_inputs(now()).await?;
             if claimed.is_empty() {
                 return Ok(completed);
             }
-            match self.run_turn(claimed, now)? {
+            match self.run_turn(claimed, now).await? {
                 Some(turn) => {
                     completed.push(turn);
                     if self.interrupt_state.load(Ordering::Relaxed) {
@@ -118,7 +124,7 @@ impl SessionRunner {
         }
     }
 
-    fn run_turn(
+    async fn run_turn(
         &mut self,
         claimed: Vec<ClaimedInput>,
         now: &mut dyn FnMut() -> TimestampMs,
@@ -126,27 +132,28 @@ impl SessionRunner {
         let mut user_entries: Vec<MessageEntry> =
             claimed.iter().map(|input| input.entry.clone()).collect();
         let mut leaf = claimed[claimed.len() - 1].entry.ordinal;
-        let start = self.context_start(leaf, now())?;
-        title::ensure_title(&mut self.store, now())?;
+        let start = self.context_start(leaf, now()).await?;
+        title::ensure_title(&mut self.store, now()).await?;
         loop {
             if self.interrupt_state.load(Ordering::Relaxed) {
                 return Ok(None);
             }
-            let request = model_request(&self.store, leaf, start)?;
+            let request = model_request(&self.store, leaf, start).await?;
             let ModelResponse { text, tool_calls } = self
                 .provider
                 .complete(&request)
+                .await
                 .map_err(RunnerError::from)?;
             if tool_calls.is_empty() {
                 let text = text.unwrap_or_default();
-                let assistant_entry = self.store.append_entry(
-                    EntryKind::AssistantMessage,
-                    &text_payload(&text)?,
-                    now(),
-                )?;
-                let boundary_entry =
-                    self.store
-                        .append_entry(EntryKind::TurnBoundary, "{}", now())?;
+                let assistant_entry = self
+                    .store
+                    .append_entry(EntryKind::AssistantMessage, &text_payload(&text)?, now())
+                    .await?;
+                let boundary_entry = self
+                    .store
+                    .append_entry(EntryKind::TurnBoundary, "{}", now())
+                    .await?;
                 return Ok(Some(CompletedTurn {
                     user_entries,
                     assistant_entry,
@@ -156,7 +163,8 @@ impl SessionRunner {
             if let Some(text) = text.filter(|text| !text.is_empty()) {
                 leaf = self
                     .store
-                    .append_entry(EntryKind::AssistantMessage, &text_payload(&text)?, now())?
+                    .append_entry(EntryKind::AssistantMessage, &text_payload(&text)?, now())
+                    .await?
                     .ordinal;
             }
             let mut interrupted = false;
@@ -165,28 +173,34 @@ impl SessionRunner {
                     interrupted = true;
                     break;
                 }
-                let entry = self.store.append_entry(
-                    EntryKind::ToolCall,
-                    &tool_call_payload(&call)
-                        .map_err(|source| RunnerError::PayloadEncode { source })?,
-                    now(),
-                )?;
+                let entry = self
+                    .store
+                    .append_entry(
+                        EntryKind::ToolCall,
+                        &tool_call_payload(&call)
+                            .map_err(|source| RunnerError::PayloadEncode { source })?,
+                        now(),
+                    )
+                    .await?;
                 let result = {
                     let mut context = ToolCallContext {
                         store: &mut self.store,
                         call_entry: entry.ordinal,
                         now: now(),
-                        interrupt: &self.interrupt_state,
+                        interrupt: Arc::clone(&self.interrupt_state),
                         approval: &mut self.approval,
                     };
-                    self.tools.execute(&call, &mut context)
+                    self.tools.execute(&call, &mut context).await
                 };
-                let result_entry = self.store.append_entry(
-                    EntryKind::ToolResult,
-                    &tool_result_payload(&result)
-                        .map_err(|source| RunnerError::PayloadEncode { source })?,
-                    now(),
-                )?;
+                let result_entry = self
+                    .store
+                    .append_entry(
+                        EntryKind::ToolResult,
+                        &tool_result_payload(&result)
+                            .map_err(|source| RunnerError::PayloadEncode { source })?,
+                        now(),
+                    )
+                    .await?;
                 leaf = result_entry.ordinal;
                 if matches!(result.termination, Some(Termination::Interrupted)) {
                     interrupted = true;
@@ -196,7 +210,7 @@ impl SessionRunner {
             if interrupted {
                 return Ok(None);
             }
-            let claimed_at_step = self.store.claim_pending_inputs(now())?;
+            let claimed_at_step = self.store.claim_pending_inputs(now()).await?;
             for input in claimed_at_step {
                 leaf = input.entry.ordinal;
                 user_entries.push(input.entry);
@@ -204,38 +218,32 @@ impl SessionRunner {
         }
     }
 
-    fn context_start(
+    async fn context_start(
         &mut self,
         leaf: EntryOrdinal,
         now: TimestampMs,
     ) -> Result<EntryOrdinal, RunnerError> {
-        if let Some(open) = self.store.open_live_context()? {
+        if let Some(open) = self.store.open_live_context().await? {
             return Ok(open.start_entry);
         }
-        let root = chain_root(&self.store, leaf)?;
+        let root = chain_root(&self.store, leaf).await?;
         self.store
-            .start_live_context(root, ContextReason::Creation, now)?;
+            .start_live_context(root, ContextReason::Creation, now)
+            .await?;
         Ok(root)
     }
 }
 
-fn chain_root(store: &SessionStore, leaf: EntryOrdinal) -> Result<EntryOrdinal, RunnerError> {
+async fn chain_root(store: &SessionStore, leaf: EntryOrdinal) -> Result<EntryOrdinal, RunnerError> {
     let mut current = leaf;
     loop {
         let entry = store
-            .entry(current)?
+            .entry(current)
+            .await?
             .ok_or(RunnerError::InvalidTranscript { ordinal: current })?;
         match entry.parent {
             Some(parent) => current = parent,
             None => return Ok(current),
         }
-    }
-}
-
-fn map_lock(result: Result<OwnerGuard, LockError>) -> Result<OwnerGuard, RunnerError> {
-    match result {
-        Ok(guard) => Ok(guard),
-        Err(LockError::Busy { path }) => Err(RunnerError::Busy { lock_file: path }),
-        Err(error) => Err(RunnerError::Lock(error)),
     }
 }

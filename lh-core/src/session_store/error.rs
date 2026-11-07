@@ -1,14 +1,14 @@
 use std::{error::Error, fmt, path::PathBuf};
 
-use rusqlite::Error as SqlError;
 use rust_i18n::t;
 
 use super::{
+    EntryOrdinal,
     input_queue::AdmissionSeq,
     live_contexts::ContextSeq,
     strings::{
         CONTEXT_NOT_OPEN, DATABASE, INPUT_NOT_PENDING, INVALID_ID, INVALID_OUTPUT_PATH,
-        INVALID_TITLE, SESSION_MISMATCH, UNEXPECTED_SCHEMA,
+        INVALID_PAYLOAD, INVALID_TITLE, SESSION_MISMATCH, UNEXPECTED_SCHEMA, UNKNOWN_ENTRY,
     },
 };
 
@@ -17,6 +17,10 @@ pub enum StoreError {
     InvalidId(String),
     InvalidOutputPath(String),
     InvalidTitle,
+    InvalidPayload,
+    UnknownEntry {
+        ordinal: EntryOrdinal,
+    },
     InputNotPending {
         sequence: AdmissionSeq,
     },
@@ -34,7 +38,7 @@ pub enum StoreError {
     Database {
         path: PathBuf,
         operation: String,
-        source: SqlError,
+        source: toasty::Error,
     },
 }
 
@@ -48,6 +52,10 @@ impl fmt::Display for StoreError {
                 write!(f, "{}", t!(INVALID_OUTPUT_PATH, path = format!("{path:?}")))
             }
             Self::InvalidTitle => write!(f, "{}", t!(INVALID_TITLE)),
+            Self::InvalidPayload => write!(f, "{}", t!(INVALID_PAYLOAD)),
+            Self::UnknownEntry { ordinal } => {
+                write!(f, "{}", t!(UNKNOWN_ENTRY, ordinal = ordinal.0))
+            }
             Self::InputNotPending { sequence } => {
                 write!(f, "{}", t!(INPUT_NOT_PENDING, sequence = sequence.0))
             }

@@ -8,7 +8,7 @@ use crate::{
 
 use super::{error::RunnerError, text_payload::entry_text};
 
-pub fn model_request(
+pub async fn model_request(
     store: &SessionStore,
     leaf: EntryOrdinal,
     start: EntryOrdinal,
@@ -20,7 +20,8 @@ pub fn model_request(
             break;
         }
         let entry = store
-            .entry(ordinal)?
+            .entry(ordinal)
+            .await?
             .ok_or(RunnerError::InvalidTranscript { ordinal })?;
         current = entry.parent;
         let message = match entry.kind {

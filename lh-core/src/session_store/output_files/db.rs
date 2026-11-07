@@ -1,35 +1,37 @@
-use rusqlite::{Connection, OptionalExtension, params};
+use super::super::schema::OutputFileRow;
+use super::types::{ByteCount, OutputFile, OutputFileId};
 
-use super::types::{OutputFile, OutputFileId};
-
-pub(crate) fn record(connection: &Connection, output: &OutputFile) -> rusqlite::Result<()> {
-    connection.execute(
-        "INSERT INTO output_file (output_file_id, path, byte_count, created_at_ms)
-             VALUES (?1, ?2, ?3, ?4)",
-        params![output.id, output.path, output.byte_count, output.created_at],
-    )?;
+pub(crate) async fn record(db: &mut toasty::Db, output: &OutputFile) -> toasty::Result<()> {
+    toasty::create!(OutputFileRow {
+        output_file_id: output.id.as_str(),
+        path: output.path.as_str(),
+        byte_count: output.byte_count.0,
+        created_at_ms: output.created_at,
+    })
+    .exec(db)
+    .await?;
     Ok(())
 }
 
-pub(crate) fn read(
-    connection: &Connection,
+pub(crate) async fn read(
+    db: &mut toasty::Db,
     id: &OutputFileId,
-) -> rusqlite::Result<Option<OutputFile>> {
-    connection
-        .query_row(
-            "SELECT output_file_id, path, byte_count, created_at_ms
-             FROM output_file WHERE output_file_id = ?1",
-            [id],
-            output_row,
-        )
-        .optional()
+) -> toasty::Result<Option<OutputFile>> {
+    let row = OutputFileRow::filter_by_output_file_id(id.as_str())
+        .exec(db)
+        .await?
+        .into_iter()
+        .next();
+    Ok(row.map(Into::into))
 }
 
-fn output_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OutputFile> {
-    Ok(OutputFile {
-        id: row.get(0)?,
-        path: row.get(1)?,
-        byte_count: row.get(2)?,
-        created_at: row.get(3)?,
-    })
+impl From<OutputFileRow> for OutputFile {
+    fn from(row: OutputFileRow) -> Self {
+        Self {
+            id: OutputFileId::trusted(row.output_file_id),
+            path: row.path,
+            byte_count: ByteCount(row.byte_count),
+            created_at: row.created_at_ms,
+        }
+    }
 }

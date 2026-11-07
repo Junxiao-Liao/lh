@@ -35,14 +35,16 @@ pub struct ReviewRequest<'a> {
     pub recent_hosts: &'a [String],
 }
 
+#[async_trait::async_trait]
 pub trait Reviewer: Send {
-    fn review(&mut self, request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError>;
+    async fn review(&mut self, request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError>;
 }
 
 pub struct FailClosedReviewer;
 
+#[async_trait::async_trait]
 impl Reviewer for FailClosedReviewer {
-    fn review(&mut self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
+    async fn review(&mut self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
         Err(ReviewError::new("no reviewer is configured"))
     }
 }

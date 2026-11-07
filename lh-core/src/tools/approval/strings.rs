@@ -7,7 +7,6 @@ pub(super) const GRANT_STORE_UNAVAILABLE: &str = "approval.grant_store_unavailab
 pub(super) const AUDIT_UNAVAILABLE: &str = "approval.audit_unavailable";
 
 pub(super) const PROJECT_GRANT_DATABASE: &str = "approval.project_grant.database";
-pub(super) const PROJECT_GRANT_UNEXPECTED_SCHEMA: &str = "approval.project_grant.unexpected_schema";
 pub(super) const PROJECT_GRANT_UNAVAILABLE: &str = "approval.project_grant.unavailable";
 
 pub(super) const OPERATION_OPEN: &str = "approval.operation.open";

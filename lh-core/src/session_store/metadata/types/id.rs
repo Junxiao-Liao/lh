@@ -1,5 +1,3 @@
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
-
 use crate::session_store::{StoreError, valid_id};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,16 +15,9 @@ impl SessionId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-}
 
-impl FromSql for SessionId {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        Self::new(value.as_str()?).map_err(|error| FromSqlError::Other(Box::new(error)))
-    }
-}
-
-impl ToSql for SessionId {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        self.0.to_sql()
+    pub(crate) fn trusted(value: String) -> Self {
+        debug_assert!(valid_id(&value));
+        Self(value)
     }
 }

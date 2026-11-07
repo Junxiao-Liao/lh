@@ -1,4 +1,3 @@
-use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, ValueRef};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as DeError};
 
 use crate::session_store::{StoreError, valid_id};
@@ -18,17 +17,10 @@ impl OutputFileId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-}
 
-impl FromSql for OutputFileId {
-    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
-        Self::new(value.as_str()?).map_err(|error| FromSqlError::Other(Box::new(error)))
-    }
-}
-
-impl ToSql for OutputFileId {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
-        self.0.to_sql()
+    pub(crate) fn trusted(value: String) -> Self {
+        debug_assert!(valid_id(&value));
+        Self(value)
     }
 }
 

@@ -1,5 +1,8 @@
 mod db;
 mod types;
 
-pub(super) use db::{insert, list, revoke};
+pub(crate) use db::project::{
+    insert as project_insert, list as project_list, revoke as project_revoke,
+};
+pub(super) use db::session::{insert, list, revoke};
 pub use types::{GrantColumns, GrantId, GrantKind, GrantRow};

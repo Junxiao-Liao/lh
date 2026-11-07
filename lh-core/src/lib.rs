@@ -7,7 +7,6 @@ pub mod provider;
 pub mod session_runner;
 pub mod session_store;
 pub mod tools;
-pub mod writer_lock;
 
 #[cfg(test)]
 mod tests {
@@ -18,7 +17,6 @@ mod tests {
         provider::ProviderError,
         session_runner::RunnerError,
         session_store::{EntryOrdinal, StoreError},
-        writer_lock::LockError,
     };
 
     #[test]
@@ -31,11 +29,15 @@ mod tests {
             "expected a directory at /work"
         );
         assert_eq!(
-            LockError::Busy {
-                path: PathBuf::from("/work/a.lock")
+            StoreError::InvalidPayload.to_string(),
+            "record payload must be valid JSON"
+        );
+        assert_eq!(
+            StoreError::UnknownEntry {
+                ordinal: EntryOrdinal(3)
             }
             .to_string(),
-            "session writer lock /work/a.lock is held by another owner"
+            "transcript entry 3 does not exist"
         );
         assert_eq!(
             RunnerError::EmptyInput.to_string(),

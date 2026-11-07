@@ -7,6 +7,8 @@ use std::{
     time::Duration,
 };
 
+use rust_i18n::t;
+
 use crate::{
     project_state::{session_output_directory, session_output_recorded_path},
     provider::ToolCall,
@@ -19,6 +21,8 @@ use super::{
     tool::{Tool, ToolCallContext},
     tool_result::{EffectOutcome, ExecutionOutcome, ToolResult},
 };
+
+use super::strings::TASK_FAILED;
 
 pub const DEFAULT_TIMEOUT_SECONDS: u64 = 120;
 
@@ -36,12 +40,13 @@ impl BashTool {
     }
 }
 
+#[async_trait::async_trait]
 impl Tool for BashTool {
     fn name(&self) -> &str {
         "bash"
     }
 
-    fn execute(&mut self, call: &ToolCall, context: &mut ToolCallContext<'_>) -> ToolResult {
+    async fn execute(&mut self, call: &ToolCall, context: &mut ToolCallContext<'_>) -> ToolResult {
         let arguments = match bash_arguments::parse_arguments(&call.arguments) {
             Ok(arguments) => arguments,
             Err(error) => return rejected_result(call, call.arguments.clone(), error.message()),
@@ -50,10 +55,10 @@ impl Tool for BashTool {
             command: arguments.command.clone(),
             working_directory: self.workspace_root.clone(),
         });
-        let decision =
-            context
-                .approval
-                .authorize(&action, context.store, context.call_entry, context.now);
+        let decision = context
+            .approval
+            .authorize(&action, context.store, context.call_entry, context.now)
+            .await;
         if let Decision::Denied { reason } = decision {
             return rejected_result(call, arguments.command.clone(), reason);
         }
@@ -65,14 +70,30 @@ impl Tool for BashTool {
         let file_name = format!("{file_stem}.log");
         let spool_path =
             session_output_directory(&self.workspace_root, &self.session_id).join(&file_name);
-        let mut run = bash_execution::run_command(
-            &arguments.command,
-            &self.workspace_root,
-            timeout,
-            context.interrupt,
-            &spool_path,
-            DEFAULT_OUTPUT_LIMITS,
-        );
+        let command = arguments.command.clone();
+        let working_directory = self.workspace_root.clone();
+        let interrupt = std::sync::Arc::clone(&context.interrupt);
+        let mut run = match tokio::task::spawn_blocking(move || {
+            bash_execution::run_command(
+                &command,
+                &working_directory,
+                timeout,
+                &interrupt,
+                &spool_path,
+                DEFAULT_OUTPUT_LIMITS,
+            )
+        })
+        .await
+        {
+            Ok(run) => run,
+            Err(_) => {
+                return rejected_result(
+                    call,
+                    arguments.command.clone(),
+                    t!(TASK_FAILED).to_string(),
+                );
+            }
+        };
         let bounded = bound_output(
             run.tail.window(),
             run.tail.window_starts_mid_line(),
@@ -84,7 +105,10 @@ impl Tool for BashTool {
             Some(spool) => match OutputFileId::new(&file_stem) {
                 Ok(id) => {
                     let recorded_path = session_output_recorded_path(&self.session_id, &file_name);
-                    match spool.finish(context.store, &id, &recorded_path, context.now) {
+                    match spool
+                        .finish(context.store, &id, &recorded_path, context.now)
+                        .await
+                    {
                         Ok(reference) => Some(reference),
                         Err(_) => {
                             run.spool_failed = true;

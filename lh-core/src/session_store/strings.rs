@@ -1,6 +1,8 @@
 pub(super) const INVALID_ID: &str = "session_store.invalid_id";
 pub(super) const INVALID_OUTPUT_PATH: &str = "session_store.invalid_output_path";
 pub(super) const INVALID_TITLE: &str = "session_store.invalid_title";
+pub(super) const INVALID_PAYLOAD: &str = "session_store.invalid_payload";
+pub(super) const UNKNOWN_ENTRY: &str = "session_store.unknown_entry";
 pub(super) const INPUT_NOT_PENDING: &str = "session_store.input_not_pending";
 pub(super) const CONTEXT_NOT_OPEN: &str = "session_store.context_not_open";
 pub(super) const UNEXPECTED_SCHEMA: &str = "session_store.unexpected_schema";
@@ -8,10 +10,7 @@ pub(super) const SESSION_MISMATCH: &str = "session_store.session_mismatch";
 pub(super) const DATABASE: &str = "session_store.database";
 
 pub(super) const OPERATION_OPEN: &str = "session_store.operation.open";
-pub(super) const OPERATION_CONFIGURE_CONNECTION: &str =
-    "session_store.operation.configure_connection";
 pub(super) const OPERATION_INITIALIZE: &str = "session_store.operation.initialize";
-pub(super) const OPERATION_CONFIGURE_JOURNAL: &str = "session_store.operation.configure_journal";
 pub(super) const OPERATION_READ_METADATA: &str = "session_store.operation.read_metadata";
 pub(super) const OPERATION_SET_TITLE: &str = "session_store.operation.set_title";
 pub(super) const OPERATION_SET_ACTIVE_LEAF: &str = "session_store.operation.set_active_leaf";

@@ -6,23 +6,25 @@ use crate::{
 
 use super::error::RunnerError;
 
-pub fn reconcile_lost_results(
+pub async fn reconcile_lost_results(
     store: &mut SessionStore,
     now: &mut dyn FnMut() -> TimestampMs,
 ) -> Result<(), RunnerError> {
-    let Some(leaf) = store.metadata()?.active_leaf else {
+    let Some(leaf) = store.metadata().await?.active_leaf else {
         return Ok(());
     };
-    let tail = incomplete_turn_entries(store, leaf)?;
+    let tail = incomplete_turn_entries(store, leaf).await?;
     for call in dangling_calls(&tail) {
         let payload = tool_result_payload(&lost_tool_result(&call))
             .map_err(|source| RunnerError::PayloadEncode { source })?;
-        store.append_entry(EntryKind::ToolResult, &payload, now())?;
+        store
+            .append_entry(EntryKind::ToolResult, &payload, now())
+            .await?;
     }
     Ok(())
 }
 
-fn incomplete_turn_entries(
+async fn incomplete_turn_entries(
     store: &SessionStore,
     leaf: EntryOrdinal,
 ) -> Result<Vec<MessageEntry>, RunnerError> {
@@ -30,7 +32,8 @@ fn incomplete_turn_entries(
     let mut current = Some(leaf);
     while let Some(ordinal) = current {
         let entry = store
-            .entry(ordinal)?
+            .entry(ordinal)
+            .await?
             .ok_or(RunnerError::InvalidTranscript { ordinal })?;
         current = entry.parent;
         if entry.kind == EntryKind::TurnBoundary {

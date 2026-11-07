@@ -20,7 +20,6 @@ use lh_core::{
         AdmissionSeq, ContextReason, EntryKind, InputState, SessionId, SessionStore, TimestampMs,
     },
 };
-use rusqlite::Connection;
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
@@ -48,16 +47,29 @@ impl Fixture {
         }
     }
 
-    fn store(&self) -> SessionStore {
-        SessionStore::open(&self.sessions, &self.id, TimestampMs(0)).unwrap()
+    async fn store(&self) -> SessionStore {
+        SessionStore::open(&self.sessions, &self.id, TimestampMs(0))
+            .await
+            .unwrap()
     }
 
     fn db(&self) -> PathBuf {
         self.sessions.join(format!("{}.db", self.id.as_str()))
     }
 
-    fn runner(&self, provider: StubProvider) -> SessionRunner {
-        SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1)).unwrap()
+    async fn raw(&self) -> turso::Connection {
+        turso::Builder::new_local(self.db().to_str().unwrap())
+            .build()
+            .await
+            .unwrap()
+            .connect()
+            .unwrap()
+    }
+
+    async fn runner(&self, provider: StubProvider) -> SessionRunner {
+        SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1))
+            .await
+            .unwrap()
     }
 }
 
@@ -110,8 +122,9 @@ impl StubProvider {
     }
 }
 
+#[async_trait::async_trait]
 impl Provider for StubProvider {
-    fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         let step = {
             let mut state = self.state.lock().unwrap();
             state.requests.push(request.clone());
@@ -152,16 +165,16 @@ fn assistant(text: &str) -> ModelMessage {
     }
 }
 
-#[test]
-fn one_turn_records_context_title_and_boundary() {
+#[tokio::test]
+async fn one_turn_records_context_title_and_boundary() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![
         Step::Respond("first reply".into()),
         Step::Respond("second reply".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("hello there", TimestampMs(10)).unwrap();
-    let completed = runner.run_turns(&mut clock(20)).unwrap();
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("hello there", TimestampMs(10)).await.unwrap();
+    let completed = runner.run_turns(&mut clock(20)).await.unwrap();
     assert_eq!(completed.len(), 1);
     let turn = &completed[0];
     assert_eq!(
@@ -175,11 +188,11 @@ fn one_turn_records_context_title_and_boundary() {
     assert_eq!(turn.boundary_entry.kind, EntryKind::TurnBoundary);
     assert_eq!(stub.requests().len(), 1);
     assert_eq!(stub.requests()[0].messages, vec![user("hello there")]);
-    let store = fixture.store();
-    let metadata = store.metadata().unwrap();
+    let store = fixture.store().await;
+    let metadata = store.metadata().await.unwrap();
     assert_eq!(metadata.title.as_deref(), Some("hello there"));
     assert_eq!(metadata.active_leaf, Some(turn.boundary_entry.ordinal));
-    let input = store.input(AdmissionSeq(1)).unwrap().unwrap();
+    let input = store.input(AdmissionSeq(1)).await.unwrap().unwrap();
     assert_eq!(
         input.state,
         InputState::Delivered {
@@ -190,31 +203,38 @@ fn one_turn_records_context_title_and_boundary() {
     assert!(
         store
             .pending_inputs_after(None, 10.try_into().unwrap())
+            .await
             .unwrap()
             .is_empty()
     );
-    let context = store.open_live_context().unwrap().unwrap();
+    let context = store.open_live_context().await.unwrap().unwrap();
     assert_eq!(context.reason, ContextReason::Creation);
     assert_eq!(context.start_entry, turn.user_entries[0].ordinal);
     drop(runner);
 
-    let mut runner = fixture.runner(stub);
-    runner.submit("more", TimestampMs(30)).unwrap();
-    let completed = runner.run_turns(&mut clock(40)).unwrap();
+    let mut runner = fixture.runner(stub).await;
+    runner.submit("more", TimestampMs(30)).await.unwrap();
+    let completed = runner.run_turns(&mut clock(40)).await.unwrap();
     assert_eq!(completed.len(), 1);
-    let reopened_context = fixture.store().open_live_context().unwrap().unwrap();
+    let reopened_context = fixture
+        .store()
+        .await
+        .open_live_context()
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(reopened_context.sequence, context.sequence);
 }
 
-#[test]
-fn pending_inputs_promote_to_own_messages_in_one_turn() {
+#[tokio::test]
+async fn pending_inputs_promote_to_own_messages_in_one_turn() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![Step::Respond("reply".into())]);
-    let mut runner = fixture.runner(stub.clone());
+    let mut runner = fixture.runner(stub.clone()).await;
     for text in ["one", "two", "three"] {
-        runner.submit(text, TimestampMs(10)).unwrap();
+        runner.submit(text, TimestampMs(10)).await.unwrap();
     }
-    let completed = runner.run_turns(&mut clock(20)).unwrap();
+    let completed = runner.run_turns(&mut clock(20)).await.unwrap();
     assert_eq!(completed.len(), 1);
     let turn = &completed[0];
     let texts: Vec<_> = turn
@@ -224,7 +244,7 @@ fn pending_inputs_promote_to_own_messages_in_one_turn() {
         .collect();
     assert_eq!(texts, ["one", "two", "three"]);
     for (index, entry) in turn.user_entries.iter().enumerate() {
-        let input = store_input(&fixture, index as i64 + 1);
+        let input = store_input(&fixture, index as i64 + 1).await;
         assert_eq!(
             input.state,
             InputState::Delivered {
@@ -240,8 +260,8 @@ fn pending_inputs_promote_to_own_messages_in_one_turn() {
     );
 }
 
-#[test]
-fn mid_turn_input_rides_the_next_turn_as_its_own_message() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mid_turn_input_rides_the_next_turn_as_its_own_message() {
     let fixture = Fixture::new();
     let (called, called_rx) = mpsc::channel();
     let (release, release_rx) = mpsc::channel();
@@ -253,18 +273,21 @@ fn mid_turn_input_rides_the_next_turn_as_its_own_message() {
         },
         Step::Respond("second reply".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("first", TimestampMs(10)).unwrap();
-    let mut submitter = runner.submit_handle(TimestampMs(15)).unwrap();
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("first", TimestampMs(10)).await.unwrap();
+    let mut submitter = runner.submit_handle(TimestampMs(15)).await.unwrap();
     let handle = std::thread::spawn(move || {
-        let mut clock = clock(20);
-        runner.run_turns(&mut clock)
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async move {
+            let mut clock = clock(20);
+            runner.run_turns(&mut clock).await
+        })
     });
     called_rx
         .recv_timeout(Duration::from_secs(10))
         .expect("provider call started");
-    submitter.submit("second", TimestampMs(30)).unwrap();
-    submitter.submit("third", TimestampMs(31)).unwrap();
+    submitter.submit("second", TimestampMs(30)).await.unwrap();
+    submitter.submit("third", TimestampMs(31)).await.unwrap();
     drop(submitter);
     release.send(()).unwrap();
     let completed = handle.join().unwrap().unwrap();
@@ -292,127 +315,137 @@ fn mid_turn_input_rides_the_next_turn_as_its_own_message() {
     );
 }
 
-#[test]
-fn provider_failure_leaves_an_incomplete_turn_without_losing_input() {
+#[tokio::test]
+async fn provider_failure_leaves_an_incomplete_turn_without_losing_input() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![
         Step::Fail("network down".into()),
         Step::Respond("later reply".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("first", TimestampMs(10)).unwrap();
-    let error = runner.run_turns(&mut clock(20)).unwrap_err();
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("first", TimestampMs(10)).await.unwrap();
+    let error = runner.run_turns(&mut clock(20)).await.unwrap_err();
     assert!(
         matches!(error, RunnerError::Provider(ref failure) if failure.message == "network down")
     );
-    let store = fixture.store();
-    let entries = store.entries_after(None, 10.try_into().unwrap()).unwrap();
+    let store = fixture.store().await;
+    let entries = store
+        .entries_after(None, 10.try_into().unwrap())
+        .await
+        .unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].kind, EntryKind::UserMessage);
     assert!(
         store
             .pending_inputs_after(None, 10.try_into().unwrap())
+            .await
             .unwrap()
             .is_empty()
     );
     drop(store);
 
-    runner.submit("follow-up", TimestampMs(40)).unwrap();
-    let completed = runner.run_turns(&mut clock(50)).unwrap();
+    runner.submit("follow-up", TimestampMs(40)).await.unwrap();
+    let completed = runner.run_turns(&mut clock(50)).await.unwrap();
     assert_eq!(completed.len(), 1);
     let requests = stub.requests();
     assert_eq!(requests[1].messages, vec![user("first"), user("follow-up")]);
 }
 
-#[test]
-fn request_follows_the_active_branch_not_ordinal_order() {
+#[tokio::test]
+async fn request_follows_the_active_branch_not_ordinal_order() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![
         Step::Respond("first reply".into()),
         Step::Respond("branch reply".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("root", TimestampMs(10)).unwrap();
-    let first = runner.run_turns(&mut clock(20)).unwrap();
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("root", TimestampMs(10)).await.unwrap();
+    let first = runner.run_turns(&mut clock(20)).await.unwrap();
     let user_root = first[0].user_entries[0].ordinal;
-    let mut store = fixture.store();
+    let mut store = fixture.store().await;
     store
         .set_active_leaf(Some(user_root), TimestampMs(30))
+        .await
         .unwrap();
     drop(store);
-    runner.submit("branch", TimestampMs(40)).unwrap();
-    let completed = runner.run_turns(&mut clock(50)).unwrap();
+    runner.submit("branch", TimestampMs(40)).await.unwrap();
+    let completed = runner.run_turns(&mut clock(50)).await.unwrap();
     assert_eq!(completed.len(), 1);
     let requests = stub.requests();
     assert_eq!(requests[1].messages, vec![user("root"), user("branch")]);
 }
 
-#[test]
-fn claim_rolls_back_every_entry_and_delivery_on_failure() {
+#[tokio::test]
+async fn claim_rolls_back_every_entry_and_delivery_on_failure() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![Step::Respond("reply".into())]);
-    let mut runner = fixture.runner(stub);
-    runner.submit("one", TimestampMs(10)).unwrap();
-    runner.submit("two", TimestampMs(11)).unwrap();
-    let connection = Connection::open(fixture.db()).unwrap();
-    connection
-        .execute_batch(
-            "CREATE TRIGGER reject_second_entry BEFORE INSERT ON message_entry
-             WHEN (SELECT COUNT(*) FROM message_entry) >= 1
-             BEGIN SELECT RAISE(ABORT, 'injected failure'); END;",
-        )
-        .unwrap();
-    drop(connection);
-    assert!(runner.run_turns(&mut clock(20)).is_err());
-    let store = fixture.store();
+    let mut runner = fixture.runner(stub).await;
+    runner.submit("one", TimestampMs(10)).await.unwrap();
+    runner.submit("two", TimestampMs(11)).await.unwrap();
+    let raw = fixture.raw().await;
+    raw.execute(
+        "CREATE TRIGGER reject_second_entry BEFORE INSERT ON message_entry
+         WHEN (SELECT COUNT(*) FROM message_entry) >= 1
+         BEGIN SELECT RAISE(ABORT, 'injected failure'); END",
+        (),
+    )
+    .await
+    .unwrap();
+    drop(raw);
+    assert!(runner.run_turns(&mut clock(20)).await.is_err());
+    let store = fixture.store().await;
     assert!(
         store
             .entries_after(None, 10.try_into().unwrap())
+            .await
             .unwrap()
             .is_empty()
     );
     let pending: Vec<_> = store
         .pending_inputs_after(None, 10.try_into().unwrap())
+        .await
         .unwrap()
         .into_iter()
         .map(|input| input.payload)
         .collect();
     assert_eq!(pending.len(), 2);
     drop(store);
-    let connection = Connection::open(fixture.db()).unwrap();
-    connection
-        .execute_batch("DROP TRIGGER reject_second_entry;")
+    let raw = fixture.raw().await;
+    raw.execute("DROP TRIGGER reject_second_entry", ())
+        .await
         .unwrap();
-    drop(connection);
+    drop(raw);
 }
 
-#[test]
-fn empty_input_is_refused_without_admission() {
+#[tokio::test]
+async fn empty_input_is_refused_without_admission() {
     let fixture = Fixture::new();
-    let mut runner = fixture.runner(StubProvider::scripted(Vec::new()));
+    let mut runner = fixture.runner(StubProvider::scripted(Vec::new())).await;
     assert!(matches!(
-        runner.submit("", TimestampMs(10)),
+        runner.submit("", TimestampMs(10)).await,
         Err(RunnerError::EmptyInput)
     ));
-    let store = fixture.store();
+    let store = fixture.store().await;
     assert!(
         store
             .pending_inputs_after(None, 10.try_into().unwrap())
+            .await
             .unwrap()
             .is_empty()
     );
 }
 
-#[test]
-fn second_runner_in_the_same_process_is_refused_busy() {
+#[tokio::test]
+async fn second_runner_in_the_same_process_is_refused_busy() {
     let fixture = Fixture::new();
-    let runner = fixture.runner(StubProvider::scripted(Vec::new()));
+    let runner = fixture.runner(StubProvider::scripted(Vec::new())).await;
     let result = SessionRunner::open(
         &fixture.root,
         &fixture.id,
         Box::new(StubProvider::scripted(Vec::new())),
         TimestampMs(5),
-    );
+    )
+    .await;
     assert!(matches!(result, Err(RunnerError::Busy { .. })));
     drop(runner);
     SessionRunner::open(
@@ -421,31 +454,35 @@ fn second_runner_in_the_same_process_is_refused_busy() {
         Box::new(StubProvider::scripted(Vec::new())),
         TimestampMs(6),
     )
+    .await
     .unwrap();
 }
 
-#[test]
-fn title_comes_from_the_first_user_message_and_stays() {
+#[tokio::test]
+async fn title_comes_from_the_first_user_message_and_stays() {
     let fixture = Fixture::new();
     let long = "x".repeat(150);
     let stub = StubProvider::scripted(vec![Step::Respond("r1".into()), Step::Respond("r2".into())]);
-    let mut runner = fixture.runner(stub);
-    runner.submit(&long, TimestampMs(10)).unwrap();
-    runner.run_turns(&mut clock(20)).unwrap();
+    let mut runner = fixture.runner(stub).await;
+    runner.submit(&long, TimestampMs(10)).await.unwrap();
+    runner.run_turns(&mut clock(20)).await.unwrap();
     runner
         .submit("short second message", TimestampMs(30))
+        .await
         .unwrap();
-    runner.run_turns(&mut clock(40)).unwrap();
+    runner.run_turns(&mut clock(40)).await.unwrap();
     assert_eq!(
-        fixture.store().metadata().unwrap().title,
+        fixture.store().await.metadata().await.unwrap().title,
         Some("x".repeat(100))
     );
 }
 
-fn store_input(fixture: &Fixture, sequence: i64) -> lh_core::session_store::DurableInput {
+async fn store_input(fixture: &Fixture, sequence: i64) -> lh_core::session_store::DurableInput {
     fixture
         .store()
+        .await
         .input(AdmissionSeq(sequence))
+        .await
         .unwrap()
         .unwrap()
 }

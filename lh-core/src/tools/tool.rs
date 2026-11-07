@@ -1,4 +1,4 @@
-use std::{collections::HashMap, sync::atomic::AtomicBool};
+use std::{collections::HashMap, sync::Arc, sync::atomic::AtomicBool};
 
 use rust_i18n::t;
 
@@ -13,17 +13,18 @@ use super::{
     tool_result::{EffectOutcome, ExecutionOutcome, ToolResult},
 };
 
+#[async_trait::async_trait]
 pub trait Tool: Send {
     fn name(&self) -> &str;
 
-    fn execute(&mut self, call: &ToolCall, context: &mut ToolCallContext<'_>) -> ToolResult;
+    async fn execute(&mut self, call: &ToolCall, context: &mut ToolCallContext<'_>) -> ToolResult;
 }
 
 pub struct ToolCallContext<'a> {
     pub store: &'a mut SessionStore,
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
-    pub interrupt: &'a AtomicBool,
+    pub interrupt: Arc<AtomicBool>,
     pub approval: &'a mut ApprovalGate,
 }
 
@@ -48,9 +49,13 @@ impl ToolRegistry {
         self.tools.insert(tool.name().to_owned(), tool);
     }
 
-    pub fn execute(&mut self, call: &ToolCall, context: &mut ToolCallContext<'_>) -> ToolResult {
+    pub async fn execute(
+        &mut self,
+        call: &ToolCall,
+        context: &mut ToolCallContext<'_>,
+    ) -> ToolResult {
         match self.tools.get_mut(call.tool_name.as_str()) {
-            Some(tool) => tool.execute(call, context),
+            Some(tool) => tool.execute(call, context).await,
             None => unknown_tool_result(call),
         }
     }

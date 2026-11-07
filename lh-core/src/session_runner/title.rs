@@ -14,10 +14,10 @@ pub fn derived_title(text: &str) -> String {
     text.chars().take(TITLE_LIMIT).collect()
 }
 
-pub fn first_user_entry(store: &SessionStore) -> Result<Option<MessageEntry>, RunnerError> {
+pub async fn first_user_entry(store: &SessionStore) -> Result<Option<MessageEntry>, RunnerError> {
     let mut after = None;
     loop {
-        let entries = store.entries_after(after, page())?;
+        let entries = store.entries_after(after, page()).await?;
         if entries.is_empty() {
             return Ok(None);
         }
@@ -31,13 +31,13 @@ pub fn first_user_entry(store: &SessionStore) -> Result<Option<MessageEntry>, Ru
     }
 }
 
-pub fn ensure_title(store: &mut SessionStore, now: TimestampMs) -> Result<(), RunnerError> {
-    if store.metadata()?.title.is_some() {
+pub async fn ensure_title(store: &mut SessionStore, now: TimestampMs) -> Result<(), RunnerError> {
+    if store.metadata().await?.title.is_some() {
         return Ok(());
     }
-    if let Some(entry) = first_user_entry(store)? {
+    if let Some(entry) = first_user_entry(store).await? {
         let title = derived_title(entry_text(&entry)?);
-        store.set_title(&title, now)?;
+        store.set_title(&title, now).await?;
     }
     Ok(())
 }

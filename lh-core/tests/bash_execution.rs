@@ -46,18 +46,21 @@ impl Fixture {
         }
     }
 
-    fn store(&self) -> SessionStore {
+    async fn store(&self) -> SessionStore {
         SessionStore::open(
             &lh_core::project_state::sessions_directory(&self.root),
             &self.id,
             TimestampMs(0),
         )
+        .await
         .unwrap()
     }
 
-    fn runner(&self, provider: StubProvider) -> SessionRunner {
+    async fn runner(&self, provider: StubProvider) -> SessionRunner {
         let mut runner =
-            SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1)).unwrap();
+            SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1))
+                .await
+                .unwrap();
         runner.set_reviewer(Box::new(AllowAllReviewer));
         runner.register_tool(Box::new(BashTool::new(&self.root, self.id.as_str())));
         runner
@@ -66,8 +69,9 @@ impl Fixture {
 
 struct AllowAllReviewer;
 
+#[async_trait::async_trait]
 impl Reviewer for AllowAllReviewer {
-    fn review(&mut self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
+    async fn review(&mut self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
         Ok(Verdict::allow("stub reviewer"))
     }
 }
@@ -112,8 +116,9 @@ impl StubProvider {
     }
 }
 
+#[async_trait::async_trait]
 impl Provider for StubProvider {
-    fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         let step = {
             let mut state = self.state.lock().unwrap();
             state.requests.push(request.clone());
@@ -157,41 +162,45 @@ fn bash_call(call_id: &str, command: &str) -> Step {
     }
 }
 
-fn entries(fixture: &Fixture) -> Vec<lh_core::session_store::MessageEntry> {
+async fn entries(fixture: &Fixture) -> Vec<lh_core::session_store::MessageEntry> {
     fixture
         .store()
+        .await
         .entries_after(None, 100.try_into().unwrap())
+        .await
         .unwrap()
 }
 
-fn tool_results(fixture: &Fixture) -> Vec<(EntryOrdinal, ToolResult)> {
+async fn tool_results(fixture: &Fixture) -> Vec<(EntryOrdinal, ToolResult)> {
     entries(fixture)
+        .await
         .into_iter()
         .filter(|entry| entry.kind == EntryKind::ToolResult)
         .map(|entry| (entry.ordinal, payload_tool_result(&entry.payload).unwrap()))
         .collect()
 }
 
-fn tool_call_ordinals(fixture: &Fixture) -> Vec<EntryOrdinal> {
+async fn tool_call_ordinals(fixture: &Fixture) -> Vec<EntryOrdinal> {
     entries(fixture)
+        .await
         .into_iter()
         .filter(|entry| entry.kind == EntryKind::ToolCall)
         .map(|entry| entry.ordinal)
         .collect()
 }
 
-#[test]
-fn a_completed_command_claims_unknown_effects_and_exchanges_call_ids() {
+#[tokio::test]
+async fn a_completed_command_claims_unknown_effects_and_exchanges_call_ids() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![
         bash_call("call-1", "echo hello"),
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("run it", TimestampMs(10)).unwrap();
-    let completed = runner.run_turns(&mut clock(20)).unwrap();
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("run it", TimestampMs(10)).await.unwrap();
+    let completed = runner.run_turns(&mut clock(20)).await.unwrap();
     assert_eq!(completed.len(), 1);
-    let results = tool_results(&fixture);
+    let results = tool_results(&fixture).await;
     assert_eq!(results.len(), 1);
     let (_, result) = &results[0];
     assert_eq!(result.call_id, "call-1");
@@ -228,17 +237,17 @@ fn a_completed_command_claims_unknown_effects_and_exchanges_call_ids() {
     );
 }
 
-#[test]
-fn line_overflow_spools_the_complete_output_retrievably() {
+#[tokio::test]
+async fn line_overflow_spools_the_complete_output_retrievably() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![
         bash_call("call-1", "seq 1 3000"),
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("run it", TimestampMs(10)).unwrap();
-    runner.run_turns(&mut clock(20)).unwrap();
-    let (_, result) = &tool_results(&fixture)[0];
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("run it", TimestampMs(10)).await.unwrap();
+    runner.run_turns(&mut clock(20)).await.unwrap();
+    let (_, result) = &tool_results(&fixture).await[0];
     let omission = result.omission.as_ref().unwrap();
     assert_eq!(omission.reached_limit, ReachedLimit::Lines);
     assert_eq!(omission.omitted_lines, 1000);
@@ -249,7 +258,7 @@ fn line_overflow_spools_the_complete_output_retrievably() {
         format!(
             ".agents/sessions/{}/bash-{}.log",
             fixture.id.as_str(),
-            tool_call_ordinals(&fixture)[0].0
+            tool_call_ordinals(&fixture).await[0].0
         )
     );
     let spooled = fs::read(fixture.root.join(&output_file.path)).unwrap();
@@ -266,18 +275,18 @@ fn line_overflow_spools_the_complete_output_retrievably() {
     assert!(rendered.contains(&format!("Full output: {}", output_file.path)));
 }
 
-#[test]
-fn byte_overflow_with_a_giant_line_serves_an_explicit_partial_tail() {
+#[tokio::test]
+async fn byte_overflow_with_a_giant_line_serves_an_explicit_partial_tail() {
     let fixture = Fixture::new();
     let command = "head -c 200000 /dev/zero | tr '\\0' 'a'";
     let stub = StubProvider::scripted(vec![
         bash_call("call-1", command),
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("run it", TimestampMs(10)).unwrap();
-    runner.run_turns(&mut clock(20)).unwrap();
-    let (_, result) = &tool_results(&fixture)[0];
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("run it", TimestampMs(10)).await.unwrap();
+    runner.run_turns(&mut clock(20)).await.unwrap();
+    let (_, result) = &tool_results(&fixture).await[0];
     let omission = result.omission.as_ref().unwrap();
     assert_eq!(omission.reached_limit, ReachedLimit::Bytes);
     assert_eq!(omission.omitted_lines, 1);
@@ -294,8 +303,8 @@ fn byte_overflow_with_a_giant_line_serves_an_explicit_partial_tail() {
     assert!(rendered.contains("The first line shown is only the tail of a longer line."));
 }
 
-#[test]
-fn non_utf8_output_is_served_lossily_and_spooled_exactly() {
+#[tokio::test]
+async fn non_utf8_output_is_served_lossily_and_spooled_exactly() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![
         Step::Call {
@@ -313,10 +322,10 @@ fn non_utf8_output_is_served_lossily_and_spooled_exactly() {
         },
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("run it", TimestampMs(10)).unwrap();
-    runner.run_turns(&mut clock(20)).unwrap();
-    let results = tool_results(&fixture);
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("run it", TimestampMs(10)).await.unwrap();
+    runner.run_turns(&mut clock(20)).await.unwrap();
+    let results = tool_results(&fixture).await;
     assert_eq!(results.len(), 2);
     let (_, small) = &results[0];
     assert_eq!(small.call_id, "call-1");
@@ -335,23 +344,23 @@ fn non_utf8_output_is_served_lossily_and_spooled_exactly() {
     assert!(spooled.iter().all(|&byte| byte == 0xFF));
 }
 
-#[test]
-fn stdin_is_closed_so_a_reading_command_exits() {
+#[tokio::test]
+async fn stdin_is_closed_so_a_reading_command_exits() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![bash_call("call-1", "cat"), Step::Text("done".into())]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("run it", TimestampMs(10)).unwrap();
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("run it", TimestampMs(10)).await.unwrap();
     let started = std::time::Instant::now();
-    runner.run_turns(&mut clock(20)).unwrap();
+    runner.run_turns(&mut clock(20)).await.unwrap();
     assert!(started.elapsed() < Duration::from_secs(30));
-    let (_, result) = &tool_results(&fixture)[0];
+    let (_, result) = &tool_results(&fixture).await[0];
     assert_eq!(result.execution_outcome, ExecutionOutcome::Completed);
     assert_eq!(result.exit_code, Some(0));
     assert_eq!(result.bounded_output, None);
 }
 
-#[test]
-fn a_timeout_kills_the_command_and_its_descendants() {
+#[tokio::test]
+async fn a_timeout_kills_the_command_and_its_descendants() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![
         Step::Call {
@@ -365,10 +374,10 @@ fn a_timeout_kills_the_command_and_its_descendants() {
         },
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("run it", TimestampMs(10)).unwrap();
-    runner.run_turns(&mut clock(20)).unwrap();
-    let (_, result) = &tool_results(&fixture)[0];
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("run it", TimestampMs(10)).await.unwrap();
+    runner.run_turns(&mut clock(20)).await.unwrap();
+    let (_, result) = &tool_results(&fixture).await[0];
     assert_eq!(result.execution_outcome, ExecutionOutcome::Failed);
     assert_eq!(result.effect_outcome, EffectOutcome::Possible);
     assert_eq!(
@@ -382,20 +391,20 @@ fn a_timeout_kills_the_command_and_its_descendants() {
     assert_dead(grandchild);
 }
 
-#[test]
-fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incomplete_turn() {
+#[tokio::test]
+async fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incomplete_turn() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![bash_call("call-1", "sleep 30 & echo $!; sleep 30")]);
-    let mut runner = fixture.runner(stub.clone());
+    let mut runner = fixture.runner(stub.clone()).await;
     let interrupt = runner.interrupt();
-    runner.submit("run it", TimestampMs(10)).unwrap();
+    runner.submit("run it", TimestampMs(10)).await.unwrap();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(400));
         interrupt.request();
     });
-    let error = runner.run_turns(&mut clock(20)).unwrap_err();
+    let error = runner.run_turns(&mut clock(20)).await.unwrap_err();
     assert!(matches!(error, RunnerError::Interrupted));
-    let results = tool_results(&fixture);
+    let results = tool_results(&fixture).await;
     assert_eq!(results.len(), 1);
     let (_, result) = &results[0];
     assert_eq!(result.execution_outcome, ExecutionOutcome::Failed);
@@ -410,6 +419,7 @@ fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incomplete_tu
         .unwrap();
     assert_dead(grandchild);
     let kinds: Vec<EntryKind> = entries(&fixture)
+        .await
         .into_iter()
         .map(|entry| entry.kind)
         .collect();
@@ -425,9 +435,9 @@ fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incomplete_tu
 
     drop(runner);
     let stub = StubProvider::scripted(vec![Step::Text("resumed".into())]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("continue", TimestampMs(50)).unwrap();
-    let completed = runner.run_turns(&mut clock(60)).unwrap();
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("continue", TimestampMs(50)).await.unwrap();
+    let completed = runner.run_turns(&mut clock(60)).await.unwrap();
     assert_eq!(completed.len(), 1);
     let messages = &stub.requests()[0].messages;
     let described: Vec<String> = messages
@@ -448,8 +458,8 @@ fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incomplete_tu
     assert_eq!(described.len(), 4);
 }
 
-#[test]
-fn unknown_tools_and_invalid_arguments_are_rejected_without_running() {
+#[tokio::test]
+async fn unknown_tools_and_invalid_arguments_are_rejected_without_running() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![
         Step::Call {
@@ -469,11 +479,11 @@ fn unknown_tools_and_invalid_arguments_are_rejected_without_running() {
         },
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("run it", TimestampMs(10)).unwrap();
-    let completed = runner.run_turns(&mut clock(20)).unwrap();
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("run it", TimestampMs(10)).await.unwrap();
+    let completed = runner.run_turns(&mut clock(20)).await.unwrap();
     assert_eq!(completed.len(), 1);
-    let results = tool_results(&fixture);
+    let results = tool_results(&fixture).await;
     assert_eq!(results.len(), 3);
     for (index, (_, result)) in results.iter().enumerate() {
         assert_eq!(result.execution_outcome, ExecutionOutcome::Rejected);
@@ -495,21 +505,21 @@ fn unknown_tools_and_invalid_arguments_are_rejected_without_running() {
     assert!(!user_root.exists());
 }
 
-#[test]
-fn input_claimed_at_a_step_boundary_joins_the_running_turn() {
+#[tokio::test]
+async fn input_claimed_at_a_step_boundary_joins_the_running_turn() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![
         bash_call("call-1", "sleep 1; echo done"),
         Step::Text("finished".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone());
-    runner.submit("start", TimestampMs(10)).unwrap();
-    let mut submitter = runner.submit_handle(TimestampMs(15)).unwrap();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(200));
-        submitter.submit("steering", TimestampMs(30)).unwrap();
+    let mut runner = fixture.runner(stub.clone()).await;
+    runner.submit("start", TimestampMs(10)).await.unwrap();
+    let mut submitter = runner.submit_handle(TimestampMs(15)).await.unwrap();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        submitter.submit("steering", TimestampMs(30)).await.unwrap();
     });
-    let completed = runner.run_turns(&mut clock(40)).unwrap();
+    let completed = runner.run_turns(&mut clock(40)).await.unwrap();
     assert_eq!(completed.len(), 1);
     let texts: Vec<String> = completed[0]
         .user_entries

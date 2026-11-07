@@ -49,17 +49,20 @@ impl Fixture {
         }
     }
 
-    fn store(&self) -> SessionStore {
+    async fn store(&self) -> SessionStore {
         SessionStore::open(
             &lh_core::project_state::sessions_directory(&self.root),
             &self.id,
             TimestampMs(0),
         )
+        .await
         .unwrap()
     }
 
-    fn runner(&self, provider: RecordedProvider) -> SessionRunner {
-        SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1)).unwrap()
+    async fn runner(&self, provider: RecordedProvider) -> SessionRunner {
+        SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1))
+            .await
+            .unwrap()
     }
 }
 
@@ -74,8 +77,9 @@ struct RecordedProvider {
     requests: Arc<Mutex<Vec<ModelRequest>>>,
 }
 
+#[async_trait::async_trait]
 impl Provider for RecordedProvider {
-    fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         self.requests.lock().unwrap().push(request.clone());
         Ok(ModelResponse {
             text: Some("acknowledged".into()),
@@ -84,8 +88,8 @@ impl Provider for RecordedProvider {
     }
 }
 
-#[test]
-fn every_execution_and_effect_outcome_round_trips_through_storage() {
+#[tokio::test]
+async fn every_execution_and_effect_outcome_round_trips_through_storage() {
     let fixture = Fixture::new();
     let executions = [
         ExecutionOutcome::Completed,
@@ -101,7 +105,7 @@ fn every_execution_and_effect_outcome_round_trips_through_storage() {
         EffectOutcome::Possible,
         EffectOutcome::Unknown,
     ];
-    let mut store = fixture.store();
+    let mut store = fixture.store().await;
     let mut expected = Vec::new();
     let mut ordinals = Vec::new();
     for (i, execution_outcome) in executions.iter().enumerate() {
@@ -134,21 +138,22 @@ fn every_execution_and_effect_outcome_round_trips_through_storage() {
             let payload = tool_result_payload(&result).unwrap();
             let entry = store
                 .append_entry(EntryKind::ToolResult, &payload, TimestampMs(10))
+                .await
                 .unwrap();
             ordinals.push(entry.ordinal);
             expected.push(result);
         }
     }
-    let store = fixture.store();
+    let store = fixture.store().await;
     for (ordinal, result) in ordinals.into_iter().zip(expected) {
-        let entry = store.entry(ordinal).unwrap().unwrap();
+        let entry = store.entry(ordinal).await.unwrap().unwrap();
         assert_eq!(entry.kind, EntryKind::ToolResult);
         assert_eq!(payload_tool_result(&entry.payload).unwrap(), result);
     }
 }
 
-#[test]
-fn output_file_reference_round_trips_and_resolves() {
+#[tokio::test]
+async fn output_file_reference_round_trips_and_resolves() {
     let fixture = Fixture::new();
     let id = OutputFileId::new("run-1").unwrap();
     let output = OutputFile {
@@ -178,29 +183,30 @@ fn output_file_reference_round_trips_and_resolves() {
         }),
         output_unavailable: false,
     };
-    let mut store = fixture.store();
-    store.record_output_file(&output).unwrap();
+    let mut store = fixture.store().await;
+    store.record_output_file(&output).await.unwrap();
     let entry = store
         .append_entry(
             EntryKind::ToolResult,
             &tool_result_payload(&result).unwrap(),
             TimestampMs(11),
         )
+        .await
         .unwrap();
-    let store = fixture.store();
-    let stored = store.entry(entry.ordinal).unwrap().unwrap();
+    let store = fixture.store().await;
+    let stored = store.entry(entry.ordinal).await.unwrap().unwrap();
     let decoded = payload_tool_result(&stored.payload).unwrap();
     assert_eq!(decoded, result);
     let reference = decoded.output_file.as_ref().unwrap();
     assert_eq!(
-        store.output_file(&reference.output_file_id).unwrap(),
+        store.output_file(&reference.output_file_id).await.unwrap(),
         Some(output)
     );
     assert!(render_tool_result(&decoded).contains("Full output: run-1.out"));
 }
 
-#[test]
-fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
+#[tokio::test]
+async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
     let fixture = Fixture::new();
     let call = ToolCall {
         call_id: "call-9".into(),
@@ -220,13 +226,14 @@ fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
         output_file: None,
         output_unavailable: false,
     };
-    let mut store = fixture.store();
+    let mut store = fixture.store().await;
     store
         .append_entry(
             EntryKind::ToolCall,
             &tool_call_payload(&call).unwrap(),
             TimestampMs(1),
         )
+        .await
         .unwrap();
     store
         .append_entry(
@@ -234,11 +241,12 @@ fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
             &tool_result_payload(&result).unwrap(),
             TimestampMs(2),
         )
+        .await
         .unwrap();
     let provider = RecordedProvider::default();
-    let mut runner = fixture.runner(provider.clone());
-    runner.submit("continue", TimestampMs(3)).unwrap();
-    runner.run_turns(&mut || TimestampMs(4)).unwrap();
+    let mut runner = fixture.runner(provider.clone()).await;
+    runner.submit("continue", TimestampMs(3)).await.unwrap();
+    runner.run_turns(&mut || TimestampMs(4)).await.unwrap();
     let requests = provider.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert_eq!(
@@ -256,17 +264,18 @@ fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
     );
 }
 
-#[test]
-fn a_corrupt_tool_result_payload_fails_with_its_entry_ordinal() {
+#[tokio::test]
+async fn a_corrupt_tool_result_payload_fails_with_its_entry_ordinal() {
     let fixture = Fixture::new();
-    let mut store = fixture.store();
+    let mut store = fixture.store().await;
     let entry = store
         .append_entry(EntryKind::ToolResult, "{}", TimestampMs(1))
+        .await
         .unwrap();
     let provider = RecordedProvider::default();
-    let mut runner = fixture.runner(provider.clone());
-    runner.submit("hello", TimestampMs(2)).unwrap();
-    let error = runner.run_turns(&mut || TimestampMs(3)).unwrap_err();
+    let mut runner = fixture.runner(provider.clone()).await;
+    runner.submit("hello", TimestampMs(2)).await.unwrap();
+    let error = runner.run_turns(&mut || TimestampMs(3)).await.unwrap_err();
     match error {
         RunnerError::InvalidTranscript { ordinal } => assert_eq!(ordinal, entry.ordinal),
         other => panic!("expected InvalidTranscript, got {other}"),
@@ -274,8 +283,8 @@ fn a_corrupt_tool_result_payload_fails_with_its_entry_ordinal() {
     assert!(provider.requests.lock().unwrap().is_empty());
 }
 
-#[test]
-fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
+#[tokio::test]
+async fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
     let fixture = Fixture::new();
     let result = ToolResult {
         call_id: "call-9".into(),
@@ -290,26 +299,27 @@ fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
         output_file: None,
         output_unavailable: false,
     };
-    let mut store = fixture.store();
+    let mut store = fixture.store().await;
     let entry = store
         .append_entry(
             EntryKind::ToolResult,
             &tool_result_payload(&result).unwrap(),
             TimestampMs(1),
         )
+        .await
         .unwrap();
     let provider = RecordedProvider::default();
-    let mut runner = fixture.runner(provider.clone());
-    runner.submit("hello", TimestampMs(2)).unwrap();
-    let error = runner.run_turns(&mut || TimestampMs(3)).unwrap_err();
+    let mut runner = fixture.runner(provider.clone()).await;
+    runner.submit("hello", TimestampMs(2)).await.unwrap();
+    let error = runner.run_turns(&mut || TimestampMs(3)).await.unwrap_err();
     match error {
         RunnerError::InvalidTranscript { ordinal } => assert_eq!(ordinal, entry.ordinal),
         other => panic!("expected InvalidTranscript, got {other}"),
     }
 }
 
-#[test]
-fn an_output_file_reference_without_a_registered_record_still_renders() {
+#[tokio::test]
+async fn an_output_file_reference_without_a_registered_record_still_renders() {
     let fixture = Fixture::new();
     let result = ToolResult {
         call_id: "call-1".into(),
@@ -328,18 +338,20 @@ fn an_output_file_reference_without_a_registered_record_still_renders() {
         output_unavailable: false,
     };
     assert!(render_tool_result(&result).contains("Full output: never-registered.log"));
-    let mut store = fixture.store();
+    let mut store = fixture.store().await;
     store
         .append_entry(
             EntryKind::ToolResult,
             &tool_result_payload(&result).unwrap(),
             TimestampMs(1),
         )
+        .await
         .unwrap();
-    let store = fixture.store();
+    let store = fixture.store().await;
     assert_eq!(
         store
             .output_file(&OutputFileId::new("never-registered").unwrap())
+            .await
             .unwrap(),
         None
     );

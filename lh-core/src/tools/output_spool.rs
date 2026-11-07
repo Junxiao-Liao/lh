@@ -31,7 +31,7 @@ impl OutputSpool {
         Ok(())
     }
 
-    pub fn finish(
+    pub async fn finish(
         self,
         store: &mut SessionStore,
         output_file_id: &OutputFileId,
@@ -44,7 +44,7 @@ impl OutputSpool {
             byte_count: ByteCount(i64::try_from(self.bytes_written).unwrap_or(i64::MAX)),
             created_at,
         };
-        store.record_output_file(&output)?;
+        store.record_output_file(&output).await?;
         Ok(OutputFileReference {
             output_file_id: output.id,
             path: output.path,

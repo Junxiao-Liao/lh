@@ -6,13 +6,11 @@ use super::strings::{BUSY, EMPTY_INPUT, INTERRUPTED, INVALID_TRANSCRIPT, PAYLOAD
 use crate::{
     provider::ProviderError,
     session_store::{EntryOrdinal, StoreError},
-    writer_lock::LockError,
 };
 
 #[derive(Debug)]
 pub enum RunnerError {
     Busy { lock_file: PathBuf },
-    Lock(LockError),
     EmptyInput,
     Store(StoreError),
     Provider(ProviderError),
@@ -39,7 +37,6 @@ impl fmt::Display for RunnerError {
             Self::Busy { lock_file } => {
                 write!(f, "{}", t!(BUSY, lock_file = lock_file.display()))
             }
-            Self::Lock(source) => write!(f, "{source}"),
             Self::EmptyInput => write!(f, "{}", t!(EMPTY_INPUT)),
             Self::Store(source) => write!(f, "{source}"),
             Self::Provider(source) => write!(f, "{source}"),
@@ -57,7 +54,6 @@ impl fmt::Display for RunnerError {
 impl Error for RunnerError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::Lock(source) => Some(source),
             Self::Store(source) => Some(source),
             Self::Provider(source) => Some(source),
             Self::PayloadEncode { source } => Some(source),

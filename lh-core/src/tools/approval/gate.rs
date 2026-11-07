@@ -51,7 +51,7 @@ impl ApprovalGate {
         self.answerer = answerer;
     }
 
-    pub fn authorize(
+    pub async fn authorize(
         &mut self,
         action: &Action,
         store: &mut SessionStore,
@@ -60,19 +60,23 @@ impl ApprovalGate {
     ) -> Decision {
         let prepared = self.prepare(action);
         if let PolicyDecision::Allow(basis) = policy::evaluate(prepared.gate_outcome, None, None) {
-            return self.allow(store, call_entry, action, basis, None, now);
+            return self
+                .allow(store, call_entry, action, basis, None, now)
+                .await;
         }
-        let grants = match self.load_grants(store) {
+        let grants = match self.load_grants(store).await {
             Ok(grants) => grants,
             Err(_) => {
-                return self.deny(
-                    store,
-                    call_entry,
-                    action,
-                    AuditVerdict::Unavailable,
-                    t!(GRANT_STORE_UNAVAILABLE).to_string(),
-                    now,
-                );
+                return self
+                    .deny(
+                        store,
+                        call_entry,
+                        action,
+                        AuditVerdict::Unavailable,
+                        t!(GRANT_STORE_UNAVAILABLE).to_string(),
+                        now,
+                    )
+                    .await;
             }
         };
         let matching = match &prepared.grant_paths {
@@ -99,7 +103,9 @@ impl ApprovalGate {
         if let PolicyDecision::Allow(basis) =
             policy::evaluate(prepared.gate_outcome, matching, None)
         {
-            return self.allow(store, call_entry, action, basis, None, now);
+            return self
+                .allow(store, call_entry, action, basis, None, now)
+                .await;
         }
         let request = ReviewRequest {
             action,
@@ -108,38 +114,47 @@ impl ApprovalGate {
             recent_paths: &[],
             recent_hosts: &[],
         };
-        let verdict = match self.reviewer.review(&request) {
+        let verdict = match self.reviewer.review(&request).await {
             Ok(verdict) => verdict,
             Err(_) => {
-                return self.deny(
-                    store,
-                    call_entry,
-                    action,
-                    AuditVerdict::Unavailable,
-                    t!(REVIEW_UNAVAILABLE).to_string(),
-                    now,
-                );
+                return self
+                    .deny(
+                        store,
+                        call_entry,
+                        action,
+                        AuditVerdict::Unavailable,
+                        t!(REVIEW_UNAVAILABLE).to_string(),
+                        now,
+                    )
+                    .await;
             }
         };
         match policy::evaluate(prepared.gate_outcome, None, Some(&verdict)) {
-            PolicyDecision::Allow(basis) => self.allow(
-                store,
-                call_entry,
-                action,
-                basis,
-                Some(verdict.reason()),
-                now,
-            ),
-            PolicyDecision::Deny(reason) => self.deny(
-                store,
-                call_entry,
-                action,
-                AuditVerdict::Malformed,
-                reason,
-                now,
-            ),
+            PolicyDecision::Allow(basis) => {
+                self.allow(
+                    store,
+                    call_entry,
+                    action,
+                    basis,
+                    Some(verdict.reason()),
+                    now,
+                )
+                .await
+            }
+            PolicyDecision::Deny(reason) => {
+                self.deny(
+                    store,
+                    call_entry,
+                    action,
+                    AuditVerdict::Malformed,
+                    reason,
+                    now,
+                )
+                .await
+            }
             PolicyDecision::AskUser(verdict) => {
                 self.ask_user(action, &prepared, &verdict, store, call_entry, now)
+                    .await
             }
         }
     }
@@ -215,9 +230,16 @@ impl ApprovalGate {
         }
     }
 
-    fn load_grants(&mut self, store: &SessionStore) -> Result<Vec<GrantRecord>, StoreFailure> {
-        let session_rows = store.grants().map_err(|_| StoreFailure)?;
-        let project_rows = self.project_grants.grants().map_err(|_| StoreFailure)?;
+    async fn load_grants(
+        &mut self,
+        store: &SessionStore,
+    ) -> Result<Vec<GrantRecord>, StoreFailure> {
+        let session_rows = store.grants().await.map_err(|_| StoreFailure)?;
+        let project_rows = self
+            .project_grants
+            .grants()
+            .await
+            .map_err(|_| StoreFailure)?;
         let mut grants = Vec::with_capacity(session_rows.len() + project_rows.len());
         for row in session_rows {
             if let Ok(record) = GrantKey::from_row(&row, StoredGrantScope::Session) {
@@ -232,7 +254,7 @@ impl ApprovalGate {
         Ok(grants)
     }
 
-    fn ask_user(
+    async fn ask_user(
         &mut self,
         action: &Action,
         prepared: &PreparedAction,
@@ -262,97 +284,117 @@ impl ApprovalGate {
             scopes,
             grant_key: grant_key.as_ref().ok(),
         };
-        let answer = match self.answerer.decide(&prompt) {
+        let answer = match self.answerer.decide(&prompt).await {
             Ok(answer) => answer,
             Err(_) => {
-                return self.deny(
-                    store,
-                    call_entry,
-                    action,
-                    AuditVerdict::Unavailable,
-                    t!(ANSWER_UNAVAILABLE).to_string(),
-                    now,
-                );
-            }
-        };
-        match answer {
-            Answer::Reject => self.deny(
-                store,
-                call_entry,
-                action,
-                audit_verdict(verdict),
-                t!(REJECTED_WITH_REASON, reason = verdict.reason()).to_string(),
-                now,
-            ),
-            Answer::Once => self.allow(
-                store,
-                call_entry,
-                action,
-                AllowBasis::UserGrant {
-                    scope: GrantScope::Once,
-                    verdict: verdict.kind(),
-                },
-                Some(verdict.reason()),
-                now,
-            ),
-            Answer::Forever(scope) => {
-                let Ok(key) = grant_key else {
-                    return self.deny(
-                        store,
-                        call_entry,
-                        action,
-                        AuditVerdict::Unavailable,
-                        t!(GRANT_UNAVAILABLE).to_string(),
-                        now,
-                    );
-                };
-                if !scopes.contains(&scope.grant_scope()) {
-                    return self.deny(
+                return self
+                    .deny(
                         store,
                         call_entry,
                         action,
                         AuditVerdict::Unavailable,
                         t!(ANSWER_UNAVAILABLE).to_string(),
                         now,
-                    );
+                    )
+                    .await;
+            }
+        };
+        match answer {
+            Answer::Reject => {
+                self.deny(
+                    store,
+                    call_entry,
+                    action,
+                    audit_verdict(verdict),
+                    t!(REJECTED_WITH_REASON, reason = verdict.reason()).to_string(),
+                    now,
+                )
+                .await
+            }
+            Answer::Once => {
+                self.allow(
+                    store,
+                    call_entry,
+                    action,
+                    AllowBasis::UserGrant {
+                        scope: GrantScope::Once,
+                        verdict: verdict.kind(),
+                    },
+                    Some(verdict.reason()),
+                    now,
+                )
+                .await
+            }
+            Answer::Forever(scope) => {
+                let Ok(key) = grant_key else {
+                    return self
+                        .deny(
+                            store,
+                            call_entry,
+                            action,
+                            AuditVerdict::Unavailable,
+                            t!(GRANT_UNAVAILABLE).to_string(),
+                            now,
+                        )
+                        .await;
+                };
+                if !scopes.contains(&scope.grant_scope()) {
+                    return self
+                        .deny(
+                            store,
+                            call_entry,
+                            action,
+                            AuditVerdict::Unavailable,
+                            t!(ANSWER_UNAVAILABLE).to_string(),
+                            now,
+                        )
+                        .await;
                 }
                 let stored: Result<(), ()> = match scope {
                     StoredGrantScope::Session => store
                         .record_grant(&key.columns(), now)
+                        .await
                         .map(|_| ())
                         .map_err(|_| ()),
                     StoredGrantScope::Project => self
                         .project_grants
                         .record(&key.columns(), now)
+                        .await
                         .map(|_| ())
                         .map_err(|_| ()),
                 };
                 match stored {
-                    Ok(()) => self.allow(
-                        store,
-                        call_entry,
-                        action,
-                        AllowBasis::UserGrant {
-                            scope: scope.grant_scope(),
-                            verdict: verdict.kind(),
-                        },
-                        Some(verdict.reason()),
-                        now,
-                    ),
-                    Err(_) => self.deny(
-                        store,
-                        call_entry,
-                        action,
-                        AuditVerdict::Unavailable,
-                        t!(GRANT_STORE_UNAVAILABLE).to_string(),
-                        now,
-                    ),
+                    Ok(()) => {
+                        self.allow(
+                            store,
+                            call_entry,
+                            action,
+                            AllowBasis::UserGrant {
+                                scope: scope.grant_scope(),
+                                verdict: verdict.kind(),
+                            },
+                            Some(verdict.reason()),
+                            now,
+                        )
+                        .await
+                    }
+                    Err(_) => {
+                        self.deny(
+                            store,
+                            call_entry,
+                            action,
+                            AuditVerdict::Unavailable,
+                            t!(GRANT_STORE_UNAVAILABLE).to_string(),
+                            now,
+                        )
+                        .await
+                    }
                 }
             }
         }
     }
 
-    fn allow(
+    async fn allow(
         &mut self,
         store: &mut SessionStore,
         call_entry: EntryOrdinal,
@@ -370,7 +412,7 @@ impl ApprovalGate {
             outcome: AuditOutcome::Allowed.as_str().to_owned(),
             grant_scope: basis.grant_scope().map(|scope| scope.as_str().to_owned()),
         };
-        match store.record_approval_decision(&record, now) {
+        match store.record_approval_decision(&record, now).await {
             Ok(_) => Decision::Allowed { basis },
             Err(_) => Decision::Denied {
                 reason: t!(AUDIT_UNAVAILABLE).to_string(),
@@ -378,7 +420,7 @@ impl ApprovalGate {
         }
     }
 
-    fn deny(
+    async fn deny(
         &mut self,
         store: &mut SessionStore,
         call_entry: EntryOrdinal,
@@ -396,7 +438,7 @@ impl ApprovalGate {
             outcome: AuditOutcome::Denied.as_str().to_owned(),
             grant_scope: None,
         };
-        match store.record_approval_decision(&record, now) {
+        match store.record_approval_decision(&record, now).await {
             Ok(_) => Decision::Denied { reason },
             Err(_) => Decision::Denied {
                 reason: t!(AUDIT_UNAVAILABLE).to_string(),
