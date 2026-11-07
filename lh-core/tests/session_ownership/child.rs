@@ -11,7 +11,7 @@ use lh_core::{
     provider::{ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
     session_runner::{RunnerError, SessionRunner},
     session_store::{SessionId, TimestampMs},
-    tools::BashTool,
+    tools::{BashTool, ReviewError, ReviewRequest, Reviewer, Verdict},
 };
 
 use super::harness::ResponseStub;
@@ -95,6 +95,14 @@ impl Provider for BlockStub {
     }
 }
 
+struct AllowAllReviewer;
+
+impl Reviewer for AllowAllReviewer {
+    fn review(&mut self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
+        Ok(Verdict::allow("stub reviewer"))
+    }
+}
+
 pub(crate) struct ToolCallStub {
     pub(crate) command: String,
     pub(crate) called: PathBuf,
@@ -124,6 +132,7 @@ pub(crate) fn tool_crash(root: &str, id: &str, signals: &str) {
     };
     let mut runner =
         SessionRunner::open(Path::new(root), &id, Box::new(stub), TimestampMs(1)).unwrap();
+    runner.set_reviewer(Box::new(AllowAllReviewer));
     runner.register_tool(Box::new(BashTool::new(Path::new(root), id.as_str())));
     runner.submit("run the command", TimestampMs(2)).unwrap();
     fs::write(signals.join("ready"), b"").unwrap();

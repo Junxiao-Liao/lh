@@ -1,3 +1,4 @@
+mod approval;
 mod bash;
 mod output_bounds;
 mod output_spool;
@@ -10,6 +11,12 @@ mod tool_result_payload;
 mod tool_result_rendering;
 mod tool_result_status;
 
+pub use approval::{
+    Action, AllowBasis, Answer, AnswerError, Answerer, ApprovalGate, ApprovalPrompt, CommandAction,
+    Decision, EgressAction, ExecutionLocation, FailClosedReviewer, GrantKey, GrantRecord,
+    GrantScope, PathReadAction, ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest,
+    Reviewer, StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind,
+};
 pub use bash::{BashTool, DEFAULT_TIMEOUT_SECONDS};
 pub use output_bounds::{BoundedOutput, DEFAULT_OUTPUT_LIMITS, OutputLimits, bound_output};
 pub use output_spool::OutputSpool;

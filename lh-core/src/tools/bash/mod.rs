@@ -14,6 +14,7 @@ use crate::{
 };
 
 use super::{
+    Action, CommandAction, Decision,
     output_bounds::{DEFAULT_OUTPUT_LIMITS, bound_output},
     tool::{Tool, ToolCallContext},
     tool_result::{EffectOutcome, ExecutionOutcome, ToolResult},
@@ -43,8 +44,19 @@ impl Tool for BashTool {
     fn execute(&mut self, call: &ToolCall, context: &mut ToolCallContext<'_>) -> ToolResult {
         let arguments = match bash_arguments::parse_arguments(&call.arguments) {
             Ok(arguments) => arguments,
-            Err(error) => return rejected_result(call, error.message()),
+            Err(error) => return rejected_result(call, call.arguments.clone(), error.message()),
         };
+        let action = Action::Command(CommandAction {
+            command: arguments.command.clone(),
+            working_directory: self.workspace_root.clone(),
+        });
+        let decision =
+            context
+                .approval
+                .authorize(&action, context.store, context.call_entry, context.now);
+        if let Decision::Denied { reason } = decision {
+            return rejected_result(call, arguments.command.clone(), reason);
+        }
         let timeout = arguments
             .timeout_seconds
             .map(Duration::from_secs)
@@ -91,11 +103,11 @@ impl Tool for BashTool {
     }
 }
 
-fn rejected_result(call: &ToolCall, message: String) -> ToolResult {
+fn rejected_result(call: &ToolCall, operation: String, message: String) -> ToolResult {
     ToolResult {
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
-        operation: call.arguments.clone(),
+        operation,
         execution_outcome: ExecutionOutcome::Rejected,
         effect_outcome: EffectOutcome::None,
         termination: None,

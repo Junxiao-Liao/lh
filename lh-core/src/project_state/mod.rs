@@ -8,7 +8,10 @@ mod strings;
 mod workspace_root;
 
 pub use state_error::StateError;
-pub use state_paths::{session_output_directory, session_output_recorded_path, sessions_directory};
+pub use state_paths::{
+    project_config_database, session_output_directory, session_output_recorded_path,
+    sessions_directory,
+};
 pub use workspace_root::resolve_workspace_root;
 
 use std::path::{Path, PathBuf};

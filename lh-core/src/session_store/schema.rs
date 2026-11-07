@@ -3,12 +3,14 @@ use rusqlite::{Connection, TransactionBehavior, params};
 use super::{TimestampMs, metadata::SessionId};
 
 const SCHEMA: &str = include_str!("../../schema/session_records.sql");
-const TABLES: [&str; 5] = [
+const TABLES: [&str; 7] = [
     "message_entry",
     "session_metadata",
     "durable_input",
     "live_context",
     "output_file",
+    "session_grant",
+    "approval_decision",
 ];
 
 pub(super) enum Recognition {

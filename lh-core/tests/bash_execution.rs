@@ -17,8 +17,8 @@ use lh_core::{
     session_runner::{RunnerError, SessionRunner},
     session_store::{EntryKind, EntryOrdinal, SessionId, SessionStore, TimestampMs},
     tools::{
-        BashTool, EffectOutcome, ExecutionOutcome, ReachedLimit, Termination, ToolResult,
-        payload_tool_result, render_tool_result,
+        BashTool, EffectOutcome, ExecutionOutcome, ReachedLimit, ReviewError, ReviewRequest,
+        Reviewer, Termination, ToolResult, Verdict, payload_tool_result, render_tool_result,
     },
 };
 
@@ -58,8 +58,17 @@ impl Fixture {
     fn runner(&self, provider: StubProvider) -> SessionRunner {
         let mut runner =
             SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1)).unwrap();
+        runner.set_reviewer(Box::new(AllowAllReviewer));
         runner.register_tool(Box::new(BashTool::new(&self.root, self.id.as_str())));
         runner
+    }
+}
+
+struct AllowAllReviewer;
+
+impl Reviewer for AllowAllReviewer {
+    fn review(&mut self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
+        Ok(Verdict::allow("stub reviewer"))
     }
 }
 

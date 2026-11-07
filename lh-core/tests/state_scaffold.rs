@@ -122,7 +122,7 @@ fn state_scaffold_fresh_directory_gains_tree_and_clean_status() {
     let agents = ensure_state_tree(&root).unwrap();
     assert_eq!(agents, root.join(".agents"));
 
-    for directory in ["sessions", "permissions", "cache"] {
+    for directory in ["sessions", "cache"] {
         let ignore = format!(".agents/{directory}/.gitignore");
         assert_eq!(
             fixture.read(&ignore),
@@ -133,6 +133,10 @@ fn state_scaffold_fresh_directory_gains_tree_and_clean_status() {
     assert_eq!(
         fixture.read(".agents/.gitignore"),
         ".gitignore\nconfig.db*\n"
+    );
+    assert!(
+        !root.join(".agents/permissions").exists(),
+        "the scaffold must not create a permissions directory"
     );
 
     print_artifact(&fixture);
@@ -166,12 +170,16 @@ fn state_scaffold_existing_agents_content_is_preserved() {
         fixture.read(".agents/skills/demo/SKILL.md"),
         "---\nname: demo\n---\n\nBody.\n"
     );
-    for directory in ["sessions", "permissions", "cache"] {
+    for directory in ["sessions", "cache"] {
         assert!(
             root.join(".agents").join(directory).is_dir(),
             "{directory} is created"
         );
     }
+    assert!(
+        !root.join(".agents/permissions").exists(),
+        "the scaffold must not create a permissions directory"
+    );
     assert_eq!(fixture.read(".agents/cache/.gitignore"), "*\n");
 
     print_artifact(&fixture);

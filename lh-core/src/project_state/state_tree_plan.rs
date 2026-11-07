@@ -5,7 +5,7 @@ pub(crate) const ROOT_MARKER: &str = "AGENTS.md";
 pub(crate) const AGENTS_DIR: &str = ".agents";
 pub(crate) const SESSIONS_DIR: &str = "sessions";
 const GITIGNORE: &str = ".gitignore";
-const PRIVATE_DIRECTORIES: [&str; 3] = [SESSIONS_DIR, "permissions", "cache"];
+const PRIVATE_DIRECTORIES: [&str; 2] = [SESSIONS_DIR, "cache"];
 const PRIVATE_IGNORE_CONTENTS: &str = "*\n";
 const AGENTS_IGNORE_CONTENTS: &str = ".gitignore\nconfig.db*\n";
 
@@ -67,7 +67,6 @@ mod tests {
             [
                 "/project/.agents",
                 "/project/.agents/sessions",
-                "/project/.agents/permissions",
                 "/project/.agents/cache"
             ]
             .map(PathBuf::from)
@@ -86,7 +85,6 @@ mod tests {
             files,
             [
                 (Path::new("/project/.agents/sessions/.gitignore"), "*\n"),
-                (Path::new("/project/.agents/permissions/.gitignore"), "*\n"),
                 (Path::new("/project/.agents/cache/.gitignore"), "*\n"),
                 (
                     Path::new("/project/.agents/.gitignore"),

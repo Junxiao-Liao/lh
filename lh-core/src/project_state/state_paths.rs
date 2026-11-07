@@ -6,6 +6,10 @@ pub fn sessions_directory(workspace_root: &Path) -> PathBuf {
     workspace_root.join(AGENTS_DIR).join(SESSIONS_DIR)
 }
 
+pub fn project_config_database(workspace_root: &Path) -> PathBuf {
+    workspace_root.join(AGENTS_DIR).join("config.db")
+}
+
 pub fn session_output_directory(workspace_root: &Path, id: &str) -> PathBuf {
     sessions_directory(workspace_root).join(id)
 }

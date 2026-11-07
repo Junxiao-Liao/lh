@@ -14,7 +14,8 @@ use crate::{
         SessionId, SessionStore, TimestampMs,
     },
     tools::{
-        Termination, Tool, ToolCallContext, ToolRegistry, tool_call_payload, tool_result_payload,
+        Answerer, ApprovalGate, Reviewer, Termination, Tool, ToolCallContext, ToolRegistry,
+        tool_call_payload, tool_result_payload,
     },
     writer_lock::{LockError, OwnerGuard, WriterLock},
 };
@@ -37,6 +38,7 @@ pub struct SessionRunner {
     ownership: Arc<OwnerGuard>,
     provider: Box<dyn Provider>,
     tools: ToolRegistry,
+    approval: ApprovalGate,
     interrupt_state: Arc<AtomicBool>,
 }
 
@@ -58,12 +60,21 @@ impl SessionRunner {
             ownership,
             provider,
             tools: ToolRegistry::new(),
+            approval: ApprovalGate::new(workspace_root),
             interrupt_state: Arc::new(AtomicBool::new(false)),
         })
     }
 
     pub fn register_tool(&mut self, tool: Box<dyn Tool>) {
         self.tools.register(tool);
+    }
+
+    pub fn set_reviewer(&mut self, reviewer: Box<dyn Reviewer>) {
+        self.approval.set_reviewer(reviewer);
+    }
+
+    pub fn set_answerer(&mut self, answerer: Box<dyn Answerer>) {
+        self.approval.set_answerer(answerer);
     }
 
     pub fn interrupt(&self) -> Interrupt {
@@ -166,6 +177,7 @@ impl SessionRunner {
                         call_entry: entry.ordinal,
                         now: now(),
                         interrupt: &self.interrupt_state,
+                        approval: &mut self.approval,
                     };
                     self.tools.execute(&call, &mut context)
                 };

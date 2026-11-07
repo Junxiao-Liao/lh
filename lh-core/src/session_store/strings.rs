@@ -33,3 +33,10 @@ pub(super) const OPERATION_READ_OPEN_LIVE_CONTEXT: &str =
     "session_store.operation.read_open_live_context";
 pub(super) const OPERATION_RECORD_OUTPUT_FILE: &str = "session_store.operation.record_output_file";
 pub(super) const OPERATION_READ_OUTPUT_FILE: &str = "session_store.operation.read_output_file";
+pub(super) const OPERATION_RECORD_GRANT: &str = "session_store.operation.record_grant";
+pub(super) const OPERATION_LIST_GRANTS: &str = "session_store.operation.list_grants";
+pub(super) const OPERATION_REVOKE_GRANT: &str = "session_store.operation.revoke_grant";
+pub(super) const OPERATION_RECORD_APPROVAL_DECISION: &str =
+    "session_store.operation.record_approval_decision";
+pub(super) const OPERATION_LIST_APPROVAL_DECISIONS: &str =
+    "session_store.operation.list_approval_decisions";

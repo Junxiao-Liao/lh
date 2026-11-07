@@ -44,3 +44,50 @@ CREATE TABLE output_file (
     byte_count INTEGER NOT NULL CHECK (byte_count >= 0),
     created_at_ms INTEGER NOT NULL
 ) STRICT;
+
+CREATE TABLE session_grant (
+    grant_id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('command', 'path', 'egress')),
+    program TEXT,
+    argument_prefix TEXT,
+    path_scope TEXT,
+    host TEXT,
+    created_at_ms INTEGER NOT NULL,
+    CHECK (
+        (kind = 'command' AND program IS NOT NULL AND length(program) > 0
+            AND argument_prefix IS NOT NULL AND path_scope IS NOT NULL
+            AND length(path_scope) > 0 AND host IS NULL)
+        OR (kind = 'path' AND program IS NULL AND argument_prefix IS NULL
+            AND path_scope IS NOT NULL AND length(path_scope) > 0 AND host IS NULL)
+        OR (kind = 'egress' AND program IS NULL AND argument_prefix IS NULL
+            AND path_scope IS NULL AND host IS NOT NULL AND length(host) > 0)
+    )
+) STRICT;
+CREATE UNIQUE INDEX session_grant_natural_key ON session_grant (
+    kind,
+    IFNULL(program, ''),
+    IFNULL(argument_prefix, ''),
+    IFNULL(path_scope, ''),
+    IFNULL(host, '')
+);
+
+CREATE TABLE approval_decision (
+    decision_seq INTEGER PRIMARY KEY,
+    call_entry INTEGER NOT NULL REFERENCES message_entry(ordinal) ON DELETE RESTRICT,
+    action_kind TEXT NOT NULL CHECK (action_kind IN ('command', 'path', 'egress')),
+    resource TEXT NOT NULL CHECK (length(resource) > 0),
+    verdict TEXT NOT NULL CHECK (verdict IN (
+        'static_allow', 'stored_grant', 'reviewer_allow',
+        'reviewer_ask', 'reviewer_deny', 'unavailable', 'malformed'
+    )),
+    reason TEXT,
+    outcome TEXT NOT NULL CHECK (outcome IN ('allowed', 'denied')),
+    grant_scope TEXT CHECK (grant_scope IN ('once', 'session', 'project')),
+    created_at_ms INTEGER NOT NULL,
+    CHECK (grant_scope IS NULL OR outcome = 'allowed')
+) STRICT;
+CREATE INDEX approval_decision_call_entry ON approval_decision (call_entry);
+CREATE TRIGGER approval_decision_no_update BEFORE UPDATE ON approval_decision
+BEGIN SELECT RAISE(ABORT, 'approval decisions are append-only'); END;
+CREATE TRIGGER approval_decision_no_delete BEFORE DELETE ON approval_decision
+BEGIN SELECT RAISE(ABORT, 'approval decisions are append-only'); END;

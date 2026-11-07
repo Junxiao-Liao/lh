@@ -1,0 +1,230 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::{
+    collections::VecDeque,
+    fs,
+    path::PathBuf,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use lh_core::{
+    project_state::ensure_state_tree,
+    provider::{ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
+    session_store::{EntryKind, EntryOrdinal, SessionId, SessionStore, TimestampMs},
+    tools::{
+        Action, Answer, AnswerError, Answerer, ApprovalGate, ApprovalPrompt, CommandAction,
+        ExecutionLocation, GrantKey, GrantRecord, GrantScope, ReviewError, ReviewRequest, Reviewer,
+        ToolResult, Verdict, payload_tool_result, tool_call_payload,
+    },
+};
+
+static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+
+pub struct Fixture {
+    pub root: PathBuf,
+    pub id: SessionId,
+}
+
+impl Fixture {
+    pub fn new() -> Self {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let serial = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "lh-approval-{}-{time}-{serial}",
+            std::process::id()
+        ));
+        fs::create_dir(&root).unwrap();
+        ensure_state_tree(&root).unwrap();
+        Self {
+            root,
+            id: SessionId::new("approval").unwrap(),
+        }
+    }
+
+    pub fn store(&self) -> SessionStore {
+        SessionStore::open(
+            &lh_core::project_state::sessions_directory(&self.root),
+            &self.id,
+            TimestampMs(0),
+        )
+        .unwrap()
+    }
+
+    pub fn gate(&self) -> ApprovalGate {
+        ApprovalGate::new(&self.root)
+    }
+
+    pub fn call_entry(&self, store: &mut SessionStore) -> EntryOrdinal {
+        let call = ToolCall {
+            call_id: "call-1".into(),
+            tool_name: "bash".into(),
+            arguments: "{}".into(),
+        };
+        store
+            .append_entry(
+                EntryKind::ToolCall,
+                &tool_call_payload(&call).unwrap(),
+                TimestampMs(1),
+            )
+            .unwrap()
+            .ordinal
+    }
+
+    pub fn command(&self, command: &str) -> Action {
+        Action::Command(CommandAction {
+            command: command.into(),
+            working_directory: self.root.clone(),
+        })
+    }
+
+    pub fn write(&self, relative: &str, contents: &str) {
+        let path = self.root.join(relative);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(path, contents).unwrap();
+    }
+
+    pub fn project_database(&self) -> PathBuf {
+        self.root.join(".agents/config.db")
+    }
+
+    pub fn permissions_path(&self) -> PathBuf {
+        self.root.join(".agents/permissions")
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ReviewRecord {
+    pub action: Action,
+    pub working_directory: PathBuf,
+    pub grants: Vec<GrantRecord>,
+    pub recent_paths: Vec<PathBuf>,
+    pub recent_hosts: Vec<String>,
+}
+
+pub struct ScriptedReviewer {
+    verdicts: VecDeque<Result<Verdict, ReviewError>>,
+    records: Arc<Mutex<Vec<ReviewRecord>>>,
+}
+
+impl ScriptedReviewer {
+    pub fn new(verdicts: Vec<Result<Verdict, ReviewError>>) -> Self {
+        Self {
+            verdicts: verdicts.into(),
+            records: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    pub fn records(&self) -> Arc<Mutex<Vec<ReviewRecord>>> {
+        Arc::clone(&self.records)
+    }
+}
+
+impl Reviewer for ScriptedReviewer {
+    fn review(&mut self, request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
+        self.records.lock().unwrap().push(ReviewRecord {
+            action: request.action.clone(),
+            working_directory: request.working_directory.to_path_buf(),
+            grants: request.grants.to_vec(),
+            recent_paths: request.recent_paths.to_vec(),
+            recent_hosts: request.recent_hosts.to_vec(),
+        });
+        self.verdicts
+            .pop_front()
+            .unwrap_or_else(|| Err(ReviewError::new("review script exhausted")))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PromptRecord {
+    pub action: Action,
+    pub verdict: Verdict,
+    pub location: ExecutionLocation,
+    pub scopes: Vec<GrantScope>,
+    pub grant_key: Option<GrantKey>,
+}
+
+pub struct ScriptedAnswerer {
+    answers: VecDeque<Result<Answer, AnswerError>>,
+    prompts: Arc<Mutex<Vec<PromptRecord>>>,
+}
+
+impl ScriptedAnswerer {
+    pub fn new(answers: Vec<Result<Answer, AnswerError>>) -> Self {
+        Self {
+            answers: answers.into(),
+            prompts: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    pub fn prompts(&self) -> Arc<Mutex<Vec<PromptRecord>>> {
+        Arc::clone(&self.prompts)
+    }
+}
+
+impl Answerer for ScriptedAnswerer {
+    fn decide(&mut self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
+        self.prompts.lock().unwrap().push(PromptRecord {
+            action: prompt.action.clone(),
+            verdict: prompt.verdict.clone(),
+            location: prompt.location,
+            scopes: prompt.scopes.to_vec(),
+            grant_key: prompt.grant_key.cloned(),
+        });
+        self.answers
+            .pop_front()
+            .unwrap_or_else(|| Err(AnswerError::new("answer script exhausted")))
+    }
+}
+
+pub struct ScriptedProvider {
+    responses: VecDeque<ModelResponse>,
+}
+
+impl ScriptedProvider {
+    pub fn new(responses: Vec<ModelResponse>) -> Self {
+        Self {
+            responses: responses.into(),
+        }
+    }
+}
+
+impl Provider for ScriptedProvider {
+    fn complete(&mut self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+        self.responses
+            .pop_front()
+            .ok_or_else(|| ProviderError::new("provider script exhausted"))
+    }
+}
+
+pub fn bash_call(command: &str) -> ToolCall {
+    ToolCall {
+        call_id: "call-1".into(),
+        tool_name: "bash".into(),
+        arguments: serde_json::json!({ "command": command }).to_string(),
+    }
+}
+
+pub fn tool_results(store: &SessionStore) -> Vec<ToolResult> {
+    store
+        .entries_after(None, 100.try_into().unwrap())
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.kind == EntryKind::ToolResult)
+        .map(|entry| payload_tool_result(&entry.payload).unwrap())
+        .collect()
+}

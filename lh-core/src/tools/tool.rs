@@ -8,6 +8,7 @@ use crate::{
 };
 
 use super::{
+    approval::ApprovalGate,
     strings::{LOST_RESULT, UNKNOWN_TOOL},
     tool_result::{EffectOutcome, ExecutionOutcome, ToolResult},
 };
@@ -23,6 +24,7 @@ pub struct ToolCallContext<'a> {
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
     pub interrupt: &'a AtomicBool,
+    pub approval: &'a mut ApprovalGate,
 }
 
 pub struct ToolRegistry {

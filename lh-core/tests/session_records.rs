@@ -283,7 +283,7 @@ fn fresh_databases_initialize_and_reopening_is_idempotent() {
         .unwrap();
     drop(store);
     let connection = fixture.sql();
-    assert_eq!(user_table_count(&connection), 5);
+    assert_eq!(user_table_count(&connection), 7);
     assert_eq!(
         connection
             .pragma_query_value(None, "journal_mode", |row| row.get::<_, String>(0))

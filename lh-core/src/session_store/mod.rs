@@ -1,5 +1,7 @@
+mod approval_decisions;
 mod entry_tree;
 mod error;
+mod grants;
 mod input_queue;
 mod live_contexts;
 mod metadata;
@@ -8,8 +10,10 @@ mod schema;
 mod strings;
 mod types;
 
+pub use approval_decisions::{ApprovalDecision, NewApprovalDecision};
 pub use entry_tree::{EntryKind, EntryOrdinal, MessageEntry};
 pub use error::StoreError;
+pub use grants::{GrantColumns, GrantId, GrantKind, GrantRow};
 pub use input_queue::{AdmissionSeq, ClaimedInput, DurableInput, InputState};
 pub use live_contexts::{ContextReason, ContextSeq, LiveContext};
 pub use metadata::{SessionId, SessionMetadata};
@@ -29,11 +33,13 @@ use rust_i18n::t;
 use self::strings::{
     OPERATION_ADMIT_INPUT, OPERATION_APPEND_ENTRY, OPERATION_CLAIM_PENDING_INPUTS,
     OPERATION_COMPLETE_LIVE_CONTEXT, OPERATION_CONFIGURE_CONNECTION, OPERATION_CONFIGURE_JOURNAL,
-    OPERATION_DELIVER_INPUT, OPERATION_INITIALIZE, OPERATION_OPEN, OPERATION_PAGE_ENTRIES,
-    OPERATION_PAGE_PENDING_INPUTS, OPERATION_READ_ENTRY, OPERATION_READ_INPUT,
-    OPERATION_READ_LIVE_CONTEXT, OPERATION_READ_METADATA, OPERATION_READ_OPEN_LIVE_CONTEXT,
-    OPERATION_READ_OUTPUT_FILE, OPERATION_RECORD_OUTPUT_FILE, OPERATION_SET_ACTIVE_LEAF,
-    OPERATION_SET_TITLE, OPERATION_START_LIVE_CONTEXT,
+    OPERATION_DELIVER_INPUT, OPERATION_INITIALIZE, OPERATION_LIST_APPROVAL_DECISIONS,
+    OPERATION_LIST_GRANTS, OPERATION_OPEN, OPERATION_PAGE_ENTRIES, OPERATION_PAGE_PENDING_INPUTS,
+    OPERATION_READ_ENTRY, OPERATION_READ_INPUT, OPERATION_READ_LIVE_CONTEXT,
+    OPERATION_READ_METADATA, OPERATION_READ_OPEN_LIVE_CONTEXT, OPERATION_READ_OUTPUT_FILE,
+    OPERATION_RECORD_APPROVAL_DECISION, OPERATION_RECORD_GRANT, OPERATION_RECORD_OUTPUT_FILE,
+    OPERATION_REVOKE_GRANT, OPERATION_SET_ACTIVE_LEAF, OPERATION_SET_TITLE,
+    OPERATION_START_LIVE_CONTEXT,
 };
 
 pub struct SessionStore {
@@ -279,6 +285,49 @@ impl SessionStore {
         output_files::read(&self.connection, id).map_err(failure(
             &self.database,
             t!(OPERATION_READ_OUTPUT_FILE, id = format!("{id:?}")).to_string(),
+        ))
+    }
+
+    pub fn record_grant(
+        &mut self,
+        columns: &GrantColumns,
+        now: TimestampMs,
+    ) -> Result<GrantRow, StoreError> {
+        grants::insert(&self.connection, columns, now).map_err(failure(
+            &self.database,
+            t!(OPERATION_RECORD_GRANT, kind = columns.kind.as_str()).to_string(),
+        ))
+    }
+
+    pub fn grants(&self) -> Result<Vec<GrantRow>, StoreError> {
+        grants::list(&self.connection).map_err(failure(
+            &self.database,
+            t!(OPERATION_LIST_GRANTS).to_string(),
+        ))
+    }
+
+    pub fn revoke_grant(&mut self, id: GrantId) -> Result<(), StoreError> {
+        grants::revoke(&self.connection, id).map_err(failure(
+            &self.database,
+            t!(OPERATION_REVOKE_GRANT, id = format!("{id:?}")).to_string(),
+        ))
+    }
+
+    pub fn record_approval_decision(
+        &mut self,
+        decision: &NewApprovalDecision,
+        now: TimestampMs,
+    ) -> Result<ApprovalDecision, StoreError> {
+        approval_decisions::insert(&self.connection, decision, now).map_err(failure(
+            &self.database,
+            t!(OPERATION_RECORD_APPROVAL_DECISION).to_string(),
+        ))
+    }
+
+    pub fn approval_decisions(&self) -> Result<Vec<ApprovalDecision>, StoreError> {
+        approval_decisions::list(&self.connection).map_err(failure(
+            &self.database,
+            t!(OPERATION_LIST_APPROVAL_DECISIONS).to_string(),
         ))
     }
 }
