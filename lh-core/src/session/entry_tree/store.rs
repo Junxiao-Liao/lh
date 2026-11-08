@@ -1,0 +1,209 @@
+use std::num::NonZeroU16;
+
+use rust_i18n::t;
+
+use super::{
+    error::EntryTreeError,
+    leaf,
+    orm::MessageEntryRow,
+    payload::entry_text,
+    strings::{
+        OPERATION_APPEND_ENTRY, OPERATION_PAGE_ENTRIES, OPERATION_READ_ACTIVE_LEAF,
+        OPERATION_READ_ENTRY, OPERATION_SET_ACTIVE_LEAF,
+    },
+    types::{EntryKind, EntryOrdinal, MessageEntry},
+};
+use crate::store::{SessionDatabase, SessionId, TimestampMs, ensure_payload, failure};
+
+#[derive(Clone)]
+pub struct EntryTree {
+    database: SessionDatabase,
+}
+
+impl EntryTree {
+    pub fn new(database: &SessionDatabase) -> Self {
+        Self {
+            database: database.clone(),
+        }
+    }
+
+    pub async fn append(
+        &mut self,
+        kind: EntryKind,
+        payload: &str,
+        now: TimestampMs,
+    ) -> Result<MessageEntry, EntryTreeError> {
+        ensure_payload(payload)?;
+        let path = self.database.path().to_path_buf();
+        let id = self.database.id().clone();
+        let operation = t!(OPERATION_APPEND_ENTRY, kind = format!("{kind:?}")).to_string();
+        let mut tx = self
+            .database
+            .db_mut()
+            .transaction()
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        let entry = append_in_tx(&mut tx, &id, kind, payload, now)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        tx.commit()
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation))?;
+        Ok(entry)
+    }
+
+    pub async fn entry(
+        &self,
+        ordinal: EntryOrdinal,
+    ) -> Result<Option<MessageEntry>, EntryTreeError> {
+        let mut db = self.database.db();
+        read(&mut db, ordinal)
+            .await
+            .map_err(failure::<EntryTreeError>(
+                self.database.path(),
+                t!(OPERATION_READ_ENTRY, ordinal = format!("{ordinal:?}")).to_string(),
+            ))
+    }
+
+    pub async fn entries_after(
+        &self,
+        after: Option<EntryOrdinal>,
+        limit: NonZeroU16,
+    ) -> Result<Vec<MessageEntry>, EntryTreeError> {
+        let mut db = self.database.db();
+        page(&mut db, after, limit)
+            .await
+            .map_err(failure::<EntryTreeError>(
+                self.database.path(),
+                t!(OPERATION_PAGE_ENTRIES, after = format!("{after:?}")).to_string(),
+            ))
+    }
+
+    pub async fn active_leaf(&self) -> Result<Option<EntryOrdinal>, EntryTreeError> {
+        let mut db = self.database.db();
+        leaf::active_leaf(&mut db, self.database.id())
+            .await
+            .map_err(failure::<EntryTreeError>(
+                self.database.path(),
+                t!(OPERATION_READ_ACTIVE_LEAF).to_string(),
+            ))
+    }
+
+    pub async fn set_active_leaf(
+        &mut self,
+        leaf: Option<EntryOrdinal>,
+        now: TimestampMs,
+    ) -> Result<(), EntryTreeError> {
+        if let Some(ordinal) = leaf {
+            self.ensure_entry(ordinal).await?;
+        }
+        let mut db = self.database.db();
+        leaf::set_active_leaf(&mut db, self.database.id(), leaf, now)
+            .await
+            .map_err(failure::<EntryTreeError>(
+                self.database.path(),
+                t!(OPERATION_SET_ACTIVE_LEAF, leaf = format!("{leaf:?}")).to_string(),
+            ))
+    }
+
+    pub async fn first_user_text(&self) -> Result<Option<String>, EntryTreeError> {
+        let mut after = None;
+        loop {
+            let entries = self.entries_after(after, page_size()).await?;
+            if entries.is_empty() {
+                return Ok(None);
+            }
+            if let Some(entry) = entries
+                .iter()
+                .find(|entry| entry.kind == EntryKind::UserMessage)
+            {
+                return Ok(Some(entry_text(entry)?.to_owned()));
+            }
+            after = Some(entries[entries.len() - 1].ordinal);
+        }
+    }
+
+    pub(crate) async fn exists(&self, ordinal: EntryOrdinal) -> Result<bool, EntryTreeError> {
+        let mut db = self.database.db();
+        exists(&mut db, ordinal)
+            .await
+            .map_err(failure::<EntryTreeError>(
+                self.database.path(),
+                t!(OPERATION_READ_ENTRY, ordinal = format!("{ordinal:?}")).to_string(),
+            ))
+    }
+
+    async fn ensure_entry(&mut self, ordinal: EntryOrdinal) -> Result<(), EntryTreeError> {
+        if self.exists(ordinal).await? {
+            Ok(())
+        } else {
+            Err(EntryTreeError::UnknownEntry { ordinal })
+        }
+    }
+}
+
+pub(crate) async fn append_in_tx(
+    tx: &mut toasty::Transaction<'_>,
+    id: &SessionId,
+    kind: EntryKind,
+    payload: &str,
+    now: TimestampMs,
+) -> toasty::Result<MessageEntry> {
+    let parent = leaf::parent_in_tx(tx, id).await?;
+    let row = toasty::create!(MessageEntryRow {
+        parent_ordinal: parent,
+        kind,
+        payload,
+        created_at_ms: now,
+    })
+    .exec(tx)
+    .await?;
+    leaf::move_in_tx(tx, id, EntryOrdinal(row.ordinal), now).await?;
+    Ok(row.into())
+}
+
+async fn exists(db: &mut toasty::Db, ordinal: EntryOrdinal) -> toasty::Result<bool> {
+    Ok(!MessageEntryRow::filter_by_ordinal(ordinal.0)
+        .exec(db)
+        .await?
+        .is_empty())
+}
+
+async fn read(db: &mut toasty::Db, ordinal: EntryOrdinal) -> toasty::Result<Option<MessageEntry>> {
+    let row = MessageEntryRow::filter_by_ordinal(ordinal.0)
+        .exec(db)
+        .await?
+        .into_iter()
+        .next();
+    Ok(row.map(Into::into))
+}
+
+async fn page(
+    db: &mut toasty::Db,
+    after: Option<EntryOrdinal>,
+    limit: NonZeroU16,
+) -> toasty::Result<Vec<MessageEntry>> {
+    let after = after.unwrap_or(EntryOrdinal(0));
+    let rows = MessageEntryRow::filter(MessageEntryRow::fields().ordinal().gt(after.0))
+        .order_by(MessageEntryRow::fields().ordinal().asc())
+        .limit(limit.get() as usize)
+        .exec(db)
+        .await?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+fn page_size() -> NonZeroU16 {
+    NonZeroU16::new(200).unwrap_or(NonZeroU16::MIN)
+}
+
+impl From<MessageEntryRow> for MessageEntry {
+    fn from(row: MessageEntryRow) -> Self {
+        Self {
+            ordinal: EntryOrdinal(row.ordinal),
+            parent: row.parent_ordinal,
+            kind: row.kind,
+            payload: row.payload,
+            created_at: row.created_at_ms,
+        }
+    }
+}

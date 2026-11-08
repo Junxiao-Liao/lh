@@ -49,7 +49,8 @@ pub fn evaluate(
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-    use crate::session_store::{GrantId, TimestampMs};
+    use crate::store::TimestampMs;
+    use crate::tools::approval::grants::GrantId;
 
     use super::*;
     use crate::tools::approval::{

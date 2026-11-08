@@ -2,10 +2,12 @@
 
 rust_i18n::i18n!("locales");
 
+pub mod bootstrap;
 pub mod project_state;
 pub mod provider;
-pub mod session_runner;
-pub mod session_store;
+pub mod request_construction;
+pub mod session;
+pub mod store;
 pub mod tools;
 
 #[cfg(test)]
@@ -15,8 +17,15 @@ mod tests {
     use crate::{
         project_state::StateError,
         provider::ProviderError,
-        session_runner::RunnerError,
-        session_store::{EntryOrdinal, StoreError},
+        request_construction::RequestConstructionError,
+        session::{
+            SessionError,
+            entry_tree::{EntryOrdinal, EntryTreeError},
+            input_admission::{AdmissionSeq, InputAdmissionError},
+            turn_loop::{ContextSeq, LiveContextError, TurnLoopError},
+        },
+        store::DatabaseError,
+        tools::{OutputFileError, approval::ApprovalError},
     };
 
     #[test]
@@ -29,41 +38,41 @@ mod tests {
             "expected a directory at /work"
         );
         assert_eq!(
-            StoreError::InvalidPayload.to_string(),
+            DatabaseError::InvalidPayload.to_string(),
             "record payload must be valid JSON"
         );
         assert_eq!(
-            StoreError::UnknownEntry {
+            EntryTreeError::UnknownEntry {
                 ordinal: EntryOrdinal(3)
             }
             .to_string(),
             "transcript entry 3 does not exist"
         );
         assert_eq!(
-            RunnerError::EmptyInput.to_string(),
+            TurnLoopError::EmptyInput.to_string(),
             "submitted input must not be empty"
         );
         assert_eq!(
-            RunnerError::InvalidTranscript {
+            RequestConstructionError::InvalidTranscript {
                 ordinal: EntryOrdinal(7)
             }
             .to_string(),
             "transcript entry 7 is missing or carries a payload invalid for its kind"
         );
         assert_eq!(
-            RunnerError::Interrupted.to_string(),
+            TurnLoopError::Interrupted.to_string(),
             "turn interrupted by the user; the session can resume"
         );
         assert_eq!(
-            StoreError::InvalidTitle.to_string(),
+            SessionError::InvalidTitle.to_string(),
             "invalid session title: titles must not be empty"
         );
         assert_eq!(
-            StoreError::InvalidId("bad id".into()).to_string(),
+            DatabaseError::InvalidId("bad id".into()).to_string(),
             "invalid record id \"bad id\": expected 1\u{2013}128 ASCII letters, digits, hyphens or underscores"
         );
         assert_eq!(
-            StoreError::SessionMismatch {
+            SessionError::SessionMismatch {
                 path: PathBuf::from("/work/a.db"),
                 expected: "a".into(),
                 found: "b".into(),
@@ -74,6 +83,31 @@ mod tests {
         assert_eq!(
             ProviderError::new("boom").to_string(),
             "provider failed: boom"
+        );
+        assert_eq!(
+            InputAdmissionError::InputNotPending {
+                sequence: AdmissionSeq(4)
+            }
+            .to_string(),
+            "admitted input 4 is not pending: unknown or already delivered"
+        );
+        assert_eq!(
+            LiveContextError::ContextNotOpen {
+                sequence: ContextSeq(5)
+            }
+            .to_string(),
+            "live context 5 is not open: unknown or already completed"
+        );
+        assert_eq!(
+            OutputFileError::InvalidOutputPath("../outside".into()).to_string(),
+            "invalid output path \"../outside\": expected a normalized relative path with slash separators and no NUL bytes"
+        );
+        assert_eq!(
+            ApprovalError::UnknownEntry {
+                ordinal: EntryOrdinal(9)
+            }
+            .to_string(),
+            "transcript entry 9 does not exist"
         );
     }
 

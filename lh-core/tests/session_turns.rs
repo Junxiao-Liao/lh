@@ -13,12 +13,16 @@ use std::{
 };
 
 use lh_core::{
+    bootstrap,
     project_state::ensure_state_tree,
     provider::{ModelMessage, ModelRequest, ModelResponse, Provider, ProviderError},
-    session_runner::{RunnerError, SessionRunner, payload_text},
-    session_store::{
-        AdmissionSeq, ContextReason, EntryKind, InputState, SessionId, SessionStore, TimestampMs,
+    session::{
+        Session,
+        entry_tree::{EntryKind, EntryTree, payload_text},
+        input_admission::{AdmissionSeq, DurableInput, InputAdmission, InputState},
+        turn_loop::{ContextReason, LiveContexts, SessionRunner, TurnLoopError},
     },
+    store::{SessionId, TimestampMs},
 };
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
@@ -27,6 +31,13 @@ struct Fixture {
     root: PathBuf,
     sessions: PathBuf,
     id: SessionId,
+}
+
+struct Stores {
+    session: Session,
+    entries: EntryTree,
+    inputs: InputAdmission,
+    contexts: LiveContexts,
 }
 
 impl Fixture {
@@ -47,10 +58,16 @@ impl Fixture {
         }
     }
 
-    async fn store(&self) -> SessionStore {
-        SessionStore::open(&self.sessions, &self.id, TimestampMs(0))
+    async fn stores(&self) -> Stores {
+        let database = bootstrap::open_session(&self.sessions, &self.id, TimestampMs(0))
             .await
-            .unwrap()
+            .unwrap();
+        Stores {
+            session: Session::new(&database),
+            entries: EntryTree::new(&database),
+            inputs: InputAdmission::new(&database),
+            contexts: LiveContexts::new(&database),
+        }
     }
 
     fn db(&self) -> PathBuf {
@@ -67,7 +84,7 @@ impl Fixture {
     }
 
     async fn runner(&self, provider: StubProvider) -> SessionRunner {
-        SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1))
+        bootstrap::open_runner(&self.root, &self.id, Box::new(provider), TimestampMs(1))
             .await
             .unwrap()
     }
@@ -188,11 +205,14 @@ async fn one_turn_records_context_title_and_boundary() {
     assert_eq!(turn.boundary_entry.kind, EntryKind::TurnBoundary);
     assert_eq!(stub.requests().len(), 1);
     assert_eq!(stub.requests()[0].messages, vec![user("hello there")]);
-    let store = fixture.store().await;
-    let metadata = store.metadata().await.unwrap();
+    let stores = fixture.stores().await;
+    let metadata = stores.session.metadata().await.unwrap();
     assert_eq!(metadata.title.as_deref(), Some("hello there"));
-    assert_eq!(metadata.active_leaf, Some(turn.boundary_entry.ordinal));
-    let input = store.input(AdmissionSeq(1)).await.unwrap().unwrap();
+    assert_eq!(
+        stores.entries.active_leaf().await.unwrap(),
+        Some(turn.boundary_entry.ordinal)
+    );
+    let input = stores.inputs.input(AdmissionSeq(1)).await.unwrap().unwrap();
     assert_eq!(
         input.state,
         InputState::Delivered {
@@ -201,13 +221,14 @@ async fn one_turn_records_context_title_and_boundary() {
         }
     );
     assert!(
-        store
+        stores
+            .inputs
             .pending_inputs_after(None, 10.try_into().unwrap())
             .await
             .unwrap()
             .is_empty()
     );
-    let context = store.open_live_context().await.unwrap().unwrap();
+    let context = stores.contexts.open_live_context().await.unwrap().unwrap();
     assert_eq!(context.reason, ContextReason::Creation);
     assert_eq!(context.start_entry, turn.user_entries[0].ordinal);
     drop(runner);
@@ -217,8 +238,9 @@ async fn one_turn_records_context_title_and_boundary() {
     let completed = runner.run_turns(&mut clock(40)).await.unwrap();
     assert_eq!(completed.len(), 1);
     let reopened_context = fixture
-        .store()
+        .stores()
         .await
+        .contexts
         .open_live_context()
         .await
         .unwrap()
@@ -275,7 +297,7 @@ async fn mid_turn_input_rides_the_next_turn_as_its_own_message() {
     ]);
     let mut runner = fixture.runner(stub.clone()).await;
     runner.submit("first", TimestampMs(10)).await.unwrap();
-    let mut submitter = runner.submit_handle(TimestampMs(15)).await.unwrap();
+    let mut submitter = runner.submit_handle();
     let handle = std::thread::spawn(move || {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async move {
@@ -326,23 +348,25 @@ async fn provider_failure_leaves_an_incomplete_turn_without_losing_input() {
     runner.submit("first", TimestampMs(10)).await.unwrap();
     let error = runner.run_turns(&mut clock(20)).await.unwrap_err();
     assert!(
-        matches!(error, RunnerError::Provider(ref failure) if failure.message == "network down")
+        matches!(error, TurnLoopError::Provider(ref failure) if failure.message == "network down")
     );
-    let store = fixture.store().await;
-    let entries = store
+    let stores = fixture.stores().await;
+    let entries = stores
+        .entries
         .entries_after(None, 10.try_into().unwrap())
         .await
         .unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].kind, EntryKind::UserMessage);
     assert!(
-        store
+        stores
+            .inputs
             .pending_inputs_after(None, 10.try_into().unwrap())
             .await
             .unwrap()
             .is_empty()
     );
-    drop(store);
+    drop(stores);
 
     runner.submit("follow-up", TimestampMs(40)).await.unwrap();
     let completed = runner.run_turns(&mut clock(50)).await.unwrap();
@@ -362,12 +386,13 @@ async fn request_follows_the_active_branch_not_ordinal_order() {
     runner.submit("root", TimestampMs(10)).await.unwrap();
     let first = runner.run_turns(&mut clock(20)).await.unwrap();
     let user_root = first[0].user_entries[0].ordinal;
-    let mut store = fixture.store().await;
-    store
+    let mut stores = fixture.stores().await;
+    stores
+        .entries
         .set_active_leaf(Some(user_root), TimestampMs(30))
         .await
         .unwrap();
-    drop(store);
+    drop(stores);
     runner.submit("branch", TimestampMs(40)).await.unwrap();
     let completed = runner.run_turns(&mut clock(50)).await.unwrap();
     assert_eq!(completed.len(), 1);
@@ -393,15 +418,17 @@ async fn claim_rolls_back_every_entry_and_delivery_on_failure() {
     .unwrap();
     drop(raw);
     assert!(runner.run_turns(&mut clock(20)).await.is_err());
-    let store = fixture.store().await;
+    let stores = fixture.stores().await;
     assert!(
-        store
+        stores
+            .entries
             .entries_after(None, 10.try_into().unwrap())
             .await
             .unwrap()
             .is_empty()
     );
-    let pending: Vec<_> = store
+    let pending: Vec<_> = stores
+        .inputs
         .pending_inputs_after(None, 10.try_into().unwrap())
         .await
         .unwrap()
@@ -409,7 +436,7 @@ async fn claim_rolls_back_every_entry_and_delivery_on_failure() {
         .map(|input| input.payload)
         .collect();
     assert_eq!(pending.len(), 2);
-    drop(store);
+    drop(stores);
     let raw = fixture.raw().await;
     raw.execute("DROP TRIGGER reject_second_entry", ())
         .await
@@ -423,11 +450,12 @@ async fn empty_input_is_refused_without_admission() {
     let mut runner = fixture.runner(StubProvider::scripted(Vec::new())).await;
     assert!(matches!(
         runner.submit("", TimestampMs(10)).await,
-        Err(RunnerError::EmptyInput)
+        Err(TurnLoopError::EmptyInput)
     ));
-    let store = fixture.store().await;
+    let stores = fixture.stores().await;
     assert!(
-        store
+        stores
+            .inputs
             .pending_inputs_after(None, 10.try_into().unwrap())
             .await
             .unwrap()
@@ -439,16 +467,16 @@ async fn empty_input_is_refused_without_admission() {
 async fn second_runner_in_the_same_process_is_refused_busy() {
     let fixture = Fixture::new();
     let runner = fixture.runner(StubProvider::scripted(Vec::new())).await;
-    let result = SessionRunner::open(
+    let result = bootstrap::open_runner(
         &fixture.root,
         &fixture.id,
         Box::new(StubProvider::scripted(Vec::new())),
         TimestampMs(5),
     )
     .await;
-    assert!(matches!(result, Err(RunnerError::Busy { .. })));
+    assert!(matches!(result, Err(TurnLoopError::Busy { .. })));
     drop(runner);
-    SessionRunner::open(
+    bootstrap::open_runner(
         &fixture.root,
         &fixture.id,
         Box::new(StubProvider::scripted(Vec::new())),
@@ -472,15 +500,23 @@ async fn title_comes_from_the_first_user_message_and_stays() {
         .unwrap();
     runner.run_turns(&mut clock(40)).await.unwrap();
     assert_eq!(
-        fixture.store().await.metadata().await.unwrap().title,
+        fixture
+            .stores()
+            .await
+            .session
+            .metadata()
+            .await
+            .unwrap()
+            .title,
         Some("x".repeat(100))
     );
 }
 
-async fn store_input(fixture: &Fixture, sequence: i64) -> lh_core::session_store::DurableInput {
+async fn store_input(fixture: &Fixture, sequence: i64) -> DurableInput {
     fixture
-        .store()
+        .stores()
         .await
+        .inputs
         .input(AdmissionSeq(sequence))
         .await
         .unwrap()

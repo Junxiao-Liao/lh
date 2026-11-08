@@ -12,13 +12,16 @@ use std::{
 };
 
 use lh_core::{
+    bootstrap,
     project_state::ensure_state_tree,
     provider::{ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
-    session_store::{EntryKind, EntryOrdinal, SessionId, SessionStore, TimestampMs},
+    session::entry_tree::{EntryKind, EntryOrdinal, EntryTree},
+    store::{SessionDatabase, SessionId, TimestampMs},
     tools::{
-        Action, Answer, AnswerError, Answerer, ApprovalGate, ApprovalPrompt, CommandAction,
-        ExecutionLocation, GrantKey, GrantRecord, GrantScope, ReviewError, ReviewRequest, Reviewer,
-        ToolResult, Verdict, payload_tool_result, tool_call_payload,
+        Action, Answer, AnswerError, Answerer, ApprovalDecisions, ApprovalGate, ApprovalPrompt,
+        CommandAction, ExecutionLocation, GrantKey, GrantRecord, GrantScope, ReviewError,
+        ReviewRequest, Reviewer, SessionGrants, ToolResult, Verdict, payload_tool_result,
+        tool_call_payload,
     },
 };
 
@@ -27,6 +30,13 @@ static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 pub struct Fixture {
     pub root: PathBuf,
     pub id: SessionId,
+}
+
+pub struct Stores {
+    pub database: SessionDatabase,
+    pub entries: EntryTree,
+    pub grants: SessionGrants,
+    pub decisions: ApprovalDecisions,
 }
 
 impl Fixture {
@@ -48,28 +58,38 @@ impl Fixture {
         }
     }
 
-    pub async fn store(&self) -> SessionStore {
-        SessionStore::open(
+    pub async fn stores(&self) -> Stores {
+        self.stores_for(&self.id).await
+    }
+
+    pub async fn stores_for(&self, id: &SessionId) -> Stores {
+        let database = bootstrap::open_session(
             &lh_core::project_state::sessions_directory(&self.root),
-            &self.id,
+            id,
             TimestampMs(0),
         )
         .await
-        .unwrap()
+        .unwrap();
+        Stores {
+            entries: EntryTree::new(&database),
+            grants: SessionGrants::new(&database),
+            decisions: ApprovalDecisions::new(&database),
+            database,
+        }
     }
 
-    pub fn gate(&self) -> ApprovalGate {
-        ApprovalGate::new(&self.root)
+    pub fn gate(&self, stores: &Stores) -> ApprovalGate {
+        ApprovalGate::new(&self.root, &stores.database)
     }
 
-    pub async fn call_entry(&self, store: &mut SessionStore) -> EntryOrdinal {
+    pub async fn call_entry(&self, entries: &mut EntryTree) -> EntryOrdinal {
         let call = ToolCall {
             call_id: "call-1".into(),
             tool_name: "bash".into(),
             arguments: "{}".into(),
         };
-        store
-            .append_entry(
+        entries
+            .append(
                 EntryKind::ToolCall,
                 &tool_call_payload(&call).unwrap(),
                 TimestampMs(1),
@@ -224,8 +244,8 @@ pub fn bash_call(command: &str) -> ToolCall {
     }
 }
 
-pub async fn tool_results(store: &SessionStore) -> Vec<ToolResult> {
-    store
+pub async fn tool_results(entries: &EntryTree) -> Vec<ToolResult> {
+    entries
         .entries_after(None, 100.try_into().unwrap())
         .await
         .unwrap()

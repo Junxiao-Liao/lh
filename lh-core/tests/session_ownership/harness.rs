@@ -12,8 +12,10 @@ use std::{
 };
 
 use lh_core::{
+    bootstrap,
     provider::{ModelRequest, ModelResponse, Provider, ProviderError},
-    session_store::{SessionId, SessionStore, TimestampMs},
+    session::{entry_tree::EntryTree, input_admission::InputAdmission},
+    store::{SessionId, TimestampMs},
 };
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
@@ -44,10 +46,18 @@ impl Fixture {
         }
     }
 
-    pub(crate) async fn store(&self) -> SessionStore {
-        SessionStore::open(&self.sessions, &self.id, TimestampMs(0))
+    pub(crate) async fn entries(&self) -> EntryTree {
+        let database = bootstrap::open_session(&self.sessions, &self.id, TimestampMs(0))
             .await
-            .unwrap()
+            .unwrap();
+        EntryTree::new(&database)
+    }
+
+    pub(crate) async fn inputs(&self) -> InputAdmission {
+        let database = bootstrap::open_session(&self.sessions, &self.id, TimestampMs(0))
+            .await
+            .unwrap();
+        InputAdmission::new(&database)
     }
 
     pub(crate) fn signal(&self, name: &str) -> PathBuf {

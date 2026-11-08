@@ -10,9 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::super::{
-    output_bounds::OutputLimits, output_spool::OutputSpool, output_tail::OutputTail,
-};
+use super::super::results::{OutputLimits, OutputSpool, OutputTail};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const OUTPUT_IDLE_GRACE: Duration = Duration::from_millis(100);

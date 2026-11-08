@@ -7,9 +7,9 @@ use std::{
 };
 
 use lh_core::{
+    bootstrap,
     provider::{ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
-    session_runner::SessionRunner,
-    session_store::{SessionId, TimestampMs},
+    store::{SessionId, TimestampMs},
     tools::{BashTool, ReviewError, ReviewRequest, Reviewer, Verdict},
 };
 
@@ -19,7 +19,7 @@ pub(crate) async fn hold(root: &str, id: &str, signals: &str) {
     let id = SessionId::new(id).unwrap();
     let signals = Path::new(signals);
     fs::create_dir_all(signals).unwrap();
-    let mut runner = SessionRunner::open(
+    let mut runner = bootstrap::open_runner(
         Path::new(root),
         &id,
         Box::new(ResponseStub::new("unused")),
@@ -42,7 +42,7 @@ pub(crate) async fn blocked(root: &str, id: &str, signals: &str) {
         in_turn: signals.join("in-turn"),
         finish: signals.join("finish"),
     };
-    let mut runner = SessionRunner::open(Path::new(root), &id, Box::new(stub), TimestampMs(1))
+    let mut runner = bootstrap::open_runner(Path::new(root), &id, Box::new(stub), TimestampMs(1))
         .await
         .unwrap();
     runner.submit("mid-turn", TimestampMs(2)).await.unwrap();
@@ -113,7 +113,7 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
         command: format!("sleep 1; touch {}", signals.join("marker").display()),
         called: signals.join("called"),
     };
-    let mut runner = SessionRunner::open(Path::new(root), &id, Box::new(stub), TimestampMs(1))
+    let mut runner = bootstrap::open_runner(Path::new(root), &id, Box::new(stub), TimestampMs(1))
         .await
         .unwrap();
     runner.set_reviewer(Box::new(AllowAllReviewer));

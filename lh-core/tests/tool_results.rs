@@ -11,15 +11,19 @@ use std::{
 };
 
 use lh_core::{
+    bootstrap,
     project_state::ensure_state_tree,
     provider::{ModelMessage, ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
-    session_runner::{RunnerError, SessionRunner},
-    session_store::{
-        ByteCount, EntryKind, OutputFile, OutputFileId, SessionId, SessionStore, TimestampMs,
+    request_construction::RequestConstructionError,
+    session::{
+        entry_tree::{EntryKind, EntryOrdinal, EntryTree},
+        turn_loop::{SessionRunner, TurnLoopError},
     },
+    store::{SessionId, TimestampMs},
     tools::{
-        EffectOutcome, ExecutionOutcome, Omission, OutputFileReference, ReachedLimit, ToolResult,
-        payload_tool_result, render_tool_result, tool_call_payload, tool_result_payload,
+        ByteCount, EffectOutcome, ExecutionOutcome, Omission, OutputFile, OutputFileId,
+        OutputFileReference, OutputFiles, ReachedLimit, ToolResult, payload_tool_result,
+        render_tool_result, tool_call_payload, tool_result_payload,
     },
 };
 
@@ -28,6 +32,11 @@ static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 struct Fixture {
     root: PathBuf,
     id: SessionId,
+}
+
+struct Stores {
+    entries: EntryTree,
+    outputs: OutputFiles,
 }
 
 impl Fixture {
@@ -49,18 +58,22 @@ impl Fixture {
         }
     }
 
-    async fn store(&self) -> SessionStore {
-        SessionStore::open(
+    async fn stores(&self) -> Stores {
+        let database = bootstrap::open_session(
             &lh_core::project_state::sessions_directory(&self.root),
             &self.id,
             TimestampMs(0),
         )
         .await
-        .unwrap()
+        .unwrap();
+        Stores {
+            entries: EntryTree::new(&database),
+            outputs: OutputFiles::new(&database),
+        }
     }
 
     async fn runner(&self, provider: RecordedProvider) -> SessionRunner {
-        SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1))
+        bootstrap::open_runner(&self.root, &self.id, Box::new(provider), TimestampMs(1))
             .await
             .unwrap()
     }
@@ -88,6 +101,15 @@ impl Provider for RecordedProvider {
     }
 }
 
+fn invalid_transcript(error: TurnLoopError) -> EntryOrdinal {
+    match error {
+        TurnLoopError::RequestConstruction(RequestConstructionError::InvalidTranscript {
+            ordinal,
+        }) => ordinal,
+        other => panic!("expected InvalidTranscript, got {other}"),
+    }
+}
+
 #[tokio::test]
 async fn every_execution_and_effect_outcome_round_trips_through_storage() {
     let fixture = Fixture::new();
@@ -105,7 +127,7 @@ async fn every_execution_and_effect_outcome_round_trips_through_storage() {
         EffectOutcome::Possible,
         EffectOutcome::Unknown,
     ];
-    let mut store = fixture.store().await;
+    let mut stores = fixture.stores().await;
     let mut expected = Vec::new();
     let mut ordinals = Vec::new();
     for (i, execution_outcome) in executions.iter().enumerate() {
@@ -136,17 +158,18 @@ async fn every_execution_and_effect_outcome_round_trips_through_storage() {
                 output_unavailable: false,
             };
             let payload = tool_result_payload(&result).unwrap();
-            let entry = store
-                .append_entry(EntryKind::ToolResult, &payload, TimestampMs(10))
+            let entry = stores
+                .entries
+                .append(EntryKind::ToolResult, &payload, TimestampMs(10))
                 .await
                 .unwrap();
             ordinals.push(entry.ordinal);
             expected.push(result);
         }
     }
-    let store = fixture.store().await;
+    let stores = fixture.stores().await;
     for (ordinal, result) in ordinals.into_iter().zip(expected) {
-        let entry = store.entry(ordinal).await.unwrap().unwrap();
+        let entry = stores.entries.entry(ordinal).await.unwrap().unwrap();
         assert_eq!(entry.kind, EntryKind::ToolResult);
         assert_eq!(payload_tool_result(&entry.payload).unwrap(), result);
     }
@@ -183,23 +206,28 @@ async fn output_file_reference_round_trips_and_resolves() {
         }),
         output_unavailable: false,
     };
-    let mut store = fixture.store().await;
-    store.record_output_file(&output).await.unwrap();
-    let entry = store
-        .append_entry(
+    let mut stores = fixture.stores().await;
+    stores.outputs.record(&output).await.unwrap();
+    let entry = stores
+        .entries
+        .append(
             EntryKind::ToolResult,
             &tool_result_payload(&result).unwrap(),
             TimestampMs(11),
         )
         .await
         .unwrap();
-    let store = fixture.store().await;
-    let stored = store.entry(entry.ordinal).await.unwrap().unwrap();
+    let stores = fixture.stores().await;
+    let stored = stores.entries.entry(entry.ordinal).await.unwrap().unwrap();
     let decoded = payload_tool_result(&stored.payload).unwrap();
     assert_eq!(decoded, result);
     let reference = decoded.output_file.as_ref().unwrap();
     assert_eq!(
-        store.output_file(&reference.output_file_id).await.unwrap(),
+        stores
+            .outputs
+            .output_file(&reference.output_file_id)
+            .await
+            .unwrap(),
         Some(output)
     );
     assert!(render_tool_result(&decoded).contains("Full output: run-1.out"));
@@ -226,17 +254,19 @@ async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
         output_file: None,
         output_unavailable: false,
     };
-    let mut store = fixture.store().await;
-    store
-        .append_entry(
+    let mut stores = fixture.stores().await;
+    stores
+        .entries
+        .append(
             EntryKind::ToolCall,
             &tool_call_payload(&call).unwrap(),
             TimestampMs(1),
         )
         .await
         .unwrap();
-    store
-        .append_entry(
+    stores
+        .entries
+        .append(
             EntryKind::ToolResult,
             &tool_result_payload(&result).unwrap(),
             TimestampMs(2),
@@ -267,19 +297,17 @@ async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
 #[tokio::test]
 async fn a_corrupt_tool_result_payload_fails_with_its_entry_ordinal() {
     let fixture = Fixture::new();
-    let mut store = fixture.store().await;
-    let entry = store
-        .append_entry(EntryKind::ToolResult, "{}", TimestampMs(1))
+    let mut stores = fixture.stores().await;
+    let entry = stores
+        .entries
+        .append(EntryKind::ToolResult, "{}", TimestampMs(1))
         .await
         .unwrap();
     let provider = RecordedProvider::default();
     let mut runner = fixture.runner(provider.clone()).await;
     runner.submit("hello", TimestampMs(2)).await.unwrap();
     let error = runner.run_turns(&mut || TimestampMs(3)).await.unwrap_err();
-    match error {
-        RunnerError::InvalidTranscript { ordinal } => assert_eq!(ordinal, entry.ordinal),
-        other => panic!("expected InvalidTranscript, got {other}"),
-    }
+    assert_eq!(invalid_transcript(error), entry.ordinal);
     assert!(provider.requests.lock().unwrap().is_empty());
 }
 
@@ -299,9 +327,10 @@ async fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
         output_file: None,
         output_unavailable: false,
     };
-    let mut store = fixture.store().await;
-    let entry = store
-        .append_entry(
+    let mut stores = fixture.stores().await;
+    let entry = stores
+        .entries
+        .append(
             EntryKind::ToolResult,
             &tool_result_payload(&result).unwrap(),
             TimestampMs(1),
@@ -312,10 +341,7 @@ async fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
     let mut runner = fixture.runner(provider.clone()).await;
     runner.submit("hello", TimestampMs(2)).await.unwrap();
     let error = runner.run_turns(&mut || TimestampMs(3)).await.unwrap_err();
-    match error {
-        RunnerError::InvalidTranscript { ordinal } => assert_eq!(ordinal, entry.ordinal),
-        other => panic!("expected InvalidTranscript, got {other}"),
-    }
+    assert_eq!(invalid_transcript(error), entry.ordinal);
 }
 
 #[tokio::test]
@@ -338,18 +364,20 @@ async fn an_output_file_reference_without_a_registered_record_still_renders() {
         output_unavailable: false,
     };
     assert!(render_tool_result(&result).contains("Full output: never-registered.log"));
-    let mut store = fixture.store().await;
-    store
-        .append_entry(
+    let mut stores = fixture.stores().await;
+    stores
+        .entries
+        .append(
             EntryKind::ToolResult,
             &tool_result_payload(&result).unwrap(),
             TimestampMs(1),
         )
         .await
         .unwrap();
-    let store = fixture.store().await;
+    let stores = fixture.stores().await;
     assert_eq!(
-        store
+        stores
+            .outputs
             .output_file(&OutputFileId::new("never-registered").unwrap())
             .await
             .unwrap(),

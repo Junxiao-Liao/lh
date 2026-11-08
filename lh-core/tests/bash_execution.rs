@@ -12,10 +12,14 @@ use std::{
 };
 
 use lh_core::{
+    bootstrap,
     project_state::ensure_state_tree,
     provider::{ModelMessage, ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
-    session_runner::{RunnerError, SessionRunner},
-    session_store::{EntryKind, EntryOrdinal, SessionId, SessionStore, TimestampMs},
+    session::{
+        entry_tree::{EntryKind, EntryOrdinal, EntryTree, MessageEntry, payload_text},
+        turn_loop::{SessionRunner, TurnLoopError},
+    },
+    store::{SessionId, TimestampMs},
     tools::{
         BashTool, EffectOutcome, ExecutionOutcome, ReachedLimit, ReviewError, ReviewRequest,
         Reviewer, Termination, ToolResult, Verdict, payload_tool_result, render_tool_result,
@@ -46,19 +50,20 @@ impl Fixture {
         }
     }
 
-    async fn store(&self) -> SessionStore {
-        SessionStore::open(
+    async fn entries(&self) -> EntryTree {
+        let database = bootstrap::open_session(
             &lh_core::project_state::sessions_directory(&self.root),
             &self.id,
             TimestampMs(0),
         )
         .await
-        .unwrap()
+        .unwrap();
+        EntryTree::new(&database)
     }
 
     async fn runner(&self, provider: StubProvider) -> SessionRunner {
         let mut runner =
-            SessionRunner::open(&self.root, &self.id, Box::new(provider), TimestampMs(1))
+            bootstrap::open_runner(&self.root, &self.id, Box::new(provider), TimestampMs(1))
                 .await
                 .unwrap();
         runner.set_reviewer(Box::new(AllowAllReviewer));
@@ -162,9 +167,9 @@ fn bash_call(call_id: &str, command: &str) -> Step {
     }
 }
 
-async fn entries(fixture: &Fixture) -> Vec<lh_core::session_store::MessageEntry> {
+async fn entries(fixture: &Fixture) -> Vec<MessageEntry> {
     fixture
-        .store()
+        .entries()
         .await
         .entries_after(None, 100.try_into().unwrap())
         .await
@@ -403,7 +408,7 @@ async fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incompl
         interrupt.request();
     });
     let error = runner.run_turns(&mut clock(20)).await.unwrap_err();
-    assert!(matches!(error, RunnerError::Interrupted));
+    assert!(matches!(error, TurnLoopError::Interrupted));
     let results = tool_results(&fixture).await;
     assert_eq!(results.len(), 1);
     let (_, result) = &results[0];
@@ -514,7 +519,7 @@ async fn input_claimed_at_a_step_boundary_joins_the_running_turn() {
     ]);
     let mut runner = fixture.runner(stub.clone()).await;
     runner.submit("start", TimestampMs(10)).await.unwrap();
-    let mut submitter = runner.submit_handle(TimestampMs(15)).await.unwrap();
+    let mut submitter = runner.submit_handle();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(200)).await;
         submitter.submit("steering", TimestampMs(30)).await.unwrap();
@@ -524,11 +529,7 @@ async fn input_claimed_at_a_step_boundary_joins_the_running_turn() {
     let texts: Vec<String> = completed[0]
         .user_entries
         .iter()
-        .map(|entry| {
-            lh_core::session_runner::payload_text(&entry.payload)
-                .unwrap()
-                .to_owned()
-        })
+        .map(|entry| payload_text(&entry.payload).unwrap().to_owned())
         .collect();
     assert_eq!(texts, ["start", "steering"]);
     let messages = &stub.requests()[1].messages;

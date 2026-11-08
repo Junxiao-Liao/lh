@@ -1,0 +1,136 @@
+use std::path::Path;
+
+use rust_i18n::t;
+
+use super::{
+    entry_tree::create_in_tx,
+    error::SessionError,
+    orm::SessionMetadataRow,
+    strings::{OPERATION_INITIALIZE, OPERATION_READ_METADATA, OPERATION_SET_TITLE},
+};
+use crate::store::{SessionDatabase, SessionId, TimestampMs, failure};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionMetadata {
+    pub id: SessionId,
+    pub title: Option<String>,
+    pub created_at: TimestampMs,
+    pub updated_at: TimestampMs,
+}
+
+#[derive(Clone)]
+pub struct Session {
+    database: SessionDatabase,
+}
+
+impl Session {
+    pub fn new(database: &SessionDatabase) -> Self {
+        Self {
+            database: database.clone(),
+        }
+    }
+
+    pub async fn metadata(&self) -> Result<SessionMetadata, SessionError> {
+        let mut db = self.database.db();
+        read(&mut db, self.database.id().as_str())
+            .await
+            .map_err(failure(
+                self.database.path(),
+                t!(OPERATION_READ_METADATA).to_string(),
+            ))
+    }
+
+    pub async fn set_title(&mut self, title: &str, now: TimestampMs) -> Result<(), SessionError> {
+        if title.is_empty() {
+            return Err(SessionError::InvalidTitle);
+        }
+        let mut db = self.database.db();
+        set_title(&mut db, self.database.id().as_str(), title, now)
+            .await
+            .map_err(failure(
+                self.database.path(),
+                t!(OPERATION_SET_TITLE).to_string(),
+            ))
+    }
+}
+
+pub(crate) async fn initialize(
+    db: &mut toasty::Db,
+    path: &Path,
+    id: &SessionId,
+    now: TimestampMs,
+) -> Result<(), SessionError> {
+    match SessionMetadataRow::all().exec(db).await {
+        Ok(rows) => {
+            let Some(row) = rows.into_iter().next() else {
+                return Err(SessionError::UnexpectedSchema {
+                    path: path.to_path_buf(),
+                });
+            };
+            if row.session_id != id.as_str() {
+                return Err(SessionError::SessionMismatch {
+                    path: path.to_path_buf(),
+                    expected: id.as_str().into(),
+                    found: row.session_id,
+                });
+            }
+            Ok(())
+        }
+        Err(_) => {
+            let operation = t!(OPERATION_INITIALIZE).to_string();
+            db.push_schema()
+                .await
+                .map_err(failure::<SessionError>(path, operation.clone()))?;
+            let mut tx = db
+                .transaction()
+                .await
+                .map_err(failure::<SessionError>(path, operation.clone()))?;
+            toasty::create!(SessionMetadataRow {
+                session_id: id.as_str(),
+                created_at_ms: now,
+                updated_at_ms: now,
+            })
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<SessionError>(path, operation.clone()))?;
+            create_in_tx(&mut tx, id, now)
+                .await
+                .map_err(failure::<SessionError>(path, operation.clone()))?;
+            tx.commit()
+                .await
+                .map_err(failure::<SessionError>(path, operation))?;
+            Ok(())
+        }
+    }
+}
+
+async fn read(db: &mut toasty::Db, id: &str) -> toasty::Result<SessionMetadata> {
+    let row = SessionMetadataRow::get_by_session_id(db, id).await?;
+    Ok(row.into())
+}
+
+async fn set_title(
+    db: &mut toasty::Db,
+    id: &str,
+    title: &str,
+    now: TimestampMs,
+) -> toasty::Result<()> {
+    SessionMetadataRow::filter_by_session_id(id)
+        .update()
+        .title(Some(title.to_owned()))
+        .updated_at_ms(now)
+        .exec(db)
+        .await?;
+    Ok(())
+}
+
+impl From<SessionMetadataRow> for SessionMetadata {
+    fn from(row: SessionMetadataRow) -> Self {
+        Self {
+            id: SessionId::trusted(row.session_id),
+            title: row.title,
+            created_at: row.created_at_ms,
+            updated_at: row.updated_at_ms,
+        }
+    }
+}

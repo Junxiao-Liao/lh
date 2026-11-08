@@ -8,11 +8,49 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use lh_core::{project_state::ensure_state_tree, session_store::*};
+use lh_core::{
+    bootstrap,
+    project_state::ensure_state_tree,
+    session::{
+        Session, SessionError, SessionMetadata,
+        entry_tree::{EntryKind, EntryOrdinal, EntryTree, EntryTreeError},
+        input_admission::{AdmissionSeq, InputAdmission, InputAdmissionError, InputState},
+        turn_loop::{ContextReason, ContextSeq, LiveContextError, LiveContexts},
+    },
+    store::{DatabaseError, SessionDatabase, SessionId, TimestampMs},
+    tools::{
+        ApprovalDecisions, ByteCount, GrantColumns, NewApprovalDecision, OutputFile,
+        OutputFileError, OutputFileId, OutputFiles, SessionGrants,
+    },
+};
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
 struct Fixture(PathBuf);
+
+struct Stores {
+    session: Session,
+    entries: EntryTree,
+    inputs: InputAdmission,
+    contexts: LiveContexts,
+    outputs: OutputFiles,
+    grants: SessionGrants,
+    decisions: ApprovalDecisions,
+}
+
+impl Stores {
+    fn from(database: SessionDatabase) -> Self {
+        Self {
+            session: Session::new(&database),
+            entries: EntryTree::new(&database),
+            inputs: InputAdmission::new(&database),
+            contexts: LiveContexts::new(&database),
+            outputs: OutputFiles::new(&database),
+            grants: SessionGrants::new(&database),
+            decisions: ApprovalDecisions::new(&database),
+        }
+    }
+}
 
 impl Fixture {
     fn new() -> Self {
@@ -34,14 +72,16 @@ impl Fixture {
     fn path(&self) -> PathBuf {
         self.directory().join("test.db")
     }
-    async fn open(&self) -> SessionStore {
-        SessionStore::open(
-            &self.directory(),
-            &SessionId::new("test").unwrap(),
-            TimestampMs(100),
+    async fn stores(&self) -> Stores {
+        Stores::from(
+            bootstrap::open_session(
+                &self.directory(),
+                &SessionId::new("test").unwrap(),
+                TimestampMs(100),
+            )
+            .await
+            .unwrap(),
         )
-        .await
-        .unwrap()
     }
     async fn raw(&self) -> turso::Connection {
         turso::Builder::new_local(self.path().to_str().unwrap())
@@ -66,14 +106,13 @@ fn page(size: u16) -> NonZeroU16 {
 #[tokio::test]
 async fn every_record_and_enumerated_value_survives_reopen() {
     let fixture = Fixture::new();
-    let mut store = fixture.open().await;
-    let initial = store.metadata().await.unwrap();
+    let mut stores = fixture.stores().await;
+    let initial = stores.session.metadata().await.unwrap();
     assert_eq!(
         initial,
         SessionMetadata {
             id: SessionId::new("test").unwrap(),
             title: None,
-            active_leaf: None,
             created_at: TimestampMs(100),
             updated_at: TimestampMs(100)
         }
@@ -89,8 +128,9 @@ async fn every_record_and_enumerated_value_survives_reopen() {
     let mut entries = Vec::new();
     for kind in kinds {
         entries.push(
-            store
-                .append_entry(kind, r#"{"text":"hello 世界"}"#, TimestampMs(101))
+            stores
+                .entries
+                .append(kind, r#"{"text":"hello 世界"}"#, TimestampMs(101))
                 .await
                 .unwrap(),
         );
@@ -99,24 +139,28 @@ async fn every_record_and_enumerated_value_survives_reopen() {
         assert_eq!(pair[1].parent, Some(pair[0].ordinal));
     }
     assert!(matches!(
-        store.set_title("", TimestampMs(102)).await,
-        Err(StoreError::InvalidTitle)
+        stores.session.set_title("", TimestampMs(102)).await,
+        Err(SessionError::InvalidTitle)
     ));
-    store
+    stores
+        .session
         .set_title("first user message", TimestampMs(102))
         .await
         .unwrap();
-    let metadata = store.metadata().await.unwrap();
-    let pending = store
-        .admit_input(r#"{"text":"pending"}"#, TimestampMs(103))
+    let metadata = stores.session.metadata().await.unwrap();
+    let pending = stores
+        .inputs
+        .admit(r#"{"text":"pending"}"#, TimestampMs(103))
         .await
         .unwrap();
-    let delivered = store
-        .admit_input(r#"{"text":"delivered"}"#, TimestampMs(104))
+    let delivered = stores
+        .inputs
+        .admit(r#"{"text":"delivered"}"#, TimestampMs(104))
         .await
         .unwrap();
-    let delivered = store
-        .deliver_input(delivered.sequence, entries[0].ordinal, TimestampMs(105))
+    let delivered = stores
+        .inputs
+        .deliver(delivered.sequence, entries[0].ordinal, TimestampMs(105))
         .await
         .unwrap();
     assert_eq!(
@@ -126,20 +170,23 @@ async fn every_record_and_enumerated_value_survives_reopen() {
             at: TimestampMs(105)
         }
     );
-    let creation = store
-        .start_live_context(
+    let creation = stores
+        .contexts
+        .start(
             entries[0].ordinal,
             ContextReason::Creation,
             TimestampMs(106),
         )
         .await
         .unwrap();
-    let completed = store
-        .complete_live_context(creation.sequence, TimestampMs(107))
+    let completed = stores
+        .contexts
+        .complete(creation.sequence, TimestampMs(107))
         .await
         .unwrap();
-    let compaction = store
-        .start_live_context(
+    let compaction = stores
+        .contexts
+        .start(
             entries[5].ordinal,
             ContextReason::Compaction,
             TimestampMs(108),
@@ -152,104 +199,140 @@ async fn every_record_and_enumerated_value_survives_reopen() {
         byte_count: ByteCount(12345),
         created_at: TimestampMs(109),
     };
-    store.record_output_file(&output).await.unwrap();
-    drop(store);
+    stores.outputs.record(&output).await.unwrap();
+    drop(stores);
 
-    let store = fixture.open().await;
-    assert_eq!(store.metadata().await.unwrap(), metadata);
-    assert_eq!(store.entries_after(None, page(10)).await.unwrap(), entries);
+    let stores = fixture.stores().await;
+    assert_eq!(stores.session.metadata().await.unwrap(), metadata);
     assert_eq!(
-        store.input(pending.sequence).await.unwrap(),
+        stores.entries.entries_after(None, page(10)).await.unwrap(),
+        entries
+    );
+    assert_eq!(
+        stores.inputs.input(pending.sequence).await.unwrap(),
         Some(pending.clone())
     );
     assert_eq!(
-        store.input(delivered.sequence).await.unwrap(),
+        stores.inputs.input(delivered.sequence).await.unwrap(),
         Some(delivered)
     );
     assert_eq!(
-        store.pending_inputs_after(None, page(10)).await.unwrap(),
+        stores
+            .inputs
+            .pending_inputs_after(None, page(10))
+            .await
+            .unwrap(),
         vec![pending]
     );
     assert_eq!(
-        store.live_context(completed.sequence).await.unwrap(),
+        stores
+            .contexts
+            .live_context(completed.sequence)
+            .await
+            .unwrap(),
         Some(completed)
     );
     assert_eq!(
-        store.live_context(compaction.sequence).await.unwrap(),
+        stores
+            .contexts
+            .live_context(compaction.sequence)
+            .await
+            .unwrap(),
         Some(compaction)
     );
-    assert_eq!(store.output_file(&output.id).await.unwrap(), Some(output));
+    assert_eq!(
+        stores.outputs.output_file(&output.id).await.unwrap(),
+        Some(output)
+    );
     assert!(!fixture.directory().join("test").exists());
 }
 
 #[tokio::test]
 async fn leaf_changes_preserve_branches_and_pagination_order() {
     let fixture = Fixture::new();
-    let mut store = fixture.open().await;
-    let root = store
-        .append_entry(EntryKind::UserMessage, "{}", TimestampMs(1))
+    let mut stores = fixture.stores().await;
+    let root = stores
+        .entries
+        .append(EntryKind::UserMessage, "{}", TimestampMs(1))
         .await
         .unwrap();
-    let old = store
-        .append_entry(EntryKind::AssistantMessage, "{}", TimestampMs(2))
+    let old = stores
+        .entries
+        .append(EntryKind::AssistantMessage, "{}", TimestampMs(2))
         .await
         .unwrap();
-    store
+    stores
+        .entries
         .set_active_leaf(Some(root.ordinal), TimestampMs(3))
         .await
         .unwrap();
-    let new = store
-        .append_entry(EntryKind::AssistantMessage, "{}", TimestampMs(4))
+    let new = stores
+        .entries
+        .append(EntryKind::AssistantMessage, "{}", TimestampMs(4))
         .await
         .unwrap();
     assert_eq!(new.parent, Some(root.ordinal));
     assert!(new.ordinal > old.ordinal);
-    drop(store);
-    let mut store = fixture.open().await;
+    drop(stores);
+    let mut stores = fixture.stores().await;
     assert_eq!(
-        store.metadata().await.unwrap().active_leaf,
+        stores.entries.active_leaf().await.unwrap(),
         Some(new.ordinal)
     );
-    assert_eq!(store.entry(old.ordinal).await.unwrap(), Some(old.clone()));
     assert_eq!(
-        store.entries_after(None, page(1)).await.unwrap(),
+        stores.entries.entry(old.ordinal).await.unwrap(),
+        Some(old.clone())
+    );
+    assert_eq!(
+        stores.entries.entries_after(None, page(1)).await.unwrap(),
         vec![root.clone()]
     );
     assert_eq!(
-        store
+        stores
+            .entries
             .entries_after(Some(root.ordinal), page(1))
             .await
             .unwrap(),
         vec![old.clone()]
     );
     assert_eq!(
-        store
+        stores
+            .entries
             .entries_after(Some(old.ordinal), page(1))
             .await
             .unwrap(),
         vec![new.clone()]
     );
     assert!(
-        store
+        stores
+            .entries
             .entries_after(Some(new.ordinal), page(1))
             .await
             .unwrap()
             .is_empty()
     );
-    assert!(
-        store
+    assert!(matches!(
+        stores
+            .entries
             .set_active_leaf(Some(EntryOrdinal(999)), TimestampMs(5))
-            .await
-            .is_err()
-    );
+            .await,
+        Err(EntryTreeError::UnknownEntry {
+            ordinal: EntryOrdinal(999)
+        })
+    ));
     assert_eq!(
-        store.metadata().await.unwrap().active_leaf,
+        stores.entries.active_leaf().await.unwrap(),
         Some(new.ordinal)
     );
-    store.set_active_leaf(None, TimestampMs(6)).await.unwrap();
+    stores
+        .entries
+        .set_active_leaf(None, TimestampMs(6))
+        .await
+        .unwrap();
     assert_eq!(
-        store
-            .append_entry(EntryKind::UserMessage, "{}", TimestampMs(7))
+        stores
+            .entries
+            .append(EntryKind::UserMessage, "{}", TimestampMs(7))
             .await
             .unwrap()
             .parent,
@@ -260,72 +343,98 @@ async fn leaf_changes_preserve_branches_and_pagination_order() {
 #[tokio::test]
 async fn admissions_remain_ordered_and_delivery_cannot_be_repeated() {
     let fixture = Fixture::new();
-    let mut store = fixture.open().await;
-    let first = store.admit_input("{}", TimestampMs(10)).await.unwrap();
-    let second = store.admit_input("{}", TimestampMs(10)).await.unwrap();
-    drop(store);
-    let mut store = fixture.open().await;
+    let mut stores = fixture.stores().await;
+    let first = stores.inputs.admit("{}", TimestampMs(10)).await.unwrap();
+    let second = stores.inputs.admit("{}", TimestampMs(10)).await.unwrap();
+    drop(stores);
+    let mut stores = fixture.stores().await;
     assert_eq!(
-        store.pending_inputs_after(None, page(1)).await.unwrap(),
+        stores
+            .inputs
+            .pending_inputs_after(None, page(1))
+            .await
+            .unwrap(),
         vec![first.clone()]
     );
     assert_eq!(
-        store
+        stores
+            .inputs
             .pending_inputs_after(Some(first.sequence), page(1))
             .await
             .unwrap(),
         vec![second.clone()]
     );
-    assert!(
-        store
-            .deliver_input(first.sequence, EntryOrdinal(999), TimestampMs(11))
-            .await
-            .is_err()
-    );
+    assert!(matches!(
+        stores
+            .inputs
+            .deliver(first.sequence, EntryOrdinal(999), TimestampMs(11))
+            .await,
+        Err(InputAdmissionError::UnknownEntry {
+            ordinal: EntryOrdinal(999)
+        })
+    ));
     assert_eq!(
-        store.input(first.sequence).await.unwrap(),
+        stores.inputs.input(first.sequence).await.unwrap(),
         Some(first.clone())
     );
-    let entry = store
-        .append_entry(EntryKind::UserMessage, "{}", TimestampMs(12))
+    let entry = stores
+        .entries
+        .append(EntryKind::UserMessage, "{}", TimestampMs(12))
         .await
         .unwrap();
     for input in [first, second] {
-        store
-            .deliver_input(input.sequence, entry.ordinal, TimestampMs(13))
+        stores
+            .inputs
+            .deliver(input.sequence, entry.ordinal, TimestampMs(13))
             .await
             .unwrap();
         assert!(matches!(
-            store
-                .deliver_input(input.sequence, entry.ordinal, TimestampMs(14))
+            stores
+                .inputs
+                .deliver(input.sequence, entry.ordinal, TimestampMs(14))
                 .await,
-            Err(StoreError::InputNotPending { sequence }) if sequence == input.sequence
+            Err(InputAdmissionError::InputNotPending { sequence }) if sequence == input.sequence
         ));
     }
     assert!(
-        store
+        stores
+            .inputs
             .pending_inputs_after(None, page(10))
             .await
             .unwrap()
             .is_empty()
     );
-    assert!(store.input(AdmissionSeq(999)).await.unwrap().is_none());
+    assert!(
+        stores
+            .inputs
+            .input(AdmissionSeq(999))
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]
 async fn fresh_databases_initialize_and_reopening_is_idempotent() {
     let fixture = Fixture::new();
     assert!(!fixture.path().exists());
-    let mut store = fixture.open().await;
-    let entry = store
-        .append_entry(EntryKind::UserMessage, "{}", TimestampMs(5))
+    let mut stores = fixture.stores().await;
+    let entry = stores
+        .entries
+        .append(EntryKind::UserMessage, "{}", TimestampMs(5))
         .await
         .unwrap();
-    drop(store);
+    drop(stores);
     assert!(fixture.path().exists());
     for _ in 0..3 {
         assert_eq!(
-            fixture.open().await.entry(entry.ordinal).await.unwrap(),
+            fixture
+                .stores()
+                .await
+                .entries
+                .entry(entry.ordinal)
+                .await
+                .unwrap(),
             Some(entry.clone())
         );
     }
@@ -343,12 +452,13 @@ async fn foreign_tables_are_adopted_but_a_colliding_table_is_refused() {
             .await
             .unwrap();
     }
-    let mut store = fixture.open().await;
-    store
-        .append_entry(EntryKind::UserMessage, "{}", TimestampMs(1))
+    let mut stores = fixture.stores().await;
+    stores
+        .entries
+        .append(EntryKind::UserMessage, "{}", TimestampMs(1))
         .await
         .unwrap();
-    drop(store);
+    drop(stores);
     let raw = fixture.raw().await;
     let mut rows = raw.query("SELECT value FROM future", ()).await.unwrap();
     let row = rows.next().await.unwrap().unwrap();
@@ -365,13 +475,13 @@ async fn foreign_tables_are_adopted_but_a_colliding_table_is_refused() {
             .unwrap();
     }
     assert!(matches!(
-        SessionStore::open(
+        bootstrap::open_session(
             &fixture.directory(),
             &SessionId::new("test").unwrap(),
             TimestampMs(0)
         )
         .await,
-        Err(StoreError::Database { .. })
+        Err(SessionError::Database(_))
     ));
     let raw = fixture.raw().await;
     let mut rows = raw
@@ -388,12 +498,12 @@ async fn foreign_tables_are_adopted_but_a_colliding_table_is_refused() {
 #[tokio::test]
 async fn append_rolls_back_when_the_leaf_update_fails() {
     let fixture = Fixture::new();
-    let mut store = fixture.open().await;
-    let before = store.metadata().await.unwrap();
+    let mut stores = fixture.stores().await;
+    let before = stores.entries.active_leaf().await.unwrap();
     {
         let raw = fixture.raw().await;
         raw.execute(
-            "CREATE TRIGGER reject_leaf BEFORE UPDATE ON session_metadata \
+            "CREATE TRIGGER reject_leaf BEFORE UPDATE ON transcript_branch \
              BEGIN SELECT RAISE(ABORT, 'injected failure'); END",
             (),
         )
@@ -401,14 +511,16 @@ async fn append_rolls_back_when_the_leaf_update_fails() {
         .unwrap();
     }
     assert!(
-        store
-            .append_entry(EntryKind::UserMessage, "{}", TimestampMs(200))
+        stores
+            .entries
+            .append(EntryKind::UserMessage, "{}", TimestampMs(200))
             .await
             .is_err()
     );
-    assert_eq!(store.metadata().await.unwrap(), before);
+    assert_eq!(stores.entries.active_leaf().await.unwrap(), before);
     assert!(
-        store
+        stores
+            .entries
             .entries_after(None, page(10))
             .await
             .unwrap()
@@ -419,9 +531,10 @@ async fn append_rolls_back_when_the_leaf_update_fails() {
 #[tokio::test]
 async fn enum_domains_payloads_and_references_are_enforced() {
     let fixture = Fixture::new();
-    let mut store = fixture.open().await;
-    let entry = store
-        .append_entry(EntryKind::UserMessage, "{}", TimestampMs(1))
+    let mut stores = fixture.stores().await;
+    let entry = stores
+        .entries
+        .append(EntryKind::UserMessage, "{}", TimestampMs(1))
         .await
         .unwrap();
     {
@@ -446,60 +559,68 @@ async fn enum_domains_payloads_and_references_are_enforced() {
         );
     }
     assert!(matches!(
-        store
-            .append_entry(EntryKind::UserMessage, "not json", TimestampMs(2))
+        stores
+            .entries
+            .append(EntryKind::UserMessage, "not json", TimestampMs(2))
             .await,
-        Err(StoreError::InvalidPayload)
+        Err(EntryTreeError::Database(DatabaseError::InvalidPayload))
     ));
     assert!(matches!(
-        store.admit_input("not json", TimestampMs(2)).await,
-        Err(StoreError::InvalidPayload)
+        stores.inputs.admit("not json", TimestampMs(2)).await,
+        Err(InputAdmissionError::Database(DatabaseError::InvalidPayload))
     ));
     assert!(matches!(
-        store
+        stores
+            .entries
             .set_active_leaf(Some(EntryOrdinal(999)), TimestampMs(3))
             .await,
-        Err(StoreError::UnknownEntry {
+        Err(EntryTreeError::UnknownEntry {
             ordinal: EntryOrdinal(999)
         })
     ));
-    let input = store.admit_input("{}", TimestampMs(4)).await.unwrap();
+    let input = stores.inputs.admit("{}", TimestampMs(4)).await.unwrap();
     assert!(matches!(
-        store
-            .deliver_input(input.sequence, EntryOrdinal(999), TimestampMs(5))
+        stores
+            .inputs
+            .deliver(input.sequence, EntryOrdinal(999), TimestampMs(5))
             .await,
-        Err(StoreError::UnknownEntry { .. })
+        Err(InputAdmissionError::UnknownEntry { .. })
     ));
     assert!(matches!(
-        store
-            .start_live_context(EntryOrdinal(999), ContextReason::Creation, TimestampMs(6))
+        stores
+            .contexts
+            .start(EntryOrdinal(999), ContextReason::Creation, TimestampMs(6))
             .await,
-        Err(StoreError::UnknownEntry { .. })
+        Err(LiveContextError::UnknownEntry { .. })
     ));
-    let context = store
-        .start_live_context(entry.ordinal, ContextReason::Creation, TimestampMs(8))
+    let context = stores
+        .contexts
+        .start(entry.ordinal, ContextReason::Creation, TimestampMs(8))
         .await
         .unwrap();
-    store
-        .complete_live_context(context.sequence, TimestampMs(9))
+    stores
+        .contexts
+        .complete(context.sequence, TimestampMs(9))
         .await
         .unwrap();
     assert!(matches!(
-        store
-            .complete_live_context(context.sequence, TimestampMs(10))
+        stores
+            .contexts
+            .complete(context.sequence, TimestampMs(10))
             .await,
-        Err(StoreError::ContextNotOpen { sequence }) if sequence == context.sequence
+        Err(LiveContextError::ContextNotOpen { sequence }) if sequence == context.sequence
     ));
     assert!(matches!(
-        store
-            .complete_live_context(ContextSeq(999), TimestampMs(10))
+        stores
+            .contexts
+            .complete(ContextSeq(999), TimestampMs(10))
             .await,
-        Err(StoreError::ContextNotOpen {
+        Err(LiveContextError::ContextNotOpen {
             sequence: ContextSeq(999)
         })
     ));
     assert_eq!(
-        store.metadata().await.unwrap().active_leaf,
+        stores.entries.active_leaf().await.unwrap(),
         Some(entry.ordinal)
     );
 }
@@ -507,19 +628,21 @@ async fn enum_domains_payloads_and_references_are_enforced() {
 #[tokio::test]
 async fn grants_keep_their_natural_key_unique() {
     let fixture = Fixture::new();
-    let mut store = fixture.open().await;
-    let first = store
-        .record_grant(&GrantColumns::path("src/**"), TimestampMs(1))
+    let mut stores = fixture.stores().await;
+    let first = stores
+        .grants
+        .record(&GrantColumns::path("src/**"), TimestampMs(1))
         .await
         .unwrap();
-    let again = store
-        .record_grant(&GrantColumns::path("src/**"), TimestampMs(2))
+    let again = stores
+        .grants
+        .record(&GrantColumns::path("src/**"), TimestampMs(2))
         .await
         .unwrap();
     assert_eq!(first.id, again.id);
-    assert_eq!(store.grants().await.unwrap().len(), 1);
-    store.revoke_grant(first.id).await.unwrap();
-    assert!(store.grants().await.unwrap().is_empty());
+    assert_eq!(stores.grants.grants().await.unwrap().len(), 1);
+    stores.grants.revoke(first.id).await.unwrap();
+    assert!(stores.grants.grants().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -529,7 +652,7 @@ async fn output_paths_and_ids_are_validated_and_natural_keys_are_unique() {
     }
     assert!(SessionId::new("x".repeat(129)).is_err());
     let fixture = Fixture::new();
-    let mut store = fixture.open().await;
+    let mut stores = fixture.stores().await;
     let output = OutputFile {
         id: OutputFileId::new("one").unwrap(),
         path: "output.txt".into(),
@@ -548,19 +671,21 @@ async fn output_paths_and_ids_are_validated_and_natural_keys_are_unique() {
         "a\0b",
     ] {
         assert!(matches!(
-            store
-                .record_output_file(&OutputFile {
+            stores
+                .outputs
+                .record(&OutputFile {
                     path: path.into(),
                     ..output.clone()
                 })
                 .await,
-            Err(StoreError::InvalidOutputPath(_))
+            Err(OutputFileError::InvalidOutputPath(_))
         ));
     }
-    store.record_output_file(&output).await.unwrap();
+    stores.outputs.record(&output).await.unwrap();
     assert!(
-        store
-            .record_output_file(&OutputFile {
+        stores
+            .outputs
+            .record(&OutputFile {
                 id: OutputFileId::new("two").unwrap(),
                 ..output.clone()
             })
@@ -568,30 +693,41 @@ async fn output_paths_and_ids_are_validated_and_natural_keys_are_unique() {
             .is_err()
     );
     assert!(
-        store
-            .record_output_file(&OutputFile {
+        stores
+            .outputs
+            .record(&OutputFile {
                 path: "different.txt".into(),
                 ..output.clone()
             })
             .await
             .is_err()
     );
-    assert_eq!(store.output_file(&output.id).await.unwrap(), Some(output));
+    assert_eq!(
+        stores.outputs.output_file(&output.id).await.unwrap(),
+        Some(output)
+    );
 }
 
 #[tokio::test]
 async fn project_location_can_change_without_a_workspace_identity_record() {
     let source = Fixture::new();
-    let mut store = source.open().await;
-    let entry = store
-        .append_entry(EntryKind::UserMessage, "{}", TimestampMs(1))
+    let mut stores = source.stores().await;
+    let entry = stores
+        .entries
+        .append(EntryKind::UserMessage, "{}", TimestampMs(1))
         .await
         .unwrap();
-    drop(store);
+    drop(stores);
     let destination = Fixture::new();
     copy_database(&source.path(), &destination.path());
     assert_eq!(
-        destination.open().await.entry(entry.ordinal).await.unwrap(),
+        destination
+            .stores()
+            .await
+            .entries
+            .entry(entry.ordinal)
+            .await
+            .unwrap(),
         Some(entry)
     );
     copy_database(
@@ -599,14 +735,52 @@ async fn project_location_can_change_without_a_workspace_identity_record() {
         &destination.directory().join("renamed.db"),
     );
     assert!(matches!(
-        SessionStore::open(
+        bootstrap::open_session(
             &destination.directory(),
             &SessionId::new("renamed").unwrap(),
             TimestampMs(0)
         )
         .await,
-        Err(StoreError::SessionMismatch { .. })
+        Err(SessionError::SessionMismatch { .. })
     ));
+}
+
+#[tokio::test]
+async fn approval_decisions_reference_their_call_entry() {
+    let fixture = Fixture::new();
+    let mut stores = fixture.stores().await;
+    let entry = stores
+        .entries
+        .append(EntryKind::ToolCall, "{}", TimestampMs(1))
+        .await
+        .unwrap();
+    let decision = NewApprovalDecision {
+        call_entry: entry.ordinal,
+        action_kind: "command".into(),
+        resource: "ls".into(),
+        verdict: "static_allow".into(),
+        reason: None,
+        outcome: "allowed".into(),
+        grant_scope: None,
+    };
+    let recorded = stores
+        .decisions
+        .record(&decision, TimestampMs(2))
+        .await
+        .unwrap();
+    assert_eq!(recorded.call_entry, entry.ordinal);
+    assert_eq!(stores.decisions.decisions().await.unwrap().len(), 1);
+    let unknown = NewApprovalDecision {
+        call_entry: EntryOrdinal(999),
+        ..decision
+    };
+    assert!(
+        stores
+            .decisions
+            .record(&unknown, TimestampMs(3))
+            .await
+            .is_err()
+    );
 }
 
 fn copy_database(source: &PathBuf, destination: &PathBuf) {

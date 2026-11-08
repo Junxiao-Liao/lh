@@ -12,14 +12,14 @@ use rust_i18n::t;
 use crate::{
     project_state::{session_output_directory, session_output_recorded_path},
     provider::ToolCall,
-    session_store::OutputFileId,
 };
 
 use super::{
-    Action, CommandAction, Decision,
-    output_bounds::{DEFAULT_OUTPUT_LIMITS, bound_output},
-    tool::{Tool, ToolCallContext},
-    tool_result::{EffectOutcome, ExecutionOutcome, ToolResult},
+    Action, CommandAction, Decision, Tool, ToolCallContext,
+    results::{
+        DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, OutputFileId, ToolResult,
+        bound_output,
+    },
 };
 
 use super::strings::TASK_FAILED;
@@ -57,7 +57,7 @@ impl Tool for BashTool {
         });
         let decision = context
             .approval
-            .authorize(&action, context.store, context.call_entry, context.now)
+            .authorize(&action, context.call_entry, context.now)
             .await;
         if let Decision::Denied { reason } = decision {
             return rejected_result(call, arguments.command.clone(), reason);
@@ -106,7 +106,7 @@ impl Tool for BashTool {
                 Ok(id) => {
                     let recorded_path = session_output_recorded_path(&self.session_id, &file_name);
                     match spool
-                        .finish(context.store, &id, &recorded_path, context.now)
+                        .finish(context.output, &id, &recorded_path, context.now)
                         .await
                     {
                         Ok(reference) => Some(reference),

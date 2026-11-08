@@ -3,9 +3,10 @@
 use std::{future::Future, pin::Pin, thread, time::Duration};
 
 use lh_core::{
+    bootstrap,
     provider::ModelMessage,
-    session_runner::{SessionRunner, payload_text},
-    session_store::{EntryKind, TimestampMs},
+    session::entry_tree::{EntryKind, payload_text},
+    store::TimestampMs,
     tools::{payload_tool_call, payload_tool_result},
 };
 
@@ -42,20 +43,20 @@ async fn killed_owner_loses_no_admitted_input() -> Result<(), String> {
     let mut holder = ChildProcess::spawn(&fixture, "hold", "holder");
     wait_for(&fixture.signal("holder/ready"), "holder ready");
     holder.stop();
-    let store = fixture.store().await;
-    let pending: Vec<String> = store
+    let pending: Vec<String> = fixture
+        .inputs()
+        .await
         .pending_inputs_after(None, 10.try_into().unwrap())
         .await
         .unwrap()
         .iter()
         .map(|input| payload_text(&input.payload).unwrap().to_owned())
         .collect();
-    drop(store);
     if pending != ["crash-input"] {
         return Err(format!("admitted input lost after kill: {pending:?}"));
     }
     let stub = ResponseStub::new("resumed reply");
-    let mut runner = SessionRunner::open(
+    let mut runner = bootstrap::open_runner(
         &fixture.root,
         &fixture.id,
         Box::new(stub.clone()),
@@ -98,8 +99,9 @@ async fn mid_turn_kill_leaves_an_honest_incomplete_turn() -> Result<(), String> 
     wait_for(&fixture.signal("child/ready"), "child ready");
     wait_for(&fixture.signal("child/in-turn"), "child in turn");
     child.stop();
-    let store = fixture.store().await;
-    let entries = store
+    let entries = fixture
+        .entries()
+        .await
         .entries_after(None, 10.try_into().unwrap())
         .await
         .unwrap();
@@ -112,7 +114,9 @@ async fn mid_turn_kill_leaves_an_honest_incomplete_turn() -> Result<(), String> 
     if text != "mid-turn" {
         return Err(format!("dangling entry carries wrong text: {text:?}"));
     }
-    if !store
+    if !fixture
+        .inputs()
+        .await
         .pending_inputs_after(None, 10.try_into().unwrap())
         .await
         .unwrap()
@@ -120,10 +124,9 @@ async fn mid_turn_kill_leaves_an_honest_incomplete_turn() -> Result<(), String> 
     {
         return Err("mid-turn input was not claimed before the kill".into());
     }
-    drop(store);
 
     let stub = ResponseStub::new("resumed reply");
-    let mut runner = SessionRunner::open(
+    let mut runner = bootstrap::open_runner(
         &fixture.root,
         &fixture.id,
         Box::new(stub.clone()),
@@ -161,8 +164,9 @@ async fn mid_turn_kill_leaves_an_honest_incomplete_turn() -> Result<(), String> 
             requests[0].messages
         ));
     }
-    let store = fixture.store().await;
-    let entries = store
+    let entries = fixture
+        .entries()
+        .await
         .entries_after(None, 10.try_into().unwrap())
         .await
         .unwrap();
@@ -194,8 +198,9 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
         &fixture.signal("child/marker"),
         "the orphaned command finished its side effect",
     );
-    let store = fixture.store().await;
-    let entries = store
+    let entries = fixture
+        .entries()
+        .await
         .entries_after(None, 10.try_into().unwrap())
         .await
         .unwrap();
@@ -205,10 +210,9 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
             "expected only a user message and a dangling call after the crash: {kinds:?}"
         ));
     }
-    drop(store);
 
     let stub = ResponseStub::new("resumed reply");
-    let mut runner = SessionRunner::open(
+    let mut runner = bootstrap::open_runner(
         &fixture.root,
         &fixture.id,
         Box::new(stub.clone()),
@@ -254,8 +258,9 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
         ));
     }
 
-    let store = fixture.store().await;
-    let entries = store
+    let entries = fixture
+        .entries()
+        .await
         .entries_after(None, 10.try_into().unwrap())
         .await
         .unwrap();

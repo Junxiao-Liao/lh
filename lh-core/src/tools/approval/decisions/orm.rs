@@ -1,0 +1,138 @@
+use toasty::Model;
+use toasty::schema::Model as _;
+
+use crate::{session::entry_tree::EntryOrdinal, store::TimestampMs};
+
+#[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ActionKindRow {
+    Command,
+    #[column(variant = "path")]
+    PathScope,
+    Egress,
+}
+
+#[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
+pub(super) enum VerdictRow {
+    StaticAllow,
+    StoredGrant,
+    ReviewerAllow,
+    ReviewerAsk,
+    ReviewerDeny,
+    Unavailable,
+    Malformed,
+}
+
+#[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OutcomeRow {
+    Allowed,
+    Denied,
+}
+
+#[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
+pub(super) enum GrantScopeRow {
+    Once,
+    Session,
+    Project,
+}
+
+#[derive(Debug, Model)]
+#[table = "approval_decision"]
+pub(super) struct ApprovalDecisionRow {
+    #[key]
+    #[auto]
+    pub(super) decision_seq: i64,
+    pub(super) call_entry: EntryOrdinal,
+    pub(super) action_kind: ActionKindRow,
+    pub(super) resource: String,
+    pub(super) verdict: VerdictRow,
+    pub(super) reason: Option<String>,
+    pub(super) outcome: OutcomeRow,
+    pub(super) grant_scope: Option<GrantScopeRow>,
+    pub(super) created_at_ms: TimestampMs,
+}
+
+pub(crate) fn register(set: &mut toasty::ModelSet) {
+    ApprovalDecisionRow::register(set);
+}
+
+impl ActionKindRow {
+    pub(super) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "command" => Some(Self::Command),
+            "path" => Some(Self::PathScope),
+            "egress" => Some(Self::Egress),
+            _ => None,
+        }
+    }
+
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Command => "command",
+            Self::PathScope => "path",
+            Self::Egress => "egress",
+        }
+    }
+}
+
+impl VerdictRow {
+    pub(super) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "static_allow" => Some(Self::StaticAllow),
+            "stored_grant" => Some(Self::StoredGrant),
+            "reviewer_allow" => Some(Self::ReviewerAllow),
+            "reviewer_ask" => Some(Self::ReviewerAsk),
+            "reviewer_deny" => Some(Self::ReviewerDeny),
+            "unavailable" => Some(Self::Unavailable),
+            "malformed" => Some(Self::Malformed),
+            _ => None,
+        }
+    }
+
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::StaticAllow => "static_allow",
+            Self::StoredGrant => "stored_grant",
+            Self::ReviewerAllow => "reviewer_allow",
+            Self::ReviewerAsk => "reviewer_ask",
+            Self::ReviewerDeny => "reviewer_deny",
+            Self::Unavailable => "unavailable",
+            Self::Malformed => "malformed",
+        }
+    }
+}
+
+impl OutcomeRow {
+    pub(super) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "allowed" => Some(Self::Allowed),
+            "denied" => Some(Self::Denied),
+            _ => None,
+        }
+    }
+
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Allowed => "allowed",
+            Self::Denied => "denied",
+        }
+    }
+}
+
+impl GrantScopeRow {
+    pub(super) fn parse(value: &str) -> Option<Self> {
+        match value {
+            "once" => Some(Self::Once),
+            "session" => Some(Self::Session),
+            "project" => Some(Self::Project),
+            _ => None,
+        }
+    }
+
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Self::Once => "once",
+            Self::Session => "session",
+            Self::Project => "project",
+        }
+    }
+}

@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use crate::session_store::{GrantColumns, GrantId, GrantKind, GrantRow, TimestampMs};
+use crate::store::TimestampMs;
+
+use super::grants::{GrantColumns, GrantId, GrantKind, GrantRow};
 
 use super::{
     action::Action, command_tokens::CommandTokens, path_scope::common_scope,

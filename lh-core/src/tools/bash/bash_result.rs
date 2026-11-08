@@ -3,11 +3,11 @@ use rust_i18n::t;
 use crate::{
     provider::ToolCall,
     tools::{
-        output_bounds::BoundedOutput,
-        strings::START_FAILED,
-        tool_result::{
-            EffectOutcome, ExecutionOutcome, OutputFileReference, Termination, ToolResult,
+        results::{
+            BoundedOutput, EffectOutcome, ExecutionOutcome, OutputFileReference, Termination,
+            ToolResult,
         },
+        strings::START_FAILED,
     },
 };
 
@@ -89,11 +89,11 @@ mod tests {
 
     use crate::{
         provider::ToolCall,
-        session_store::OutputFileId,
         tools::{
+            DEFAULT_OUTPUT_LIMITS, OutputTail,
             bash::bash_arguments::BashArguments,
             bash::bash_execution::RawExit,
-            tool_result::{EffectOutcome, ExecutionOutcome, Termination},
+            results::{EffectOutcome, ExecutionOutcome, OutputFileId, Termination},
         },
     };
 
@@ -116,9 +116,7 @@ mod tests {
 
     fn run(exit: RawExit) -> RawRun {
         RawRun {
-            tail: crate::tools::output_tail::OutputTail::new(
-                crate::tools::output_bounds::DEFAULT_OUTPUT_LIMITS,
-            ),
+            tail: OutputTail::new(DEFAULT_OUTPUT_LIMITS),
             exit,
             spool: None,
             spool_failed: false,

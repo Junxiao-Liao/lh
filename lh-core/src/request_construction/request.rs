@@ -1,0 +1,70 @@
+use std::collections::HashMap;
+
+use crate::{
+    provider::{ModelMessage, ModelRequest},
+    session::entry_tree::{EntryKind, EntryOrdinal, EntryTree, entry_text},
+    tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
+};
+
+use super::error::RequestConstructionError;
+
+pub async fn build(
+    entry_tree: &EntryTree,
+    leaf: EntryOrdinal,
+    start: EntryOrdinal,
+) -> Result<ModelRequest, RequestConstructionError> {
+    let mut walked = Vec::new();
+    let mut current = Some(leaf);
+    while let Some(ordinal) = current {
+        if ordinal < start {
+            break;
+        }
+        let entry = entry_tree
+            .entry(ordinal)
+            .await?
+            .ok_or(RequestConstructionError::InvalidTranscript { ordinal })?;
+        current = entry.parent;
+        let message = match entry.kind {
+            EntryKind::UserMessage => ModelMessage::User {
+                text: entry_text(&entry)?.to_owned(),
+            },
+            EntryKind::AssistantMessage => ModelMessage::Assistant {
+                text: entry_text(&entry)?.to_owned(),
+            },
+            EntryKind::ToolCall => {
+                let call = payload_tool_call(&entry.payload)
+                    .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                ModelMessage::AssistantToolCall { call }
+            }
+            EntryKind::ToolResult => {
+                let result = payload_tool_result(&entry.payload)
+                    .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                ModelMessage::ToolResult {
+                    call_id: result.call_id.clone(),
+                    text: render_tool_result(&result),
+                }
+            }
+            _ => continue,
+        };
+        walked.push((ordinal, message));
+    }
+    walked.reverse();
+    let mut messages = Vec::new();
+    let mut call_ids: HashMap<String, EntryOrdinal> = HashMap::new();
+    for (ordinal, message) in walked {
+        match &message {
+            ModelMessage::AssistantToolCall { call } => {
+                call_ids.insert(call.call_id.clone(), ordinal);
+            }
+            ModelMessage::ToolResult { call_id, .. } if call_ids.remove(call_id).is_none() => {
+                return Err(RequestConstructionError::InvalidTranscript { ordinal });
+            }
+            _ => {}
+        }
+        messages.push(message);
+    }
+    if let Some((_, ordinal)) = call_ids.iter().min_by_key(|(_, ordinal)| ordinal.0) {
+        return Err(RequestConstructionError::InvalidTranscript { ordinal: *ordinal });
+    }
+    Ok(ModelRequest { messages })
+}

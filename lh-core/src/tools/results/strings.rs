@@ -1,0 +1,23 @@
+pub(super) const HEADER: &str = "tools.header";
+pub(super) const HEADER_STATUS: &str = "tools.header_status";
+pub(super) const STATUS_EXIT: &str = "tools.status.exit";
+pub(super) const STATUS_TIMED_OUT: &str = "tools.status.timed_out";
+pub(super) const STATUS_INTERRUPTED: &str = "tools.status.interrupted";
+pub(super) const STATUS_SIGNALED: &str = "tools.status.signaled";
+pub(super) const STATUS_RUNNING: &str = "tools.status.running";
+pub(super) const STATUS_REJECTED: &str = "tools.status.rejected";
+pub(super) const STATUS_FAILED: &str = "tools.status.failed";
+pub(super) const STATUS_UNKNOWN: &str = "tools.status.unknown";
+pub(super) const EFFECT_COMMITTED: &str = "tools.effect.committed";
+pub(super) const EFFECT_PARTIAL: &str = "tools.effect.partial";
+pub(super) const EFFECT_POSSIBLE: &str = "tools.effect.possible";
+pub(super) const OMISSION_LINES: &str = "tools.omission.lines";
+pub(super) const OMISSION_BYTES: &str = "tools.omission.bytes";
+pub(super) const PARTIAL_LINE: &str = "tools.partial_line";
+pub(super) const FULL_OUTPUT: &str = "tools.full_output";
+pub(super) const OUTPUT_UNAVAILABLE: &str = "tools.output_unavailable";
+pub(super) const FOOTER: &str = "tools.footer";
+
+pub(super) const INVALID_OUTPUT_PATH: &str = "results.invalid_output_path";
+pub(super) const OPERATION_RECORD_OUTPUT_FILE: &str = "results.operation.record_output_file";
+pub(super) const OPERATION_READ_OUTPUT_FILE: &str = "results.operation.read_output_file";
