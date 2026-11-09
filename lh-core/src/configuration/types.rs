@@ -1,5 +1,3 @@
-use super::{key::ConfigurationKey, value::ConfigurationValue};
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum WriteScope {
     Project,
@@ -32,10 +30,4 @@ impl ScopeChoice {
             Self::Global => Some(WriteScope::Global),
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ConfigurationEntry {
-    pub(crate) key: ConfigurationKey,
-    pub(crate) value: ConfigurationValue,
 }

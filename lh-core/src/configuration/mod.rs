@@ -1,22 +1,26 @@
-//! Configuration keys, scoped stores, effective resolution and the interactive
-//! frontend's editor.
+//! The configuration engine: scoped stores, effective resolution and the
+//! interactive frontend's editor. Features register their keys through the
+//! key trait; the engine stores validated text and names no feature's types.
 
 mod editor;
 mod error;
-mod key;
+mod keys;
 mod orm;
+mod registration;
 mod resolution;
 mod snapshot;
 mod store;
 mod strings;
 mod types;
-mod value;
 
 pub use editor::ConfigurationEditor;
 pub use error::ConfigurationError;
-pub use key::ConfigurationKey;
+pub use keys::{
+    SubagentsDefaultModelKey, SubagentsGeneralEnabledKey, SubagentsMaxConcurrentKey,
+    SubagentsModelsExploreKey, SubagentsModelsGeneralKey, config_keys,
+};
+pub use registration::{ConfigurationKey, KeyEntry};
 pub use snapshot::Configuration;
 pub use types::{ScopeChoice, WriteScope};
-pub use value::ConfigurationValue;
 
 pub(crate) use orm::register;

@@ -2,8 +2,10 @@ use std::{error::Error, fmt};
 
 use rust_i18n::t;
 
-use super::strings::INVALID_TRANSCRIPT;
-use crate::session::entry_tree::{EntryOrdinal, EntryTreeError};
+use crate::store::{
+    strings::INVALID_TRANSCRIPT,
+    types::{entry_ordinal::EntryOrdinal, entry_tree_error::EntryTreeError},
+};
 
 #[derive(Debug)]
 pub enum RequestConstructionError {

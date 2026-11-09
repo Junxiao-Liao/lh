@@ -1,7 +1,6 @@
 use crate::{
-    provider::ToolCall,
-    session::entry_tree::{EntryKind, EntryOrdinal, EntryTree, MessageEntry},
-    store::TimestampMs,
+    session::entry_tree::{EntryTree, MessageEntry},
+    store::{EntryKind, EntryOrdinal, EntryTreeError, TimestampMs, ToolCall},
     tools::{
         lost_tool_result,
         results::{payload_tool_call, payload_tool_result, tool_result_payload},
@@ -45,7 +44,7 @@ async fn incomplete_turn_entries(
             .await
             .map_err(TurnLoopError::EntryTree)?
             .ok_or(TurnLoopError::EntryTree(
-                crate::session::entry_tree::EntryTreeError::InvalidTranscript { ordinal },
+                EntryTreeError::InvalidTranscript { ordinal },
             ))?;
         current = entry.parent;
         if entry.kind == EntryKind::TurnBoundary {
@@ -79,8 +78,9 @@ fn dangling_calls(entries: &[MessageEntry]) -> Vec<ToolCall> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-    use crate::session::entry_tree::{EntryKind, EntryOrdinal, MessageEntry};
+    use crate::session::entry_tree::MessageEntry;
     use crate::store::TimestampMs;
+    use crate::store::{EntryKind, EntryOrdinal};
 
     use super::*;
 

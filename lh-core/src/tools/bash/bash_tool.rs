@@ -7,7 +7,7 @@ use rust_i18n::t;
 
 use crate::{
     project_state::{session_output_directory, session_output_recorded_path},
-    provider::ToolCall,
+    store::ToolCall,
     tools::{
         Action, CommandAction, Decision, Tool, ToolCallContext,
         results::{

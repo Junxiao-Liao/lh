@@ -12,8 +12,8 @@ use super::{
     types::{AdmissionSeq, ClaimedInput, DurableInput, InputState},
 };
 use crate::{
-    session::entry_tree::{EntryKind, EntryOrdinal, EntryTree, append_in_tx},
-    store::{SessionDatabase, TimestampMs, ensure_payload, failure},
+    session::entry_tree::{EntryTree, append_in_tx},
+    store::{EntryKind, EntryOrdinal, SessionDatabase, TimestampMs, ensure_payload, failure},
 };
 
 #[derive(Clone)]

@@ -1,12 +1,10 @@
 use std::collections::HashMap;
 
 use crate::{
-    provider::{ModelMessage, ModelRequest},
-    session::entry_tree::{EntryKind, EntryOrdinal, EntryTree, entry_text},
+    session::entry_tree::{EntryTree, entry_text},
+    store::{EntryKind, EntryOrdinal, ModelMessage, ModelRequest, RequestConstructionError},
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
 };
-
-use super::error::RequestConstructionError;
 
 pub async fn build(
     entry_tree: &EntryTree,

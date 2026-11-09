@@ -74,8 +74,9 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
+    use crate::store::Termination;
     use crate::tools::results::{
-        EffectOutcome, ExecutionOutcome, Omission, OutputFileId, OutputFileReference, Termination,
+        EffectOutcome, ExecutionOutcome, Omission, OutputFileId, OutputFileReference,
     };
 
     fn result(

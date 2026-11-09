@@ -16,17 +16,16 @@ mod tests {
     use std::path::PathBuf;
 
     use crate::{
-        configuration::{ConfigurationError, ConfigurationKey},
+        configuration::ConfigurationError,
         project_state::StateError,
-        provider::ProviderError,
-        request_construction::RequestConstructionError,
         session::{
             SessionError,
-            entry_tree::{EntryOrdinal, EntryTreeError},
             input_admission::{AdmissionSeq, InputAdmissionError},
             turn_loop::{ContextSeq, LiveContextError, TurnLoopError},
         },
-        store::DatabaseError,
+        store::{
+            DatabaseError, EntryOrdinal, EntryTreeError, ProviderError, RequestConstructionError,
+        },
         tools::{OutputFileError, approval::ApprovalError},
     };
 
@@ -117,14 +116,6 @@ mod tests {
             }
             .to_string(),
             "unknown configuration key approval.timeout"
-        );
-        assert_eq!(
-            ConfigurationError::InvalidValue {
-                key: ConfigurationKey::ApprovalMode,
-                value: "turbo".into(),
-            }
-            .to_string(),
-            "invalid permission mode turbo: expected manual, allow_edits, auto or yolo"
         );
         assert_eq!(
             ConfigurationError::ScopeRequired.to_string(),

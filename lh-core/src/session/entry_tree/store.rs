@@ -3,7 +3,6 @@ use std::num::NonZeroU16;
 use rust_i18n::t;
 
 use super::{
-    error::EntryTreeError,
     leaf,
     orm::MessageEntryRow,
     payload::entry_text,
@@ -11,9 +10,12 @@ use super::{
         OPERATION_APPEND_ENTRY, OPERATION_PAGE_ENTRIES, OPERATION_READ_ACTIVE_LEAF,
         OPERATION_READ_ENTRY, OPERATION_SET_ACTIVE_LEAF,
     },
-    types::{EntryKind, EntryOrdinal, MessageEntry},
+    types::MessageEntry,
 };
-use crate::store::{SessionDatabase, SessionId, TimestampMs, ensure_payload, failure};
+use crate::store::{
+    EntryKind, EntryOrdinal, EntryTreeError, SessionDatabase, SessionId, TimestampMs,
+    ensure_payload, failure,
+};
 
 #[derive(Clone)]
 pub struct EntryTree {

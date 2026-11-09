@@ -1,4 +1,4 @@
-use crate::{session::entry_tree::EntryOrdinal, store::TimestampMs};
+use crate::store::{EntryOrdinal, TimestampMs};
 
 use super::{reason::ContextReason, sequence::ContextSeq};
 

@@ -10,11 +10,13 @@ use std::{
 use lh_core::{
     bootstrap,
     configuration::{
-        ConfigurationEditor, ConfigurationError, ConfigurationKey, ScopeChoice, WriteScope,
+        ConfigurationError, ScopeChoice, SubagentsDefaultModelKey, SubagentsGeneralEnabledKey,
+        SubagentsMaxConcurrentKey, SubagentsModelsExploreKey, SubagentsModelsGeneralKey,
+        WriteScope,
     },
     project_state::ensure_state_tree,
-    store::{LazyDatabase, TimestampMs},
-    tools::{ApprovalMode, GrantColumns, ProjectGrantStore},
+    store::TimestampMs,
+    tools::{ApprovalMode, ApprovalModeKey, GrantColumns},
 };
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
@@ -43,11 +45,11 @@ impl Fixture {
         Self { root, home }
     }
 
-    fn project_database(&self) -> LazyDatabase {
+    fn project_database(&self) -> bootstrap::ProjectDatabase {
         bootstrap::open_project_database(&self.root)
     }
 
-    fn user_database(&self) -> LazyDatabase {
+    fn user_database(&self) -> bootstrap::UserDatabase {
         bootstrap::open_user_database(&self.home)
     }
 
@@ -59,12 +61,14 @@ impl Fixture {
         self.home.join(".local/share/lh/config.db")
     }
 
-    async fn open_editor(&self) -> Result<ConfigurationEditor, ConfigurationError> {
+    async fn open_editor(
+        &self,
+    ) -> Result<lh_core::configuration::ConfigurationEditor, ConfigurationError> {
         bootstrap::open_interactive_configuration(self.project_database(), self.user_database())
             .await
     }
 
-    async fn editor(&self) -> ConfigurationEditor {
+    async fn editor(&self) -> lh_core::configuration::ConfigurationEditor {
         self.open_editor().await.unwrap()
     }
 }
@@ -91,15 +95,26 @@ async fn defaults_apply_without_creating_a_database() {
     let editor = fixture.editor().await;
     let configuration = editor.configuration();
 
-    assert_eq!(configuration.approval_mode(), ApprovalMode::Manual);
-    assert!(!configuration.general_enabled());
-    assert_eq!(configuration.max_concurrent().get(), 2);
     assert_eq!(
-        configuration.model_reference(ConfigurationKey::SubagentsDefaultModel),
-        None
+        ApprovalModeKey::resolve(configuration),
+        ApprovalMode::Manual
     );
-    for key in ConfigurationKey::ALL {
-        assert_eq!(configuration.source(key), None);
+    assert!(!SubagentsGeneralEnabledKey::resolve(configuration));
+    assert_eq!(SubagentsMaxConcurrentKey::resolve(configuration).get(), 2);
+    assert_eq!(
+        SubagentsDefaultModelKey::resolve(configuration),
+        None,
+        "an unset model key must stay absent"
+    );
+    for name in [
+        "approval.mode",
+        "subagents.default_model",
+        "subagents.models.explore",
+        "subagents.models.general",
+        "subagents.general.enabled",
+        "subagents.max_concurrent",
+    ] {
+        assert_eq!(configuration.source(name), None, "{name} has a source");
     }
     assert_eq!(editor.scope(), None);
     assert!(!fixture.project_database_path().exists());
@@ -113,25 +128,21 @@ async fn a_project_value_overrides_a_global_value() {
     let mut editor = fixture.editor().await;
 
     editor
-        .set(
-            ConfigurationKey::ApprovalMode,
-            "auto",
-            ScopeChoice::Global,
-            clock(),
-        )
+        .set("approval.mode", "auto", ScopeChoice::Global, clock())
         .await
         .unwrap();
-    assert_eq!(editor.configuration().approval_mode(), ApprovalMode::Auto);
     assert_eq!(
-        editor
-            .configuration()
-            .source(ConfigurationKey::ApprovalMode),
+        ApprovalModeKey::resolve(editor.configuration()),
+        ApprovalMode::Auto
+    );
+    assert_eq!(
+        editor.configuration().source("approval.mode"),
         Some(WriteScope::Global)
     );
 
     editor
         .set(
-            ConfigurationKey::ApprovalMode,
+            "approval.mode",
             "allow_edits",
             ScopeChoice::Project,
             clock(),
@@ -139,13 +150,11 @@ async fn a_project_value_overrides_a_global_value() {
         .await
         .unwrap();
     assert_eq!(
-        editor.configuration().approval_mode(),
+        ApprovalModeKey::resolve(editor.configuration()),
         ApprovalMode::AllowEdits
     );
     assert_eq!(
-        editor
-            .configuration()
-            .source(ConfigurationKey::ApprovalMode),
+        editor.configuration().source("approval.mode"),
         Some(WriteScope::Project)
     );
     assert!(fixture.project_database_path().exists());
@@ -159,7 +168,7 @@ async fn a_global_value_overrides_the_built_in_default() {
 
     editor
         .set(
-            ConfigurationKey::SubagentsMaxConcurrent,
+            "subagents.max_concurrent",
             "5",
             ScopeChoice::Global,
             TimestampMs(1),
@@ -167,11 +176,12 @@ async fn a_global_value_overrides_the_built_in_default() {
         .await
         .unwrap();
 
-    assert_eq!(editor.configuration().max_concurrent().get(), 5);
     assert_eq!(
-        editor
-            .configuration()
-            .source(ConfigurationKey::SubagentsMaxConcurrent),
+        SubagentsMaxConcurrentKey::resolve(editor.configuration()).get(),
+        5
+    );
+    assert_eq!(
+        editor.configuration().source("subagents.max_concurrent"),
         Some(WriteScope::Global)
     );
     assert!(!fixture.project_database_path().exists());
@@ -184,37 +194,33 @@ async fn the_scope_choice_is_remembered_for_the_session() {
     let mut editor = fixture.editor().await;
 
     editor
-        .set(
-            ConfigurationKey::ApprovalMode,
-            "auto",
-            ScopeChoice::Project,
-            clock(),
-        )
+        .set("approval.mode", "auto", ScopeChoice::Project, clock())
         .await
         .unwrap();
     assert_eq!(editor.scope(), Some(WriteScope::Project));
 
     editor
         .set(
-            ConfigurationKey::SubagentsMaxConcurrent,
+            "subagents.max_concurrent",
             "4",
             ScopeChoice::Remembered,
             clock(),
         )
         .await
         .unwrap();
-    assert_eq!(editor.configuration().max_concurrent().get(), 4);
     assert_eq!(
-        editor
-            .configuration()
-            .source(ConfigurationKey::SubagentsMaxConcurrent),
+        SubagentsMaxConcurrentKey::resolve(editor.configuration()).get(),
+        4
+    );
+    assert_eq!(
+        editor.configuration().source("subagents.max_concurrent"),
         Some(WriteScope::Project)
     );
 
     let mut fresh = fixture.editor().await;
     let error = fresh
         .set(
-            ConfigurationKey::ApprovalMode,
+            "approval.mode",
             "manual",
             ScopeChoice::Remembered,
             TimestampMs(9),
@@ -231,17 +237,12 @@ async fn a_reset_removes_the_row_and_falls_back_to_the_outer_scope() {
     let mut editor = fixture.editor().await;
 
     editor
-        .set(
-            ConfigurationKey::ApprovalMode,
-            "auto",
-            ScopeChoice::Global,
-            clock(),
-        )
+        .set("approval.mode", "auto", ScopeChoice::Global, clock())
         .await
         .unwrap();
     editor
         .set(
-            ConfigurationKey::ApprovalMode,
+            "approval.mode",
             "allow_edits",
             ScopeChoice::Project,
             clock(),
@@ -250,28 +251,27 @@ async fn a_reset_removes_the_row_and_falls_back_to_the_outer_scope() {
         .unwrap();
 
     editor
-        .reset(ConfigurationKey::ApprovalMode, ScopeChoice::Project)
+        .reset("approval.mode", ScopeChoice::Project)
         .await
         .unwrap();
-    assert_eq!(editor.configuration().approval_mode(), ApprovalMode::Auto);
     assert_eq!(
-        editor
-            .configuration()
-            .source(ConfigurationKey::ApprovalMode),
+        ApprovalModeKey::resolve(editor.configuration()),
+        ApprovalMode::Auto
+    );
+    assert_eq!(
+        editor.configuration().source("approval.mode"),
         Some(WriteScope::Global)
     );
 
     editor
-        .reset(ConfigurationKey::ApprovalMode, ScopeChoice::Global)
+        .reset("approval.mode", ScopeChoice::Global)
         .await
         .unwrap();
-    assert_eq!(editor.configuration().approval_mode(), ApprovalMode::Manual);
     assert_eq!(
-        editor
-            .configuration()
-            .source(ConfigurationKey::ApprovalMode),
-        None
+        ApprovalModeKey::resolve(editor.configuration()),
+        ApprovalMode::Manual
     );
+    assert_eq!(editor.configuration().source("approval.mode"), None);
 }
 
 #[tokio::test]
@@ -280,10 +280,10 @@ async fn an_invalid_value_is_refused_before_any_write() {
     let mut editor = fixture.editor().await;
 
     for (key, text) in [
-        (ConfigurationKey::ApprovalMode, "turbo"),
-        (ConfigurationKey::SubagentsMaxConcurrent, "0"),
-        (ConfigurationKey::SubagentsDefaultModel, "claude"),
-        (ConfigurationKey::SubagentsGeneralEnabled, "yes"),
+        ("approval.mode", "turbo"),
+        ("subagents.max_concurrent", "0"),
+        ("subagents.default_model", "claude"),
+        ("subagents.general.enabled", "yes"),
     ] {
         let error = editor
             .set(key, text, ScopeChoice::Project, TimestampMs(1))
@@ -291,7 +291,7 @@ async fn an_invalid_value_is_refused_before_any_write() {
             .unwrap_err();
         assert!(
             matches!(error, ConfigurationError::InvalidValue { .. }),
-            "{key:?} accepted {text:?}"
+            "{key} accepted {text:?}"
         );
     }
     assert!(!fixture.project_database_path().exists());
@@ -300,7 +300,23 @@ async fn an_invalid_value_is_refused_before_any_write() {
 
 #[tokio::test]
 async fn an_unknown_key_is_refused() {
-    let error = ConfigurationKey::parse("approval.timeout").unwrap_err();
+    let fixture = Fixture::new();
+    let mut editor = fixture.editor().await;
+
+    let error = editor
+        .set(
+            "approval.timeout",
+            "5",
+            ScopeChoice::Project,
+            TimestampMs(1),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ConfigurationError::UnknownKey { .. }));
+    let error = editor
+        .reset("approval.timeout", ScopeChoice::Project)
+        .await
+        .unwrap_err();
     assert!(matches!(error, ConfigurationError::UnknownKey { .. }));
 }
 
@@ -312,7 +328,7 @@ async fn a_model_reference_round_trips() {
 
     editor
         .set(
-            ConfigurationKey::SubagentsDefaultModel,
+            "subagents.default_model",
             "openrouter/anthropic/claude-sonnet-4",
             ScopeChoice::Project,
             clock(),
@@ -321,7 +337,7 @@ async fn a_model_reference_round_trips() {
         .unwrap();
     editor
         .set(
-            ConfigurationKey::SubagentsModelsExplore,
+            "subagents.models.explore",
             "openrouter/moonshot/kimi",
             ScopeChoice::Remembered,
             clock(),
@@ -330,22 +346,17 @@ async fn a_model_reference_round_trips() {
         .unwrap();
 
     let configuration = editor.configuration();
+    let default_model = SubagentsDefaultModelKey::resolve(configuration);
     assert_eq!(
-        configuration
-            .model_reference(ConfigurationKey::SubagentsDefaultModel)
-            .map(|reference| reference.as_str()),
+        default_model.as_ref().map(|reference| reference.as_str()),
         Some("openrouter/anthropic/claude-sonnet-4")
     );
+    let explore_model = SubagentsModelsExploreKey::resolve(configuration);
     assert_eq!(
-        configuration
-            .model_reference(ConfigurationKey::SubagentsModelsExplore)
-            .map(|reference| reference.as_str()),
+        explore_model.as_ref().map(|reference| reference.as_str()),
         Some("openrouter/moonshot/kimi")
     );
-    assert_eq!(
-        configuration.model_reference(ConfigurationKey::SubagentsModelsGeneral),
-        None
-    );
+    assert_eq!(SubagentsModelsGeneralKey::resolve(configuration), None);
 }
 
 #[tokio::test]
@@ -354,7 +365,7 @@ async fn a_corrupt_stored_row_fails_by_scope_and_key() {
     let mut editor = fixture.editor().await;
     editor
         .set(
-            ConfigurationKey::ApprovalMode,
+            "approval.mode",
             "auto",
             ScopeChoice::Project,
             TimestampMs(1),
@@ -385,8 +396,8 @@ async fn a_corrupt_stored_row_fails_by_scope_and_key() {
         error,
         ConfigurationError::InvalidStoredValue {
             scope: WriteScope::Project,
-            key: ConfigurationKey::ApprovalMode,
-        }
+            key,
+        } if key == "approval.mode"
     ));
 }
 
@@ -396,7 +407,7 @@ async fn an_unknown_stored_key_fails_the_load() {
     let mut editor = fixture.editor().await;
     editor
         .set(
-            ConfigurationKey::ApprovalMode,
+            "approval.mode",
             "auto",
             ScopeChoice::Project,
             TimestampMs(1),
@@ -444,7 +455,7 @@ async fn the_project_database_holds_configuration_and_grants() {
     .unwrap();
     editor
         .set(
-            ConfigurationKey::ApprovalMode,
+            "approval.mode",
             "auto",
             ScopeChoice::Project,
             TimestampMs(1),
@@ -452,13 +463,13 @@ async fn the_project_database_holds_configuration_and_grants() {
         .await
         .unwrap();
 
-    let grants = ProjectGrantStore::new(project_database);
+    let grants = bootstrap::open_project_grants(project_database);
     let columns = GrantColumns::command("git", "status", "/work");
     grants.record(&columns, TimestampMs(2)).await.unwrap();
 
     assert_eq!(grants.grants().await.unwrap().len(), 1);
     assert_eq!(
-        fixture.editor().await.configuration().approval_mode(),
+        ApprovalModeKey::resolve(fixture.editor().await.configuration()),
         ApprovalMode::Auto
     );
 }

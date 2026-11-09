@@ -2,10 +2,7 @@ use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 
-use crate::{
-    session::entry_tree::EntryOrdinal,
-    store::{LazyDatabase, SessionDatabase, TimestampMs},
-};
+use crate::store::{EntryOrdinal, SessionDatabase, TimestampMs};
 
 use super::{
     action::{Action, ExecutionLocation},
@@ -43,11 +40,11 @@ impl ApprovalGate {
     pub fn new(
         workspace_root: &Path,
         database: &SessionDatabase,
-        project_database: LazyDatabase,
+        project_grants: ProjectGrantStore,
     ) -> Self {
         let workspace_root = path_resolution::canonicalize_or_keep(workspace_root);
         Self {
-            project_grants: ProjectGrantStore::new(project_database),
+            project_grants,
             session_grants: SessionGrants::new(database),
             decisions: ApprovalDecisions::new(database),
             workspace_root,

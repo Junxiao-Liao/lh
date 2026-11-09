@@ -7,9 +7,8 @@ use super::{
     strings::{BUSY, EMPTY_INPUT, INTERRUPTED, PAYLOAD_ENCODE},
 };
 use crate::{
-    provider::ProviderError,
-    request_construction::RequestConstructionError,
-    session::{SessionError, entry_tree::EntryTreeError, input_admission::InputAdmissionError},
+    session::{SessionError, input_admission::InputAdmissionError},
+    store::{EntryTreeError, ProviderError, RequestConstructionError},
 };
 
 #[derive(Debug)]

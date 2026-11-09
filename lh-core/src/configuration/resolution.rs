@@ -1,46 +1,43 @@
 use std::collections::BTreeMap;
 
 use super::{
-    key::ConfigurationKey,
-    snapshot::Configuration,
-    types::{ConfigurationEntry, WriteScope},
-    value::ConfigurationValue,
+    registration::KeyEntry,
+    snapshot::{Configuration, Resolved},
+    types::WriteScope,
 };
 
-/// Resolves each key from the project rows, then the global rows, then the
-/// key's built-in default. A project row hides the global row entirely; there
-/// is no per-field merge.
+/// Resolves each registered key from the project rows, then the global rows,
+/// then the key's built-in default. A project row hides the global row
+/// entirely; there is no per-field merge.
 pub(crate) fn resolve(
-    project: &[ConfigurationEntry],
-    global: &[ConfigurationEntry],
+    project: &[(String, String)],
+    global: &[(String, String)],
+    keys: &[KeyEntry],
 ) -> Configuration {
-    let mut values = BTreeMap::new();
-    let mut sources = BTreeMap::new();
-    for key in ConfigurationKey::ALL {
-        match (find(project, key), find(global, key)) {
-            (Some(value), _) => {
-                values.insert(key, value.clone());
-                sources.insert(key, WriteScope::Project);
-            }
-            (None, Some(value)) => {
-                values.insert(key, value.clone());
-                sources.insert(key, WriteScope::Global);
-            }
-            (None, None) => {
-                if let Some(value) = key.default_value() {
-                    values.insert(key, value);
-                }
-            }
+    let mut resolved = BTreeMap::new();
+    for entry in keys {
+        let value = find(project, entry.name())
+            .map(|value| (value, Some(WriteScope::Project)))
+            .or_else(|| find(global, entry.name()).map(|value| (value, Some(WriteScope::Global))))
+            .or_else(|| entry.default_text.map(|text| (text, None)));
+        if let Some((text, source)) = value {
+            resolved.insert(
+                entry.name(),
+                Resolved {
+                    text: text.to_owned(),
+                    source,
+                },
+            );
         }
     }
-    Configuration::new(values, sources)
+    Configuration::new(resolved)
 }
 
-fn find(entries: &[ConfigurationEntry], key: ConfigurationKey) -> Option<&ConfigurationValue> {
+fn find<'a>(entries: &'a [(String, String)], name: &str) -> Option<&'a str> {
     entries
         .iter()
-        .find(|entry| entry.key == key)
-        .map(|entry| &entry.value)
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
 }
 
 #[cfg(test)]
@@ -48,27 +45,31 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
-    use crate::{provider::ModelReference, tools::approval::ApprovalMode};
+    use crate::configuration::{
+        config_keys,
+        keys::{SubagentsDefaultModelKey, SubagentsMaxConcurrentKey, SubagentsModelsExploreKey},
+    };
+    use crate::tools::approval::{ApprovalMode, ApprovalModeKey};
 
-    fn entry(key: ConfigurationKey, value: ConfigurationValue) -> ConfigurationEntry {
-        ConfigurationEntry { key, value }
+    fn registered_keys() -> Vec<KeyEntry> {
+        let mut keys = config_keys();
+        keys.extend(crate::tools::approval::config_keys());
+        keys
     }
 
     #[test]
     fn a_project_value_hides_the_global_value() {
         let configuration = resolve(
-            &[entry(
-                ConfigurationKey::ApprovalMode,
-                ConfigurationValue::Mode(ApprovalMode::AllowEdits),
-            )],
-            &[entry(
-                ConfigurationKey::ApprovalMode,
-                ConfigurationValue::Mode(ApprovalMode::Auto),
-            )],
+            &[("approval.mode".into(), "allow_edits".into())],
+            &[("approval.mode".into(), "auto".into())],
+            &registered_keys(),
         );
-        assert_eq!(configuration.approval_mode(), ApprovalMode::AllowEdits);
         assert_eq!(
-            configuration.source(ConfigurationKey::ApprovalMode),
+            ApprovalModeKey::resolve(&configuration),
+            ApprovalMode::AllowEdits
+        );
+        assert_eq!(
+            configuration.source("approval.mode"),
             Some(WriteScope::Project)
         );
     }
@@ -77,45 +78,38 @@ mod tests {
     fn a_global_value_hides_the_default() {
         let configuration = resolve(
             &[],
-            &[entry(
-                ConfigurationKey::SubagentsMaxConcurrent,
-                ConfigurationValue::Count(std::num::NonZeroU32::new(5).unwrap()),
-            )],
+            &[("subagents.max_concurrent".into(), "5".into())],
+            &registered_keys(),
         );
-        assert_eq!(configuration.max_concurrent().get(), 5);
+        assert_eq!(SubagentsMaxConcurrentKey::resolve(&configuration).get(), 5);
         assert_eq!(
-            configuration.source(ConfigurationKey::SubagentsMaxConcurrent),
+            configuration.source("subagents.max_concurrent"),
             Some(WriteScope::Global)
         );
     }
 
     #[test]
     fn the_built_in_default_applies_without_rows() {
-        let configuration = resolve(&[], &[]);
-        assert_eq!(configuration.approval_mode(), ApprovalMode::Manual);
-        assert!(!configuration.general_enabled());
-        assert_eq!(configuration.max_concurrent().get(), 2);
-        assert_eq!(configuration.source(ConfigurationKey::ApprovalMode), None);
+        let configuration = resolve(&[], &[], &registered_keys());
+        assert_eq!(
+            ApprovalModeKey::resolve(&configuration),
+            ApprovalMode::Manual
+        );
+        assert_eq!(configuration.source("approval.mode"), None);
     }
 
     #[test]
     fn an_unset_model_key_stays_absent() {
         let configuration = resolve(
             &[],
-            &[entry(
-                ConfigurationKey::SubagentsDefaultModel,
-                ConfigurationValue::Model(ModelReference::parse("openrouter/m").unwrap()),
-            )],
+            &[("subagents.default_model".into(), "openrouter/m".into())],
+            &registered_keys(),
         );
         assert_eq!(
-            configuration
-                .model_reference(ConfigurationKey::SubagentsDefaultModel)
-                .map(ModelReference::as_str),
-            Some("openrouter/m")
+            SubagentsDefaultModelKey::resolve(&configuration)
+                .map(|reference| reference.as_str().to_owned()),
+            Some("openrouter/m".to_owned())
         );
-        assert_eq!(
-            configuration.model_reference(ConfigurationKey::SubagentsModelsExplore),
-            None
-        );
+        assert_eq!(SubagentsModelsExploreKey::resolve(&configuration), None);
     }
 }

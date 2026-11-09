@@ -2,11 +2,11 @@ use std::{error::Error, fmt};
 
 use rust_i18n::t;
 
-use super::{
+use crate::store::{
+    DatabaseError,
     strings::{INVALID_TRANSCRIPT, PAYLOAD_ENCODE, UNKNOWN_ENTRY},
-    types::EntryOrdinal,
+    types::entry_ordinal::EntryOrdinal,
 };
-use crate::store::DatabaseError;
 
 #[derive(Debug)]
 pub enum EntryTreeError {

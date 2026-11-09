@@ -2,7 +2,7 @@ use toasty::Model;
 use toasty::schema::Model as _;
 
 use super::reason::ContextReason;
-use crate::{session::entry_tree::EntryOrdinal, store::TimestampMs};
+use crate::store::{EntryOrdinal, TimestampMs};
 
 #[derive(Debug, Model)]
 #[table = "live_context"]

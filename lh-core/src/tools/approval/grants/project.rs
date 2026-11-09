@@ -20,7 +20,7 @@ pub struct ProjectGrantStore {
 }
 
 impl ProjectGrantStore {
-    pub fn new(database: LazyDatabase) -> Self {
+    pub(crate) fn new(database: LazyDatabase) -> Self {
         Self { database }
     }
 

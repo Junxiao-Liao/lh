@@ -2,11 +2,9 @@ use rust_i18n::t;
 
 use super::{
     error::ConfigurationError,
-    key::ConfigurationKey,
     orm::ConfigurationRow,
     strings::{OPERATION_READ, OPERATION_RESET, OPERATION_WRITE},
-    types::{ConfigurationEntry, WriteScope},
-    value::ConfigurationValue,
+    types::WriteScope,
 };
 use crate::store::{LazyDatabase, TimestampMs, failure};
 
@@ -20,7 +18,11 @@ impl ConfigurationStore {
         Self { scope, database }
     }
 
-    pub(crate) async fn rows(&self) -> Result<Vec<ConfigurationEntry>, ConfigurationError> {
+    pub(crate) fn scope(&self) -> WriteScope {
+        self.scope
+    }
+
+    pub(crate) async fn rows(&self) -> Result<Vec<(String, String)>, ConfigurationError> {
         let Some(mut db) = self
             .database
             .existing()
@@ -36,13 +38,13 @@ impl ConfigurationStore {
                 self.database.path(),
                 t!(OPERATION_READ),
             ))?;
-        rows.into_iter().map(|row| self.entry(row)).collect()
+        Ok(rows.into_iter().map(|row| (row.key, row.value)).collect())
     }
 
     pub(crate) async fn set(
         &self,
-        key: ConfigurationKey,
-        value: &ConfigurationValue,
+        key: &str,
+        value: &str,
         now: TimestampMs,
     ) -> Result<(), ConfigurationError> {
         let mut db = self
@@ -50,8 +52,8 @@ impl ConfigurationStore {
             .writable()
             .await
             .map_err(ConfigurationError::Database)?;
-        ConfigurationRow::upsert_by_key(key.as_str())
-            .value(value.to_text())
+        ConfigurationRow::upsert_by_key(key)
+            .value(value)
             .updated_at_ms(now)
             .exec(&mut db)
             .await
@@ -62,7 +64,7 @@ impl ConfigurationStore {
         Ok(())
     }
 
-    pub(crate) async fn reset(&self, key: ConfigurationKey) -> Result<(), ConfigurationError> {
+    pub(crate) async fn reset(&self, key: &str) -> Result<(), ConfigurationError> {
         let Some(mut db) = self
             .database
             .existing()
@@ -71,7 +73,7 @@ impl ConfigurationStore {
         else {
             return Ok(());
         };
-        ConfigurationRow::filter_by_key(key.as_str())
+        ConfigurationRow::filter_by_key(key)
             .delete()
             .exec(&mut db)
             .await
@@ -80,21 +82,5 @@ impl ConfigurationStore {
                 t!(OPERATION_RESET),
             ))?;
         Ok(())
-    }
-
-    fn entry(&self, row: ConfigurationRow) -> Result<ConfigurationEntry, ConfigurationError> {
-        let key = ConfigurationKey::parse(&row.key).map_err(|_| {
-            ConfigurationError::UnknownStoredKey {
-                scope: self.scope,
-                key: row.key.clone(),
-            }
-        })?;
-        let value =
-            key.parse_value(&row.value)
-                .map_err(|_| ConfigurationError::InvalidStoredValue {
-                    scope: self.scope,
-                    key,
-                })?;
-        Ok(ConfigurationEntry { key, value })
     }
 }

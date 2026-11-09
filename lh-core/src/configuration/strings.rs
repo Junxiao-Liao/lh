@@ -1,5 +1,4 @@
 pub(super) const UNKNOWN_KEY: &str = "configuration.unknown_key";
-pub(super) const INVALID_MODE: &str = "configuration.invalid_mode";
 pub(super) const INVALID_MODEL: &str = "configuration.invalid_model";
 pub(super) const INVALID_BOOLEAN: &str = "configuration.invalid_boolean";
 pub(super) const INVALID_COUNT: &str = "configuration.invalid_count";

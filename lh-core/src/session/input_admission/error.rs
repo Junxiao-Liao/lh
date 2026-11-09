@@ -7,8 +7,8 @@ use super::{
     types::AdmissionSeq,
 };
 use crate::{
-    session::entry_tree::{EntryOrdinal, EntryTreeError},
     store::DatabaseError,
+    store::{EntryOrdinal, EntryTreeError},
 };
 
 #[derive(Debug)]

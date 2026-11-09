@@ -1,4 +1,4 @@
-use super::{ModelRequest, ModelResponse, ProviderError};
+use crate::store::{ModelRequest, ModelResponse, ProviderError};
 
 #[async_trait::async_trait]
 pub trait Provider: Send {

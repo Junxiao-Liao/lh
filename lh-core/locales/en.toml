@@ -10,8 +10,6 @@ _version = 1
 "project_state.write_ignore_file" = "write ignore file %{path}: %{source}"
 "project_state.not_a_directory" = "expected a directory at %{path}"
 
-"provider.failed" = "provider failed: %{message}"
-
 "store.invalid_id" = "invalid record id %{id}: expected 1–128 ASCII letters, digits, hyphens or underscores"
 "store.invalid_payload" = "record payload must be valid JSON"
 "store.create_directory" = "create database directory %{path}: %{source}"
@@ -19,6 +17,10 @@ _version = 1
 "store.operation.open" = "open session database"
 "store.operation.open_database" = "open database"
 "store.operation.initialize_database" = "initialize database"
+"store.provider_failed" = "provider failed: %{message}"
+"store.unknown_entry" = "transcript entry %{ordinal} does not exist"
+"store.invalid_transcript" = "transcript entry %{ordinal} is missing or carries a payload invalid for its kind"
+"store.payload_encode" = "encode text payload: %{source}"
 
 "session.invalid_title" = "invalid session title: titles must not be empty"
 "session.unexpected_schema" = "open %{path}: session database schema does not match this build"
@@ -27,9 +29,6 @@ _version = 1
 "session.operation.read_metadata" = "read metadata"
 "session.operation.set_title" = "set title"
 
-"entry_tree.invalid_transcript" = "transcript entry %{ordinal} is missing or carries a payload invalid for its kind"
-"entry_tree.payload_encode" = "encode text payload: %{source}"
-"entry_tree.unknown_entry" = "transcript entry %{ordinal} does not exist"
 "entry_tree.operation.set_active_leaf" = "set active leaf %{leaf}"
 "entry_tree.operation.append_entry" = "append %{kind} entry"
 "entry_tree.operation.read_entry" = "read entry %{ordinal}"
@@ -55,10 +54,7 @@ _version = 1
 "turn_loop.operation.read_live_context" = "read live context %{sequence}"
 "turn_loop.operation.read_open_live_context" = "read open live context"
 
-"request_construction.invalid_transcript" = "transcript entry %{ordinal} is missing or carries a payload invalid for its kind"
-
 "configuration.unknown_key" = "unknown configuration key %{key}"
-"configuration.invalid_mode" = "invalid permission mode %{value}: expected manual, allow_edits, auto or yolo"
 "configuration.invalid_model" = "invalid model reference %{value}: expected provider/model"
 "configuration.invalid_boolean" = "invalid boolean %{value}: expected true or false"
 "configuration.invalid_count" = "invalid count %{value}: expected a positive integer"
@@ -81,6 +77,7 @@ _version = 1
 "approval.grant_store_unavailable" = "the grant store is unavailable; the action was not run"
 "approval.audit_unavailable" = "the approval decision could not be recorded; the action was not run"
 "approval.unknown_entry" = "transcript entry %{ordinal} does not exist"
+"approval.invalid_mode" = "invalid permission mode %{value}: expected manual, allow_edits, auto or yolo"
 "approval.operation.list_grants" = "list session grants"
 "approval.operation.record_grant" = "record %{kind} grant"
 "approval.operation.revoke_grant" = "revoke grant %{id}"

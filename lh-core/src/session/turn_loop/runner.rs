@@ -1,5 +1,5 @@
 use std::{
-    path::Path,
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -7,18 +7,19 @@ use std::{
 };
 
 use crate::{
-    provider::{ModelResponse, Provider},
+    provider::Provider,
     request_construction::build,
     session::{
         Session, SessionOwnership, ensure_title,
-        entry_tree::{
-            EntryKind, EntryOrdinal, EntryTree, EntryTreeError, MessageEntry, text_payload,
-        },
+        entry_tree::{EntryTree, MessageEntry, text_payload},
         input_admission::{ClaimedInput, DurableInput, InputAdmission},
     },
-    store::{LazyDatabase, SessionDatabase, TimestampMs},
+    store::{
+        EntryKind, EntryOrdinal, EntryTreeError, ModelResponse, SessionDatabase, Termination,
+        TimestampMs,
+    },
     tools::{
-        Answerer, ApprovalGate, OutputRecorder, Reviewer, Termination, Tool, ToolCallContext,
+        Answerer, ApprovalGate, OutputRecorder, ProjectGrantStore, Reviewer, Tool, ToolCallContext,
         ToolRegistry, tool_call_payload, tool_result_payload,
     },
 };
@@ -31,6 +32,17 @@ use super::{
     recovery::reconcile_lost_results,
     submit::{SubmitHandle, admit_input},
 };
+
+/// The capabilities the composition root hands the session runner. A new
+/// capability is a new field here, not a new constructor parameter through
+/// the call chain.
+pub struct SessionDeps {
+    pub workspace_root: PathBuf,
+    pub session: SessionDatabase,
+    pub ownership: Arc<SessionOwnership>,
+    pub provider: Box<dyn Provider>,
+    pub project_grants: ProjectGrantStore,
+}
 
 pub struct SessionRunner {
     session: Session,
@@ -46,20 +58,21 @@ pub struct SessionRunner {
 }
 
 impl SessionRunner {
-    pub(crate) fn new(
-        workspace_root: &Path,
-        database: SessionDatabase,
-        ownership: Arc<SessionOwnership>,
-        provider: Box<dyn Provider>,
-        project_database: LazyDatabase,
-    ) -> Self {
+    pub(crate) fn new(deps: SessionDeps) -> Self {
+        let SessionDeps {
+            workspace_root,
+            session: database,
+            ownership,
+            provider,
+            project_grants,
+        } = deps;
         Self {
             session: Session::new(&database),
             entry_tree: EntryTree::new(&database),
             input_admission: InputAdmission::new(&database),
             live_contexts: LiveContexts::new(&database),
             output_recorder: OutputRecorder::new(&database),
-            approval: ApprovalGate::new(workspace_root, &database, project_database),
+            approval: ApprovalGate::new(&workspace_root, &database, project_grants),
             ownership,
             provider,
             tools: ToolRegistry::new(),

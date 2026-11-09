@@ -11,7 +11,7 @@ pub use completed_turn::CompletedTurn;
 pub use context::{ContextReason, ContextSeq, LiveContext, LiveContextError, LiveContexts};
 pub use error::TurnLoopError;
 pub use interrupt::Interrupt;
-pub use runner::SessionRunner;
+pub use runner::{SessionDeps, SessionRunner};
 pub use submit::SubmitHandle;
 
 pub(crate) use context::register;

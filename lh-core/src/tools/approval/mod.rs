@@ -23,7 +23,7 @@ pub use error::{ApprovalError, ProjectGrantError};
 pub use gate::ApprovalGate;
 pub use grant_key::{GrantKey, GrantRecord};
 pub use grants::{GrantColumns, GrantId, GrantKind, GrantRow, ProjectGrantStore, SessionGrants};
-pub use mode::ApprovalMode;
+pub use mode::{ApprovalMode, ApprovalModeKey, config_keys};
 pub use reviewer::{FailClosedReviewer, ReviewError, ReviewRequest, Reviewer};
 pub use verdict::{AllowBasis, Decision, GrantScope, StoredGrantScope, Verdict, VerdictKind};
 

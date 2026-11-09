@@ -13,11 +13,14 @@ use lh_core::{
     project_state::ensure_state_tree,
     session::{
         Session, SessionError, SessionMetadata,
-        entry_tree::{EntryKind, EntryOrdinal, EntryTree, EntryTreeError},
+        entry_tree::EntryTree,
         input_admission::{AdmissionSeq, InputAdmission, InputAdmissionError, InputState},
         turn_loop::{ContextReason, ContextSeq, LiveContextError, LiveContexts},
     },
-    store::{DatabaseError, SessionDatabase, SessionId, TimestampMs},
+    store::{
+        DatabaseError, EntryKind, EntryOrdinal, EntryTreeError, SessionDatabase, SessionId,
+        TimestampMs,
+    },
     tools::{
         ApprovalDecisions, ByteCount, GrantColumns, NewApprovalDecision, OutputFile,
         OutputFileError, OutputFileId, OutputFiles, SessionGrants,

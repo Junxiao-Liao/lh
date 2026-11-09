@@ -1,4 +1,4 @@
-use crate::{session::entry_tree::EntryOrdinal, store::TimestampMs};
+use crate::store::{EntryOrdinal, TimestampMs};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InputState {

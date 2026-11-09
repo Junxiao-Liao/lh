@@ -1,8 +1,7 @@
 use toasty::Model;
 use toasty::schema::Model as _;
 
-use super::types::{EntryKind, EntryOrdinal};
-use crate::store::TimestampMs;
+use crate::store::{EntryKind, EntryOrdinal, TimestampMs};
 
 #[derive(Debug, Model)]
 #[table = "message_entry"]

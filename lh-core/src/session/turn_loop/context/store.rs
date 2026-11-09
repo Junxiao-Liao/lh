@@ -12,8 +12,8 @@ use super::{
     types::LiveContext,
 };
 use crate::{
-    session::entry_tree::{EntryOrdinal, EntryTree},
-    store::{SessionDatabase, TimestampMs, failure},
+    session::entry_tree::EntryTree,
+    store::{EntryOrdinal, SessionDatabase, TimestampMs, failure},
 };
 
 #[derive(Clone)]

@@ -14,9 +14,12 @@ use std::{
 use lh_core::{
     bootstrap,
     project_state::ensure_state_tree,
-    provider::{ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
-    session::entry_tree::{EntryKind, EntryOrdinal, EntryTree},
-    store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs},
+    provider::Provider,
+    session::entry_tree::EntryTree,
+    store::{
+        EntryKind, EntryOrdinal, ModelRequest, ModelResponse, ProviderError, SessionDatabase,
+        SessionId, TimestampMs, ToolCall,
+    },
     tools::{
         Action, Answer, AnswerError, Answerer, ApprovalDecisions, ApprovalGate, ApprovalPrompt,
         CommandAction, ExecutionLocation, GrantKey, GrantRecord, GrantScope, ReviewError,
@@ -79,10 +82,14 @@ impl Fixture {
     }
 
     pub fn gate(&self, stores: &Stores) -> ApprovalGate {
-        ApprovalGate::new(&self.root, &stores.database, self.project_database())
+        ApprovalGate::new(
+            &self.root,
+            &stores.database,
+            bootstrap::open_project_grants(self.project_database()),
+        )
     }
 
-    pub fn project_database(&self) -> LazyDatabase {
+    pub fn project_database(&self) -> bootstrap::ProjectDatabase {
         bootstrap::open_project_database(&self.root)
     }
 

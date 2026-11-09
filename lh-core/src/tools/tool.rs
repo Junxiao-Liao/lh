@@ -2,7 +2,7 @@ use std::{collections::HashMap, sync::Arc, sync::atomic::AtomicBool};
 
 use rust_i18n::t;
 
-use crate::{provider::ToolCall, session::entry_tree::EntryOrdinal, store::TimestampMs};
+use crate::store::{EntryOrdinal, TimestampMs, ToolCall};
 
 use super::{
     approval::ApprovalGate,

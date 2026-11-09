@@ -6,8 +6,9 @@ use super::{
         STATUS_INTERRUPTED, STATUS_REJECTED, STATUS_RUNNING, STATUS_SIGNALED, STATUS_TIMED_OUT,
         STATUS_UNKNOWN,
     },
-    tool_result::{EffectOutcome, ExecutionOutcome, Termination, ToolResult},
+    tool_result::{EffectOutcome, ExecutionOutcome, ToolResult},
 };
+use crate::store::Termination;
 
 pub fn status_clauses(result: &ToolResult) -> Vec<String> {
     let mut clauses = Vec::new();

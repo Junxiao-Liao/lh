@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::output_files::OutputFileId;
+use crate::store::Termination;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -27,16 +28,6 @@ pub enum EffectOutcome {
 pub enum ReachedLimit {
     Lines,
     Bytes,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Termination {
-    #[serde(rename = "timed_out")]
-    TimedOut { seconds: u64 },
-    #[serde(rename = "interrupted")]
-    Interrupted,
-    #[serde(rename = "signaled")]
-    Signaled { signal: i32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -6,6 +6,7 @@ pub(super) const GRANT_UNAVAILABLE: &str = "approval.grant_unavailable";
 pub(super) const GRANT_STORE_UNAVAILABLE: &str = "approval.grant_store_unavailable";
 pub(super) const AUDIT_UNAVAILABLE: &str = "approval.audit_unavailable";
 pub(super) const UNKNOWN_ENTRY: &str = "approval.unknown_entry";
+pub(super) const INVALID_MODE: &str = "approval.invalid_mode";
 
 pub(super) const OPERATION_LIST_GRANTS: &str = "approval.operation.list_grants";
 pub(super) const OPERATION_RECORD_GRANT: &str = "approval.operation.record_grant";

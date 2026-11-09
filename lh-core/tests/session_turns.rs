@@ -15,14 +15,16 @@ use std::{
 use lh_core::{
     bootstrap,
     project_state::ensure_state_tree,
-    provider::{ModelMessage, ModelRequest, ModelResponse, Provider, ProviderError},
+    provider::Provider,
     session::{
         Session,
-        entry_tree::{EntryKind, EntryTree, payload_text},
+        entry_tree::{EntryTree, payload_text},
         input_admission::{AdmissionSeq, DurableInput, InputAdmission, InputState},
         turn_loop::{ContextReason, LiveContexts, SessionRunner, TurnLoopError},
     },
-    store::{SessionId, TimestampMs},
+    store::{
+        EntryKind, ModelMessage, ModelRequest, ModelResponse, ProviderError, SessionId, TimestampMs,
+    },
 };
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);

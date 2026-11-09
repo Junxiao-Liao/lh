@@ -11,7 +11,7 @@ use super::{DatabaseError, connect_with, failure};
 /// A database opened on first use and created on the first write. Reading an
 /// absent database returns no connection instead of creating the file.
 #[derive(Clone)]
-pub struct LazyDatabase {
+pub(crate) struct LazyDatabase {
     path: PathBuf,
     models: toasty::ModelSet,
     db: Arc<OnceCell<toasty::Db>>,

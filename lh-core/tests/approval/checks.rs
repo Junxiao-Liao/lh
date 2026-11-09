@@ -4,13 +4,11 @@ use std::path::PathBuf;
 
 use lh_core::{
     bootstrap,
-    provider::ModelResponse,
-    session::entry_tree::EntryOrdinal,
-    store::{SessionId, TimestampMs},
+    store::{EntryOrdinal, ModelResponse, SessionId, TimestampMs},
     tools::{
         Action, AllowBasis, Answer, AnswerError, ApprovalGate, BashTool, Decision, EgressAction,
         ExecutionLocation, GrantColumns, GrantKey, GrantKind, GrantScope, PathReadAction,
-        ProjectGrantStore, ReviewError, StoredGrantScope, Verdict, VerdictKind,
+        ReviewError, StoredGrantScope, Verdict, VerdictKind,
     },
 };
 
@@ -635,7 +633,7 @@ async fn a_stored_project_grant_round_trips_across_gates() {
         }
     ));
     assert!(fixture.project_database_path().exists());
-    let rows = ProjectGrantStore::new(fixture.project_database())
+    let rows = bootstrap::open_project_grants(fixture.project_database())
         .grants()
         .await
         .unwrap();
@@ -973,7 +971,7 @@ async fn grants_round_trip_in_both_databases() {
     stores.grants.revoke(path_row.id).await.unwrap();
     assert_eq!(stores.grants.grants().await.unwrap().len(), 2);
 
-    let project = ProjectGrantStore::new(fixture.project_database());
+    let project = bootstrap::open_project_grants(fixture.project_database());
     let project_command = project.record(&command, TimestampMs(20)).await.unwrap();
     project.record(&path, TimestampMs(21)).await.unwrap();
     project.record(&egress, TimestampMs(22)).await.unwrap();
@@ -1012,7 +1010,7 @@ async fn the_grant_flow_creates_no_permissions_path() {
     assert!(!fixture.root.join(".agents/permissions").exists());
     assert!(stores.grants.grants().await.unwrap().is_empty());
     assert_eq!(
-        ProjectGrantStore::new(fixture.project_database())
+        bootstrap::open_project_grants(fixture.project_database())
             .grants()
             .await
             .unwrap()
