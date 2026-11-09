@@ -1,12 +1,13 @@
 use std::path::Path;
 
 use crate::{
-    project_state::sessions_directory,
+    configuration::{self, ConfigurationEditor, ConfigurationError},
+    project_state::{project_config_database, sessions_directory, user_config_database},
     provider::Provider,
     session::{
         self, SessionError, SessionOwnership, entry_tree, initialize, input_admission, turn_loop,
     },
-    store::{SessionDatabase, SessionId, TimestampMs, connect},
+    store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
     tools::{approval, results},
 };
 
@@ -23,8 +24,35 @@ pub async fn open_session(
     Ok(SessionDatabase::new(db, path, id.clone()))
 }
 
+/// The project database shared by configuration and project grants. Callers
+/// clone the handle so the interactive frontend and the session runner use one
+/// connection.
+pub fn open_project_database(workspace_root: &Path) -> LazyDatabase {
+    let mut models = toasty::ModelSet::new();
+    configuration::register(&mut models);
+    approval::register_project(&mut models);
+    LazyDatabase::new(project_config_database(workspace_root), models)
+}
+
+/// The user-scoped configuration database under `home/.local/share/lh/`.
+pub fn open_user_database(home: &Path) -> LazyDatabase {
+    let mut models = toasty::ModelSet::new();
+    configuration::register(&mut models);
+    LazyDatabase::new(user_config_database(home), models)
+}
+
+/// The interactive frontend's configuration authority. It is the only public
+/// constructor of a write-capable configuration handle.
+pub async fn open_interactive_configuration(
+    project_database: LazyDatabase,
+    user_database: LazyDatabase,
+) -> Result<ConfigurationEditor, ConfigurationError> {
+    ConfigurationEditor::open(project_database, user_database).await
+}
+
 pub async fn open_runner(
     workspace_root: &Path,
+    project_database: LazyDatabase,
     id: &SessionId,
     provider: Box<dyn Provider>,
     now: TimestampMs,
@@ -41,6 +69,7 @@ pub async fn open_runner(
         database,
         ownership,
         provider,
+        project_database,
     ))
 }
 

@@ -7,11 +7,11 @@ mod tool;
 
 pub use approval::{
     Action, AllowBasis, Answer, AnswerError, Answerer, ApprovalDecision, ApprovalDecisions,
-    ApprovalError, ApprovalGate, ApprovalPrompt, CommandAction, Decision, EgressAction,
-    ExecutionLocation, FailClosedReviewer, GrantColumns, GrantId, GrantKey, GrantKind, GrantRecord,
-    GrantRow, GrantScope, NewApprovalDecision, PathReadAction, ProjectGrantError,
-    ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, SessionGrants, StoredGrantScope,
-    UnavailableAnswerer, Verdict, VerdictKind,
+    ApprovalError, ApprovalGate, ApprovalMode, ApprovalPrompt, CommandAction, Decision,
+    EgressAction, ExecutionLocation, FailClosedReviewer, GrantColumns, GrantId, GrantKey,
+    GrantKind, GrantRecord, GrantRow, GrantScope, NewApprovalDecision, PathReadAction,
+    ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, SessionGrants,
+    StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind,
 };
 pub use bash::{BashTool, DEFAULT_TIMEOUT_SECONDS};
 pub use results::{

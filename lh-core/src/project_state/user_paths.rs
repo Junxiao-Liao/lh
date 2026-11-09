@@ -1,0 +1,32 @@
+use std::path::{Path, PathBuf};
+
+const USER_DATA_DIRECTORY: &str = "lh";
+const CONFIG_DATABASE: &str = "config.db";
+
+pub fn user_data_directory(home: &Path) -> PathBuf {
+    home.join(".local").join("share").join(USER_DATA_DIRECTORY)
+}
+
+pub fn user_config_database(home: &Path) -> PathBuf {
+    user_data_directory(home).join(CONFIG_DATABASE)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use super::*;
+
+    #[test]
+    fn the_user_configuration_database_lives_under_the_user_data_directory() {
+        let home = Path::new("/home/user");
+        assert_eq!(
+            user_data_directory(home),
+            Path::new("/home/user/.local/share/lh")
+        );
+        assert_eq!(
+            user_config_database(home),
+            Path::new("/home/user/.local/share/lh/config.db")
+        );
+    }
+}

@@ -3,6 +3,7 @@
 rust_i18n::i18n!("locales");
 
 pub mod bootstrap;
+pub mod configuration;
 pub mod project_state;
 pub mod provider;
 pub mod request_construction;
@@ -15,6 +16,7 @@ mod tests {
     use std::path::PathBuf;
 
     use crate::{
+        configuration::{ConfigurationError, ConfigurationKey},
         project_state::StateError,
         provider::ProviderError,
         request_construction::RequestConstructionError,
@@ -108,6 +110,25 @@ mod tests {
             }
             .to_string(),
             "transcript entry 9 does not exist"
+        );
+        assert_eq!(
+            ConfigurationError::UnknownKey {
+                key: "approval.timeout".into()
+            }
+            .to_string(),
+            "unknown configuration key approval.timeout"
+        );
+        assert_eq!(
+            ConfigurationError::InvalidValue {
+                key: ConfigurationKey::ApprovalMode,
+                value: "turbo".into(),
+            }
+            .to_string(),
+            "invalid permission mode turbo: expected manual, allow_edits, auto or yolo"
+        );
+        assert_eq!(
+            ConfigurationError::ScopeRequired.to_string(),
+            "choose project or global scope before writing configuration"
         );
     }
 

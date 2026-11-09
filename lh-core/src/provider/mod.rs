@@ -5,4 +5,4 @@ mod types;
 
 pub use complete::Provider;
 pub use error::ProviderError;
-pub use types::{ModelMessage, ModelRequest, ModelResponse, ToolCall};
+pub use types::{ModelMessage, ModelReference, ModelRequest, ModelResponse, ToolCall};

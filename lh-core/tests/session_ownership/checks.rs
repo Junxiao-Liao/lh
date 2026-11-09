@@ -58,6 +58,7 @@ async fn killed_owner_loses_no_admitted_input() -> Result<(), String> {
     let stub = ResponseStub::new("resumed reply");
     let mut runner = bootstrap::open_runner(
         &fixture.root,
+        bootstrap::open_project_database(&fixture.root),
         &fixture.id,
         Box::new(stub.clone()),
         TimestampMs(50),
@@ -128,6 +129,7 @@ async fn mid_turn_kill_leaves_an_honest_incomplete_turn() -> Result<(), String> 
     let stub = ResponseStub::new("resumed reply");
     let mut runner = bootstrap::open_runner(
         &fixture.root,
+        bootstrap::open_project_database(&fixture.root),
         &fixture.id,
         Box::new(stub.clone()),
         TimestampMs(50),
@@ -214,6 +216,7 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
     let stub = ResponseStub::new("resumed reply");
     let mut runner = bootstrap::open_runner(
         &fixture.root,
+        bootstrap::open_project_database(&fixture.root),
         &fixture.id,
         Box::new(stub.clone()),
         TimestampMs(50),

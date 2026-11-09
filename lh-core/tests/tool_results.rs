@@ -73,9 +73,15 @@ impl Fixture {
     }
 
     async fn runner(&self, provider: RecordedProvider) -> SessionRunner {
-        bootstrap::open_runner(&self.root, &self.id, Box::new(provider), TimestampMs(1))
-            .await
-            .unwrap()
+        bootstrap::open_runner(
+            &self.root,
+            bootstrap::open_project_database(&self.root),
+            &self.id,
+            Box::new(provider),
+            TimestampMs(1),
+        )
+        .await
+        .unwrap()
     }
 }
 

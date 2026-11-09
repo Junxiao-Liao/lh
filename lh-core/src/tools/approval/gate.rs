@@ -4,7 +4,7 @@ use rust_i18n::t;
 
 use crate::{
     session::entry_tree::EntryOrdinal,
-    store::{SessionDatabase, TimestampMs},
+    store::{LazyDatabase, SessionDatabase, TimestampMs},
 };
 
 use super::{
@@ -40,10 +40,14 @@ pub struct ApprovalGate {
 }
 
 impl ApprovalGate {
-    pub fn new(workspace_root: &Path, database: &SessionDatabase) -> Self {
+    pub fn new(
+        workspace_root: &Path,
+        database: &SessionDatabase,
+        project_database: LazyDatabase,
+    ) -> Self {
         let workspace_root = path_resolution::canonicalize_or_keep(workspace_root);
         Self {
-            project_grants: ProjectGrantStore::new(&workspace_root),
+            project_grants: ProjectGrantStore::new(project_database),
             session_grants: SessionGrants::new(database),
             decisions: ApprovalDecisions::new(database),
             workspace_root,

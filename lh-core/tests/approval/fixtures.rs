@@ -16,7 +16,7 @@ use lh_core::{
     project_state::ensure_state_tree,
     provider::{ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
     session::entry_tree::{EntryKind, EntryOrdinal, EntryTree},
-    store::{SessionDatabase, SessionId, TimestampMs},
+    store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs},
     tools::{
         Action, Answer, AnswerError, Answerer, ApprovalDecisions, ApprovalGate, ApprovalPrompt,
         CommandAction, ExecutionLocation, GrantKey, GrantRecord, GrantScope, ReviewError,
@@ -79,7 +79,11 @@ impl Fixture {
     }
 
     pub fn gate(&self, stores: &Stores) -> ApprovalGate {
-        ApprovalGate::new(&self.root, &stores.database)
+        ApprovalGate::new(&self.root, &stores.database, self.project_database())
+    }
+
+    pub fn project_database(&self) -> LazyDatabase {
+        bootstrap::open_project_database(&self.root)
     }
 
     pub async fn call_entry(&self, entries: &mut EntryTree) -> EntryOrdinal {
@@ -114,7 +118,7 @@ impl Fixture {
         fs::write(path, contents).unwrap();
     }
 
-    pub fn project_database(&self) -> PathBuf {
+    pub fn project_database_path(&self) -> PathBuf {
         self.root.join(".agents/config.db")
     }
 

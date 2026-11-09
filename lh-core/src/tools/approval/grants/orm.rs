@@ -42,3 +42,7 @@ pub(super) struct ProjectGrantRow {
 pub(crate) fn register_session(set: &mut toasty::ModelSet) {
     SessionGrantRow::register(set);
 }
+
+pub(crate) fn register_project(set: &mut toasty::ModelSet) {
+    ProjectGrantRow::register(set);
+}

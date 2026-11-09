@@ -21,6 +21,7 @@ pub(crate) async fn hold(root: &str, id: &str, signals: &str) {
     fs::create_dir_all(signals).unwrap();
     let mut runner = bootstrap::open_runner(
         Path::new(root),
+        bootstrap::open_project_database(Path::new(root)),
         &id,
         Box::new(ResponseStub::new("unused")),
         TimestampMs(1),
@@ -42,9 +43,15 @@ pub(crate) async fn blocked(root: &str, id: &str, signals: &str) {
         in_turn: signals.join("in-turn"),
         finish: signals.join("finish"),
     };
-    let mut runner = bootstrap::open_runner(Path::new(root), &id, Box::new(stub), TimestampMs(1))
-        .await
-        .unwrap();
+    let mut runner = bootstrap::open_runner(
+        Path::new(root),
+        bootstrap::open_project_database(Path::new(root)),
+        &id,
+        Box::new(stub),
+        TimestampMs(1),
+    )
+    .await
+    .unwrap();
     runner.submit("mid-turn", TimestampMs(2)).await.unwrap();
     fs::write(signals.join("ready"), b"").unwrap();
     let mut clock = 10;
@@ -113,9 +120,15 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
         command: format!("sleep 1; touch {}", signals.join("marker").display()),
         called: signals.join("called"),
     };
-    let mut runner = bootstrap::open_runner(Path::new(root), &id, Box::new(stub), TimestampMs(1))
-        .await
-        .unwrap();
+    let mut runner = bootstrap::open_runner(
+        Path::new(root),
+        bootstrap::open_project_database(Path::new(root)),
+        &id,
+        Box::new(stub),
+        TimestampMs(1),
+    )
+    .await
+    .unwrap();
     runner.set_reviewer(Box::new(AllowAllReviewer));
     runner.register_tool(Box::new(BashTool::new(Path::new(root), id.as_str())));
     runner

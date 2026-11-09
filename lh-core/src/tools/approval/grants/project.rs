@@ -1,5 +1,3 @@
-use std::path::{Path, PathBuf};
-
 use rust_i18n::t;
 
 use super::{
@@ -7,94 +5,73 @@ use super::{
     types::{GrantColumns, GrantId, GrantRow},
 };
 use crate::{
-    project_state::project_config_database,
-    store::{DatabaseError, TimestampMs, connect, failure},
+    store::{LazyDatabase, TimestampMs, failure},
     tools::approval::{
         error::ProjectGrantError,
         strings::{
-            PROJECT_OPERATION_INITIALIZE, PROJECT_OPERATION_LIST_GRANTS,
-            PROJECT_OPERATION_RECORD_GRANT, PROJECT_OPERATION_REVOKE_GRANT,
+            PROJECT_OPERATION_LIST_GRANTS, PROJECT_OPERATION_RECORD_GRANT,
+            PROJECT_OPERATION_REVOKE_GRANT,
         },
     },
 };
 
 pub struct ProjectGrantStore {
-    database: PathBuf,
-    db: Option<toasty::Db>,
+    database: LazyDatabase,
 }
 
 impl ProjectGrantStore {
-    pub fn new(workspace_root: &Path) -> Self {
-        Self {
-            database: project_config_database(workspace_root),
-            db: None,
-        }
+    pub fn new(database: LazyDatabase) -> Self {
+        Self { database }
     }
 
-    pub fn database(&self) -> &Path {
-        &self.database
-    }
-
-    pub async fn grants(&mut self) -> Result<Vec<GrantRow>, ProjectGrantError> {
-        if !self.database.exists() {
+    pub async fn grants(&self) -> Result<Vec<GrantRow>, ProjectGrantError> {
+        let Some(mut db) = self
+            .database
+            .existing()
+            .await
+            .map_err(ProjectGrantError::Database)?
+        else {
             return Ok(Vec::new());
-        }
-        let database = self.database.clone();
-        let db = self.connect().await?;
-        list(db).await.map_err(failure::<ProjectGrantError>(
-            &database,
+        };
+        list(&mut db).await.map_err(failure::<ProjectGrantError>(
+            self.database.path(),
             t!(PROJECT_OPERATION_LIST_GRANTS),
         ))
     }
 
     pub async fn record(
-        &mut self,
+        &self,
         columns: &GrantColumns,
         now: TimestampMs,
     ) -> Result<GrantRow, ProjectGrantError> {
-        let database = self.database.clone();
-        let db = self.connect().await?;
-        insert(db, columns, now)
+        let mut db = self
+            .database
+            .writable()
+            .await
+            .map_err(ProjectGrantError::Database)?;
+        insert(&mut db, columns, now)
             .await
             .map_err(failure::<ProjectGrantError>(
-                &database,
+                self.database.path(),
                 t!(PROJECT_OPERATION_RECORD_GRANT),
             ))
     }
 
-    pub async fn revoke(&mut self, id: GrantId) -> Result<(), ProjectGrantError> {
-        if !self.database.exists() {
+    pub async fn revoke(&self, id: GrantId) -> Result<(), ProjectGrantError> {
+        let Some(mut db) = self
+            .database
+            .existing()
+            .await
+            .map_err(ProjectGrantError::Database)?
+        else {
             return Ok(());
-        }
-        let database = self.database.clone();
-        let db = self.connect().await?;
-        revoke(db, id).await.map_err(failure::<ProjectGrantError>(
-            &database,
-            t!(PROJECT_OPERATION_REVOKE_GRANT),
-        ))
-    }
-
-    async fn connect(&mut self) -> Result<&mut toasty::Db, ProjectGrantError> {
-        if self.db.is_none() {
-            let database = self.database.clone();
-            let mut db = connect(&database, toasty::models!(ProjectGrantRow))
-                .await
-                .map_err(ProjectGrantError::Database)?;
-            if ProjectGrantRow::all().exec(&mut db).await.is_err() {
-                db.push_schema()
-                    .await
-                    .map_err(failure::<ProjectGrantError>(
-                        &database,
-                        t!(PROJECT_OPERATION_INITIALIZE),
-                    ))?;
-            }
-            self.db = Some(db);
-        }
-        self.db
-            .as_mut()
-            .ok_or_else(|| ProjectGrantError::Unavailable {
-                path: self.database.clone(),
-            })
+        };
+        revoke(&mut db, id)
+            .await
+            .map_err(failure::<ProjectGrantError>(
+                self.database.path(),
+                t!(PROJECT_OPERATION_REVOKE_GRANT),
+            ))
     }
 }
 
@@ -162,11 +139,5 @@ impl From<ProjectGrantRow> for GrantRow {
             },
             created_at: row.created_at_ms,
         }
-    }
-}
-
-impl From<DatabaseError> for ProjectGrantError {
-    fn from(source: DatabaseError) -> Self {
-        Self::Database(source)
     }
 }

@@ -1,8 +1,8 @@
-use std::{error::Error, fmt, path::PathBuf};
+use std::{error::Error, fmt};
 
 use rust_i18n::t;
 
-use super::strings::{PROJECT_GRANT_UNAVAILABLE, UNKNOWN_ENTRY};
+use super::strings::UNKNOWN_ENTRY;
 use crate::{
     session::entry_tree::{EntryOrdinal, EntryTreeError},
     store::DatabaseError,
@@ -46,20 +46,18 @@ impl Error for ApprovalError {
 #[derive(Debug)]
 pub enum ProjectGrantError {
     Database(DatabaseError),
-    Unavailable { path: PathBuf },
+}
+
+impl From<DatabaseError> for ProjectGrantError {
+    fn from(source: DatabaseError) -> Self {
+        Self::Database(source)
+    }
 }
 
 impl fmt::Display for ProjectGrantError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Database(source) => write!(f, "{source}"),
-            Self::Unavailable { path } => {
-                write!(
-                    f,
-                    "{}",
-                    t!(PROJECT_GRANT_UNAVAILABLE, path = path.display())
-                )
-            }
         }
     }
 }
@@ -68,7 +66,6 @@ impl Error for ProjectGrantError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Database(source) => Some(source),
-            Self::Unavailable { .. } => None,
         }
     }
 }

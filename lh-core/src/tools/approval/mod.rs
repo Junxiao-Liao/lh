@@ -7,6 +7,7 @@ mod gate;
 mod grant_key;
 mod grant_matching;
 mod grants;
+mod mode;
 mod path_resolution;
 mod path_scope;
 mod policy;
@@ -22,8 +23,9 @@ pub use error::{ApprovalError, ProjectGrantError};
 pub use gate::ApprovalGate;
 pub use grant_key::{GrantKey, GrantRecord};
 pub use grants::{GrantColumns, GrantId, GrantKind, GrantRow, ProjectGrantStore, SessionGrants};
+pub use mode::ApprovalMode;
 pub use reviewer::{FailClosedReviewer, ReviewError, ReviewRequest, Reviewer};
 pub use verdict::{AllowBasis, Decision, GrantScope, StoredGrantScope, Verdict, VerdictKind};
 
 pub(crate) use decisions::register as register_decisions;
-pub(crate) use grants::register_session;
+pub(crate) use grants::{register_project, register_session};

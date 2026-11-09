@@ -299,7 +299,7 @@ async fn a_reviewer_ask_can_be_granted_once() {
         assert_eq!(prompts[0].location, ExecutionLocation::Host);
     }
     assert!(stores.grants.grants().await.unwrap().is_empty());
-    assert!(!fixture.project_database().exists());
+    assert!(!fixture.project_database_path().exists());
     let decisions = stores.decisions.decisions().await.unwrap();
     assert_eq!(decisions[0].verdict, "reviewer_ask");
     assert_eq!(decisions[0].grant_scope.as_deref(), Some("once"));
@@ -533,7 +533,7 @@ async fn a_reviewer_cannot_create_a_grant() {
         }
     );
     assert!(stores.grants.grants().await.unwrap().is_empty());
-    assert!(!fixture.project_database().exists());
+    assert!(!fixture.project_database_path().exists());
 }
 
 #[tokio::test]
@@ -634,8 +634,8 @@ async fn a_stored_project_grant_round_trips_across_gates() {
             basis: AllowBasis::UserGrant { .. }
         }
     ));
-    assert!(fixture.project_database().exists());
-    let rows = ProjectGrantStore::new(&fixture.root)
+    assert!(fixture.project_database_path().exists());
+    let rows = ProjectGrantStore::new(fixture.project_database())
         .grants()
         .await
         .unwrap();
@@ -677,7 +677,7 @@ async fn a_once_grant_leaves_no_row() {
         }
     ));
     assert!(stores.grants.grants().await.unwrap().is_empty());
-    assert!(!fixture.project_database().exists());
+    assert!(!fixture.project_database_path().exists());
 
     let mut second_gate = fixture.gate(&stores);
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::deny("not granted"))]);
@@ -973,7 +973,7 @@ async fn grants_round_trip_in_both_databases() {
     stores.grants.revoke(path_row.id).await.unwrap();
     assert_eq!(stores.grants.grants().await.unwrap().len(), 2);
 
-    let mut project = ProjectGrantStore::new(&fixture.root);
+    let project = ProjectGrantStore::new(fixture.project_database());
     let project_command = project.record(&command, TimestampMs(20)).await.unwrap();
     project.record(&path, TimestampMs(21)).await.unwrap();
     project.record(&egress, TimestampMs(22)).await.unwrap();
@@ -984,7 +984,7 @@ async fn grants_round_trip_in_both_databases() {
     assert_eq!(project.grants().await.unwrap().len(), 3);
     project.revoke(project_command.id).await.unwrap();
     assert_eq!(project.grants().await.unwrap().len(), 2);
-    assert!(fixture.project_database().exists());
+    assert!(fixture.project_database_path().exists());
 }
 
 #[tokio::test]
@@ -1007,12 +1007,12 @@ async fn the_grant_flow_creates_no_permissions_path() {
     .await;
 
     assert!(matches!(decision, Decision::Allowed { .. }));
-    assert!(fixture.project_database().exists());
+    assert!(fixture.project_database_path().exists());
     assert!(!fixture.permissions_path().exists());
     assert!(!fixture.root.join(".agents/permissions").exists());
     assert!(stores.grants.grants().await.unwrap().is_empty());
     assert_eq!(
-        ProjectGrantStore::new(&fixture.root)
+        ProjectGrantStore::new(fixture.project_database())
             .grants()
             .await
             .unwrap()
@@ -1119,7 +1119,7 @@ async fn a_forever_grant_is_unavailable_for_an_unparsed_command() {
     assert!(matches!(decision, Decision::Denied { .. }));
     assert_eq!(prompts.lock().unwrap()[0].scopes, [GrantScope::Once]);
     assert!(stores.grants.grants().await.unwrap().is_empty());
-    assert!(!fixture.project_database().exists());
+    assert!(!fixture.project_database_path().exists());
 }
 
 #[tokio::test]
@@ -1128,6 +1128,7 @@ async fn the_bash_tool_returns_a_denied_result_without_running() {
     let id = SessionId::new("bash-denied").unwrap();
     let mut runner = bootstrap::open_runner(
         &fixture.root,
+        fixture.project_database(),
         &id,
         Box::new(ScriptedProvider::new(vec![
             ModelResponse {

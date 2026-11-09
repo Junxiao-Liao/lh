@@ -84,9 +84,15 @@ impl Fixture {
     }
 
     async fn runner(&self, provider: StubProvider) -> SessionRunner {
-        bootstrap::open_runner(&self.root, &self.id, Box::new(provider), TimestampMs(1))
-            .await
-            .unwrap()
+        bootstrap::open_runner(
+            &self.root,
+            bootstrap::open_project_database(&self.root),
+            &self.id,
+            Box::new(provider),
+            TimestampMs(1),
+        )
+        .await
+        .unwrap()
     }
 }
 
@@ -469,6 +475,7 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
     let runner = fixture.runner(StubProvider::scripted(Vec::new())).await;
     let result = bootstrap::open_runner(
         &fixture.root,
+        bootstrap::open_project_database(&fixture.root),
         &fixture.id,
         Box::new(StubProvider::scripted(Vec::new())),
         TimestampMs(5),
@@ -478,6 +485,7 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
     drop(runner);
     bootstrap::open_runner(
         &fixture.root,
+        bootstrap::open_project_database(&fixture.root),
         &fixture.id,
         Box::new(StubProvider::scripted(Vec::new())),
         TimestampMs(6),

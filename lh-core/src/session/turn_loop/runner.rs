@@ -16,7 +16,7 @@ use crate::{
         },
         input_admission::{ClaimedInput, DurableInput, InputAdmission},
     },
-    store::{SessionDatabase, TimestampMs},
+    store::{LazyDatabase, SessionDatabase, TimestampMs},
     tools::{
         Answerer, ApprovalGate, OutputRecorder, Reviewer, Termination, Tool, ToolCallContext,
         ToolRegistry, tool_call_payload, tool_result_payload,
@@ -51,6 +51,7 @@ impl SessionRunner {
         database: SessionDatabase,
         ownership: Arc<SessionOwnership>,
         provider: Box<dyn Provider>,
+        project_database: LazyDatabase,
     ) -> Self {
         Self {
             session: Session::new(&database),
@@ -58,7 +59,7 @@ impl SessionRunner {
             input_admission: InputAdmission::new(&database),
             live_contexts: LiveContexts::new(&database),
             output_recorder: OutputRecorder::new(&database),
-            approval: ApprovalGate::new(workspace_root, &database),
+            approval: ApprovalGate::new(workspace_root, &database, project_database),
             ownership,
             provider,
             tools: ToolRegistry::new(),

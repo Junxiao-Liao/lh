@@ -62,10 +62,15 @@ impl Fixture {
     }
 
     async fn runner(&self, provider: StubProvider) -> SessionRunner {
-        let mut runner =
-            bootstrap::open_runner(&self.root, &self.id, Box::new(provider), TimestampMs(1))
-                .await
-                .unwrap();
+        let mut runner = bootstrap::open_runner(
+            &self.root,
+            bootstrap::open_project_database(&self.root),
+            &self.id,
+            Box::new(provider),
+            TimestampMs(1),
+        )
+        .await
+        .unwrap();
         runner.set_reviewer(Box::new(AllowAllReviewer));
         runner.register_tool(Box::new(BashTool::new(&self.root, self.id.as_str())));
         runner
