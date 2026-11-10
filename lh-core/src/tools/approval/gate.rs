@@ -7,6 +7,7 @@ use crate::store::{EntryOrdinal, SessionDatabase, TimestampMs};
 use super::{
     action::{Action, ExecutionLocation},
     answerer::{Answer, Answerer, ApprovalPrompt, UnavailableAnswerer},
+    approver::Approver,
     command_tokens::{self, CommandTokens},
     decisions::{ApprovalDecisions, NewApprovalDecision},
     grant_key::{self, GrantKey, GrantKeyError, GrantRecord},
@@ -59,6 +60,10 @@ impl ApprovalGate {
 
     pub fn set_answerer(&mut self, answerer: Box<dyn Answerer>) {
         self.answerer = answerer;
+    }
+
+    pub fn approver(&mut self) -> Approver<'_> {
+        Approver::new(self)
     }
 
     pub async fn authorize(

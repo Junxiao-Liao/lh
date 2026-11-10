@@ -23,6 +23,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("session", "request_construction", "build"),
     ("session", "tools", "Answerer"),
     ("session", "tools", "ApprovalGate"),
+    ("session", "tools", "Approver"),
     ("session", "tools", "OutputRecorder"),
     ("session", "tools", "ProjectGrantStore"),
     ("session", "tools", "Reviewer"),

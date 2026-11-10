@@ -230,7 +230,7 @@ impl SessionRunner {
                         call_entry: entry.ordinal,
                         now: now(),
                         interrupt: Arc::clone(&self.interrupt_state),
-                        approval: &mut self.approval,
+                        approval: self.approval.approver(),
                         output: &mut self.output_recorder,
                     };
                     self.tools.execute(&call, &mut context).await

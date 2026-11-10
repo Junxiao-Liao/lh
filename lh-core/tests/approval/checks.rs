@@ -1,14 +1,18 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use lh_core::{
     bootstrap,
     store::{EntryOrdinal, ModelResponse, SessionId, TimestampMs},
     tools::{
         Action, AllowBasis, Answer, AnswerError, ApprovalGate, BashTool, Decision, EgressAction,
-        ExecutionLocation, GrantColumns, GrantKey, GrantKind, GrantScope, PathReadAction,
-        ReviewError, StoredGrantScope, Verdict, VerdictKind,
+        ExecutionLocation, ExecutionOutcome, GrantColumns, GrantKey, GrantKind, GrantScope,
+        OutputRecorder, PathReadAction, ReviewError, StoredGrantScope, Tool, ToolCallContext,
+        Verdict, VerdictKind,
     },
 };
 
@@ -1175,4 +1179,39 @@ async fn the_bash_tool_returns_a_denied_result_without_running() {
     assert_eq!(decisions.len(), 1);
     assert_eq!(decisions[0].verdict, "reviewer_deny");
     assert_eq!(decisions[0].outcome, "denied");
+}
+
+#[tokio::test]
+async fn a_tool_authorizes_through_the_approver_it_is_handed() {
+    let fixture = Fixture::new();
+    let mut stores = fixture.stores().await;
+    let mut gate = fixture.gate(&stores);
+    let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::allow("creates one marker"))]);
+    let records = reviewer.records();
+    gate.set_reviewer(Box::new(reviewer));
+    gate.set_answerer(Box::new(ScriptedAnswerer::new(vec![])));
+
+    let call_entry = fixture.call_entry(&mut stores.entries).await;
+    let mut output = OutputRecorder::new(&stores.database);
+    let mut context = ToolCallContext {
+        call_entry,
+        now: TimestampMs(2),
+        interrupt: Arc::new(AtomicBool::new(false)),
+        approval: gate.approver(),
+        output: &mut output,
+    };
+    let mut tool = BashTool::new(&fixture.root, fixture.id.as_str());
+    let result = tool.execute(&bash_call("touch marker"), &mut context).await;
+
+    assert_eq!(result.execution_outcome, ExecutionOutcome::Completed);
+    assert!(fixture.root.join("marker").exists());
+    assert_eq!(records.lock().unwrap().len(), 1);
+    assert_eq!(
+        records.lock().unwrap()[0].action,
+        fixture.command("touch marker")
+    );
+    let decisions = stores.decisions.decisions().await.unwrap();
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0].verdict, "reviewer_allow");
+    assert_eq!(decisions[0].outcome, "allowed");
 }

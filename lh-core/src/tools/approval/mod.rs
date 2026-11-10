@@ -1,5 +1,6 @@
 mod action;
 mod answerer;
+mod approver;
 mod command_tokens;
 mod decisions;
 mod error;
@@ -18,6 +19,7 @@ mod verdict;
 
 pub use action::{Action, CommandAction, EgressAction, ExecutionLocation, PathReadAction};
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
+pub use approver::Approver;
 pub use decisions::{ApprovalDecision, ApprovalDecisions, NewApprovalDecision};
 pub use error::{ApprovalError, ProjectGrantError};
 pub use gate::ApprovalGate;

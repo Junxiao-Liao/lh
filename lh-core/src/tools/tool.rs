@@ -5,7 +5,7 @@ use rust_i18n::t;
 use crate::store::{EntryOrdinal, TimestampMs, ToolCall};
 
 use super::{
-    approval::ApprovalGate,
+    approval::Approver,
     results::{EffectOutcome, ExecutionOutcome, OutputRecorder, ToolResult},
     strings::{LOST_RESULT, UNKNOWN_TOOL},
 };
@@ -21,7 +21,7 @@ pub struct ToolCallContext<'a> {
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
     pub interrupt: Arc<AtomicBool>,
-    pub approval: &'a mut ApprovalGate,
+    pub approval: Approver<'a>,
     pub output: &'a mut OutputRecorder,
 }
 
