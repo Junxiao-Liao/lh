@@ -1,7 +1,7 @@
 use toasty::Model;
 use toasty::schema::Model as _;
 
-use crate::store::{EntryOrdinal, TimestampMs};
+use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
 
 #[derive(Debug, Model)]
 #[table = "durable_input"]

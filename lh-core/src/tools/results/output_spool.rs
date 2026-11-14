@@ -36,7 +36,7 @@ impl OutputSpool {
 
     pub async fn finish(
         self,
-        recorder: &mut OutputRecorder,
+        recorder: &OutputRecorder,
         output_file_id: &OutputFileId,
         recorded_path: &str,
         created_at: TimestampMs,

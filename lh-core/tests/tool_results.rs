@@ -12,20 +12,19 @@ use std::{
 
 use lh_core::{
     bootstrap,
-    project_state::ensure_state_tree,
-    provider::Provider,
-    session::{
-        entry_tree::EntryTree,
-        turn_loop::{SessionRunner, TurnLoopError},
+    testing::entry_tree::{EntryKind, EntryOrdinal, EntryTree},
+    testing::project_state::ensure_state_tree,
+    testing::provider::{
+        ModelMessage, ModelRequest, ModelResponse, Provider, ProviderError, ToolCall,
     },
-    store::{
-        EntryKind, EntryOrdinal, ModelMessage, ModelRequest, ModelResponse, ProviderError,
-        RequestConstructionError, SessionId, TimestampMs, ToolCall,
-    },
-    tools::{
-        ByteCount, EffectOutcome, ExecutionOutcome, Omission, OutputFile, OutputFileId,
-        OutputFileReference, OutputFiles, ReachedLimit, ToolResult, payload_tool_result,
-        render_tool_result, tool_call_payload, tool_result_payload,
+    testing::request_construction::RequestConstructionError,
+    testing::session::turn_loop::{SessionCapabilities, SessionRunner, TurnLoopError},
+    testing::store::{SessionId, TimestampMs},
+    testing::tools::{
+        ByteCount, EffectOutcome, ExecutionOutcome, FailClosedReviewer, Omission, OutputFile,
+        OutputFileId, OutputFileReference, OutputFiles, ReachedLimit, ToolRegistry, ToolResult,
+        UnavailableAnswerer, payload_tool_result, render_tool_result, tool_call_payload,
+        tool_result_payload,
     },
 };
 
@@ -62,7 +61,7 @@ impl Fixture {
 
     async fn stores(&self) -> Stores {
         let database = bootstrap::open_session(
-            &lh_core::project_state::sessions_directory(&self.root),
+            &lh_core::testing::project_state::sessions_directory(&self.root),
             &self.id,
             TimestampMs(0),
         )
@@ -79,7 +78,12 @@ impl Fixture {
             &self.root,
             bootstrap::open_project_database(&self.root),
             &self.id,
-            Box::new(provider),
+            SessionCapabilities {
+                provider: Arc::new(provider),
+                reviewer: Arc::new(FailClosedReviewer),
+                answerer: Arc::new(UnavailableAnswerer),
+                tools: ToolRegistry::new(),
+            },
             TimestampMs(1),
         )
         .await
@@ -100,7 +104,7 @@ struct RecordedProvider {
 
 #[async_trait::async_trait]
 impl Provider for RecordedProvider {
-    async fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         self.requests.lock().unwrap().push(request.clone());
         Ok(ModelResponse {
             text: Some("acknowledged".into()),
@@ -135,7 +139,7 @@ async fn every_execution_and_effect_outcome_round_trips_through_storage() {
         EffectOutcome::Possible,
         EffectOutcome::Unknown,
     ];
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let mut expected = Vec::new();
     let mut ordinals = Vec::new();
     for (i, execution_outcome) in executions.iter().enumerate() {
@@ -214,7 +218,7 @@ async fn output_file_reference_round_trips_and_resolves() {
         }),
         output_unavailable: false,
     };
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     stores.outputs.record(&output).await.unwrap();
     let entry = stores
         .entries
@@ -262,7 +266,7 @@ async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
         output_file: None,
         output_unavailable: false,
     };
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     stores
         .entries
         .append(
@@ -282,7 +286,7 @@ async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
         .await
         .unwrap();
     let provider = RecordedProvider::default();
-    let mut runner = fixture.runner(provider.clone()).await;
+    let runner = fixture.runner(provider.clone()).await;
     runner.submit("continue", TimestampMs(3)).await.unwrap();
     runner.run_turns(&mut || TimestampMs(4)).await.unwrap();
     let requests = provider.requests.lock().unwrap();
@@ -305,14 +309,14 @@ async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
 #[tokio::test]
 async fn a_corrupt_tool_result_payload_fails_with_its_entry_ordinal() {
     let fixture = Fixture::new();
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let entry = stores
         .entries
         .append(EntryKind::ToolResult, "{}", TimestampMs(1))
         .await
         .unwrap();
     let provider = RecordedProvider::default();
-    let mut runner = fixture.runner(provider.clone()).await;
+    let runner = fixture.runner(provider.clone()).await;
     runner.submit("hello", TimestampMs(2)).await.unwrap();
     let error = runner.run_turns(&mut || TimestampMs(3)).await.unwrap_err();
     assert_eq!(invalid_transcript(error), entry.ordinal);
@@ -335,7 +339,7 @@ async fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
         output_file: None,
         output_unavailable: false,
     };
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let entry = stores
         .entries
         .append(
@@ -346,7 +350,7 @@ async fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
         .await
         .unwrap();
     let provider = RecordedProvider::default();
-    let mut runner = fixture.runner(provider.clone()).await;
+    let runner = fixture.runner(provider.clone()).await;
     runner.submit("hello", TimestampMs(2)).await.unwrap();
     let error = runner.run_turns(&mut || TimestampMs(3)).await.unwrap_err();
     assert_eq!(invalid_transcript(error), entry.ordinal);
@@ -372,7 +376,7 @@ async fn an_output_file_reference_without_a_registered_record_still_renders() {
         output_unavailable: false,
     };
     assert!(render_tool_result(&result).contains("Full output: never-registered.log"));
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     stores
         .entries
         .append(

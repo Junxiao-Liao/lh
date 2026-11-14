@@ -5,7 +5,3 @@ pub(super) const DATABASE: &str = "store.database";
 pub(super) const OPERATION_OPEN: &str = "store.operation.open";
 pub(super) const OPERATION_OPEN_DATABASE: &str = "store.operation.open_database";
 pub(super) const OPERATION_INITIALIZE_DATABASE: &str = "store.operation.initialize_database";
-pub(super) const PROVIDER_FAILED: &str = "store.provider_failed";
-pub(super) const UNKNOWN_ENTRY: &str = "store.unknown_entry";
-pub(super) const INVALID_TRANSCRIPT: &str = "store.invalid_transcript";
-pub(super) const PAYLOAD_ENCODE: &str = "store.payload_encode";

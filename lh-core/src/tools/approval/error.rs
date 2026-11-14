@@ -3,7 +3,10 @@ use std::{error::Error, fmt};
 use rust_i18n::t;
 
 use super::strings::UNKNOWN_ENTRY;
-use crate::store::{DatabaseError, EntryOrdinal, EntryTreeError};
+use crate::{
+    entry_tree::{EntryOrdinal, EntryTreeError},
+    store::DatabaseError,
+};
 
 #[derive(Debug)]
 pub enum ApprovalError {

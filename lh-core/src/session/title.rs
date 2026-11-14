@@ -9,7 +9,7 @@ pub fn derived_title(text: &str) -> String {
 }
 
 pub async fn ensure_title(
-    session: &mut Session,
+    session: &Session,
     first_user_text: Option<&str>,
     now: TimestampMs,
 ) -> Result<(), SessionError> {

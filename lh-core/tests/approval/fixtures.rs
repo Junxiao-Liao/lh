@@ -13,14 +13,11 @@ use std::{
 
 use lh_core::{
     bootstrap,
-    project_state::ensure_state_tree,
-    provider::Provider,
-    session::entry_tree::EntryTree,
-    store::{
-        EntryKind, EntryOrdinal, ModelRequest, ModelResponse, ProviderError, SessionDatabase,
-        SessionId, TimestampMs, ToolCall,
-    },
-    tools::{
+    testing::entry_tree::{EntryKind, EntryOrdinal, EntryTree},
+    testing::project_state::ensure_state_tree,
+    testing::provider::{ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
+    testing::store::{SessionDatabase, SessionId, TimestampMs},
+    testing::tools::{
         Action, Answer, AnswerError, Answerer, ApprovalDecisions, ApprovalGate, ApprovalPrompt,
         CommandAction, ExecutionLocation, GrantKey, GrantRecord, GrantScope, ReviewError,
         ReviewRequest, Reviewer, SessionGrants, ToolResult, Verdict, payload_tool_result,
@@ -67,7 +64,7 @@ impl Fixture {
 
     pub async fn stores_for(&self, id: &SessionId) -> Stores {
         let database = bootstrap::open_session(
-            &lh_core::project_state::sessions_directory(&self.root),
+            &lh_core::testing::project_state::sessions_directory(&self.root),
             id,
             TimestampMs(0),
         )
@@ -93,7 +90,7 @@ impl Fixture {
         bootstrap::open_project_database(&self.root)
     }
 
-    pub async fn call_entry(&self, entries: &mut EntryTree) -> EntryOrdinal {
+    pub async fn call_entry(&self, entries: &EntryTree) -> EntryOrdinal {
         let call = ToolCall {
             call_id: "call-1".into(),
             tool_name: "bash".into(),
@@ -150,14 +147,14 @@ pub struct ReviewRecord {
 }
 
 pub struct ScriptedReviewer {
-    verdicts: VecDeque<Result<Verdict, ReviewError>>,
+    verdicts: Mutex<VecDeque<Result<Verdict, ReviewError>>>,
     records: Arc<Mutex<Vec<ReviewRecord>>>,
 }
 
 impl ScriptedReviewer {
     pub fn new(verdicts: Vec<Result<Verdict, ReviewError>>) -> Self {
         Self {
-            verdicts: verdicts.into(),
+            verdicts: Mutex::new(verdicts.into()),
             records: Arc::new(Mutex::new(Vec::new())),
         }
     }
@@ -169,7 +166,7 @@ impl ScriptedReviewer {
 
 #[async_trait::async_trait]
 impl Reviewer for ScriptedReviewer {
-    async fn review(&mut self, request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
+    async fn review(&self, request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
         self.records.lock().unwrap().push(ReviewRecord {
             action: request.action.clone(),
             working_directory: request.working_directory.to_path_buf(),
@@ -178,6 +175,8 @@ impl Reviewer for ScriptedReviewer {
             recent_hosts: request.recent_hosts.to_vec(),
         });
         self.verdicts
+            .lock()
+            .unwrap()
             .pop_front()
             .unwrap_or_else(|| Err(ReviewError::new("review script exhausted")))
     }
@@ -193,14 +192,14 @@ pub struct PromptRecord {
 }
 
 pub struct ScriptedAnswerer {
-    answers: VecDeque<Result<Answer, AnswerError>>,
+    answers: Mutex<VecDeque<Result<Answer, AnswerError>>>,
     prompts: Arc<Mutex<Vec<PromptRecord>>>,
 }
 
 impl ScriptedAnswerer {
     pub fn new(answers: Vec<Result<Answer, AnswerError>>) -> Self {
         Self {
-            answers: answers.into(),
+            answers: Mutex::new(answers.into()),
             prompts: Arc::new(Mutex::new(Vec::new())),
         }
     }
@@ -212,7 +211,7 @@ impl ScriptedAnswerer {
 
 #[async_trait::async_trait]
 impl Answerer for ScriptedAnswerer {
-    async fn decide(&mut self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
+    async fn decide(&self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
         self.prompts.lock().unwrap().push(PromptRecord {
             action: prompt.action.clone(),
             verdict: prompt.verdict.clone(),
@@ -221,27 +220,31 @@ impl Answerer for ScriptedAnswerer {
             grant_key: prompt.grant_key.cloned(),
         });
         self.answers
+            .lock()
+            .unwrap()
             .pop_front()
             .unwrap_or_else(|| Err(AnswerError::new("answer script exhausted")))
     }
 }
 
 pub struct ScriptedProvider {
-    responses: VecDeque<ModelResponse>,
+    responses: Mutex<VecDeque<ModelResponse>>,
 }
 
 impl ScriptedProvider {
     pub fn new(responses: Vec<ModelResponse>) -> Self {
         Self {
-            responses: responses.into(),
+            responses: Mutex::new(responses.into()),
         }
     }
 }
 
 #[async_trait::async_trait]
 impl Provider for ScriptedProvider {
-    async fn complete(&mut self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         self.responses
+            .lock()
+            .unwrap()
             .pop_front()
             .ok_or_else(|| ProviderError::new("provider script exhausted"))
     }

@@ -21,7 +21,7 @@ impl OutputFiles {
         }
     }
 
-    pub async fn record(&mut self, output: &OutputFile) -> Result<(), OutputFileError> {
+    pub async fn record(&self, output: &OutputFile) -> Result<(), OutputFileError> {
         validate_path(&output.path)?;
         let mut db = self.database.db();
         record(&mut db, output)

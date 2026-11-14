@@ -7,8 +7,8 @@ use super::{
     strings::{CONTEXT_NOT_OPEN, UNKNOWN_ENTRY},
 };
 use crate::{
+    entry_tree::{EntryOrdinal, EntryTreeError},
     store::DatabaseError,
-    store::{EntryOrdinal, EntryTreeError},
 };
 
 #[derive(Debug)]

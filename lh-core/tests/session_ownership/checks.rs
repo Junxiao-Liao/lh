@@ -1,12 +1,17 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::{future::Future, pin::Pin, thread, time::Duration};
+use std::{future::Future, pin::Pin, sync::Arc, thread, time::Duration};
 
 use lh_core::{
     bootstrap,
-    session::entry_tree::payload_text,
-    store::{EntryKind, ModelMessage, TimestampMs},
-    tools::{payload_tool_call, payload_tool_result},
+    testing::entry_tree::{EntryKind, payload_text},
+    testing::provider::ModelMessage,
+    testing::session::turn_loop::SessionCapabilities,
+    testing::store::TimestampMs,
+    testing::tools::{
+        FailClosedReviewer, ToolRegistry, UnavailableAnswerer, payload_tool_call,
+        payload_tool_result,
+    },
 };
 
 use super::harness::{ChildProcess, Fixture, ResponseStub, wait_for};
@@ -55,11 +60,16 @@ async fn killed_owner_loses_no_admitted_input() -> Result<(), String> {
         return Err(format!("admitted input lost after kill: {pending:?}"));
     }
     let stub = ResponseStub::new("resumed reply");
-    let mut runner = bootstrap::open_runner(
+    let runner = bootstrap::open_runner(
         &fixture.root,
         bootstrap::open_project_database(&fixture.root),
         &fixture.id,
-        Box::new(stub.clone()),
+        SessionCapabilities {
+            provider: Arc::new(stub.clone()),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools: ToolRegistry::new(),
+        },
         TimestampMs(50),
     )
     .await
@@ -126,11 +136,16 @@ async fn mid_turn_kill_leaves_an_honest_incomplete_turn() -> Result<(), String> 
     }
 
     let stub = ResponseStub::new("resumed reply");
-    let mut runner = bootstrap::open_runner(
+    let runner = bootstrap::open_runner(
         &fixture.root,
         bootstrap::open_project_database(&fixture.root),
         &fixture.id,
-        Box::new(stub.clone()),
+        SessionCapabilities {
+            provider: Arc::new(stub.clone()),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools: ToolRegistry::new(),
+        },
         TimestampMs(50),
     )
     .await
@@ -213,11 +228,16 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
     }
 
     let stub = ResponseStub::new("resumed reply");
-    let mut runner = bootstrap::open_runner(
+    let runner = bootstrap::open_runner(
         &fixture.root,
         bootstrap::open_project_database(&fixture.root),
         &fixture.id,
-        Box::new(stub.clone()),
+        SessionCapabilities {
+            provider: Arc::new(stub.clone()),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools: ToolRegistry::new(),
+        },
         TimestampMs(50),
     )
     .await
@@ -280,8 +300,8 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
         return Err(format!("unexpected transcript after resume: {kinds:?}"));
     }
     let lost = payload_tool_result(&entries[2].payload).map_err(|error| error.to_string())?;
-    if lost.execution_outcome != lh_core::tools::ExecutionOutcome::Unknown
-        || lost.effect_outcome != lh_core::tools::EffectOutcome::Possible
+    if lost.execution_outcome != lh_core::testing::tools::ExecutionOutcome::Unknown
+        || lost.effect_outcome != lh_core::testing::tools::EffectOutcome::Possible
     {
         return Err(format!(
             "the lost result must claim unknown execution and possible effects: {lost:?}"

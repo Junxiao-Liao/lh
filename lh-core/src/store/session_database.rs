@@ -25,8 +25,4 @@ impl SessionDatabase {
     pub(crate) fn db(&self) -> toasty::Db {
         self.db.clone()
     }
-
-    pub(crate) fn db_mut(&mut self) -> &mut toasty::Db {
-        &mut self.db
-    }
 }

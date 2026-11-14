@@ -3,14 +3,19 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
 use lh_core::{
     bootstrap,
-    provider::Provider,
-    store::{ModelRequest, ModelResponse, ProviderError, SessionId, TimestampMs, ToolCall},
-    tools::{BashTool, ReviewError, ReviewRequest, Reviewer, Verdict},
+    testing::provider::{ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
+    testing::session::turn_loop::SessionCapabilities,
+    testing::store::{SessionId, TimestampMs},
+    testing::tools::{
+        BashTool, FailClosedReviewer, ReviewError, ReviewRequest, Reviewer, ToolRegistry,
+        UnavailableAnswerer, Verdict,
+    },
 };
 
 use super::harness::ResponseStub;
@@ -19,11 +24,16 @@ pub(crate) async fn hold(root: &str, id: &str, signals: &str) {
     let id = SessionId::new(id).unwrap();
     let signals = Path::new(signals);
     fs::create_dir_all(signals).unwrap();
-    let mut runner = bootstrap::open_runner(
+    let runner = bootstrap::open_runner(
         Path::new(root),
         bootstrap::open_project_database(Path::new(root)),
         &id,
-        Box::new(ResponseStub::new("unused")),
+        SessionCapabilities {
+            provider: Arc::new(ResponseStub::new("unused")),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools: ToolRegistry::new(),
+        },
         TimestampMs(1),
     )
     .await
@@ -43,11 +53,16 @@ pub(crate) async fn blocked(root: &str, id: &str, signals: &str) {
         in_turn: signals.join("in-turn"),
         finish: signals.join("finish"),
     };
-    let mut runner = bootstrap::open_runner(
+    let runner = bootstrap::open_runner(
         Path::new(root),
         bootstrap::open_project_database(Path::new(root)),
         &id,
-        Box::new(stub),
+        SessionCapabilities {
+            provider: Arc::new(stub),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools: ToolRegistry::new(),
+        },
         TimestampMs(1),
     )
     .await
@@ -71,7 +86,7 @@ struct BlockStub {
 
 #[async_trait::async_trait]
 impl Provider for BlockStub {
-    async fn complete(&mut self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         fs::write(&self.in_turn, b"").unwrap();
         while !self.finish.exists() {
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -87,7 +102,7 @@ struct AllowAllReviewer;
 
 #[async_trait::async_trait]
 impl Reviewer for AllowAllReviewer {
-    async fn review(&mut self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
+    async fn review(&self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
         Ok(Verdict::allow("stub reviewer"))
     }
 }
@@ -99,7 +114,7 @@ pub(crate) struct ToolCallStub {
 
 #[async_trait::async_trait]
 impl Provider for ToolCallStub {
-    async fn complete(&mut self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         fs::write(&self.called, b"").unwrap();
         Ok(ModelResponse {
             text: None,
@@ -120,17 +135,22 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
         command: format!("sleep 1; touch {}", signals.join("marker").display()),
         called: signals.join("called"),
     };
-    let mut runner = bootstrap::open_runner(
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(BashTool::new(Path::new(root), id.as_str())));
+    let runner = bootstrap::open_runner(
         Path::new(root),
         bootstrap::open_project_database(Path::new(root)),
         &id,
-        Box::new(stub),
+        SessionCapabilities {
+            provider: Arc::new(stub),
+            reviewer: Arc::new(AllowAllReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools,
+        },
         TimestampMs(1),
     )
     .await
     .unwrap();
-    runner.set_reviewer(Box::new(AllowAllReviewer));
-    runner.register_tool(Box::new(BashTool::new(Path::new(root), id.as_str())));
     runner
         .submit("run the command", TimestampMs(2))
         .await

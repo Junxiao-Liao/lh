@@ -1,4 +1,5 @@
-use crate::store::{EntryKind, EntryOrdinal, TimestampMs};
+use super::{EntryKind, EntryOrdinal};
+use crate::store::TimestampMs;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageEntry {

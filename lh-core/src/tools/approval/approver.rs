@@ -1,4 +1,4 @@
-use crate::store::{EntryOrdinal, TimestampMs};
+use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
 
 use super::{action::Action, gate::ApprovalGate, verdict::Decision};
 
@@ -11,16 +11,16 @@ use super::{action::Action, gate::ApprovalGate, verdict::Decision};
 /// }
 /// ```
 pub struct Approver<'a> {
-    gate: &'a mut ApprovalGate,
+    gate: &'a ApprovalGate,
 }
 
 impl<'a> Approver<'a> {
-    pub(super) fn new(gate: &'a mut ApprovalGate) -> Self {
+    pub(super) fn new(gate: &'a ApprovalGate) -> Self {
         Self { gate }
     }
 
     pub async fn authorize(
-        &mut self,
+        &self,
         action: &Action,
         call_entry: EntryOrdinal,
         now: TimestampMs,

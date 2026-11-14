@@ -1,8 +1,14 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use rust_i18n::t;
 
-use crate::store::{EntryOrdinal, SessionDatabase, TimestampMs};
+use crate::{
+    entry_tree::EntryOrdinal,
+    store::{SessionDatabase, TimestampMs},
+};
 
 use super::{
     action::{Action, ExecutionLocation},
@@ -33,8 +39,8 @@ pub struct ApprovalGate {
     project_grants: ProjectGrantStore,
     session_grants: SessionGrants,
     decisions: ApprovalDecisions,
-    reviewer: Box<dyn Reviewer>,
-    answerer: Box<dyn Answerer>,
+    reviewer: Arc<dyn Reviewer>,
+    answerer: Arc<dyn Answerer>,
 }
 
 impl ApprovalGate {
@@ -49,25 +55,27 @@ impl ApprovalGate {
             session_grants: SessionGrants::new(database),
             decisions: ApprovalDecisions::new(database),
             workspace_root,
-            reviewer: Box::new(FailClosedReviewer),
-            answerer: Box::new(UnavailableAnswerer),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
         }
     }
 
-    pub fn set_reviewer(&mut self, reviewer: Box<dyn Reviewer>) {
+    pub fn with_reviewer(mut self, reviewer: Arc<dyn Reviewer>) -> Self {
         self.reviewer = reviewer;
+        self
     }
 
-    pub fn set_answerer(&mut self, answerer: Box<dyn Answerer>) {
+    pub fn with_answerer(mut self, answerer: Arc<dyn Answerer>) -> Self {
         self.answerer = answerer;
+        self
     }
 
-    pub fn approver(&mut self) -> Approver<'_> {
+    pub fn approver(&self) -> Approver<'_> {
         Approver::new(self)
     }
 
     pub async fn authorize(
-        &mut self,
+        &self,
         action: &Action,
         call_entry: EntryOrdinal,
         now: TimestampMs,
@@ -224,7 +232,7 @@ impl ApprovalGate {
         }
     }
 
-    async fn load_grants(&mut self) -> Result<Vec<GrantRecord>, StoreFailure> {
+    async fn load_grants(&self) -> Result<Vec<GrantRecord>, StoreFailure> {
         let session_rows = self
             .session_grants
             .grants()
@@ -250,7 +258,7 @@ impl ApprovalGate {
     }
 
     async fn ask_user(
-        &mut self,
+        &self,
         action: &Action,
         prepared: &PreparedAction,
         verdict: &Verdict,
@@ -383,7 +391,7 @@ impl ApprovalGate {
     }
 
     async fn allow(
-        &mut self,
+        &self,
         call_entry: EntryOrdinal,
         action: &Action,
         basis: AllowBasis,
@@ -408,7 +416,7 @@ impl ApprovalGate {
     }
 
     async fn deny(
-        &mut self,
+        &self,
         call_entry: EntryOrdinal,
         action: &Action,
         verdict: AuditVerdict,

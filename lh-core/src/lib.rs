@@ -3,13 +3,75 @@
 rust_i18n::i18n!("locales");
 
 pub mod bootstrap;
-pub mod configuration;
-pub mod project_state;
-pub mod provider;
-pub mod request_construction;
-pub mod session;
-pub mod store;
-pub mod tools;
+pub(crate) mod configuration;
+pub(crate) mod entry_tree;
+pub(crate) mod input_admission;
+pub(crate) mod project_state;
+pub(crate) mod provider;
+pub(crate) mod request_construction;
+pub(crate) mod session;
+pub(crate) mod store;
+pub(crate) mod tools;
+
+// The curated crate edge: the vocabulary a frontend needs. Feature modules are
+// pub(crate), so this facade is the only public route to their types; the exact
+// minimal subset is fixed when the first frontend lands.
+pub use configuration::{
+    Configuration, ConfigurationEditor, ConfigurationError, ConfigurationKey, KeyEntry,
+    ScopeChoice, WriteScope,
+};
+pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
+pub use input_admission::InputAdmissionError;
+pub use project_state::{
+    StateError, ensure_state_tree, resolve_workspace_root, sessions_directory,
+};
+pub use provider::{
+    ModelMessage, ModelReference, ModelRequest, ModelResponse, Provider, ProviderError, ToolCall,
+};
+pub use request_construction::RequestConstructionError;
+pub use session::{
+    SessionError, SessionOwnership,
+    turn_loop::{
+        CompletedTurn, Interrupt, SessionCapabilities, SessionRunner, SubmitHandle, TurnLoopError,
+    },
+};
+pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
+pub use tools::{
+    Answerer, ApprovalError, BashTool, EffectOutcome, ExecutionOutcome, OutputFileError, Reviewer,
+    Termination, Tool, ToolCallContext, ToolRegistry, ToolResult,
+};
+
+// Test-only access to feature internals. Not part of the frontend vocabulary.
+#[doc(hidden)]
+pub mod testing {
+    pub mod configuration {
+        pub use crate::configuration::*;
+    }
+    pub mod entry_tree {
+        pub use crate::entry_tree::*;
+    }
+    pub mod input_admission {
+        pub use crate::input_admission::*;
+    }
+    pub mod project_state {
+        pub use crate::project_state::*;
+    }
+    pub mod provider {
+        pub use crate::provider::*;
+    }
+    pub mod request_construction {
+        pub use crate::request_construction::*;
+    }
+    pub mod session {
+        pub use crate::session::*;
+    }
+    pub mod store {
+        pub use crate::store::*;
+    }
+    pub mod tools {
+        pub use crate::tools::*;
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -17,15 +79,16 @@ mod tests {
 
     use crate::{
         configuration::ConfigurationError,
+        entry_tree::{EntryOrdinal, EntryTreeError},
+        input_admission::{AdmissionSeq, InputAdmissionError},
         project_state::StateError,
+        provider::ProviderError,
+        request_construction::RequestConstructionError,
         session::{
             SessionError,
-            input_admission::{AdmissionSeq, InputAdmissionError},
             turn_loop::{ContextSeq, LiveContextError, TurnLoopError},
         },
-        store::{
-            DatabaseError, EntryOrdinal, EntryTreeError, ProviderError, RequestConstructionError,
-        },
+        store::DatabaseError,
         tools::{OutputFileError, approval::ApprovalError},
     };
 

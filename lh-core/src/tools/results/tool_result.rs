@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use super::Termination;
 use super::output_files::OutputFileId;
-use crate::store::Termination;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

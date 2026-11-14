@@ -1,4 +1,4 @@
-use crate::session::entry_tree::MessageEntry;
+use crate::entry_tree::MessageEntry;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompletedTurn {

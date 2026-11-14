@@ -2,11 +2,9 @@ use std::path::Path;
 
 use crate::{
     configuration::{self, ConfigurationEditor, ConfigurationError, KeyEntry},
+    entry_tree, input_admission,
     project_state::{project_config_database, sessions_directory, user_config_database},
-    provider::Provider,
-    session::{
-        self, SessionError, SessionOwnership, entry_tree, initialize, input_admission, turn_loop,
-    },
+    session::{self, SessionError, SessionOwnership, initialize, turn_loop},
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
     tools::{approval, results},
 };
@@ -73,7 +71,7 @@ pub async fn open_runner(
     workspace_root: &Path,
     project: ProjectDatabase,
     id: &SessionId,
-    provider: Box<dyn Provider>,
+    capabilities: turn_loop::SessionCapabilities,
     now: TimestampMs,
 ) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
     let sessions_directory = sessions_directory(workspace_root);
@@ -83,13 +81,14 @@ pub async fn open_runner(
     let database = open_session(&sessions_directory, id, now)
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
-    Ok(turn_loop::SessionRunner::new(turn_loop::SessionDeps {
-        workspace_root: workspace_root.to_path_buf(),
-        session: database,
+    let engine = turn_loop::SessionEngine::assemble(
+        workspace_root.to_path_buf(),
+        database,
         ownership,
-        provider,
-        project_grants: approval::ProjectGrantStore::new(project.database),
-    }))
+        capabilities,
+        approval::ProjectGrantStore::new(project.database),
+    );
+    Ok(turn_loop::SessionRunner::new(engine))
 }
 
 fn configuration_keys() -> Vec<KeyEntry> {

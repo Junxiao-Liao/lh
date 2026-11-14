@@ -13,19 +13,17 @@ use std::{
 
 use lh_core::{
     bootstrap,
-    project_state::ensure_state_tree,
-    provider::Provider,
-    session::{
-        entry_tree::{EntryTree, MessageEntry, payload_text},
-        turn_loop::{SessionRunner, TurnLoopError},
+    testing::entry_tree::{EntryKind, EntryOrdinal, EntryTree, MessageEntry, payload_text},
+    testing::project_state::ensure_state_tree,
+    testing::provider::{
+        ModelMessage, ModelRequest, ModelResponse, Provider, ProviderError, ToolCall,
     },
-    store::{
-        EntryKind, EntryOrdinal, ModelMessage, ModelRequest, ModelResponse, ProviderError,
-        SessionId, Termination, TimestampMs, ToolCall,
-    },
-    tools::{
+    testing::session::turn_loop::{SessionCapabilities, SessionRunner, TurnLoopError},
+    testing::store::{SessionId, TimestampMs},
+    testing::tools::{
         BashTool, EffectOutcome, ExecutionOutcome, ReachedLimit, ReviewError, ReviewRequest,
-        Reviewer, ToolResult, Verdict, payload_tool_result, render_tool_result,
+        Reviewer, Termination, ToolRegistry, ToolResult, UnavailableAnswerer, Verdict,
+        payload_tool_result, render_tool_result,
     },
 };
 
@@ -55,7 +53,7 @@ impl Fixture {
 
     async fn entries(&self) -> EntryTree {
         let database = bootstrap::open_session(
-            &lh_core::project_state::sessions_directory(&self.root),
+            &lh_core::testing::project_state::sessions_directory(&self.root),
             &self.id,
             TimestampMs(0),
         )
@@ -65,18 +63,22 @@ impl Fixture {
     }
 
     async fn runner(&self, provider: StubProvider) -> SessionRunner {
-        let mut runner = bootstrap::open_runner(
+        let mut tools = ToolRegistry::new();
+        tools.register(Arc::new(BashTool::new(&self.root, self.id.as_str())));
+        bootstrap::open_runner(
             &self.root,
             bootstrap::open_project_database(&self.root),
             &self.id,
-            Box::new(provider),
+            SessionCapabilities {
+                provider: Arc::new(provider),
+                reviewer: Arc::new(AllowAllReviewer),
+                answerer: Arc::new(UnavailableAnswerer),
+                tools,
+            },
             TimestampMs(1),
         )
         .await
-        .unwrap();
-        runner.set_reviewer(Box::new(AllowAllReviewer));
-        runner.register_tool(Box::new(BashTool::new(&self.root, self.id.as_str())));
-        runner
+        .unwrap()
     }
 }
 
@@ -84,7 +86,7 @@ struct AllowAllReviewer;
 
 #[async_trait::async_trait]
 impl Reviewer for AllowAllReviewer {
-    async fn review(&mut self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
+    async fn review(&self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
         Ok(Verdict::allow("stub reviewer"))
     }
 }
@@ -131,7 +133,7 @@ impl StubProvider {
 
 #[async_trait::async_trait]
 impl Provider for StubProvider {
-    async fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         let step = {
             let mut state = self.state.lock().unwrap();
             state.requests.push(request.clone());
@@ -209,7 +211,7 @@ async fn a_completed_command_claims_unknown_effects_and_exchanges_call_ids() {
         bash_call("call-1", "echo hello"),
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("run it", TimestampMs(10)).await.unwrap();
     let completed = runner.run_turns(&mut clock(20)).await.unwrap();
     assert_eq!(completed.len(), 1);
@@ -257,7 +259,7 @@ async fn line_overflow_spools_the_complete_output_retrievably() {
         bash_call("call-1", "seq 1 3000"),
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("run it", TimestampMs(10)).await.unwrap();
     runner.run_turns(&mut clock(20)).await.unwrap();
     let (_, result) = &tool_results(&fixture).await[0];
@@ -296,7 +298,7 @@ async fn byte_overflow_with_a_giant_line_serves_an_explicit_partial_tail() {
         bash_call("call-1", command),
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("run it", TimestampMs(10)).await.unwrap();
     runner.run_turns(&mut clock(20)).await.unwrap();
     let (_, result) = &tool_results(&fixture).await[0];
@@ -335,7 +337,7 @@ async fn non_utf8_output_is_served_lossily_and_spooled_exactly() {
         },
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("run it", TimestampMs(10)).await.unwrap();
     runner.run_turns(&mut clock(20)).await.unwrap();
     let results = tool_results(&fixture).await;
@@ -361,7 +363,7 @@ async fn non_utf8_output_is_served_lossily_and_spooled_exactly() {
 async fn stdin_is_closed_so_a_reading_command_exits() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![bash_call("call-1", "cat"), Step::Text("done".into())]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("run it", TimestampMs(10)).await.unwrap();
     let started = std::time::Instant::now();
     runner.run_turns(&mut clock(20)).await.unwrap();
@@ -387,7 +389,7 @@ async fn a_timeout_kills_the_command_and_its_descendants() {
         },
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("run it", TimestampMs(10)).await.unwrap();
     runner.run_turns(&mut clock(20)).await.unwrap();
     let (_, result) = &tool_results(&fixture).await[0];
@@ -408,7 +410,7 @@ async fn a_timeout_kills_the_command_and_its_descendants() {
 async fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incomplete_turn() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![bash_call("call-1", "sleep 30 & echo $!; sleep 30")]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     let interrupt = runner.interrupt();
     runner.submit("run it", TimestampMs(10)).await.unwrap();
     std::thread::spawn(move || {
@@ -448,7 +450,7 @@ async fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incompl
 
     drop(runner);
     let stub = StubProvider::scripted(vec![Step::Text("resumed".into())]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("continue", TimestampMs(50)).await.unwrap();
     let completed = runner.run_turns(&mut clock(60)).await.unwrap();
     assert_eq!(completed.len(), 1);
@@ -492,7 +494,7 @@ async fn unknown_tools_and_invalid_arguments_are_rejected_without_running() {
         },
         Step::Text("done".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("run it", TimestampMs(10)).await.unwrap();
     let completed = runner.run_turns(&mut clock(20)).await.unwrap();
     assert_eq!(completed.len(), 1);
@@ -525,9 +527,9 @@ async fn input_claimed_at_a_step_boundary_joins_the_running_turn() {
         bash_call("call-1", "sleep 1; echo done"),
         Step::Text("finished".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("start", TimestampMs(10)).await.unwrap();
-    let mut submitter = runner.submit_handle();
+    let submitter = runner.submit_handle();
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_millis(200)).await;
         submitter.submit("steering", TimestampMs(30)).await.unwrap();

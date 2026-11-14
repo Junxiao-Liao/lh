@@ -3,6 +3,7 @@ use crate::store::SessionDatabase;
 use super::{OutputFile, OutputFiles};
 use crate::tools::results::error::OutputFileError;
 
+#[derive(Clone)]
 pub struct OutputRecorder {
     output_files: OutputFiles,
 }
@@ -14,7 +15,7 @@ impl OutputRecorder {
         }
     }
 
-    pub async fn record(&mut self, output: &OutputFile) -> Result<(), OutputFileError> {
+    pub async fn record(&self, output: &OutputFile) -> Result<(), OutputFileError> {
         self.output_files.record(output).await
     }
 }

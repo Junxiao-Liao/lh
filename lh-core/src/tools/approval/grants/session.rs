@@ -25,7 +25,7 @@ impl SessionGrants {
     }
 
     pub async fn record(
-        &mut self,
+        &self,
         columns: &GrantColumns,
         now: TimestampMs,
     ) -> Result<GrantRow, ApprovalError> {
@@ -46,7 +46,7 @@ impl SessionGrants {
         ))
     }
 
-    pub async fn revoke(&mut self, id: GrantId) -> Result<(), ApprovalError> {
+    pub async fn revoke(&self, id: GrantId) -> Result<(), ApprovalError> {
         let mut db = self.database.db();
         revoke(&mut db, id).await.map_err(failure::<ApprovalError>(
             self.database.path(),

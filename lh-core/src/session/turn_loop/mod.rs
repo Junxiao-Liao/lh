@@ -1,5 +1,6 @@
 mod completed_turn;
 mod context;
+mod engine;
 mod error;
 mod interrupt;
 mod recovery;
@@ -9,9 +10,11 @@ mod submit;
 
 pub use completed_turn::CompletedTurn;
 pub use context::{ContextReason, ContextSeq, LiveContext, LiveContextError, LiveContexts};
+pub use engine::SessionCapabilities;
 pub use error::TurnLoopError;
 pub use interrupt::Interrupt;
-pub use runner::{SessionDeps, SessionRunner};
+pub use runner::SessionRunner;
 pub use submit::SubmitHandle;
 
 pub(crate) use context::register;
+pub(crate) use engine::SessionEngine;

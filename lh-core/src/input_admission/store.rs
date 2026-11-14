@@ -12,8 +12,8 @@ use super::{
     types::{AdmissionSeq, ClaimedInput, DurableInput, InputState},
 };
 use crate::{
-    session::entry_tree::{EntryTree, append_in_tx},
-    store::{EntryKind, EntryOrdinal, SessionDatabase, TimestampMs, ensure_payload, failure},
+    entry_tree::{EntryKind, EntryOrdinal, EntryTree, append_in_tx},
+    store::{SessionDatabase, TimestampMs, ensure_payload, failure},
 };
 
 #[derive(Clone)]
@@ -31,7 +31,7 @@ impl InputAdmission {
     }
 
     pub async fn admit(
-        &mut self,
+        &self,
         payload: &str,
         now: TimestampMs,
     ) -> Result<DurableInput, InputAdmissionError> {
@@ -46,7 +46,7 @@ impl InputAdmission {
     }
 
     pub async fn deliver(
-        &mut self,
+        &self,
         sequence: AdmissionSeq,
         entry: EntryOrdinal,
         now: TimestampMs,
@@ -97,15 +97,14 @@ impl InputAdmission {
     }
 
     pub async fn claim_pending_inputs(
-        &mut self,
+        &self,
         now: TimestampMs,
     ) -> Result<Vec<ClaimedInput>, InputAdmissionError> {
         let path = self.database.path().to_path_buf();
         let id = self.database.id().clone();
         let operation = t!(OPERATION_CLAIM_PENDING_INPUTS).to_string();
-        let mut tx = self
-            .database
-            .db_mut()
+        let mut db = self.database.db();
+        let mut tx = db
             .transaction()
             .await
             .map_err(failure::<InputAdmissionError>(&path, operation.clone()))?;

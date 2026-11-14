@@ -17,7 +17,7 @@ pub use bash::{BashTool, DEFAULT_TIMEOUT_SECONDS};
 pub use results::{
     BoundedOutput, ByteCount, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, Omission,
     OutputFile, OutputFileError, OutputFileId, OutputFileReference, OutputFiles, OutputLimits,
-    OutputRecorder, OutputSpool, OutputTail, ReachedLimit, ToolResult, bound_output,
+    OutputRecorder, OutputSpool, OutputTail, ReachedLimit, Termination, ToolResult, bound_output,
     payload_tool_call, payload_tool_result, render_tool_result, tool_call_payload,
     tool_result_payload,
 };

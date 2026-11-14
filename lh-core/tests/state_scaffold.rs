@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use lh_core::project_state::{ensure_state_tree, resolve_workspace_root};
+use lh_core::testing::project_state::{ensure_state_tree, resolve_workspace_root};
 
 struct Fixture {
     root: PathBuf,

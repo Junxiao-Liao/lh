@@ -1,6 +1,7 @@
 use crate::{
-    session::entry_tree::{EntryTree, MessageEntry},
-    store::{EntryKind, EntryOrdinal, EntryTreeError, TimestampMs, ToolCall},
+    entry_tree::{EntryKind, EntryOrdinal, EntryTree, EntryTreeError, MessageEntry},
+    provider::ToolCall,
+    store::TimestampMs,
     tools::{
         lost_tool_result,
         results::{payload_tool_call, payload_tool_result, tool_result_payload},
@@ -10,7 +11,7 @@ use crate::{
 use super::error::TurnLoopError;
 
 pub async fn reconcile_lost_results(
-    entry_tree: &mut EntryTree,
+    entry_tree: &EntryTree,
     now: &mut dyn FnMut() -> TimestampMs,
 ) -> Result<(), TurnLoopError> {
     let Some(leaf) = entry_tree
@@ -78,9 +79,8 @@ fn dangling_calls(entries: &[MessageEntry]) -> Vec<ToolCall> {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-    use crate::session::entry_tree::MessageEntry;
+    use crate::entry_tree::{EntryKind, EntryOrdinal, MessageEntry};
     use crate::store::TimestampMs;
-    use crate::store::{EntryKind, EntryOrdinal};
 
     use super::*;
 

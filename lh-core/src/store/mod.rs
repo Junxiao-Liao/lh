@@ -8,11 +8,7 @@ mod validation;
 pub use error::DatabaseError;
 pub(crate) use lazy_database::LazyDatabase;
 pub use session_database::SessionDatabase;
-pub use types::{
-    EntryKind, EntryOrdinal, EntryTreeError, ModelMessage, ModelReference, ModelRequest,
-    ModelResponse, ProviderError, RequestConstructionError, SessionId, Termination, TimestampMs,
-    ToolCall,
-};
+pub use types::{SessionId, TimestampMs};
 pub(crate) use validation::{ensure_payload, valid_id};
 
 use std::path::Path;

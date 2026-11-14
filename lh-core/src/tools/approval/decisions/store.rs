@@ -5,7 +5,7 @@ use super::{
     types::{ApprovalDecision, NewApprovalDecision},
 };
 use crate::{
-    session::entry_tree::EntryTree,
+    entry_tree::EntryTree,
     store::{SessionDatabase, TimestampMs, failure},
     tools::approval::{
         error::ApprovalError,
@@ -28,7 +28,7 @@ impl ApprovalDecisions {
     }
 
     pub async fn record(
-        &mut self,
+        &self,
         decision: &NewApprovalDecision,
         now: TimestampMs,
     ) -> Result<ApprovalDecision, ApprovalError> {

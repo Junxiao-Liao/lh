@@ -14,17 +14,18 @@ use std::{
 
 use lh_core::{
     bootstrap,
-    project_state::ensure_state_tree,
-    provider::Provider,
-    session::{
+    testing::entry_tree::{EntryKind, EntryTree, payload_text},
+    testing::input_admission::{AdmissionSeq, DurableInput, InputAdmission, InputState},
+    testing::project_state::ensure_state_tree,
+    testing::provider::{ModelMessage, ModelRequest, ModelResponse, Provider, ProviderError},
+    testing::session::{
         Session,
-        entry_tree::{EntryTree, payload_text},
-        input_admission::{AdmissionSeq, DurableInput, InputAdmission, InputState},
-        turn_loop::{ContextReason, LiveContexts, SessionRunner, TurnLoopError},
+        turn_loop::{
+            ContextReason, LiveContexts, SessionCapabilities, SessionRunner, TurnLoopError,
+        },
     },
-    store::{
-        EntryKind, ModelMessage, ModelRequest, ModelResponse, ProviderError, SessionId, TimestampMs,
-    },
+    testing::store::{SessionId, TimestampMs},
+    testing::tools::{FailClosedReviewer, ToolRegistry, UnavailableAnswerer},
 };
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
@@ -90,7 +91,12 @@ impl Fixture {
             &self.root,
             bootstrap::open_project_database(&self.root),
             &self.id,
-            Box::new(provider),
+            SessionCapabilities {
+                provider: Arc::new(provider),
+                reviewer: Arc::new(FailClosedReviewer),
+                answerer: Arc::new(UnavailableAnswerer),
+                tools: ToolRegistry::new(),
+            },
             TimestampMs(1),
         )
         .await
@@ -149,7 +155,7 @@ impl StubProvider {
 
 #[async_trait::async_trait]
 impl Provider for StubProvider {
-    async fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         let step = {
             let mut state = self.state.lock().unwrap();
             state.requests.push(request.clone());
@@ -197,7 +203,7 @@ async fn one_turn_records_context_title_and_boundary() {
         Step::Respond("first reply".into()),
         Step::Respond("second reply".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("hello there", TimestampMs(10)).await.unwrap();
     let completed = runner.run_turns(&mut clock(20)).await.unwrap();
     assert_eq!(completed.len(), 1);
@@ -241,7 +247,7 @@ async fn one_turn_records_context_title_and_boundary() {
     assert_eq!(context.start_entry, turn.user_entries[0].ordinal);
     drop(runner);
 
-    let mut runner = fixture.runner(stub).await;
+    let runner = fixture.runner(stub).await;
     runner.submit("more", TimestampMs(30)).await.unwrap();
     let completed = runner.run_turns(&mut clock(40)).await.unwrap();
     assert_eq!(completed.len(), 1);
@@ -260,7 +266,7 @@ async fn one_turn_records_context_title_and_boundary() {
 async fn pending_inputs_promote_to_own_messages_in_one_turn() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![Step::Respond("reply".into())]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     for text in ["one", "two", "three"] {
         runner.submit(text, TimestampMs(10)).await.unwrap();
     }
@@ -303,9 +309,9 @@ async fn mid_turn_input_rides_the_next_turn_as_its_own_message() {
         },
         Step::Respond("second reply".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("first", TimestampMs(10)).await.unwrap();
-    let mut submitter = runner.submit_handle();
+    let submitter = runner.submit_handle();
     let handle = std::thread::spawn(move || {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async move {
@@ -352,7 +358,7 @@ async fn provider_failure_leaves_an_incomplete_turn_without_losing_input() {
         Step::Fail("network down".into()),
         Step::Respond("later reply".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("first", TimestampMs(10)).await.unwrap();
     let error = runner.run_turns(&mut clock(20)).await.unwrap_err();
     assert!(
@@ -390,11 +396,11 @@ async fn request_follows_the_active_branch_not_ordinal_order() {
         Step::Respond("first reply".into()),
         Step::Respond("branch reply".into()),
     ]);
-    let mut runner = fixture.runner(stub.clone()).await;
+    let runner = fixture.runner(stub.clone()).await;
     runner.submit("root", TimestampMs(10)).await.unwrap();
     let first = runner.run_turns(&mut clock(20)).await.unwrap();
     let user_root = first[0].user_entries[0].ordinal;
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     stores
         .entries
         .set_active_leaf(Some(user_root), TimestampMs(30))
@@ -412,7 +418,7 @@ async fn request_follows_the_active_branch_not_ordinal_order() {
 async fn claim_rolls_back_every_entry_and_delivery_on_failure() {
     let fixture = Fixture::new();
     let stub = StubProvider::scripted(vec![Step::Respond("reply".into())]);
-    let mut runner = fixture.runner(stub).await;
+    let runner = fixture.runner(stub).await;
     runner.submit("one", TimestampMs(10)).await.unwrap();
     runner.submit("two", TimestampMs(11)).await.unwrap();
     let raw = fixture.raw().await;
@@ -455,7 +461,7 @@ async fn claim_rolls_back_every_entry_and_delivery_on_failure() {
 #[tokio::test]
 async fn empty_input_is_refused_without_admission() {
     let fixture = Fixture::new();
-    let mut runner = fixture.runner(StubProvider::scripted(Vec::new())).await;
+    let runner = fixture.runner(StubProvider::scripted(Vec::new())).await;
     assert!(matches!(
         runner.submit("", TimestampMs(10)).await,
         Err(TurnLoopError::EmptyInput)
@@ -479,7 +485,12 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
         &fixture.root,
         bootstrap::open_project_database(&fixture.root),
         &fixture.id,
-        Box::new(StubProvider::scripted(Vec::new())),
+        SessionCapabilities {
+            provider: Arc::new(StubProvider::scripted(Vec::new())),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools: ToolRegistry::new(),
+        },
         TimestampMs(5),
     )
     .await;
@@ -489,7 +500,12 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
         &fixture.root,
         bootstrap::open_project_database(&fixture.root),
         &fixture.id,
-        Box::new(StubProvider::scripted(Vec::new())),
+        SessionCapabilities {
+            provider: Arc::new(StubProvider::scripted(Vec::new())),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools: ToolRegistry::new(),
+        },
         TimestampMs(6),
     )
     .await
@@ -501,7 +517,7 @@ async fn title_comes_from_the_first_user_message_and_stays() {
     let fixture = Fixture::new();
     let long = "x".repeat(150);
     let stub = StubProvider::scripted(vec![Step::Respond("r1".into()), Step::Respond("r2".into())]);
-    let mut runner = fixture.runner(stub).await;
+    let runner = fixture.runner(stub).await;
     runner.submit(&long, TimestampMs(10)).await.unwrap();
     runner.run_turns(&mut clock(20)).await.unwrap();
     runner

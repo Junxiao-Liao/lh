@@ -1,4 +1,4 @@
-use crate::store::{EntryOrdinal, TimestampMs};
+use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewApprovalDecision {

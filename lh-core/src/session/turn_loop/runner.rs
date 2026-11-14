@@ -1,122 +1,65 @@
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::sync::{Arc, atomic::Ordering};
 
 use crate::{
-    provider::Provider,
+    entry_tree::{EntryKind, EntryOrdinal, EntryTree, EntryTreeError, MessageEntry, text_payload},
+    input_admission::{ClaimedInput, DurableInput},
+    provider::ModelResponse,
     request_construction::build,
-    session::{
-        Session, SessionOwnership, ensure_title,
-        entry_tree::{EntryTree, MessageEntry, text_payload},
-        input_admission::{ClaimedInput, DurableInput, InputAdmission},
-    },
-    store::{
-        EntryKind, EntryOrdinal, EntryTreeError, ModelResponse, SessionDatabase, Termination,
-        TimestampMs,
-    },
-    tools::{
-        Answerer, ApprovalGate, OutputRecorder, ProjectGrantStore, Reviewer, Tool, ToolCallContext,
-        ToolRegistry, tool_call_payload, tool_result_payload,
-    },
+    session::ensure_title,
+    store::TimestampMs,
+    tools::{Termination, ToolCallContext, tool_call_payload, tool_result_payload},
 };
 
 use super::{
     completed_turn::CompletedTurn,
-    context::{ContextReason, LiveContexts},
+    context::ContextReason,
+    engine::SessionEngine,
     error::TurnLoopError,
     interrupt::Interrupt,
     recovery::reconcile_lost_results,
     submit::{SubmitHandle, admit_input},
 };
 
-/// The capabilities the composition root hands the session runner. A new
-/// capability is a new field here, not a new constructor parameter through
-/// the call chain.
-pub struct SessionDeps {
-    pub workspace_root: PathBuf,
-    pub session: SessionDatabase,
-    pub ownership: Arc<SessionOwnership>,
-    pub provider: Box<dyn Provider>,
-    pub project_grants: ProjectGrantStore,
-}
-
+/// The turn-loop orchestrator. It borrows the assembled [`SessionEngine`] and
+/// drives turns over it; assembly lives in the composition root, not here.
 pub struct SessionRunner {
-    session: Session,
-    entry_tree: EntryTree,
-    input_admission: InputAdmission,
-    live_contexts: LiveContexts,
-    output_recorder: OutputRecorder,
-    ownership: Arc<SessionOwnership>,
-    provider: Box<dyn Provider>,
-    tools: ToolRegistry,
-    approval: ApprovalGate,
-    interrupt_state: Arc<AtomicBool>,
+    engine: SessionEngine,
 }
 
 impl SessionRunner {
-    pub(crate) fn new(deps: SessionDeps) -> Self {
-        let SessionDeps {
-            workspace_root,
-            session: database,
-            ownership,
-            provider,
-            project_grants,
-        } = deps;
-        Self {
-            session: Session::new(&database),
-            entry_tree: EntryTree::new(&database),
-            input_admission: InputAdmission::new(&database),
-            live_contexts: LiveContexts::new(&database),
-            output_recorder: OutputRecorder::new(&database),
-            approval: ApprovalGate::new(&workspace_root, &database, project_grants),
-            ownership,
-            provider,
-            tools: ToolRegistry::new(),
-            interrupt_state: Arc::new(AtomicBool::new(false)),
-        }
-    }
-
-    pub fn register_tool(&mut self, tool: Box<dyn Tool>) {
-        self.tools.register(tool);
-    }
-
-    pub fn set_reviewer(&mut self, reviewer: Box<dyn Reviewer>) {
-        self.approval.set_reviewer(reviewer);
-    }
-
-    pub fn set_answerer(&mut self, answerer: Box<dyn Answerer>) {
-        self.approval.set_answerer(answerer);
+    pub(crate) fn new(engine: SessionEngine) -> Self {
+        Self { engine }
     }
 
     pub fn interrupt(&self) -> Interrupt {
-        Interrupt::from_state(&self.interrupt_state)
+        Interrupt::from_state(&self.engine.interrupt_state)
     }
 
     pub async fn submit(
-        &mut self,
+        &self,
         text: &str,
         now: TimestampMs,
     ) -> Result<DurableInput, TurnLoopError> {
-        admit_input(&mut self.input_admission, text, now).await
+        admit_input(&self.engine.input_admission, text, now).await
     }
 
     pub fn submit_handle(&self) -> SubmitHandle {
-        SubmitHandle::open(self.input_admission.clone(), Arc::clone(&self.ownership))
+        SubmitHandle::open(
+            self.engine.input_admission.clone(),
+            Arc::clone(&self.engine.ownership),
+        )
     }
 
     pub async fn run_turns(
-        &mut self,
+        &self,
         now: &mut dyn FnMut() -> TimestampMs,
     ) -> Result<Vec<CompletedTurn>, TurnLoopError> {
-        self.interrupt_state.store(false, Ordering::Relaxed);
-        reconcile_lost_results(&mut self.entry_tree, now).await?;
+        self.engine.interrupt_state.store(false, Ordering::Relaxed);
+        reconcile_lost_results(&self.engine.entry_tree, now).await?;
         let mut completed = Vec::new();
         loop {
             let claimed = self
+                .engine
                 .input_admission
                 .claim_pending_inputs(now())
                 .await
@@ -127,7 +70,7 @@ impl SessionRunner {
             match self.run_turn(claimed, now).await? {
                 Some(turn) => {
                     completed.push(turn);
-                    if self.interrupt_state.load(Ordering::Relaxed) {
+                    if self.engine.interrupt_state.load(Ordering::Relaxed) {
                         return Err(TurnLoopError::Interrupted);
                     }
                 }
@@ -137,7 +80,7 @@ impl SessionRunner {
     }
 
     async fn run_turn(
-        &mut self,
+        &self,
         claimed: Vec<ClaimedInput>,
         now: &mut dyn FnMut() -> TimestampMs,
     ) -> Result<Option<CompletedTurn>, TurnLoopError> {
@@ -146,6 +89,7 @@ impl SessionRunner {
         let mut leaf = claimed[claimed.len() - 1].entry.ordinal;
         let start = self.context_start(leaf, now()).await?;
         let first_user_text = if self
+            .engine
             .session
             .metadata()
             .await
@@ -153,24 +97,26 @@ impl SessionRunner {
             .title
             .is_none()
         {
-            self.entry_tree
+            self.engine
+                .entry_tree
                 .first_user_text()
                 .await
                 .map_err(TurnLoopError::EntryTree)?
         } else {
             None
         };
-        ensure_title(&mut self.session, first_user_text.as_deref(), now())
+        ensure_title(&self.engine.session, first_user_text.as_deref(), now())
             .await
             .map_err(TurnLoopError::Session)?;
         loop {
-            if self.interrupt_state.load(Ordering::Relaxed) {
+            if self.engine.interrupt_state.load(Ordering::Relaxed) {
                 return Ok(None);
             }
-            let request = build(&self.entry_tree, leaf, start)
+            let request = build(&self.engine.entry_tree, leaf, start)
                 .await
                 .map_err(TurnLoopError::RequestConstruction)?;
             let ModelResponse { text, tool_calls } = self
+                .engine
                 .provider
                 .complete(&request)
                 .await
@@ -178,6 +124,7 @@ impl SessionRunner {
             if tool_calls.is_empty() {
                 let text = text.unwrap_or_default();
                 let assistant_entry = self
+                    .engine
                     .entry_tree
                     .append(
                         EntryKind::AssistantMessage,
@@ -187,6 +134,7 @@ impl SessionRunner {
                     .await
                     .map_err(TurnLoopError::EntryTree)?;
                 let boundary_entry = self
+                    .engine
                     .entry_tree
                     .append(EntryKind::TurnBoundary, "{}", now())
                     .await
@@ -199,6 +147,7 @@ impl SessionRunner {
             }
             if let Some(text) = text.filter(|text| !text.is_empty()) {
                 leaf = self
+                    .engine
                     .entry_tree
                     .append(
                         EntryKind::AssistantMessage,
@@ -211,11 +160,12 @@ impl SessionRunner {
             }
             let mut interrupted = false;
             for call in tool_calls {
-                if self.interrupt_state.load(Ordering::Relaxed) {
+                if self.engine.interrupt_state.load(Ordering::Relaxed) {
                     interrupted = true;
                     break;
                 }
                 let entry = self
+                    .engine
                     .entry_tree
                     .append(
                         EntryKind::ToolCall,
@@ -226,16 +176,17 @@ impl SessionRunner {
                     .await
                     .map_err(TurnLoopError::EntryTree)?;
                 let result = {
-                    let mut context = ToolCallContext {
+                    let context = ToolCallContext {
                         call_entry: entry.ordinal,
                         now: now(),
-                        interrupt: Arc::clone(&self.interrupt_state),
-                        approval: self.approval.approver(),
-                        output: &mut self.output_recorder,
+                        interrupt: Arc::clone(&self.engine.interrupt_state),
+                        approval: self.engine.approval.approver(),
+                        output: &self.engine.output_recorder,
                     };
-                    self.tools.execute(&call, &mut context).await
+                    self.engine.tools.execute(&call, &context).await
                 };
                 let result_entry = self
+                    .engine
                     .entry_tree
                     .append(
                         EntryKind::ToolResult,
@@ -255,6 +206,7 @@ impl SessionRunner {
                 return Ok(None);
             }
             let claimed_at_step = self
+                .engine
                 .input_admission
                 .claim_pending_inputs(now())
                 .await
@@ -267,11 +219,12 @@ impl SessionRunner {
     }
 
     async fn context_start(
-        &mut self,
+        &self,
         leaf: EntryOrdinal,
         now: TimestampMs,
     ) -> Result<EntryOrdinal, TurnLoopError> {
         if let Some(open) = self
+            .engine
             .live_contexts
             .open_live_context()
             .await
@@ -279,8 +232,9 @@ impl SessionRunner {
         {
             return Ok(open.start_entry);
         }
-        let root = chain_root(&self.entry_tree, leaf).await?;
-        self.live_contexts
+        let root = chain_root(&self.engine.entry_tree, leaf).await?;
+        self.engine
+            .live_contexts
             .start(root, ContextReason::Creation, now)
             .await
             .map_err(TurnLoopError::LiveContext)?;

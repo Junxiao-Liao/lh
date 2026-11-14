@@ -43,15 +43,15 @@ pub enum Answer {
 }
 
 #[async_trait::async_trait]
-pub trait Answerer: Send {
-    async fn decide(&mut self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError>;
+pub trait Answerer: Send + Sync {
+    async fn decide(&self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError>;
 }
 
 pub struct UnavailableAnswerer;
 
 #[async_trait::async_trait]
 impl Answerer for UnavailableAnswerer {
-    async fn decide(&mut self, _prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
+    async fn decide(&self, _prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
         Err(AnswerError::new("no user answer is available"))
     }
 }

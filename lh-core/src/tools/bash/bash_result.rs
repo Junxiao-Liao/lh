@@ -1,10 +1,11 @@
 use rust_i18n::t;
 
 use crate::{
-    store::{Termination, ToolCall},
+    provider::ToolCall,
     tools::{
         results::{
-            BoundedOutput, EffectOutcome, ExecutionOutcome, OutputFileReference, ToolResult,
+            BoundedOutput, EffectOutcome, ExecutionOutcome, OutputFileReference, Termination,
+            ToolResult,
         },
         strings::START_FAILED,
     },
@@ -87,9 +88,9 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use crate::{
-        store::{Termination, ToolCall},
+        provider::ToolCall,
         tools::{
-            DEFAULT_OUTPUT_LIMITS, OutputTail,
+            DEFAULT_OUTPUT_LIMITS, OutputTail, Termination,
             bash::bash_arguments::BashArguments,
             bash::bash_execution::RawExit,
             results::{EffectOutcome, ExecutionOutcome, OutputFileId},

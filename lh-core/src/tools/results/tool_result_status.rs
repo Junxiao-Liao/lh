@@ -1,5 +1,6 @@
 use rust_i18n::t;
 
+use super::Termination;
 use super::{
     strings::{
         EFFECT_COMMITTED, EFFECT_PARTIAL, EFFECT_POSSIBLE, STATUS_EXIT, STATUS_FAILED,
@@ -8,7 +9,6 @@ use super::{
     },
     tool_result::{EffectOutcome, ExecutionOutcome, ToolResult},
 };
-use crate::store::Termination;
 
 pub fn status_clauses(result: &ToolResult) -> Vec<String> {
     let mut clauses = Vec::new();

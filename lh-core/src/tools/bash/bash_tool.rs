@@ -7,7 +7,7 @@ use rust_i18n::t;
 
 use crate::{
     project_state::{session_output_directory, session_output_recorded_path},
-    store::ToolCall,
+    provider::ToolCall,
     tools::{
         Action, CommandAction, Decision, Tool, ToolCallContext,
         results::{
@@ -42,7 +42,7 @@ impl Tool for BashTool {
         "bash"
     }
 
-    async fn execute(&mut self, call: &ToolCall, context: &mut ToolCallContext<'_>) -> ToolResult {
+    async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
         let arguments = match bash_arguments::parse_arguments(&call.arguments) {
             Ok(arguments) => arguments,
             Err(error) => return rejected_result(call, call.arguments.clone(), error.message()),

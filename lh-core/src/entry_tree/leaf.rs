@@ -1,5 +1,6 @@
 use super::orm::BranchRow;
-use crate::store::{EntryOrdinal, SessionId, TimestampMs};
+use super::types::EntryOrdinal;
+use crate::store::{SessionId, TimestampMs};
 
 pub(crate) async fn create_in_tx(
     tx: &mut toasty::Transaction<'_>,

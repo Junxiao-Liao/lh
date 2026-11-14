@@ -3,6 +3,7 @@ use std::num::NonZeroU16;
 use rust_i18n::t;
 
 use super::{
+    error::EntryTreeError,
     leaf,
     orm::MessageEntryRow,
     payload::entry_text,
@@ -10,12 +11,9 @@ use super::{
         OPERATION_APPEND_ENTRY, OPERATION_PAGE_ENTRIES, OPERATION_READ_ACTIVE_LEAF,
         OPERATION_READ_ENTRY, OPERATION_SET_ACTIVE_LEAF,
     },
-    types::MessageEntry,
+    types::{EntryKind, EntryOrdinal, MessageEntry},
 };
-use crate::store::{
-    EntryKind, EntryOrdinal, EntryTreeError, SessionDatabase, SessionId, TimestampMs,
-    ensure_payload, failure,
-};
+use crate::store::{SessionDatabase, SessionId, TimestampMs, ensure_payload, failure};
 
 #[derive(Clone)]
 pub struct EntryTree {
@@ -30,7 +28,7 @@ impl EntryTree {
     }
 
     pub async fn append(
-        &mut self,
+        &self,
         kind: EntryKind,
         payload: &str,
         now: TimestampMs,
@@ -39,9 +37,8 @@ impl EntryTree {
         let path = self.database.path().to_path_buf();
         let id = self.database.id().clone();
         let operation = t!(OPERATION_APPEND_ENTRY, kind = format!("{kind:?}")).to_string();
-        let mut tx = self
-            .database
-            .db_mut()
+        let mut db = self.database.db();
+        let mut tx = db
             .transaction()
             .await
             .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
@@ -92,7 +89,7 @@ impl EntryTree {
     }
 
     pub async fn set_active_leaf(
-        &mut self,
+        &self,
         leaf: Option<EntryOrdinal>,
         now: TimestampMs,
     ) -> Result<(), EntryTreeError> {
@@ -135,7 +132,7 @@ impl EntryTree {
             ))
     }
 
-    async fn ensure_entry(&mut self, ordinal: EntryOrdinal) -> Result<(), EntryTreeError> {
+    async fn ensure_entry(&self, ordinal: EntryOrdinal) -> Result<(), EntryTreeError> {
         if self.exists(ordinal).await? {
             Ok(())
         } else {

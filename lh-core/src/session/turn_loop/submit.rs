@@ -1,11 +1,9 @@
 use std::sync::Arc;
 
 use crate::{
-    session::{
-        SessionOwnership,
-        entry_tree::text_payload,
-        input_admission::{DurableInput, InputAdmission},
-    },
+    entry_tree::text_payload,
+    input_admission::{DurableInput, InputAdmission},
+    session::SessionOwnership,
     store::TimestampMs,
 };
 
@@ -26,16 +24,16 @@ impl SubmitHandle {
     }
 
     pub async fn submit(
-        &mut self,
+        &self,
         text: &str,
         now: TimestampMs,
     ) -> Result<DurableInput, TurnLoopError> {
-        admit_input(&mut self.input_admission, text, now).await
+        admit_input(&self.input_admission, text, now).await
     }
 }
 
 pub(super) async fn admit_input(
-    input_admission: &mut InputAdmission,
+    input_admission: &InputAdmission,
     text: &str,
     now: TimestampMs,
 ) -> Result<DurableInput, TurnLoopError> {

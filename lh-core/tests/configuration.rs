@@ -9,14 +9,14 @@ use std::{
 
 use lh_core::{
     bootstrap,
-    configuration::{
+    testing::configuration::{
         ConfigurationError, ScopeChoice, SubagentsDefaultModelKey, SubagentsGeneralEnabledKey,
         SubagentsMaxConcurrentKey, SubagentsModelsExploreKey, SubagentsModelsGeneralKey,
         WriteScope,
     },
-    project_state::ensure_state_tree,
-    store::TimestampMs,
-    tools::{ApprovalMode, ApprovalModeKey, GrantColumns},
+    testing::project_state::ensure_state_tree,
+    testing::store::TimestampMs,
+    testing::tools::{ApprovalMode, ApprovalModeKey, GrantColumns},
 };
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
@@ -63,12 +63,12 @@ impl Fixture {
 
     async fn open_editor(
         &self,
-    ) -> Result<lh_core::configuration::ConfigurationEditor, ConfigurationError> {
+    ) -> Result<lh_core::testing::configuration::ConfigurationEditor, ConfigurationError> {
         bootstrap::open_interactive_configuration(self.project_database(), self.user_database())
             .await
     }
 
-    async fn editor(&self) -> lh_core::configuration::ConfigurationEditor {
+    async fn editor(&self) -> lh_core::testing::configuration::ConfigurationEditor {
         self.open_editor().await.unwrap()
     }
 }

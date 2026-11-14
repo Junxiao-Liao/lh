@@ -13,9 +13,10 @@ use std::{
 
 use lh_core::{
     bootstrap,
-    provider::Provider,
-    session::{entry_tree::EntryTree, input_admission::InputAdmission},
-    store::{ModelRequest, ModelResponse, ProviderError, SessionId, TimestampMs},
+    testing::entry_tree::EntryTree,
+    testing::input_admission::InputAdmission,
+    testing::provider::{ModelRequest, ModelResponse, Provider, ProviderError},
+    testing::store::{SessionId, TimestampMs},
 };
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
@@ -38,7 +39,7 @@ impl Fixture {
             std::process::id()
         ));
         fs::create_dir_all(&root).unwrap();
-        let agents = lh_core::project_state::ensure_state_tree(&root).unwrap();
+        let agents = lh_core::testing::project_state::ensure_state_tree(&root).unwrap();
         Self {
             root,
             sessions: agents.join("sessions"),
@@ -131,7 +132,7 @@ impl ResponseStub {
 
 #[async_trait::async_trait]
 impl Provider for ResponseStub {
-    async fn complete(&mut self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
         self.requests.lock().unwrap().push(request.clone());
         Ok(ModelResponse {
             text: Some(self.text.into()),

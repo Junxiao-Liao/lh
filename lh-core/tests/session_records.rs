@@ -10,18 +10,15 @@ use std::{
 
 use lh_core::{
     bootstrap,
-    project_state::ensure_state_tree,
-    session::{
+    testing::entry_tree::{EntryKind, EntryOrdinal, EntryTree, EntryTreeError},
+    testing::input_admission::{AdmissionSeq, InputAdmission, InputAdmissionError, InputState},
+    testing::project_state::ensure_state_tree,
+    testing::session::{
         Session, SessionError, SessionMetadata,
-        entry_tree::EntryTree,
-        input_admission::{AdmissionSeq, InputAdmission, InputAdmissionError, InputState},
         turn_loop::{ContextReason, ContextSeq, LiveContextError, LiveContexts},
     },
-    store::{
-        DatabaseError, EntryKind, EntryOrdinal, EntryTreeError, SessionDatabase, SessionId,
-        TimestampMs,
-    },
-    tools::{
+    testing::store::{DatabaseError, SessionDatabase, SessionId, TimestampMs},
+    testing::tools::{
         ApprovalDecisions, ByteCount, GrantColumns, NewApprovalDecision, OutputFile,
         OutputFileError, OutputFileId, OutputFiles, SessionGrants,
     },
@@ -109,7 +106,7 @@ fn page(size: u16) -> NonZeroU16 {
 #[tokio::test]
 async fn every_record_and_enumerated_value_survives_reopen() {
     let fixture = Fixture::new();
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let initial = stores.session.metadata().await.unwrap();
     assert_eq!(
         initial,
@@ -253,7 +250,7 @@ async fn every_record_and_enumerated_value_survives_reopen() {
 #[tokio::test]
 async fn leaf_changes_preserve_branches_and_pagination_order() {
     let fixture = Fixture::new();
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let root = stores
         .entries
         .append(EntryKind::UserMessage, "{}", TimestampMs(1))
@@ -277,7 +274,7 @@ async fn leaf_changes_preserve_branches_and_pagination_order() {
     assert_eq!(new.parent, Some(root.ordinal));
     assert!(new.ordinal > old.ordinal);
     drop(stores);
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     assert_eq!(
         stores.entries.active_leaf().await.unwrap(),
         Some(new.ordinal)
@@ -346,11 +343,11 @@ async fn leaf_changes_preserve_branches_and_pagination_order() {
 #[tokio::test]
 async fn admissions_remain_ordered_and_delivery_cannot_be_repeated() {
     let fixture = Fixture::new();
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let first = stores.inputs.admit("{}", TimestampMs(10)).await.unwrap();
     let second = stores.inputs.admit("{}", TimestampMs(10)).await.unwrap();
     drop(stores);
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     assert_eq!(
         stores
             .inputs
@@ -421,7 +418,7 @@ async fn admissions_remain_ordered_and_delivery_cannot_be_repeated() {
 async fn fresh_databases_initialize_and_reopening_is_idempotent() {
     let fixture = Fixture::new();
     assert!(!fixture.path().exists());
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let entry = stores
         .entries
         .append(EntryKind::UserMessage, "{}", TimestampMs(5))
@@ -455,7 +452,7 @@ async fn foreign_tables_are_adopted_but_a_colliding_table_is_refused() {
             .await
             .unwrap();
     }
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     stores
         .entries
         .append(EntryKind::UserMessage, "{}", TimestampMs(1))
@@ -501,7 +498,7 @@ async fn foreign_tables_are_adopted_but_a_colliding_table_is_refused() {
 #[tokio::test]
 async fn append_rolls_back_when_the_leaf_update_fails() {
     let fixture = Fixture::new();
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let before = stores.entries.active_leaf().await.unwrap();
     {
         let raw = fixture.raw().await;
@@ -534,7 +531,7 @@ async fn append_rolls_back_when_the_leaf_update_fails() {
 #[tokio::test]
 async fn enum_domains_payloads_and_references_are_enforced() {
     let fixture = Fixture::new();
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let entry = stores
         .entries
         .append(EntryKind::UserMessage, "{}", TimestampMs(1))
@@ -631,7 +628,7 @@ async fn enum_domains_payloads_and_references_are_enforced() {
 #[tokio::test]
 async fn grants_keep_their_natural_key_unique() {
     let fixture = Fixture::new();
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let first = stores
         .grants
         .record(&GrantColumns::path("src/**"), TimestampMs(1))
@@ -655,7 +652,7 @@ async fn output_paths_and_ids_are_validated_and_natural_keys_are_unique() {
     }
     assert!(SessionId::new("x".repeat(129)).is_err());
     let fixture = Fixture::new();
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let output = OutputFile {
         id: OutputFileId::new("one").unwrap(),
         path: "output.txt".into(),
@@ -714,7 +711,7 @@ async fn output_paths_and_ids_are_validated_and_natural_keys_are_unique() {
 #[tokio::test]
 async fn project_location_can_change_without_a_workspace_identity_record() {
     let source = Fixture::new();
-    let mut stores = source.stores().await;
+    let stores = source.stores().await;
     let entry = stores
         .entries
         .append(EntryKind::UserMessage, "{}", TimestampMs(1))
@@ -751,7 +748,7 @@ async fn project_location_can_change_without_a_workspace_identity_record() {
 #[tokio::test]
 async fn approval_decisions_reference_their_call_entry() {
     let fixture = Fixture::new();
-    let mut stores = fixture.stores().await;
+    let stores = fixture.stores().await;
     let entry = stores
         .entries
         .append(EntryKind::ToolCall, "{}", TimestampMs(1))

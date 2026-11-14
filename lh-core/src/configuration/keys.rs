@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use rust_i18n::t;
 
-use crate::store::ModelReference;
+use crate::provider::ModelReference;
 
 use super::{
     registration::{ConfigurationKey, KeyEntry},

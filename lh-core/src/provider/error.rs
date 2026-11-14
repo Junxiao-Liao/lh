@@ -2,7 +2,7 @@ use std::{error::Error, fmt};
 
 use rust_i18n::t;
 
-use super::super::strings::PROVIDER_FAILED;
+use super::strings::PROVIDER_FAILED;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderError {

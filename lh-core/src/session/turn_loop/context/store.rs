@@ -12,8 +12,8 @@ use super::{
     types::LiveContext,
 };
 use crate::{
-    session::entry_tree::EntryTree,
-    store::{EntryOrdinal, SessionDatabase, TimestampMs, failure},
+    entry_tree::{EntryOrdinal, EntryTree},
+    store::{SessionDatabase, TimestampMs, failure},
 };
 
 #[derive(Clone)]
@@ -31,7 +31,7 @@ impl LiveContexts {
     }
 
     pub async fn start(
-        &mut self,
+        &self,
         entry: EntryOrdinal,
         reason: ContextReason,
         now: TimestampMs,
@@ -59,7 +59,7 @@ impl LiveContexts {
     }
 
     pub async fn complete(
-        &mut self,
+        &self,
         sequence: ContextSeq,
         now: TimestampMs,
     ) -> Result<LiveContext, LiveContextError> {

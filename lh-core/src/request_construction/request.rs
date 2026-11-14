@@ -1,8 +1,9 @@
 use std::collections::HashMap;
 
+use super::RequestConstructionError;
 use crate::{
-    session::entry_tree::{EntryTree, entry_text},
-    store::{EntryKind, EntryOrdinal, ModelMessage, ModelRequest, RequestConstructionError},
+    entry_tree::{EntryKind, EntryOrdinal, EntryTree, entry_text},
+    provider::{ModelMessage, ModelRequest},
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
 };
 

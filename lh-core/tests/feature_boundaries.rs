@@ -1,12 +1,14 @@
 //! The feature-boundary matrix. A feature reaches another feature only
-//! through a capability the composition root hands it or the owner's store
-//! API, never through internals or data types: shared data types live in
-//! `store`, and `bootstrap` is the only module allowed to import every
-//! feature. The table below is the single registration point for a new
-//! cross-feature capability; any import not listed here fails this check.
-//! The rule lives in `docs/generated/development.md#code` (the boundary
-//! matrix test). Unit-test modules are exempt: they are not production
-//! edges.
+//! through a capability the composition root hands it, the owner's store API,
+//! or a published contract type — never through internals. Each feature owns
+//! its data types and error; a type imported by two features stays with its
+//! owner and is listed in `CONTRACTS`, not centralized into `store`. `store`
+//! and `project_state` are the shared foundation; `bootstrap` is the only
+//! module allowed to import every feature. `ALLOWED` lists capabilities and
+//! store APIs, `CONTRACTS` lists published contract types; any import not
+//! listed fails this check. The rule lives in
+//! `docs/generated/architecture-rules.md#boundary-enforcement`. Unit-test
+//! modules are exempt: they are not production edges.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -14,11 +16,22 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const ALLOWED: &[(&str, &str, &str)] = &[
-    ("request_construction", "session", "EntryTree"),
-    ("request_construction", "session", "entry_text"),
+    ("input_admission", "entry_tree", "EntryTree"),
+    ("input_admission", "entry_tree", "MessageEntry"),
+    ("input_admission", "entry_tree", "append_in_tx"),
+    ("request_construction", "entry_tree", "EntryTree"),
+    ("request_construction", "entry_tree", "entry_text"),
     ("request_construction", "tools", "payload_tool_call"),
     ("request_construction", "tools", "payload_tool_result"),
     ("request_construction", "tools", "render_tool_result"),
+    ("session", "entry_tree", "EntryTree"),
+    ("session", "entry_tree", "MessageEntry"),
+    ("session", "entry_tree", "create_in_tx"),
+    ("session", "entry_tree", "text_payload"),
+    ("session", "input_admission", "ClaimedInput"),
+    ("session", "input_admission", "DurableInput"),
+    ("session", "input_admission", "InputAdmission"),
+    ("session", "input_admission", "InputAdmissionError"),
     ("session", "provider", "Provider"),
     ("session", "request_construction", "build"),
     ("session", "tools", "Answerer"),
@@ -38,11 +51,38 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("tools", "configuration", "Configuration"),
     ("tools", "configuration", "ConfigurationKey"),
     ("tools", "configuration", "KeyEntry"),
-    ("tools", "session", "EntryTree"),
+    ("tools", "entry_tree", "EntryTree"),
 ];
 
 const SHARED: &[&str] = &["store", "project_state"];
 const COMPOSITION_ROOT: &[&str] = &["lib", "bootstrap"];
+
+const CONTRACTS: &[(&str, &str, &str)] = &[
+    ("configuration", "provider", "ModelReference"),
+    ("input_admission", "entry_tree", "EntryKind"),
+    ("input_admission", "entry_tree", "EntryOrdinal"),
+    ("input_admission", "entry_tree", "EntryTreeError"),
+    ("request_construction", "entry_tree", "EntryKind"),
+    ("request_construction", "entry_tree", "EntryOrdinal"),
+    ("request_construction", "entry_tree", "EntryTreeError"),
+    ("request_construction", "provider", "ModelMessage"),
+    ("request_construction", "provider", "ModelRequest"),
+    ("session", "entry_tree", "EntryKind"),
+    ("session", "entry_tree", "EntryOrdinal"),
+    ("session", "entry_tree", "EntryTreeError"),
+    ("session", "provider", "ModelResponse"),
+    ("session", "provider", "ProviderError"),
+    ("session", "provider", "ToolCall"),
+    (
+        "session",
+        "request_construction",
+        "RequestConstructionError",
+    ),
+    ("session", "tools", "Termination"),
+    ("tools", "entry_tree", "EntryOrdinal"),
+    ("tools", "entry_tree", "EntryTreeError"),
+    ("tools", "provider", "ToolCall"),
+];
 
 fn source_files() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -191,19 +231,18 @@ fn every_cross_feature_import_is_a_listed_capability_or_store_api() {
             if SHARED.contains(&destination.as_str()) {
                 continue;
             }
-            if ALLOWED
-                .iter()
-                .any(|(allowed_source, allowed_destination, allowed_leaf)| {
+            if ALLOWED.iter().chain(CONTRACTS.iter()).any(
+                |(allowed_source, allowed_destination, allowed_leaf)| {
                     *allowed_source == source
                         && *allowed_destination == destination
                         && *allowed_leaf == leaf
-                })
-            {
+                },
+            ) {
                 continue;
             }
             violations.push(format!(
                 "{} imports {}::{}: not in the boundary matrix; a new capability is one \
-                 table entry, and a shared data type belongs in store",
+                 ALLOWED entry and a published contract type one CONTRACTS entry",
                 path.display(),
                 destination,
                 leaf

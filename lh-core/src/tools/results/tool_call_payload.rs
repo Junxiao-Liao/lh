@@ -1,4 +1,4 @@
-use crate::store::ToolCall;
+use crate::provider::ToolCall;
 
 pub fn tool_call_payload(call: &ToolCall) -> Result<String, serde_json::Error> {
     serde_json::to_string(call)

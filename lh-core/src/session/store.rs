@@ -3,12 +3,14 @@ use std::path::Path;
 use rust_i18n::t;
 
 use super::{
-    entry_tree::create_in_tx,
     error::SessionError,
     orm::SessionMetadataRow,
     strings::{OPERATION_INITIALIZE, OPERATION_READ_METADATA, OPERATION_SET_TITLE},
 };
-use crate::store::{SessionDatabase, SessionId, TimestampMs, failure};
+use crate::{
+    entry_tree::create_in_tx,
+    store::{SessionDatabase, SessionId, TimestampMs, failure},
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionMetadata {
@@ -40,7 +42,7 @@ impl Session {
             ))
     }
 
-    pub async fn set_title(&mut self, title: &str, now: TimestampMs) -> Result<(), SessionError> {
+    pub async fn set_title(&self, title: &str, now: TimestampMs) -> Result<(), SessionError> {
         if title.is_empty() {
             return Err(SessionError::InvalidTitle);
         }
