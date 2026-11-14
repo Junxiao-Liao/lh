@@ -17,3 +17,15 @@ pub fn session_output_directory(workspace_root: &Path, id: &str) -> PathBuf {
 pub fn session_output_recorded_path(id: &str, file_name: &str) -> String {
     format!("{AGENTS_DIR}/{SESSIONS_DIR}/{id}/{file_name}")
 }
+
+pub fn project_extensions_directory(workspace_root: &Path) -> PathBuf {
+    workspace_root.join(AGENTS_DIR).join("extensions")
+}
+
+pub fn extension_cache_directory(workspace_root: &Path, name: &str) -> PathBuf {
+    workspace_root
+        .join(AGENTS_DIR)
+        .join("cache")
+        .join("extensions")
+        .join(name)
+}

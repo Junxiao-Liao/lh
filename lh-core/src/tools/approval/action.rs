@@ -4,6 +4,7 @@ use std::path::PathBuf;
 pub enum Action {
     Command(CommandAction),
     PathRead(PathReadAction),
+    PathWrite(PathWriteAction),
     Egress(EgressAction),
 }
 
@@ -15,6 +16,11 @@ pub struct CommandAction {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathReadAction {
+    pub path: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PathWriteAction {
     pub path: PathBuf,
 }
 
@@ -34,6 +40,7 @@ impl Action {
         match self {
             Self::Command(_) => "command",
             Self::PathRead(_) => "path",
+            Self::PathWrite(_) => "path-write",
             Self::Egress(_) => "egress",
         }
     }
@@ -42,6 +49,7 @@ impl Action {
         match self {
             Self::Command(command) => command_resource(&command.command),
             Self::PathRead(read) => read.path.display().to_string(),
+            Self::PathWrite(write) => write.path.display().to_string(),
             Self::Egress(egress) => egress.host.clone(),
         }
     }

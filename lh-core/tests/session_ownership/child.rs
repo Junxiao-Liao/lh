@@ -33,6 +33,7 @@ pub(crate) async fn hold(root: &str, id: &str, signals: &str) {
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
+            extensions: None,
         },
         TimestampMs(1),
     )
@@ -62,6 +63,7 @@ pub(crate) async fn blocked(root: &str, id: &str, signals: &str) {
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
+            extensions: None,
         },
         TimestampMs(1),
     )
@@ -146,6 +148,7 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
             reviewer: Arc::new(AllowAllReviewer),
             answerer: Arc::new(UnavailableAnswerer),
             tools,
+            extensions: None,
         },
         TimestampMs(1),
     )

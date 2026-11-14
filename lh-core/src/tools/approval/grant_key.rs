@@ -21,6 +21,9 @@ pub enum GrantKey {
     Path {
         path: PathBuf,
     },
+    PathWrite {
+        path: PathBuf,
+    },
     Egress {
         host: String,
     },
@@ -74,6 +77,14 @@ impl GrantKey {
                     path: read.path.clone(),
                 })
             }
+            Action::PathWrite(write) => {
+                if !write.path.is_absolute() {
+                    return Err(GrantKeyError::UnresolvedPath);
+                }
+                Ok(Self::PathWrite {
+                    path: write.path.clone(),
+                })
+            }
             Action::Egress(egress) => {
                 if egress.host.is_empty() {
                     return Err(GrantKeyError::InvalidResource);
@@ -97,6 +108,7 @@ impl GrantKey {
                 path_scope.display().to_string(),
             ),
             Self::Path { path } => GrantColumns::path(path.display().to_string()),
+            Self::PathWrite { path } => GrantColumns::path_write(path.display().to_string()),
             Self::Egress { host } => GrantColumns::egress(host.clone()),
         }
     }
@@ -149,6 +161,21 @@ impl GrantKey {
                     return Err(GrantKeyError::InvalidRow);
                 }
                 Self::Path { path }
+            }
+            GrantKind::PathWrite => {
+                let path = row
+                    .columns
+                    .path_scope
+                    .clone()
+                    .ok_or(GrantKeyError::InvalidRow)?;
+                if path.is_empty() {
+                    return Err(GrantKeyError::InvalidRow);
+                }
+                let path = PathBuf::from(path);
+                if !path.is_absolute() {
+                    return Err(GrantKeyError::InvalidRow);
+                }
+                Self::PathWrite { path }
             }
             GrantKind::Egress => {
                 let host = row.columns.host.clone().ok_or(GrantKeyError::InvalidRow)?;

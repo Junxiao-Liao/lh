@@ -17,7 +17,9 @@ mod static_gate;
 mod strings;
 mod verdict;
 
-pub use action::{Action, CommandAction, EgressAction, ExecutionLocation, PathReadAction};
+pub use action::{
+    Action, CommandAction, EgressAction, ExecutionLocation, PathReadAction, PathWriteAction,
+};
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub use approver::Approver;
 pub use decisions::{ApprovalDecision, ApprovalDecisions, NewApprovalDecision};

@@ -35,6 +35,7 @@ pub fn matches(
             }
         }
         (GrantKey::Path { path }, Action::PathRead(read)) => is_within(path, &read.path),
+        (GrantKey::PathWrite { path }, Action::PathWrite(write)) => is_within(path, &write.path),
         (GrantKey::Egress { host }, Action::Egress(egress)) => {
             host.eq_ignore_ascii_case(&egress.host)
         }

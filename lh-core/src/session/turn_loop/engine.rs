@@ -5,6 +5,7 @@ use std::{
 
 use crate::{
     entry_tree::EntryTree,
+    extensions::{LoadedExtensions, TrustDecider},
     input_admission::InputAdmission,
     provider::Provider,
     session::{Session, SessionOwnership},
@@ -14,12 +15,21 @@ use crate::{
 
 use super::context::LiveContexts;
 
+/// How the frontend asks the composition root to load extensions: the user
+/// home, explicit development paths and the one-time project trust decider.
+pub struct ExtensionRequest {
+    pub home: PathBuf,
+    pub explicit_paths: Vec<PathBuf>,
+    pub trust: Arc<dyn TrustDecider>,
+}
+
 /// The model, deciders and tools the frontend hands the composition root.
 pub struct SessionCapabilities {
     pub provider: Arc<dyn Provider>,
     pub reviewer: Arc<dyn Reviewer>,
     pub answerer: Arc<dyn Answerer>,
     pub tools: ToolRegistry,
+    pub extensions: Option<ExtensionRequest>,
 }
 
 /// The per-session capability bundle. The composition root assembles it once;
@@ -36,6 +46,10 @@ pub struct SessionEngine {
     pub(super) tools: ToolRegistry,
     pub(super) approval: ApprovalGate,
     pub(super) interrupt_state: Arc<AtomicBool>,
+    pub(super) extensions: LoadedExtensions,
+    pub(super) workspace_root: PathBuf,
+    pub(super) session_id: String,
+    pub(super) session_started: AtomicBool,
 }
 
 impl SessionEngine {
@@ -45,13 +59,17 @@ impl SessionEngine {
         ownership: Arc<SessionOwnership>,
         capabilities: SessionCapabilities,
         project_grants: ProjectGrantStore,
+        extensions: LoadedExtensions,
+        interrupt_state: Arc<AtomicBool>,
     ) -> Self {
         let SessionCapabilities {
             provider,
             reviewer,
             answerer,
             tools,
+            extensions: _,
         } = capabilities;
+        let session_id = database.id().as_str().to_owned();
         Self {
             session: Session::new(&database),
             entry_tree: EntryTree::new(&database),
@@ -64,7 +82,11 @@ impl SessionEngine {
             ownership,
             provider,
             tools,
-            interrupt_state: Arc::new(AtomicBool::new(false)),
+            interrupt_state,
+            extensions,
+            workspace_root,
+            session_id,
+            session_started: AtomicBool::new(false),
         }
     }
 }

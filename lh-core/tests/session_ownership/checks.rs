@@ -69,6 +69,7 @@ async fn killed_owner_loses_no_admitted_input() -> Result<(), String> {
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
+            extensions: None,
         },
         TimestampMs(50),
     )
@@ -145,6 +146,7 @@ async fn mid_turn_kill_leaves_an_honest_incomplete_turn() -> Result<(), String> 
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
+            extensions: None,
         },
         TimestampMs(50),
     )
@@ -237,6 +239,7 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
+            extensions: None,
         },
         TimestampMs(50),
     )

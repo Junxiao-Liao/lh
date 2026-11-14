@@ -10,6 +10,7 @@ use super::{action::Action, gate::ApprovalGate, verdict::Decision};
 ///     approver.set_reviewer(Box::new(lh_core::tools::FailClosedReviewer));
 /// }
 /// ```
+#[derive(Clone, Copy)]
 pub struct Approver<'a> {
     gate: &'a ApprovalGate,
 }

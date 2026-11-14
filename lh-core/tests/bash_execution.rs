@@ -74,6 +74,7 @@ impl Fixture {
                 reviewer: Arc::new(AllowAllReviewer),
                 answerer: Arc::new(UnavailableAnswerer),
                 tools,
+                extensions: None,
             },
             TimestampMs(1),
         )

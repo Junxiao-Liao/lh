@@ -19,6 +19,28 @@ const READ_CHUNK: usize = 8 * 1024;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 
+/// The environment a command runs with. Built-in bash inherits the harness's
+/// environment; an extension's `exec` primitive gets a minimal one so it does
+/// not accidentally expose the harness's secrets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandEnvironment {
+    Inherited,
+    Minimal,
+}
+
+impl CommandEnvironment {
+    fn apply(self, builder: &mut Command) {
+        if self == Self::Minimal {
+            builder.env_clear();
+            for key in ["PATH", "HOME", "LANG", "LC_ALL"] {
+                if let Ok(value) = std::env::var(key) {
+                    builder.env(key, value);
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum RawExit {
     Exited { code: i32 },
@@ -51,6 +73,7 @@ pub fn run_command(
     interrupt: &AtomicBool,
     spool_path: &Path,
     limits: OutputLimits,
+    environment: CommandEnvironment,
 ) -> RawRun {
     if interrupt.load(Ordering::Relaxed) {
         return RawRun {
@@ -60,7 +83,7 @@ pub fn run_command(
             spool_failed: false,
         };
     }
-    let mut child = match spawn(command, working_directory) {
+    let mut child = match spawn(command, working_directory, environment) {
         Ok(child) => child,
         Err(source) => {
             return RawRun {
@@ -92,7 +115,11 @@ pub fn run_command(
     }
 }
 
-fn spawn(command: &str, working_directory: &Path) -> std::io::Result<Child> {
+fn spawn(
+    command: &str,
+    working_directory: &Path,
+    environment: CommandEnvironment,
+) -> std::io::Result<Child> {
     let mut builder = Command::new("bash");
     builder
         .arg("-c")
@@ -101,6 +128,7 @@ fn spawn(command: &str, working_directory: &Path) -> std::io::Result<Child> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    environment.apply(&mut builder);
     #[cfg(unix)]
     builder.process_group(0);
     builder.spawn()
@@ -259,6 +287,7 @@ mod tests {
             interrupt,
             &std::env::temp_dir().join("unused-spool.log"),
             limits,
+            CommandEnvironment::Inherited,
         )
     }
 
@@ -356,6 +385,7 @@ mod tests {
             &interrupt,
             &std::env::temp_dir().join("unused-spool.log"),
             limits,
+            CommandEnvironment::Inherited,
         );
         assert!(matches!(run.exit, RawExit::SpawnFailed { .. }));
     }

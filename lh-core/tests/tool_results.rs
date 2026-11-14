@@ -83,6 +83,7 @@ impl Fixture {
                 reviewer: Arc::new(FailClosedReviewer),
                 answerer: Arc::new(UnavailableAnswerer),
                 tools: ToolRegistry::new(),
+                extensions: None,
             },
             TimestampMs(1),
         )

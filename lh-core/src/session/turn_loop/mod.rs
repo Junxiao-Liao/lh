@@ -2,6 +2,7 @@ mod completed_turn;
 mod context;
 mod engine;
 mod error;
+mod hooks;
 mod interrupt;
 mod recovery;
 mod runner;
@@ -10,7 +11,7 @@ mod submit;
 
 pub use completed_turn::CompletedTurn;
 pub use context::{ContextReason, ContextSeq, LiveContext, LiveContextError, LiveContexts};
-pub use engine::SessionCapabilities;
+pub use engine::{ExtensionRequest, SessionCapabilities};
 pub use error::TurnLoopError;
 pub use interrupt::Interrupt;
 pub use runner::SessionRunner;

@@ -8,6 +8,8 @@ pub(super) enum GrantKindRow {
     Command,
     #[column(variant = "path")]
     PathScope,
+    #[column(variant = "path-write")]
+    PathWrite,
     Egress,
 }
 

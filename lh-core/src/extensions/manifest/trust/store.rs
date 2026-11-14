@@ -1,0 +1,103 @@
+use rust_i18n::t;
+
+use super::orm::ExtensionTrustRow;
+use crate::{
+    extensions::strings::{TRUST_LIST, TRUST_RECORD},
+    store::{DatabaseError, LazyDatabase, TimestampMs, failure},
+};
+
+pub struct TrustStore {
+    database: LazyDatabase,
+}
+
+#[derive(Debug)]
+pub enum TrustError {
+    Database(DatabaseError),
+}
+
+impl From<DatabaseError> for TrustError {
+    fn from(source: DatabaseError) -> Self {
+        Self::Database(source)
+    }
+}
+
+impl std::fmt::Display for TrustError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Database(source) => write!(formatter, "{source}"),
+        }
+    }
+}
+
+impl std::error::Error for TrustError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Database(source) => Some(source),
+        }
+    }
+}
+
+impl TrustStore {
+    pub(crate) fn new(database: LazyDatabase) -> Self {
+        Self { database }
+    }
+
+    /// A project extension is trusted only for the exact source it was approved
+    /// with; a changed hash is untrusted.
+    pub async fn is_trusted(&self, name: &str, source_hash: &str) -> Result<bool, TrustError> {
+        let Some(mut db) = self
+            .database
+            .existing()
+            .await
+            .map_err(TrustError::Database)?
+        else {
+            return Ok(false);
+        };
+        let rows = ExtensionTrustRow::filter_by_extension_name(name.to_owned())
+            .exec(&mut db)
+            .await
+            .map_err(failure::<TrustError>(self.database.path(), t!(TRUST_LIST)))?;
+        Ok(rows.iter().any(|row| row.source_hash == source_hash))
+    }
+
+    pub async fn trust(
+        &self,
+        name: &str,
+        source_hash: &str,
+        now: TimestampMs,
+    ) -> Result<(), TrustError> {
+        let mut db = self
+            .database
+            .writable()
+            .await
+            .map_err(TrustError::Database)?;
+        let mut tx = db.transaction().await.map_err(failure::<TrustError>(
+            self.database.path(),
+            t!(TRUST_RECORD),
+        ))?;
+        ExtensionTrustRow::filter_by_extension_name(name.to_owned())
+            .delete()
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<TrustError>(
+                self.database.path(),
+                t!(TRUST_RECORD),
+            ))?;
+        toasty::create!(ExtensionTrustRow {
+            extension_name: name.to_owned(),
+            source_hash: source_hash.to_owned(),
+            trusted_at_ms: now,
+        })
+        .exec(&mut tx)
+        .await
+        .map_err(failure::<TrustError>(
+            self.database.path(),
+            t!(TRUST_RECORD),
+        ))?;
+        tx.commit().await.map_err(failure::<TrustError>(
+            self.database.path(),
+            t!(TRUST_RECORD),
+        ))?;
+        Ok(())
+    }
+}

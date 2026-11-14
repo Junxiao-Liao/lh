@@ -7,7 +7,10 @@ use crate::{
     request_construction::build,
     session::ensure_title,
     store::TimestampMs,
-    tools::{Termination, ToolCallContext, tool_call_payload, tool_result_payload},
+    tools::{
+        EffectOutcome, ExecutionOutcome, Termination, ToolCallContext, ToolResult,
+        tool_call_payload, tool_result_payload,
+    },
 };
 
 use super::{
@@ -56,7 +59,9 @@ impl SessionRunner {
     ) -> Result<Vec<CompletedTurn>, TurnLoopError> {
         self.engine.interrupt_state.store(false, Ordering::Relaxed);
         reconcile_lost_results(&self.engine.entry_tree, now).await?;
+        super::hooks::session_start(&self.engine).await;
         let mut completed = Vec::new();
+        let mut turn_index = 0usize;
         loop {
             let claimed = self
                 .engine
@@ -67,8 +72,11 @@ impl SessionRunner {
             if claimed.is_empty() {
                 return Ok(completed);
             }
+            super::hooks::turn_start(&self.engine, turn_index).await;
             match self.run_turn(claimed, now).await? {
                 Some(turn) => {
+                    super::hooks::turn_end(&self.engine, turn_index).await;
+                    turn_index += 1;
                     completed.push(turn);
                     if self.engine.interrupt_state.load(Ordering::Relaxed) {
                         return Err(TurnLoopError::Interrupted);
@@ -77,6 +85,13 @@ impl SessionRunner {
                 None => return Err(TurnLoopError::Interrupted),
             }
         }
+    }
+
+    /// Ends the session: fires `session_end` and releases every extension VM.
+    /// The frontend calls this at session close; dropping the runner is the
+    /// backstop that releases the VMs without the handler.
+    pub async fn end_session(&self) {
+        super::hooks::session_end(&self.engine).await;
     }
 
     async fn run_turn(
@@ -175,7 +190,12 @@ impl SessionRunner {
                     )
                     .await
                     .map_err(TurnLoopError::EntryTree)?;
-                let result = {
+                let result = if let Some(reason) =
+                    super::hooks::before_tool_call(&self.engine, &call.tool_name, &call.arguments)
+                        .await
+                {
+                    hook_denied_result(&call, &reason)
+                } else {
                     let context = ToolCallContext {
                         call_entry: entry.ordinal,
                         now: now(),
@@ -183,7 +203,9 @@ impl SessionRunner {
                         approval: self.engine.approval.approver(),
                         output: &self.engine.output_recorder,
                     };
-                    self.engine.tools.execute(&call, &context).await
+                    let result = self.engine.tools.execute(&call, &context).await;
+                    super::hooks::after_tool_result(&self.engine, &call.tool_name, &result).await;
+                    result
                 };
                 let result_entry = self
                     .engine
@@ -239,6 +261,22 @@ impl SessionRunner {
             .await
             .map_err(TurnLoopError::LiveContext)?;
         Ok(root)
+    }
+}
+
+fn hook_denied_result(call: &crate::provider::ToolCall, reason: &str) -> ToolResult {
+    ToolResult {
+        call_id: call.call_id.clone(),
+        tool_name: call.tool_name.clone(),
+        operation: call.arguments.clone(),
+        execution_outcome: ExecutionOutcome::Rejected,
+        effect_outcome: EffectOutcome::None,
+        termination: None,
+        exit_code: None,
+        bounded_output: Some(reason.to_owned()),
+        omission: None,
+        output_file: None,
+        output_unavailable: false,
     }
 }
 

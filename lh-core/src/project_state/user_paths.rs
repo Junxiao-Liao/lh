@@ -11,6 +11,10 @@ pub fn user_config_database(home: &Path) -> PathBuf {
     user_data_directory(home).join(CONFIG_DATABASE)
 }
 
+pub fn user_extensions_directory(home: &Path) -> PathBuf {
+    user_data_directory(home).join("extensions")
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]

@@ -9,6 +9,7 @@ pub struct GrantId(pub i64);
 pub enum GrantKind {
     Command,
     Path,
+    PathWrite,
     Egress,
 }
 
@@ -17,6 +18,7 @@ impl GrantKind {
         match self {
             Self::Command => "command",
             Self::Path => "path",
+            Self::PathWrite => "path-write",
             Self::Egress => "egress",
         }
     }
@@ -56,6 +58,16 @@ impl GrantColumns {
         }
     }
 
+    pub fn path_write(path_scope: impl Into<String>) -> Self {
+        Self {
+            kind: GrantKind::PathWrite,
+            program: None,
+            argument_prefix: None,
+            path_scope: Some(path_scope.into()),
+            host: None,
+        }
+    }
+
     pub fn egress(host: impl Into<String>) -> Self {
         Self {
             kind: GrantKind::Egress,
@@ -79,6 +91,7 @@ impl From<GrantKind> for GrantKindRow {
         match kind {
             GrantKind::Command => Self::Command,
             GrantKind::Path => Self::PathScope,
+            GrantKind::PathWrite => Self::PathWrite,
             GrantKind::Egress => Self::Egress,
         }
     }
@@ -89,6 +102,7 @@ impl From<GrantKindRow> for GrantKind {
         match kind {
             GrantKindRow::Command => Self::Command,
             GrantKindRow::PathScope => Self::Path,
+            GrantKindRow::PathWrite => Self::PathWrite,
             GrantKindRow::Egress => Self::Egress,
         }
     }

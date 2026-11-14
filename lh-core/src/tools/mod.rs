@@ -10,10 +10,13 @@ pub use approval::{
     ApprovalError, ApprovalGate, ApprovalMode, ApprovalModeKey, ApprovalPrompt, Approver,
     CommandAction, Decision, EgressAction, ExecutionLocation, FailClosedReviewer, GrantColumns,
     GrantId, GrantKey, GrantKind, GrantRecord, GrantRow, GrantScope, NewApprovalDecision,
-    PathReadAction, ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer,
-    SessionGrants, StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind, config_keys,
+    PathReadAction, PathWriteAction, ProjectGrantError, ProjectGrantStore, ReviewError,
+    ReviewRequest, Reviewer, SessionGrants, StoredGrantScope, UnavailableAnswerer, Verdict,
+    VerdictKind, config_keys,
 };
-pub use bash::{BashTool, DEFAULT_TIMEOUT_SECONDS};
+pub use bash::{
+    BashTool, CommandEnvironment, DEFAULT_TIMEOUT_SECONDS, RawExit, RawRun, run_command,
+};
 pub use results::{
     BoundedOutput, ByteCount, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, Omission,
     OutputFile, OutputFileError, OutputFileId, OutputFileReference, OutputFiles, OutputLimits,

@@ -42,6 +42,21 @@ impl Tool for BashTool {
         "bash"
     }
 
+    fn description(&self) -> &str {
+        "Run a shell command in the workspace and return its bounded output."
+    }
+
+    fn input_schema(&self) -> serde_json::Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "command": { "type": "string" },
+                "timeout": { "type": "number" }
+            },
+            "required": ["command"]
+        })
+    }
+
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
         let arguments = match bash_arguments::parse_arguments(&call.arguments) {
             Ok(arguments) => arguments,
@@ -77,6 +92,7 @@ impl Tool for BashTool {
                 &interrupt,
                 &spool_path,
                 DEFAULT_OUTPUT_LIMITS,
+                bash_execution::CommandEnvironment::Inherited,
             )
         })
         .await

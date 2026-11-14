@@ -5,6 +5,7 @@ rust_i18n::i18n!("locales");
 pub mod bootstrap;
 pub(crate) mod configuration;
 pub(crate) mod entry_tree;
+pub(crate) mod extensions;
 pub(crate) mod input_admission;
 pub(crate) mod project_state;
 pub(crate) mod provider;
@@ -21,6 +22,10 @@ pub use configuration::{
     ScopeChoice, WriteScope,
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
+pub use extensions::{
+    ExtensionError, FailClosedTrust, LoadedExtension, LoadedExtensions, TrustDecider,
+    capability::{CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration},
+};
 pub use input_admission::InputAdmissionError;
 pub use project_state::{
     StateError, ensure_state_tree, resolve_workspace_root, sessions_directory,
@@ -32,7 +37,8 @@ pub use request_construction::RequestConstructionError;
 pub use session::{
     SessionError, SessionOwnership,
     turn_loop::{
-        CompletedTurn, Interrupt, SessionCapabilities, SessionRunner, SubmitHandle, TurnLoopError,
+        CompletedTurn, ExtensionRequest, Interrupt, SessionCapabilities, SessionRunner,
+        SubmitHandle, TurnLoopError,
     },
 };
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
@@ -49,6 +55,9 @@ pub mod testing {
     }
     pub mod entry_tree {
         pub use crate::entry_tree::*;
+    }
+    pub mod extensions {
+        pub use crate::extensions::*;
     }
     pub mod input_admission {
         pub use crate::input_admission::*;

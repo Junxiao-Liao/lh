@@ -1,8 +1,11 @@
-use std::path::Path;
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use crate::{
     configuration::{self, ConfigurationEditor, ConfigurationError, KeyEntry},
-    entry_tree, input_admission,
+    entry_tree, extensions, input_admission,
     project_state::{project_config_database, sessions_directory, user_config_database},
     session::{self, SessionError, SessionOwnership, initialize, turn_loop},
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
@@ -40,6 +43,7 @@ pub fn open_project_database(workspace_root: &Path) -> ProjectDatabase {
     let mut models = toasty::ModelSet::new();
     configuration::register(&mut models);
     approval::register_project(&mut models);
+    extensions::register_project(&mut models);
     ProjectDatabase {
         database: LazyDatabase::new(project_config_database(workspace_root), models),
     }
@@ -67,11 +71,34 @@ pub fn open_project_grants(project: ProjectDatabase) -> approval::ProjectGrantSt
     approval::ProjectGrantStore::new(project.database)
 }
 
+/// Loads extensions over the shared project connection without opening a
+/// session. The composition root and the authoring checks use this entry.
+pub async fn load_extensions(
+    workspace_root: &Path,
+    home: &Path,
+    project: &ProjectDatabase,
+    explicit: &[PathBuf],
+    trust: &dyn extensions::TrustDecider,
+    interrupt: Arc<AtomicBool>,
+    now: TimestampMs,
+) -> extensions::LoadedExtensions {
+    extensions::load(
+        workspace_root,
+        home,
+        explicit,
+        project.database.clone(),
+        trust,
+        interrupt,
+        now,
+    )
+    .await
+}
+
 pub async fn open_runner(
     workspace_root: &Path,
     project: ProjectDatabase,
     id: &SessionId,
-    capabilities: turn_loop::SessionCapabilities,
+    mut capabilities: turn_loop::SessionCapabilities,
     now: TimestampMs,
 ) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
     let sessions_directory = sessions_directory(workspace_root);
@@ -81,12 +108,46 @@ pub async fn open_runner(
     let database = open_session(&sessions_directory, id, now)
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
+    let interrupt = Arc::new(AtomicBool::new(false));
+    let extensions = match &capabilities.extensions {
+        Some(request) => {
+            extensions::load(
+                workspace_root,
+                &request.home,
+                &request.explicit_paths,
+                project.database.clone(),
+                request.trust.as_ref(),
+                Arc::clone(&interrupt),
+                now,
+            )
+            .await
+        }
+        None => extensions::LoadedExtensions {
+            extensions: Vec::new(),
+            errors: Vec::new(),
+        },
+    };
+    for extension in &extensions.extensions {
+        for tool in &extension.tools {
+            capabilities
+                .tools
+                .register(Arc::new(extensions::capability::ExtensionTool::new(
+                    Arc::clone(&extension.runtime),
+                    tool.clone(),
+                    extension.declared.clone(),
+                    workspace_root.to_path_buf(),
+                    id.as_str().to_owned(),
+                )));
+        }
+    }
     let engine = turn_loop::SessionEngine::assemble(
         workspace_root.to_path_buf(),
         database,
         ownership,
         capabilities,
         approval::ProjectGrantStore::new(project.database),
+        extensions,
+        interrupt,
     );
     Ok(turn_loop::SessionRunner::new(engine))
 }

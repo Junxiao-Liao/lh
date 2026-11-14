@@ -96,6 +96,7 @@ impl Fixture {
                 reviewer: Arc::new(FailClosedReviewer),
                 answerer: Arc::new(UnavailableAnswerer),
                 tools: ToolRegistry::new(),
+                extensions: None,
             },
             TimestampMs(1),
         )
@@ -490,6 +491,7 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
+            extensions: None,
         },
         TimestampMs(5),
     )
@@ -505,6 +507,7 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
+            extensions: None,
         },
         TimestampMs(6),
     )

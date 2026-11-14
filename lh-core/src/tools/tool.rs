@@ -14,6 +14,10 @@ use super::{
 pub trait Tool: Send + Sync {
     fn name(&self) -> &str;
 
+    fn description(&self) -> &str;
+
+    fn input_schema(&self) -> serde_json::Value;
+
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult;
 }
 
