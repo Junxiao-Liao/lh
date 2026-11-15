@@ -2,7 +2,7 @@ use rust_i18n::t;
 
 use super::{
     grant_key::GrantRecord,
-    strings::{MALFORMED_REVIEW, REVIEW_UNAVAILABLE},
+    strings::REVIEW_UNAVAILABLE,
     verdict::{AllowBasis, Verdict, VerdictKind},
 };
 
@@ -33,13 +33,7 @@ pub fn evaluate(
     match reviewer {
         Some(verdict) => match verdict.kind() {
             VerdictKind::Allow => PolicyDecision::Allow(AllowBasis::ReviewerAllow),
-            VerdictKind::Ask | VerdictKind::Deny => {
-                if verdict.reason().is_empty() {
-                    PolicyDecision::Deny(t!(MALFORMED_REVIEW).to_string())
-                } else {
-                    PolicyDecision::AskUser(verdict.clone())
-                }
-            }
+            VerdictKind::Ask => PolicyDecision::AskUser(verdict.clone()),
         },
         None => PolicyDecision::Deny(t!(REVIEW_UNAVAILABLE).to_string()),
     }
@@ -75,7 +69,7 @@ mod tests {
             evaluate(
                 GateOutcome::Allowlisted,
                 Some(&grant()),
-                Some(&Verdict::deny("no"))
+                Some(&Verdict::ask("no"))
             ),
             PolicyDecision::Allow(AllowBasis::StaticGate)
         );
@@ -83,7 +77,7 @@ mod tests {
             evaluate(
                 GateOutcome::NotAllowlisted,
                 Some(&grant()),
-                Some(&Verdict::deny("no"))
+                Some(&Verdict::ask("no"))
             ),
             PolicyDecision::Allow(AllowBasis::StoredGrant(StoredGrantScope::Session))
         );
@@ -107,26 +101,18 @@ mod tests {
             ),
             PolicyDecision::AskUser(Verdict::ask("needs a decision"))
         );
-        assert_eq!(
-            evaluate(
-                GateOutcome::NotAllowlisted,
-                None,
-                Some(&Verdict::deny("not allowed"))
-            ),
-            PolicyDecision::AskUser(Verdict::deny("not allowed"))
-        );
     }
 
     #[test]
-    fn a_missing_reviewer_or_reason_fails_closed() {
+    fn a_missing_reviewer_fails_closed_and_an_empty_reason_still_escalates() {
         assert!(matches!(
             evaluate(GateOutcome::NotAllowlisted, None, None),
             PolicyDecision::Deny(_)
         ));
-        assert!(matches!(
+        assert_eq!(
             evaluate(GateOutcome::NotAllowlisted, None, Some(&Verdict::ask(""))),
-            PolicyDecision::Deny(_)
-        ));
+            PolicyDecision::AskUser(Verdict::ask(""))
+        );
         assert_eq!(
             AllowBasis::UserGrant {
                 scope: GrantScope::Once,

@@ -127,10 +127,15 @@ impl SessionRunner {
             if self.engine.interrupt_state.load(Ordering::Relaxed) {
                 return Ok(None);
             }
-            let request = build(&self.engine.entry_tree, leaf, start)
+            let mut request = build(&self.engine.entry_tree, leaf, start)
                 .await
                 .map_err(TurnLoopError::RequestConstruction)?;
-            let ModelResponse { text, tool_calls } = self
+            request.model = self.engine.model.clone();
+            request.thinking = self.engine.thinking;
+            request.tools = self.engine.tools.definitions();
+            let ModelResponse {
+                text, tool_calls, ..
+            } = self
                 .engine
                 .provider
                 .complete(&request)

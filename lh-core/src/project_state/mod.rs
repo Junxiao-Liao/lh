@@ -14,7 +14,9 @@ pub use state_paths::{
     extension_cache_directory, project_config_database, project_extensions_directory,
     session_output_directory, session_output_recorded_path, sessions_directory,
 };
-pub use user_paths::{user_config_database, user_data_directory, user_extensions_directory};
+pub use user_paths::{
+    user_auth_database, user_config_database, user_data_directory, user_extensions_directory,
+};
 pub use workspace_root::resolve_workspace_root;
 
 use std::path::{Path, PathBuf};

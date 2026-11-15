@@ -8,11 +8,11 @@ mod tool;
 pub use approval::{
     Action, AllowBasis, Answer, AnswerError, Answerer, ApprovalDecision, ApprovalDecisions,
     ApprovalError, ApprovalGate, ApprovalMode, ApprovalModeKey, ApprovalPrompt, Approver,
-    CommandAction, Decision, EgressAction, ExecutionLocation, FailClosedReviewer, GrantColumns,
-    GrantId, GrantKey, GrantKind, GrantRecord, GrantRow, GrantScope, NewApprovalDecision,
-    PathReadAction, PathWriteAction, ProjectGrantError, ProjectGrantStore, ReviewError,
-    ReviewRequest, Reviewer, SessionGrants, StoredGrantScope, UnavailableAnswerer, Verdict,
-    VerdictKind, config_keys,
+    CommandAction, Decision, DecisionReviewer, EgressAction, ExecutionLocation, FailClosedReviewer,
+    GrantColumns, GrantId, GrantKey, GrantKind, GrantRecord, GrantRow, GrantScope, ModelReviewer,
+    NewApprovalDecision, PathReadAction, PathWriteAction, ProjectGrantError, ProjectGrantStore,
+    ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants,
+    StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind, config_keys,
 };
 pub use bash::{
     BashTool, CommandEnvironment, DEFAULT_TIMEOUT_SECONDS, RawExit, RawRun, run_command,

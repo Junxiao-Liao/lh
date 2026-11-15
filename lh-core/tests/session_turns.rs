@@ -97,6 +97,8 @@ impl Fixture {
                 answerer: Arc::new(UnavailableAnswerer),
                 tools: ToolRegistry::new(),
                 extensions: None,
+                model: "stub".to_owned(),
+                thinking: 0.0,
             },
             TimestampMs(1),
         )
@@ -166,6 +168,7 @@ impl Provider for StubProvider {
             Some(Step::Respond(text)) => Ok(ModelResponse {
                 text: Some(text),
                 tool_calls: Vec::new(),
+                usage: None,
             }),
             Some(Step::Fail(message)) => Err(ProviderError::new(message)),
             Some(Step::Gated {
@@ -178,6 +181,7 @@ impl Provider for StubProvider {
                 Ok(ModelResponse {
                     text: Some(respond),
                     tool_calls: Vec::new(),
+                    usage: None,
                 })
             }
             None => Err(ProviderError::new("script exhausted")),
@@ -492,6 +496,8 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            model: "stub".to_owned(),
+            thinking: 0.0,
         },
         TimestampMs(5),
     )
@@ -508,6 +514,8 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            model: "stub".to_owned(),
+            thinking: 0.0,
         },
         TimestampMs(6),
     )

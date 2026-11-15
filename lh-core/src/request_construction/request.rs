@@ -65,5 +65,8 @@ pub async fn build(
     if let Some((_, ordinal)) = call_ids.iter().min_by_key(|(_, ordinal)| ordinal.0) {
         return Err(RequestConstructionError::InvalidTranscript { ordinal: *ordinal });
     }
-    Ok(ModelRequest { messages })
+    Ok(ModelRequest {
+        messages,
+        ..Default::default()
+    })
 }

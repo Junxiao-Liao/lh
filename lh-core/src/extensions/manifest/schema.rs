@@ -196,25 +196,20 @@ fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError
     if raw.catalog_reader.is_empty() {
         return Err(invalid("catalog_reader must not be empty".into()));
     }
-    if raw.auth.is_empty() {
-        return Err(invalid("at least one auth entry is required".into()));
-    }
     let auth = raw
         .auth
-        .iter()
-        .map(|entry| match entry.kind.as_str() {
-            "api-key" => Ok(AuthEntry::ApiKey),
-            "login" => {
-                let flow = entry
-                    .flow
-                    .clone()
-                    .filter(|flow| !flow.is_empty())
-                    .ok_or_else(|| invalid("login auth requires a non-empty flow".into()))?;
-                Ok(AuthEntry::Login { flow })
-            }
-            other => Err(invalid(format!("unknown auth kind {other}"))),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+        .ok_or_else(|| invalid("an auth method is required".into()))?;
+    let auth = match auth.kind.as_str() {
+        "api-key" => AuthEntry::ApiKey,
+        "login" => {
+            let flow = auth
+                .flow
+                .filter(|flow| !flow.is_empty())
+                .ok_or_else(|| invalid("login auth requires a non-empty flow".into()))?;
+            AuthEntry::Login { flow }
+        }
+        other => return Err(invalid(format!("unknown auth kind {other}"))),
+    };
     Ok(ProviderDeclaration {
         id: raw.id,
         base_url: raw.base_url,
@@ -269,7 +264,7 @@ struct RawProvider {
     catalog_url: String,
     catalog_reader: String,
     #[serde(default)]
-    auth: Vec<RawAuth>,
+    auth: Option<RawAuth>,
 }
 
 #[derive(Deserialize)]
@@ -316,19 +311,16 @@ kinds = ["tool", "hook"]
     #[test]
     fn a_provider_declaration_parses_as_data() {
         let text = format!(
-            "{MINIMAL}\n[provider]\nid = \"acme\"\nbase_url = \"https://api.acme.example/v1\"\nformat = \"chat-completions\"\ncatalog_url = \"https://api.acme.example/v1/models\"\ncatalog_reader = \"openai-compatible\"\n[[provider.auth]]\nkind = \"api-key\"\n[[provider.auth]]\nkind = \"login\"\nflow = \"openai-subscription\"\n"
+            "{MINIMAL}\n[provider]\nid = \"acme\"\nbase_url = \"https://api.acme.example/v1\"\nformat = \"chat-completions\"\ncatalog_url = \"https://api.acme.example/v1/models\"\ncatalog_reader = \"openai-list\"\n[provider.auth]\nkind = \"login\"\nflow = \"openai-subscription\"\n"
         );
         let manifest = parse(&text).unwrap();
         let provider = manifest.provider.unwrap();
         assert_eq!(provider.id, "acme");
         assert_eq!(
             provider.auth,
-            vec![
-                AuthEntry::ApiKey,
-                AuthEntry::Login {
-                    flow: "openai-subscription".into()
-                }
-            ]
+            AuthEntry::Login {
+                flow: "openai-subscription".into()
+            }
         );
     }
 

@@ -77,6 +77,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("tools", "configuration", "ConfigurationKey"),
     ("tools", "configuration", "KeyEntry"),
     ("tools", "entry_tree", "EntryTree"),
+    ("tools", "provider", "Provider"),
+    ("tools", "provider", "DecisionModel"),
+    ("provider", "configuration", "Configuration"),
+    ("provider", "configuration", "ConfigurationKey"),
+    ("provider", "configuration", "KeyEntry"),
 ];
 
 const SHARED: &[&str] = &["store", "project_state"];
@@ -113,6 +118,18 @@ const CONTRACTS: &[(&str, &str, &str)] = &[
     ("tools", "entry_tree", "EntryOrdinal"),
     ("tools", "entry_tree", "EntryTreeError"),
     ("tools", "provider", "ToolCall"),
+    ("tools", "provider", "ToolDefinition"),
+    ("tools", "provider", "ModelRequest"),
+    ("tools", "provider", "ModelMessage"),
+    ("tools", "provider", "ModelReference"),
+    ("tools", "provider", "ThinkingValue"),
+    ("tools", "provider", "DecisionRequest"),
+    ("tools", "provider", "DecisionResponse"),
+    ("tools", "provider", "DecisionChoice"),
+    ("extensions", "provider", "CatalogRead"),
+    ("extensions", "provider", "CatalogReader"),
+    ("extensions", "provider", "ModelEntry"),
+    ("extensions", "provider", "ThinkingStyle"),
 ];
 
 fn source_files() -> Vec<PathBuf> {

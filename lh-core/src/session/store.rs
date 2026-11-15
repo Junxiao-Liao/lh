@@ -5,7 +5,9 @@ use rust_i18n::t;
 use super::{
     error::SessionError,
     orm::SessionMetadataRow,
-    strings::{OPERATION_INITIALIZE, OPERATION_READ_METADATA, OPERATION_SET_TITLE},
+    strings::{
+        OPERATION_INITIALIZE, OPERATION_READ_METADATA, OPERATION_SET_MODEL, OPERATION_SET_TITLE,
+    },
 };
 use crate::{
     entry_tree::create_in_tx,
@@ -16,6 +18,7 @@ use crate::{
 pub struct SessionMetadata {
     pub id: SessionId,
     pub title: Option<String>,
+    pub model: Option<String>,
     pub created_at: TimestampMs,
     pub updated_at: TimestampMs,
 }
@@ -52,6 +55,16 @@ impl Session {
             .map_err(failure(
                 self.database.path(),
                 t!(OPERATION_SET_TITLE).to_string(),
+            ))
+    }
+
+    pub async fn set_model(&self, model: &str, now: TimestampMs) -> Result<(), SessionError> {
+        let mut db = self.database.db();
+        set_model(&mut db, self.database.id().as_str(), model, now)
+            .await
+            .map_err(failure(
+                self.database.path(),
+                t!(OPERATION_SET_MODEL).to_string(),
             ))
     }
 }
@@ -126,11 +139,27 @@ async fn set_title(
     Ok(())
 }
 
+async fn set_model(
+    db: &mut toasty::Db,
+    id: &str,
+    model: &str,
+    now: TimestampMs,
+) -> toasty::Result<()> {
+    SessionMetadataRow::filter_by_session_id(id)
+        .update()
+        .model(Some(model.to_owned()))
+        .updated_at_ms(now)
+        .exec(db)
+        .await?;
+    Ok(())
+}
+
 impl From<SessionMetadataRow> for SessionMetadata {
     fn from(row: SessionMetadataRow) -> Self {
         Self {
             id: SessionId::trusted(row.session_id),
             title: row.title,
+            model: row.model,
             created_at: row.created_at_ms,
             updated_at: row.updated_at_ms,
         }

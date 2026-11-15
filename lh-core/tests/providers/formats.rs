@@ -1,0 +1,191 @@
+//! Each wire format serves a turn against a local stub: tool calls and call-ID
+//! linkage round-trip, usage is normalized without double-counting, and
+//! 401/quota/outage/network stay distinguishable.
+
+use std::sync::{Arc, Mutex};
+
+use lh_core::testing::provider::{
+    ModelMessage, ModelRequest, ProviderErrorKind, ToolCall, ToolDefinition,
+    formats::{ChatCompletions, Messages, Responses, WireFormat},
+    http::{HttpClient, HttpRequest, RetryPolicy, execute},
+};
+
+use super::stub::{StubResponse, StubServer};
+
+fn request() -> ModelRequest {
+    ModelRequest {
+        model: "test-model".to_owned(),
+        messages: vec![
+            ModelMessage::User {
+                text: "list files".to_owned(),
+            },
+            ModelMessage::AssistantToolCall {
+                call: ToolCall {
+                    call_id: "call_1".to_owned(),
+                    tool_name: "bash".to_owned(),
+                    arguments: "{\"command\":\"ls\"}".to_owned(),
+                },
+            },
+            ModelMessage::ToolResult {
+                call_id: "call_1".to_owned(),
+                text: "file.txt".to_owned(),
+            },
+        ],
+        tools: vec![ToolDefinition {
+            name: "bash".to_owned(),
+            description: "run a command".to_owned(),
+            input_schema: serde_json::json!({"type":"object"}),
+        }],
+        thinking: 0.0,
+    }
+}
+
+fn run(
+    format: &dyn WireFormat,
+    response: StubResponse,
+) -> (lh_core::testing::provider::ModelResponse, String) {
+    let captured = Arc::new(Mutex::new(String::new()));
+    let sink = Arc::clone(&captured);
+    let server = StubServer::start(move |request| {
+        *sink.lock().unwrap() = request.body.clone();
+        StubResponse {
+            status: response.status,
+            content_type: response.content_type.clone(),
+            body: response.body.clone(),
+        }
+    });
+    let http_request = format
+        .build_request(&server.base_url(), &request(), &Default::default())
+        .unwrap()
+        .with_header("authorization", "Bearer test");
+    let result = execute(
+        &HttpClient::new(),
+        format,
+        "test",
+        &http_request,
+        RetryPolicy {
+            max_attempts: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let body = captured.lock().unwrap().clone();
+    (result, body)
+}
+
+#[test]
+fn chat_completions_round_trips_tool_calls_and_usage() {
+    let body = r#"{"choices":[{"message":{"content":"hello","tool_calls":[{"id":"call_2","type":"function","function":{"name":"bash","arguments":"{\"command\":\"pwd\"}"}}]}}],"usage":{"prompt_tokens":100,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":30,"cache_write_tokens":10},"completion_tokens_details":{"reasoning_tokens":5}}}"#;
+    let (response, sent) = run(&ChatCompletions, StubResponse::json(body));
+    assert_eq!(response.text.as_deref(), Some("hello"));
+    assert_eq!(response.tool_calls.len(), 1);
+    assert_eq!(response.tool_calls[0].call_id, "call_2");
+    assert_eq!(response.tool_calls[0].tool_name, "bash");
+    let usage = response.usage.unwrap();
+    assert_eq!(usage.uncached_input, 60);
+    assert_eq!(usage.cache_read, 30);
+    assert_eq!(usage.cache_write, 10);
+    assert_eq!(usage.output, 20);
+    assert_eq!(usage.reasoning, Some(5));
+    assert!(sent.contains("\"tool_choice\""));
+    assert!(sent.contains("\"parameters\""));
+}
+
+#[test]
+fn responses_round_trips_tool_calls_and_usage() {
+    let body = "event: response.output_item.done\n\
+data: {\"item\":{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"hi\"}]}}\n\n\
+event: response.output_item.done\n\
+data: {\"item\":{\"type\":\"function_call\",\"call_id\":\"call_3\",\"name\":\"bash\",\"arguments\":\"{}\"}}\n\n\
+event: response.completed\n\
+data: {\"response\":{\"usage\":{\"input_tokens\":80,\"input_tokens_details\":{\"cached_tokens\":20,\"cache_write_tokens\":5},\"output_tokens\":15,\"output_tokens_details\":{\"reasoning_tokens\":4}}}}\n\n";
+    let (response, sent) = run(&Responses, StubResponse::sse(body));
+    assert_eq!(response.text.as_deref(), Some("hi"));
+    assert_eq!(response.tool_calls[0].call_id, "call_3");
+    let usage = response.usage.unwrap();
+    assert_eq!(usage.uncached_input, 55);
+    assert_eq!(usage.cache_read, 20);
+    assert_eq!(usage.output, 15);
+    assert!(sent.contains("\"store\":false"));
+    assert!(sent.contains("\"stream\":true"));
+    assert!(sent.contains("function_call_output"));
+}
+
+#[test]
+fn messages_round_trips_tool_calls_and_usage() {
+    let body = "event: message_start\n\
+data: {\"message\":{\"usage\":{\"input_tokens\":40,\"cache_read_input_tokens\":10,\"cache_creation_input_tokens\":5}}}\n\n\
+event: content_block_start\n\
+data: {\"index\":0,\"content_block\":{\"type\":\"text\"}}\n\n\
+event: content_block_delta\n\
+data: {\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hey\"}}\n\n\
+event: content_block_stop\n\
+data: {\"index\":0}\n\n\
+event: content_block_start\n\
+data: {\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"call_4\",\"name\":\"bash\"}}\n\n\
+event: content_block_delta\n\
+data: {\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{}\"}}\n\n\
+event: content_block_stop\n\
+data: {\"index\":1}\n\n\
+event: message_delta\n\
+data: {\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":12}}\n\n\
+event: message_stop\n\
+data: {}\n\n";
+    let (response, sent) = run(&Messages, StubResponse::sse(body));
+    assert_eq!(response.text.as_deref(), Some("hey"));
+    assert_eq!(response.tool_calls[0].call_id, "call_4");
+    let usage = response.usage.unwrap();
+    assert_eq!(usage.uncached_input, 40);
+    assert_eq!(usage.cache_read, 10);
+    assert_eq!(usage.cache_write, 5);
+    assert_eq!(usage.output, 12);
+    assert!(sent.contains("\"input_schema\""));
+    assert!(sent.contains("tool_result"));
+}
+
+#[test]
+fn error_classes_stay_distinguishable() {
+    for (status, expected) in [
+        (401, ProviderErrorKind::Authentication),
+        (429, ProviderErrorKind::Quota),
+        (503, ProviderErrorKind::Outage),
+        (400, ProviderErrorKind::InvalidRequest),
+    ] {
+        let server = StubServer::start(move |_| {
+            StubResponse::status(status, "{\"error\":{\"message\":\"nope\"}}")
+        });
+        let http_request = ChatCompletions
+            .build_request(&server.base_url(), &request(), &Default::default())
+            .unwrap();
+        let error = execute(
+            &HttpClient::new(),
+            &ChatCompletions,
+            "test",
+            &http_request,
+            RetryPolicy {
+                max_attempts: 1,
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, expected, "status {status}");
+        assert!(!error.to_string().contains("Bearer"));
+    }
+}
+
+#[test]
+fn a_network_failure_is_distinguishable() {
+    let http_request = HttpRequest::get("http://127.0.0.1:1/unreachable");
+    let error = execute(
+        &HttpClient::new(),
+        &ChatCompletions,
+        "test",
+        &http_request,
+        RetryPolicy {
+            max_attempts: 1,
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert_eq!(error.kind, ProviderErrorKind::Network);
+}

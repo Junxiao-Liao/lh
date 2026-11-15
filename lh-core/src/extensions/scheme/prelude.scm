@@ -97,7 +97,7 @@
          (body (cadr (assoc 'body payload)))
          (entry (assoc name *lh:readers*)))
     (if entry
-        (lh:send (list 'result (lh:apply-handler (caddr entry) body)))
+        (lh:send (list 'result (lh:apply-handler (cadr entry) body)))
         (lh:send (list 'result (list 'error "unknown catalog reader"))))))
 
 (define (lh:do-hook hook payload)

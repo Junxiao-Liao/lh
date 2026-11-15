@@ -84,6 +84,8 @@ impl Fixture {
                 answerer: Arc::new(UnavailableAnswerer),
                 tools: ToolRegistry::new(),
                 extensions: None,
+                model: "stub".to_owned(),
+                thinking: 0.0,
             },
             TimestampMs(1),
         )
@@ -110,6 +112,7 @@ impl Provider for RecordedProvider {
         Ok(ModelResponse {
             text: Some("acknowledged".into()),
             tool_calls: Vec::new(),
+            usage: None,
         })
     }
 }

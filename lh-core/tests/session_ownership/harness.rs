@@ -137,6 +137,7 @@ impl Provider for ResponseStub {
         Ok(ModelResponse {
             text: Some(self.text.into()),
             tool_calls: Vec::new(),
+            usage: None,
         })
     }
 }

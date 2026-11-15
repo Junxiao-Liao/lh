@@ -30,8 +30,14 @@ pub use input_admission::InputAdmissionError;
 pub use project_state::{
     StateError, ensure_state_tree, resolve_workspace_root, sessions_directory,
 };
+pub use provider::keys::{ModelKey, ThinkingKey};
 pub use provider::{
-    ModelMessage, ModelReference, ModelRequest, ModelResponse, Provider, ProviderError, ToolCall,
+    AuthEntry, CatalogFetcher, CatalogReader, CatalogStore, Credential, CredentialStore,
+    DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest, DecisionResponse,
+    DeclaredProvider, Endpoints, LoginTokens, ModelCapabilities, ModelEntry, ModelMessage,
+    ModelReference, ModelRequest, ModelResponse, OpenAiLogin, Provider, ProviderDeclaration,
+    ProviderError, ProviderErrorKind, ProviderSet, ReaderRegistry, Secret, ThinkingStyle,
+    ThinkingValue, ToolCall, ToolDefinition, Usage,
 };
 pub use request_construction::RequestConstructionError;
 pub use session::{
@@ -43,8 +49,9 @@ pub use session::{
 };
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use tools::{
-    Answerer, ApprovalError, BashTool, EffectOutcome, ExecutionOutcome, OutputFileError, Reviewer,
-    Termination, Tool, ToolCallContext, ToolRegistry, ToolResult,
+    Answerer, ApprovalError, BashTool, DecisionReviewer, EffectOutcome, ExecutionOutcome,
+    ModelReviewer, OutputFileError, Reviewer, ReviewerEffortKey, ReviewerModelKey, Termination,
+    Tool, ToolCallContext, ToolRegistry, ToolResult,
 };
 
 // Test-only access to feature internals. Not part of the frontend vocabulary.

@@ -2,7 +2,6 @@
 pub enum VerdictKind {
     Allow,
     Ask,
-    Deny,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -16,12 +15,11 @@ impl Verdict {
         Self::new(VerdictKind::Allow, reason)
     }
 
+    /// Escalates to the user. The reason is optional: a reviewer (for example a
+    /// decision model) may return a verdict without one, and the user is still
+    /// prompted. There is no silent deny.
     pub fn ask(reason: impl Into<String>) -> Self {
         Self::new(VerdictKind::Ask, reason)
-    }
-
-    pub fn deny(reason: impl Into<String>) -> Self {
-        Self::new(VerdictKind::Deny, reason)
     }
 
     pub fn kind(&self) -> VerdictKind {
@@ -119,7 +117,6 @@ impl AllowBasis {
             Self::UserGrant { verdict, .. } => match verdict {
                 VerdictKind::Allow => AuditVerdict::ReviewerAllow,
                 VerdictKind::Ask => AuditVerdict::ReviewerAsk,
-                VerdictKind::Deny => AuditVerdict::ReviewerDeny,
             },
         }
     }
@@ -145,7 +142,6 @@ pub(crate) enum AuditVerdict {
     StoredGrant,
     ReviewerAllow,
     ReviewerAsk,
-    ReviewerDeny,
     Unavailable,
     Malformed,
 }
@@ -157,7 +153,6 @@ impl AuditVerdict {
             Self::StoredGrant => "stored_grant",
             Self::ReviewerAllow => "reviewer_allow",
             Self::ReviewerAsk => "reviewer_ask",
-            Self::ReviewerDeny => "reviewer_deny",
             Self::Unavailable => "unavailable",
             Self::Malformed => "malformed",
         }

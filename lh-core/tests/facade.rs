@@ -5,20 +5,27 @@
 
 #[allow(unused_imports)]
 use lh_core::bootstrap::{
-    ProjectDatabase, UserDatabase, open_interactive_configuration, open_project_database,
+    AuthDatabase, ProjectDatabase, UserDatabase, build_catalog_fetcher, build_decision_provider,
+    build_openai_login, build_provider, build_provider_set, open_auth_database, open_catalog_store,
+    open_credential_store, open_interactive_configuration, open_project_database,
     open_project_grants, open_runner, open_session, open_user_database,
 };
 #[allow(unused_imports)]
 use lh_core::{
-    Answerer, ApprovalError, BashTool, CompletedTurn, Configuration, ConfigurationEditor,
-    ConfigurationError, ConfigurationKey, DatabaseError, EffectOutcome, EntryKind, EntryOrdinal,
-    EntryTreeError, ExecutionOutcome, InputAdmissionError, Interrupt, KeyEntry, MessageEntry,
-    ModelMessage, ModelReference, ModelRequest, ModelResponse, OutputFileError, Provider,
-    ProviderError, RequestConstructionError, Reviewer, ScopeChoice, SessionCapabilities,
-    SessionDatabase, SessionError, SessionId, SessionOwnership, SessionRunner, StateError,
-    SubmitHandle, Termination, TimestampMs, Tool, ToolCall, ToolCallContext, ToolRegistry,
-    ToolResult, TurnLoopError, WriteScope, ensure_state_tree, resolve_workspace_root,
-    sessions_directory,
+    Answerer, ApprovalError, AuthEntry, BashTool, CatalogFetcher, CatalogReader, CatalogStore,
+    CompletedTurn, Configuration, ConfigurationEditor, ConfigurationError, ConfigurationKey,
+    Credential, CredentialStore, DatabaseError, DecisionChoice, DecisionModel, DecisionProvider,
+    DecisionRequest, DecisionResponse, DecisionReviewer, DeclaredProvider, EffectOutcome,
+    Endpoints, EntryKind, EntryOrdinal, EntryTreeError, ExecutionOutcome, InputAdmissionError,
+    Interrupt, KeyEntry, LoginTokens, MessageEntry, ModelCapabilities, ModelEntry, ModelKey,
+    ModelMessage, ModelReference, ModelRequest, ModelResponse, ModelReviewer, OpenAiLogin,
+    OutputFileError, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet,
+    ReaderRegistry, RequestConstructionError, Reviewer, ReviewerEffortKey, ReviewerModelKey,
+    ScopeChoice, Secret, SessionCapabilities, SessionDatabase, SessionError, SessionId,
+    SessionOwnership, SessionRunner, StateError, SubmitHandle, Termination, ThinkingKey,
+    ThinkingStyle, ThinkingValue, TimestampMs, Tool, ToolCall, ToolCallContext, ToolDefinition,
+    ToolRegistry, ToolResult, TurnLoopError, Usage, WriteScope, ensure_state_tree,
+    resolve_workspace_root, sessions_directory,
 };
 
 #[test]

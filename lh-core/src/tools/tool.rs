@@ -2,7 +2,11 @@ use std::{collections::HashMap, sync::Arc, sync::atomic::AtomicBool};
 
 use rust_i18n::t;
 
-use crate::{entry_tree::EntryOrdinal, provider::ToolCall, store::TimestampMs};
+use crate::{
+    entry_tree::EntryOrdinal,
+    provider::{ToolCall, ToolDefinition},
+    store::TimestampMs,
+};
 
 use super::{
     approval::Approver,
@@ -48,6 +52,21 @@ impl ToolRegistry {
 
     pub fn register(&mut self, tool: Arc<dyn Tool>) {
         self.tools.insert(tool.name().to_owned(), tool);
+    }
+
+    /// The offered tool definitions in a stable name order, so the request
+    /// prefix stays deterministic for cache accounting.
+    pub fn definitions(&self) -> Vec<ToolDefinition> {
+        let mut tools: Vec<&Arc<dyn Tool>> = self.tools.values().collect();
+        tools.sort_by(|a, b| a.name().cmp(b.name()));
+        tools
+            .into_iter()
+            .map(|tool| ToolDefinition {
+                name: tool.name().to_owned(),
+                description: tool.description().to_owned(),
+                input_schema: tool.input_schema(),
+            })
+            .collect()
     }
 
     pub async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {

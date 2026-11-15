@@ -9,6 +9,7 @@ pub(super) struct SessionMetadataRow {
     #[key]
     pub(super) session_id: String,
     pub(super) title: Option<String>,
+    pub(super) model: Option<String>,
     pub(super) created_at_ms: TimestampMs,
     pub(super) updated_at_ms: TimestampMs,
 }

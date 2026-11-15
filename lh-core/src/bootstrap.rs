@@ -6,7 +6,15 @@ use std::{
 use crate::{
     configuration::{self, ConfigurationEditor, ConfigurationError, KeyEntry},
     entry_tree, extensions, input_admission,
-    project_state::{project_config_database, sessions_directory, user_config_database},
+    project_state::{
+        project_config_database, sessions_directory, user_auth_database, user_config_database,
+    },
+    provider::{
+        self, CatalogFetcher, CatalogStore, CredentialStore, DecisionProvider, DeclaredProvider,
+        ProviderError, ProviderSet, ReaderRegistry,
+        http::HttpClient,
+        login::{Endpoints, OpenAiLogin},
+    },
     session::{self, SessionError, SessionOwnership, initialize, turn_loop},
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
     tools::{approval, results},
@@ -23,6 +31,13 @@ pub struct ProjectDatabase {
 /// The user-scoped configuration database under `home/.local/share/lh/`.
 #[derive(Clone)]
 pub struct UserDatabase {
+    database: LazyDatabase,
+}
+
+/// The user credential database under `home/.local/share/lh/auth.db`, protected
+/// by owner-only permissions.
+#[derive(Clone)]
+pub struct AuthDatabase {
     database: LazyDatabase,
 }
 
@@ -52,9 +67,85 @@ pub fn open_project_database(workspace_root: &Path) -> ProjectDatabase {
 pub fn open_user_database(home: &Path) -> UserDatabase {
     let mut models = toasty::ModelSet::new();
     configuration::register(&mut models);
+    provider::catalog::register(&mut models);
     UserDatabase {
         database: LazyDatabase::new(user_config_database(home), models),
     }
+}
+
+pub fn open_auth_database(home: &Path) -> AuthDatabase {
+    let mut models = toasty::ModelSet::new();
+    provider::credentials::register(&mut models);
+    AuthDatabase {
+        database: LazyDatabase::new(user_auth_database(home), models),
+    }
+}
+
+/// The typed credential store over the user credential database.
+pub fn open_credential_store(auth: AuthDatabase) -> CredentialStore {
+    CredentialStore::new(auth.database)
+}
+
+/// The typed catalog store over the shared user configuration connection.
+pub fn open_catalog_store(user: &UserDatabase) -> CatalogStore {
+    CatalogStore::new(user.database.clone())
+}
+
+/// Assembles the catalog fetcher, registering each loaded extension's catalog
+/// readers into the open registry beside the core shape reader.
+pub fn build_catalog_fetcher(
+    user: &UserDatabase,
+    extensions: &extensions::LoadedExtensions,
+) -> CatalogFetcher {
+    let mut readers = ReaderRegistry::new();
+    for extension in &extensions.extensions {
+        for reader in &extension.readers {
+            readers.register(
+                reader.name.clone(),
+                Arc::new(extensions::capability::ExtensionCatalogReader::new(
+                    Arc::clone(&extension.runtime),
+                    reader.name.clone(),
+                )),
+            );
+        }
+    }
+    CatalogFetcher::new(HttpClient::new(), open_catalog_store(user), readers)
+}
+
+/// Collects the user provider declarations from loaded extensions and merges
+/// them with the bundled declaration by id.
+pub fn build_provider_set(
+    extensions: &extensions::LoadedExtensions,
+) -> (ProviderSet, Vec<ProviderError>) {
+    let declarations = extensions
+        .extensions
+        .iter()
+        .filter_map(|extension| extension.provider.clone())
+        .collect();
+    ProviderSet::new(declarations)
+}
+
+/// Builds a turn provider for one declaration.
+pub fn build_provider(
+    declaration: provider::ProviderDeclaration,
+    credentials: CredentialStore,
+    catalog: CatalogFetcher,
+    login: OpenAiLogin,
+) -> Result<DeclaredProvider, ProviderError> {
+    DeclaredProvider::new(declaration, credentials, catalog, HttpClient::new(), login)
+}
+
+/// Builds a decision provider for one declaration.
+pub fn build_decision_provider(
+    declaration: provider::ProviderDeclaration,
+    credentials: CredentialStore,
+) -> DecisionProvider {
+    DecisionProvider::new(declaration, credentials, HttpClient::new())
+}
+
+/// Builds the OpenAI subscription login flow over the credential store.
+pub fn build_openai_login(credentials: CredentialStore) -> OpenAiLogin {
+    OpenAiLogin::new(Endpoints::default(), HttpClient::new(), credentials)
 }
 
 /// The interactive frontend's configuration authority. It is the only public
@@ -155,6 +246,7 @@ pub async fn open_runner(
 fn configuration_keys() -> Vec<KeyEntry> {
     let mut keys = configuration::config_keys();
     keys.extend(approval::config_keys());
+    keys.extend(provider::keys::config_keys());
     keys
 }
 

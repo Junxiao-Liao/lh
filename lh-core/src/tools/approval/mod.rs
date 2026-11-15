@@ -2,6 +2,7 @@ mod action;
 mod answerer;
 mod approver;
 mod command_tokens;
+mod decision_reviewer;
 mod decisions;
 mod error;
 mod gate;
@@ -9,10 +10,13 @@ mod grant_key;
 mod grant_matching;
 mod grants;
 mod mode;
+mod model_reviewer;
 mod path_resolution;
 mod path_scope;
 mod policy;
+mod review_prompt;
 mod reviewer;
+mod reviewer_keys;
 mod static_gate;
 mod strings;
 mod verdict;
@@ -22,14 +26,25 @@ pub use action::{
 };
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub use approver::Approver;
+pub use decision_reviewer::DecisionReviewer;
 pub use decisions::{ApprovalDecision, ApprovalDecisions, NewApprovalDecision};
 pub use error::{ApprovalError, ProjectGrantError};
 pub use gate::ApprovalGate;
 pub use grant_key::{GrantKey, GrantRecord};
 pub use grants::{GrantColumns, GrantId, GrantKind, GrantRow, ProjectGrantStore, SessionGrants};
-pub use mode::{ApprovalMode, ApprovalModeKey, config_keys};
+pub use mode::{ApprovalMode, ApprovalModeKey};
+pub use model_reviewer::ModelReviewer;
 pub use reviewer::{FailClosedReviewer, ReviewError, ReviewRequest, Reviewer};
+pub use reviewer_keys::{ReviewerEffortKey, ReviewerModelKey};
 pub use verdict::{AllowBasis, Decision, GrantScope, StoredGrantScope, Verdict, VerdictKind};
 
 pub(crate) use decisions::register as register_decisions;
 pub(crate) use grants::{register_project, register_session};
+
+use crate::configuration::KeyEntry;
+
+pub fn config_keys() -> Vec<KeyEntry> {
+    let mut keys = mode::config_keys();
+    keys.extend(reviewer_keys::config_keys());
+    keys
+}

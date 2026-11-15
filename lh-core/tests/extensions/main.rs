@@ -101,6 +101,8 @@ impl Fixture {
                     explicit_paths: Vec::new(),
                     trust,
                 }),
+                model: "stub".to_owned(),
+                thinking: 0.0,
             },
             TimestampMs(1),
         )
@@ -135,10 +137,12 @@ impl StubProvider {
                     tool_name: tool_name.into(),
                     arguments: arguments.into(),
                 }],
+                usage: None,
             },
             ModelResponse {
                 text: Some(text.into()),
                 tool_calls: Vec::new(),
+                usage: None,
             },
         ])
     }
@@ -223,6 +227,7 @@ async fn a_project_extension_is_refused_until_trusted() {
             StubProvider::new(vec![ModelResponse {
                 text: Some("done".into()),
                 tool_calls: vec![],
+                usage: None,
             }]),
             Arc::new(AllowAllReviewer),
             Arc::new(OnceAnswerer),
@@ -368,13 +373,14 @@ async fn a_session_with_no_extensions_loads_no_vm() {
 #[test]
 fn a_manifest_parses_as_data_with_a_provider_declaration() {
     let text = format!(
-        "{ECHO_MANIFEST}\n[provider]\nid = \"acme\"\nbase_url = \"https://api.acme.example\"\nformat = \"chat-completions\"\ncatalog_url = \"https://api.acme.example/models\"\ncatalog_reader = \"openai-compatible\"\n[[provider.auth]]\nkind = \"api-key\"\n[[provider.auth]]\nkind = \"login\"\nflow = \"openai-subscription\"\n"
+        "{ECHO_MANIFEST}\n[provider]\nid = \"acme\"\nbase_url = \"https://api.acme.example\"\nformat = \"chat-completions\"\ncatalog_url = \"https://api.acme.example/models\"\ncatalog_reader = \"openai-list\"\n[provider.auth]\nkind = \"login\"\nflow = \"openai-subscription\"\n"
     );
     let parsed = manifest::parse(&text).unwrap();
     assert_eq!(parsed.kinds, vec![manifest::Kind::Tool]);
     let provider = parsed.provider.unwrap();
     assert_eq!(provider.id, "acme");
-    assert_eq!(provider.auth.len(), 2);
+    assert_eq!(provider.auth.method_name(), "openai-subscription");
+    assert!(provider.auth.is_login());
 }
 
 #[test]

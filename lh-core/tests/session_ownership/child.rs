@@ -34,6 +34,8 @@ pub(crate) async fn hold(root: &str, id: &str, signals: &str) {
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            model: "stub".to_owned(),
+            thinking: 0.0,
         },
         TimestampMs(1),
     )
@@ -64,6 +66,8 @@ pub(crate) async fn blocked(root: &str, id: &str, signals: &str) {
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            model: "stub".to_owned(),
+            thinking: 0.0,
         },
         TimestampMs(1),
     )
@@ -96,6 +100,7 @@ impl Provider for BlockStub {
         Ok(ModelResponse {
             text: Some("blocked reply".into()),
             tool_calls: Vec::new(),
+            usage: None,
         })
     }
 }
@@ -125,6 +130,7 @@ impl Provider for ToolCallStub {
                 tool_name: "bash".into(),
                 arguments: serde_json::json!({ "command": self.command }).to_string(),
             }],
+            usage: None,
         })
     }
 }
@@ -149,6 +155,8 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
             answerer: Arc::new(UnavailableAnswerer),
             tools,
             extensions: None,
+            model: "stub".to_owned(),
+            thinking: 0.0,
         },
         TimestampMs(1),
     )

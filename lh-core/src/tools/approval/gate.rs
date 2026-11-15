@@ -460,7 +460,6 @@ fn audit_verdict(verdict: &Verdict) -> AuditVerdict {
     match verdict.kind() {
         VerdictKind::Allow => AuditVerdict::ReviewerAllow,
         VerdictKind::Ask => AuditVerdict::ReviewerAsk,
-        VerdictKind::Deny => AuditVerdict::ReviewerDeny,
     }
 }
 

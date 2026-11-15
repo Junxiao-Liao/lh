@@ -5,6 +5,9 @@ edition.workspace = true
 
 [dependencies]
 async-trait = "0.1"
+base64 = "0.22"
+jsonwebtoken = "9"
+rand = "0.8"
 rust-i18n = "4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.154"
@@ -19,12 +22,20 @@ toasty = { version = "0.11", features = ["turso"] }
 toasty-driver-turso = "0.11"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 toml = "0.8"
+ureq = { version = "3", features = ["json"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
 
 [build-dependencies]
 stak-compiler = "=0.12.34"
 
 [dev-dependencies]
+base64 = "0.22"
+jsonwebtoken = "9"
+rand = "0.8"
+rsa = { version = "0.9", features = ["pem"] }
 turso = "0.7"
+url = "2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -37,6 +48,10 @@ harness = false
 [[test]]
 name = "extensions"
 path = "tests/extensions/main.rs"
+
+[[test]]
+name = "providers"
+path = "tests/providers/main.rs"
 
 [lints]
 workspace = true

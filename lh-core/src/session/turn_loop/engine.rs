@@ -30,6 +30,8 @@ pub struct SessionCapabilities {
     pub answerer: Arc<dyn Answerer>,
     pub tools: ToolRegistry,
     pub extensions: Option<ExtensionRequest>,
+    pub model: String,
+    pub thinking: f64,
 }
 
 /// The per-session capability bundle. The composition root assembles it once;
@@ -43,6 +45,8 @@ pub struct SessionEngine {
     pub(super) output_recorder: OutputRecorder,
     pub(super) ownership: Arc<SessionOwnership>,
     pub(super) provider: Arc<dyn Provider>,
+    pub(super) model: String,
+    pub(super) thinking: f64,
     pub(super) tools: ToolRegistry,
     pub(super) approval: ApprovalGate,
     pub(super) interrupt_state: Arc<AtomicBool>,
@@ -68,6 +72,8 @@ impl SessionEngine {
             answerer,
             tools,
             extensions: _,
+            model,
+            thinking,
         } = capabilities;
         let session_id = database.id().as_str().to_owned();
         Self {
@@ -81,6 +87,8 @@ impl SessionEngine {
                 .with_answerer(answerer),
             ownership,
             provider,
+            model,
+            thinking,
             tools,
             interrupt_state,
             extensions,

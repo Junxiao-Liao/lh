@@ -75,6 +75,8 @@ impl Fixture {
                 answerer: Arc::new(UnavailableAnswerer),
                 tools,
                 extensions: None,
+                model: "stub".to_owned(),
+                thinking: 0.0,
             },
             TimestampMs(1),
         )
@@ -144,6 +146,7 @@ impl Provider for StubProvider {
             Some(Step::Text(text)) => Ok(ModelResponse {
                 text: Some(text),
                 tool_calls: Vec::new(),
+                usage: None,
             }),
             Some(Step::Call {
                 call_id,
@@ -156,6 +159,7 @@ impl Provider for StubProvider {
                     tool_name,
                     arguments,
                 }],
+                usage: None,
             }),
             None => Err(ProviderError::new("script exhausted")),
         }
