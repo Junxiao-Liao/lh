@@ -21,7 +21,7 @@ pub(crate) type Check = (
     fn() -> Pin<Box<dyn Future<Output = Result<(), String>>>>,
 );
 
-pub(crate) const CHECKS: [Check; 3] = [
+pub(crate) const CHECKS: [Check; 4] = [
     ("killed owner loses no admitted input", || {
         Box::pin(killed_owner_loses_no_admitted_input())
     }),
@@ -32,6 +32,9 @@ pub(crate) const CHECKS: [Check; 3] = [
         "a crashed tool turn resumes with a durable lost result",
         || Box::pin(a_crashed_tool_turn_resumes_with_a_durable_lost_result()),
     ),
+    ("a second process is refused while the owner holds", || {
+        Box::pin(a_second_process_is_refused_while_the_owner_holds())
+    }),
 ];
 
 fn clock(start: i64) -> impl FnMut() -> TimestampMs {
@@ -40,6 +43,55 @@ fn clock(start: i64) -> impl FnMut() -> TimestampMs {
         next += 1;
         TimestampMs(next)
     }
+}
+
+async fn a_second_process_is_refused_while_the_owner_holds() -> Result<(), String> {
+    let fixture = Fixture::new();
+    let mut holder = ChildProcess::spawn(&fixture, "hold", "holder");
+    wait_for(&fixture.signal("holder/ready"), "holder ready");
+    let attempt = bootstrap::open_runner(
+        &fixture.root,
+        bootstrap::open_project_database(&fixture.root),
+        &fixture.id,
+        SessionCapabilities {
+            provider: Arc::new(ResponseStub::new("unused")),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools: ToolRegistry::new(),
+            extensions: None,
+            model: "stub".to_owned(),
+            thinking: 0.0,
+        },
+        TimestampMs(50),
+    )
+    .await;
+    let refusal = match attempt {
+        Ok(_) => return Err("a second process opened the session the holder owns".into()),
+        Err(error) => error.to_string(),
+    };
+    if !refusal.contains("lock") {
+        return Err(format!("the refusal must name the file lock: {refusal}"));
+    }
+    holder.stop();
+    let runner = bootstrap::open_runner(
+        &fixture.root,
+        bootstrap::open_project_database(&fixture.root),
+        &fixture.id,
+        SessionCapabilities {
+            provider: Arc::new(ResponseStub::new("unused")),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools: ToolRegistry::new(),
+            extensions: None,
+            model: "stub".to_owned(),
+            thinking: 0.0,
+        },
+        TimestampMs(60),
+    )
+    .await
+    .map_err(|error| error.to_string())?;
+    drop(runner);
+    Ok(())
 }
 
 async fn killed_owner_loses_no_admitted_input() -> Result<(), String> {

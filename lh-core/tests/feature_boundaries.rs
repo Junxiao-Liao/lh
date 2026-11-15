@@ -6,9 +6,8 @@
 //! and `project_state` are the shared foundation; `bootstrap` is the only
 //! module allowed to import every feature. `ALLOWED` lists capabilities and
 //! store APIs, `CONTRACTS` lists published contract types; any import not
-//! listed fails this check. The rule lives in
-//! `docs/generated/architecture-rules.md#boundary-enforcement`. Unit-test
-//! modules are exempt: they are not production edges.
+//! listed fails this check. Unit-test modules are exempt: they are not
+//! production edges.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 

@@ -1,8 +1,10 @@
 //! The catalog fetch populates the cache, the cache serves offline, an
 //! unreachable catalog with no cache fails naming the provider, a malformed
 //! entry is skipped, an unknown reader fails by name, and an extension reader
-//! parses a body it is handed without performing a request.
+//! parses a body it is handed without performing a request and serves its
+//! cached entries offline.
 
+use std::path::Path;
 use std::sync::{Arc, atomic::AtomicBool};
 
 use lh_core::{
@@ -122,10 +124,10 @@ async fn the_subscription_shape_is_read_by_the_core_reader() {
     assert_eq!(entries[0].id, "gpt-6-luna");
 }
 
-#[tokio::test]
-async fn an_extension_reader_parses_a_body_without_a_request() {
-    let home = temp_home();
-    let root = temp_home();
+async fn load_acme_reader_extension(
+    home: &Path,
+    root: &Path,
+) -> lh_core::testing::extensions::LoadedExtensions {
     let extension_dir = home.join(".local/share/lh/extensions/acme");
     std::fs::create_dir_all(&extension_dir).unwrap();
     std::fs::write(
@@ -138,11 +140,10 @@ async fn an_extension_reader_parses_a_body_without_a_request() {
         "(register-catalog-reader \"acme-reader\" (lambda (body) (list (list (list 'id \"m1\") (list 'display-name \"Model One\") (list 'thinking-style 'effort) (list 'thinking-levels (list \"low\" \"high\"))))))",
     )
     .unwrap();
-
-    let project = open_project_database(&root);
+    let project = open_project_database(root);
     let loaded = load_extensions(
-        &root,
-        &home,
+        root,
+        home,
         &project,
         &[],
         &FailClosedTrust,
@@ -151,11 +152,18 @@ async fn an_extension_reader_parses_a_body_without_a_request() {
     )
     .await;
     assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+    loaded
+}
 
+#[tokio::test]
+async fn an_extension_reader_parses_a_body_without_a_request() {
+    let home = temp_home();
+    let root = temp_home();
+    let loaded = load_acme_reader_extension(&home, &root).await;
     let user = open_user_database(&home);
     let fetcher = build_catalog_fetcher(&user, &loaded);
-    // The catalog URL is unreachable; the extension reader still parses the body
-    // the core reader fetches from a live stub.
+    // The reader never performs the request; core fetches from the live stub
+    // and hands the reader the body.
     let server = StubServer::start(|_| StubResponse::json("{\"anything\":true}"));
     let decl = declaration(format!("{}/models", server.base_url()), "acme-reader");
     let entries = fetcher
@@ -167,6 +175,35 @@ async fn an_extension_reader_parses_a_body_without_a_request() {
     assert_eq!(entries[0].thinking_levels, vec!["low", "high"]);
     assert_eq!(
         entries[0].thinking_style,
+        Some(lh_core::testing::provider::ThinkingStyle::Effort)
+    );
+}
+
+#[tokio::test]
+async fn an_extension_readers_catalog_serves_offline() {
+    let home = temp_home();
+    let root = temp_home();
+    let loaded = load_acme_reader_extension(&home, &root).await;
+    let user = open_user_database(&home);
+    let fetcher = build_catalog_fetcher(&user, &loaded);
+    let server = StubServer::start(|_| StubResponse::json("{\"anything\":true}"));
+    let decl = declaration(format!("{}/models", server.base_url()), "acme-reader");
+    let fetched = fetcher
+        .fetch(&decl, Vec::new(), TimestampMs(1))
+        .await
+        .unwrap();
+    assert_eq!(fetched.len(), 1);
+
+    drop(server);
+    let offline = fetcher
+        .fetch(&decl, Vec::new(), TimestampMs(2))
+        .await
+        .unwrap();
+    assert_eq!(offline.len(), 1);
+    assert_eq!(offline[0].id, "m1");
+    assert_eq!(offline[0].thinking_levels, vec!["low", "high"]);
+    assert_eq!(
+        offline[0].thinking_style,
         Some(lh_core::testing::provider::ThinkingStyle::Effort)
     );
 }

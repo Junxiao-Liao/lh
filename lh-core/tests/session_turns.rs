@@ -524,6 +524,38 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
 }
 
 #[tokio::test]
+async fn an_idle_session_runs_no_worker() {
+    let fixture = Fixture::new();
+    let stub = StubProvider::scripted(vec![Step::Respond("reply".into())]);
+    let runner = fixture.runner(stub.clone()).await;
+    runner.submit("hello", TimestampMs(10)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        stub.requests().is_empty(),
+        "admitted input ran without the owner driving the turn"
+    );
+    let stores = fixture.stores().await;
+    assert!(
+        stores
+            .entries
+            .entries_after(None, 10.try_into().unwrap())
+            .await
+            .unwrap()
+            .is_empty(),
+        "an idle session wrote entries on its own"
+    );
+    drop(stores);
+    let completed = runner.run_turns(&mut clock(20)).await.unwrap();
+    assert_eq!(completed.len(), 1);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        stub.requests().len(),
+        1,
+        "a completed turn kept running on its own"
+    );
+}
+
+#[tokio::test]
 async fn title_comes_from_the_first_user_message_and_stays() {
     let fixture = Fixture::new();
     let long = "x".repeat(150);
