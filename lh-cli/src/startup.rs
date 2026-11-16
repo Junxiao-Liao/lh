@@ -1,0 +1,204 @@
+//! The frontend composition root: resolves the workspace and home, opens the
+//! databases once, builds the provider set and capabilities, and assembles the
+//! initial app state. Core mechanisms are reached only through `bootstrap`.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, atomic::AtomicBool},
+};
+
+use lh_core::{
+    ApprovalModeKey, BashTool, ConfigurationWriter, CredentialStore, FailClosedReviewer,
+    FailClosedTrust, KeyEntry, ModelKey, ModelReference, OpenAiLogin, ProviderSet, SessionId,
+    ThinkingKey, ToolRegistry, bootstrap,
+};
+use tokio::sync::mpsc;
+
+use crate::{
+    app::state::{AppState, EngineMessage, Focus, GenerationStats, SessionState},
+    approval::InteractiveAnswerer,
+    config::ScopePolicy,
+    engine::{ChannelEventSink, SessionBridge, now_ms},
+    keymap::{Keymap, KeymapOverridesKey},
+    notifications::NotificationsEnabledKey,
+    paths,
+    theme::{ThemeKey, active_theme},
+};
+
+pub struct Handles {
+    pub workspace_root: PathBuf,
+    pub home: PathBuf,
+    pub project: bootstrap::ProjectDatabase,
+    pub writer: ConfigurationWriter,
+    pub project_grants: lh_core::ProjectGrantStore,
+    pub credentials: CredentialStore,
+    pub catalog: lh_core::CatalogFetcher,
+    pub login: OpenAiLogin,
+    pub providers: ProviderSet,
+    pub bridges: HashMap<String, SessionBridge>,
+    pub engine_tx: mpsc::UnboundedSender<EngineMessage>,
+    pub default_model: Option<String>,
+    pub thinking: f64,
+}
+
+impl Handles {
+    /// Opens a session bridge on demand. The model must be configured; an
+    /// unset model is an actionable error rather than a silent failure.
+    pub async fn open_session(&mut self, id: &str) -> Result<(), String> {
+        if self.bridges.contains_key(id) {
+            return Ok(());
+        }
+        let session_id = SessionId::new(id).map_err(|error| error.to_string())?;
+        let model = self
+            .default_model
+            .clone()
+            .ok_or_else(|| "no model configured; use /login then /model".to_owned())?;
+        let capabilities = self.capabilities(&session_id, &model)?;
+        let bridge = SessionBridge::open(
+            &self.workspace_root,
+            self.project.clone(),
+            &session_id,
+            capabilities,
+            self.engine_tx.clone(),
+        )
+        .await?;
+        self.bridges.insert(id.to_owned(), bridge);
+        Ok(())
+    }
+
+    fn capabilities(
+        &self,
+        id: &SessionId,
+        model: &str,
+    ) -> Result<lh_core::SessionCapabilities, String> {
+        let reference = ModelReference::parse(model).ok_or_else(|| format!("invalid model {model}"))?;
+        let (declaration, _model_id) = self
+            .providers
+            .resolve_model(&reference)
+            .map_err(|error| error.to_string())?;
+        let provider = bootstrap::build_provider(
+            declaration.clone(),
+            self.credentials.clone(),
+            self.catalog.clone(),
+            self.login.clone(),
+        )
+        .map_err(|error| error.to_string())?;
+        let mut tools = ToolRegistry::new();
+        tools.register(Arc::new(BashTool::new(&self.workspace_root, id.as_str())));
+        Ok(lh_core::SessionCapabilities {
+            provider: Arc::new(provider),
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(InteractiveAnswerer::new(self.engine_tx.clone())),
+            tools,
+            extensions: None,
+            events: Arc::new(ChannelEventSink::new(id.as_str(), self.engine_tx.clone())),
+            model: model.to_owned(),
+            thinking: self.thinking,
+        })
+    }
+}
+
+pub async fn initialize(
+    engine_tx: mpsc::UnboundedSender<EngineMessage>,
+) -> Result<(AppState, Handles), String> {
+    let start = std::env::current_dir().map_err(|error| error.to_string())?;
+    let workspace_root = lh_core::resolve_workspace_root(&start).map_err(|error| error.to_string())?;
+    lh_core::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
+    let home = paths::home();
+
+    let project = bootstrap::open_project_database(&workspace_root);
+    let user = bootstrap::open_user_database(&home);
+    let auth = bootstrap::open_auth_database(&home);
+    let credentials = bootstrap::open_credential_store(auth);
+
+    let extensions = bootstrap::load_extensions(
+        &workspace_root,
+        &home,
+        &project,
+        &[],
+        &FailClosedTrust,
+        Arc::new(AtomicBool::new(false)),
+        now_ms(),
+    )
+    .await;
+    let (providers, _errors) = bootstrap::build_provider_set(&extensions);
+    let catalog = bootstrap::build_catalog_fetcher(&user, &extensions);
+    let login = bootstrap::build_openai_login(credentials.clone());
+
+    let frontend_keys = vec![
+        KeyEntry::of::<KeymapOverridesKey>(),
+        KeyEntry::of::<ThemeKey>(),
+        KeyEntry::of::<NotificationsEnabledKey>(),
+    ];
+    let writer = bootstrap::open_configuration_writer(project.clone(), user, frontend_keys)
+        .await
+        .map_err(|error| error.to_string())?;
+    let configuration = writer.configuration();
+    let default_model = ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
+    let thinking = ThinkingKey::resolve(configuration).as_f64();
+    let mode = ApprovalModeKey::resolve(configuration).as_str().to_owned();
+    let (theme, theme_diagnostic) = active_theme(&workspace_root, &ThemeKey::resolve(configuration));
+    let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
+    let notifications_enabled = NotificationsEnabledKey::resolve(configuration);
+
+    let declarations: Vec<lh_core::ProviderDeclaration> = providers.declarations().cloned().collect();
+    let providers_choices = crate::app::provider_choices(&declarations);
+    let current_provider = default_model
+        .as_deref()
+        .and_then(|model| model.split('/').next())
+        .unwrap_or("openrouter")
+        .to_owned();
+    let workspace_name = workspace_root
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_else(|| "workspace".to_owned());
+
+    let session_id = format!("s-{}", now_ms().0);
+    let model_label = default_model.clone().unwrap_or_else(|| "no model".to_owned());
+    let mut tabs = crate::sessions::Tabs::new();
+    tabs.open(&session_id, "");
+    let mut sessions = HashMap::new();
+    sessions.insert(session_id.clone(), SessionState::new(&session_id, &model_label));
+
+    let state = AppState {
+        tabs,
+        sessions,
+        overlay: None,
+        focus: Focus::Composer,
+        theme,
+        keymap,
+        notifications_enabled,
+        terminal_focused: true,
+        width: 80,
+        height: 24,
+        running: true,
+        status_message: theme_diagnostic,
+        generation: GenerationStats::default(),
+        last_notification_ms: None,
+        scope_policy: ScopePolicy::new(),
+        mode,
+        workspace_name,
+        providers: providers_choices,
+        current_provider,
+        workspace_root: workspace_root.clone(),
+    };
+
+    let project_grants = bootstrap::open_project_grants(project.clone());
+    let handles = Handles {
+        workspace_root,
+        home,
+        project,
+        writer,
+        project_grants,
+        credentials,
+        catalog,
+        login,
+        providers,
+        bridges: HashMap::new(),
+        engine_tx,
+        default_model,
+        thinking,
+    };
+    Ok((state, handles))
+}

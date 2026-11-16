@@ -1,0 +1,130 @@
+//! The bounded transcript model. Blocks append and tool blocks update in place;
+//! the oldest blocks are pruned past the retention limit so a long session
+//! stays bounded in memory. Scroll is a line offset from the bottom.
+
+use super::block::{Block, ToolStatus};
+
+pub const DEFAULT_BLOCK_LIMIT: usize = 2000;
+
+#[derive(Clone, Debug)]
+pub struct Transcript {
+    blocks: Vec<Block>,
+    limit: usize,
+    scroll_offset: usize,
+}
+
+impl Transcript {
+    pub fn new(limit: usize) -> Self {
+        Self {
+            blocks: Vec::new(),
+            limit,
+            scroll_offset: 0,
+        }
+    }
+
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
+    }
+
+    pub fn push(&mut self, block: Block) {
+        self.blocks.push(block);
+        if self.blocks.len() > self.limit {
+            let excess = self.blocks.len() - self.limit;
+            self.blocks.drain(..excess);
+        }
+        self.scroll_offset = 0;
+    }
+
+    pub fn tool_started(&mut self, call_id: &str, tool_name: &str, operation: &str) {
+        self.push(Block::Tool {
+            call_id: call_id.to_owned(),
+            tool_name: tool_name.to_owned(),
+            operation: operation.to_owned(),
+            status: ToolStatus::Running,
+            duration_ms: 0,
+            output: None,
+            output_file: None,
+            live_tail: None,
+            expanded: false,
+        });
+    }
+
+    pub fn tool_progress(&mut self, call_id: &str, tail: &str) {
+        if let Some(Block::Tool { live_tail, .. }) = self.tool_mut(call_id) {
+            *live_tail = Some(tail.to_owned());
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn tool_finished(
+        &mut self,
+        call_id: &str,
+        status: ToolStatus,
+        duration_ms: u64,
+        output: Option<String>,
+        output_file: Option<String>,
+    ) {
+        if let Some(Block::Tool {
+            status: slot_status,
+            duration_ms: slot_duration,
+            output: slot_output,
+            output_file: slot_file,
+            live_tail,
+            ..
+        }) = self.tool_mut(call_id)
+        {
+            *slot_status = status;
+            *slot_duration = duration_ms;
+            *slot_output = output;
+            *slot_file = output_file;
+            *live_tail = None;
+        }
+    }
+
+    pub fn toggle_expand(&mut self, index: usize) {
+        if let Some(Block::Tool { expanded, .. }) = self.blocks.get_mut(index) {
+            *expanded = !*expanded;
+        }
+    }
+
+    pub fn scroll_up(&mut self, lines: usize) {
+        self.scroll_offset = self.scroll_offset.saturating_add(lines);
+    }
+
+    pub fn scroll_down(&mut self, lines: usize) {
+        self.scroll_offset = self.scroll_offset.saturating_sub(lines);
+    }
+
+    pub fn scroll_to_bottom(&mut self) {
+        self.scroll_offset = 0;
+    }
+
+    pub fn scroll_offset(&self) -> usize {
+        self.scroll_offset
+    }
+
+    pub fn clamp_scroll(&mut self, total_lines: usize, viewport: usize) {
+        let maximum = total_lines.saturating_sub(viewport);
+        if self.scroll_offset > maximum {
+            self.scroll_offset = maximum;
+        }
+    }
+
+    pub fn last_assistant_text(&self) -> Option<&str> {
+        self.blocks.iter().rev().find_map(|block| match block {
+            Block::Assistant { text } => Some(text.as_str()),
+            _ => None,
+        })
+    }
+
+    fn tool_mut(&mut self, call_id: &str) -> Option<&mut Block> {
+        self.blocks
+            .iter_mut()
+            .rev()
+            .find(|block| block.tool_call_id() == Some(call_id))
+    }
+}

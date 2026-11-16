@@ -4,25 +4,26 @@ use super::{
     resolution,
     snapshot::Configuration,
     store::ConfigurationStore,
-    types::{ScopeChoice, WriteScope},
+    types::WriteScope,
 };
 use crate::store::{LazyDatabase, TimestampMs};
 
 type Validation = fn(&str) -> bool;
 type InvalidMessage = fn(&str) -> String;
 
-/// The interactive frontend's configuration authority. The constructor is
-/// crate-private so `bootstrap::open_interactive_configuration` is the only
-/// public way to obtain a writer; the engine receives no editor.
-pub struct ConfigurationEditor {
+/// The configuration write capability. Every write takes an explicit scope;
+/// the project/global choice and any remembered scope are frontend policy and
+/// live in `lh-cli`. The constructor is crate-private so
+/// `bootstrap::open_configuration_writer` is the only public way to obtain a
+/// writer; the engine receives none.
+pub struct ConfigurationWriter {
     project: ConfigurationStore,
     global: ConfigurationStore,
     keys: Vec<KeyEntry>,
-    scope: Option<WriteScope>,
     configuration: Configuration,
 }
 
-impl ConfigurationEditor {
+impl ConfigurationWriter {
     pub(crate) async fn open(
         project: LazyDatabase,
         user: LazyDatabase,
@@ -35,7 +36,6 @@ impl ConfigurationEditor {
             project,
             global,
             keys,
-            scope: None,
             configuration,
         })
     }
@@ -44,15 +44,11 @@ impl ConfigurationEditor {
         &self.configuration
     }
 
-    pub fn scope(&self) -> Option<WriteScope> {
-        self.scope
-    }
-
     pub async fn set(
         &mut self,
         key: &str,
         text: &str,
-        choice: ScopeChoice,
+        scope: WriteScope,
         now: TimestampMs,
     ) -> Result<(), ConfigurationError> {
         let (validates, invalid_message) = self.entry(key)?;
@@ -62,7 +58,6 @@ impl ConfigurationEditor {
                 message: invalid_message(text),
             });
         }
-        let scope = self.choose_scope(choice)?;
         self.store(scope).set(key, text, now).await?;
         self.reload().await
     }
@@ -70,10 +65,9 @@ impl ConfigurationEditor {
     pub async fn reset(
         &mut self,
         key: &str,
-        choice: ScopeChoice,
+        scope: WriteScope,
     ) -> Result<(), ConfigurationError> {
         self.entry(key)?;
-        let scope = self.choose_scope(choice)?;
         self.store(scope).reset(key).await?;
         self.reload().await
     }
@@ -85,15 +79,6 @@ impl ConfigurationEditor {
                 key: key.to_owned(),
             }),
         }
-    }
-
-    fn choose_scope(&mut self, choice: ScopeChoice) -> Result<WriteScope, ConfigurationError> {
-        let scope = match choice.scope() {
-            Some(scope) => scope,
-            None => self.scope.ok_or(ConfigurationError::ScopeRequired)?,
-        };
-        self.scope = Some(scope);
-        Ok(scope)
     }
 
     fn store(&self, scope: WriteScope) -> &ConfigurationStore {

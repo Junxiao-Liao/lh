@@ -12,7 +12,7 @@ use super::error::TurnLoopError;
 
 pub async fn reconcile_lost_results(
     entry_tree: &EntryTree,
-    now: &mut dyn FnMut() -> TimestampMs,
+    now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<(), TurnLoopError> {
     let Some(leaf) = entry_tree
         .active_leaf()

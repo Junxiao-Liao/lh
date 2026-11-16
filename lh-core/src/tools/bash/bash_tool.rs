@@ -84,6 +84,7 @@ impl Tool for BashTool {
         let command = arguments.command.clone();
         let working_directory = self.workspace_root.clone();
         let interrupt = std::sync::Arc::clone(&context.interrupt);
+        let progress = context.progress.clone();
         let mut run = match tokio::task::spawn_blocking(move || {
             bash_execution::run_command(
                 &command,
@@ -93,6 +94,7 @@ impl Tool for BashTool {
                 &spool_path,
                 DEFAULT_OUTPUT_LIMITS,
                 bash_execution::CommandEnvironment::Inherited,
+                std::sync::Arc::new(move |tail: &str| progress.progress(tail)),
             )
         })
         .await

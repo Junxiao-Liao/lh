@@ -1,0 +1,93 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod common;
+
+use std::time::Duration;
+
+use common::pty::{Pty, strip_ansi};
+
+/// The visible characters without whitespace: ratatui writes only changed
+/// cells with cursor moves between them, so the raw stream interleaves gaps.
+fn visible(text: &str) -> String {
+    strip_ansi(text).chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+fn binary() -> &'static str {
+    env!("CARGO_BIN_EXE_lh")
+}
+
+struct Fixture {
+    root: std::path::PathBuf,
+    home: std::path::PathBuf,
+}
+
+impl Fixture {
+    fn new(tag: &str) -> Self {
+        let base = std::env::temp_dir().join(format!(
+            "lh-pty-{}-{}-{}",
+            tag,
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        let root = base.join("project");
+        let home = base.join("home");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(root.join("AGENTS.md"), "# test\n").unwrap();
+        Self { root, home }
+    }
+
+    fn spawn(&self) -> Pty {
+        Pty::spawn(
+            binary(),
+            &[],
+            &[("HOME", self.home.to_str().unwrap()), ("TERM", "xterm-256color")],
+            &self.root,
+        )
+        .unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if let Some(base) = self.root.parent() {
+            let _ = std::fs::remove_dir_all(base);
+        }
+    }
+}
+
+#[test]
+fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
+    let fixture = Fixture::new("start");
+    let mut pty = fixture.spawn();
+    let output = strip_ansi(&pty.read_for(Duration::from_millis(800)));
+    assert!(output.contains("lh"), "header renders: {output:?}");
+    assert!(output.contains('>'), "composer prompt renders: {output:?}");
+}
+
+#[test]
+fn slash_help_opens_the_help_view_and_esc_closes_it() {
+    let fixture = Fixture::new("help");
+    let mut pty = fixture.spawn();
+    pty.read_for(Duration::from_millis(500));
+    pty.write("/help\r").unwrap();
+    let output = visible(&pty.read_for(Duration::from_millis(500)));
+    assert!(output.contains("commands"), "help shows commands: {output:?}");
+    assert!(output.contains("keybindings"), "help shows keybindings: {output:?}");
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(200));
+    // The composer accepts input again once the overlay closes.
+    pty.write("z").unwrap();
+    let output = visible(&pty.read_for(Duration::from_millis(300)));
+    assert!(output.contains('z'), "composer accepts input after Esc: {output:?}");
+}
+
+#[test]
+fn typing_reaches_the_composer() {
+    let fixture = Fixture::new("typing");
+    let mut pty = fixture.spawn();
+    pty.read_for(Duration::from_millis(500));
+    pty.write("hello world").unwrap();
+    let output = visible(&pty.read_for(Duration::from_millis(400)));
+    assert!(output.contains("helloworld"), "typed text echoes: {output:?}");
+}

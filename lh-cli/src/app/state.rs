@@ -1,0 +1,187 @@
+//! The app state vocabulary: tabs, per-session state, overlays and the events
+//! the loop handles. Pure data; transitions live in `update` and I/O in `run`.
+
+use std::collections::HashMap;
+
+use lh_core::{Answer, SessionEvent};
+use tokio::sync::oneshot;
+
+use crate::{
+    approval::ApprovalView,
+    composer::{Editor, Menu},
+    config::ConfigSurface,
+    diff::Diff,
+    keymap::Keymap,
+    login::LoginFlow,
+    models::ModelPicker,
+    sessions::{SessionPicker, Tabs},
+    theme::Theme,
+    transcript::Transcript,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Focus {
+    Transcript,
+    Composer,
+}
+
+/// A live message from the engine or a command surface.
+pub enum EngineMessage {
+    Session {
+        session: String,
+        event: SessionEvent,
+    },
+    TurnFinished {
+        session: String,
+        outcome: TurnOutcome,
+    },
+    Approval {
+        request: crate::approval::ApprovalRequest,
+        answer: oneshot::Sender<Answer>,
+    },
+    SessionsLoaded(Vec<lh_core::SessionListing>),
+    ModelsLoaded {
+        provider: String,
+        models: Result<Vec<lh_core::ModelEntry>, String>,
+    },
+    ConfigLoaded {
+        keys: Vec<crate::config::KeyRow>,
+        grants: Vec<crate::config::GrantEntry>,
+    },
+    SubscriptionUrl {
+        provider: String,
+        url: Result<String, String>,
+    },
+    SubscriptionDone {
+        provider: String,
+        result: Result<(), String>,
+    },
+    CredentialDone {
+        provider: String,
+        result: Result<(), String>,
+    },
+    ConfigWritten(Result<String, String>),
+    GrantRevoked(Result<(), String>),
+    ModelSet(Result<(), String>),
+    HistoryLoaded {
+        session: String,
+        blocks: Vec<crate::transcript::Block>,
+    },
+    TreeLoaded {
+        session: String,
+        entries: Vec<TreeEntry>,
+    },
+    Rewound(Result<(), String>),
+    FilesLoaded(Vec<String>),
+}
+
+#[derive(Clone, Debug)]
+pub enum TurnOutcome {
+    Completed(usize),
+    Interrupted,
+    Failed(String),
+}
+
+pub struct SessionState {
+    pub id: String,
+    pub transcript: Transcript,
+    pub composer: Editor,
+    pub menu: Option<Menu>,
+    pub running_turn: bool,
+    pub queued: usize,
+    pub turn_started_ms: Option<i64>,
+    pub model: String,
+    pub read_only: bool,
+}
+
+impl SessionState {
+    pub fn new(id: &str, model: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            transcript: Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT),
+            composer: Editor::new(),
+            menu: None,
+            running_turn: false,
+            queued: 0,
+            turn_started_ms: None,
+            model: model.to_owned(),
+            read_only: false,
+        }
+    }
+}
+
+pub enum Overlay {
+    Approval {
+        view: ApprovalView,
+        answer: oneshot::Sender<Answer>,
+    },
+    Config(Box<ConfigSurface>),
+    SessionPicker(SessionPicker),
+    ModelPicker(ModelPicker),
+    Login(LoginFlow),
+    Help,
+    Diff { diff: Diff, scroll: usize },
+    Tree { entries: Vec<TreeEntry>, selection: crate::selection::Selection },
+    ThemePicker { selection: crate::selection::Selection },
+}
+
+#[derive(Clone, Debug)]
+pub struct TreeEntry {
+    pub ordinal: lh_core::EntryOrdinal,
+    pub label: String,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct GenerationStats {
+    pub total_output: u64,
+    pub total_duration_ms: u64,
+}
+
+impl GenerationStats {
+    pub fn rate(&self) -> Option<f64> {
+        if self.total_duration_ms == 0 || self.total_output == 0 {
+            None
+        } else {
+            Some(self.total_output as f64 / (self.total_duration_ms as f64 / 1000.0))
+        }
+    }
+
+    pub fn record(&mut self, output: u64, duration_ms: u64) {
+        self.total_output += output;
+        self.total_duration_ms += duration_ms;
+    }
+}
+
+pub struct AppState {
+    pub tabs: Tabs,
+    pub sessions: HashMap<String, SessionState>,
+    pub overlay: Option<Overlay>,
+    pub focus: Focus,
+    pub theme: Theme,
+    pub keymap: Keymap,
+    pub notifications_enabled: bool,
+    pub terminal_focused: bool,
+    pub width: u16,
+    pub height: u16,
+    pub running: bool,
+    pub status_message: Option<String>,
+    pub generation: GenerationStats,
+    pub last_notification_ms: Option<u64>,
+    pub scope_policy: crate::config::ScopePolicy,
+    pub mode: String,
+    pub workspace_name: String,
+    pub providers: Vec<crate::login::ProviderChoice>,
+    pub current_provider: String,
+    pub workspace_root: std::path::PathBuf,
+}
+
+impl AppState {
+    pub fn active_session(&self) -> Option<&SessionState> {
+        self.tabs.active_id().and_then(|id| self.sessions.get(id))
+    }
+
+    pub fn active_session_mut(&mut self) -> Option<&mut SessionState> {
+        let id = self.tabs.active_id()?.to_owned();
+        self.sessions.get_mut(&id)
+    }
+}

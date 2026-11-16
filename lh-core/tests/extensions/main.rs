@@ -101,6 +101,7 @@ impl Fixture {
                     explicit_paths: Vec::new(),
                     trust,
                 }),
+                events: Arc::new(lh_core::NullEventSink),
                 model: "stub".to_owned(),
                 thinking: 0.0,
             },

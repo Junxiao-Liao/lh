@@ -29,6 +29,7 @@ use crate::{
         RawExit, run_command,
     },
 };
+use crate::session_events::ToolProgress;
 
 /// The approval and IO capabilities an extension tool call carries. A hook
 /// dispatch supplies none, so its effect requests fail closed.
@@ -40,6 +41,7 @@ pub struct EffectContext<'a> {
     pub output: &'a OutputRecorder,
     pub interrupt: Arc<AtomicBool>,
     pub now: TimestampMs,
+    pub progress: ToolProgress,
 }
 
 pub struct EffectDispatcher<'a> {
@@ -112,6 +114,7 @@ impl EffectDispatcher<'_> {
         let command = command.to_owned();
         let working_directory = context.workspace_root.clone();
         let interrupt = Arc::clone(&context.interrupt);
+        let progress = context.progress.clone();
         let run = tokio::task::spawn_blocking(move || {
             run_command(
                 &command,
@@ -121,6 +124,7 @@ impl EffectDispatcher<'_> {
                 &spool_path,
                 DEFAULT_OUTPUT_LIMITS,
                 CommandEnvironment::Minimal,
+                Arc::new(move |tail: &str| progress.progress(tail)),
             )
         })
         .await

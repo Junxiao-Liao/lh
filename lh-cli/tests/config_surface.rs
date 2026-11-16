@@ -1,0 +1,54 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use lh_cli::config::{ConfigOutcome, ConfigSurface, KeyRow, ScopeChoice, ScopePolicy};
+use lh_core::WriteScope;
+
+#[test]
+fn the_scope_policy_remembers_the_first_choice() {
+    let mut policy = ScopePolicy::new();
+    assert!(policy.resolve(ScopeChoice::Remembered).is_err());
+    assert_eq!(policy.resolve(ScopeChoice::Project).unwrap(), WriteScope::Project);
+    assert_eq!(policy.resolve(ScopeChoice::Remembered).unwrap(), WriteScope::Project);
+    assert_eq!(policy.resolve(ScopeChoice::Global).unwrap(), WriteScope::Global);
+    assert_eq!(policy.remembered(), Some(WriteScope::Global));
+}
+
+fn keys() -> Vec<KeyRow> {
+    vec![KeyRow { name: "theme".to_owned(), value: "dark".to_owned(), source: None }]
+}
+
+#[test]
+fn editing_a_value_with_a_remembered_scope_writes_directly() {
+    let mut surface = ConfigSurface::new(keys(), Vec::new());
+    surface.start_edit();
+    surface.edit_input("light");
+    let outcome = surface.confirm_value(Some(WriteScope::Global));
+    match outcome {
+        ConfigOutcome::Write { key, value, scope } => {
+            assert_eq!(key, "theme");
+            assert_eq!(value, "darklight");
+            assert_eq!(scope, WriteScope::Global);
+        }
+        other => panic!("expected a write, got {other:?}"),
+    }
+}
+
+#[test]
+fn editing_without_a_remembered_scope_asks_for_the_scope() {
+    let mut surface = ConfigSurface::new(keys(), Vec::new());
+    surface.start_edit();
+    let outcome = surface.confirm_value(None);
+    assert!(matches!(outcome, ConfigOutcome::None));
+    assert!(surface.edit.is_some());
+    let outcome = surface.confirm_scope();
+    assert!(matches!(outcome, ConfigOutcome::Write { scope: WriteScope::Project, .. }));
+}
+
+#[test]
+fn cancel_closes_the_edit_then_the_surface() {
+    let mut surface = ConfigSurface::new(keys(), Vec::new());
+    surface.start_edit();
+    assert!(matches!(surface.cancel(), ConfigOutcome::None));
+    assert!(surface.edit.is_none());
+    assert!(matches!(surface.cancel(), ConfigOutcome::Close));
+}

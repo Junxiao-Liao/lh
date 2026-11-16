@@ -4,7 +4,7 @@ use std::{
 };
 
 use crate::{
-    configuration::{self, ConfigurationEditor, ConfigurationError, KeyEntry},
+    configuration::{self, ConfigurationError, ConfigurationWriter, KeyEntry},
     entry_tree, extensions, input_admission,
     project_state::{
         project_config_database, sessions_directory, user_auth_database, user_config_database,
@@ -148,18 +148,29 @@ pub fn build_openai_login(credentials: CredentialStore) -> OpenAiLogin {
     OpenAiLogin::new(Endpoints::default(), HttpClient::new(), credentials)
 }
 
-/// The interactive frontend's configuration authority. It is the only public
-/// constructor of a write-capable configuration handle.
-pub async fn open_interactive_configuration(
+/// The configuration write capability. It is the only public constructor of a
+/// write-capable configuration handle. The frontend supplies its own keys; the
+/// composition root assembles them with the engine's. Scope choice is frontend
+/// policy: every write through the returned writer takes an explicit scope.
+pub async fn open_configuration_writer(
     project: ProjectDatabase,
     user: UserDatabase,
-) -> Result<ConfigurationEditor, ConfigurationError> {
-    ConfigurationEditor::open(project.database, user.database, configuration_keys()).await
+    frontend_keys: Vec<KeyEntry>,
+) -> Result<ConfigurationWriter, ConfigurationError> {
+    let mut keys = configuration_keys();
+    keys.extend(frontend_keys);
+    ConfigurationWriter::open(project.database, user.database, keys).await
 }
 
 /// The typed project-grant store over the shared project connection.
 pub fn open_project_grants(project: ProjectDatabase) -> approval::ProjectGrantStore {
     approval::ProjectGrantStore::new(project.database)
+}
+
+/// Lists the workspace's sessions for the picker, newest first, without
+/// loading full histories or creating files.
+pub async fn list_sessions(workspace_root: &Path) -> Vec<session::SessionListing> {
+    session::list_sessions(&sessions_directory(workspace_root)).await
 }
 
 /// Loads extensions over the shared project connection without opening a

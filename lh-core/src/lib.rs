@@ -11,6 +11,7 @@ pub(crate) mod project_state;
 pub(crate) mod provider;
 pub(crate) mod request_construction;
 pub(crate) mod session;
+pub(crate) mod session_events;
 pub(crate) mod store;
 pub(crate) mod tools;
 
@@ -18,8 +19,7 @@ pub(crate) mod tools;
 // pub(crate), so this facade is the only public route to their types; the exact
 // minimal subset is fixed when the first frontend lands.
 pub use configuration::{
-    Configuration, ConfigurationEditor, ConfigurationError, ConfigurationKey, KeyEntry,
-    ScopeChoice, WriteScope,
+    Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, KeyEntry, WriteScope,
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::{
@@ -34,24 +34,29 @@ pub use provider::keys::{ModelKey, ThinkingKey};
 pub use provider::{
     AuthEntry, CatalogFetcher, CatalogReader, CatalogStore, Credential, CredentialStore,
     DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest, DecisionResponse,
-    DeclaredProvider, Endpoints, LoginTokens, ModelCapabilities, ModelEntry, ModelMessage,
-    ModelReference, ModelRequest, ModelResponse, OpenAiLogin, Provider, ProviderDeclaration,
-    ProviderError, ProviderErrorKind, ProviderSet, ReaderRegistry, Secret, ThinkingStyle,
-    ThinkingValue, ToolCall, ToolDefinition, Usage,
+    DeclaredProvider, Endpoints, LoginAttempt, LoginTokens, ModelCapabilities, ModelEntry,
+    ModelMessage, ModelReference, ModelRequest, ModelResponse, OpenAiLogin, Provider,
+    ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet, ReaderRegistry, Secret,
+    ThinkingStyle, ThinkingValue, ToolCall, ToolDefinition, Usage,
 };
 pub use request_construction::RequestConstructionError;
 pub use session::{
-    SessionError, SessionOwnership,
+    SessionError, SessionListing, SessionMetadata, SessionOwnership,
     turn_loop::{
         CompletedTurn, ExtensionRequest, Interrupt, SessionCapabilities, SessionRunner,
         SubmitHandle, TurnLoopError,
     },
 };
+pub use session_events::{EventSink, NullEventSink, SessionEvent, ToolOutcome, ToolProgress};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use tools::{
-    Answerer, ApprovalError, BashTool, DecisionReviewer, EffectOutcome, ExecutionOutcome,
-    ModelReviewer, OutputFileError, Reviewer, ReviewerEffortKey, ReviewerModelKey, Termination,
-    Tool, ToolCallContext, ToolRegistry, ToolResult,
+    Action, Answer, AnswerError, Answerer, ApprovalError, ApprovalMode, ApprovalModeKey,
+    ApprovalPrompt, BashTool, CommandAction, DecisionReviewer, EgressAction, EffectOutcome,
+    ExecutionLocation, ExecutionOutcome, FailClosedReviewer, GrantColumns, GrantId, GrantKind,
+    GrantRecord, GrantRow, GrantScope, ModelReviewer, OutputFileError, PathReadAction,
+    PathWriteAction, ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer,
+    ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope, Termination, Tool,
+    ToolCallContext, ToolRegistry, ToolResult, UnavailableAnswerer, Verdict, VerdictKind,
 };
 
 // Test-only access to feature internals. Not part of the frontend vocabulary.
@@ -80,6 +85,9 @@ pub mod testing {
     }
     pub mod session {
         pub use crate::session::*;
+    }
+    pub mod session_events {
+        pub use crate::session_events::*;
     }
     pub mod store {
         pub use crate::store::*;
@@ -195,10 +203,6 @@ mod tests {
             }
             .to_string(),
             "unknown configuration key approval.timeout"
-        );
-        assert_eq!(
-            ConfigurationError::ScopeRequired.to_string(),
-            "choose project or global scope before writing configuration"
         );
     }
 

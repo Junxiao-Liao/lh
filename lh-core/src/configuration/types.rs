@@ -12,22 +12,3 @@ impl WriteScope {
         }
     }
 }
-
-/// Where the next write goes. `Remembered` reuses the scope chosen by the first
-/// write in the session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScopeChoice {
-    Remembered,
-    Project,
-    Global,
-}
-
-impl ScopeChoice {
-    pub(crate) fn scope(self) -> Option<WriteScope> {
-        match self {
-            Self::Remembered => None,
-            Self::Project => Some(WriteScope::Project),
-            Self::Global => Some(WriteScope::Global),
-        }
-    }
-}

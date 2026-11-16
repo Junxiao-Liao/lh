@@ -5,6 +5,7 @@ use rust_i18n::t;
 use crate::{
     entry_tree::EntryOrdinal,
     provider::{ToolCall, ToolDefinition},
+    session_events::ToolProgress,
     store::TimestampMs,
 };
 
@@ -31,6 +32,7 @@ pub struct ToolCallContext<'a> {
     pub interrupt: Arc<AtomicBool>,
     pub approval: Approver<'a>,
     pub output: &'a OutputRecorder,
+    pub progress: ToolProgress,
 }
 
 pub struct ToolRegistry {

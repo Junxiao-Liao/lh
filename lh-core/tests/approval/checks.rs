@@ -5,6 +5,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
+use lh_core::NullEventSink;
 use lh_core::{
     bootstrap,
     testing::entry_tree::EntryOrdinal,
@@ -1045,6 +1046,7 @@ async fn the_bash_tool_returns_a_denied_result_without_running() {
             answerer: Arc::new(answerer),
             tools,
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },
@@ -1098,6 +1100,7 @@ async fn a_tool_authorizes_through_the_approver_it_is_handed() {
         interrupt: Arc::new(AtomicBool::new(false)),
         approval: gate.approver(),
         output: &output,
+        progress: lh_core::ToolProgress::new(Arc::new(NullEventSink), "call".to_owned()),
     };
     let tool = BashTool::new(&fixture.root, fixture.id.as_str());
     let result = tool.execute(&bash_call("touch marker"), &context).await;

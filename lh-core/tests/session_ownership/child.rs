@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use lh_core::NullEventSink;
 use lh_core::{
     bootstrap,
     testing::provider::{ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
@@ -34,6 +35,7 @@ pub(crate) async fn hold(root: &str, id: &str, signals: &str) {
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },
@@ -66,6 +68,7 @@ pub(crate) async fn blocked(root: &str, id: &str, signals: &str) {
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },
@@ -155,6 +158,7 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
             answerer: Arc::new(UnavailableAnswerer),
             tools,
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },

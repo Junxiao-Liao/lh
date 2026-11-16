@@ -79,6 +79,7 @@ impl Tool for ExtensionTool {
             output: context.output,
             interrupt: Arc::clone(&context.interrupt),
             now: context.now,
+            progress: context.progress.clone(),
         };
         let mut dispatcher = EffectDispatcher::new(self.declared.clone(), Some(effect_context));
         match self

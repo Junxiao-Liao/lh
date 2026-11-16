@@ -28,6 +28,7 @@ use crate::{
 pub const FLOW_NAME: &str = "openai-subscription";
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 
+#[derive(Clone)]
 pub struct OpenAiLogin {
     endpoints: Endpoints,
     http: HttpClient,

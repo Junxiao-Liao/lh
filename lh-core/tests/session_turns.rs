@@ -12,6 +12,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use lh_core::NullEventSink;
 use lh_core::{
     bootstrap,
     testing::entry_tree::{EntryKind, EntryTree, payload_text},
@@ -97,6 +98,7 @@ impl Fixture {
                 answerer: Arc::new(UnavailableAnswerer),
                 tools: ToolRegistry::new(),
                 extensions: None,
+                events: Arc::new(NullEventSink),
                 model: "stub".to_owned(),
                 thinking: 0.0,
             },
@@ -496,6 +498,7 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },
@@ -514,6 +517,7 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },

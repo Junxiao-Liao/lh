@@ -1,0 +1,218 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::{
+    collections::VecDeque,
+    path::PathBuf,
+    sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use lh_cli::app::state::{EngineMessage, TurnOutcome};
+use lh_cli::engine::{ChannelEventSink, SessionBridge};
+use lh_core::{
+    BashTool, FailClosedReviewer, ModelResponse, NullEventSink, Provider, SessionCapabilities,
+    SessionId, ToolCall, ToolRegistry, UnavailableAnswerer, Usage, bootstrap,
+    testing::provider::{ModelRequest, ProviderError},
+};
+use tokio::sync::mpsc;
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+struct Workspace {
+    root: PathBuf,
+}
+
+impl Workspace {
+    fn new() -> Self {
+        let time = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("lh-cli-flow-{}-{time}-{serial}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        lh_core::ensure_state_tree(&root).unwrap();
+        Self { root }
+    }
+
+    fn capabilities(&self, id: &str, provider: Arc<dyn Provider>, events: Arc<dyn lh_core::EventSink>) -> SessionCapabilities {
+        let mut tools = ToolRegistry::new();
+        tools.register(Arc::new(BashTool::new(&self.root, id)));
+        SessionCapabilities {
+            provider,
+            reviewer: Arc::new(FailClosedReviewer),
+            answerer: Arc::new(UnavailableAnswerer),
+            tools,
+            extensions: None,
+            events,
+            model: "stub/model".to_owned(),
+            thinking: 0.0,
+        }
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+#[derive(Clone)]
+struct ScriptedProvider {
+    responses: Arc<Mutex<VecDeque<ModelResponse>>>,
+}
+
+#[async_trait::async_trait]
+impl Provider for ScriptedProvider {
+    async fn complete(&self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+        self.responses.lock().unwrap().pop_front().ok_or_else(|| ProviderError::new("script exhausted"))
+    }
+}
+
+fn bash_call(command: &str) -> ToolCall {
+    ToolCall {
+        call_id: "c1".to_owned(),
+        tool_name: "bash".to_owned(),
+        arguments: serde_json::json!({"command": command}).to_string(),
+    }
+}
+
+struct AllowReviewer;
+
+#[async_trait::async_trait]
+impl lh_core::Reviewer for AllowReviewer {
+    async fn review(&self, _request: &lh_core::ReviewRequest<'_>) -> Result<lh_core::Verdict, lh_core::ReviewError> {
+        Ok(lh_core::Verdict::allow("test allows"))
+    }
+}
+
+async fn drain_turn(engine_rx: &mut mpsc::UnboundedReceiver<EngineMessage>) -> (Vec<lh_core::SessionEvent>, TurnOutcome) {
+    let mut events = Vec::new();
+    loop {
+        match engine_rx.recv().await.unwrap() {
+            EngineMessage::Session { event, .. } => events.push(event),
+            EngineMessage::TurnFinished { outcome, .. } => return (events, outcome),
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_session_runs_a_tool_turn_and_streams_events() {
+    let workspace = Workspace::new();
+    let id = SessionId::new("flow").unwrap();
+    let provider = ScriptedProvider {
+        responses: Arc::new(Mutex::new(VecDeque::from(vec![
+            ModelResponse { text: None, tool_calls: vec![bash_call("ls")], usage: Some(Usage { output: 5, ..Usage::default() }) },
+            ModelResponse { text: Some("done".to_owned()), tool_calls: Vec::new(), usage: Some(Usage { output: 7, ..Usage::default() }) },
+        ]))),
+    };
+    let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
+    let events = Arc::new(ChannelEventSink::new("flow", engine_tx.clone()));
+    let bridge = SessionBridge::open(
+        &workspace.root,
+        bootstrap::open_project_database(&workspace.root),
+        &id,
+        workspace.capabilities("flow", Arc::new(provider), events),
+        engine_tx,
+    )
+    .await
+    .unwrap();
+
+    bridge.submit("list the files").await.unwrap();
+    let (events, outcome) = drain_turn(&mut engine_rx).await;
+    assert!(matches!(outcome, TurnOutcome::Completed(1)));
+    assert!(events.iter().any(|event| matches!(event, lh_core::SessionEvent::ToolCallStarted { .. })));
+    assert!(events.iter().any(|event| matches!(event, lh_core::SessionEvent::ToolResultStored { .. })));
+    assert!(events.iter().any(|event| matches!(event, lh_core::SessionEvent::AssistantMessage { text, .. } if text == "done")));
+    bridge.close().await;
+}
+
+#[tokio::test]
+async fn a_session_resumes_with_its_history() {
+    let workspace = Workspace::new();
+    let id = SessionId::new("resume").unwrap();
+    let provider = ScriptedProvider {
+        responses: Arc::new(Mutex::new(VecDeque::from(vec![ModelResponse {
+            text: Some("first reply".to_owned()),
+            tool_calls: Vec::new(),
+            usage: None,
+        }]))),
+    };
+    let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
+    let events = Arc::new(ChannelEventSink::new("resume", engine_tx.clone()));
+    let bridge = SessionBridge::open(
+        &workspace.root,
+        bootstrap::open_project_database(&workspace.root),
+        &id,
+        workspace.capabilities("resume", Arc::new(provider), events),
+        engine_tx.clone(),
+    )
+    .await
+    .unwrap();
+    bridge.submit("hello").await.unwrap();
+    drain_turn(&mut engine_rx).await;
+    bridge.close().await;
+    drop(bridge);
+
+    // Reopen the same session: history is durable.
+    let provider = ScriptedProvider { responses: Arc::new(Mutex::new(VecDeque::new())) };
+    let bridge = SessionBridge::open(
+        &workspace.root,
+        bootstrap::open_project_database(&workspace.root),
+        &id,
+        workspace.capabilities("resume", Arc::new(provider), Arc::new(NullEventSink)),
+        engine_tx,
+    )
+    .await
+    .unwrap();
+    let page = bridge.runner().history_page(None, std::num::NonZeroU16::new(50).unwrap()).await.unwrap();
+    assert!(page.iter().any(|entry| entry.kind == lh_core::EntryKind::AssistantMessage));
+    assert_eq!(bridge.runner().metadata().await.unwrap().title.as_deref(), Some("hello"));
+    bridge.close().await;
+}
+
+#[tokio::test]
+async fn interrupt_stops_a_running_turn() {
+    let workspace = Workspace::new();
+    let id = SessionId::new("interrupt").unwrap();
+    // A provider that never returns until interrupted would hang; instead use a
+    // long-running bash command and interrupt it.
+    let provider = ScriptedProvider {
+        responses: Arc::new(Mutex::new(VecDeque::from(vec![
+            ModelResponse { text: None, tool_calls: vec![bash_call("sleep 30")], usage: None },
+            ModelResponse { text: Some("after".to_owned()), tool_calls: Vec::new(), usage: None },
+        ]))),
+    };
+    let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
+    let events = Arc::new(ChannelEventSink::new("interrupt", engine_tx.clone()));
+    let mut tools = ToolRegistry::new();
+    tools.register(Arc::new(BashTool::new(&workspace.root, "interrupt")));
+    let capabilities = SessionCapabilities {
+        provider: Arc::new(provider),
+        reviewer: Arc::new(AllowReviewer),
+        answerer: Arc::new(UnavailableAnswerer),
+        tools,
+        extensions: None,
+        events,
+        model: "stub/model".to_owned(),
+        thinking: 0.0,
+    };
+    let bridge = SessionBridge::open(
+        &workspace.root,
+        bootstrap::open_project_database(&workspace.root),
+        &id,
+        capabilities,
+        engine_tx,
+    )
+    .await
+    .unwrap();
+    bridge.submit("run a long command").await.unwrap();
+    // Wait for the tool to start, then interrupt.
+    loop {
+        if let EngineMessage::Session { event: lh_core::SessionEvent::ToolCallStarted { .. }, .. } = engine_rx.recv().await.unwrap() {
+            break;
+        }
+    }
+    bridge.interrupt();
+    let (_events, outcome) = drain_turn(&mut engine_rx).await;
+    assert!(matches!(outcome, TurnOutcome::Interrupted));
+    bridge.close().await;
+}

@@ -1,14 +1,18 @@
-use std::sync::{Arc, atomic::Ordering};
+use std::{
+    num::NonZeroU16,
+    sync::{Arc, atomic::Ordering},
+};
 
 use crate::{
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, EntryTreeError, MessageEntry, text_payload},
     input_admission::{ClaimedInput, DurableInput},
     provider::ModelResponse,
     request_construction::build,
-    session::ensure_title,
+    session::{SessionMetadata, ensure_title},
+    session_events::{SessionEvent, ToolOutcome, ToolProgress},
     store::TimestampMs,
     tools::{
-        EffectOutcome, ExecutionOutcome, Termination, ToolCallContext, ToolResult,
+        EffectOutcome, ExecutionOutcome, SessionGrants, Termination, ToolCallContext, ToolResult,
         tool_call_payload, tool_result_payload,
     },
 };
@@ -53,9 +57,72 @@ impl SessionRunner {
         )
     }
 
+    pub async fn metadata(&self) -> Result<SessionMetadata, TurnLoopError> {
+        self.engine
+            .session
+            .metadata()
+            .await
+            .map_err(TurnLoopError::Session)
+    }
+
+    pub async fn history_page(
+        &self,
+        after: Option<EntryOrdinal>,
+        limit: NonZeroU16,
+    ) -> Result<Vec<MessageEntry>, TurnLoopError> {
+        self.engine
+            .entry_tree
+            .entries_after(after, limit)
+            .await
+            .map_err(TurnLoopError::EntryTree)
+    }
+
+    pub async fn active_leaf(&self) -> Result<Option<EntryOrdinal>, TurnLoopError> {
+        self.engine
+            .entry_tree
+            .active_leaf()
+            .await
+            .map_err(TurnLoopError::EntryTree)
+    }
+
+    /// Moves the active leaf (conversation undo). Files and external effects
+    /// are untouched; this rewinds the conversation only.
+    pub async fn set_active_leaf(
+        &self,
+        leaf: Option<EntryOrdinal>,
+        now: TimestampMs,
+    ) -> Result<(), TurnLoopError> {
+        self.engine
+            .entry_tree
+            .set_active_leaf(leaf, now)
+            .await
+            .map_err(TurnLoopError::EntryTree)
+    }
+
+    pub fn session_grants(&self) -> SessionGrants {
+        SessionGrants::new(&self.engine.database)
+    }
+
+    /// Persists the session model and applies it to the next request. The
+    /// shared field lets a running session switch models without reassembly.
+    pub async fn set_model(&self, model: &str, now: TimestampMs) -> Result<(), TurnLoopError> {
+        self.engine
+            .session
+            .set_model(model, now)
+            .await
+            .map_err(TurnLoopError::Session)?;
+        let mut current = self
+            .engine
+            .model
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *current = model.to_owned();
+        Ok(())
+    }
+
     pub async fn run_turns(
         &self,
-        now: &mut dyn FnMut() -> TimestampMs,
+        now: &mut (dyn FnMut() -> TimestampMs + Send),
     ) -> Result<Vec<CompletedTurn>, TurnLoopError> {
         self.engine.interrupt_state.store(false, Ordering::Relaxed);
         reconcile_lost_results(&self.engine.entry_tree, now).await?;
@@ -97,8 +164,9 @@ impl SessionRunner {
     async fn run_turn(
         &self,
         claimed: Vec<ClaimedInput>,
-        now: &mut dyn FnMut() -> TimestampMs,
+        now: &mut (dyn FnMut() -> TimestampMs + Send),
     ) -> Result<Option<CompletedTurn>, TurnLoopError> {
+        self.engine.events.emit(SessionEvent::TurnStarted);
         let mut user_entries: Vec<MessageEntry> =
             claimed.iter().map(|input| input.entry.clone()).collect();
         let mut leaf = claimed[claimed.len() - 1].entry.ordinal;
@@ -130,17 +198,26 @@ impl SessionRunner {
             let mut request = build(&self.engine.entry_tree, leaf, start)
                 .await
                 .map_err(TurnLoopError::RequestConstruction)?;
-            request.model = self.engine.model.clone();
+            request.model = self
+                .engine
+                .model
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
             request.thinking = self.engine.thinking;
             request.tools = self.engine.tools.definitions();
+            let request_start = now();
+            let response = self.engine.provider.complete(&request).await;
+            let duration_ms = now().0.saturating_sub(request_start.0).max(0) as u64;
             let ModelResponse {
-                text, tool_calls, ..
-            } = self
-                .engine
-                .provider
-                .complete(&request)
-                .await
-                .map_err(TurnLoopError::Provider)?;
+                text,
+                tool_calls,
+                usage,
+            } = response.map_err(TurnLoopError::Provider)?;
+            self.engine.events.emit(SessionEvent::RequestCompleted {
+                usage,
+                duration_ms,
+            });
             if tool_calls.is_empty() {
                 let text = text.unwrap_or_default();
                 let assistant_entry = self
@@ -153,12 +230,19 @@ impl SessionRunner {
                     )
                     .await
                     .map_err(TurnLoopError::EntryTree)?;
+                self.engine.events.emit(SessionEvent::AssistantMessage {
+                    ordinal: assistant_entry.ordinal,
+                    text: text.clone(),
+                });
                 let boundary_entry = self
                     .engine
                     .entry_tree
                     .append(EntryKind::TurnBoundary, "{}", now())
                     .await
                     .map_err(TurnLoopError::EntryTree)?;
+                self.engine.events.emit(SessionEvent::TurnBoundary {
+                    ordinal: boundary_entry.ordinal,
+                });
                 return Ok(Some(CompletedTurn {
                     user_entries,
                     assistant_entry,
@@ -166,7 +250,7 @@ impl SessionRunner {
                 }));
             }
             if let Some(text) = text.filter(|text| !text.is_empty()) {
-                leaf = self
+                let assistant_entry = self
                     .engine
                     .entry_tree
                     .append(
@@ -175,8 +259,12 @@ impl SessionRunner {
                         now(),
                     )
                     .await
-                    .map_err(TurnLoopError::EntryTree)?
-                    .ordinal;
+                    .map_err(TurnLoopError::EntryTree)?;
+                self.engine.events.emit(SessionEvent::AssistantMessage {
+                    ordinal: assistant_entry.ordinal,
+                    text: text.clone(),
+                });
+                leaf = assistant_entry.ordinal;
             }
             let mut interrupted = false;
             for call in tool_calls {
@@ -195,18 +283,28 @@ impl SessionRunner {
                     )
                     .await
                     .map_err(TurnLoopError::EntryTree)?;
+                self.engine.events.emit(SessionEvent::ToolCallStarted {
+                    ordinal: entry.ordinal,
+                    call_id: call.call_id.clone(),
+                    tool_name: call.tool_name.clone(),
+                    operation: call.arguments.clone(),
+                });
+                let tool_start = now();
                 let result = if let Some(reason) =
                     super::hooks::before_tool_call(&self.engine, &call.tool_name, &call.arguments)
                         .await
                 {
                     hook_denied_result(&call, &reason)
                 } else {
+                    let progress =
+                        ToolProgress::new(Arc::clone(&self.engine.events), call.call_id.clone());
                     let context = ToolCallContext {
                         call_entry: entry.ordinal,
                         now: now(),
                         interrupt: Arc::clone(&self.engine.interrupt_state),
                         approval: self.engine.approval.approver(),
                         output: &self.engine.output_recorder,
+                        progress,
                     };
                     let result = self.engine.tools.execute(&call, &context).await;
                     super::hooks::after_tool_result(&self.engine, &call.tool_name, &result).await;
@@ -223,6 +321,15 @@ impl SessionRunner {
                     )
                     .await
                     .map_err(TurnLoopError::EntryTree)?;
+                self.engine.events.emit(SessionEvent::ToolResultStored {
+                    ordinal: result_entry.ordinal,
+                    call_id: result.call_id.clone(),
+                    tool_name: result.tool_name.clone(),
+                    outcome: tool_outcome(&result),
+                    bounded_output: result.bounded_output.clone(),
+                    output_file: result.output_file.as_ref().map(|file| file.path.clone()),
+                    duration_ms: now().0.saturating_sub(tool_start.0).max(0) as u64,
+                });
                 leaf = result_entry.ordinal;
                 if matches!(result.termination, Some(Termination::Interrupted)) {
                     interrupted = true;
@@ -266,6 +373,18 @@ impl SessionRunner {
             .await
             .map_err(TurnLoopError::LiveContext)?;
         Ok(root)
+    }
+}
+
+fn tool_outcome(result: &ToolResult) -> ToolOutcome {
+    if matches!(result.termination, Some(Termination::Interrupted)) {
+        return ToolOutcome::Interrupted;
+    }
+    match result.execution_outcome {
+        ExecutionOutcome::Completed => ToolOutcome::Completed,
+        ExecutionOutcome::Failed => ToolOutcome::Failed,
+        ExecutionOutcome::Rejected => ToolOutcome::Rejected,
+        ExecutionOutcome::Running | ExecutionOutcome::Unknown => ToolOutcome::Unknown,
     }
 }
 

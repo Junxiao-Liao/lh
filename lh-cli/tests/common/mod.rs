@@ -1,0 +1,41 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(dead_code)]
+
+pub mod pty;
+
+use std::collections::HashMap;
+
+use lh_cli::app::state::{AppState, Focus, GenerationStats, SessionState};
+use lh_cli::config::ScopePolicy;
+use lh_cli::keymap::Keymap;
+use lh_cli::sessions::Tabs;
+use lh_cli::theme::builtin;
+
+pub fn test_state() -> AppState {
+    let mut tabs = Tabs::new();
+    tabs.open("test", "test session");
+    let mut sessions = HashMap::new();
+    sessions.insert("test".to_owned(), SessionState::new("test", "stub/model"));
+    AppState {
+        tabs,
+        sessions,
+        overlay: None,
+        focus: Focus::Composer,
+        theme: builtin("dark").unwrap(),
+        keymap: Keymap::defaults(),
+        notifications_enabled: false,
+        terminal_focused: true,
+        width: 80,
+        height: 24,
+        running: true,
+        status_message: None,
+        generation: GenerationStats::default(),
+        last_notification_ms: None,
+        scope_policy: ScopePolicy::new(),
+        mode: "manual".to_owned(),
+        workspace_name: "workspace".to_owned(),
+        providers: Vec::new(),
+        current_provider: "stub".to_owned(),
+        workspace_root: std::env::temp_dir(),
+    }
+}

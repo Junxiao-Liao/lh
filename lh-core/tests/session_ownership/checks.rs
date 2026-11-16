@@ -2,6 +2,7 @@
 
 use std::{future::Future, pin::Pin, sync::Arc, thread, time::Duration};
 
+use lh_core::NullEventSink;
 use lh_core::{
     bootstrap,
     testing::entry_tree::{EntryKind, payload_text},
@@ -59,6 +60,7 @@ async fn a_second_process_is_refused_while_the_owner_holds() -> Result<(), Strin
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },
@@ -83,6 +85,7 @@ async fn a_second_process_is_refused_while_the_owner_holds() -> Result<(), Strin
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },
@@ -122,6 +125,7 @@ async fn killed_owner_loses_no_admitted_input() -> Result<(), String> {
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },
@@ -201,6 +205,7 @@ async fn mid_turn_kill_leaves_an_honest_incomplete_turn() -> Result<(), String> 
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },
@@ -296,6 +301,7 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
             answerer: Arc::new(UnavailableAnswerer),
             tools: ToolRegistry::new(),
             extensions: None,
+            events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
         },

@@ -1,0 +1,11 @@
+pub(super) const SCOPE_REQUIRED: &str = "config.scope_required";
+pub(super) const TITLE: &str = "config.title";
+pub(super) const KEYS_VIEW: &str = "config.keys_view";
+pub(super) const GRANTS_VIEW: &str = "config.grants_view";
+pub(super) const EDIT_PROMPT: &str = "config.edit_prompt";
+pub(super) const SCOPE_PROMPT: &str = "config.scope_prompt";
+pub(super) const EMPTY: &str = "config.empty";
+pub const WRITE_FAILED: &str = "config.write_failed";
+pub const REVOKE_FAILED: &str = "config.revoke_failed";
+pub const REVOKED: &str = "config.revoked";
+pub const SAVED: &str = "config.saved";

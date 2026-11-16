@@ -14,6 +14,7 @@ use super::super::results::{OutputLimits, OutputSpool, OutputTail};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const OUTPUT_IDLE_GRACE: Duration = Duration::from_millis(100);
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 const READ_CHUNK: usize = 8 * 1024;
 
 #[cfg(unix)]
@@ -64,8 +65,14 @@ struct Capture {
     spool_failed: bool,
     closed_pipes: u8,
     last_write: Instant,
+    last_emit: Instant,
 }
 
+/// A live output observer: called with the current tail window at most once per
+/// progress interval while the command runs. It must not block.
+pub type ProgressFn = Arc<dyn Fn(&str) + Send + Sync>;
+
+#[allow(clippy::too_many_arguments)]
 pub fn run_command(
     command: &str,
     working_directory: &Path,
@@ -74,6 +81,7 @@ pub fn run_command(
     spool_path: &Path,
     limits: OutputLimits,
     environment: CommandEnvironment,
+    progress: ProgressFn,
 ) -> RawRun {
     if interrupt.load(Ordering::Relaxed) {
         return RawRun {
@@ -100,8 +108,9 @@ pub fn run_command(
         spool_failed: false,
         closed_pipes: 0,
         last_write: Instant::now(),
+        last_emit: Instant::now(),
     }));
-    let pipes = spawn_readers(&mut child, Arc::clone(&capture), spool_path);
+    let pipes = spawn_readers(&mut child, Arc::clone(&capture), spool_path, progress);
     let exit = wait_for_exit(&mut child, timeout, interrupt);
     drain_readers(&capture, pipes);
     let mut capture = capture
@@ -134,15 +143,25 @@ fn spawn(
     builder.spawn()
 }
 
-fn spawn_readers(child: &mut Child, capture: Arc<Mutex<Capture>>, spool_path: &Path) -> u8 {
+fn spawn_readers(
+    child: &mut Child,
+    capture: Arc<Mutex<Capture>>,
+    spool_path: &Path,
+    progress: ProgressFn,
+) -> u8 {
     let mut pipes = 0;
     if let Some(stream) = child.stdout.take() {
         pipes += 1;
-        spawn_reader(stream, Arc::clone(&capture), spool_path.to_path_buf());
+        spawn_reader(
+            stream,
+            Arc::clone(&capture),
+            spool_path.to_path_buf(),
+            Arc::clone(&progress),
+        );
     }
     if let Some(stream) = child.stderr.take() {
         pipes += 1;
-        spawn_reader(stream, Arc::clone(&capture), spool_path.to_path_buf());
+        spawn_reader(stream, Arc::clone(&capture), spool_path.to_path_buf(), progress);
     }
     pipes
 }
@@ -151,6 +170,7 @@ fn spawn_reader(
     mut stream: impl Read + Send + 'static,
     capture: Arc<Mutex<Capture>>,
     spool_path: PathBuf,
+    progress: ProgressFn,
 ) {
     thread::spawn(move || {
         let mut buffer = vec![0; READ_CHUNK];
@@ -180,6 +200,11 @@ fn spawn_reader(
                     }
                     capture.tail.trim();
                     capture.last_write = Instant::now();
+                    if capture.last_emit.elapsed() >= PROGRESS_INTERVAL {
+                        let window = String::from_utf8_lossy(capture.tail.window()).into_owned();
+                        progress(&window);
+                        capture.last_emit = Instant::now();
+                    }
                 }
             }
         }
@@ -288,6 +313,7 @@ mod tests {
             &std::env::temp_dir().join("unused-spool.log"),
             limits,
             CommandEnvironment::Inherited,
+            Arc::new(|_| {}),
         )
     }
 
@@ -386,8 +412,40 @@ mod tests {
             &std::env::temp_dir().join("unused-spool.log"),
             limits,
             CommandEnvironment::Inherited,
+            Arc::new(|_| {}),
         );
         assert!(matches!(run.exit, RawExit::SpawnFailed { .. }));
+    }
+
+    #[test]
+    fn progress_reports_the_live_tail() {
+        let interrupt = AtomicBool::new(false);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let observer = Arc::clone(&seen);
+        let limits = OutputLimits {
+            max_lines: 2000,
+            max_bytes: 50 * 1024,
+        };
+        let run = run_command(
+            "echo first; sleep 0.4; echo second",
+            std::env::temp_dir().as_path(),
+            Duration::from_secs(30),
+            &interrupt,
+            &std::env::temp_dir().join("unused-progress-spool.log"),
+            limits,
+            CommandEnvironment::Inherited,
+            Arc::new(move |tail: &str| {
+                if let Ok(mut seen) = observer.lock() {
+                    seen.push(tail.to_owned());
+                }
+            }),
+        );
+        assert!(matches!(run.exit, RawExit::Exited { code: 0 }));
+        let seen = seen.lock().unwrap();
+        assert!(
+            seen.iter().any(|tail| tail.contains("first")),
+            "progress must report the running tail: {seen:?}"
+        );
     }
 
     #[cfg(unix)]

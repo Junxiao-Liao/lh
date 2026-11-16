@@ -1,0 +1,56 @@
+//! The command registry. Only commands whose mechanisms exist are registered;
+//! the rest arrive with their subsystems and stay hidden until then. Each
+//! command names its argument shape so the surface asks in the right order.
+
+use super::strings;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArgShape {
+    /// Opens a surface; no typed argument.
+    None,
+    /// Free-form text.
+    Text,
+    /// A filtered selection; no typed choice.
+    Selection,
+    /// A selection first, then free-form text.
+    ChoiceThenText,
+    /// A short name or the selector.
+    NameOrSelection,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Command {
+    pub name: &'static str,
+    pub description_key: &'static str,
+    pub args: ArgShape,
+}
+
+/// The commands available in this build. `/btw`, `/compact` and `/context`
+/// arrive with 2.3; `/subtask` and `/workflow` with 2.7; `/fork` and `/clone`
+/// once branch storage exists; `/export` once its mechanism is built.
+pub fn registry() -> Vec<Command> {
+    vec![
+        Command { name: "login", description_key: strings::LOGIN, args: ArgShape::ChoiceThenText },
+        Command { name: "logout", description_key: strings::LOGOUT, args: ArgShape::Selection },
+        Command { name: "model", description_key: strings::MODEL, args: ArgShape::Selection },
+        Command { name: "config", description_key: strings::CONFIG, args: ArgShape::None },
+        Command { name: "session", description_key: strings::SESSION, args: ArgShape::Text },
+        Command { name: "new", description_key: strings::NEW, args: ArgShape::None },
+        Command { name: "resume", description_key: strings::RESUME, args: ArgShape::None },
+        Command { name: "tree", description_key: strings::TREE, args: ArgShape::None },
+        Command { name: "theme", description_key: strings::THEME, args: ArgShape::NameOrSelection },
+        Command { name: "help", description_key: strings::HELP, args: ArgShape::None },
+        Command { name: "copy", description_key: strings::COPY, args: ArgShape::None },
+    ]
+}
+
+pub fn find(name: &str) -> Option<Command> {
+    registry().into_iter().find(|command| command.name == name)
+}
+
+pub fn names() -> Vec<String> {
+    registry()
+        .into_iter()
+        .map(|command| format!("/{}", command.name))
+        .collect()
+}

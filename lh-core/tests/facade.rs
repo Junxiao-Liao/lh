@@ -6,25 +6,29 @@
 #[allow(unused_imports)]
 use lh_core::bootstrap::{
     AuthDatabase, ProjectDatabase, UserDatabase, build_catalog_fetcher, build_decision_provider,
-    build_openai_login, build_provider, build_provider_set, open_auth_database, open_catalog_store,
-    open_credential_store, open_interactive_configuration, open_project_database,
+    build_openai_login, build_provider, build_provider_set, list_sessions, open_auth_database,
+    open_catalog_store, open_credential_store, open_configuration_writer, open_project_database,
     open_project_grants, open_runner, open_session, open_user_database,
 };
 #[allow(unused_imports)]
 use lh_core::{
-    Answerer, ApprovalError, AuthEntry, BashTool, CatalogFetcher, CatalogReader, CatalogStore,
-    CompletedTurn, Configuration, ConfigurationEditor, ConfigurationError, ConfigurationKey,
-    Credential, CredentialStore, DatabaseError, DecisionChoice, DecisionModel, DecisionProvider,
-    DecisionRequest, DecisionResponse, DecisionReviewer, DeclaredProvider, EffectOutcome,
-    Endpoints, EntryKind, EntryOrdinal, EntryTreeError, ExecutionOutcome, InputAdmissionError,
+    Action, Answer, AnswerError, Answerer, ApprovalError, ApprovalPrompt, AuthEntry, BashTool,
+    CatalogFetcher, CatalogReader, CatalogStore, CommandAction, CompletedTurn, Configuration,
+    ConfigurationError, ConfigurationKey, ConfigurationWriter, Credential, CredentialStore,
+    DatabaseError, DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest,
+    DecisionResponse, DecisionReviewer, DeclaredProvider, EgressAction, EffectOutcome, Endpoints,
+    EntryKind, EntryOrdinal, EntryTreeError, EventSink, ExecutionLocation, ExecutionOutcome,
+    GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope, InputAdmissionError,
     Interrupt, KeyEntry, LoginTokens, MessageEntry, ModelCapabilities, ModelEntry, ModelKey,
-    ModelMessage, ModelReference, ModelRequest, ModelResponse, ModelReviewer, OpenAiLogin,
-    OutputFileError, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet,
-    ReaderRegistry, RequestConstructionError, Reviewer, ReviewerEffortKey, ReviewerModelKey,
-    ScopeChoice, Secret, SessionCapabilities, SessionDatabase, SessionError, SessionId,
-    SessionOwnership, SessionRunner, StateError, SubmitHandle, Termination, ThinkingKey,
-    ThinkingStyle, ThinkingValue, TimestampMs, Tool, ToolCall, ToolCallContext, ToolDefinition,
-    ToolRegistry, ToolResult, TurnLoopError, Usage, WriteScope, ensure_state_tree,
+    ModelMessage, ModelReference, ModelRequest, ModelResponse, ModelReviewer, NullEventSink,
+    OpenAiLogin, OutputFileError, PathReadAction, PathWriteAction, ProjectGrantError,
+    ProjectGrantStore, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet,
+    ReaderRegistry, RequestConstructionError, Reviewer, ReviewerEffortKey, ReviewerModelKey, Secret,
+    SessionCapabilities, SessionDatabase, SessionError, SessionEvent, SessionGrants, SessionId,
+    SessionListing, SessionMetadata, SessionOwnership, SessionRunner, StateError, StoredGrantScope,
+    SubmitHandle, Termination, ThinkingKey, ThinkingStyle, ThinkingValue, TimestampMs, Tool,
+    ToolCall, ToolCallContext, ToolDefinition, ToolOutcome, ToolProgress, ToolRegistry, ToolResult,
+    TurnLoopError, Usage, Verdict, VerdictKind, WriteScope, ensure_state_tree,
     resolve_workspace_root, sessions_directory,
 };
 

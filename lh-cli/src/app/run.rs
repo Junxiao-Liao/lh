@@ -1,0 +1,407 @@
+//! The runtime loop: draws frames, multiplexes terminal input, engine messages
+//! and a tick, runs the pure transitions and executes the resulting effects
+//! against the engine and the core stores.
+
+use std::time::Duration;
+
+use lh_core::{EntryKind, MessageEntry, ToolCall, ToolResult, WriteScope};
+use ratatui::{Terminal, backend::Backend};
+use tokio::sync::mpsc;
+
+use super::{effect::Effect, state::*, update::{Event, update}};
+use crate::{
+    config::{self, KeyRow},
+    engine::now_ms,
+    login, models, notifications, render,
+    sessions,
+    startup::Handles,
+    terminal::Input,
+    theme,
+    transcript::{Block, RenderCache, ToolStatus},
+};
+
+const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
+    Some(value) => value,
+    None => std::num::NonZeroU16::MIN,
+};
+
+pub async fn run<B: Backend>(
+    terminal: &mut Terminal<B>,
+    mut state: AppState,
+    mut handles: Handles,
+    mut input_rx: mpsc::UnboundedReceiver<Input>,
+    mut engine_rx: mpsc::UnboundedReceiver<EngineMessage>,
+) -> Result<(), String> {
+    let mut cache = RenderCache::new();
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    while state.running {
+        terminal
+            .draw(|frame| render::draw(frame, &state, &mut cache))
+            .map_err(|error| error.to_string())?;
+        let event = tokio::select! {
+            Some(input) = input_rx.recv() => Event::Input(input),
+            Some(message) = engine_rx.recv() => Event::Engine(message),
+            _ = tick.tick() => Event::Tick,
+        };
+        let effects = update(&mut state, event);
+        execute(effects, &mut state, &mut handles).await;
+    }
+    for bridge in handles.bridges.values() {
+        bridge.close().await;
+    }
+    Ok(())
+}
+
+async fn execute(effects: Vec<Effect>, state: &mut AppState, handles: &mut Handles) {
+    for effect in effects {
+        execute_one(effect, state, handles).await;
+    }
+}
+
+async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles) {
+    match effect {
+        Effect::Submit { session, text } => {
+            if let Err(error) = handles.open_session(&session).await {
+                state.status_message = Some(error);
+                return;
+            }
+            if let Some(bridge) = handles.bridges.get(&session) {
+                if let Some(session_state) = state.sessions.get_mut(&session) {
+                    session_state.turn_started_ms = Some(now_ms().0);
+                }
+                if let Err(error) = bridge.submit(&text).await {
+                    state.status_message = Some(error);
+                }
+            }
+        }
+        Effect::Interrupt { session } => {
+            if let Some(bridge) = handles.bridges.get(&session) {
+                bridge.interrupt();
+            }
+        }
+        Effect::OpenSession { id } => {
+            if let Err(error) = handles.open_session(&id).await {
+                state.status_message = Some(error);
+                return;
+            }
+            let blocks = load_history(handles, &id).await;
+            let model = handles.default_model.clone().unwrap_or_else(|| "no model".to_owned());
+            let session_state = state
+                .sessions
+                .entry(id.clone())
+                .or_insert_with(|| SessionState::new(&id, &model));
+            session_state.transcript = crate::transcript::Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
+            for block in blocks {
+                session_state.transcript.push(block);
+            }
+            state.tabs.open(&id, "");
+            state.overlay = None;
+        }
+        Effect::NewSession => {
+            let id = format!("s-{}", now_ms().0);
+            let model = handles.default_model.clone().unwrap_or_else(|| "no model".to_owned());
+            state.sessions.insert(id.clone(), SessionState::new(&id, &model));
+            state.tabs.open(&id, "");
+            state.overlay = None;
+        }
+        Effect::CloseSession { id } => {
+            if let Some(bridge) = handles.bridges.remove(&id) {
+                bridge.close().await;
+            }
+            state.sessions.remove(&id);
+            if let Some(index) = state.tabs.entries().iter().position(|entry| entry.id == id) {
+                state.tabs.close(index);
+            }
+            if state.tabs.is_empty() {
+                state.running = false;
+            }
+        }
+        Effect::WriteConfig { key, value, scope } => {
+            let result = handles
+                .writer
+                .set(&key, &value, scope, now_ms())
+                .await
+                .map(|_| rust_i18n::t!("config.saved", key = key.as_str(), scope = scope.as_str()).to_string())
+                .map_err(|error| error.to_string());
+            refresh_config_state(state, handles);
+            let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
+        }
+        Effect::ResetConfig { key, scope } => {
+            let result = handles
+                .writer
+                .reset(&key, scope)
+                .await
+                .map(|_| rust_i18n::t!("config.saved", key = key.as_str(), scope = scope.as_str()).to_string())
+                .map_err(|error| error.to_string());
+            refresh_config_state(state, handles);
+            let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
+        }
+        Effect::RevokeGrant(entry) => {
+            let session_grants = active_session_grants(handles, state);
+            let result = match session_grants {
+                Some(session_grants) => {
+                    config::revoke_grant(&handles.project_grants, &session_grants, &entry).await
+                }
+                None => Err("no active session for session grants".to_owned()),
+            };
+            let _ = handles.engine_tx.send(EngineMessage::GrantRevoked(result));
+        }
+        Effect::StoreApiKey { provider, key } => {
+            let result = login::store_api_key(&handles.credentials, &provider, &key, now_ms()).await;
+            let _ = handles.engine_tx.send(EngineMessage::CredentialDone { provider, result });
+        }
+        Effect::RemoveCredential { provider, method } => {
+            let result = login::remove(&handles.credentials, &provider, &method).await;
+            let _ = handles.engine_tx.send(EngineMessage::CredentialDone { provider, result });
+        }
+        Effect::BeginSubscription { provider, method } => {
+            let saved = login::saved_tokens(&handles.credentials, &provider, &method).await;
+            match login::begin_subscription(&handles.login, saved.as_ref()).await {
+                Ok(attempt) => {
+                    let url = attempt.authorize_url.clone();
+                    let _ = handles.engine_tx.send(EngineMessage::SubscriptionUrl { provider: provider.clone(), url: Ok(url) });
+                    let login_handle = handles.login.clone();
+                    let engine_tx = handles.engine_tx.clone();
+                    tokio::spawn(async move {
+                        let result = login::complete_subscription(&login_handle, attempt, &provider, now_ms()).await;
+                        let _ = engine_tx.send(EngineMessage::SubscriptionDone { provider, result });
+                    });
+                }
+                Err(error) => {
+                    let _ = handles.engine_tx.send(EngineMessage::SubscriptionUrl { provider, url: Err(error) });
+                }
+            }
+        }
+        Effect::SetModel { session, reference } => {
+            let result = match handles.bridges.get(&session) {
+                Some(bridge) => bridge.runner().set_model(&reference, now_ms()).await.map_err(|error| error.to_string()),
+                None => Ok(()),
+            };
+            if result.is_ok() {
+                handles.default_model = Some(reference.clone());
+                state.current_provider = reference.split('/').next().unwrap_or("").to_owned();
+                if let Some(session_state) = state.sessions.get_mut(&session) {
+                    session_state.model = reference.clone();
+                }
+            }
+            let _ = handles.engine_tx.send(EngineMessage::ModelSet(result));
+        }
+        Effect::LoadModels { provider } => {
+            let models = match handles.providers.get(&provider) {
+                Some(declaration) => {
+                    models::load_models(&handles.catalog, declaration, &handles.credentials, now_ms()).await
+                }
+                None => Err(format!("unknown provider {provider}")),
+            };
+            let _ = handles.engine_tx.send(EngineMessage::ModelsLoaded { provider, models });
+        }
+        Effect::LoadSessions => {
+            let listings = sessions::load(&handles.workspace_root).await;
+            let _ = handles.engine_tx.send(EngineMessage::SessionsLoaded(listings));
+        }
+        Effect::LoadConfig => {
+            let keys = config_keys(handles);
+            let grants = match active_session_grants(handles, state) {
+                Some(session_grants) => config::load_grants(&handles.project_grants, &session_grants).await,
+                None => config::load_project_grants(&handles.project_grants).await,
+            };
+            let _ = handles.engine_tx.send(EngineMessage::ConfigLoaded { keys, grants });
+        }
+        Effect::LoadTree { session } => {
+            let entries = load_tree(handles, &session).await;
+            let _ = handles.engine_tx.send(EngineMessage::TreeLoaded { session, entries });
+        }
+        Effect::Rewind { session, ordinal } => {
+            let result = match handles.bridges.get(&session) {
+                Some(bridge) => bridge.runner().set_active_leaf(Some(ordinal), now_ms()).await.map_err(|error| error.to_string()),
+                None => Err("no active session".to_owned()),
+            };
+            let _ = handles.engine_tx.send(EngineMessage::Rewound(result));
+        }
+        Effect::LoadFiles { prefix } => {
+            let files = crate::composer::complete_files(&handles.workspace_root, &prefix, 50);
+            let _ = handles.engine_tx.send(EngineMessage::FilesLoaded(files));
+        }
+        Effect::Notify { message } => {
+            let _ = notifications::emit(&message);
+        }
+        Effect::Copy { text } => {
+            let _ = copy_osc52(&text);
+        }
+        Effect::RefreshTheme { name } => {
+            let (new_theme, diagnostic) = theme::active_theme(&handles.workspace_root, &name);
+            state.theme = new_theme;
+            state.status_message = diagnostic;
+            let scope = state.scope_policy.remembered().unwrap_or(WriteScope::Global);
+            let _ = handles.writer.set("theme", &name, scope, now_ms()).await;
+        }
+        Effect::Quit => {
+            state.running = false;
+        }
+    }
+}
+
+fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
+    let configuration = handles.writer.configuration();
+    state.mode = lh_core::ApprovalModeKey::resolve(configuration).as_str().to_owned();
+    state.notifications_enabled = crate::notifications::NotificationsEnabledKey::resolve(configuration);
+    state.keymap = crate::keymap::Keymap::defaults()
+        .with_overrides(&crate::keymap::KeymapOverridesKey::resolve(configuration));
+    if let Some(reference) = lh_core::ModelKey::resolve(configuration) {
+        handles.default_model = Some(reference.as_str().to_owned());
+    }
+}
+
+fn config_keys(handles: &Handles) -> Vec<KeyRow> {
+    let configuration = handles.writer.configuration();
+    let names = [
+        "approval.mode",
+        "approval.reviewer.model",
+        "approval.reviewer.effort",
+        "model",
+        "thinking",
+        "theme",
+        "notifications.enabled",
+        "keymap.overrides",
+    ];
+    names
+        .iter()
+        .map(|name| KeyRow {
+            name: name.to_string(),
+            value: configuration.resolved_text(name).unwrap_or("").to_owned(),
+            source: configuration.source(name),
+        })
+        .collect()
+}
+
+fn active_session_grants(handles: &Handles, state: &AppState) -> Option<lh_core::SessionGrants> {
+    let id = state.tabs.active_id()?;
+    handles.bridges.get(id).map(|bridge| bridge.runner().session_grants())
+}
+
+async fn load_history(handles: &Handles, id: &str) -> Vec<Block> {
+    let Some(bridge) = handles.bridges.get(id) else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    let mut after = None;
+    loop {
+        let Ok(page) = bridge.runner().history_page(after, PAGE_SIZE).await else {
+            break;
+        };
+        if page.is_empty() {
+            break;
+        }
+        after = Some(page[page.len() - 1].ordinal);
+        entries.extend(page);
+    }
+    entries_to_blocks(&entries)
+}
+
+async fn load_tree(handles: &Handles, id: &str) -> Vec<TreeEntry> {
+    let Some(bridge) = handles.bridges.get(id) else {
+        return Vec::new();
+    };
+    let mut entries = Vec::new();
+    let mut after = None;
+    loop {
+        let Ok(page) = bridge.runner().history_page(after, PAGE_SIZE).await else {
+            break;
+        };
+        if page.is_empty() {
+            break;
+        }
+        after = Some(page[page.len() - 1].ordinal);
+        entries.extend(page);
+    }
+    entries
+        .iter()
+        .filter_map(|entry| match entry.kind {
+            EntryKind::UserMessage | EntryKind::AssistantMessage => {
+                let text = serde_json::from_str::<String>(&entry.payload).unwrap_or_default();
+                let label: String = text.chars().take(60).collect();
+                Some(TreeEntry { ordinal: entry.ordinal, label })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
+    let mut blocks: Vec<Block> = Vec::new();
+    for entry in entries {
+        match entry.kind {
+            EntryKind::UserMessage => {
+                if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
+                    blocks.push(Block::User { text });
+                }
+            }
+            EntryKind::AssistantMessage => {
+                if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
+                    blocks.push(Block::Assistant { text });
+                }
+            }
+            EntryKind::ToolCall => {
+                if let Ok(call) = serde_json::from_str::<ToolCall>(&entry.payload) {
+                    blocks.push(Block::Tool {
+                        call_id: call.call_id,
+                        tool_name: call.tool_name,
+                        operation: call.arguments,
+                        status: ToolStatus::Unknown,
+                        duration_ms: 0,
+                        output: None,
+                        output_file: None,
+                        live_tail: None,
+                        expanded: false,
+                    });
+                }
+            }
+            EntryKind::ToolResult => {
+                if let Ok(result) = serde_json::from_str::<ToolResult>(&entry.payload)
+                    && let Some(Block::Tool { status, output, output_file, .. }) = blocks
+                        .iter_mut()
+                        .rev()
+                        .find(|block| block.tool_call_id() == Some(result.call_id.as_str()))
+                    {
+                        *status = ToolStatus::Completed;
+                        *output = result.bounded_output;
+                        *output_file = result.output_file.map(|file| file.path);
+                    }
+            }
+            _ => {}
+        }
+    }
+    blocks
+}
+
+fn copy_osc52(text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let encoded = base64_encode(text.as_bytes());
+    let mut stdout = std::io::stdout();
+    write!(stdout, "\x1b]52;c;{encoded}\x1b\\")?;
+    stdout.flush()
+}
+
+fn base64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut result = String::new();
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        result.push(TABLE[(triple >> 18) as usize & 63] as char);
+        result.push(TABLE[(triple >> 12) as usize & 63] as char);
+        if chunk.len() > 1 {
+            result.push(TABLE[(triple >> 6) as usize & 63] as char);
+        } else {
+            result.push('=');
+        }
+        if chunk.len() > 2 {
+            result.push(TABLE[triple as usize & 63] as char);
+        } else {
+            result.push('=');
+        }
+    }
+    result
+}

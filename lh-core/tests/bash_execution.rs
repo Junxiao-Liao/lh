@@ -11,6 +11,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use lh_core::NullEventSink;
 use lh_core::{
     bootstrap,
     testing::entry_tree::{EntryKind, EntryOrdinal, EntryTree, MessageEntry, payload_text},
@@ -75,6 +76,7 @@ impl Fixture {
                 answerer: Arc::new(UnavailableAnswerer),
                 tools,
                 extensions: None,
+                events: Arc::new(NullEventSink),
                 model: "stub".to_owned(),
                 thinking: 0.0,
             },

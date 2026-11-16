@@ -1,0 +1,32 @@
+//! The effect vocabulary: the I/O the pure transitions request. The loop
+//! executes each effect against the engine and the core stores.
+
+use lh_core::WriteScope;
+
+use crate::config::GrantEntry;
+
+#[derive(Clone, Debug)]
+pub enum Effect {
+    Submit { session: String, text: String },
+    Interrupt { session: String },
+    OpenSession { id: String },
+    NewSession,
+    CloseSession { id: String },
+    WriteConfig { key: String, value: String, scope: WriteScope },
+    ResetConfig { key: String, scope: WriteScope },
+    RevokeGrant(GrantEntry),
+    StoreApiKey { provider: String, key: String },
+    RemoveCredential { provider: String, method: String },
+    BeginSubscription { provider: String, method: String },
+    SetModel { session: String, reference: String },
+    LoadModels { provider: String },
+    LoadSessions,
+    LoadConfig,
+    LoadTree { session: String },
+    Rewind { session: String, ordinal: lh_core::EntryOrdinal },
+    LoadFiles { prefix: String },
+    Notify { message: String },
+    Copy { text: String },
+    RefreshTheme { name: String },
+    Quit,
+}

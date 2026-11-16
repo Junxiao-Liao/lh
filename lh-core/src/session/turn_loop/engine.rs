@@ -1,6 +1,6 @@
 use std::{
     path::PathBuf,
-    sync::{Arc, atomic::AtomicBool},
+    sync::{Arc, RwLock, atomic::AtomicBool},
 };
 
 use crate::{
@@ -9,6 +9,7 @@ use crate::{
     input_admission::InputAdmission,
     provider::Provider,
     session::{Session, SessionOwnership},
+    session_events::EventSink,
     store::SessionDatabase,
     tools::{Answerer, ApprovalGate, OutputRecorder, ProjectGrantStore, Reviewer, ToolRegistry},
 };
@@ -30,6 +31,7 @@ pub struct SessionCapabilities {
     pub answerer: Arc<dyn Answerer>,
     pub tools: ToolRegistry,
     pub extensions: Option<ExtensionRequest>,
+    pub events: Arc<dyn EventSink>,
     pub model: String,
     pub thinking: f64,
 }
@@ -39,16 +41,18 @@ pub struct SessionCapabilities {
 /// installs deciders itself.
 pub struct SessionEngine {
     pub(super) session: Session,
+    pub(super) database: SessionDatabase,
     pub(super) entry_tree: EntryTree,
     pub(super) input_admission: InputAdmission,
     pub(super) live_contexts: LiveContexts,
     pub(super) output_recorder: OutputRecorder,
     pub(super) ownership: Arc<SessionOwnership>,
     pub(super) provider: Arc<dyn Provider>,
-    pub(super) model: String,
+    pub(super) model: Arc<RwLock<String>>,
     pub(super) thinking: f64,
     pub(super) tools: ToolRegistry,
     pub(super) approval: ApprovalGate,
+    pub(super) events: Arc<dyn EventSink>,
     pub(super) interrupt_state: Arc<AtomicBool>,
     pub(super) extensions: LoadedExtensions,
     pub(super) workspace_root: PathBuf,
@@ -72,12 +76,14 @@ impl SessionEngine {
             answerer,
             tools,
             extensions: _,
+            events,
             model,
             thinking,
         } = capabilities;
         let session_id = database.id().as_str().to_owned();
         Self {
             session: Session::new(&database),
+            database: database.clone(),
             entry_tree: EntryTree::new(&database),
             input_admission: InputAdmission::new(&database),
             live_contexts: LiveContexts::new(&database),
@@ -87,9 +93,10 @@ impl SessionEngine {
                 .with_answerer(answerer),
             ownership,
             provider,
-            model,
+            model: Arc::new(RwLock::new(model)),
             thinking,
             tools,
+            events,
             interrupt_state,
             extensions,
             workspace_root,

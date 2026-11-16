@@ -10,6 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use lh_core::NullEventSink;
 use lh_core::{
     bootstrap,
     testing::entry_tree::{EntryKind, EntryOrdinal, EntryTree},
@@ -84,6 +85,7 @@ impl Fixture {
                 answerer: Arc::new(UnavailableAnswerer),
                 tools: ToolRegistry::new(),
                 extensions: None,
+                events: Arc::new(NullEventSink),
                 model: "stub".to_owned(),
                 thinking: 0.0,
             },

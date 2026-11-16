@@ -15,7 +15,7 @@ pub use approval::{
     StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind, config_keys,
 };
 pub use bash::{
-    BashTool, CommandEnvironment, DEFAULT_TIMEOUT_SECONDS, RawExit, RawRun, run_command,
+    BashTool, CommandEnvironment, DEFAULT_TIMEOUT_SECONDS, ProgressFn, RawExit, RawRun, run_command,
 };
 pub use results::{
     BoundedOutput, ByteCount, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, Omission,
