@@ -72,6 +72,11 @@ pub enum EngineMessage {
         entries: Vec<TreeEntry>,
     },
     Rewound(Result<(), String>),
+    PlanLoaded {
+        session: String,
+        entries: Vec<lh_core::PlanEntry>,
+    },
+    PlanWritten(Result<(), String>),
     FilesLoaded(Vec<String>),
 }
 
@@ -123,6 +128,7 @@ pub enum Overlay {
     Diff { diff: Diff, scroll: usize },
     Tree { entries: Vec<TreeEntry>, selection: crate::selection::Selection },
     ThemePicker { selection: crate::selection::Selection },
+    Plan(Box<crate::plans::PlanEditor>),
 }
 
 #[derive(Clone, Debug)]

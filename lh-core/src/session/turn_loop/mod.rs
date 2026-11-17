@@ -4,6 +4,7 @@ mod engine;
 mod error;
 mod hooks;
 mod interrupt;
+mod plan_updates;
 mod recovery;
 mod runner;
 mod strings;

@@ -9,6 +9,7 @@ use super::{
 use crate::{
     entry_tree::EntryTreeError, input_admission::InputAdmissionError, provider::ProviderError,
     request_construction::RequestConstructionError, session::SessionError,
+    session_plan::SessionPlanError,
 };
 
 #[derive(Debug)]
@@ -18,6 +19,7 @@ pub enum TurnLoopError {
     InputAdmission(InputAdmissionError),
     LiveContext(LiveContextError),
     RequestConstruction(RequestConstructionError),
+    SessionPlan(SessionPlanError),
     Provider(ProviderError),
     Busy { lock_file: PathBuf },
     EmptyInput,
@@ -39,6 +41,7 @@ impl fmt::Display for TurnLoopError {
             Self::InputAdmission(source) => write!(f, "{source}"),
             Self::LiveContext(source) => write!(f, "{source}"),
             Self::RequestConstruction(source) => write!(f, "{source}"),
+            Self::SessionPlan(source) => write!(f, "{source}"),
             Self::Provider(source) => write!(f, "{source}"),
             Self::Busy { lock_file } => {
                 write!(f, "{}", t!(BUSY, lock_file = lock_file.display()))
@@ -60,6 +63,7 @@ impl Error for TurnLoopError {
             Self::InputAdmission(source) => Some(source),
             Self::LiveContext(source) => Some(source),
             Self::RequestConstruction(source) => Some(source),
+            Self::SessionPlan(source) => Some(source),
             Self::Provider(source) => Some(source),
             Self::PayloadEncode { source } => Some(source),
             _ => None,

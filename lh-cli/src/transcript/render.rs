@@ -122,6 +122,7 @@ fn render_block(block: &Block, width: usize, theme: &Theme) -> Vec<Line<'static>
                 ))
             })
             .collect(),
+        Block::Plan { entries } => render_plan(entries, width, theme),
         Block::Tool {
             tool_name,
             operation,
@@ -201,6 +202,25 @@ fn render_tool(
             )));
         }
     }
+    lines
+}
+
+fn render_plan(entries: &[lh_core::PlanEntry], width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::from(Span::styled(
+        truncate(&crate::plans::header(entries), width),
+        Style::default().fg(theme.text_strong).add_modifier(Modifier::BOLD),
+    ))];
+    for entry in entries {
+        let style = Style::default().fg(crate::plans::status_color(entry.status, theme));
+        for (position, wrapped) in wrap_line(&crate::plans::entry_line(entry), width.saturating_sub(2))
+            .into_iter()
+            .enumerate()
+        {
+            let prefix = if position == 0 { "  " } else { "    " };
+            lines.push(Line::from(Span::styled(format!("{prefix}{wrapped}"), style)));
+        }
+    }
+    lines.push(Line::default());
     lines
 }
 

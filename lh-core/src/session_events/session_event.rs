@@ -1,4 +1,4 @@
-use crate::{entry_tree::EntryOrdinal, provider::Usage};
+use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry};
 
 /// The live-view outcome of a tool call. It mirrors the storage vocabulary in
 /// `tools` without importing it: the event feature sits below tools, so the
@@ -47,5 +47,8 @@ pub enum SessionEvent {
     },
     TurnBoundary {
         ordinal: EntryOrdinal,
+    },
+    PlanUpdated {
+        entries: Vec<PlanEntry>,
     },
 }

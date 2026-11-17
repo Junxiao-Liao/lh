@@ -10,11 +10,14 @@ use crate::{
     provider::Provider,
     session::{Session, SessionOwnership},
     session_events::EventSink,
+    session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
-    tools::{Answerer, ApprovalGate, OutputRecorder, ProjectGrantStore, Reviewer, ToolRegistry},
+    tools::{
+        Answerer, ApprovalGate, OutputRecorder, PlanTool, ProjectGrantStore, Reviewer, ToolRegistry,
+    },
 };
 
-use super::context::LiveContexts;
+use super::{context::LiveContexts, plan_updates::PlanUpdates};
 
 /// How the frontend asks the composition root to load extensions: the user
 /// home, explicit development paths and the one-time project trust decider.
@@ -46,6 +49,8 @@ pub struct SessionEngine {
     pub(super) input_admission: InputAdmission,
     pub(super) live_contexts: LiveContexts,
     pub(super) output_recorder: OutputRecorder,
+    pub(super) plan: SessionPlan,
+    pub(super) plan_writer: Arc<dyn PlanWriter>,
     pub(super) ownership: Arc<SessionOwnership>,
     pub(super) provider: Arc<dyn Provider>,
     pub(super) model: Arc<RwLock<String>>,
@@ -74,13 +79,21 @@ impl SessionEngine {
             provider,
             reviewer,
             answerer,
-            tools,
+            mut tools,
             extensions: _,
             events,
             model,
             thinking,
         } = capabilities;
         let session_id = database.id().as_str().to_owned();
+        let plan = SessionPlan::new(&database);
+        let plan_writer: Arc<dyn PlanWriter> = Arc::new(PlanUpdates::new(
+            plan.clone(),
+            Arc::clone(&events),
+        ));
+        // The plan tool is parent-only: a child assembly omits this
+        // registration, and a child's own store holds no parent plan.
+        tools.register(Arc::new(PlanTool::new(Arc::clone(&plan_writer))));
         Self {
             session: Session::new(&database),
             database: database.clone(),
@@ -88,6 +101,8 @@ impl SessionEngine {
             input_admission: InputAdmission::new(&database),
             live_contexts: LiveContexts::new(&database),
             output_recorder: OutputRecorder::new(&database),
+            plan,
+            plan_writer,
             approval: ApprovalGate::new(&workspace_root, &database, project_grants)
                 .with_reviewer(reviewer)
                 .with_answerer(answerer),

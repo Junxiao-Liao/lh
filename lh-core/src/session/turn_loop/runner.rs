@@ -10,6 +10,7 @@ use crate::{
     request_construction::build,
     session::{SessionMetadata, ensure_title},
     session_events::{SessionEvent, ToolOutcome, ToolProgress},
+    session_plan::PlanEntry,
     store::TimestampMs,
     tools::{
         EffectOutcome, ExecutionOutcome, SessionGrants, Termination, ToolCallContext, ToolResult,
@@ -101,6 +102,28 @@ impl SessionRunner {
 
     pub fn session_grants(&self) -> SessionGrants {
         SessionGrants::new(&self.engine.database)
+    }
+
+    pub async fn plan(&self) -> Result<Vec<PlanEntry>, TurnLoopError> {
+        self.engine
+            .plan
+            .entries()
+            .await
+            .map_err(TurnLoopError::SessionPlan)
+    }
+
+    /// The user's plan edit: applies immediately and steers the next request.
+    /// It writes session state only, so it passes no approval gate.
+    pub async fn set_plan(
+        &self,
+        entries: Vec<PlanEntry>,
+        now: TimestampMs,
+    ) -> Result<(), TurnLoopError> {
+        self.engine
+            .plan_writer
+            .replace_plan(entries, now)
+            .await
+            .map_err(TurnLoopError::SessionPlan)
     }
 
     /// Persists the session model and applies it to the next request. The
@@ -195,7 +218,13 @@ impl SessionRunner {
             if self.engine.interrupt_state.load(Ordering::Relaxed) {
                 return Ok(None);
             }
-            let mut request = build(&self.engine.entry_tree, leaf, start)
+            let plan = self
+                .engine
+                .plan
+                .entries()
+                .await
+                .map_err(TurnLoopError::SessionPlan)?;
+            let mut request = build(&self.engine.entry_tree, leaf, start, &plan)
                 .await
                 .map_err(TurnLoopError::RequestConstruction)?;
             request.model = self

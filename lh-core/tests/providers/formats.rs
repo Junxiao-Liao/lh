@@ -15,6 +15,7 @@ use super::stub::{StubResponse, StubServer};
 fn request() -> ModelRequest {
     ModelRequest {
         model: "test-model".to_owned(),
+        system: Vec::new(),
         messages: vec![
             ModelMessage::User {
                 text: "list files".to_owned(),
@@ -141,6 +142,33 @@ data: {}\n\n";
     assert_eq!(usage.output, 12);
     assert!(sent.contains("\"input_schema\""));
     assert!(sent.contains("tool_result"));
+}
+
+#[test]
+fn system_sections_map_to_each_wire_shape() {
+    let mut with_sections = request();
+    with_sections.system = vec!["guidance".to_owned(), "plan section".to_owned()];
+    let body = |format: &dyn WireFormat, request: &ModelRequest| -> serde_json::Value {
+        let http_request = format
+            .build_request("http://localhost", request, &Default::default())
+            .unwrap();
+        serde_json::from_str(http_request.body.as_deref().unwrap()).unwrap()
+    };
+    let chat = body(&ChatCompletions, &with_sections);
+    assert_eq!(chat["messages"][0]["role"], "system");
+    assert_eq!(chat["messages"][0]["content"], "guidance");
+    assert_eq!(chat["messages"][1]["content"], "plan section");
+    assert_eq!(chat["messages"][2]["role"], "user");
+    let messages = body(&Messages, &with_sections);
+    assert_eq!(messages["system"], "guidance\n\nplan section");
+    assert_eq!(messages["messages"][0]["role"], "user");
+    let responses = body(&Responses, &with_sections);
+    assert_eq!(responses["instructions"], "guidance\n\nplan section");
+    assert_eq!(responses["input"][0]["role"], "user");
+    let empty = request();
+    assert!(body(&ChatCompletions, &empty)["messages"][0]["role"] == "user");
+    assert!(body(&Messages, &empty).get("system").is_none());
+    assert!(body(&Responses, &empty).get("instructions").is_none());
 }
 
 #[test]

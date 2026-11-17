@@ -6,6 +6,7 @@ pub(super) const SESSION: &str = "command.session";
 pub(super) const NEW: &str = "command.new";
 pub(super) const RESUME: &str = "command.resume";
 pub(super) const TREE: &str = "command.tree";
+pub(super) const PLAN: &str = "command.plan";
 pub(super) const THEME: &str = "command.theme";
 pub(super) const HELP: &str = "command.help";
 pub(super) const COPY: &str = "command.copy";

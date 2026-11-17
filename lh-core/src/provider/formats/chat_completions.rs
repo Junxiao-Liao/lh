@@ -27,7 +27,12 @@ impl WireFormat for ChatCompletions {
         request: &ModelRequest,
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError> {
-        let messages: Vec<Value> = request.messages.iter().map(message_json).collect();
+        let mut messages: Vec<Value> = request
+            .system
+            .iter()
+            .map(|section| json!({ "role": "system", "content": section }))
+            .collect();
+        messages.extend(request.messages.iter().map(message_json));
         let mut body = json!({ "model": request.model, "messages": messages });
         if !request.tools.is_empty() {
             let tools: Vec<Value> = request

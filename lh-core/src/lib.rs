@@ -12,6 +12,7 @@ pub(crate) mod provider;
 pub(crate) mod request_construction;
 pub(crate) mod session;
 pub(crate) mod session_events;
+pub(crate) mod session_plan;
 pub(crate) mod store;
 pub(crate) mod tools;
 
@@ -48,6 +49,7 @@ pub use session::{
     },
 };
 pub use session_events::{EventSink, NullEventSink, SessionEvent, ToolOutcome, ToolProgress};
+pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use tools::{
     Action, Answer, AnswerError, Answerer, ApprovalError, ApprovalMode, ApprovalModeKey,
@@ -88,6 +90,9 @@ pub mod testing {
     }
     pub mod session_events {
         pub use crate::session_events::*;
+    }
+    pub mod session_plan {
+        pub use crate::session_plan::*;
     }
     pub mod store {
         pub use crate::store::*;

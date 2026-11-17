@@ -94,6 +94,12 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             for block in blocks {
                 session_state.transcript.push(block);
             }
+            if let Some(bridge) = handles.bridges.get(&id) {
+                let plan = bridge.runner().plan().await.unwrap_or_default();
+                if !plan.is_empty() {
+                    session_state.transcript.push(Block::Plan { entries: plan });
+                }
+            }
             state.tabs.open(&id, "");
             state.overlay = None;
         }
@@ -217,6 +223,20 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 None => Err("no active session".to_owned()),
             };
             let _ = handles.engine_tx.send(EngineMessage::Rewound(result));
+        }
+        Effect::LoadPlan { session } => {
+            let entries = match handles.bridges.get(&session) {
+                Some(bridge) => bridge.runner().plan().await.unwrap_or_default(),
+                None => Vec::new(),
+            };
+            let _ = handles.engine_tx.send(EngineMessage::PlanLoaded { session, entries });
+        }
+        Effect::WritePlan { session, entries } => {
+            let result = match handles.bridges.get(&session) {
+                Some(bridge) => bridge.runner().set_plan(entries, now_ms()).await.map_err(|error| error.to_string()),
+                None => Err("no active session".to_owned()),
+            };
+            let _ = handles.engine_tx.send(EngineMessage::PlanWritten(result));
         }
         Effect::LoadFiles { prefix } => {
             let files = crate::composer::complete_files(&handles.workspace_root, &prefix, 50);

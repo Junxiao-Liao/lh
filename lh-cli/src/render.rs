@@ -163,6 +163,7 @@ fn draw_overlay(frame: &mut Frame, state: &AppState, overlay: &Overlay, area: Re
         Overlay::ModelPicker(picker) => (selection_lines(&picker.selection, &state.theme), 70),
         Overlay::ThemePicker { selection } => (selection_lines(selection, &state.theme), 50),
         Overlay::Tree { selection, .. } => (selection_lines(selection, &state.theme), 70),
+        Overlay::Plan(editor) => (crate::plans::render(editor, 70, &state.theme), 70),
         Overlay::Diff { diff, scroll } => {
             let lines = crate::diff::render(diff, 70, &state.theme);
             let scrolled: Vec<Line<'static>> = lines.into_iter().skip(*scroll).collect();

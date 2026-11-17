@@ -35,6 +35,9 @@ impl WireFormat for Responses {
             "store": false,
             "stream": true,
         });
+        if !request.system.is_empty() {
+            body["instructions"] = json!(request.system.join("\n\n"));
+        }
         if !request.tools.is_empty() {
             let tools: Vec<Value> = request
                 .tools

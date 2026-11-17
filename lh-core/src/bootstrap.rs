@@ -16,6 +16,7 @@ use crate::{
         login::{Endpoints, OpenAiLogin},
     },
     session::{self, SessionError, SessionOwnership, initialize, turn_loop},
+    session_plan,
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
     tools::{approval, results},
 };
@@ -266,6 +267,7 @@ fn session_models() -> toasty::ModelSet {
     session::register(&mut set);
     entry_tree::register(&mut set);
     input_admission::register(&mut set);
+    session_plan::register(&mut set);
     turn_loop::register(&mut set);
     results::register(&mut set);
     approval::register_session(&mut set);

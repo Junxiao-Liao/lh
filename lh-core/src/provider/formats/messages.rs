@@ -36,6 +36,9 @@ impl WireFormat for Messages {
         let level = selected_level(self.name(), request, capabilities)?;
         let mut max_tokens = DEFAULT_MAX_TOKENS;
         let mut body = json!({ "model": request.model, "messages": messages });
+        if !request.system.is_empty() {
+            body["system"] = json!(request.system.join("\n\n"));
+        }
         if let Some(level) = &level {
             match capabilities.thinking_style {
                 Some(ThinkingStyle::Budget) => {

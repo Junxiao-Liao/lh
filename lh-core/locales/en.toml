@@ -57,6 +57,7 @@ _version = 1
 "provider.invalid_thinking" = "invalid thinking value %{value}: expected a number from 0 to 1"
 
 "request_construction.invalid_transcript" = "transcript entry %{ordinal} is missing or carries a payload invalid for its kind"
+"request_construction.plan_section" = "Current session plan. Maintain it with the plan tool: each call replaces the whole list, keep at most one entry in_progress, and preserve user edits beyond the requested change. A completed entry is direction, not evidence."
 
 "input_admission.unknown_entry" = "transcript entry %{ordinal} does not exist"
 "input_admission.input_not_pending" = "admitted input %{sequence} is not pending: unknown or already delivered"
@@ -65,6 +66,10 @@ _version = 1
 "input_admission.operation.read_input" = "read admitted input %{sequence}"
 "input_admission.operation.page_pending_inputs" = "page pending inputs after %{after}"
 "input_admission.operation.claim_pending_inputs" = "claim pending inputs"
+
+"session_plan.empty_content" = "plan entry %{position} must have non-empty content"
+"session_plan.operation.read_entries" = "read plan entries"
+"session_plan.operation.replace_entries" = "replace plan entries"
 
 "turn_loop.busy" = "session %{lock_file} is already open in this process"
 "turn_loop.empty_input" = "submitted input must not be empty"
@@ -138,6 +143,15 @@ _version = 1
 "tools.bash.command_string" = "command must be a non-empty string"
 "tools.bash.timeout_seconds" = "timeout must be a positive number of seconds"
 "tools.bash.task_failed" = "the command task failed unexpectedly"
+"tools.plan.arguments_object" = "arguments must be a JSON object"
+"tools.plan.entries_array" = "entries must be an array of plan entries"
+"tools.plan.entry_object" = "each plan entry must be a JSON object"
+"tools.plan.content_string" = "entry content must be a non-empty string"
+"tools.plan.status_value" = "entry status must be pending, in_progress or completed"
+"tools.plan.priority_value" = "entry priority must be high, medium or low"
+"tools.plan.unknown_key" = "unknown plan argument key %{key}"
+"tools.plan.updated" = "plan updated: %{total} entries (%{completed} completed, %{in_progress} in progress)"
+"tools.plan.write_failed" = "the plan write failed: %{detail}"
 "extensions.manifest_invalid_toml" = "extension manifest is invalid TOML: %{detail}"
 "extensions.manifest_empty_field" = "extension manifest field %{field} must not be empty"
 "extensions.manifest_unknown_primitive" = "extension declares unknown primitive %{name}"

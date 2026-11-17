@@ -34,6 +34,7 @@ impl Reviewer for ModelReviewer {
         let prompt = review_prompt::render(request);
         let model_request = ModelRequest {
             model: self.model.clone(),
+            system: Vec::new(),
             messages: vec![ModelMessage::User { text: prompt }],
             tools: Vec::new(),
             thinking: self.thinking,

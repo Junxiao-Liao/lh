@@ -26,8 +26,9 @@ pub struct Command {
 }
 
 /// The commands available in this build. `/btw`, `/compact` and `/context`
-/// arrive with 2.3; `/subtask` and `/workflow` with 2.7; `/fork` and `/clone`
-/// once branch storage exists; `/export` once its mechanism is built.
+/// arrive with context and usage; `/subtask` and `/workflow` with delegation;
+/// `/fork` and `/clone` once branch storage exists; `/export` once its
+/// mechanism is built.
 pub fn registry() -> Vec<Command> {
     vec![
         Command { name: "login", description_key: strings::LOGIN, args: ArgShape::ChoiceThenText },
@@ -38,6 +39,7 @@ pub fn registry() -> Vec<Command> {
         Command { name: "new", description_key: strings::NEW, args: ArgShape::None },
         Command { name: "resume", description_key: strings::RESUME, args: ArgShape::None },
         Command { name: "tree", description_key: strings::TREE, args: ArgShape::None },
+        Command { name: "plan", description_key: strings::PLAN, args: ArgShape::None },
         Command { name: "theme", description_key: strings::THEME, args: ArgShape::NameOrSelection },
         Command { name: "help", description_key: strings::HELP, args: ArgShape::None },
         Command { name: "copy", description_key: strings::COPY, args: ArgShape::None },

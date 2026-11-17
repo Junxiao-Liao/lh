@@ -1,5 +1,8 @@
 //! The transcript block vocabulary. A tool run is one block that updates in
-//! place from running to finished; everything else is an immutable record.
+//! place from running to finished, and the plan checklist is one block that
+//! updates in place as entries change; everything else is an immutable record.
+
+use lh_core::PlanEntry;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolStatus {
@@ -33,6 +36,9 @@ pub enum Block {
     System {
         text: String,
     },
+    Plan {
+        entries: Vec<PlanEntry>,
+    },
 }
 
 impl Block {
@@ -43,6 +49,7 @@ impl Block {
             Block::User { text } => format!("u:{text}"),
             Block::Assistant { text } => format!("a:{text}"),
             Block::System { text } => format!("s:{text}"),
+            Block::Plan { entries } => format!("p:{entries:?}"),
             Block::Tool {
                 call_id,
                 status,

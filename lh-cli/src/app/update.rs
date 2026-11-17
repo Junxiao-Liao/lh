@@ -156,6 +156,20 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             });
             Vec::new()
         }
+        EngineMessage::PlanLoaded { entries, .. } => {
+            state.overlay = Some(Overlay::Plan(Box::new(crate::plans::PlanEditor::new(entries))));
+            Vec::new()
+        }
+        EngineMessage::PlanWritten(result) => {
+            if let Err(error) = result {
+                if let Some(Overlay::Plan(editor)) = &mut state.overlay {
+                    editor.message = Some(error);
+                } else {
+                    state.status_message = Some(error);
+                }
+            }
+            Vec::new()
+        }
         EngineMessage::FilesLoaded(files) => {
             if let Some(session) = state.active_session_mut()
                 && let Some(menu) = session.menu.as_mut()
@@ -199,6 +213,9 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
             );
         }
         SessionEvent::TurnBoundary { .. } => {}
+        SessionEvent::PlanUpdated { entries } => {
+            session_state.transcript.plan_updated(entries);
+        }
     }
 }
 
@@ -379,7 +396,65 @@ fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         }
         Some(Overlay::Config(surface)) => handle_config(state, *surface, key, action),
         Some(Overlay::Login(flow)) => handle_login(state, flow, key),
+        Some(Overlay::Plan(editor)) => handle_plan(state, *editor, key),
         None => Vec::new(),
+    }
+}
+
+fn handle_plan(state: &mut AppState, mut editor: crate::plans::PlanEditor, key: Key) -> Vec<Effect> {
+    if editor.edit.is_some() {
+        match key {
+            Key::Esc => {
+                editor.cancel();
+                state.overlay = Some(Overlay::Plan(Box::new(editor)));
+                return Vec::new();
+            }
+            Key::Enter => {
+                let outcome = editor.confirm_edit();
+                return finish_plan(state, editor, outcome);
+            }
+            Key::Backspace => editor.edit_backspace(),
+            Key::Char(character) => editor.edit_input(&character.to_string()),
+            _ => {}
+        }
+        state.overlay = Some(Overlay::Plan(Box::new(editor)));
+        return Vec::new();
+    }
+    let outcome = match key {
+        Key::Esc => editor.cancel(),
+        Key::Up => {
+            editor.move_up();
+            crate::plans::PlanOutcome::None
+        }
+        Key::Down => {
+            editor.move_down();
+            crate::plans::PlanOutcome::None
+        }
+        Key::Enter => {
+            editor.start_edit();
+            crate::plans::PlanOutcome::None
+        }
+        Key::Char(' ') => editor.cycle_status(),
+        Key::Char('p') => editor.cycle_priority(),
+        Key::Char('a') => editor.add_entry(),
+        Key::Char('d') => editor.remove_entry(),
+        _ => crate::plans::PlanOutcome::None,
+    };
+    finish_plan(state, editor, outcome)
+}
+
+fn finish_plan(state: &mut AppState, editor: crate::plans::PlanEditor, outcome: crate::plans::PlanOutcome) -> Vec<Effect> {
+    match outcome {
+        crate::plans::PlanOutcome::Write(entries) => {
+            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            state.overlay = Some(Overlay::Plan(Box::new(editor)));
+            vec![Effect::WritePlan { session, entries }]
+        }
+        crate::plans::PlanOutcome::Close => Vec::new(),
+        crate::plans::PlanOutcome::None => {
+            state.overlay = Some(Overlay::Plan(Box::new(editor)));
+            Vec::new()
+        }
     }
 }
 
@@ -708,6 +783,14 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
             }
             let session = state.tabs.active_id().unwrap_or("").to_owned();
             vec![Effect::LoadTree { session }]
+        }
+        "plan" => {
+            if state.active_session().is_some_and(|session| session.read_only) {
+                state.status_message = Some(t!("app.plan_read_only").to_string());
+                return Vec::new();
+            }
+            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            vec![Effect::LoadPlan { session }]
         }
         "model" => {
             let provider = state.current_provider.clone();

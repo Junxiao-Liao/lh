@@ -6,3 +6,13 @@ pub(super) const BASH_ARGUMENTS_OBJECT: &str = "tools.bash.arguments_object";
 pub(super) const BASH_COMMAND_STRING: &str = "tools.bash.command_string";
 pub(super) const BASH_TIMEOUT_SECONDS: &str = "tools.bash.timeout_seconds";
 pub(super) const TASK_FAILED: &str = "tools.bash.task_failed";
+
+pub(super) const PLAN_ARGUMENTS_OBJECT: &str = "tools.plan.arguments_object";
+pub(super) const PLAN_ENTRIES_ARRAY: &str = "tools.plan.entries_array";
+pub(super) const PLAN_ENTRY_OBJECT: &str = "tools.plan.entry_object";
+pub(super) const PLAN_CONTENT_STRING: &str = "tools.plan.content_string";
+pub(super) const PLAN_STATUS_VALUE: &str = "tools.plan.status_value";
+pub(super) const PLAN_PRIORITY_VALUE: &str = "tools.plan.priority_value";
+pub(super) const PLAN_UNKNOWN_KEY: &str = "tools.plan.unknown_key";
+pub(super) const PLAN_UPDATED: &str = "tools.plan.updated";
+pub(super) const PLAN_WRITE_FAILED: &str = "tools.plan.write_failed";

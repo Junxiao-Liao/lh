@@ -2,6 +2,8 @@
 //! the oldest blocks are pruned past the retention limit so a long session
 //! stays bounded in memory. Scroll is a line offset from the bottom.
 
+use lh_core::PlanEntry;
+
 use super::block::{Block, ToolStatus};
 
 pub const DEFAULT_BLOCK_LIMIT: usize = 2000;
@@ -88,6 +90,21 @@ impl Transcript {
     pub fn toggle_expand(&mut self, index: usize) {
         if let Some(Block::Tool { expanded, .. }) = self.blocks.get_mut(index) {
             *expanded = !*expanded;
+        }
+    }
+
+    /// The plan checklist is one live block: updates replace its entries in
+    /// place; a cleared plan keeps the block visible as empty.
+    pub fn plan_updated(&mut self, entries: Vec<PlanEntry>) {
+        if let Some(Block::Plan { entries: slot }) = self
+            .blocks
+            .iter_mut()
+            .rev()
+            .find(|block| matches!(block, Block::Plan { .. }))
+        {
+            *slot = entries;
+        } else if !entries.is_empty() {
+            self.push(Block::Plan { entries });
         }
     }
 

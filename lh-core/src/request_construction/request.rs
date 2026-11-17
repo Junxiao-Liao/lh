@@ -1,9 +1,10 @@
 use std::collections::HashMap;
 
-use super::RequestConstructionError;
+use super::{RequestConstructionError, plan_section::render_plan_section};
 use crate::{
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, entry_text},
     provider::{ModelMessage, ModelRequest},
+    session_plan::PlanEntry,
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
 };
 
@@ -11,6 +12,7 @@ pub async fn build(
     entry_tree: &EntryTree,
     leaf: EntryOrdinal,
     start: EntryOrdinal,
+    plan: &[PlanEntry],
 ) -> Result<ModelRequest, RequestConstructionError> {
     let mut walked = Vec::new();
     let mut current = Some(leaf);
@@ -65,7 +67,13 @@ pub async fn build(
     if let Some((_, ordinal)) = call_ids.iter().min_by_key(|(_, ordinal)| ordinal.0) {
         return Err(RequestConstructionError::InvalidTranscript { ordinal: *ordinal });
     }
+    let system = if plan.is_empty() {
+        Vec::new()
+    } else {
+        vec![render_plan_section(plan)]
+    };
     Ok(ModelRequest {
+        system,
         messages,
         ..Default::default()
     })

@@ -1,5 +1,6 @@
 pub mod approval;
 pub mod bash;
+pub mod plan;
 pub mod results;
 
 mod strings;
@@ -17,6 +18,7 @@ pub use approval::{
 pub use bash::{
     BashTool, CommandEnvironment, DEFAULT_TIMEOUT_SECONDS, ProgressFn, RawExit, RawRun, run_command,
 };
+pub use plan::PlanTool;
 pub use results::{
     BoundedOutput, ByteCount, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, Omission,
     OutputFile, OutputFileError, OutputFileId, OutputFileReference, OutputFiles, OutputLimits,

@@ -24,6 +24,8 @@ pub enum Effect {
     LoadConfig,
     LoadTree { session: String },
     Rewind { session: String, ordinal: lh_core::EntryOrdinal },
+    LoadPlan { session: String },
+    WritePlan { session: String, entries: Vec<lh_core::PlanEntry> },
     LoadFiles { prefix: String },
     Notify { message: String },
     Copy { text: String },
