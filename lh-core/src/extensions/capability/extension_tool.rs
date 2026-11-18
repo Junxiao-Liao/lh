@@ -14,7 +14,7 @@ use crate::{
         scheme::sexpr::{self, Sexpr},
     },
     provider::ToolCall,
-    tools::{EffectOutcome, ExecutionOutcome, Tool, ToolCallContext, ToolResult},
+    tools::{EffectOutcome, ExecutionOutcome, PathWriteLocks, Tool, ToolCallContext, ToolResult},
 };
 
 use super::super::scheme::ExtensionRuntime;
@@ -25,6 +25,7 @@ pub struct ExtensionTool {
     declared: Vec<Primitive>,
     workspace_root: PathBuf,
     session_id: String,
+    write_locks: PathWriteLocks,
 }
 
 impl ExtensionTool {
@@ -34,6 +35,7 @@ impl ExtensionTool {
         declared: Vec<Primitive>,
         workspace_root: PathBuf,
         session_id: String,
+        write_locks: PathWriteLocks,
     ) -> Self {
         Self {
             runtime,
@@ -41,6 +43,7 @@ impl ExtensionTool {
             declared,
             workspace_root,
             session_id,
+            write_locks,
         }
     }
 }
@@ -80,6 +83,7 @@ impl Tool for ExtensionTool {
             interrupt: Arc::clone(&context.interrupt),
             now: context.now,
             progress: context.progress.clone(),
+            write_locks: self.write_locks.clone(),
         };
         let mut dispatcher = EffectDispatcher::new(self.declared.clone(), Some(effect_context));
         match self
@@ -114,6 +118,10 @@ fn result_from_value(call: &ToolCall, name: &str, value: &Sexpr) -> ToolResult {
             omission: None,
             output_file: None,
             output_unavailable: false,
+            served: None,
+            files: None,
+            edit_mode: None,
+            image: None,
         },
         _ => failed_result(call, name, &message),
     }
@@ -132,5 +140,9 @@ fn failed_result(call: &ToolCall, name: &str, message: &str) -> ToolResult {
         omission: None,
         output_file: None,
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     }
 }

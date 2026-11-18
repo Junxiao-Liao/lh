@@ -8,6 +8,7 @@ mod keys;
 mod orm;
 mod registration;
 mod resolution;
+mod shared;
 mod snapshot;
 mod store;
 mod strings;
@@ -20,6 +21,7 @@ pub use keys::{
     SubagentsModelsExploreKey, SubagentsModelsGeneralKey, config_keys,
 };
 pub use registration::{ConfigurationKey, KeyEntry};
+pub use shared::SharedConfiguration;
 pub use snapshot::Configuration;
 pub use types::WriteScope;
 pub use writer::ConfigurationWriter;

@@ -9,9 +9,9 @@ use std::{
 };
 
 use lh_core::{
-    ApprovalModeKey, BashTool, ConfigurationWriter, CredentialStore, FailClosedReviewer,
-    FailClosedTrust, KeyEntry, ModelKey, ModelReference, OpenAiLogin, ProviderSet, SessionId,
-    ThinkingKey, ToolRegistry, bootstrap,
+    ApplyModelKey, ApprovalModeKey, BashTool, ConfigurationWriter, CredentialStore,
+    FailClosedReviewer, FailClosedTrust, KeyEntry, ModelKey, ModelReference, OpenAiLogin,
+    ProviderSet, SessionId, SharedConfiguration, ThinkingKey, ToolRegistry, bootstrap,
 };
 use tokio::sync::mpsc;
 
@@ -40,6 +40,7 @@ pub struct Handles {
     pub engine_tx: mpsc::UnboundedSender<EngineMessage>,
     pub default_model: Option<String>,
     pub thinking: f64,
+    pub shared_configuration: SharedConfiguration,
 }
 
 impl Handles {
@@ -86,6 +87,26 @@ impl Handles {
         .map_err(|error| error.to_string())?;
         let mut tools = ToolRegistry::new();
         tools.register(Arc::new(BashTool::new(&self.workspace_root, id.as_str())));
+        let apply = match ApplyModelKey::resolve(self.writer.configuration()) {
+            Some(reference) => {
+                let (declaration, _model_id) = self
+                    .providers
+                    .resolve_model(&reference)
+                    .map_err(|error| error.to_string())?;
+                let apply_provider = bootstrap::build_provider(
+                    declaration.clone(),
+                    self.credentials.clone(),
+                    self.catalog.clone(),
+                    self.login.clone(),
+                )
+                .map_err(|error| error.to_string())?;
+                (
+                    Some(Arc::new(apply_provider) as Arc<dyn lh_core::Provider>),
+                    Some(reference.as_str().to_owned()),
+                )
+            }
+            None => (None, None),
+        };
         Ok(lh_core::SessionCapabilities {
             provider: Arc::new(provider),
             reviewer: Arc::new(FailClosedReviewer),
@@ -95,6 +116,9 @@ impl Handles {
             events: Arc::new(ChannelEventSink::new(id.as_str(), self.engine_tx.clone())),
             model: model.to_owned(),
             thinking: self.thinking,
+            configuration: self.shared_configuration.clone(),
+            apply_provider: apply.0,
+            apply_model: apply.1,
         })
     }
 }
@@ -134,6 +158,7 @@ pub async fn initialize(
     let writer = bootstrap::open_configuration_writer(project.clone(), user, frontend_keys)
         .await
         .map_err(|error| error.to_string())?;
+    let shared_configuration = SharedConfiguration::new(writer.configuration().clone());
     let configuration = writer.configuration();
     let default_model = ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
     let thinking = ThinkingKey::resolve(configuration).as_f64();
@@ -199,6 +224,7 @@ pub async fn initialize(
         engine_tx,
         default_model,
         thinking,
+        shared_configuration,
     };
     Ok((state, handles))
 }

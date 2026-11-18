@@ -44,6 +44,9 @@ impl Workspace {
             events,
             model: "stub/model".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         }
     }
 }
@@ -194,6 +197,9 @@ async fn interrupt_stops_a_running_turn() {
         events,
         model: "stub/model".to_owned(),
         thinking: 0.0,
+        configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+        apply_provider: None,
+        apply_model: None,
     };
     let bridge = SessionBridge::open(
         &workspace.root,

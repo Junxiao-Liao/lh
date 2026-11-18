@@ -3,13 +3,30 @@
 //! vendor; it receives the model's capability set and translates the canonical
 //! request. The credential and the HTTP exchange live outside the format.
 
+use base64::{Engine, engine::general_purpose::STANDARD};
+use rust_i18n::t;
 use serde_json::Value;
 
 use crate::provider::{
-    ModelCapabilities, ModelRequest, ModelResponse, ProviderError, ThinkingValue,
+    ImagePart, ModelCapabilities, ModelRequest, ModelResponse, ProviderError, ThinkingValue,
     http::{HttpRequest, SseStream},
     select_level,
+    strings::IMAGE_DOWNGRADED,
 };
+
+/// Images ride only to models whose catalog declares image input; anything
+/// else (including unknown) gets a text note instead of a provider error.
+pub(crate) fn vision_enabled(capabilities: &ModelCapabilities) -> bool {
+    capabilities.input_image == Some(true)
+}
+
+pub(crate) fn image_note() -> String {
+    t!(IMAGE_DOWNGRADED).to_string()
+}
+
+pub(crate) fn data_url(part: &ImagePart) -> String {
+    format!("data:{};base64,{}", part.mime, STANDARD.encode(&part.bytes))
+}
 
 pub trait WireFormat: Send + Sync {
     fn name(&self) -> &'static str;

@@ -196,6 +196,20 @@ impl ApprovalGate {
                     gate_outcome,
                 }
             }
+            Action::PathRead(read) => {
+                let path = path_resolution::canonicalize_or_keep(&read.path);
+                let gate_outcome = if is_within(&self.workspace_root, &path) {
+                    GateOutcome::Allowlisted
+                } else {
+                    GateOutcome::NotAllowlisted
+                };
+                PreparedAction {
+                    tokens: None,
+                    working_directory: self.workspace_root.clone(),
+                    grant_paths: GrantPaths::NotApplicable,
+                    gate_outcome,
+                }
+            }
             _ => PreparedAction {
                 tokens: None,
                 working_directory: self.workspace_root.clone(),

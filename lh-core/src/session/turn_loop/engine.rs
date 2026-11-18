@@ -4,8 +4,9 @@ use std::{
 };
 
 use crate::{
+    configuration::SharedConfiguration,
     entry_tree::EntryTree,
-    extensions::{LoadedExtensions, TrustDecider},
+    extensions::{LoadedExtensions, TrustDecider, capability::ExtensionTool},
     input_admission::InputAdmission,
     provider::Provider,
     session::{Session, SessionOwnership},
@@ -13,7 +14,8 @@ use crate::{
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
     tools::{
-        Answerer, ApprovalGate, OutputRecorder, PlanTool, ProjectGrantStore, Reviewer, ToolRegistry,
+        Answerer, ApprovalGate, EditSnapshots, EditTool, FullReads, OutputFiles, OutputRecorder,
+        PathWriteLocks, PlanTool, ProjectGrantStore, ReadTool, Reviewer, ToolRegistry, WriteTool,
     },
 };
 
@@ -37,6 +39,11 @@ pub struct SessionCapabilities {
     pub events: Arc<dyn EventSink>,
     pub model: String,
     pub thinking: f64,
+    pub configuration: SharedConfiguration,
+    /// The lazy-edit fast-apply provider and model; `None` uses the session
+    /// provider and model.
+    pub apply_provider: Option<Arc<dyn Provider>>,
+    pub apply_model: Option<String>,
 }
 
 /// The per-session capability bundle. The composition root assembles it once;
@@ -49,6 +56,7 @@ pub struct SessionEngine {
     pub(super) input_admission: InputAdmission,
     pub(super) live_contexts: LiveContexts,
     pub(super) output_recorder: OutputRecorder,
+    pub(super) output_files: OutputFiles,
     pub(super) plan: SessionPlan,
     pub(super) plan_writer: Arc<dyn PlanWriter>,
     pub(super) ownership: Arc<SessionOwnership>,
@@ -84,16 +92,56 @@ impl SessionEngine {
             events,
             model,
             thinking,
+            configuration,
+            apply_provider,
+            apply_model,
         } = capabilities;
         let session_id = database.id().as_str().to_owned();
         let plan = SessionPlan::new(&database);
-        let plan_writer: Arc<dyn PlanWriter> = Arc::new(PlanUpdates::new(
-            plan.clone(),
-            Arc::clone(&events),
-        ));
+        let plan_writer: Arc<dyn PlanWriter> =
+            Arc::new(PlanUpdates::new(plan.clone(), Arc::clone(&events)));
         // The plan tool is parent-only: a child assembly omits this
         // registration, and a child's own store holds no parent plan.
         tools.register(Arc::new(PlanTool::new(Arc::clone(&plan_writer))));
+        let full_reads = FullReads::new();
+        let write_locks = PathWriteLocks::new();
+        let snapshots = EditSnapshots::new();
+        tools.register(Arc::new(ReadTool::new(
+            &workspace_root,
+            &session_id,
+            configuration.clone(),
+            full_reads.clone(),
+            snapshots.clone(),
+        )));
+        tools.register(Arc::new(EditTool::new(
+            &workspace_root,
+            &session_id,
+            configuration,
+            full_reads.clone(),
+            write_locks.clone(),
+            snapshots.clone(),
+            apply_provider.unwrap_or_else(|| Arc::clone(&provider)),
+            apply_model.unwrap_or_else(|| model.clone()),
+        )));
+        tools.register(Arc::new(WriteTool::new(
+            &workspace_root,
+            &session_id,
+            full_reads,
+            write_locks.clone(),
+            snapshots,
+        )));
+        for extension in &extensions.extensions {
+            for tool in &extension.tools {
+                tools.register(Arc::new(ExtensionTool::new(
+                    Arc::clone(&extension.runtime),
+                    tool.clone(),
+                    extension.declared.clone(),
+                    workspace_root.clone(),
+                    session_id.clone(),
+                    write_locks.clone(),
+                )));
+            }
+        }
         Self {
             session: Session::new(&database),
             database: database.clone(),
@@ -101,6 +149,7 @@ impl SessionEngine {
             input_admission: InputAdmission::new(&database),
             live_contexts: LiveContexts::new(&database),
             output_recorder: OutputRecorder::new(&database),
+            output_files: OutputFiles::new(&database),
             plan,
             plan_writer,
             approval: ApprovalGate::new(&workspace_root, &database, project_grants)

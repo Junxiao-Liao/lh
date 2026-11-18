@@ -32,7 +32,11 @@ impl WireFormat for Messages {
         request: &ModelRequest,
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError> {
-        let messages: Vec<Value> = request.messages.iter().map(message_json).collect();
+        let messages: Vec<Value> = request
+            .messages
+            .iter()
+            .map(|message| message_json(message, capabilities))
+            .collect();
         let level = selected_level(self.name(), request, capabilities)?;
         let mut max_tokens = DEFAULT_MAX_TOKENS;
         let mut body = json!({ "model": request.model, "messages": messages });
@@ -214,7 +218,7 @@ enum Block {
     },
 }
 
-fn message_json(message: &ModelMessage) -> Value {
+fn message_json(message: &ModelMessage, capabilities: &ModelCapabilities) -> Value {
     match message {
         ModelMessage::User { text } => {
             json!({ "role": "user", "content": [{ "type": "text", "text": text }] })
@@ -226,8 +230,33 @@ fn message_json(message: &ModelMessage) -> Value {
             let input: Value = serde_json::from_str(&call.arguments).unwrap_or(json!({}));
             json!({ "role": "assistant", "content": [{ "type": "tool_use", "id": call.call_id, "name": call.tool_name, "input": input }] })
         }
-        ModelMessage::ToolResult { call_id, text } => {
-            json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": call_id, "content": text }] })
+        ModelMessage::ToolResult {
+            call_id,
+            text,
+            images,
+        } => {
+            let content = if images.is_empty() {
+                json!(text)
+            } else if !super::format::vision_enabled(capabilities) {
+                json!(format!("{text}\n\n{}", super::format::image_note()))
+            } else {
+                let mut parts = vec![json!({ "type": "text", "text": text })];
+                for image in images {
+                    parts.push(json!({
+                        "type": "image",
+                        "source": {
+                            "type": "base64",
+                            "media_type": image.mime,
+                            "data": base64::Engine::encode(
+                                &base64::engine::general_purpose::STANDARD,
+                                &image.bytes,
+                            ),
+                        },
+                    }));
+                }
+                Value::Array(parts)
+            };
+            json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": call_id, "content": content }] })
         }
     }
 }

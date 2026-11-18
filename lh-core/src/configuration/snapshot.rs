@@ -5,7 +5,7 @@ use super::types::WriteScope;
 /// The effective configuration: every registered key resolved from the project
 /// rows, the global rows or the built-in default. A source of `None` means the
 /// default. Typed reads live with the owning key, not here.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Configuration {
     resolved: BTreeMap<&'static str, Resolved>,
 }

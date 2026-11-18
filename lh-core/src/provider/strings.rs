@@ -18,3 +18,5 @@ pub(super) const CATALOG_WRITE: &str = "provider.catalog.write";
 pub(super) const CATALOG_DROP: &str = "provider.catalog.drop";
 pub(super) const INVALID_MODEL: &str = "provider.invalid_model";
 pub(super) const INVALID_THINKING: &str = "provider.invalid_thinking";
+
+pub(crate) const IMAGE_DOWNGRADED: &str = "provider.image_downgraded";

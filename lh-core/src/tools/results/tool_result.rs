@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Termination;
+use super::file_results::{FileWrite, ImageRecord, ServedFile};
 use super::output_files::OutputFileId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,6 +67,14 @@ pub struct ToolResult {
     pub output_file: Option<OutputFileReference>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub output_unavailable: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub served: Option<ServedFile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<FileWrite>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edit_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<ImageRecord>,
 }
 
 fn is_false(value: &bool) -> bool {

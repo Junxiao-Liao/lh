@@ -154,5 +154,9 @@ fn rejected_result(call: &ToolCall, operation: String, message: String) -> ToolR
         omission: None,
         output_file: None,
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     }
 }

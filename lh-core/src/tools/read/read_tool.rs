@@ -1,0 +1,341 @@
+use std::path::{Path, PathBuf};
+
+use rust_i18n::t;
+
+use crate::{
+    configuration::SharedConfiguration,
+    project_state::{session_output_directory, session_output_recorded_path},
+    provider::ToolCall,
+    tools::{
+        Action, Decision, PathReadAction, Tool, ToolCallContext,
+        edit::{
+            EditMode, EditModeKey,
+            hashline::{self, EditSnapshots},
+        },
+        files::{self, FileKind, FullReads, ReadFailure},
+        read::{
+            image,
+            range::{self, RangeError},
+            read_arguments, read_result,
+            strings::{
+                READ_BINARY_RECORD, READ_EMPTY_FILE, READ_IMAGE_FAILED, READ_IMAGE_RECORD,
+                READ_NOT_A_FILE, READ_OFFSET_BEYOND_EOF,
+            },
+        },
+        results::{DEFAULT_OUTPUT_LIMITS, ImageRecord, OutputFileId, ServedFile, ToolResult},
+    },
+};
+
+pub struct ReadTool {
+    workspace_root: PathBuf,
+    session_id: String,
+    configuration: SharedConfiguration,
+    full_reads: FullReads,
+    snapshots: EditSnapshots,
+}
+
+impl ReadTool {
+    pub fn new(
+        workspace_root: &Path,
+        session_id: &str,
+        configuration: SharedConfiguration,
+        full_reads: FullReads,
+        snapshots: EditSnapshots,
+    ) -> Self {
+        Self {
+            workspace_root: workspace_root.to_path_buf(),
+            session_id: session_id.to_owned(),
+            configuration,
+            full_reads,
+            snapshots,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Tool for ReadTool {
+    fn name(&self) -> &str {
+        "read"
+    }
+
+    fn description(&self) -> &str {
+        "Read a workspace file: a bounded line range of its body with the served range, \
+         revision and continuation recorded. offset is a 1-indexed line, limit a line count. \
+         Images are served to vision models; binary files return a record. Reads inside the \
+         workspace run without a prompt; outside paths need a grant."
+    }
+
+    fn input_schema(&self) -> serde_json::Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string" },
+                "offset": { "type": "number" },
+                "limit": { "type": "number" }
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        })
+    }
+
+    async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
+        let arguments = match read_arguments::parse_arguments(&call.arguments) {
+            Ok(arguments) => arguments,
+            Err(error) => {
+                return read_result::rejected(call, call.arguments.clone(), error.message());
+            }
+        };
+        let resolved =
+            match crate::tools::approval::resolve_path(&self.workspace_root, &arguments.path) {
+                Ok(resolved) => resolved,
+                Err(_) => {
+                    return read_result::rejected(
+                        call,
+                        arguments.path.clone(),
+                        t!(
+                            super::super::strings::PATH_FAILED,
+                            path = arguments.path.as_str()
+                        )
+                        .to_string(),
+                    );
+                }
+            };
+        let display = self.display(&resolved);
+        let action = Action::PathRead(PathReadAction {
+            path: resolved.clone(),
+        });
+        if let Decision::Denied { reason } = context
+            .approval
+            .authorize(&action, context.call_entry, context.now)
+            .await
+        {
+            return read_result::rejected(call, display, reason);
+        }
+        let bytes = match self.load(call, &resolved).await {
+            Ok(bytes) => bytes,
+            Err(result) => return *result,
+        };
+        let revision = files::revision(&bytes);
+        match files::sniff(&bytes) {
+            FileKind::Image(format) => {
+                self.serve_image(call, context, &display, &bytes, format, &revision)
+                    .await
+            }
+            FileKind::Binary => read_result::record(
+                call,
+                display.clone(),
+                t!(
+                    READ_BINARY_RECORD,
+                    path = display.as_str(),
+                    bytes = bytes.len(),
+                    revision = revision.as_str()
+                )
+                .to_string(),
+            ),
+            FileKind::Text => {
+                self.serve_text(call, context, &resolved, &bytes, &revision, &arguments)
+                    .await
+            }
+        }
+    }
+}
+
+impl ReadTool {
+    fn display(&self, resolved: &Path) -> String {
+        resolved
+            .strip_prefix(&self.workspace_root)
+            .map(|relative| relative.display().to_string())
+            .unwrap_or_else(|_| resolved.display().to_string())
+    }
+
+    async fn load(&self, call: &ToolCall, resolved: &Path) -> Result<Vec<u8>, Box<ToolResult>> {
+        let path = resolved.to_path_buf();
+        let display = self.display(resolved);
+        let loaded = tokio::task::spawn_blocking(move || {
+            let metadata = std::fs::metadata(&path).map_err(|error| error.to_string())?;
+            if !metadata.is_file() {
+                return Err(t!(READ_NOT_A_FILE, path = path.display().to_string()).to_string());
+            }
+            files::read_bytes(&path).map_err(|failure| match failure {
+                ReadFailure::TooLarge { .. } => failure.message(),
+                ReadFailure::Io(source) => source.to_string(),
+            })
+        })
+        .await
+        .map_err(|_| t!(super::super::strings::TASK_FAILED).to_string());
+        match loaded {
+            Ok(Ok(bytes)) => Ok(bytes),
+            Ok(Err(message)) | Err(message) => {
+                Err(Box::new(read_result::failed(call, display, message)))
+            }
+        }
+    }
+
+    async fn serve_image(
+        &self,
+        call: &ToolCall,
+        context: &ToolCallContext<'_>,
+        display: &str,
+        bytes: &[u8],
+        format: files::ImageFormat,
+        revision: &str,
+    ) -> ToolResult {
+        let owned = bytes.to_vec();
+        let prepared = tokio::task::spawn_blocking(move || image::prepare(&owned, format))
+            .await
+            .map_err(|_| t!(super::super::strings::TASK_FAILED).to_string());
+        let prepared = match prepared {
+            Ok(Ok(prepared)) => prepared,
+            Ok(Err(detail)) | Err(detail) => {
+                return read_result::failed(
+                    call,
+                    display.to_owned(),
+                    t!(READ_IMAGE_FAILED, detail = detail.as_str()).to_string(),
+                );
+            }
+        };
+        let message = t!(
+            READ_IMAGE_RECORD,
+            path = display,
+            mime = prepared.mime.as_str(),
+            width = prepared.width,
+            height = prepared.height,
+            bytes = prepared.bytes.len(),
+            revision = revision
+        )
+        .to_string();
+        let extension = if prepared.mime == "image/jpeg" {
+            "jpg"
+        } else {
+            "png"
+        };
+        let (output_file, output_unavailable) =
+            self.spool(context, extension, &prepared.bytes).await;
+        read_result::image(
+            call,
+            display.to_owned(),
+            message,
+            ImageRecord {
+                mime: prepared.mime,
+                width: prepared.width,
+                height: prepared.height,
+            },
+            output_file,
+            output_unavailable,
+        )
+    }
+
+    async fn serve_text(
+        &self,
+        call: &ToolCall,
+        context: &ToolCallContext<'_>,
+        resolved: &Path,
+        bytes: &[u8],
+        revision: &str,
+        arguments: &read_arguments::ReadArguments,
+    ) -> ToolResult {
+        let display = self.display(resolved);
+        let display = display.as_str();
+        let Some(file_text) = files::normalize(bytes) else {
+            return read_result::record(
+                call,
+                display.to_owned(),
+                t!(
+                    READ_BINARY_RECORD,
+                    path = display,
+                    bytes = bytes.len(),
+                    revision = revision
+                )
+                .to_string(),
+            );
+        };
+        if file_text.text.is_empty() {
+            self.full_reads.record(resolved, revision);
+            return read_result::record(
+                call,
+                display.to_owned(),
+                t!(READ_EMPTY_FILE, path = display, revision = revision).to_string(),
+            );
+        }
+        let served = match range::serve(
+            &file_text.text,
+            arguments.offset,
+            arguments.limit,
+            &DEFAULT_OUTPUT_LIMITS,
+        ) {
+            Ok(served) => served,
+            Err(RangeError::OffsetBeyondEof { offset, total }) => {
+                return read_result::rejected(
+                    call,
+                    display.to_owned(),
+                    t!(READ_OFFSET_BEYOND_EOF, offset = offset, total = total).to_string(),
+                );
+            }
+        };
+        let hashline_mode = EditModeKey::resolve(&self.configuration.get()) == EditMode::Hashline;
+        let output_text = if hashline_mode {
+            let tag = hashline::tag(&file_text.text);
+            let all = files::lines(&file_text.text);
+            let from = (served.first_line - 1) as usize;
+            let to = served.last_line as usize;
+            let displayed = &all[from..to.min(all.len())];
+            let (text, seen) = hashline::format_body(display, &tag, displayed, served.first_line);
+            self.snapshots.record_read(resolved, &file_text.text, seen);
+            text
+        } else {
+            served.text.clone()
+        };
+        if served.whole_file {
+            self.full_reads.record(resolved, revision);
+        }
+        let (output_file, output_unavailable) = if served.omission.is_some() {
+            self.spool(context, "txt", bytes).await
+        } else {
+            (None, false)
+        };
+        read_result::body(
+            call,
+            display.to_owned(),
+            output_text,
+            ServedFile {
+                path: display.to_owned(),
+                revision: revision.to_owned(),
+                first_line: served.first_line,
+                last_line: served.last_line,
+                total_lines: served.total_lines,
+            },
+            served.omission,
+            output_file,
+            output_unavailable,
+        )
+    }
+
+    async fn spool(
+        &self,
+        context: &ToolCallContext<'_>,
+        extension: &str,
+        bytes: &[u8],
+    ) -> (Option<crate::tools::results::OutputFileReference>, bool) {
+        let file_stem = format!("read-{}", context.call_entry.0);
+        let file_name = format!("{file_stem}.{extension}");
+        let spool_path =
+            session_output_directory(&self.workspace_root, &self.session_id).join(&file_name);
+        let recorded = session_output_recorded_path(&self.session_id, &file_name);
+        match OutputFileId::new(&file_stem) {
+            Ok(id) => match crate::tools::results::save_spool(
+                &spool_path,
+                bytes,
+                context.output,
+                &id,
+                &recorded,
+                context.now,
+            )
+            .await
+            {
+                Ok(reference) => (Some(reference), false),
+                Err(_) => (None, true),
+            },
+            Err(_) => (None, true),
+        }
+    }
+}

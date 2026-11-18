@@ -32,7 +32,12 @@ impl WireFormat for ChatCompletions {
             .iter()
             .map(|section| json!({ "role": "system", "content": section }))
             .collect();
-        messages.extend(request.messages.iter().map(message_json));
+        messages.extend(
+            request
+                .messages
+                .iter()
+                .map(|message| message_json(message, capabilities)),
+        );
         let mut body = json!({ "model": request.model, "messages": messages });
         if !request.tools.is_empty() {
             let tools: Vec<Value> = request
@@ -110,7 +115,10 @@ impl WireFormat for ChatCompletions {
     }
 }
 
-fn message_json(message: &crate::provider::ModelMessage) -> Value {
+fn message_json(
+    message: &crate::provider::ModelMessage,
+    capabilities: &crate::provider::ModelCapabilities,
+) -> Value {
     use crate::provider::ModelMessage::*;
     match message {
         User { text } => json!({ "role": "user", "content": text }),
@@ -124,8 +132,26 @@ fn message_json(message: &crate::provider::ModelMessage) -> Value {
                 "function": { "name": call.tool_name, "arguments": call.arguments },
             }],
         }),
-        ToolResult { call_id, text } => {
-            json!({ "role": "tool", "tool_call_id": call_id, "content": text })
+        ToolResult {
+            call_id,
+            text,
+            images,
+        } => {
+            if images.is_empty() {
+                return json!({ "role": "tool", "tool_call_id": call_id, "content": text });
+            }
+            if !super::format::vision_enabled(capabilities) {
+                let noted = format!("{text}\n\n{}", super::format::image_note());
+                return json!({ "role": "tool", "tool_call_id": call_id, "content": noted });
+            }
+            let mut parts = vec![json!({ "type": "text", "text": text })];
+            for image in images {
+                parts.push(json!({
+                    "type": "image_url",
+                    "image_url": { "url": super::format::data_url(image) },
+                }));
+            }
+            json!({ "role": "tool", "tool_call_id": call_id, "content": parts })
         }
     }
 }

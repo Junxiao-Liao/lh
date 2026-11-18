@@ -37,6 +37,10 @@ pub fn updated(call: &ToolCall, entries: &[PlanEntry]) -> ToolResult {
         omission: None,
         output_file: None,
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     }
 }
 
@@ -53,5 +57,9 @@ pub fn rejected(call: &ToolCall, message: String) -> ToolResult {
         omission: None,
         output_file: None,
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     }
 }

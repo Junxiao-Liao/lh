@@ -12,6 +12,7 @@ use std::{
 
 use rust_i18n::t;
 
+use crate::session_events::ToolProgress;
 use crate::{
     entry_tree::EntryOrdinal,
     extensions::{
@@ -26,10 +27,9 @@ use crate::{
     tools::{
         Action, Approver, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS,
         DEFAULT_TIMEOUT_SECONDS, Decision, OutputRecorder, PathReadAction, PathWriteAction,
-        RawExit, run_command,
+        PathWriteLocks, RawExit, files::write_atomic, run_command,
     },
 };
-use crate::session_events::ToolProgress;
 
 /// The approval and IO capabilities an extension tool call carries. A hook
 /// dispatch supplies none, so its effect requests fail closed.
@@ -42,6 +42,7 @@ pub struct EffectContext<'a> {
     pub interrupt: Arc<AtomicBool>,
     pub now: TimestampMs,
     pub progress: ToolProgress,
+    pub write_locks: PathWriteLocks,
 }
 
 pub struct EffectDispatcher<'a> {
@@ -187,17 +188,8 @@ impl EffectDispatcher<'_> {
             .ok_or_else(|| "write-file needs content".to_owned())?;
         let action = Action::PathWrite(PathWriteAction { path: path.clone() });
         self.authorize(context, &action).await?;
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|error| {
-                t!(
-                    EFFECT_FAILED,
-                    name = "write-file",
-                    detail = error.to_string()
-                )
-                .to_string()
-            })?;
-        }
-        fs::write(&path, content).map_err(|error| {
+        let _guard = context.write_locks.lock(&path).await;
+        write_atomic(&path, content.as_bytes()).map_err(|error| {
             t!(
                 EFFECT_FAILED,
                 name = "write-file",

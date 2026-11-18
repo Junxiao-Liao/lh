@@ -12,13 +12,15 @@ use lh_core::bootstrap::{
 };
 #[allow(unused_imports)]
 use lh_core::{
-    Action, Answer, AnswerError, Answerer, ApprovalError, ApprovalPrompt, AuthEntry, BashTool,
+    Action, Answer, AnswerError, Answerer, ApplyModelKey, ApprovalError, ApprovalPrompt, AuthEntry,
+    BashTool,
     CatalogFetcher, CatalogReader, CatalogStore, CommandAction, CompletedTurn, Configuration,
     ConfigurationError, ConfigurationKey, ConfigurationWriter, Credential, CredentialStore,
     DatabaseError, DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest,
-    DecisionResponse, DecisionReviewer, DeclaredProvider, EgressAction, EffectOutcome, Endpoints,
+    DecisionResponse, DecisionReviewer, DeclaredProvider, EditMode, EditModeKey, EgressAction,
+    EffectOutcome, Endpoints,
     EntryKind, EntryOrdinal, EntryTreeError, EventSink, ExecutionLocation, ExecutionOutcome,
-    GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope, InputAdmissionError,
+    GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope, ImagePart, InputAdmissionError,
     Interrupt, KeyEntry, LoginTokens, MessageEntry, ModelCapabilities, ModelEntry, ModelKey,
     ModelMessage, ModelReference, ModelRequest, ModelResponse, ModelReviewer, NullEventSink,
     OpenAiLogin, OutputFileError, PathReadAction, PathWriteAction, PlanEntry, PlanEntryPriority,
@@ -26,7 +28,8 @@ use lh_core::{
     ProjectGrantStore, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet,
     ReaderRegistry, RequestConstructionError, Reviewer, ReviewerEffortKey, ReviewerModelKey, Secret,
     SessionCapabilities, SessionDatabase, SessionError, SessionEvent, SessionGrants, SessionId,
-    SessionListing, SessionMetadata, SessionOwnership, SessionPlanError, SessionRunner, StateError, StoredGrantScope,
+    SessionListing, SessionMetadata, SessionOwnership, SessionPlanError, SessionRunner,
+    SharedConfiguration, StateError, StoredGrantScope,
     SubmitHandle, Termination, ThinkingKey, ThinkingStyle, ThinkingValue, TimestampMs, Tool,
     ToolCall, ToolCallContext, ToolDefinition, ToolOutcome, ToolProgress, ToolRegistry, ToolResult,
     TurnLoopError, Usage, Verdict, VerdictKind, WriteScope, ensure_state_tree,

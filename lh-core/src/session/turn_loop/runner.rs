@@ -224,9 +224,16 @@ impl SessionRunner {
                 .entries()
                 .await
                 .map_err(TurnLoopError::SessionPlan)?;
-            let mut request = build(&self.engine.entry_tree, leaf, start, &plan)
-                .await
-                .map_err(TurnLoopError::RequestConstruction)?;
+            let mut request = build(
+                &self.engine.entry_tree,
+                &self.engine.output_files,
+                &self.engine.workspace_root,
+                leaf,
+                start,
+                &plan,
+            )
+            .await
+            .map_err(TurnLoopError::RequestConstruction)?;
             request.model = self
                 .engine
                 .model
@@ -243,10 +250,9 @@ impl SessionRunner {
                 tool_calls,
                 usage,
             } = response.map_err(TurnLoopError::Provider)?;
-            self.engine.events.emit(SessionEvent::RequestCompleted {
-                usage,
-                duration_ms,
-            });
+            self.engine
+                .events
+                .emit(SessionEvent::RequestCompleted { usage, duration_ms });
             if tool_calls.is_empty() {
                 let text = text.unwrap_or_default();
                 let assistant_entry = self
@@ -430,6 +436,10 @@ fn hook_denied_result(call: &crate::provider::ToolCall, reason: &str) -> ToolRes
         omission: None,
         output_file: None,
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     }
 }
 

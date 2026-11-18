@@ -57,6 +57,14 @@ fn read_entries(array: &[Value], id_field: &str, name_field: &str) -> CatalogRea
             }),
             thinking_levels: Vec::new(),
             thinking_style: None,
+            input_image: item
+                .pointer("/architecture/input_modalities")
+                .and_then(Value::as_array)
+                .map(|modalities| {
+                    modalities
+                        .iter()
+                        .any(|modality| modality.as_str() == Some("image"))
+                }),
         });
     }
     read
@@ -94,6 +102,15 @@ mod tests {
         let read = ShapeReader.read(body).await.unwrap();
         assert_eq!(read.entries.len(), 1);
         assert_eq!(read.skipped.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn input_modalities_become_the_vision_capability() {
+        let body = r#"{"data":[{"id":"vision","architecture":{"input_modalities":["text","image"]}},{"id":"text-only","architecture":{"input_modalities":["text"]}},{"id":"unknown"}]}"#;
+        let read = ShapeReader.read(body).await.unwrap();
+        assert_eq!(read.entries[0].input_image, Some(true));
+        assert_eq!(read.entries[1].input_image, Some(false));
+        assert_eq!(read.entries[2].input_image, None);
     }
 
     #[tokio::test]

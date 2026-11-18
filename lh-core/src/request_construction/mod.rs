@@ -1,4 +1,5 @@
 mod error;
+mod image_parts;
 mod plan_section;
 mod request;
 mod strings;

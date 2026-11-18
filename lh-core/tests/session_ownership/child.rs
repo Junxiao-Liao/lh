@@ -38,6 +38,9 @@ pub(crate) async fn hold(root: &str, id: &str, signals: &str) {
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(1),
     )
@@ -71,6 +74,9 @@ pub(crate) async fn blocked(root: &str, id: &str, signals: &str) {
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(1),
     )
@@ -161,6 +167,9 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(1),
     )

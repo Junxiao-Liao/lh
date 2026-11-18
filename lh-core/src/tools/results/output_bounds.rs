@@ -74,6 +74,44 @@ fn text_of(bytes: &[u8]) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
+/// Head bounding for content that reads from the start (diffs): the first
+/// complete lines within both limits, with the remainder counted.
+pub fn bound_head(text: &str, limits: &OutputLimits) -> BoundedOutput {
+    let total_bytes = text.len() as u64;
+    let total_lines = text.lines().count() as u64;
+    if total_bytes <= limits.max_bytes && total_lines <= limits.max_lines {
+        return BoundedOutput {
+            text: (!text.is_empty()).then(|| text.to_owned()),
+            omission: None,
+        };
+    }
+    let mut served = String::new();
+    let mut served_lines = 0u64;
+    let mut reached_limit = ReachedLimit::Lines;
+    for line in text.split_inclusive('\n') {
+        if served_lines >= limits.max_lines {
+            reached_limit = ReachedLimit::Lines;
+            break;
+        }
+        if served.len() as u64 + line.len() as u64 > limits.max_bytes {
+            reached_limit = ReachedLimit::Bytes;
+            break;
+        }
+        served.push_str(line);
+        served_lines += 1;
+    }
+    let omission = Some(Omission {
+        reached_limit,
+        omitted_lines: total_lines - served_lines,
+        omitted_bytes: total_bytes - served.len() as u64,
+        first_line_partial: false,
+    });
+    BoundedOutput {
+        text: (!served.is_empty()).then_some(served),
+        omission,
+    }
+}
+
 fn line_segments(window: &[u8]) -> Vec<std::ops::Range<usize>> {
     let mut segments = Vec::new();
     let mut start = 0;
@@ -193,5 +231,18 @@ mod tests {
         let bounded = bound_output(&[], false, 0, 0, &DEFAULT_OUTPUT_LIMITS);
         assert_eq!(bounded.text, None);
         assert_eq!(bounded.omission, None);
+    }
+
+    #[test]
+    fn head_bounding_serves_the_first_lines_and_counts_the_remainder() {
+        let text: String = (0..10).map(|n| format!("line {n}\n")).collect();
+        let bounded = bound_head(&text, &limits(3, 500));
+        assert_eq!(bounded.text.as_deref(), Some("line 0\nline 1\nline 2\n"));
+        let omission = bounded.omission.unwrap();
+        assert_eq!(omission.reached_limit, ReachedLimit::Lines);
+        assert_eq!(omission.omitted_lines, 7);
+        let whole = bound_head("--- a\n+++ a\n", &DEFAULT_OUTPUT_LIMITS);
+        assert_eq!(whole.text.as_deref(), Some("--- a\n+++ a\n"));
+        assert_eq!(whole.omission, None);
     }
 }

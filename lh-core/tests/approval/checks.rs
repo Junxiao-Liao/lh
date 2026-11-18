@@ -726,10 +726,13 @@ async fn a_pattern_argument_does_not_widen_the_grant_scope() {
 #[tokio::test]
 async fn a_path_grant_covers_a_subtree() {
     let fixture = Fixture::new();
-    fixture.write("src/main.rs", "fn main() {}\n");
-    fixture.write("tests/main.rs", "fn test() {}\n");
+    let outside = fixture.root.parent().unwrap().join("outside-grants");
+    std::fs::create_dir_all(outside.join("src")).unwrap();
+    std::fs::create_dir_all(outside.join("tests")).unwrap();
+    std::fs::write(outside.join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(outside.join("tests/main.rs"), "fn test() {}\n").unwrap();
     let stores = fixture.stores().await;
-    let source = fixture.root.join("src");
+    let source = outside.join("src");
     let gate = fixture.gate(&stores);
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::ask("read outside"))]);
     let answerer = ScriptedAnswerer::new(vec![Ok(Answer::Forever(StoredGrantScope::Session))]);
@@ -784,7 +787,7 @@ async fn a_path_grant_covers_a_subtree() {
         &third_gate,
         &stores,
         &Action::PathRead(PathReadAction {
-            path: fixture.root.join("tests/main.rs"),
+            path: outside.join("tests/main.rs"),
         }),
     )
     .await;
@@ -1049,6 +1052,9 @@ async fn the_bash_tool_returns_a_denied_result_without_running() {
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(1),
     )

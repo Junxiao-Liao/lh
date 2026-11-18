@@ -80,6 +80,10 @@ pub fn from_run(
         omission: bounded.omission,
         output_file,
         output_unavailable: run.spool_failed,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     }
 }
 

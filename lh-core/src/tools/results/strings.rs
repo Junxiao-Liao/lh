@@ -13,11 +13,14 @@ pub(super) const EFFECT_PARTIAL: &str = "tools.effect.partial";
 pub(super) const EFFECT_POSSIBLE: &str = "tools.effect.possible";
 pub(super) const OMISSION_LINES: &str = "tools.omission.lines";
 pub(super) const OMISSION_BYTES: &str = "tools.omission.bytes";
+pub(super) const SERVED_RANGE: &str = "tools.served_range";
+pub(super) const CONTINUE_OFFSET: &str = "tools.continue_offset";
 pub(super) const PARTIAL_LINE: &str = "tools.partial_line";
 pub(super) const FULL_OUTPUT: &str = "tools.full_output";
 pub(super) const OUTPUT_UNAVAILABLE: &str = "tools.output_unavailable";
 pub(super) const FOOTER: &str = "tools.footer";
 
 pub(super) const INVALID_OUTPUT_PATH: &str = "results.invalid_output_path";
+pub(super) const SPOOL_FAILED: &str = "results.spool_failed";
 pub(super) const OPERATION_RECORD_OUTPUT_FILE: &str = "results.operation.record_output_file";
 pub(super) const OPERATION_READ_OUTPUT_FILE: &str = "results.operation.read_output_file";

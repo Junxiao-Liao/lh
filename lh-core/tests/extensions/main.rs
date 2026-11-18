@@ -104,6 +104,9 @@ impl Fixture {
                 events: Arc::new(lh_core::NullEventSink),
                 model: "stub".to_owned(),
                 thinking: 0.0,
+                configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+                apply_provider: None,
+                apply_model: None,
             },
             TimestampMs(1),
         )

@@ -33,6 +33,6 @@ pub use login::{Endpoints, FLOW_NAME, LoginAttempt, OpenAiLogin};
 pub use resolution::{DECISIONS_FORMAT, ProviderSet};
 pub use thinking::{ThinkingStyle, ThinkingValue, select_level};
 pub use types::{
-    ModelCapabilities, ModelEntry, ModelMessage, ModelReference, ModelRequest, ModelResponse,
-    ToolCall, ToolDefinition, Usage,
+    ImagePart, ModelCapabilities, ModelEntry, ModelMessage, ModelReference, ModelRequest,
+    ModelResponse, ToolCall, ToolDefinition, Usage,
 };

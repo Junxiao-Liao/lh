@@ -92,6 +92,10 @@ fn unknown_tool_result(call: &ToolCall) -> ToolResult {
         omission: None,
         output_file: None,
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     }
 }
 
@@ -108,5 +112,9 @@ pub fn lost_tool_result(call: &ToolCall) -> ToolResult {
         omission: None,
         output_file: None,
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     }
 }

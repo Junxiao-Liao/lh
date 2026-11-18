@@ -31,6 +31,10 @@ mod tests {
             omission: None,
             output_file: None,
             output_unavailable: false,
+            served: None,
+            files: None,
+            edit_mode: None,
+            image: None,
         }
     }
 
@@ -66,11 +70,50 @@ mod tests {
                 path: ".agents/sessions/s1/run-1.log".into(),
             }),
             output_unavailable: true,
+            served: None,
+            files: None,
+            edit_mode: None,
+            image: None,
         };
         assert_eq!(
             payload_tool_result(&tool_result_payload(&result).unwrap()).unwrap(),
             result
         );
+    }
+
+    #[test]
+    fn file_tool_fields_round_trip_and_stay_optional() {
+        use crate::tools::results::{FileWrite, ImageRecord, ServedFile};
+
+        let mut result = minimal_result();
+        result.served = Some(ServedFile {
+            path: "src/lib.rs".into(),
+            revision: "abc123".into(),
+            first_line: 1,
+            last_line: 40,
+            total_lines: 200,
+        });
+        result.files = Some(vec![FileWrite {
+            path: "src/lib.rs".into(),
+            revision: "def456".into(),
+            committed: true,
+        }]);
+        result.edit_mode = Some("exact".into());
+        result.image = Some(ImageRecord {
+            mime: "image/png".into(),
+            width: 1,
+            height: 1,
+        });
+        let payload = tool_result_payload(&result).unwrap();
+        assert_eq!(payload_tool_result(&payload).unwrap(), result);
+        let bare = payload_tool_result(
+            r#"{"call_id":"c","tool_name":"read","operation":"p","execution_outcome":"completed","effect_outcome":"none"}"#,
+        )
+        .unwrap();
+        assert_eq!(bare.served, None);
+        assert_eq!(bare.files, None);
+        assert_eq!(bare.edit_mode, None);
+        assert_eq!(bare.image, None);
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub struct ModelEntry {
     pub output_limit: Option<u64>,
     pub thinking_levels: Vec<String>,
     pub thinking_style: Option<ThinkingStyle>,
+    pub input_image: Option<bool>,
 }
 
 /// The thinking capability a format needs to translate one request, resolved
@@ -19,6 +20,7 @@ pub struct ModelEntry {
 pub struct ModelCapabilities {
     pub thinking_levels: Vec<String>,
     pub thinking_style: Option<ThinkingStyle>,
+    pub input_image: Option<bool>,
 }
 
 impl ModelEntry {
@@ -26,6 +28,7 @@ impl ModelEntry {
         ModelCapabilities {
             thinking_levels: self.thinking_levels.clone(),
             thinking_style: self.thinking_style,
+            input_image: self.input_image,
         }
     }
 }

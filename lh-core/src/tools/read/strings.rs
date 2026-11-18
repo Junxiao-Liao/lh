@@ -1,0 +1,11 @@
+pub(super) const READ_ARGUMENTS_OBJECT: &str = "tools.read.arguments_object";
+pub(super) const READ_PATH_STRING: &str = "tools.read.path_string";
+pub(super) const READ_OFFSET_POSITIVE: &str = "tools.read.offset_positive";
+pub(super) const READ_LIMIT_POSITIVE: &str = "tools.read.limit_positive";
+pub(super) const READ_UNKNOWN_KEY: &str = "tools.read.unknown_key";
+pub(super) const READ_NOT_A_FILE: &str = "tools.read.not_a_file";
+pub(super) const READ_OFFSET_BEYOND_EOF: &str = "tools.read.offset_beyond_eof";
+pub(super) const READ_BINARY_RECORD: &str = "tools.read.binary_record";
+pub(super) const READ_IMAGE_RECORD: &str = "tools.read.image_record";
+pub(super) const READ_IMAGE_FAILED: &str = "tools.read.image_failed";
+pub(super) const READ_EMPTY_FILE: &str = "tools.read.empty_file";

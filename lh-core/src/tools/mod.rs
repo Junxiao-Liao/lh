@@ -1,7 +1,11 @@
 pub mod approval;
 pub mod bash;
+pub mod edit;
+pub mod files;
 pub mod plan;
+pub mod read;
 pub mod results;
+pub mod write;
 
 mod strings;
 mod tool;
@@ -13,17 +17,21 @@ pub use approval::{
     GrantColumns, GrantId, GrantKey, GrantKind, GrantRecord, GrantRow, GrantScope, ModelReviewer,
     NewApprovalDecision, PathReadAction, PathWriteAction, ProjectGrantError, ProjectGrantStore,
     ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants,
-    StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind, config_keys,
+    StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind, config_keys, resolve_path,
 };
 pub use bash::{
     BashTool, CommandEnvironment, DEFAULT_TIMEOUT_SECONDS, ProgressFn, RawExit, RawRun, run_command,
 };
+pub use edit::{ApplyModelKey, EditMode, EditModeKey, EditTool, hashline::EditSnapshots};
+pub use files::{FullReads, PathWriteLocks};
 pub use plan::PlanTool;
+pub use read::ReadTool;
 pub use results::{
-    BoundedOutput, ByteCount, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, Omission,
-    OutputFile, OutputFileError, OutputFileId, OutputFileReference, OutputFiles, OutputLimits,
-    OutputRecorder, OutputSpool, OutputTail, ReachedLimit, Termination, ToolResult, bound_output,
-    payload_tool_call, payload_tool_result, render_tool_result, tool_call_payload,
-    tool_result_payload,
+    BoundedOutput, ByteCount, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, FileWrite,
+    ImageRecord, Omission, OutputFile, OutputFileError, OutputFileId, OutputFileReference,
+    OutputFiles, OutputLimits, OutputRecorder, OutputSpool, OutputTail, ReachedLimit, ServedFile,
+    Termination, ToolResult, bound_head, bound_output, payload_tool_call, payload_tool_result,
+    render_tool_result, save_spool, tool_call_payload, tool_result_payload,
 };
 pub use tool::{Tool, ToolCallContext, ToolRegistry, lost_tool_result};
+pub use write::WriteTool;

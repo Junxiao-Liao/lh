@@ -101,6 +101,9 @@ impl Fixture {
                 events: Arc::new(NullEventSink),
                 model: "stub".to_owned(),
                 thinking: 0.0,
+                configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+                apply_provider: None,
+                apply_model: None,
             },
             TimestampMs(1),
         )
@@ -501,6 +504,9 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(5),
     )
@@ -520,6 +526,9 @@ async fn second_runner_in_the_same_process_is_refused_busy() {
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(6),
     )

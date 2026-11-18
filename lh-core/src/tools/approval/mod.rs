@@ -34,6 +34,7 @@ pub use grant_key::{GrantKey, GrantRecord};
 pub use grants::{GrantColumns, GrantId, GrantKind, GrantRow, ProjectGrantStore, SessionGrants};
 pub use mode::{ApprovalMode, ApprovalModeKey};
 pub use model_reviewer::ModelReviewer;
+pub use path_resolution::resolve as resolve_path;
 pub use reviewer::{FailClosedReviewer, ReviewError, ReviewRequest, Reviewer};
 pub use reviewer_keys::{ReviewerEffortKey, ReviewerModelKey};
 pub use verdict::{AllowBasis, Decision, GrantScope, StoredGrantScope, Verdict, VerdictKind};

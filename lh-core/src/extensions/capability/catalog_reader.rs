@@ -100,6 +100,10 @@ fn parse_entries(value: &Sexpr) -> Result<CatalogRead, String> {
                 .alist_get("thinking-style")
                 .and_then(Sexpr::as_symbol)
                 .and_then(ThinkingStyle::parse),
+            input_image: item
+                .alist_get("input-image")
+                .and_then(Sexpr::as_integer)
+                .map(|value| value != 0),
         });
     }
     Ok(read)

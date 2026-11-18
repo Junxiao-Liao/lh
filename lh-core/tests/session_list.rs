@@ -11,8 +11,7 @@ use std::{
 };
 
 use lh_core::{
-    ModelResponse, NullEventSink, Provider, ToolRegistry,
-    bootstrap,
+    ModelResponse, NullEventSink, Provider, ToolRegistry, bootstrap,
     testing::project_state::ensure_state_tree,
     testing::provider::{ModelRequest, ProviderError},
     testing::session::turn_loop::SessionCapabilities,
@@ -55,6 +54,9 @@ impl Fixture {
                 events: Arc::new(NullEventSink),
                 model: "stub".to_owned(),
                 thinking: 0.0,
+                configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+                apply_provider: None,
+                apply_model: None,
             },
             TimestampMs(now),
         )

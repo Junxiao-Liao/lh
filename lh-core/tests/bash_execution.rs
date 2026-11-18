@@ -79,6 +79,9 @@ impl Fixture {
                 events: Arc::new(NullEventSink),
                 model: "stub".to_owned(),
                 thinking: 0.0,
+                configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+                apply_provider: None,
+                apply_model: None,
             },
             TimestampMs(1),
         )
@@ -250,6 +253,7 @@ async fn a_completed_command_claims_unknown_effects_and_exchanges_call_ids() {
             ModelMessage::ToolResult {
                 call_id: "call-1".into(),
                 text: render_tool_result(result),
+                images: Vec::new(),
             },
         ]
     );
@@ -470,7 +474,7 @@ async fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incompl
             ModelMessage::AssistantToolCall { call } => {
                 format!("call: {} {}", call.tool_name, call.call_id)
             }
-            ModelMessage::ToolResult { call_id, text } => format!("result: {call_id} {text}"),
+            ModelMessage::ToolResult { call_id, text, .. } => format!("result: {call_id} {text}"),
         })
         .collect();
     assert_eq!(described[0], "user: run it");
@@ -552,7 +556,7 @@ async fn input_claimed_at_a_step_boundary_joins_the_running_turn() {
     let messages = &stub.requests()[1].messages;
     assert!(matches!(
         &messages[messages.len() - 2],
-        ModelMessage::ToolResult { call_id, text }
+        ModelMessage::ToolResult { call_id, text, .. }
             if call_id == "call-1" && text.starts_with("sleep 1; echo done")
     ));
     assert_eq!(

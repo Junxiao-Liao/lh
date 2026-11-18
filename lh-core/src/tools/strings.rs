@@ -2,6 +2,11 @@ pub(super) const UNKNOWN_TOOL: &str = "tools.unknown_tool";
 pub(super) const LOST_RESULT: &str = "tools.lost_result";
 pub(super) const START_FAILED: &str = "tools.start_failed";
 
+pub(super) const BINARY_TARGET: &str = "tools.files.binary_target";
+pub(super) const WHOLE_FILE_UNREAD: &str = "tools.files.whole_file_unread";
+pub(super) const WRITE_FAILED: &str = "tools.files.write_failed";
+pub(super) const PATH_FAILED: &str = "tools.files.path_failed";
+
 pub(super) const BASH_ARGUMENTS_OBJECT: &str = "tools.bash.arguments_object";
 pub(super) const BASH_COMMAND_STRING: &str = "tools.bash.command_string";
 pub(super) const BASH_TIMEOUT_SECONDS: &str = "tools.bash.timeout_seconds";

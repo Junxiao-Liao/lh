@@ -1,15 +1,19 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, path::Path};
 
-use super::{RequestConstructionError, plan_section::render_plan_section};
+use super::{
+    RequestConstructionError, image_parts::load_images, plan_section::render_plan_section,
+};
 use crate::{
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, entry_text},
     provider::{ModelMessage, ModelRequest},
     session_plan::PlanEntry,
-    tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
+    tools::results::{OutputFiles, payload_tool_call, payload_tool_result, render_tool_result},
 };
 
 pub async fn build(
     entry_tree: &EntryTree,
+    output_files: &OutputFiles,
+    workspace_root: &Path,
     leaf: EntryOrdinal,
     start: EntryOrdinal,
     plan: &[PlanEntry],
@@ -43,6 +47,7 @@ pub async fn build(
                 ModelMessage::ToolResult {
                     call_id: result.call_id.clone(),
                     text: render_tool_result(&result),
+                    images: load_images(&result, output_files, workspace_root).await,
                 }
             }
             _ => continue,

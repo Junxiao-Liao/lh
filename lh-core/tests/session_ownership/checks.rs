@@ -63,6 +63,9 @@ async fn a_second_process_is_refused_while_the_owner_holds() -> Result<(), Strin
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(50),
     )
@@ -88,6 +91,9 @@ async fn a_second_process_is_refused_while_the_owner_holds() -> Result<(), Strin
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(60),
     )
@@ -128,6 +134,9 @@ async fn killed_owner_loses_no_admitted_input() -> Result<(), String> {
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(50),
     )
@@ -208,6 +217,9 @@ async fn mid_turn_kill_leaves_an_honest_incomplete_turn() -> Result<(), String> 
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(50),
     )
@@ -304,6 +316,9 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
+            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            apply_provider: None,
+            apply_model: None,
         },
         TimestampMs(50),
     )
@@ -333,7 +348,7 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
             ModelMessage::AssistantToolCall { call } => {
                 format!("call: {} {}", call.tool_name, call.call_id)
             }
-            ModelMessage::ToolResult { call_id, text } => format!("result: {call_id} {text}"),
+            ModelMessage::ToolResult { call_id, text, .. } => format!("result: {call_id} {text}"),
         })
         .collect();
     if described.len() != 4

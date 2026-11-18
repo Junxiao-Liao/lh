@@ -263,6 +263,9 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
 
 fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
     let configuration = handles.writer.configuration();
+    handles
+        .shared_configuration
+        .replace(configuration.clone());
     state.mode = lh_core::ApprovalModeKey::resolve(configuration).as_str().to_owned();
     state.notifications_enabled = crate::notifications::NotificationsEnabledKey::resolve(configuration);
     state.keymap = crate::keymap::Keymap::defaults()

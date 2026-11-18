@@ -88,6 +88,9 @@ impl Fixture {
                 events: Arc::new(NullEventSink),
                 model: "stub".to_owned(),
                 thinking: 0.0,
+                configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+                apply_provider: None,
+                apply_model: None,
             },
             TimestampMs(1),
         )
@@ -174,6 +177,10 @@ async fn every_execution_and_effect_outcome_round_trips_through_storage() {
                     path: format!("out-{i}-{j}.log"),
                 }),
                 output_unavailable: false,
+                served: None,
+                files: None,
+                edit_mode: None,
+                image: None,
             };
             let payload = tool_result_payload(&result).unwrap();
             let entry = stores
@@ -223,6 +230,10 @@ async fn output_file_reference_round_trips_and_resolves() {
             path: "run-1.out".into(),
         }),
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     };
     let stores = fixture.stores().await;
     stores.outputs.record(&output).await.unwrap();
@@ -271,6 +282,10 @@ async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
         omission: None,
         output_file: None,
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     };
     let stores = fixture.stores().await;
     stores
@@ -304,6 +319,7 @@ async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
             ModelMessage::ToolResult {
                 call_id: "call-9".into(),
                 text: render_tool_result(&result),
+                images: Vec::new(),
             },
             ModelMessage::User {
                 text: "continue".into()
@@ -344,6 +360,10 @@ async fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
         omission: None,
         output_file: None,
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     };
     let stores = fixture.stores().await;
     let entry = stores
@@ -380,6 +400,10 @@ async fn an_output_file_reference_without_a_registered_record_still_renders() {
             path: "never-registered.log".into(),
         }),
         output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
     };
     assert!(render_tool_result(&result).contains("Full output: never-registered.log"));
     let stores = fixture.stores().await;

@@ -138,6 +138,7 @@ impl CatalogStore {
                 thinking_style: entry.thinking_style.map(|style| style.as_str().to_owned()),
                 thinking_levels: serde_json::to_string(&entry.thinking_levels)
                     .unwrap_or_else(|_| "[]".to_owned()),
+                input_image: entry.input_image,
             })
             .exec(&mut tx)
             .await
@@ -190,5 +191,6 @@ fn entry_from_row(row: ModelEntryRow) -> ModelEntry {
         output_limit: row.output_limit.map(|value| value as u64),
         thinking_levels: serde_json::from_str(&row.thinking_levels).unwrap_or_default(),
         thinking_style: row.thinking_style.as_deref().and_then(ThinkingStyle::parse),
+        input_image: row.input_image,
     }
 }

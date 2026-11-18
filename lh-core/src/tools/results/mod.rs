@@ -1,4 +1,5 @@
 mod error;
+mod file_results;
 mod output_bounds;
 mod output_files;
 mod output_spool;
@@ -12,9 +13,12 @@ mod tool_result_rendering;
 mod tool_result_status;
 
 pub use error::OutputFileError;
-pub use output_bounds::{BoundedOutput, DEFAULT_OUTPUT_LIMITS, OutputLimits, bound_output};
+pub use file_results::{FileWrite, ImageRecord, ServedFile};
+pub use output_bounds::{
+    BoundedOutput, DEFAULT_OUTPUT_LIMITS, OutputLimits, bound_head, bound_output,
+};
 pub use output_files::{ByteCount, OutputFile, OutputFileId, OutputFiles, OutputRecorder};
-pub use output_spool::OutputSpool;
+pub use output_spool::{OutputSpool, save_spool};
 pub use output_tail::OutputTail;
 pub use termination::Termination;
 pub use tool_call_payload::{payload_tool_call, tool_call_payload};

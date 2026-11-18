@@ -20,7 +20,8 @@ pub(crate) mod tools;
 // pub(crate), so this facade is the only public route to their types; the exact
 // minimal subset is fixed when the first frontend lands.
 pub use configuration::{
-    Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, KeyEntry, WriteScope,
+    Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, KeyEntry,
+    SharedConfiguration, WriteScope,
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::{
@@ -35,8 +36,8 @@ pub use provider::keys::{ModelKey, ThinkingKey};
 pub use provider::{
     AuthEntry, CatalogFetcher, CatalogReader, CatalogStore, Credential, CredentialStore,
     DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest, DecisionResponse,
-    DeclaredProvider, Endpoints, LoginAttempt, LoginTokens, ModelCapabilities, ModelEntry,
-    ModelMessage, ModelReference, ModelRequest, ModelResponse, OpenAiLogin, Provider,
+    DeclaredProvider, Endpoints, ImagePart, LoginAttempt, LoginTokens, ModelCapabilities,
+    ModelEntry, ModelMessage, ModelReference, ModelRequest, ModelResponse, OpenAiLogin, Provider,
     ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet, ReaderRegistry, Secret,
     ThinkingStyle, ThinkingValue, ToolCall, ToolDefinition, Usage,
 };
@@ -52,13 +53,14 @@ pub use session_events::{EventSink, NullEventSink, SessionEvent, ToolOutcome, To
 pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use tools::{
-    Action, Answer, AnswerError, Answerer, ApprovalError, ApprovalMode, ApprovalModeKey,
-    ApprovalPrompt, BashTool, CommandAction, DecisionReviewer, EgressAction, EffectOutcome,
-    ExecutionLocation, ExecutionOutcome, FailClosedReviewer, GrantColumns, GrantId, GrantKind,
-    GrantRecord, GrantRow, GrantScope, ModelReviewer, OutputFileError, PathReadAction,
-    PathWriteAction, ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer,
-    ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope, Termination, Tool,
-    ToolCallContext, ToolRegistry, ToolResult, UnavailableAnswerer, Verdict, VerdictKind,
+    Action, Answer, AnswerError, Answerer, ApplyModelKey, ApprovalError, ApprovalMode,
+    ApprovalModeKey, ApprovalPrompt, BashTool, CommandAction, DecisionReviewer, EditMode,
+    EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
+    FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
+    ModelReviewer, OutputFileError, PathReadAction, PathWriteAction, ProjectGrantError,
+    ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey,
+    SessionGrants, StoredGrantScope, Termination, Tool, ToolCallContext, ToolRegistry, ToolResult,
+    UnavailableAnswerer, Verdict, VerdictKind,
 };
 
 // Test-only access to feature internals. Not part of the frontend vocabulary.

@@ -8,6 +8,8 @@ pub(super) enum ActionKindRow {
     Command,
     #[column(variant = "path")]
     PathScope,
+    #[column(variant = "path-write")]
+    PathWrite,
     Egress,
 }
 
@@ -59,6 +61,7 @@ impl ActionKindRow {
         match value {
             "command" => Some(Self::Command),
             "path" => Some(Self::PathScope),
+            "path-write" => Some(Self::PathWrite),
             "egress" => Some(Self::Egress),
             _ => None,
         }
@@ -68,6 +71,7 @@ impl ActionKindRow {
         match self {
             Self::Command => "command",
             Self::PathScope => "path",
+            Self::PathWrite => "path-write",
             Self::Egress => "egress",
         }
     }

@@ -5,7 +5,8 @@
 use std::sync::{Arc, Mutex};
 
 use lh_core::testing::provider::{
-    ModelMessage, ModelRequest, ProviderErrorKind, ToolCall, ToolDefinition,
+    ImagePart, ModelCapabilities, ModelMessage, ModelRequest, ProviderErrorKind, ToolCall,
+    ToolDefinition,
     formats::{ChatCompletions, Messages, Responses, WireFormat},
     http::{HttpClient, HttpRequest, RetryPolicy, execute},
 };
@@ -30,6 +31,7 @@ fn request() -> ModelRequest {
             ModelMessage::ToolResult {
                 call_id: "call_1".to_owned(),
                 text: "file.txt".to_owned(),
+                images: Vec::new(),
             },
         ],
         tools: vec![ToolDefinition {
@@ -216,4 +218,87 @@ fn a_network_failure_is_distinguishable() {
     )
     .unwrap_err();
     assert_eq!(error.kind, ProviderErrorKind::Network);
+}
+
+fn image_request() -> ModelRequest {
+    ModelRequest {
+        model: "test-model".to_owned(),
+        messages: vec![
+            ModelMessage::AssistantToolCall {
+                call: ToolCall {
+                    call_id: "call_1".to_owned(),
+                    tool_name: "read".to_owned(),
+                    arguments: "{}".to_owned(),
+                },
+            },
+            ModelMessage::ToolResult {
+                call_id: "call_1".to_owned(),
+                text: "pixel.png: image/png 1x1".to_owned(),
+                images: vec![ImagePart {
+                    mime: "image/png".to_owned(),
+                    bytes: vec![1, 2, 3],
+                }],
+            },
+        ],
+        ..Default::default()
+    }
+}
+
+fn body_of(format: &dyn WireFormat, capabilities: &ModelCapabilities) -> serde_json::Value {
+    let request = format
+        .build_request("https://example.test", &image_request(), capabilities)
+        .unwrap();
+    serde_json::from_str(request.body.as_deref().unwrap()).unwrap()
+}
+
+#[test]
+fn image_parts_render_per_format_and_downgrade_without_vision() {
+    let vision = ModelCapabilities {
+        input_image: Some(true),
+        ..Default::default()
+    };
+    let text_only = ModelCapabilities::default();
+
+    let body = body_of(&ChatCompletions, &vision);
+    let content = &body["messages"][1]["content"];
+    assert_eq!(content[0]["type"], "text");
+    assert_eq!(content[1]["type"], "image_url");
+    assert!(
+        content[1]["image_url"]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,")
+    );
+    let downgraded = body_of(&ChatCompletions, &text_only);
+    let content = downgraded["messages"][1]["content"].as_str().unwrap();
+    assert!(content.contains("[Image omitted"));
+
+    let body = body_of(&Messages, &vision);
+    let result_block = &body["messages"][1]["content"][0];
+    assert_eq!(result_block["type"], "tool_result");
+    assert_eq!(result_block["content"][1]["type"], "image");
+    assert_eq!(
+        result_block["content"][1]["source"]["media_type"],
+        "image/png"
+    );
+    let downgraded = body_of(&Messages, &text_only);
+    let content = downgraded["messages"][1]["content"][0]["content"]
+        .as_str()
+        .unwrap();
+    assert!(content.contains("[Image omitted"));
+
+    let body = body_of(&Responses, &vision);
+    let input = body["input"].as_array().unwrap();
+    assert_eq!(input[1]["type"], "function_call_output");
+    assert_eq!(input[2]["type"], "message");
+    assert_eq!(input[2]["content"][1]["type"], "input_image");
+    let downgraded = body_of(&Responses, &text_only);
+    let input = downgraded["input"].as_array().unwrap();
+    assert_eq!(input.len(), 2);
+    assert!(
+        input[1]["output"]
+            .as_str()
+            .unwrap()
+            .contains("[Image omitted")
+    );
 }

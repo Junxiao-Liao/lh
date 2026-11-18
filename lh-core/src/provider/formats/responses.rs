@@ -28,7 +28,11 @@ impl WireFormat for Responses {
         request: &ModelRequest,
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError> {
-        let input: Vec<Value> = request.messages.iter().map(item_json).collect();
+        let input: Vec<Value> = request
+            .messages
+            .iter()
+            .flat_map(|message| item_json(message, capabilities))
+            .collect();
         let mut body = json!({
             "model": request.model,
             "input": input,
@@ -150,22 +154,52 @@ impl WireFormat for Responses {
     }
 }
 
-fn item_json(message: &ModelMessage) -> Value {
+fn item_json(message: &ModelMessage, capabilities: &ModelCapabilities) -> Vec<Value> {
     match message {
         ModelMessage::User { text } => {
-            json!({ "type": "message", "role": "user", "content": [{ "type": "input_text", "text": text }] })
+            vec![
+                json!({ "type": "message", "role": "user", "content": [{ "type": "input_text", "text": text }] }),
+            ]
         }
         ModelMessage::Assistant { text } => {
-            json!({ "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": text }] })
+            vec![
+                json!({ "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": text }] }),
+            ]
         }
-        ModelMessage::AssistantToolCall { call } => json!({
+        ModelMessage::AssistantToolCall { call } => vec![json!({
             "type": "function_call",
             "call_id": call.call_id,
             "name": call.tool_name,
             "arguments": call.arguments,
-        }),
-        ModelMessage::ToolResult { call_id, text } => {
-            json!({ "type": "function_call_output", "call_id": call_id, "output": text })
+        })],
+        ModelMessage::ToolResult {
+            call_id,
+            text,
+            images,
+        } => {
+            if images.is_empty() {
+                return vec![
+                    json!({ "type": "function_call_output", "call_id": call_id, "output": text }),
+                ];
+            }
+            if !super::format::vision_enabled(capabilities) {
+                let noted = format!("{text}\n\n{}", super::format::image_note());
+                return vec![
+                    json!({ "type": "function_call_output", "call_id": call_id, "output": noted }),
+                ];
+            }
+            let mut content = vec![
+                json!({ "type": "input_text", "text": format!("Image from tool result {call_id}:") }),
+            ];
+            for image in images {
+                content.push(
+                    json!({ "type": "input_image", "image_url": super::format::data_url(image) }),
+                );
+            }
+            vec![
+                json!({ "type": "function_call_output", "call_id": call_id, "output": text }),
+                json!({ "type": "message", "role": "user", "content": content }),
+            ]
         }
     }
 }

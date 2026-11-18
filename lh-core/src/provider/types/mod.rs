@@ -1,3 +1,4 @@
+mod image_part;
 mod model_entry;
 mod model_message;
 mod model_reference;
@@ -7,6 +8,7 @@ mod tool_call;
 mod tool_definition;
 mod usage;
 
+pub use image_part::ImagePart;
 pub use model_entry::{ModelCapabilities, ModelEntry};
 pub use model_message::ModelMessage;
 pub use model_reference::ModelReference;

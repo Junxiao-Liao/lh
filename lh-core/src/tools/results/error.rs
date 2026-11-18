@@ -9,6 +9,7 @@ use crate::store::DatabaseError;
 pub enum OutputFileError {
     Database(DatabaseError),
     InvalidOutputPath(String),
+    Io(std::io::Error),
 }
 
 impl From<DatabaseError> for OutputFileError {
@@ -24,6 +25,11 @@ impl fmt::Display for OutputFileError {
             Self::InvalidOutputPath(path) => {
                 write!(f, "{}", t!(INVALID_OUTPUT_PATH, path = format!("{path:?}")))
             }
+            Self::Io(source) => write!(
+                f,
+                "{}",
+                t!(super::strings::SPOOL_FAILED, detail = source.to_string())
+            ),
         }
     }
 }
@@ -33,6 +39,7 @@ impl Error for OutputFileError {
         match self {
             Self::Database(source) => Some(source),
             Self::InvalidOutputPath(_) => None,
+            Self::Io(source) => Some(source),
         }
     }
 }

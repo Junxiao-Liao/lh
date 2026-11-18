@@ -18,7 +18,7 @@ use crate::{
     session::{self, SessionError, SessionOwnership, initialize, turn_loop},
     session_plan,
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
-    tools::{approval, results},
+    tools::{approval, edit, results},
 };
 
 /// The project database opened once: configuration and project grants share
@@ -201,7 +201,7 @@ pub async fn open_runner(
     workspace_root: &Path,
     project: ProjectDatabase,
     id: &SessionId,
-    mut capabilities: turn_loop::SessionCapabilities,
+    capabilities: turn_loop::SessionCapabilities,
     now: TimestampMs,
 ) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
     let sessions_directory = sessions_directory(workspace_root);
@@ -230,19 +230,6 @@ pub async fn open_runner(
             errors: Vec::new(),
         },
     };
-    for extension in &extensions.extensions {
-        for tool in &extension.tools {
-            capabilities
-                .tools
-                .register(Arc::new(extensions::capability::ExtensionTool::new(
-                    Arc::clone(&extension.runtime),
-                    tool.clone(),
-                    extension.declared.clone(),
-                    workspace_root.to_path_buf(),
-                    id.as_str().to_owned(),
-                )));
-        }
-    }
     let engine = turn_loop::SessionEngine::assemble(
         workspace_root.to_path_buf(),
         database,
@@ -259,6 +246,7 @@ fn configuration_keys() -> Vec<KeyEntry> {
     let mut keys = configuration::config_keys();
     keys.extend(approval::config_keys());
     keys.extend(provider::keys::config_keys());
+    keys.extend(edit::config_keys());
     keys
 }
 

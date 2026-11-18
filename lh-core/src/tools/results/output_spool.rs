@@ -54,3 +54,20 @@ impl OutputSpool {
         })
     }
 }
+
+/// Writes complete bytes to a spool file and registers the output-file record
+/// before returning its reference.
+pub async fn save_spool(
+    spool_path: &Path,
+    bytes: &[u8],
+    recorder: &OutputRecorder,
+    output_file_id: &OutputFileId,
+    recorded_path: &str,
+    created_at: TimestampMs,
+) -> Result<OutputFileReference, OutputFileError> {
+    let mut spool = OutputSpool::create(spool_path).map_err(OutputFileError::Io)?;
+    spool.write(bytes).map_err(OutputFileError::Io)?;
+    spool
+        .finish(recorder, output_file_id, recorded_path, created_at)
+        .await
+}
