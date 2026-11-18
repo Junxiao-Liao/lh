@@ -5,7 +5,7 @@ pub mod pty;
 
 use std::collections::HashMap;
 
-use lh_cli::app::state::{AppState, Focus, GenerationStats, SessionState};
+use lh_cli::app::state::{AppState, Focus, SessionState};
 use lh_cli::config::ScopePolicy;
 use lh_cli::keymap::Keymap;
 use lh_cli::sessions::Tabs;
@@ -29,7 +29,6 @@ pub fn test_state() -> AppState {
         height: 24,
         running: true,
         status_message: None,
-        generation: GenerationStats::default(),
         last_notification_ms: None,
         scope_policy: ScopePolicy::new(),
         mode: "manual".to_owned(),

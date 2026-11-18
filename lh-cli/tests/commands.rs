@@ -5,10 +5,10 @@ use lh_cli::commands::{find, parse, registry};
 #[test]
 fn the_registry_exposes_only_implemented_commands() {
     let names: Vec<&str> = registry().iter().map(|command| command.name).collect();
-    for present in ["login", "logout", "model", "config", "session", "new", "resume", "tree", "plan", "theme", "help", "copy"] {
+    for present in ["login", "logout", "model", "config", "session", "new", "resume", "tree", "plan", "btw", "compact", "context", "theme", "help", "copy"] {
         assert!(names.contains(&present), "{present} must be registered");
     }
-    for absent in ["btw", "compact", "context", "subtask", "workflow", "fork", "clone", "export", "sandbox", "name", "quit"] {
+    for absent in ["subtask", "workflow", "fork", "clone", "export", "sandbox", "name", "quit"] {
         assert!(!names.contains(&absent), "{absent} must stay hidden until its mechanism exists");
         assert!(find(absent).is_none());
     }

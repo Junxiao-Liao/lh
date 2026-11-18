@@ -45,6 +45,7 @@ impl Workspace {
             model: "stub/model".to_owned(),
             thinking: 0.0,
             configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&self.root.join("home"))),
             apply_provider: None,
             apply_model: None,
         }
@@ -198,6 +199,7 @@ async fn interrupt_stops_a_running_turn() {
         model: "stub/model".to_owned(),
         thinking: 0.0,
         configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+        catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&workspace.root.join("home"))),
         apply_provider: None,
         apply_model: None,
     };
@@ -221,4 +223,62 @@ async fn interrupt_stops_a_running_turn() {
     let (_events, outcome) = drain_turn(&mut engine_rx).await;
     assert!(matches!(outcome, TurnOutcome::Interrupted));
     bridge.close().await;
+}
+struct TimedProvider;
+
+#[async_trait::async_trait]
+impl Provider for TimedProvider {
+    async fn complete(&self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        Ok(ModelResponse {
+            text: Some("one".to_owned()),
+            tool_calls: Vec::new(),
+            usage: Some(Usage { output: 5, ..Usage::default() }),
+        })
+    }
+}
+
+#[tokio::test]
+async fn usage_totals_and_the_rate_survive_resume() {
+    let workspace = Workspace::new();
+    let id = SessionId::new("usage-flow").unwrap();
+    let provider = TimedProvider;
+    let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
+    let events = Arc::new(ChannelEventSink::new("usage-flow", engine_tx.clone()));
+    let bridge = SessionBridge::open(
+        &workspace.root,
+        bootstrap::open_project_database(&workspace.root),
+        &id,
+        workspace.capabilities("usage-flow", Arc::new(provider), events),
+        engine_tx,
+    )
+    .await
+    .unwrap();
+    bridge.submit("hello").await.unwrap();
+    let (_, outcome) = drain_turn(&mut engine_rx).await;
+    assert!(matches!(outcome, TurnOutcome::Completed(1)));
+    let totals = bridge.runner().usage_totals().await.unwrap();
+    assert_eq!(totals.turn.requests, 1);
+    assert_eq!(totals.turn.output, 5);
+    assert!(totals.output_rate().is_some());
+    let report = bridge.runner().context_report().await.unwrap();
+    assert!(report.baseline.is_some());
+    bridge.close().await;
+    drop(bridge);
+
+    let provider = TimedProvider;
+    let (engine_tx, _engine_rx) = mpsc::unbounded_channel();
+    let events = Arc::new(ChannelEventSink::new("usage-flow", engine_tx.clone()));
+    let bridge = SessionBridge::open(
+        &workspace.root,
+        bootstrap::open_project_database(&workspace.root),
+        &id,
+        workspace.capabilities("usage-flow", Arc::new(provider), events),
+        engine_tx,
+    )
+    .await
+    .unwrap();
+    let resumed = bridge.runner().usage_totals().await.unwrap();
+    assert_eq!(resumed, totals);
+    assert!(resumed.output_rate().is_some());
 }

@@ -170,6 +170,50 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             }
             Vec::new()
         }
+        EngineMessage::BtwDelta { session, text } => {
+            if state.tabs.active_id() == Some(session.as_str())
+                && let Some(Overlay::Btw(overlay)) = &mut state.overlay
+            {
+                overlay.delta(&text);
+            }
+            Vec::new()
+        }
+        EngineMessage::BtwFinished { session, result } => {
+            if let Some(session_state) = state.sessions.get_mut(&session)
+                && let Ok(answer) = &result
+                && let Some(usage) = answer.usage
+            {
+                session_state.generation.record(usage.output, answer.duration_ms);
+            }
+            if state.tabs.active_id() == Some(session.as_str())
+                && let Some(Overlay::Btw(overlay)) = &mut state.overlay
+            {
+                match result {
+                    Ok(answer) => overlay.finish(answer.text, None),
+                    Err(error) => overlay.finish(None, Some(error)),
+                }
+            }
+            Vec::new()
+        }
+        EngineMessage::ContextLoaded { report, .. } => {
+            match report {
+                Ok(report) => {
+                    state.overlay = Some(Overlay::Context { report: Box::new(report), scroll: 0 });
+                }
+                Err(error) => state.status_message = Some(error),
+            }
+            Vec::new()
+        }
+        EngineMessage::CompactionRequested { result, .. } => {
+            state.status_message = Some(match result {
+                Ok(lh_core::CompactionOutcome::Pending) => t!("app.compaction_pending").to_string(),
+                Ok(lh_core::CompactionOutcome::NothingToCompact) => t!("app.nothing_to_compact").to_string(),
+                Ok(lh_core::CompactionOutcome::Failed { reason }) => reason,
+                Ok(lh_core::CompactionOutcome::Compacted { .. }) => return Vec::new(),
+                Err(error) => error,
+            });
+            Vec::new()
+        }
         EngineMessage::FilesLoaded(files) => {
             if let Some(session) = state.active_session_mut()
                 && let Some(menu) = session.menu.as_mut()
@@ -189,10 +233,20 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
         SessionEvent::TurnStarted => {
             session_state.running_turn = true;
         }
-        SessionEvent::RequestCompleted { usage, duration_ms } => {
+        SessionEvent::RequestCompleted { usage, duration_ms, .. } => {
             if let Some(usage) = usage {
-                state.generation.record(usage.output, duration_ms);
+                session_state.generation.record(usage.output, duration_ms);
             }
+        }
+        SessionEvent::CompactionCompleted { .. } => {
+            session_state
+                .transcript
+                .push(Block::System { text: t!("app.compacted").to_string() });
+        }
+        SessionEvent::CompactionFailed { message } => {
+            session_state.transcript.push(Block::System {
+                text: t!("app.compaction_failed", message = message.as_str()).to_string(),
+            });
         }
         SessionEvent::AssistantMessage { text, .. } => {
             session_state.transcript.push(Block::Assistant { text });
@@ -397,6 +451,30 @@ fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         Some(Overlay::Config(surface)) => handle_config(state, *surface, key, action),
         Some(Overlay::Login(flow)) => handle_login(state, flow, key),
         Some(Overlay::Plan(editor)) => handle_plan(state, *editor, key),
+        Some(Overlay::Btw(mut overlay)) => {
+            match key {
+                Key::Esc => {
+                    overlay.close();
+                    return Vec::new();
+                }
+                Key::Enter => return Vec::new(),
+                Key::Up => overlay.scroll_up(),
+                Key::Down => overlay.scroll_down(),
+                _ => {}
+            }
+            state.overlay = Some(Overlay::Btw(overlay));
+            Vec::new()
+        }
+        Some(Overlay::Context { report, mut scroll }) => {
+            match key {
+                Key::Esc | Key::Enter => return Vec::new(),
+                Key::Up => scroll = scroll.saturating_sub(1),
+                Key::Down => scroll += 1,
+                _ => {}
+            }
+            state.overlay = Some(Overlay::Context { report, scroll });
+            Vec::new()
+        }
         None => Vec::new(),
     }
 }
@@ -684,7 +762,16 @@ fn handle_menu(state: &mut AppState, key: Key) -> Vec<Effect> {
                 (MenuKind::Commands, Some(name)) => {
                     let name = name.trim_start_matches('/').to_owned();
                     session.composer.clear();
-                    execute_command(state, &name, "")
+                    // A text-argument command takes free-form input: the menu
+                    // hands its name to the composer instead of executing.
+                    if commands::find(&name)
+                        .is_some_and(|command| command.args == commands::ArgShape::Text)
+                    {
+                        session.composer.insert(&format!("/{name} "));
+                        Vec::new()
+                    } else {
+                        execute_command(state, &name, "")
+                    }
                 }
                 (MenuKind::Files, Some(path)) => {
                     session.composer.insert(&path);
@@ -791,6 +878,25 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
             }
             let session = state.tabs.active_id().unwrap_or("").to_owned();
             vec![Effect::LoadPlan { session }]
+        }
+        "btw" => {
+            if args.trim().is_empty() {
+                state.status_message = Some(t!(crate::btw::EMPTY_QUESTION).to_string());
+                return Vec::new();
+            }
+            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            state.overlay = Some(Overlay::Btw(Box::new(crate::btw::BtwOverlay::new(args, std::sync::Arc::clone(&cancel)))));
+            vec![Effect::SideRequest { session, question: args.to_owned(), cancel }]
+        }
+        "context" => {
+            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            vec![Effect::LoadContext { session }]
+        }
+        "compact" => {
+            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let instructions = if args.trim().is_empty() { None } else { Some(args.to_owned()) };
+            vec![Effect::RequestCompaction { session, instructions }]
         }
         "model" => {
             let provider = state.current_provider.clone();

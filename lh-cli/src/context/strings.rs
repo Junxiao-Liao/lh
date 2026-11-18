@@ -1,0 +1,13 @@
+pub(super) const TITLE: &str = "context.title";
+pub(super) const SECTION_GUIDANCE: &str = "context.section.guidance";
+pub(super) const SECTION_MEMORY: &str = "context.section.memory";
+pub(super) const SECTION_PLAN: &str = "context.section.plan";
+pub(super) const SECTION_TOOLS: &str = "context.section.tools";
+pub(super) const SECTION_CONVERSATION: &str = "context.section.conversation";
+pub(super) const SECTION_TOKENS: &str = "context.section_tokens";
+pub(super) const SECTION_ABSENT: &str = "context.section_absent";
+pub(super) const BASELINE: &str = "context.baseline";
+pub(super) const ESTIMATED: &str = "context.estimated";
+pub(super) const WINDOW: &str = "context.window";
+pub(super) const WINDOW_UNAVAILABLE: &str = "context.window_unavailable";
+pub(super) const HINT: &str = "context.hint";

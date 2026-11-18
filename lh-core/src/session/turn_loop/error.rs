@@ -7,8 +7,8 @@ use super::{
     strings::{BUSY, EMPTY_INPUT, INTERRUPTED, PAYLOAD_ENCODE},
 };
 use crate::{
-    entry_tree::EntryTreeError, input_admission::InputAdmissionError, provider::ProviderError,
-    request_construction::RequestConstructionError, session::SessionError,
+    compaction::CompactionError, entry_tree::EntryTreeError, input_admission::InputAdmissionError,
+    provider::ProviderError, request_construction::RequestConstructionError, session::SessionError,
     session_plan::SessionPlanError,
 };
 
@@ -21,6 +21,7 @@ pub enum TurnLoopError {
     RequestConstruction(RequestConstructionError),
     SessionPlan(SessionPlanError),
     Provider(ProviderError),
+    Compaction(CompactionError),
     Busy { lock_file: PathBuf },
     EmptyInput,
     Interrupted,
@@ -43,6 +44,7 @@ impl fmt::Display for TurnLoopError {
             Self::RequestConstruction(source) => write!(f, "{source}"),
             Self::SessionPlan(source) => write!(f, "{source}"),
             Self::Provider(source) => write!(f, "{source}"),
+            Self::Compaction(source) => write!(f, "{source}"),
             Self::Busy { lock_file } => {
                 write!(f, "{}", t!(BUSY, lock_file = lock_file.display()))
             }
@@ -65,6 +67,7 @@ impl Error for TurnLoopError {
             Self::RequestConstruction(source) => Some(source),
             Self::SessionPlan(source) => Some(source),
             Self::Provider(source) => Some(source),
+            Self::Compaction(source) => Some(source),
             Self::PayloadEncode { source } => Some(source),
             _ => None,
         }

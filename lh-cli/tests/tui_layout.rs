@@ -56,7 +56,7 @@ fn the_generation_rate_appears_after_a_completed_request() {
     let mut state = common::test_state();
     let text = render_at(120, 40, &state);
     assert!(!text.contains("tok/s"), "rate unavailable before first request");
-    state.generation.record(100, 2000);
+    state.sessions.get_mut("test").unwrap().generation.record(100, 2000);
     let text = render_at(120, 40, &state);
     assert!(text.contains("tok/s"), "rate shown after a request: {text}");
 }
@@ -64,7 +64,7 @@ fn the_generation_rate_appears_after_a_completed_request() {
 #[test]
 fn narrow_width_drops_the_rate_before_the_mode() {
     let mut state = common::test_state();
-    state.generation.record(100, 2000);
+    state.sessions.get_mut("test").unwrap().generation.record(100, 2000);
     let text = render_at(40, 24, &state);
     assert!(text.contains("manual"), "mode survives truncation: {text}");
 }

@@ -8,6 +8,7 @@ pub(super) const PROVIDER_REFRESH_FAILED: &str = "provider.refresh_failed";
 pub(super) const PROVIDER_CATALOG: &str = "provider.catalog";
 pub(super) const PROVIDER_LOGIN: &str = "provider.login";
 pub(super) const PROVIDER_RESOLUTION: &str = "provider.resolution";
+pub(super) const PROVIDER_CANCELLED: &str = "provider.cancelled";
 pub(super) const CREDENTIAL_READ: &str = "provider.credential.read";
 pub(super) const CREDENTIAL_WRITE: &str = "provider.credential.write";
 pub(super) const CREDENTIAL_DELETE: &str = "provider.credential.delete";

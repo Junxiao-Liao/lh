@@ -1,6 +1,6 @@
 use std::{
     path::PathBuf,
-    sync::{Arc, RwLock, atomic::AtomicBool},
+    sync::{Arc, Mutex, RwLock, atomic::AtomicBool},
 };
 
 use crate::{
@@ -8,8 +8,8 @@ use crate::{
     entry_tree::EntryTree,
     extensions::{LoadedExtensions, TrustDecider, capability::ExtensionTool},
     input_admission::InputAdmission,
-    provider::Provider,
-    session::{Session, SessionOwnership},
+    provider::{CatalogStore, Provider},
+    session::{RequestUsages, Session, SessionOwnership},
     session_events::EventSink,
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
@@ -40,6 +40,8 @@ pub struct SessionCapabilities {
     pub model: String,
     pub thinking: f64,
     pub configuration: SharedConfiguration,
+    /// The cached model catalog the context budget reads windows from.
+    pub catalog: CatalogStore,
     /// The lazy-edit fast-apply provider and model; `None` uses the session
     /// provider and model.
     pub apply_provider: Option<Arc<dyn Provider>>,
@@ -57,6 +59,8 @@ pub struct SessionEngine {
     pub(super) live_contexts: LiveContexts,
     pub(super) output_recorder: OutputRecorder,
     pub(super) output_files: OutputFiles,
+    pub(super) usage: RequestUsages,
+    pub(super) catalog: CatalogStore,
     pub(super) plan: SessionPlan,
     pub(super) plan_writer: Arc<dyn PlanWriter>,
     pub(super) ownership: Arc<SessionOwnership>,
@@ -67,6 +71,10 @@ pub struct SessionEngine {
     pub(super) approval: ApprovalGate,
     pub(super) events: Arc<dyn EventSink>,
     pub(super) interrupt_state: Arc<AtomicBool>,
+    pub(super) turn_active: Arc<AtomicBool>,
+    /// A manual compaction requested mid-turn: its optional instructions wait
+    /// for the next completed interaction boundary.
+    pub(super) pending_compaction: Arc<Mutex<Option<Option<String>>>>,
     pub(super) extensions: LoadedExtensions,
     pub(super) workspace_root: PathBuf,
     pub(super) session_id: String,
@@ -93,6 +101,7 @@ impl SessionEngine {
             model,
             thinking,
             configuration,
+            catalog,
             apply_provider,
             apply_model,
         } = capabilities;
@@ -150,6 +159,8 @@ impl SessionEngine {
             live_contexts: LiveContexts::new(&database),
             output_recorder: OutputRecorder::new(&database),
             output_files: OutputFiles::new(&database),
+            usage: RequestUsages::new(&database),
+            catalog,
             plan,
             plan_writer,
             approval: ApprovalGate::new(&workspace_root, &database, project_grants)
@@ -162,6 +173,8 @@ impl SessionEngine {
             tools,
             events,
             interrupt_state,
+            turn_active: Arc::new(AtomicBool::new(false)),
+            pending_compaction: Arc::new(Mutex::new(None)),
             extensions,
             workspace_root,
             session_id,

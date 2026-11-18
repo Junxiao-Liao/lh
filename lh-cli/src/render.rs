@@ -44,7 +44,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) {
         let info = StatusInfo {
             mode: state.mode.clone(),
             model: session.model.clone(),
-            generation_rate: state.generation.rate(),
+            generation_rate: session.generation.rate(),
             running: session.running_turn,
             elapsed_ms: session.turn_started_ms.map(|start| crate::engine::now_ms().0.saturating_sub(start) as u64).unwrap_or(0),
             queued: session.queued,
@@ -164,6 +164,12 @@ fn draw_overlay(frame: &mut Frame, state: &AppState, overlay: &Overlay, area: Re
         Overlay::ThemePicker { selection } => (selection_lines(selection, &state.theme), 50),
         Overlay::Tree { selection, .. } => (selection_lines(selection, &state.theme), 70),
         Overlay::Plan(editor) => (crate::plans::render(editor, 70, &state.theme), 70),
+        Overlay::Btw(overlay) => (crate::btw::render(overlay, 70, &state.theme), 70),
+        Overlay::Context { report, scroll } => {
+            let lines = crate::context::render(report, 60, &state.theme);
+            let scrolled: Vec<Line<'static>> = lines.into_iter().skip(*scroll).collect();
+            (scrolled, 60)
+        }
         Overlay::Diff { diff, scroll } => {
             let lines = crate::diff::render(diff, 70, &state.theme);
             let scrolled: Vec<Line<'static>> = lines.into_iter().skip(*scroll).collect();

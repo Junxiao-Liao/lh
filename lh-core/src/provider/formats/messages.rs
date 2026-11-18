@@ -3,12 +3,14 @@
 //! user message, linked by tool use id. Thinking is adaptive effort on current
 //! models or a legacy token budget, per the catalog-declared style.
 
+use std::sync::atomic::AtomicBool;
+
 use serde_json::{Value, json};
 
-use super::format::{WireFormat, join_base, selected_level};
+use super::format::{WireFormat, cancelled, join_base, selected_level};
 use crate::provider::{
-    ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ProviderError, ThinkingStyle,
-    ToolCall, Usage,
+    ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
+    ThinkingStyle, ToolCall, Usage,
     http::{HttpRequest, SseStream},
 };
 
@@ -100,11 +102,14 @@ impl WireFormat for Messages {
         &self,
         provider: &str,
         stream: &mut SseStream,
+        events: &dyn Fn(ModelStreamEvent),
+        cancel: &AtomicBool,
     ) -> Result<ModelResponse, ProviderError> {
         let mut blocks: Vec<Block> = Vec::new();
         let mut input_usage = Usage::default();
         let mut output_tokens = 0u64;
         while let Some(event) = stream.next_event() {
+            cancelled(cancel, provider)?;
             let event =
                 event.map_err(|error| ProviderError::network(provider, error.to_string()))?;
             let data: Value = serde_json::from_str(&event.data)
@@ -117,6 +122,7 @@ impl WireFormat for Messages {
                 Some("message_start") => {
                     if let Some(usage) = data.pointer("/message/usage") {
                         input_usage = parse_input_usage(usage);
+                        events(ModelStreamEvent::Usage(input_usage));
                     }
                 }
                 Some("content_block_start") => {
@@ -146,6 +152,7 @@ impl WireFormat for Messages {
                             Block::Text(text) => {
                                 if let Some(part) = delta.get("text").and_then(Value::as_str) {
                                     text.push_str(part);
+                                    events(ModelStreamEvent::TextDelta(part.to_owned()));
                                 }
                             }
                             Block::ToolUse { json, .. } => {
@@ -163,6 +170,10 @@ impl WireFormat for Messages {
                         data.pointer("/usage/output_tokens").and_then(Value::as_u64)
                     {
                         output_tokens = output;
+                        events(ModelStreamEvent::Usage(Usage {
+                            output: output_tokens,
+                            ..input_usage
+                        }));
                     }
                 }
                 Some("message_stop") => break,

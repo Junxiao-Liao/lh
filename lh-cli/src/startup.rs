@@ -16,7 +16,7 @@ use lh_core::{
 use tokio::sync::mpsc;
 
 use crate::{
-    app::state::{AppState, EngineMessage, Focus, GenerationStats, SessionState},
+    app::state::{AppState, EngineMessage, Focus, SessionState},
     approval::InteractiveAnswerer,
     config::ScopePolicy,
     engine::{ChannelEventSink, SessionBridge, now_ms},
@@ -34,6 +34,7 @@ pub struct Handles {
     pub project_grants: lh_core::ProjectGrantStore,
     pub credentials: CredentialStore,
     pub catalog: lh_core::CatalogFetcher,
+    pub catalog_store: lh_core::CatalogStore,
     pub login: OpenAiLogin,
     pub providers: ProviderSet,
     pub bridges: HashMap<String, SessionBridge>,
@@ -117,6 +118,7 @@ impl Handles {
             model: model.to_owned(),
             thinking: self.thinking,
             configuration: self.shared_configuration.clone(),
+            catalog: self.catalog_store.clone(),
             apply_provider: apply.0,
             apply_model: apply.1,
         })
@@ -135,6 +137,7 @@ pub async fn initialize(
     let user = bootstrap::open_user_database(&home);
     let auth = bootstrap::open_auth_database(&home);
     let credentials = bootstrap::open_credential_store(auth);
+    let catalog_store = bootstrap::open_catalog_store(&user);
 
     let extensions = bootstrap::load_extensions(
         &workspace_root,
@@ -199,7 +202,6 @@ pub async fn initialize(
         height: 24,
         running: true,
         status_message: theme_diagnostic,
-        generation: GenerationStats::default(),
         last_notification_ms: None,
         scope_policy: ScopePolicy::new(),
         mode,
@@ -218,6 +220,7 @@ pub async fn initialize(
         project_grants,
         credentials,
         catalog,
+        catalog_store,
         login,
         providers,
         bridges: HashMap::new(),

@@ -3,13 +3,18 @@ use std::{
     sync::{Arc, atomic::Ordering},
 };
 
+use tokio::sync::mpsc::UnboundedSender;
+
 use crate::{
+    compaction::{MaskPlan, estimate_entries, plan_mask},
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, EntryTreeError, MessageEntry, text_payload},
     input_admission::{ClaimedInput, DurableInput},
-    provider::ModelResponse,
-    request_construction::build,
-    session::{SessionMetadata, ensure_title},
-    session_events::{SessionEvent, ToolOutcome, ToolProgress},
+    provider::{ModelRequest, ModelResponse, ModelStreamEvent},
+    request_construction::{
+        ContextReport, UsageBaseline, assemble_context_report, build, render_plan_section,
+    },
+    session::{SessionMetadata, UsageTotals, ensure_title, usage_totals},
+    session_events::{RequestKind, SessionEvent, ToolOutcome, ToolProgress},
     session_plan::PlanEntry,
     store::TimestampMs,
     tools::{
@@ -20,11 +25,13 @@ use crate::{
 
 use super::{
     completed_turn::CompletedTurn,
+    compaction_pass::{self, CompactionOutcome, Trigger},
     context::ContextReason,
     engine::SessionEngine,
     error::TurnLoopError,
     interrupt::Interrupt,
     recovery::reconcile_lost_results,
+    side_request::{self, SideAnswer},
     submit::{SubmitHandle, admit_input},
 };
 
@@ -148,6 +155,8 @@ impl SessionRunner {
         now: &mut (dyn FnMut() -> TimestampMs + Send),
     ) -> Result<Vec<CompletedTurn>, TurnLoopError> {
         self.engine.interrupt_state.store(false, Ordering::Relaxed);
+        self.engine.turn_active.store(true, Ordering::Relaxed);
+        let _active = TurnActiveGuard(Arc::clone(&self.engine.turn_active));
         reconcile_lost_results(&self.engine.entry_tree, now).await?;
         super::hooks::session_start(&self.engine).await;
         let mut completed = Vec::new();
@@ -224,24 +233,7 @@ impl SessionRunner {
                 .entries()
                 .await
                 .map_err(TurnLoopError::SessionPlan)?;
-            let mut request = build(
-                &self.engine.entry_tree,
-                &self.engine.output_files,
-                &self.engine.workspace_root,
-                leaf,
-                start,
-                &plan,
-            )
-            .await
-            .map_err(TurnLoopError::RequestConstruction)?;
-            request.model = self
-                .engine
-                .model
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone();
-            request.thinking = self.engine.thinking;
-            request.tools = self.engine.tools.definitions();
+            let request = assemble_request(&self.engine, leaf, start, &plan).await?;
             let request_start = now();
             let response = self.engine.provider.complete(&request).await;
             let duration_ms = now().0.saturating_sub(request_start.0).max(0) as u64;
@@ -251,8 +243,22 @@ impl SessionRunner {
                 usage,
             } = response.map_err(TurnLoopError::Provider)?;
             self.engine
-                .events
-                .emit(SessionEvent::RequestCompleted { usage, duration_ms });
+                .usage
+                .record(
+                    RequestKind::Turn,
+                    &request.model,
+                    Some(leaf),
+                    usage,
+                    duration_ms,
+                    now(),
+                )
+                .await
+                .map_err(TurnLoopError::Session)?;
+            self.engine.events.emit(SessionEvent::RequestCompleted {
+                kind: RequestKind::Turn,
+                usage,
+                duration_ms,
+            });
             if tool_calls.is_empty() {
                 let text = text.unwrap_or_default();
                 let assistant_entry = self
@@ -278,6 +284,8 @@ impl SessionRunner {
                 self.engine.events.emit(SessionEvent::TurnBoundary {
                     ordinal: boundary_entry.ordinal,
                 });
+                self.compact_at_boundary(boundary_entry.ordinal, start, now)
+                    .await?;
                 return Ok(Some(CompletedTurn {
                     user_entries,
                     assistant_entry,
@@ -392,14 +400,47 @@ impl SessionRunner {
         leaf: EntryOrdinal,
         now: TimestampMs,
     ) -> Result<EntryOrdinal, TurnLoopError> {
-        if let Some(open) = self
+        let open = self
             .engine
             .live_contexts
             .open_live_context()
             .await
-            .map_err(TurnLoopError::LiveContext)?
-        {
+            .map_err(TurnLoopError::LiveContext)?;
+        let floor = open
+            .as_ref()
+            .map(|context| context.start_entry)
+            .unwrap_or(EntryOrdinal(0));
+        let entries = chain_entries(&self.engine.entry_tree, leaf, floor).await?;
+        let latest_summary = entries
+            .iter()
+            .rev()
+            .find(|entry| entry.kind == EntryKind::CompactionSummary)
+            .map(|entry| entry.ordinal);
+        if let Some(open) = open {
+            // A summary appended before a crash mid-bracket: advance the
+            // context to it instead of rebuilding from the root.
+            if let Some(summary) = latest_summary.filter(|summary| *summary > open.start_entry) {
+                self.engine
+                    .live_contexts
+                    .complete(open.sequence, now)
+                    .await
+                    .map_err(TurnLoopError::LiveContext)?;
+                self.engine
+                    .live_contexts
+                    .start(summary, ContextReason::Compaction, now)
+                    .await
+                    .map_err(TurnLoopError::LiveContext)?;
+                return Ok(summary);
+            }
             return Ok(open.start_entry);
+        }
+        if let Some(summary) = latest_summary {
+            self.engine
+                .live_contexts
+                .start(summary, ContextReason::Compaction, now)
+                .await
+                .map_err(TurnLoopError::LiveContext)?;
+            return Ok(summary);
         }
         let root = chain_root(&self.engine.entry_tree, leaf).await?;
         self.engine
@@ -408,6 +449,234 @@ impl SessionRunner {
             .await
             .map_err(TurnLoopError::LiveContext)?;
         Ok(root)
+    }
+
+    async fn compact_at_boundary(
+        &self,
+        boundary: EntryOrdinal,
+        start: EntryOrdinal,
+        now: &mut (dyn FnMut() -> TimestampMs + Send),
+    ) -> Result<(), TurnLoopError> {
+        let pending = self
+            .engine
+            .pending_compaction
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        let trigger = match pending {
+            Some(instructions) => Trigger::Manual(instructions),
+            None => Trigger::Auto,
+        };
+        let outcome =
+            compaction_pass::run_pass(&self.engine, boundary, start, trigger, now).await?;
+        if let CompactionOutcome::Failed { reason } = outcome {
+            self.engine
+                .events
+                .emit(SessionEvent::CompactionFailed { message: reason });
+        }
+        Ok(())
+    }
+
+    /// Session usage totals derived from the stored request rows: token sums
+    /// per kind, the reported cached share and the average output rate.
+    pub async fn usage_totals(&self) -> Result<UsageTotals, TurnLoopError> {
+        let rows = self.engine.usage.all().await.map_err(TurnLoopError::Session)?;
+        Ok(usage_totals(&rows))
+    }
+
+    /// The read-only context view: the same request a turn would send, its
+    /// sections and free space. It makes no provider request and writes no
+    /// record.
+    pub async fn context_report(&self) -> Result<ContextReport, TurnLoopError> {
+        let leaf = self
+            .engine
+            .entry_tree
+            .active_leaf()
+            .await
+            .map_err(TurnLoopError::EntryTree)?;
+        let plan = self
+            .engine
+            .plan
+            .entries()
+            .await
+            .map_err(TurnLoopError::SessionPlan)?;
+        let start = self
+            .engine
+            .live_contexts
+            .open_live_context()
+            .await
+            .map_err(TurnLoopError::LiveContext)?
+            .map(|open| open.start_entry)
+            .unwrap_or(EntryOrdinal(0));
+        let entries = match leaf {
+            Some(leaf) => chain_entries(&self.engine.entry_tree, leaf, start).await?,
+            None => Vec::new(),
+        };
+        let request = match leaf {
+            Some(leaf) => assemble_request(&self.engine, leaf, start, &plan).await?,
+            None => ModelRequest {
+                model: self
+                    .engine
+                    .model
+                    .read()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone(),
+                thinking: self.engine.thinking,
+                system: if plan.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![render_plan_section(&plan)]
+                },
+                tools: self.engine.tools.definitions(),
+                ..Default::default()
+            },
+        };
+        let mut baseline = None;
+        if let Some(row) = self
+            .engine
+            .usage
+            .last_turn()
+            .await
+            .map_err(TurnLoopError::Session)?
+            && let (Some(usage), Some(reported_leaf)) = (row.usage, row.leaf)
+        {
+            let last_summary = entries
+                .iter()
+                .rev()
+                .find(|entry| entry.kind == EntryKind::CompactionSummary)
+                .map(|entry| entry.ordinal);
+            if last_summary.is_none_or(|summary| reported_leaf >= summary)
+                && let Some(position) = entries
+                    .iter()
+                    .position(|entry| entry.ordinal == reported_leaf)
+            {
+                baseline = Some(UsageBaseline {
+                    reported: usage,
+                    trailing_estimate: estimate_entries(&entries[position + 1..]),
+                });
+            }
+        }
+        let (window, _) = compaction_pass::model_window(&self.engine).await;
+        Ok(assemble_context_report(
+            &request,
+            !plan.is_empty(),
+            baseline,
+            window,
+        ))
+    }
+
+    /// A display-only side question over a copy of the current request view.
+    /// It runs concurrently with a turn, records auxiliary usage and creates
+    /// no session entry; `cancel` stops it and keeps the usage spent so far.
+    pub async fn side_request(
+        &self,
+        question: &str,
+        events: UnboundedSender<ModelStreamEvent>,
+        cancel: Arc<std::sync::atomic::AtomicBool>,
+        now: &mut (dyn FnMut() -> TimestampMs + Send),
+    ) -> Result<SideAnswer, TurnLoopError> {
+        side_request::run(&self.engine, question, events, cancel, now).await
+    }
+
+    /// Manual compaction: applied at the next completed interaction boundary
+    /// while a turn runs, or immediately when the session is idle.
+    pub async fn request_compaction(
+        &self,
+        instructions: Option<String>,
+        now: &mut (dyn FnMut() -> TimestampMs + Send),
+    ) -> Result<CompactionOutcome, TurnLoopError> {
+        if self.engine.turn_active.load(Ordering::Relaxed) {
+            *self
+                .engine
+                .pending_compaction
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(instructions);
+            return Ok(CompactionOutcome::Pending);
+        }
+        let Some(leaf) = self
+            .engine
+            .entry_tree
+            .active_leaf()
+            .await
+            .map_err(TurnLoopError::EntryTree)?
+        else {
+            return Ok(CompactionOutcome::NothingToCompact);
+        };
+        let start = self
+            .engine
+            .live_contexts
+            .open_live_context()
+            .await
+            .map_err(TurnLoopError::LiveContext)?
+            .map(|open| open.start_entry)
+            .unwrap_or(EntryOrdinal(0));
+        compaction_pass::run_pass(&self.engine, leaf, start, Trigger::Manual(instructions), now)
+            .await
+    }
+}
+
+/// The active chain from `start` to `leaf` in ordinal order.
+pub(super) async fn chain_entries(
+    entry_tree: &EntryTree,
+    leaf: EntryOrdinal,
+    start: EntryOrdinal,
+) -> Result<Vec<MessageEntry>, TurnLoopError> {
+    let mut walked = Vec::new();
+    let mut current = Some(leaf);
+    while let Some(ordinal) = current {
+        if ordinal < start {
+            break;
+        }
+        let entry = entry_tree
+            .entry(ordinal)
+            .await
+            .map_err(TurnLoopError::EntryTree)?
+            .ok_or(TurnLoopError::EntryTree(
+                EntryTreeError::InvalidTranscript { ordinal },
+            ))?;
+        current = entry.parent;
+        walked.push(entry);
+    }
+    walked.reverse();
+    Ok(walked)
+}
+
+/// The request view a turn sends: assembled from the records with the masking
+/// plan applied, bound to the session model, thinking and tool set.
+pub(super) async fn assemble_request(
+    engine: &SessionEngine,
+    leaf: EntryOrdinal,
+    start: EntryOrdinal,
+    plan: &[PlanEntry],
+) -> Result<ModelRequest, TurnLoopError> {
+    let entries = chain_entries(&engine.entry_tree, leaf, start).await?;
+    let mask: MaskPlan = plan_mask(&entries);
+    let mut request = build(
+        &engine.entry_tree,
+        &engine.output_files,
+        &engine.workspace_root,
+        leaf,
+        start,
+        plan,
+        &mask,
+    )
+    .await
+    .map_err(TurnLoopError::RequestConstruction)?;
+    request.model = engine
+        .model
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    request.thinking = engine.thinking;
+    request.tools = engine.tools.definitions();
+    Ok(request)
+}
+
+struct TurnActiveGuard(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for TurnActiveGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
     }
 }
 

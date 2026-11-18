@@ -2,12 +2,14 @@
 //! calls are `function_call` items and results are `function_call_output` items
 //! linked by call id. The subscription route requires `store:false, stream:true`.
 
+use std::sync::atomic::AtomicBool;
+
 use serde_json::{Value, json};
 
-use super::format::{WireFormat, join_base, selected_level};
+use super::format::{WireFormat, cancelled, join_base, selected_level};
 use crate::provider::{
-    ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ProviderError, ThinkingStyle,
-    ToolCall, Usage,
+    ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
+    ThinkingStyle, ToolCall, Usage,
     http::{HttpRequest, SseStream},
 };
 
@@ -90,11 +92,14 @@ impl WireFormat for Responses {
         &self,
         provider: &str,
         stream: &mut SseStream,
+        events: &dyn Fn(ModelStreamEvent),
+        cancel: &AtomicBool,
     ) -> Result<ModelResponse, ProviderError> {
         let mut text_parts: Vec<String> = Vec::new();
         let mut tool_calls: Vec<ToolCall> = Vec::new();
         let mut usage = None;
         while let Some(event) = stream.next_event() {
+            cancelled(cancel, provider)?;
             let event =
                 event.map_err(|error| ProviderError::network(provider, error.to_string()))?;
             let data: Value = serde_json::from_str(&event.data)
@@ -104,6 +109,11 @@ impl WireFormat for Responses {
                 .as_deref()
                 .or_else(|| data.get("type").and_then(Value::as_str));
             match kind {
+                Some("response.output_text.delta") => {
+                    if let Some(delta) = data.get("delta").and_then(Value::as_str) {
+                        events(ModelStreamEvent::TextDelta(delta.to_owned()));
+                    }
+                }
                 Some("response.output_item.done") => {
                     let item = &data["item"];
                     match item.get("type").and_then(Value::as_str) {
@@ -129,6 +139,9 @@ impl WireFormat for Responses {
                 }
                 Some("response.completed") | Some("response.incomplete") => {
                     usage = data.pointer("/response/usage").map(parse_usage);
+                    if let Some(usage) = usage {
+                        events(ModelStreamEvent::Usage(usage));
+                    }
                     break;
                 }
                 Some("response.failed") => {

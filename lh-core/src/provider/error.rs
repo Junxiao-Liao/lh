@@ -3,9 +3,9 @@ use std::{error::Error, fmt};
 use rust_i18n::t;
 
 use super::strings::{
-    PROVIDER_AUTHENTICATION, PROVIDER_CATALOG, PROVIDER_FAILED, PROVIDER_INVALID_REQUEST,
-    PROVIDER_LOGIN, PROVIDER_NETWORK, PROVIDER_OUTAGE, PROVIDER_QUOTA, PROVIDER_REFRESH_FAILED,
-    PROVIDER_RESOLUTION,
+    PROVIDER_AUTHENTICATION, PROVIDER_CANCELLED, PROVIDER_CATALOG, PROVIDER_FAILED,
+    PROVIDER_INVALID_REQUEST, PROVIDER_LOGIN, PROVIDER_NETWORK, PROVIDER_OUTAGE, PROVIDER_QUOTA,
+    PROVIDER_REFRESH_FAILED, PROVIDER_RESOLUTION,
 };
 
 /// The distinguishable failure classes a provider request can produce. Keeping
@@ -23,6 +23,7 @@ pub enum ProviderErrorKind {
     Catalog,
     Login,
     Resolution,
+    Cancelled,
     Failed,
 }
 
@@ -96,6 +97,10 @@ impl ProviderError {
         }
     }
 
+    pub fn cancelled(provider: impl Into<String>) -> Self {
+        Self::classified(ProviderErrorKind::Cancelled, provider, "")
+    }
+
     /// Whether the request layer may retry this failure with backoff. An
     /// authentication failure is handled by a single refresh, not a blind retry.
     pub fn is_retryable(&self) -> bool {
@@ -142,6 +147,7 @@ impl fmt::Display for ProviderError {
             }
             ProviderErrorKind::Login => t!(PROVIDER_LOGIN, provider = provider, detail = detail),
             ProviderErrorKind::Resolution => t!(PROVIDER_RESOLUTION, detail = detail),
+            ProviderErrorKind::Cancelled => t!(PROVIDER_CANCELLED, provider = provider),
             ProviderErrorKind::Failed => t!(PROVIDER_FAILED, message = detail),
         };
         f.write_str(&text)

@@ -77,6 +77,22 @@ pub enum EngineMessage {
         entries: Vec<lh_core::PlanEntry>,
     },
     PlanWritten(Result<(), String>),
+    BtwDelta {
+        session: String,
+        text: String,
+    },
+    BtwFinished {
+        session: String,
+        result: Result<lh_core::SideAnswer, String>,
+    },
+    ContextLoaded {
+        session: String,
+        report: Result<lh_core::ContextReport, String>,
+    },
+    CompactionRequested {
+        session: String,
+        result: Result<lh_core::CompactionOutcome, String>,
+    },
     FilesLoaded(Vec<String>),
 }
 
@@ -97,6 +113,7 @@ pub struct SessionState {
     pub turn_started_ms: Option<i64>,
     pub model: String,
     pub read_only: bool,
+    pub generation: GenerationStats,
 }
 
 impl SessionState {
@@ -111,6 +128,7 @@ impl SessionState {
             turn_started_ms: None,
             model: model.to_owned(),
             read_only: false,
+            generation: GenerationStats::default(),
         }
     }
 }
@@ -129,6 +147,8 @@ pub enum Overlay {
     Tree { entries: Vec<TreeEntry>, selection: crate::selection::Selection },
     ThemePicker { selection: crate::selection::Selection },
     Plan(Box<crate::plans::PlanEditor>),
+    Btw(Box<crate::btw::BtwOverlay>),
+    Context { report: Box<lh_core::ContextReport>, scroll: usize },
 }
 
 #[derive(Clone, Debug)]
@@ -156,6 +176,17 @@ impl GenerationStats {
         self.total_output += output;
         self.total_duration_ms += duration_ms;
     }
+
+    /// Rebuilds the live figures from the stored session totals on open or
+    /// resume, so the rate survives a restart.
+    pub fn from_totals(totals: lh_core::UsageTotals) -> Self {
+        Self {
+            total_output: totals.total_output(),
+            total_duration_ms: totals.turn.generation_ms
+                + totals.side.generation_ms
+                + totals.summary.generation_ms,
+        }
+    }
 }
 
 pub struct AppState {
@@ -171,7 +202,6 @@ pub struct AppState {
     pub height: u16,
     pub running: bool,
     pub status_message: Option<String>,
-    pub generation: GenerationStats,
     pub last_notification_ms: Option<u64>,
     pub scope_policy: crate::config::ScopePolicy,
     pub mode: String,

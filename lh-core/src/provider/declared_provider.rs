@@ -3,12 +3,17 @@
 //! with retry. An authentication failure on a subscription credential refreshes
 //! once and retries; a second failure reaches the caller.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::AtomicBool,
+};
+
+use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
     provider::{
-        ModelCapabilities, ModelRequest, ModelResponse, Provider, ProviderDeclaration,
-        ProviderError, ProviderErrorKind,
+        ModelCapabilities, ModelRequest, ModelResponse, ModelStreamEvent, Provider,
+        ProviderDeclaration, ProviderError, ProviderErrorKind,
         catalog::CatalogFetcher,
         credentials::{Credential, CredentialStore, api_key_env_var, resolve_credential},
         formats::{self, WireFormat},
@@ -110,39 +115,59 @@ impl DeclaredProvider {
         request: &ModelRequest,
         credential: &Credential,
         now: TimestampMs,
+        stream: Option<StreamControl>,
     ) -> Result<ModelResponse, ProviderError> {
         let headers = auth_headers(&self.declaration.format, credential);
         let capabilities = self.capabilities(&request.model, &headers, now).await?;
-        let mut http_request =
-            self.format
-                .build_request(&self.declaration.base_url, request, &capabilities)?;
+        let mut http_request = match &stream {
+            Some(_) => {
+                self.format
+                    .build_stream_request(&self.declaration.base_url, request, &capabilities)?
+            }
+            None => {
+                self.format
+                    .build_request(&self.declaration.base_url, request, &capabilities)?
+            }
+        };
         for (name, value) in &headers {
             http_request = http_request.with_header(name, value);
         }
         let http = self.http.clone();
         let format = Arc::clone(&self.format);
         let provider = self.declaration.id.clone();
-        tokio::task::spawn_blocking(move || {
-            http::execute(
+        tokio::task::spawn_blocking(move || match stream {
+            Some(control) => http::execute_stream(
                 &http,
                 &*format,
                 &provider,
                 &http_request,
                 RetryPolicy::default(),
-            )
+                &|event| {
+                    let _ = control.events.send(event);
+                },
+                &control.cancel,
+            ),
+            None => http::execute(
+                &http,
+                &*format,
+                &provider,
+                &http_request,
+                RetryPolicy::default(),
+            ),
         })
         .await
         .map_err(|error| ProviderError::network(&self.declaration.id, error.to_string()))?
     }
-}
 
-#[async_trait::async_trait]
-impl Provider for DeclaredProvider {
-    async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+    async fn complete_with(
+        &self,
+        request: &ModelRequest,
+        stream: Option<StreamControl>,
+    ) -> Result<ModelResponse, ProviderError> {
         let now = wall_clock_ms();
         let credential = self.resolve_credential().await?;
         let credential = self.ensure_fresh(credential, now).await?;
-        match self.run(request, &credential, now).await {
+        match self.run(request, &credential, now, stream.clone()).await {
             Err(error)
                 if error.kind == ProviderErrorKind::Authentication
                     && matches!(credential, Credential::Login(_)) =>
@@ -154,10 +179,34 @@ impl Provider for DeclaredProvider {
                     .login
                     .refresh(&self.declaration.id, tokens, now)
                     .await?;
-                self.run(request, &Credential::Login(refreshed), now).await
+                self.run(request, &Credential::Login(refreshed), now, stream)
+                    .await
             }
             result => result,
         }
+    }
+}
+
+#[derive(Clone)]
+struct StreamControl {
+    events: UnboundedSender<ModelStreamEvent>,
+    cancel: Arc<AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl Provider for DeclaredProvider {
+    async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+        self.complete_with(request, None).await
+    }
+
+    async fn complete_stream(
+        &self,
+        request: &ModelRequest,
+        events: UnboundedSender<ModelStreamEvent>,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<ModelResponse, ProviderError> {
+        self.complete_with(request, Some(StreamControl { events, cancel }))
+            .await
     }
 }
 

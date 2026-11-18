@@ -3,16 +3,27 @@
 //! vendor; it receives the model's capability set and translates the canonical
 //! request. The credential and the HTTP exchange live outside the format.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rust_i18n::t;
 use serde_json::Value;
 
 use crate::provider::{
-    ImagePart, ModelCapabilities, ModelRequest, ModelResponse, ProviderError, ThinkingValue,
+    ImagePart, ModelCapabilities, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
+    ThinkingValue,
     http::{HttpRequest, SseStream},
     select_level,
     strings::IMAGE_DOWNGRADED,
 };
+
+pub(crate) fn cancelled(cancel: &AtomicBool, provider: &str) -> Result<(), ProviderError> {
+    if cancel.load(Ordering::Relaxed) {
+        Err(ProviderError::cancelled(provider))
+    } else {
+        Ok(())
+    }
+}
 
 /// Images ride only to models whose catalog declares image input; anything
 /// else (including unknown) gets a text note instead of a provider error.
@@ -40,14 +51,31 @@ pub trait WireFormat: Send + Sync {
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError>;
 
+    /// The streaming translation of one request. Formats already streamed on
+    /// the one-shot path reuse it; a non-streamed format opts into its wire's
+    /// streaming variant here.
+    fn build_stream_request(
+        &self,
+        base_url: &str,
+        request: &ModelRequest,
+        capabilities: &ModelCapabilities,
+    ) -> Result<HttpRequest, ProviderError> {
+        self.build_request(base_url, request, capabilities)
+    }
+
     fn uses_stream(&self) -> bool;
 
     fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError>;
 
+    /// Parses one streamed response, emitting live increments into `events`
+    /// and stopping with `ProviderErrorKind::Cancelled` when `cancel` is set
+    /// between wire events.
     fn parse_stream(
         &self,
         provider: &str,
         stream: &mut SseStream,
+        events: &dyn Fn(ModelStreamEvent),
+        cancel: &AtomicBool,
     ) -> Result<ModelResponse, ProviderError>;
 
     fn classify_error(&self, provider: &str, status: u16, body: &str) -> ProviderError {

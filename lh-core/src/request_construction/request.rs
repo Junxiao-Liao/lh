@@ -4,6 +4,7 @@ use super::{
     RequestConstructionError, image_parts::load_images, plan_section::render_plan_section,
 };
 use crate::{
+    compaction::{MaskPlan, decode_summary, masked_text, render_summary_message},
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, entry_text},
     provider::{ModelMessage, ModelRequest},
     session_plan::PlanEntry,
@@ -17,6 +18,7 @@ pub async fn build(
     leaf: EntryOrdinal,
     start: EntryOrdinal,
     plan: &[PlanEntry],
+    mask: &MaskPlan,
 ) -> Result<ModelRequest, RequestConstructionError> {
     let mut walked = Vec::new();
     let mut current = Some(leaf);
@@ -44,10 +46,22 @@ pub async fn build(
             EntryKind::ToolResult => {
                 let result = payload_tool_result(&entry.payload)
                     .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                let text = if mask.contains(&result.call_id) {
+                    masked_text(&result)
+                } else {
+                    render_tool_result(&result)
+                };
                 ModelMessage::ToolResult {
                     call_id: result.call_id.clone(),
-                    text: render_tool_result(&result),
+                    text,
                     images: load_images(&result, output_files, workspace_root).await,
+                }
+            }
+            EntryKind::CompactionSummary => {
+                let payload = decode_summary(&entry.payload)
+                    .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                ModelMessage::User {
+                    text: render_summary_message(&payload),
                 }
             }
             _ => continue,

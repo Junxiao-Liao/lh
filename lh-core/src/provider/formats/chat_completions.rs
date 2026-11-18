@@ -1,12 +1,16 @@
 //! The chat-completions wire shape: OpenAI's chat-completions API and the
-//! compatible services built on it. Non-streaming; tool calls ride on assistant
+//! compatible services built on it. One-shot by default; the streaming variant
+//! opts into `stream` with usage reporting. Tool calls ride on assistant
 //! `tool_calls` and results on `tool` role messages keyed by call id.
+
+use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use super::format::{WireFormat, join_base, selected_level};
+use super::format::{WireFormat, cancelled, join_base, selected_level};
 use crate::provider::{
-    ModelCapabilities, ModelRequest, ModelResponse, ProviderError, ThinkingStyle, ToolCall, Usage,
+    ModelCapabilities, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError, ThinkingStyle,
+    ToolCall, Usage,
     http::{HttpRequest, SseStream},
 };
 
@@ -27,6 +31,136 @@ impl WireFormat for ChatCompletions {
         request: &ModelRequest,
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError> {
+        let body = self.body(request, capabilities)?;
+        Ok(HttpRequest::post(
+            self.endpoint(base_url),
+            "application/json",
+            body.to_string(),
+        ))
+    }
+
+    fn build_stream_request(
+        &self,
+        base_url: &str,
+        request: &ModelRequest,
+        capabilities: &ModelCapabilities,
+    ) -> Result<HttpRequest, ProviderError> {
+        let mut body = self.body(request, capabilities)?;
+        body["stream"] = json!(true);
+        body["stream_options"] = json!({ "include_usage": true });
+        Ok(HttpRequest::post(
+            self.endpoint(base_url),
+            "application/json",
+            body.to_string(),
+        ))
+    }
+
+    fn uses_stream(&self) -> bool {
+        false
+    }
+
+    fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError> {
+        let value: Value = serde_json::from_str(body)
+            .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
+        let message = value
+            .pointer("/choices/0/message")
+            .ok_or_else(|| ProviderError::invalid_request(provider, "response has no choice"))?;
+        let text = message
+            .get("content")
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+            .map(str::to_owned);
+        let tool_calls = message
+            .get("tool_calls")
+            .and_then(Value::as_array)
+            .map(|calls| calls.iter().filter_map(tool_call_json).collect())
+            .unwrap_or_default();
+        let usage = value.get("usage").map(parse_usage);
+        Ok(ModelResponse {
+            text,
+            tool_calls,
+            usage,
+        })
+    }
+
+    fn parse_stream(
+        &self,
+        provider: &str,
+        stream: &mut SseStream,
+        events: &dyn Fn(ModelStreamEvent),
+        cancel: &AtomicBool,
+    ) -> Result<ModelResponse, ProviderError> {
+        let mut text = String::new();
+        let mut calls: Vec<PartialCall> = Vec::new();
+        let mut usage = None;
+        while let Some(event) = stream.next_event() {
+            cancelled(cancel, provider)?;
+            let event =
+                event.map_err(|error| ProviderError::network(provider, error.to_string()))?;
+            if event.data == "[DONE]" {
+                break;
+            }
+            let data: Value = serde_json::from_str(&event.data)
+                .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
+            if let Some(value) = data.get("usage").filter(|value| !value.is_null()) {
+                let parsed = parse_usage(value);
+                events(ModelStreamEvent::Usage(parsed));
+                usage = Some(parsed);
+            }
+            let Some(delta) = data.pointer("/choices/0/delta") else {
+                continue;
+            };
+            if let Some(content) = delta.get("content").and_then(Value::as_str) {
+                text.push_str(content);
+                events(ModelStreamEvent::TextDelta(content.to_owned()));
+            }
+            if let Some(fragments) = delta.get("tool_calls").and_then(Value::as_array) {
+                for fragment in fragments {
+                    let index =
+                        fragment.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                    if calls.len() <= index {
+                        calls.resize_with(index + 1, PartialCall::default);
+                    }
+                    let call = &mut calls[index];
+                    if let Some(id) = fragment.get("id").and_then(Value::as_str) {
+                        call.id = id.to_owned();
+                    }
+                    if let Some(name) = fragment.pointer("/function/name").and_then(Value::as_str)
+                    {
+                        call.name.push_str(name);
+                    }
+                    if let Some(arguments) = fragment
+                        .pointer("/function/arguments")
+                        .and_then(Value::as_str)
+                    {
+                        call.arguments.push_str(arguments);
+                    }
+                }
+            }
+        }
+        let tool_calls = calls
+            .into_iter()
+            .filter(|call| !call.id.is_empty())
+            .map(|call| ToolCall {
+                call_id: call.id,
+                tool_name: call.name,
+                arguments: call.arguments,
+            })
+            .collect();
+        Ok(ModelResponse {
+            text: if text.is_empty() { None } else { Some(text) },
+            tool_calls,
+            usage,
+        })
+    }
+}
+
+impl ChatCompletions {
+    fn body(
+        &self,
+        request: &ModelRequest,
+        capabilities: &ModelCapabilities,
+    ) -> Result<Value, ProviderError> {
         let mut messages: Vec<Value> = request
             .system
             .iter()
@@ -68,51 +202,15 @@ impl WireFormat for ChatCompletions {
                 _ => body["reasoning_effort"] = json!(level),
             }
         }
-        Ok(HttpRequest::post(
-            self.endpoint(base_url),
-            "application/json",
-            body.to_string(),
-        ))
+        Ok(body)
     }
+}
 
-    fn uses_stream(&self) -> bool {
-        false
-    }
-
-    fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError> {
-        let value: Value = serde_json::from_str(body)
-            .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
-        let message = value
-            .pointer("/choices/0/message")
-            .ok_or_else(|| ProviderError::invalid_request(provider, "response has no choice"))?;
-        let text = message
-            .get("content")
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-            .map(str::to_owned);
-        let tool_calls = message
-            .get("tool_calls")
-            .and_then(Value::as_array)
-            .map(|calls| calls.iter().filter_map(tool_call_json).collect())
-            .unwrap_or_default();
-        let usage = value.get("usage").map(parse_usage);
-        Ok(ModelResponse {
-            text,
-            tool_calls,
-            usage,
-        })
-    }
-
-    fn parse_stream(
-        &self,
-        provider: &str,
-        _stream: &mut SseStream,
-    ) -> Result<ModelResponse, ProviderError> {
-        Err(ProviderError::invalid_request(
-            provider,
-            "chat-completions is not streamed here",
-        ))
-    }
+#[derive(Default)]
+struct PartialCall {
+    id: String,
+    name: String,
+    arguments: String,
 }
 
 fn message_json(

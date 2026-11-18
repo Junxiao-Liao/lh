@@ -99,6 +99,9 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 if !plan.is_empty() {
                     session_state.transcript.push(Block::Plan { entries: plan });
                 }
+                if let Ok(totals) = bridge.runner().usage_totals().await {
+                    session_state.generation = GenerationStats::from_totals(totals);
+                }
             }
             state.tabs.open(&id, "");
             state.overlay = None;
@@ -237,6 +240,52 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 None => Err("no active session".to_owned()),
             };
             let _ = handles.engine_tx.send(EngineMessage::PlanWritten(result));
+        }
+        Effect::SideRequest { session, question, cancel } => {
+            if let Err(error) = handles.open_session(&session).await {
+                let _ = handles.engine_tx.send(EngineMessage::BtwFinished { session, result: Err(error) });
+                return;
+            }
+            let Some(bridge) = handles.bridges.get(&session) else {
+                return;
+            };
+            let runner = std::sync::Arc::clone(bridge.runner());
+            let engine_tx = handles.engine_tx.clone();
+            let (delta_tx, mut delta_rx) = mpsc::unbounded_channel::<lh_core::ModelStreamEvent>();
+            let forward_session = session.clone();
+            let forward_tx = engine_tx.clone();
+            tokio::spawn(async move {
+                while let Some(event) = delta_rx.recv().await {
+                    if let lh_core::ModelStreamEvent::TextDelta(text) = event {
+                        let _ = forward_tx.send(EngineMessage::BtwDelta { session: forward_session.clone(), text });
+                    }
+                }
+            });
+            tokio::spawn(async move {
+                let mut clock = now_ms;
+                let result = runner
+                    .side_request(&question, delta_tx, cancel, &mut clock)
+                    .await
+                    .map_err(|error| error.to_string());
+                let _ = engine_tx.send(EngineMessage::BtwFinished { session, result });
+            });
+        }
+        Effect::LoadContext { session } => {
+            let report = match handles.bridges.get(&session) {
+                Some(bridge) => bridge.runner().context_report().await.map_err(|error| error.to_string()),
+                None => Err("no active session".to_owned()),
+            };
+            let _ = handles.engine_tx.send(EngineMessage::ContextLoaded { session, report });
+        }
+        Effect::RequestCompaction { session, instructions } => {
+            let result = match handles.bridges.get(&session) {
+                Some(bridge) => {
+                    let mut clock = now_ms;
+                    bridge.runner().request_compaction(instructions, &mut clock).await.map_err(|error| error.to_string())
+                }
+                None => Err("no active session".to_owned()),
+            };
+            let _ = handles.engine_tx.send(EngineMessage::CompactionRequested { session, result });
         }
         Effect::LoadFiles { prefix } => {
             let files = crate::composer::complete_files(&handles.workspace_root, &prefix, 50);

@@ -67,6 +67,7 @@ impl Fixture {
                 model: "stub/one".to_owned(),
                 thinking: 0.0,
                 configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+                catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
                 apply_provider: None,
                 apply_model: None,
             },
@@ -188,9 +189,11 @@ async fn a_tool_turn_emits_the_live_event_sequence() {
     let request_completions: Vec<_> = events
         .iter()
         .filter_map(|event| match event {
-            SessionEvent::RequestCompleted { usage, duration_ms } => {
-                Some((*usage, *duration_ms))
-            }
+            SessionEvent::RequestCompleted {
+                kind: lh_core::RequestKind::Turn,
+                usage,
+                duration_ms,
+            } => Some((*usage, *duration_ms)),
             _ => None,
         })
         .collect();

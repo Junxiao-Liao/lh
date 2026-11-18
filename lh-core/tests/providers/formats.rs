@@ -302,3 +302,175 @@ fn image_parts_render_per_format_and_downgrade_without_vision() {
             .contains("[Image omitted")
     );
 }
+
+fn run_stream(
+    format: &dyn WireFormat,
+    response: StubResponse,
+    cancel_after_first_delta: bool,
+) -> (
+    Result<lh_core::testing::provider::ModelResponse, lh_core::testing::provider::ProviderError>,
+    Vec<lh_core::testing::provider::ModelStreamEvent>,
+    String,
+) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let captured = Arc::new(Mutex::new(String::new()));
+    let sink = Arc::clone(&captured);
+    let server = StubServer::start(move |request| {
+        *sink.lock().unwrap() = request.body.clone();
+        StubResponse {
+            status: response.status,
+            content_type: response.content_type.clone(),
+            body: response.body.clone(),
+        }
+    });
+    let http_request = format
+        .build_stream_request(&server.base_url(), &request(), &Default::default())
+        .unwrap()
+        .with_header("authorization", "Bearer test");
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let collect = Arc::clone(&events);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_flag = Arc::clone(&cancel);
+    let result = lh_core::testing::provider::http::execute_stream(
+        &HttpClient::new(),
+        format,
+        "test",
+        &http_request,
+        RetryPolicy {
+            max_attempts: 1,
+            ..Default::default()
+        },
+        &|event| {
+            if cancel_after_first_delta
+                && matches!(event, lh_core::testing::provider::ModelStreamEvent::TextDelta(_))
+            {
+                cancel_flag.store(true, Ordering::Relaxed);
+            }
+            collect.lock().unwrap().push(event);
+        },
+        &cancel,
+    );
+    let events = events.lock().unwrap().clone();
+    let body = captured.lock().unwrap().clone();
+    (result, events, body)
+}
+
+#[test]
+fn chat_completions_streams_deltas_tool_fragments_and_usage() {
+    let body = r#"data: {"choices":[{"delta":{"content":"Hel"}}]}
+
+data: {"choices":[{"delta":{"content":"lo"}}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_9","function":{"name":"bash","arguments":"{\"command\":"}}]}}]}
+
+data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"ls\"}"}}]}}]}
+
+data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":4,"prompt_tokens_details":{"cached_tokens":3}}}
+
+data: [DONE]
+
+"#;
+    let (result, events, sent) = run_stream(&ChatCompletions, StubResponse::sse(body), false);
+    let response = result.unwrap();
+    assert_eq!(response.text.as_deref(), Some("Hello"));
+    assert_eq!(response.tool_calls.len(), 1);
+    assert_eq!(response.tool_calls[0].call_id, "call_9");
+    assert_eq!(response.tool_calls[0].arguments, "{\"command\":\"ls\"}");
+    let usage = response.usage.unwrap();
+    assert_eq!(usage.uncached_input, 7);
+    assert_eq!(usage.cache_read, 3);
+    assert_eq!(usage.output, 4);
+    assert!(sent.contains("\"stream\":true"));
+    assert!(sent.contains("\"include_usage\":true"));
+    let deltas: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            lh_core::testing::provider::ModelStreamEvent::TextDelta(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deltas, vec!["Hel", "lo"]);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        lh_core::testing::provider::ModelStreamEvent::Usage(usage) if usage.output == 4
+    )));
+}
+
+#[test]
+fn messages_streams_deltas_and_cumulative_usage() {
+    let body = "event: message_start\n\
+data: {\"message\":{\"usage\":{\"input_tokens\":40,\"cache_read_input_tokens\":10}}}\n\n\
+event: content_block_start\n\
+data: {\"index\":0,\"content_block\":{\"type\":\"text\"}}\n\n\
+event: content_block_delta\n\
+data: {\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hey\"}}\n\n\
+event: message_delta\n\
+data: {\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":12}}\n\n\
+event: message_stop\n\
+data: {}\n\n";
+    let (result, events, _) = run_stream(&Messages, StubResponse::sse(body), false);
+    let response = result.unwrap();
+    assert_eq!(response.text.as_deref(), Some("hey"));
+    let usage = response.usage.unwrap();
+    assert_eq!(usage.output, 12);
+    assert!(matches!(
+        &events[0],
+        lh_core::testing::provider::ModelStreamEvent::Usage(usage) if usage.uncached_input == 40 && usage.output == 0
+    ));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        lh_core::testing::provider::ModelStreamEvent::TextDelta(text) if text == "hey"
+    )));
+    assert!(matches!(
+        events.last().unwrap(),
+        lh_core::testing::provider::ModelStreamEvent::Usage(usage) if usage.output == 12
+    ));
+}
+
+#[test]
+fn responses_streams_text_deltas() {
+    let body = "event: response.output_text.delta\n\
+data: {\"delta\":\"hi \"}\n\n\
+event: response.output_text.delta\n\
+data: {\"delta\":\"there\"}\n\n\
+event: response.output_item.done\n\
+data: {\"item\":{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"hi there\"}]}}\n\n\
+event: response.completed\n\
+data: {\"response\":{\"usage\":{\"input_tokens\":8,\"output_tokens\":3}}}\n\n";
+    let (result, events, _) = run_stream(&Responses, StubResponse::sse(body), false);
+    let response = result.unwrap();
+    assert_eq!(response.text.as_deref(), Some("hi there"));
+    let deltas: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            lh_core::testing::provider::ModelStreamEvent::TextDelta(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deltas, vec!["hi ", "there"]);
+}
+
+#[test]
+fn cancel_between_events_stops_the_stream() {
+    let body = "event: message_start\n\
+data: {\"message\":{\"usage\":{\"input_tokens\":40}}}\n\n\
+event: content_block_start\n\
+data: {\"index\":0,\"content_block\":{\"type\":\"text\"}}\n\n\
+event: content_block_delta\n\
+data: {\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"first\"}}\n\n\
+event: content_block_delta\n\
+data: {\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"second\"}}\n\n\
+event: message_stop\n\
+data: {}\n\n";
+    let (result, events, _) = run_stream(&Messages, StubResponse::sse(body), true);
+    let error = result.unwrap_err();
+    assert_eq!(error.kind, ProviderErrorKind::Cancelled);
+    let deltas: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            lh_core::testing::provider::ModelStreamEvent::TextDelta(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(deltas, vec!["first"]);
+}

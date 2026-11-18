@@ -3,6 +3,7 @@
 rust_i18n::i18n!("locales");
 
 pub mod bootstrap;
+pub(crate) mod compaction;
 pub(crate) mod configuration;
 pub(crate) mod entry_tree;
 pub(crate) mod extensions;
@@ -37,19 +38,23 @@ pub use provider::{
     AuthEntry, CatalogFetcher, CatalogReader, CatalogStore, Credential, CredentialStore,
     DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest, DecisionResponse,
     DeclaredProvider, Endpoints, ImagePart, LoginAttempt, LoginTokens, ModelCapabilities,
-    ModelEntry, ModelMessage, ModelReference, ModelRequest, ModelResponse, OpenAiLogin, Provider,
-    ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet, ReaderRegistry, Secret,
-    ThinkingStyle, ThinkingValue, ToolCall, ToolDefinition, Usage,
+    ModelEntry, ModelMessage, ModelReference, ModelRequest, ModelResponse, ModelStreamEvent,
+    OpenAiLogin, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet,
+    ReaderRegistry, Secret, ThinkingStyle, ThinkingValue, ToolCall, ToolDefinition, Usage,
 };
-pub use request_construction::RequestConstructionError;
+pub use request_construction::{
+    ContextReport, ContextSection, ContextSectionKind, RequestConstructionError, UsageBaseline,
+};
 pub use session::{
-    SessionError, SessionListing, SessionMetadata, SessionOwnership,
+    KindTotals, SessionError, SessionListing, SessionMetadata, SessionOwnership, UsageTotals,
     turn_loop::{
-        CompletedTurn, ExtensionRequest, Interrupt, SessionCapabilities, SessionRunner,
-        SubmitHandle, TurnLoopError,
+        CompactionOutcome, CompletedTurn, ExtensionRequest, Interrupt, SessionCapabilities,
+        SessionRunner, SideAnswer, SubmitHandle, TurnLoopError,
     },
 };
-pub use session_events::{EventSink, NullEventSink, SessionEvent, ToolOutcome, ToolProgress};
+pub use session_events::{
+    EventSink, NullEventSink, RequestKind, SessionEvent, ToolOutcome, ToolProgress,
+};
 pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use tools::{
@@ -66,6 +71,9 @@ pub use tools::{
 // Test-only access to feature internals. Not part of the frontend vocabulary.
 #[doc(hidden)]
 pub mod testing {
+    pub mod compaction {
+        pub use crate::compaction::*;
+    }
     pub mod configuration {
         pub use crate::configuration::*;
     }

@@ -1,5 +1,7 @@
 use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry};
 
+use super::request_kind::RequestKind;
+
 /// The live-view outcome of a tool call. It mirrors the storage vocabulary in
 /// `tools` without importing it: the event feature sits below tools, so the
 /// turn loop maps the stored result onto this view when it emits.
@@ -19,8 +21,15 @@ pub enum ToolOutcome {
 pub enum SessionEvent {
     TurnStarted,
     RequestCompleted {
+        kind: RequestKind,
         usage: Option<Usage>,
         duration_ms: u64,
+    },
+    CompactionCompleted {
+        ordinal: EntryOrdinal,
+    },
+    CompactionFailed {
+        message: String,
     },
     AssistantMessage {
         ordinal: EntryOrdinal,
