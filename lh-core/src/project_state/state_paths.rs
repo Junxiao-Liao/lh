@@ -18,6 +18,10 @@ pub fn session_output_recorded_path(id: &str, file_name: &str) -> String {
     format!("{AGENTS_DIR}/{SESSIONS_DIR}/{id}/{file_name}")
 }
 
+pub fn project_memory_directory(workspace_root: &Path) -> PathBuf {
+    workspace_root.join(AGENTS_DIR).join("memory")
+}
+
 pub fn project_extensions_directory(workspace_root: &Path) -> PathBuf {
     workspace_root.join(AGENTS_DIR).join("extensions")
 }

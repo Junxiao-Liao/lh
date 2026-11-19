@@ -257,7 +257,15 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
         SessionEvent::ToolProgress { call_id, output_tail } => {
             session_state.transcript.tool_progress(&call_id, &output_tail);
         }
-        SessionEvent::ToolResultStored { call_id, outcome, bounded_output, output_file, duration_ms, .. } => {
+        SessionEvent::ToolResultStored { call_id, tool_name, outcome, bounded_output, output_file, duration_ms, .. } => {
+            if tool_name == "memory"
+                && matches!(outcome, ToolOutcome::Completed)
+                && let Some(notice) = &bounded_output
+            {
+                session_state
+                    .transcript
+                    .push(Block::System { text: notice.clone() });
+            }
             session_state.transcript.tool_finished(
                 &call_id,
                 tool_status(outcome),
@@ -269,6 +277,11 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
         SessionEvent::TurnBoundary { .. } => {}
         SessionEvent::PlanUpdated { entries } => {
             session_state.transcript.plan_updated(entries);
+        }
+        SessionEvent::MemoryRebuildFailed { message } => {
+            session_state.transcript.push(Block::System {
+                text: t!("app.memory_rebuild_failed", message = message.as_str()).to_string(),
+            });
         }
     }
 }

@@ -22,7 +22,8 @@ mod strings;
 mod verdict;
 
 pub use action::{
-    Action, CommandAction, EgressAction, ExecutionLocation, PathReadAction, PathWriteAction,
+    Action, CommandAction, EgressAction, ExecutionLocation, MemoryWriteAction, PathReadAction,
+    PathWriteAction,
 };
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub use approver::Approver;

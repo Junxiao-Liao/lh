@@ -68,6 +68,7 @@
 "app.no_diff" = "no tool result contains a diff to review"
 "app.compacted" = "context compacted; the original records remain in the session store"
 "app.compaction_failed" = "compaction kept the prior context: %{message}"
+"app.memory_rebuild_failed" = "memory index rebuild failed: %{message}"
 "app.compaction_pending" = "compaction will apply at the next completed interaction boundary"
 "app.nothing_to_compact" = "nothing to compact: the kept tail already fits the budget"
 "btw.title" = "btw · side question"

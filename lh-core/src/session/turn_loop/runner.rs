@@ -11,7 +11,8 @@ use crate::{
     input_admission::{ClaimedInput, DurableInput},
     provider::{ModelRequest, ModelResponse, ModelStreamEvent},
     request_construction::{
-        ContextReport, UsageBaseline, assemble_context_report, build, render_plan_section,
+        ContextReport, UsageBaseline, assemble_context_report, build, render_memory_section,
+        render_plan_section,
     },
     session::{SessionMetadata, UsageTotals, ensure_title, usage_totals},
     session_events::{RequestKind, SessionEvent, ToolOutcome, ToolProgress},
@@ -158,6 +159,7 @@ impl SessionRunner {
         self.engine.turn_active.store(true, Ordering::Relaxed);
         let _active = TurnActiveGuard(Arc::clone(&self.engine.turn_active));
         reconcile_lost_results(&self.engine.entry_tree, now).await?;
+        self.rebuild_memory().await;
         super::hooks::session_start(&self.engine).await;
         let mut completed = Vec::new();
         let mut turn_index = 0usize;
@@ -191,6 +193,16 @@ impl SessionRunner {
     /// backstop that releases the VMs without the handler.
     pub async fn end_session(&self) {
         super::hooks::session_end(&self.engine).await;
+    }
+
+    /// Regenerates the memory index file at session start and completed
+    /// interaction boundaries; a failure is visible but never kills the turn.
+    async fn rebuild_memory(&self) {
+        if let Err(error) = self.engine.memory.rebuild().await {
+            self.engine.events.emit(SessionEvent::MemoryRebuildFailed {
+                message: error.to_string(),
+            });
+        }
     }
 
     async fn run_turn(
@@ -286,6 +298,7 @@ impl SessionRunner {
                 });
                 self.compact_at_boundary(boundary_entry.ordinal, start, now)
                     .await?;
+                self.rebuild_memory().await;
                 return Ok(Some(CompletedTurn {
                     user_entries,
                     assistant_entry,
@@ -500,6 +513,7 @@ impl SessionRunner {
             .entries()
             .await
             .map_err(TurnLoopError::SessionPlan)?;
+        let memory = self.engine.memory.index().await.unwrap_or_default();
         let start = self
             .engine
             .live_contexts
@@ -514,22 +528,27 @@ impl SessionRunner {
         };
         let request = match leaf {
             Some(leaf) => assemble_request(&self.engine, leaf, start, &plan).await?,
-            None => ModelRequest {
-                model: self
-                    .engine
-                    .model
-                    .read()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .clone(),
-                thinking: self.engine.thinking,
-                system: if plan.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![render_plan_section(&plan)]
-                },
-                tools: self.engine.tools.definitions(),
-                ..Default::default()
-            },
+            None => {
+                let mut system = Vec::new();
+                if !memory.is_empty() {
+                    system.push(render_memory_section(&memory));
+                }
+                if !plan.is_empty() {
+                    system.push(render_plan_section(&plan));
+                }
+                ModelRequest {
+                    model: self
+                        .engine
+                        .model
+                        .read()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .clone(),
+                    thinking: self.engine.thinking,
+                    system,
+                    tools: self.engine.tools.definitions(),
+                    ..Default::default()
+                }
+            }
         };
         let mut baseline = None;
         if let Some(row) = self
@@ -559,6 +578,7 @@ impl SessionRunner {
         let (window, _) = compaction_pass::model_window(&self.engine).await;
         Ok(assemble_context_report(
             &request,
+            !memory.is_empty(),
             !plan.is_empty(),
             baseline,
             window,
@@ -651,6 +671,9 @@ pub(super) async fn assemble_request(
 ) -> Result<ModelRequest, TurnLoopError> {
     let entries = chain_entries(&engine.entry_tree, leaf, start).await?;
     let mask: MaskPlan = plan_mask(&entries);
+    // A failed scan degrades to an absent index; the boundary rebuild reports
+    // the failure as a live event.
+    let memory = engine.memory.index().await.unwrap_or_default();
     let mut request = build(
         &engine.entry_tree,
         &engine.output_files,
@@ -658,6 +681,7 @@ pub(super) async fn assemble_request(
         leaf,
         start,
         plan,
+        &memory,
         &mask,
     )
     .await

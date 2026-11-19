@@ -80,5 +80,17 @@ fn action_line(action: &Action) -> String {
         Action::PathRead(read) => format!("read {}", read.path.display()),
         Action::PathWrite(write) => format!("write {}", write.path.display()),
         Action::Egress(egress) => format!("connect {}", egress.host),
+        Action::MemoryWrite(write) => {
+            let title = write
+                .entry_text
+                .lines()
+                .find_map(|line| line.strip_prefix("title: "))
+                .unwrap_or_default();
+            if title.is_empty() {
+                format!("memory write {}", write.path.display())
+            } else {
+                format!("memory write {}: {}", write.path.display(), title)
+            }
+        }
     }
 }

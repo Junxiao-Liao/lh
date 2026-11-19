@@ -11,6 +11,8 @@ pub(super) enum ActionKindRow {
     #[column(variant = "path-write")]
     PathWrite,
     Egress,
+    #[column(variant = "memory-write")]
+    MemoryWrite,
 }
 
 #[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +65,7 @@ impl ActionKindRow {
             "path" => Some(Self::PathScope),
             "path-write" => Some(Self::PathWrite),
             "egress" => Some(Self::Egress),
+            "memory-write" => Some(Self::MemoryWrite),
             _ => None,
         }
     }
@@ -73,6 +76,7 @@ impl ActionKindRow {
             Self::PathScope => "path",
             Self::PathWrite => "path-write",
             Self::Egress => "egress",
+            Self::MemoryWrite => "memory-write",
         }
     }
 }

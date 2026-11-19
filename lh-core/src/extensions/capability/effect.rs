@@ -27,7 +27,7 @@ use crate::{
     tools::{
         Action, Approver, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS,
         DEFAULT_TIMEOUT_SECONDS, Decision, OutputRecorder, PathReadAction, PathWriteAction,
-        PathWriteLocks, RawExit, files::write_atomic, run_command,
+        PathWriteLocks, RawExit, run_command,
     },
 };
 
@@ -189,7 +189,7 @@ impl EffectDispatcher<'_> {
         let action = Action::PathWrite(PathWriteAction { path: path.clone() });
         self.authorize(context, &action).await?;
         let _guard = context.write_locks.lock(&path).await;
-        write_atomic(&path, content.as_bytes()).map_err(|error| {
+        crate::project_state::write_atomic(&path, content.as_bytes()).map_err(|error| {
             t!(
                 EFFECT_FAILED,
                 name = "write-file",

@@ -60,4 +60,7 @@ pub enum SessionEvent {
     PlanUpdated {
         entries: Vec<PlanEntry>,
     },
+    MemoryRebuildFailed {
+        message: String,
+    },
 }

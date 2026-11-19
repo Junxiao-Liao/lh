@@ -2,6 +2,7 @@ pub mod approval;
 pub mod bash;
 pub mod edit;
 pub mod files;
+pub mod memory;
 pub mod plan;
 pub mod read;
 pub mod results;
@@ -14,8 +15,9 @@ pub use approval::{
     Action, AllowBasis, Answer, AnswerError, Answerer, ApprovalDecision, ApprovalDecisions,
     ApprovalError, ApprovalGate, ApprovalMode, ApprovalModeKey, ApprovalPrompt, Approver,
     CommandAction, Decision, DecisionReviewer, EgressAction, ExecutionLocation, FailClosedReviewer,
-    GrantColumns, GrantId, GrantKey, GrantKind, GrantRecord, GrantRow, GrantScope, ModelReviewer,
-    NewApprovalDecision, PathReadAction, PathWriteAction, ProjectGrantError, ProjectGrantStore,
+    GrantColumns, GrantId, GrantKey, GrantKind, GrantRecord, GrantRow, GrantScope,
+    MemoryWriteAction, ModelReviewer, NewApprovalDecision, PathReadAction, PathWriteAction,
+    ProjectGrantError, ProjectGrantStore,
     ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants,
     StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind, config_keys, resolve_path,
 };
@@ -24,6 +26,7 @@ pub use bash::{
 };
 pub use edit::{ApplyModelKey, EditMode, EditModeKey, EditTool, hashline::EditSnapshots};
 pub use files::{FullReads, PathWriteLocks};
+pub use memory::MemoryTool;
 pub use plan::PlanTool;
 pub use read::ReadTool;
 pub use results::{

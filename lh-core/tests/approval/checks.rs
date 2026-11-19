@@ -15,8 +15,8 @@ use lh_core::{
     testing::tools::{
         Action, AllowBasis, Answer, AnswerError, ApprovalGate, BashTool, Decision, EgressAction,
         ExecutionLocation, ExecutionOutcome, GrantColumns, GrantKey, GrantKind, GrantScope,
-        OutputRecorder, PathReadAction, ReviewError, StoredGrantScope, Tool, ToolCallContext,
-        ToolRegistry, Verdict, VerdictKind,
+        MemoryWriteAction, OutputRecorder, PathReadAction, ReviewError, StoredGrantScope, Tool,
+        ToolCallContext, ToolRegistry, Verdict, VerdictKind,
     },
 };
 
@@ -1123,4 +1123,92 @@ async fn a_tool_authorizes_through_the_approver_it_is_handed() {
     assert_eq!(decisions.len(), 1);
     assert_eq!(decisions[0].verdict, "reviewer_allow");
     assert_eq!(decisions[0].outcome, "allowed");
+}
+
+fn memory_write(fixture: &Fixture) -> Action {
+    Action::MemoryWrite(MemoryWriteAction {
+        path: fixture.root.join(".agents/memory/entries/one.md"),
+        entry_text: "---\ntitle: One\ntype: fact\nhook: one\ncreated: 2026-04-10\nupdated: 2026-04-10\nsource: user statement\n---\n\nbody\n".to_owned(),
+    })
+}
+
+#[tokio::test]
+async fn a_memory_write_escalation_is_once_only_and_audited() {
+    let fixture = Fixture::new();
+    let stores = fixture.stores().await;
+    let gate = fixture.gate(&stores);
+    let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::ask("review the entry"))]);
+    let answerer = ScriptedAnswerer::new(vec![Ok(Answer::Once)]);
+    let prompts = answerer.prompts();
+    let gate = gate.with_reviewer(Arc::new(reviewer));
+    let gate = gate.with_answerer(Arc::new(answerer));
+
+    let (decision, _) = authorize(&fixture, &gate, &stores, &memory_write(&fixture)).await;
+
+    assert_eq!(
+        decision,
+        Decision::Allowed {
+            basis: AllowBasis::UserGrant {
+                scope: GrantScope::Once,
+                verdict: VerdictKind::Ask
+            }
+        }
+    );
+    {
+        let prompts = prompts.lock().unwrap();
+        assert_eq!(prompts.len(), 1);
+        assert_eq!(prompts[0].scopes, [GrantScope::Once]);
+        assert_eq!(prompts[0].grant_key, None);
+    }
+    assert!(stores.grants.grants().await.unwrap().is_empty());
+    let decisions = stores.decisions.decisions().await.unwrap();
+    assert_eq!(decisions[0].action_kind, "memory-write");
+    assert_eq!(decisions[0].grant_scope.as_deref(), Some("once"));
+}
+
+#[tokio::test]
+async fn a_stored_path_grant_never_exempts_a_memory_write() {
+    let fixture = Fixture::new();
+    let stores = fixture.stores().await;
+    let entries_directory = fixture.root.join(".agents/memory/entries");
+    let columns = GrantColumns::path_write(entries_directory.display().to_string());
+    stores
+        .grants
+        .record(&columns, TimestampMs(1))
+        .await
+        .unwrap();
+    bootstrap::open_project_grants(fixture.project_database())
+        .record(&columns, TimestampMs(1))
+        .await
+        .unwrap();
+
+    let gate = fixture.gate(&stores);
+    let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::allow("project knowledge"))]);
+    let records = reviewer.records();
+    let gate = gate.with_reviewer(Arc::new(reviewer));
+    let gate = gate.with_answerer(Arc::new(ScriptedAnswerer::new(vec![])));
+
+    let (decision, _) = authorize(&fixture, &gate, &stores, &memory_write(&fixture)).await;
+
+    assert_eq!(
+        decision,
+        Decision::Allowed {
+            basis: AllowBasis::ReviewerAllow
+        }
+    );
+    assert_eq!(records.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_memory_write_without_a_reviewer_fails_closed() {
+    let fixture = Fixture::new();
+    let stores = fixture.stores().await;
+    let gate = fixture.gate(&stores);
+
+    let (decision, _) = authorize(&fixture, &gate, &stores, &memory_write(&fixture)).await;
+
+    assert!(matches!(decision, Decision::Denied { .. }));
+    let decisions = stores.decisions.decisions().await.unwrap();
+    assert_eq!(decisions[0].action_kind, "memory-write");
+    assert_eq!(decisions[0].outcome, "denied");
 }

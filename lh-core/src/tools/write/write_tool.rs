@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 
 use crate::{
-    project_state::{session_output_directory, session_output_recorded_path},
+    project_state::{session_output_directory, session_output_recorded_path, write_atomic},
     provider::ToolCall,
     tools::{
         Action, Decision, PathWriteAction, Tool, ToolCallContext,
@@ -149,7 +149,7 @@ impl Tool for WriteTool {
                 t!(WRITE_STALE, path = display.as_str()).to_string(),
             );
         }
-        if let Err(error) = files::write_atomic(&resolved, arguments.content.as_bytes()) {
+        if let Err(error) = write_atomic(&resolved, arguments.content.as_bytes()) {
             return file_write_failed(
                 call,
                 display.clone(),

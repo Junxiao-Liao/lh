@@ -6,6 +6,7 @@ pub enum Action {
     PathRead(PathReadAction),
     PathWrite(PathWriteAction),
     Egress(EgressAction),
+    MemoryWrite(MemoryWriteAction),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +30,15 @@ pub struct EgressAction {
     pub host: String,
 }
 
+/// A project memory write. `entry_text` is the exact entry content the write
+/// would land (or remove), so the reviewer and the user judge the content,
+/// not just the path. This kind is never allowlisted or grantable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemoryWriteAction {
+    pub path: PathBuf,
+    pub entry_text: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecutionLocation {
     Host,
@@ -42,6 +52,7 @@ impl Action {
             Self::PathRead(_) => "path",
             Self::PathWrite(_) => "path-write",
             Self::Egress(_) => "egress",
+            Self::MemoryWrite(_) => "memory-write",
         }
     }
 
@@ -51,6 +62,7 @@ impl Action {
             Self::PathRead(read) => read.path.display().to_string(),
             Self::PathWrite(write) => write.path.display().to_string(),
             Self::Egress(egress) => egress.host.clone(),
+            Self::MemoryWrite(write) => write.path.display().to_string(),
         }
     }
 }

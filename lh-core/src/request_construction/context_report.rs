@@ -47,15 +47,29 @@ pub struct ContextReport {
 
 pub fn assemble_context_report(
     request: &crate::provider::ModelRequest,
+    memory_present: bool,
     plan_present: bool,
     baseline: Option<UsageBaseline>,
     window: Option<u64>,
 ) -> ContextReport {
-    let plan_tokens: u64 = request
-        .system
-        .iter()
-        .map(|section| estimate_text_tokens(section))
-        .sum();
+    // The prefix sections ride `system` in a fixed order: memory, then plan.
+    let mut system = request.system.iter();
+    let memory_tokens: u64 = if memory_present {
+        system
+            .next()
+            .map(|section| estimate_text_tokens(section))
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let plan_tokens: u64 = if plan_present {
+        system
+            .next()
+            .map(|section| estimate_text_tokens(section))
+            .unwrap_or(0)
+    } else {
+        0
+    };
     let tool_tokens: u64 = request.tools.iter().map(estimate_tool_tokens).sum();
     let conversation_tokens: u64 = request
         .messages
@@ -70,13 +84,13 @@ pub fn assemble_context_report(
         },
         ContextSection {
             kind: ContextSectionKind::MemoryIndex,
-            present: false,
-            estimated_tokens: 0,
+            present: memory_present,
+            estimated_tokens: memory_tokens,
         },
         ContextSection {
             kind: ContextSectionKind::Plan,
             present: plan_present,
-            estimated_tokens: if plan_present { plan_tokens } else { 0 },
+            estimated_tokens: plan_tokens,
         },
         ContextSection {
             kind: ContextSectionKind::ToolSchemas,

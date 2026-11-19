@@ -1,16 +1,19 @@
 use std::{collections::HashMap, path::Path};
 
 use super::{
-    RequestConstructionError, image_parts::load_images, plan_section::render_plan_section,
+    RequestConstructionError, image_parts::load_images, memory_section::render_memory_section,
+    plan_section::render_plan_section,
 };
 use crate::{
     compaction::{MaskPlan, decode_summary, masked_text, render_summary_message},
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, entry_text},
+    project_memory::MemoryIndex,
     provider::{ModelMessage, ModelRequest},
     session_plan::PlanEntry,
     tools::results::{OutputFiles, payload_tool_call, payload_tool_result, render_tool_result},
 };
 
+#[allow(clippy::too_many_arguments)]
 pub async fn build(
     entry_tree: &EntryTree,
     output_files: &OutputFiles,
@@ -18,6 +21,7 @@ pub async fn build(
     leaf: EntryOrdinal,
     start: EntryOrdinal,
     plan: &[PlanEntry],
+    memory: &MemoryIndex,
     mask: &MaskPlan,
 ) -> Result<ModelRequest, RequestConstructionError> {
     let mut walked = Vec::new();
@@ -86,11 +90,13 @@ pub async fn build(
     if let Some((_, ordinal)) = call_ids.iter().min_by_key(|(_, ordinal)| ordinal.0) {
         return Err(RequestConstructionError::InvalidTranscript { ordinal: *ordinal });
     }
-    let system = if plan.is_empty() {
-        Vec::new()
-    } else {
-        vec![render_plan_section(plan)]
-    };
+    let mut system = Vec::new();
+    if !memory.is_empty() {
+        system.push(render_memory_section(memory));
+    }
+    if !plan.is_empty() {
+        system.push(render_plan_section(plan));
+    }
     Ok(ModelRequest {
         system,
         messages,

@@ -66,6 +66,7 @@ async fn an_image_read_spools_the_served_image_and_the_request_carries_its_bytes
         result_entry.ordinal,
         call_entry.ordinal,
         &[],
+        &lh_core::testing::project_memory::MemoryIndex::default(),
         &lh_core::testing::compaction::MaskPlan::default(),
     )
     .await

@@ -8,14 +8,16 @@ use crate::{
     entry_tree::EntryTree,
     extensions::{LoadedExtensions, TrustDecider, capability::ExtensionTool},
     input_admission::InputAdmission,
+    project_memory::ProjectMemory,
     provider::{CatalogStore, Provider},
     session::{RequestUsages, Session, SessionOwnership},
     session_events::EventSink,
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
     tools::{
-        Answerer, ApprovalGate, EditSnapshots, EditTool, FullReads, OutputFiles, OutputRecorder,
-        PathWriteLocks, PlanTool, ProjectGrantStore, ReadTool, Reviewer, ToolRegistry, WriteTool,
+        Answerer, ApprovalGate, EditSnapshots, EditTool, FullReads, MemoryTool, OutputFiles,
+        OutputRecorder, PathWriteLocks, PlanTool, ProjectGrantStore, ReadTool, Reviewer,
+        ToolRegistry, WriteTool,
     },
 };
 
@@ -63,6 +65,7 @@ pub struct SessionEngine {
     pub(super) catalog: CatalogStore,
     pub(super) plan: SessionPlan,
     pub(super) plan_writer: Arc<dyn PlanWriter>,
+    pub(super) memory: ProjectMemory,
     pub(super) ownership: Arc<SessionOwnership>,
     pub(super) provider: Arc<dyn Provider>,
     pub(super) model: Arc<RwLock<String>>,
@@ -112,6 +115,14 @@ impl SessionEngine {
         // The plan tool is parent-only: a child assembly omits this
         // registration, and a child's own store holds no parent plan.
         tools.register(Arc::new(PlanTool::new(Arc::clone(&plan_writer))));
+        let memory = ProjectMemory::new(&workspace_root);
+        // The memory tool is parent-only the same way: a child assembly omits
+        // this registration and injects no parent memory index.
+        tools.register(Arc::new(MemoryTool::new(
+            memory.clone(),
+            &workspace_root,
+            &session_id,
+        )));
         let full_reads = FullReads::new();
         let write_locks = PathWriteLocks::new();
         let snapshots = EditSnapshots::new();
@@ -163,6 +174,7 @@ impl SessionEngine {
             catalog,
             plan,
             plan_writer,
+            memory,
             approval: ApprovalGate::new(&workspace_root, &database, project_grants)
                 .with_reviewer(reviewer)
                 .with_answerer(answerer),

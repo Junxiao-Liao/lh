@@ -17,6 +17,9 @@ use super::{
 pub fn render_context(request: &ReviewRequest<'_>) -> String {
     let action = match request.action {
         super::action::Action::Command(command) => command.command.clone(),
+        super::action::Action::MemoryWrite(write) => {
+            format!("memory-write {}\n{}", write.path.display(), write.entry_text)
+        }
         other => format!("{} {}", other.kind(), other.resource()),
     };
     let grants = request

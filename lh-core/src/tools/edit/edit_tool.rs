@@ -7,7 +7,7 @@ use rust_i18n::t;
 
 use crate::{
     configuration::SharedConfiguration,
-    project_state::{session_output_directory, session_output_recorded_path},
+    project_state::{session_output_directory, session_output_recorded_path, write_atomic},
     provider::{Provider, ToolCall},
     tools::{
         Action, Decision, PathWriteAction, Tool, ToolCallContext,
@@ -507,7 +507,7 @@ impl EditTool {
                 std::fs::remove_file(&file.target.resolved).map_err(|error| error.to_string())
             } else {
                 let bytes = files::encode(&file.original, &file.new_text);
-                files::write_atomic(&file.target.resolved, &bytes)
+                write_atomic(&file.target.resolved, &bytes)
                     .map_err(|error| error.to_string())
             };
             let committed = outcome.is_ok();

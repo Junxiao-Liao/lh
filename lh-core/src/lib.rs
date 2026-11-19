@@ -8,6 +8,7 @@ pub(crate) mod configuration;
 pub(crate) mod entry_tree;
 pub(crate) mod extensions;
 pub(crate) mod input_admission;
+pub(crate) mod project_memory;
 pub(crate) mod project_state;
 pub(crate) mod provider;
 pub(crate) mod request_construction;
@@ -62,10 +63,10 @@ pub use tools::{
     ApprovalModeKey, ApprovalPrompt, BashTool, CommandAction, DecisionReviewer, EditMode,
     EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
-    ModelReviewer, OutputFileError, PathReadAction, PathWriteAction, ProjectGrantError,
-    ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey,
-    SessionGrants, StoredGrantScope, Termination, Tool, ToolCallContext, ToolRegistry, ToolResult,
-    UnavailableAnswerer, Verdict, VerdictKind,
+    MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction, PathWriteAction,
+    ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey,
+    ReviewerModelKey, SessionGrants, StoredGrantScope, Termination, Tool, ToolCallContext,
+    ToolRegistry, ToolResult, UnavailableAnswerer, Verdict, VerdictKind,
 };
 
 // Test-only access to feature internals. Not part of the frontend vocabulary.
@@ -85,6 +86,9 @@ pub mod testing {
     }
     pub mod input_admission {
         pub use crate::input_admission::*;
+    }
+    pub mod project_memory {
+        pub use crate::project_memory::*;
     }
     pub mod project_state {
         pub use crate::project_state::*;
