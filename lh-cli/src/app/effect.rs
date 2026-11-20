@@ -13,6 +13,10 @@ pub enum Effect {
     NewSession,
     CloseSession { id: String },
     WriteConfig { key: String, value: String, scope: WriteScope },
+    /// A keybinding or study-pass write: refreshes state without opening the
+    /// configuration surface.
+    WriteSetting { key: String, value: String, scope: WriteScope },
+    LoadMemoryPresence { session: String },
     ResetConfig { key: String, scope: WriteScope },
     RevokeGrant(GrantEntry),
     StoreApiKey { provider: String, key: String },

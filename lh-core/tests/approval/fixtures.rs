@@ -12,16 +12,16 @@ use std::{
 };
 
 use lh_core::{
-    bootstrap,
+    SharedConfiguration, WriteScope, bootstrap,
     testing::entry_tree::{EntryKind, EntryOrdinal, EntryTree},
     testing::project_state::ensure_state_tree,
     testing::provider::{ModelRequest, ModelResponse, Provider, ProviderError, ToolCall},
     testing::store::{SessionDatabase, SessionId, TimestampMs},
     testing::tools::{
-        Action, Answer, AnswerError, Answerer, ApprovalDecisions, ApprovalGate, ApprovalPrompt,
-        CommandAction, ExecutionLocation, GrantKey, GrantRecord, GrantScope, ReviewError,
-        ReviewRequest, Reviewer, SessionGrants, ToolResult, Verdict, payload_tool_result,
-        tool_call_payload,
+        Action, Answer, AnswerError, Answerer, ApprovalDecisions, ApprovalGate, ApprovalMode,
+        ApprovalPrompt, CommandAction, ExecutionLocation, GrantKey, GrantRecord, GrantScope,
+        ReviewError, ReviewRequest, Reviewer, SessionGrants, ToolResult, Verdict,
+        payload_tool_result, tool_call_payload,
     },
 };
 
@@ -86,6 +86,31 @@ impl Fixture {
         )
     }
 
+    /// A gate whose live configuration resolves the given permission mode,
+    /// written through the real configuration writer at project scope.
+    pub async fn configured_gate(&self, stores: &Stores, mode: ApprovalMode) -> ApprovalGate {
+        let home = self.root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let mut writer = bootstrap::open_configuration_writer(
+            self.project_database(),
+            bootstrap::open_user_database(&home),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+        writer
+            .set(
+                "approval.mode",
+                mode.as_str(),
+                WriteScope::Project,
+                TimestampMs(1),
+            )
+            .await
+            .unwrap();
+        self.gate(stores)
+            .with_configuration(SharedConfiguration::new(writer.configuration().clone()))
+    }
+
     pub fn project_database(&self) -> bootstrap::ProjectDatabase {
         bootstrap::open_project_database(&self.root)
     }
@@ -111,6 +136,7 @@ impl Fixture {
         Action::Command(CommandAction {
             command: command.into(),
             working_directory: self.root.clone(),
+            location: ExecutionLocation::Host,
         })
     }
 

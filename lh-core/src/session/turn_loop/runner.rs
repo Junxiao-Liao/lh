@@ -213,6 +213,13 @@ impl SessionRunner {
         self.engine.sandbox.cached_range()
     }
 
+    /// Whether the project holds valid memory entries: the frontend's
+    /// auto-mode study gate reads this before switching. A scan failure
+    /// reads as unstudied, so the gate offers the pass rather than skipping it.
+    pub async fn has_memory_entries(&self) -> bool {
+        self.engine.memory.has_entries().await.unwrap_or(false)
+    }
+
     /// Regenerates the memory index file at session start and completed
     /// interaction boundaries; a failure is visible but never kills the turn.
     async fn rebuild_memory(&self) {
@@ -364,7 +371,7 @@ impl SessionRunner {
                     operation: call.arguments.clone(),
                 });
                 let tool_start = now();
-                let result = if let Some(reason) =
+                let mut result = if let Some(reason) =
                     super::hooks::before_tool_call(&self.engine, &call.tool_name, &call.arguments)
                         .await
                 {
@@ -384,6 +391,12 @@ impl SessionRunner {
                     super::hooks::after_tool_result(&self.engine, &call.tool_name, &result).await;
                     result
                 };
+                for notice in self.engine.approval.drain_notices() {
+                    result.bounded_output = Some(match result.bounded_output.take() {
+                        Some(text) => format!("{notice}\n{text}"),
+                        None => notice,
+                    });
+                }
                 let result_entry = self
                     .engine
                     .entry_tree

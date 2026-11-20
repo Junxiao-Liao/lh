@@ -13,21 +13,25 @@ pub enum Action {
 pub struct CommandAction {
     pub command: String,
     pub working_directory: PathBuf,
+    pub location: ExecutionLocation,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathReadAction {
     pub path: PathBuf,
+    pub location: ExecutionLocation,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PathWriteAction {
     pub path: PathBuf,
+    pub location: ExecutionLocation,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EgressAction {
     pub host: String,
+    pub location: ExecutionLocation,
 }
 
 /// A project memory write. `entry_text` is the exact entry content the write
@@ -54,6 +58,18 @@ impl ExecutionLocation {
 }
 
 impl Action {
+    /// Where the action will run. A memory write is harness-owned host state
+    /// by definition, so it carries no location field.
+    pub fn location(&self) -> ExecutionLocation {
+        match self {
+            Self::Command(action) => action.location,
+            Self::PathRead(action) => action.location,
+            Self::PathWrite(action) => action.location,
+            Self::Egress(action) => action.location,
+            Self::MemoryWrite(_) => ExecutionLocation::Host,
+        }
+    }
+
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Command(_) => "command",

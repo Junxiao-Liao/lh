@@ -23,6 +23,7 @@ pub mod keymap;
 pub mod layout;
 pub mod login;
 pub mod models;
+pub mod modes;
 pub mod notifications;
 pub mod paths;
 pub mod plans;

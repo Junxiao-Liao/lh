@@ -65,7 +65,8 @@ pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPla
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use tools::{
     Action, Answer, AnswerError, Answerer, ApplyModelKey, ApprovalError, ApprovalMode,
-    ApprovalModeKey, ApprovalPrompt, BashTool, CommandAction, DecisionReviewer, EditMode,
+    ApprovalModeKey, ApprovalPrompt, AutoStudy, AutoStudyKey, BashTool, CommandAction,
+    DecisionReviewer, EditMode,
     EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
     MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction, PathWriteAction,

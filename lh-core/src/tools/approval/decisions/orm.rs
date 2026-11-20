@@ -21,8 +21,8 @@ pub(super) enum VerdictRow {
     StoredGrant,
     ReviewerAllow,
     ReviewerAsk,
+    ModeAllow,
     Unavailable,
-    Malformed,
 }
 
 #[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
@@ -88,8 +88,8 @@ impl VerdictRow {
             "stored_grant" => Some(Self::StoredGrant),
             "reviewer_allow" => Some(Self::ReviewerAllow),
             "reviewer_ask" => Some(Self::ReviewerAsk),
+            "mode_allow" => Some(Self::ModeAllow),
             "unavailable" => Some(Self::Unavailable),
-            "malformed" => Some(Self::Malformed),
             _ => None,
         }
     }
@@ -100,8 +100,8 @@ impl VerdictRow {
             Self::StoredGrant => "stored_grant",
             Self::ReviewerAllow => "reviewer_allow",
             Self::ReviewerAsk => "reviewer_ask",
+            Self::ModeAllow => "mode_allow",
             Self::Unavailable => "unavailable",
-            Self::Malformed => "malformed",
         }
     }
 }

@@ -135,6 +135,24 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             refresh_config_state(state, handles);
             let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
         }
+        Effect::WriteSetting { key, value, scope } => {
+            if let Err(error) = handles.writer.set(&key, &value, scope, now_ms()).await {
+                state.status_message = Some(error.to_string());
+            }
+            refresh_config_state(state, handles);
+        }
+        Effect::LoadMemoryPresence { session } => {
+            if let Err(error) = handles.open_session(&session).await {
+                state.status_message = Some(error);
+                state.study = crate::modes::StudyPhase::Idle;
+                return;
+            }
+            let present = match handles.bridges.get(&session) {
+                Some(bridge) => bridge.runner().has_memory_entries().await,
+                None => false,
+            };
+            let _ = handles.engine_tx.send(EngineMessage::MemoryPresence { session, present });
+        }
         Effect::ResetConfig { key, scope } => {
             let result = handles
                 .writer
@@ -322,7 +340,13 @@ fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
     handles
         .shared_configuration
         .replace(configuration.clone());
-    state.mode = lh_core::ApprovalModeKey::resolve(configuration).as_str().to_owned();
+    state.mode = lh_core::ApprovalModeKey::resolve(configuration)
+        .resolved_for_variant(cfg!(feature = "bundled"))
+        .as_str()
+        .to_owned();
+    state.auto_study = lh_core::AutoStudyKey::resolve(configuration);
+    state.reviewer_model_configured =
+        lh_core::ReviewerModelKey::resolve(configuration).is_some();
     state.notifications_enabled = crate::notifications::NotificationsEnabledKey::resolve(configuration);
     state.keymap = crate::keymap::Keymap::defaults()
         .with_overrides(&crate::keymap::KeymapOverridesKey::resolve(configuration));
@@ -335,6 +359,7 @@ fn config_keys(handles: &Handles) -> Vec<KeyRow> {
     let configuration = handles.writer.configuration();
     let names = [
         "approval.mode",
+        "approval.auto_study",
         "approval.reviewer.model",
         "approval.reviewer.effort",
         "model",

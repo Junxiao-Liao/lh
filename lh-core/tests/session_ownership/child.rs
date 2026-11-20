@@ -150,6 +150,20 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
     let id = SessionId::new(id).unwrap();
     let signals = Path::new(signals);
     fs::create_dir_all(signals).unwrap();
+    let config_home = signals.join("config-home");
+    fs::create_dir_all(&config_home).unwrap();
+    let mut writer = bootstrap::open_configuration_writer(
+        bootstrap::open_project_database(Path::new(root)),
+        bootstrap::open_user_database(&config_home),
+        Vec::new(),
+    )
+    .await
+    .unwrap();
+    writer
+        .set("approval.mode", "auto", lh_core::WriteScope::Project, TimestampMs(0))
+        .await
+        .unwrap();
+    let configuration = lh_core::SharedConfiguration::new(writer.configuration().clone());
     let stub = ToolCallStub {
         command: format!("sleep 1; touch {}", signals.join("marker").display()),
         called: signals.join("called"),
@@ -169,7 +183,7 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
             events: Arc::new(NullEventSink),
             model: "stub".to_owned(),
             thinking: 0.0,
-            configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+            configuration,
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,

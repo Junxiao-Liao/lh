@@ -81,7 +81,7 @@ async fn replacing_an_existing_file_requires_a_full_read_at_the_current_revision
 
 #[tokio::test]
 async fn write_refuses_binary_targets_and_denials_write_nothing() {
-    let fixture = Fixture::new("write-refusals").await;
+    let mut fixture = Fixture::new("write-refusals").await;
     std::fs::write(fixture.root.join("blob.bin"), b"one\0two").unwrap();
     let (reviewer, answerer) = permissive();
     let gate = fixture.gate(reviewer, answerer);
@@ -107,6 +107,7 @@ async fn write_refuses_binary_targets_and_denials_write_nothing() {
         "{result:?}"
     );
 
+    fixture.set_approval_mode("manual").await;
     let reviewer = Arc::new(ScriptedReviewer::new(vec![Ok(lh_core::Verdict::ask(
         "mutation",
     ))]));

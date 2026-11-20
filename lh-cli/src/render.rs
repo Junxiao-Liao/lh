@@ -95,7 +95,7 @@ fn draw_header(frame: &mut Frame, state: &AppState, area: Rect) {
         .get(state.tabs.active_index())
         .map(|entry| entry.title.clone())
         .unwrap_or_default();
-    let text = format!("lh · {} · {title}", state.workspace_name);
+    let text = format!("lh · {} · {} · {title}", state.workspace_name, state.mode);
     let line = Line::from(Span::styled(
         text,
         Style::default().fg(state.theme.text_strong).add_modifier(Modifier::BOLD),
@@ -137,7 +137,7 @@ fn draw_menu(frame: &mut Frame, menu: &composer::Menu, composer_area: Rect, stat
     );
 }
 
-fn selection_lines(selection: &Selection, theme: &crate::theme::Theme) -> Vec<Line<'static>> {
+pub(crate) fn selection_lines(selection: &Selection, theme: &crate::theme::Theme) -> Vec<Line<'static>> {
     let focused = selection.selected_position();
     selection
         .visible()
@@ -173,6 +173,7 @@ fn draw_overlay(frame: &mut Frame, state: &AppState, overlay: &Overlay, area: Re
         Overlay::Tree { selection, .. } => (selection_lines(selection, &state.theme), 70),
         Overlay::Plan(editor) => (crate::plans::render(editor, 70, &state.theme), 70),
         Overlay::Btw(overlay) => (crate::btw::render(overlay, 70, &state.theme), 70),
+        Overlay::StudyOffer(offer) => (crate::modes::render(offer, &state.theme), 60),
         Overlay::Context { report, scroll } => {
             let lines = crate::context::render(report, 60, &state.theme);
             let scrolled: Vec<Line<'static>> = lines.into_iter().skip(*scroll).collect();

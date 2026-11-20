@@ -2,7 +2,7 @@
 //! I/O effects to execute. Overlays capture input first; otherwise the keymap
 //! and composer handle it. Engine messages update the transcript and overlays.
 
-use lh_core::{Answer, SessionEvent, ToolOutcome};
+use lh_core::{Answer, ApprovalMode, AutoStudy, SessionEvent, ToolOutcome, WriteScope};
 use rust_i18n::t;
 
 use super::{effect::Effect, state::*};
@@ -12,6 +12,7 @@ use crate::{
     config::{ConfigOutcome, ScopeChoice},
     keymap::Action,
     login::{LoginOutcome, ProviderChoice},
+    modes::{self, StudyChoice, StudyPhase, strings as mode_strings},
     notifications::{self, NoticeKind},
     selection::Selection,
     terminal::{Input, Key},
@@ -49,9 +50,9 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 }
                 #[cfg(not(feature = "bundled"))]
                 let _ = sandbox_summary;
-                match outcome {
+                match &outcome {
                     TurnOutcome::Failed(error) => {
-                        session_state.transcript.push(Block::System { text: error });
+                        session_state.transcript.push(Block::System { text: error.clone() });
                     }
                     TurnOutcome::Interrupted => {
                         session_state
@@ -61,7 +62,23 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                     TurnOutcome::Completed(_) => {}
                 }
             }
-            notify(state, NoticeKind::TurnComplete, t!("notifications.turn_complete").to_string())
+            let mut effects =
+                notify(state, NoticeKind::TurnComplete, t!("notifications.turn_complete").to_string());
+            if let StudyPhase::Learning { session: studying } = &state.study
+                && studying == &session
+            {
+                match outcome {
+                    TurnOutcome::Completed(_) => {
+                        effects.push(Effect::LoadMemoryPresence { session });
+                    }
+                    TurnOutcome::Interrupted | TurnOutcome::Failed(_) => {
+                        state.study = StudyPhase::Idle;
+                        state.status_message =
+                            Some(t!(mode_strings::STUDY_CANCELED).to_string());
+                    }
+                }
+            }
+            effects
         }
         EngineMessage::Approval { request, answer } => {
             let view = crate::approval::ApprovalView::new(&request);
@@ -219,6 +236,35 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 Err(error) => error,
             });
             Vec::new()
+        }
+        EngineMessage::MemoryPresence { session, present } => {
+            match state.study.clone() {
+                StudyPhase::Checking { session: checking } if checking == session => {
+                    if modes::study_required(ApprovalMode::Auto, present, state.auto_study) {
+                        state.study = StudyPhase::Offering { session: session.clone() };
+                        state.overlay =
+                            Some(Overlay::StudyOffer(modes::StudyOffer::new(session)));
+                        Vec::new()
+                    } else {
+                        state.study = StudyPhase::Idle;
+                        vec![write_mode(state, ApprovalMode::Auto)]
+                    }
+                }
+                StudyPhase::Learning { session: studying } if studying == session => {
+                    if present {
+                        state.study = StudyPhase::Idle;
+                        let effect = write_mode(state, ApprovalMode::Auto);
+                        state.status_message =
+                            Some(t!(mode_strings::STUDY_COMPLETED).to_string());
+                        vec![effect]
+                    } else {
+                        state.status_message =
+                            Some(t!(mode_strings::STUDY_NO_ENTRIES).to_string());
+                        Vec::new()
+                    }
+                }
+                _ => Vec::new(),
+            }
         }
         EngineMessage::FilesLoaded(files) => {
             if let Some(session) = state.active_session_mut()
@@ -467,6 +513,41 @@ fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             state.overlay = Some(Overlay::ThemePicker { selection });
             Vec::new()
         }
+        Some(Overlay::StudyOffer(mut offer)) => {
+            match key {
+                Key::Esc => {
+                    state.study = StudyPhase::Idle;
+                    return Vec::new();
+                }
+                Key::Up => offer.selection.move_up(),
+                Key::Down => offer.selection.move_down(),
+                Key::Enter => {
+                    let choice = offer.choice();
+                    let session = offer.session.clone();
+                    return match choice {
+                        StudyChoice::Learn => start_study(state, session),
+                        StudyChoice::NotNow => {
+                            state.study = StudyPhase::Idle;
+                            vec![write_mode(state, ApprovalMode::Auto)]
+                        }
+                        StudyChoice::Never => {
+                            state.study = StudyPhase::Idle;
+                            vec![
+                                Effect::WriteSetting {
+                                    key: "approval.auto_study".to_owned(),
+                                    value: AutoStudy::Never.as_str().to_owned(),
+                                    scope: WriteScope::Project,
+                                },
+                                write_mode(state, ApprovalMode::Auto),
+                            ]
+                        }
+                    };
+                }
+                _ => {}
+            }
+            state.overlay = Some(Overlay::StudyOffer(offer));
+            Vec::new()
+        }
         Some(Overlay::Config(surface)) => handle_config(state, *surface, key, action),
         Some(Overlay::Login(flow)) => handle_login(state, flow, key),
         Some(Overlay::Plan(editor)) => handle_plan(state, *editor, key),
@@ -670,7 +751,16 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         }
     if let Some(Action::Interrupt) = action {
         let session = state.tabs.active_id().unwrap_or("").to_owned();
+        if let StudyPhase::Learning { session: studying } = &state.study
+            && studying == &session
+        {
+            state.study = StudyPhase::Idle;
+            state.status_message = Some(t!(mode_strings::STUDY_CANCELED).to_string());
+        }
         return vec![Effect::Interrupt { session }];
+    }
+    if let Some(Action::CycleMode) = action {
+        return cycle_mode(state);
     }
     if let Some(Action::ToggleHelp) = action {
         state.overlay = Some(Overlay::Help);
@@ -912,6 +1002,10 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
             let session = state.tabs.active_id().unwrap_or("").to_owned();
             vec![Effect::LoadContext { session }]
         }
+        "learn-auto" => {
+            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            start_study(state, session)
+        }
         "compact" => {
             let session = state.tabs.active_id().unwrap_or("").to_owned();
             let instructions = if args.trim().is_empty() { None } else { Some(args.to_owned()) };
@@ -957,6 +1051,70 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
             }
         }
         _ => Vec::new(),
+    }
+}
+
+/// Shift+Tab: cycle the permission mode and write it to project configuration
+/// immediately. Entering auto is gated by the reviewer model and the study
+/// offer; a running study pass is canceled first.
+fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
+    let mut effects = Vec::new();
+    if let StudyPhase::Learning { session } = &state.study {
+        effects.push(Effect::Interrupt { session: session.clone() });
+        state.study = StudyPhase::Idle;
+        state.status_message = Some(t!(mode_strings::STUDY_CANCELED).to_string());
+    }
+    let current = ApprovalMode::parse(&state.mode).unwrap_or_default();
+    let next = modes::next(current, cfg!(feature = "bundled"));
+    let Some(session) = state.tabs.active_id().map(str::to_owned) else {
+        return effects;
+    };
+    if next == ApprovalMode::Auto {
+        if !state.reviewer_model_configured {
+            state.status_message = Some(t!(mode_strings::NEEDS_REVIEWER_MODEL).to_string());
+            return effects;
+        }
+        if state.auto_study == AutoStudy::Never {
+            effects.push(write_mode(state, ApprovalMode::Auto));
+            return effects;
+        }
+        state.study = StudyPhase::Checking { session: session.clone() };
+        effects.push(Effect::LoadMemoryPresence { session });
+        return effects;
+    }
+    effects.push(write_mode(state, next));
+    effects
+}
+
+/// Starts the guided study pass as a visible ordinary turn. The previous mode
+/// stays active until a turn ends with memory entries.
+fn start_study(state: &mut AppState, session: String) -> Vec<Effect> {
+    if !state.reviewer_model_configured {
+        state.status_message = Some(t!(mode_strings::NEEDS_REVIEWER_MODEL).to_string());
+        return Vec::new();
+    }
+    if state.sessions.get(&session).is_some_and(|session| session.running_turn) {
+        state.status_message = Some(t!(mode_strings::STUDY_BUSY).to_string());
+        return Vec::new();
+    }
+    state.study = StudyPhase::Learning { session: session.clone() };
+    let prompt = modes::prompt();
+    if let Some(session_state) = state.sessions.get_mut(&session) {
+        session_state.transcript.push(Block::User { text: prompt.clone() });
+        session_state.queued += 1;
+    }
+    state.status_message = Some(t!(mode_strings::STUDY_STARTED).to_string());
+    vec![Effect::Submit { session, text: prompt }]
+}
+
+/// The mode keybinding writes project scope directly, bypassing the /config
+/// scope choice; the status line and header pick the value up after the write.
+fn write_mode(state: &mut AppState, mode: ApprovalMode) -> Effect {
+    state.status_message = Some(t!(mode_strings::SWITCHED, mode = mode.as_str()).to_string());
+    Effect::WriteSetting {
+        key: "approval.mode".to_owned(),
+        value: mode.as_str().to_owned(),
+        scope: WriteScope::Project,
     }
 }
 

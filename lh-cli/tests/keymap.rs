@@ -9,7 +9,7 @@ fn defaults_resolve_the_core_bindings() {
     assert_eq!(keymap.resolve(Key::Enter), Some(Action::Submit));
     assert_eq!(keymap.resolve(Key::Ctrl('c')), Some(Action::Interrupt));
     assert_eq!(keymap.resolve(Key::Esc), Some(Action::Cancel));
-    assert_eq!(keymap.resolve(Key::BackTab), None);
+    assert_eq!(keymap.resolve(Key::BackTab), Some(Action::CycleMode));
 }
 
 #[test]

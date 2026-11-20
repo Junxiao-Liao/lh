@@ -33,6 +33,7 @@ pub enum Action {
     Complete,
     ToggleHelp,
     ReviewDiff,
+    CycleMode,
 }
 
 impl Action {
@@ -67,6 +68,7 @@ impl Action {
         Action::Complete,
         Action::ToggleHelp,
         Action::ReviewDiff,
+        Action::CycleMode,
     ];
 
     pub fn name(self) -> &'static str {
@@ -101,6 +103,7 @@ impl Action {
             Action::Complete => "complete",
             Action::ToggleHelp => "toggle_help",
             Action::ReviewDiff => "review_diff",
+            Action::CycleMode => "cycle_mode",
         }
     }
 

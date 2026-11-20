@@ -13,5 +13,6 @@ pub(super) const CONTEXT: &str = "command.context";
 pub(super) const THEME: &str = "command.theme";
 pub(super) const HELP: &str = "command.help";
 pub(super) const COPY: &str = "command.copy";
+pub(super) const LEARN_AUTO: &str = "command.learn_auto";
 pub const UNKNOWN: &str = "command.unknown";
 pub const USAGE: &str = "command.usage";

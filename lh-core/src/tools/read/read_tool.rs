@@ -121,6 +121,7 @@ impl ReadTool {
         let display = self.display(&resolved);
         let action = Action::PathRead(PathReadAction {
             path: resolved.clone(),
+            location: self.file_access.location(),
         });
         if let Decision::Denied { reason } = context
             .approval

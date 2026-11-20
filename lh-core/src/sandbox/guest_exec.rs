@@ -81,17 +81,24 @@ impl GuestBashExecutor {
     /// denial is returned as the reason; once/reviewer-allowed hosts widen the
     /// current VM's allowlist, stored grants are picked up at the next ensure.
     async fn review_egress(&self, request: &BashRequest<'_>) -> Option<String> {
+        let range = self.sandbox.access_range().await;
+        if range.open_network {
+            return None;
+        }
         let hosts = egress_hosts::extract_hosts(&request.command);
         if hosts.is_empty() {
             return None;
         }
-        let allowed = self.sandbox.access_range().await.egress;
+        let allowed = range.egress;
         let mut once_hosts = Vec::new();
         for host in hosts {
             if allowed.contains(&host) {
                 continue;
             }
-            let action = Action::Egress(EgressAction { host: host.clone() });
+            let action = Action::Egress(EgressAction {
+                host: host.clone(),
+                location: ExecutionLocation::Sandbox,
+            });
             match request
                 .approval
                 .authorize(&action, request.call_entry, request.now)

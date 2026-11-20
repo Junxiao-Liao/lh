@@ -26,8 +26,8 @@ use crate::{
     store::TimestampMs,
     tools::{
         Action, Approver, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS,
-        DEFAULT_TIMEOUT_SECONDS, Decision, OutputRecorder, PathReadAction, PathWriteAction,
-        PathWriteLocks, RawExit, run_command,
+        DEFAULT_TIMEOUT_SECONDS, Decision, ExecutionLocation, OutputRecorder, PathReadAction,
+        PathWriteAction, PathWriteLocks, RawExit, run_command,
     },
 };
 
@@ -105,6 +105,7 @@ impl EffectDispatcher<'_> {
         let action = Action::Command(CommandAction {
             command: command.to_owned(),
             working_directory: context.workspace_root.clone(),
+            location: ExecutionLocation::Host,
         });
         self.authorize(context, &action).await?;
         let spool_path = crate::project_state::session_output_directory(
@@ -152,7 +153,10 @@ impl EffectDispatcher<'_> {
         items: &[Sexpr],
     ) -> Result<Sexpr, String> {
         let path = resolve_path(&context.workspace_root, items)?;
-        let action = Action::PathRead(PathReadAction { path: path.clone() });
+        let action = Action::PathRead(PathReadAction {
+            path: path.clone(),
+            location: ExecutionLocation::Host,
+        });
         self.authorize(context, &action).await?;
         let file = fs::File::open(&path).map_err(|error| {
             t!(
@@ -186,7 +190,10 @@ impl EffectDispatcher<'_> {
             .get(1)
             .and_then(Sexpr::as_str)
             .ok_or_else(|| "write-file needs content".to_owned())?;
-        let action = Action::PathWrite(PathWriteAction { path: path.clone() });
+        let action = Action::PathWrite(PathWriteAction {
+            path: path.clone(),
+            location: ExecutionLocation::Host,
+        });
         self.authorize(context, &action).await?;
         let _guard = context.write_locks.lock(&path).await;
         crate::project_state::write_atomic(&path, content.as_bytes()).map_err(|error| {

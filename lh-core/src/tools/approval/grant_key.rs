@@ -241,6 +241,7 @@ mod tests {
         Action::Command(super::super::action::CommandAction {
             command: command.into(),
             working_directory: PathBuf::from("/work"),
+            location: super::super::action::ExecutionLocation::Host,
         })
     }
 

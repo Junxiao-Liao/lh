@@ -63,6 +63,30 @@ impl Fixture {
         EntryTree::new(&database)
     }
 
+    /// The execution-mechanics checks run in allow_edits so commands follow
+    /// the ordinary reviewer path instead of manual's prompt-every-mutation.
+    async fn allow_edits_configuration(&self) -> lh_core::SharedConfiguration {
+        let home = self.root.join("home");
+        fs::create_dir_all(&home).unwrap();
+        let mut writer = bootstrap::open_configuration_writer(
+            bootstrap::open_project_database(&self.root),
+            bootstrap::open_user_database(&home),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+        writer
+            .set(
+                "approval.mode",
+                "allow_edits",
+                lh_core::WriteScope::Project,
+                TimestampMs(1),
+            )
+            .await
+            .unwrap();
+        lh_core::SharedConfiguration::new(writer.configuration().clone())
+    }
+
     async fn runner(&self, provider: StubProvider) -> SessionRunner {
         let mut tools = ToolRegistry::new();
         tools.register(Arc::new(BashTool::new(&self.root, self.id.as_str())));
@@ -79,7 +103,7 @@ impl Fixture {
                 events: Arc::new(NullEventSink),
                 model: "stub".to_owned(),
                 thinking: 0.0,
-                configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+                configuration: self.allow_edits_configuration().await,
                 catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
                 apply_provider: None,
                 apply_model: None,

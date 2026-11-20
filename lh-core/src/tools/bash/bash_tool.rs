@@ -79,6 +79,7 @@ impl Tool for BashTool {
         let action = Action::Command(CommandAction {
             command: arguments.command.clone(),
             working_directory: self.workspace_root.clone(),
+            location: self.executor.location(),
         });
         let decision = context
             .approval

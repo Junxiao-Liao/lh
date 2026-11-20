@@ -51,6 +51,27 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    /// The interrupt check runs a non-allowlisted command under an allow-all
+    /// reviewer, so it needs a mode whose reviewer path runs allows silently.
+    async fn allow_edits_configuration(&self) -> lh_core::SharedConfiguration {
+        let home = self.root.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut writer = bootstrap::open_configuration_writer(
+            bootstrap::open_project_database(&self.root),
+            bootstrap::open_user_database(&home),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+        writer
+            .set("approval.mode", "allow_edits", lh_core::WriteScope::Project, lh_core::TimestampMs(1))
+            .await
+            .unwrap();
+        lh_core::SharedConfiguration::new(writer.configuration().clone())
+    }
+}
+
 impl Drop for Workspace {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.root);
@@ -196,7 +217,7 @@ async fn interrupt_stops_a_running_turn() {
         events,
         model: "stub/model".to_owned(),
         thinking: 0.0,
-        configuration: lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+        configuration: workspace.allow_edits_configuration().await,
         catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&workspace.root.join("home"))),
         apply_provider: None,
         apply_model: None,

@@ -246,6 +246,7 @@ impl EditTool {
         for target in &targets {
             let action = Action::PathWrite(PathWriteAction {
                 path: target.resolved.clone(),
+                location: self.file_access.location(),
             });
             if let Decision::Denied { reason } = context
                 .approval

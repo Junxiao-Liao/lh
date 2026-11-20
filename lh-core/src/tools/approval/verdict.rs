@@ -102,6 +102,13 @@ pub enum AllowBasis {
     StaticGate,
     StoredGrant(StoredGrantScope),
     ReviewerAllow,
+    /// The active permission mode authorized the action without a prompt:
+    /// either it covers the action outright (`reviewer` is `None`) or it ran
+    /// a reviewer `ask` as a mutation (`reviewer` is `Some(Ask)`).
+    ModeAllow {
+        mode: super::mode::ApprovalMode,
+        reviewer: Option<VerdictKind>,
+    },
     UserGrant {
         scope: GrantScope,
         verdict: VerdictKind,
@@ -114,6 +121,7 @@ impl AllowBasis {
             Self::StaticGate => AuditVerdict::StaticAllow,
             Self::StoredGrant(_) => AuditVerdict::StoredGrant,
             Self::ReviewerAllow => AuditVerdict::ReviewerAllow,
+            Self::ModeAllow { .. } => AuditVerdict::ModeAllow,
             Self::UserGrant { verdict, .. } => match verdict {
                 VerdictKind::Allow => AuditVerdict::ReviewerAllow,
                 VerdictKind::Ask => AuditVerdict::ReviewerAsk,
@@ -125,7 +133,7 @@ impl AllowBasis {
         match self {
             Self::StoredGrant(scope) => Some(scope.grant_scope()),
             Self::UserGrant { scope, .. } => Some(scope),
-            Self::StaticGate | Self::ReviewerAllow => None,
+            Self::StaticGate | Self::ReviewerAllow | Self::ModeAllow { .. } => None,
         }
     }
 }
@@ -142,8 +150,8 @@ pub(crate) enum AuditVerdict {
     StoredGrant,
     ReviewerAllow,
     ReviewerAsk,
+    ModeAllow,
     Unavailable,
-    Malformed,
 }
 
 impl AuditVerdict {
@@ -153,8 +161,8 @@ impl AuditVerdict {
             Self::StoredGrant => "stored_grant",
             Self::ReviewerAllow => "reviewer_allow",
             Self::ReviewerAsk => "reviewer_ask",
+            Self::ModeAllow => "mode_allow",
             Self::Unavailable => "unavailable",
-            Self::Malformed => "malformed",
         }
     }
 }

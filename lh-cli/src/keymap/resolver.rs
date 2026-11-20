@@ -126,6 +126,7 @@ const DEFAULT_BINDINGS: &[(Key, Action)] = &[
     (Key::AltLeft, Action::PreviousTab),
     (Key::Alt('w'), Action::CloseTab),
     (Key::Tab, Action::Complete),
+    (Key::BackTab, Action::CycleMode),
     (Key::Function(1), Action::ToggleHelp),
     (Key::Ctrl('r'), Action::ReviewDiff),
 ];

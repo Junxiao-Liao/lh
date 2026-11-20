@@ -15,8 +15,8 @@ use crate::{
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
     tools::{
-        Answerer, ApprovalGate, BashExecutor, BashTool, EditSnapshots, EditTool, ExecutionLocation,
-        FileAccess, FullReads, MemoryTool, OutputFiles, OutputRecorder, PathWriteLocks, PlanTool,
+        Answerer, ApprovalGate, BashExecutor, BashTool, EditSnapshots, EditTool, FileAccess,
+        FullReads, MemoryTool, OutputFiles, OutputRecorder, PathWriteLocks, PlanTool,
         ProjectGrantStore, ReadTool, Reviewer, ToolRegistry, WriteTool,
     },
 };
@@ -131,7 +131,7 @@ impl SessionEngine {
         let write_locks = PathWriteLocks::new();
         let snapshots = EditSnapshots::new();
         #[cfg(feature = "sandbox")]
-        let (bash_executor, file_access, execution_location, sandbox) = {
+        let (bash_executor, file_access, sandbox) = {
             use crate::{
                 project_state::sandbox_cache_directory,
                 sandbox::{GuestBashExecutor, GuestFileAccess, SessionSandbox},
@@ -155,15 +155,13 @@ impl SessionEngine {
             (
                 Arc::new(GuestBashExecutor::new(supervisor.clone())) as Arc<dyn BashExecutor>,
                 Arc::new(GuestFileAccess::new(supervisor.clone())) as Arc<dyn FileAccess>,
-                ExecutionLocation::Sandbox,
                 supervisor,
             )
         };
         #[cfg(not(feature = "sandbox"))]
-        let (bash_executor, file_access, execution_location) = (
+        let (bash_executor, file_access) = (
             Arc::new(HostBashExecutor) as Arc<dyn BashExecutor>,
             Arc::new(HostFileAccess) as Arc<dyn FileAccess>,
-            ExecutionLocation::Host,
         );
         tools.register(Arc::new(BashTool::with_executor(
             &workspace_root,
@@ -181,7 +179,7 @@ impl SessionEngine {
         tools.register(Arc::new(EditTool::new(
             &workspace_root,
             &session_id,
-            configuration,
+            configuration.clone(),
             full_reads.clone(),
             write_locks.clone(),
             snapshots.clone(),
@@ -225,7 +223,7 @@ impl SessionEngine {
             approval: ApprovalGate::new(&workspace_root, &database, project_grants)
                 .with_reviewer(reviewer)
                 .with_answerer(answerer)
-                .with_location(execution_location),
+                .with_configuration(configuration),
             ownership,
             provider,
             model: Arc::new(RwLock::new(model)),

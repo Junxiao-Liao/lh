@@ -1,6 +1,7 @@
 mod action;
 mod answerer;
 mod approver;
+mod auto_study;
 mod command_tokens;
 mod decision_reviewer;
 mod decisions;
@@ -10,11 +11,13 @@ mod grant_key;
 mod grant_matching;
 mod grants;
 mod mode;
+mod mode_transform;
 mod model_reviewer;
 mod path_resolution;
 mod path_scope;
 mod policy;
 mod review_prompt;
+mod review_retry;
 mod reviewer;
 mod reviewer_keys;
 mod static_gate;
@@ -27,6 +30,7 @@ pub use action::{
 };
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub use approver::Approver;
+pub use auto_study::{AutoStudy, AutoStudyKey};
 pub use decision_reviewer::DecisionReviewer;
 pub use decisions::{ApprovalDecision, ApprovalDecisions, NewApprovalDecision};
 pub use error::{ApprovalError, ProjectGrantError};
@@ -47,6 +51,7 @@ use crate::configuration::KeyEntry;
 
 pub fn config_keys() -> Vec<KeyEntry> {
     let mut keys = mode::config_keys();
+    keys.extend(auto_study::config_keys());
     keys.extend(reviewer_keys::config_keys());
     keys
 }

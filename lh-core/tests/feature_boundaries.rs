@@ -258,6 +258,8 @@ const CONTRACTS: &[(&str, &str, &str)] = &[
     ("sandbox", "tools", "ExecutionLocation"),
     ("sandbox", "tools", "MAX_FILE_BYTES"),
     ("sandbox", "tools", "ReadFailure"),
+    ("sandbox", "tools", "ApprovalMode"),
+    ("sandbox", "tools", "ApprovalModeKey"),
 ];
 
 fn source_files() -> Vec<PathBuf> {

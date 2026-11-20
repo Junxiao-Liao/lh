@@ -1,0 +1,12 @@
+pub const OFFER_TITLE: &str = "modes.offer_title";
+pub const OFFER_LEARN: &str = "modes.offer_learn";
+pub const OFFER_NOT_NOW: &str = "modes.offer_not_now";
+pub const OFFER_NEVER: &str = "modes.offer_never";
+pub const STUDY_PROMPT: &str = "modes.study_prompt";
+pub const SWITCHED: &str = "modes.switched";
+pub const STUDY_STARTED: &str = "modes.study_started";
+pub const STUDY_COMPLETED: &str = "modes.study_completed";
+pub const STUDY_CANCELED: &str = "modes.study_canceled";
+pub const STUDY_NO_ENTRIES: &str = "modes.study_no_entries";
+pub const NEEDS_REVIEWER_MODEL: &str = "modes.needs_reviewer_model";
+pub const STUDY_BUSY: &str = "modes.study_busy";

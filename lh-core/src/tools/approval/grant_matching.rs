@@ -49,7 +49,7 @@ mod tests {
 
     use super::*;
     use crate::tools::approval::{
-        action::{CommandAction, EgressAction, PathReadAction},
+        action::{CommandAction, EgressAction, ExecutionLocation, PathReadAction},
         command_tokens::parse,
     };
 
@@ -57,6 +57,7 @@ mod tests {
         Action::Command(CommandAction {
             command: command.into(),
             working_directory: PathBuf::from("/work"),
+            location: ExecutionLocation::Host,
         })
     }
 
@@ -150,9 +151,11 @@ mod tests {
         };
         let read = Action::PathRead(PathReadAction {
             path: PathBuf::from("/work/src/main.rs"),
+            location: ExecutionLocation::Host,
         });
         let sibling = Action::PathRead(PathReadAction {
             path: PathBuf::from("/work/tests/main.rs"),
+            location: ExecutionLocation::Host,
         });
         assert!(matches(&grant, &read, None, &[], Path::new("/work")));
         assert!(!matches(&grant, &sibling, None, &[], Path::new("/work")));
@@ -165,9 +168,11 @@ mod tests {
         };
         let same = Action::Egress(EgressAction {
             host: "EXAMPLE.com".into(),
+            location: ExecutionLocation::Host,
         });
         let other = Action::Egress(EgressAction {
             host: "other.com".into(),
+            location: ExecutionLocation::Host,
         });
         assert!(matches(&grant, &same, None, &[], Path::new("/work")));
         assert!(!matches(&grant, &other, None, &[], Path::new("/work")));

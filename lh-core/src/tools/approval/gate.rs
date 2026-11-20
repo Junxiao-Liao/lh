@@ -1,11 +1,12 @@
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 use rust_i18n::t;
 
 use crate::{
+    configuration::{Configuration, SharedConfiguration},
     entry_tree::EntryOrdinal,
     store::{SessionDatabase, TimestampMs},
 };
@@ -19,14 +20,17 @@ use super::{
     grant_key::{self, GrantKey, GrantKeyError, GrantRecord},
     grant_matching,
     grants::{ProjectGrantStore, SessionGrants},
+    mode::{ApprovalMode, ApprovalModeKey},
+    mode_transform::{self, Coverage, VerdictEffect},
     path_resolution,
     path_scope::is_within,
     policy::{self, GateOutcome, PolicyDecision},
+    review_retry,
     reviewer::{FailClosedReviewer, ReviewRequest, Reviewer},
     static_gate,
     strings::{
         ANSWER_UNAVAILABLE, AUDIT_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE,
-        REJECTED_WITH_REASON, REVIEW_UNAVAILABLE,
+        REJECTED_WITH_REASON, REVIEWER_BROKEN, YOLO_AUDIT_LOST,
     },
     verdict::{
         AllowBasis, AuditOutcome, AuditVerdict, Decision, GrantScope, StoredGrantScope, Verdict,
@@ -41,7 +45,8 @@ pub struct ApprovalGate {
     decisions: ApprovalDecisions,
     reviewer: Arc<dyn Reviewer>,
     answerer: Arc<dyn Answerer>,
-    location: ExecutionLocation,
+    configuration: SharedConfiguration,
+    notices: Mutex<Vec<String>>,
 }
 
 impl ApprovalGate {
@@ -58,7 +63,8 @@ impl ApprovalGate {
             workspace_root,
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
-            location: ExecutionLocation::Host,
+            configuration: SharedConfiguration::new(Configuration::default()),
+            notices: Mutex::new(Vec::new()),
         }
     }
 
@@ -72,15 +78,32 @@ impl ApprovalGate {
         self
     }
 
-    /// Where the gated actions will run. The bundled release sets `Sandbox`;
-    /// it also restricts harness-state writes to once/session scopes.
-    pub fn with_location(mut self, location: ExecutionLocation) -> Self {
-        self.location = location;
+    /// The live configuration the gate resolves the permission mode from on
+    /// every authorization, so a mode switch applies without reassembly.
+    pub fn with_configuration(mut self, configuration: SharedConfiguration) -> Self {
+        self.configuration = configuration;
         self
     }
 
     pub fn approver(&self) -> Approver<'_> {
         Approver::new(self)
+    }
+
+    /// Take the pending non-blocking notices a yolo run produced (a lost audit
+    /// record). The turn loop drains them onto the tool result so the user sees
+    /// them; no other mode produces notices here.
+    pub fn drain_notices(&self) -> Vec<String> {
+        std::mem::take(
+            &mut *self
+                .notices
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
+    }
+
+    fn mode(&self) -> ApprovalMode {
+        ApprovalModeKey::resolve(&self.configuration.get())
+            .resolved_for_variant(cfg!(feature = "sandbox"))
     }
 
     pub async fn authorize(
@@ -89,49 +112,72 @@ impl ApprovalGate {
         call_entry: EntryOrdinal,
         now: TimestampMs,
     ) -> Decision {
+        let mode = self.mode();
         let prepared = self.prepare(action);
         if let PolicyDecision::Allow(basis) = policy::evaluate(prepared.gate_outcome, None, None) {
             return self.allow(call_entry, action, basis, None, now).await;
         }
-        let grants = match self.load_grants().await {
-            Ok(grants) => grants,
-            Err(_) => {
-                return self
-                    .deny(
-                        call_entry,
-                        action,
-                        AuditVerdict::Unavailable,
-                        t!(GRANT_STORE_UNAVAILABLE).to_string(),
-                        now,
-                    )
-                    .await;
+        let harness_state_write = self.is_harness_state_write(action);
+        let coverage = mode_transform::coverage(mode, action, harness_state_write);
+        if coverage == Coverage::RunUnreviewed {
+            return self
+                .allow(
+                    call_entry,
+                    action,
+                    AllowBasis::ModeAllow {
+                        mode,
+                        reviewer: None,
+                    },
+                    None,
+                    now,
+                )
+                .await;
+        }
+        let grants = if coverage == Coverage::ConsultGrants {
+            match self.load_grants().await {
+                Ok(grants) => grants,
+                Err(_) => {
+                    return self
+                        .deny(
+                            call_entry,
+                            action,
+                            AuditVerdict::Unavailable,
+                            t!(GRANT_STORE_UNAVAILABLE).to_string(),
+                            now,
+                        )
+                        .await;
+                }
             }
+        } else {
+            Vec::new()
         };
-        let matching = match &prepared.grant_paths {
-            GrantPaths::Unresolved => None,
-            GrantPaths::Resolved(paths) => grants.iter().find(|grant| {
-                grant_matching::matches(
-                    &grant.key,
-                    action,
-                    prepared.tokens.as_ref(),
-                    paths,
-                    &prepared.working_directory,
-                )
-            }),
-            GrantPaths::NotApplicable => grants.iter().find(|grant| {
-                grant_matching::matches(
-                    &grant.key,
-                    action,
-                    prepared.tokens.as_ref(),
-                    &[],
-                    &prepared.working_directory,
-                )
-            }),
-        };
-        if let PolicyDecision::Allow(basis) =
-            policy::evaluate(prepared.gate_outcome, matching, None)
-        {
-            return self.allow(call_entry, action, basis, None, now).await;
+        if coverage == Coverage::ConsultGrants {
+            let matching = match &prepared.grant_paths {
+                GrantPaths::Unresolved => None,
+                GrantPaths::Resolved(paths) => grants.iter().find(|grant| {
+                    grant_matching::matches(
+                        &grant.key,
+                        action,
+                        prepared.tokens.as_ref(),
+                        paths,
+                        &prepared.working_directory,
+                    )
+                }),
+                GrantPaths::NotApplicable => grants.iter().find(|grant| {
+                    grant_matching::matches(
+                        &grant.key,
+                        action,
+                        prepared.tokens.as_ref(),
+                        &[],
+                        &prepared.working_directory,
+                    )
+                }),
+            };
+            if let PolicyDecision::Allow(basis) =
+                policy::evaluate(prepared.gate_outcome, matching, None)
+            {
+                return self.allow(call_entry, action, basis, None, now).await;
+            }
         }
         let request = ReviewRequest {
             action,
@@ -140,32 +186,59 @@ impl ApprovalGate {
             recent_paths: &[],
             recent_hosts: &[],
         };
-        let verdict = match self.reviewer.review(&request).await {
-            Ok(verdict) => verdict,
-            Err(_) => {
-                return self
-                    .deny(
-                        call_entry,
-                        action,
-                        AuditVerdict::Unavailable,
-                        t!(REVIEW_UNAVAILABLE).to_string(),
-                        now,
-                    )
-                    .await;
-            }
+        let Some(verdict) = self.review_with_retries(&request).await else {
+            return self
+                .deny(
+                    call_entry,
+                    action,
+                    AuditVerdict::Unavailable,
+                    t!(REVIEWER_BROKEN).to_string(),
+                    now,
+                )
+                .await;
         };
-        match policy::evaluate(prepared.gate_outcome, None, Some(&verdict)) {
-            PolicyDecision::Allow(basis) => {
+        match mode_transform::verdict_effect(mode, action, harness_state_write, verdict.kind()) {
+            VerdictEffect::Run => {
+                let basis = match verdict.kind() {
+                    VerdictKind::Allow => AllowBasis::ReviewerAllow,
+                    VerdictKind::Ask => AllowBasis::ModeAllow {
+                        mode,
+                        reviewer: Some(VerdictKind::Ask),
+                    },
+                };
                 self.allow(call_entry, action, basis, Some(verdict.reason()), now)
                     .await
             }
-            PolicyDecision::Deny(reason) => {
-                self.deny(call_entry, action, AuditVerdict::Malformed, reason, now)
-                    .await
+            VerdictEffect::DowngradeToAsk => {
+                self.ask_user(
+                    action,
+                    &prepared,
+                    &Verdict::ask(verdict.reason()),
+                    call_entry,
+                    now,
+                )
+                .await
             }
-            PolicyDecision::AskUser(verdict) => {
+            VerdictEffect::AskUser => {
                 self.ask_user(action, &prepared, &verdict, call_entry, now)
                     .await
+            }
+        }
+    }
+
+    /// A failed review is retried with exponential backoff; an exhausted
+    /// schedule fails closed with a notice naming the broken reviewer model,
+    /// never a silent rejection the user cannot see.
+    async fn review_with_retries(&self, request: &ReviewRequest<'_>) -> Option<Verdict> {
+        let mut retry = 0;
+        loop {
+            match self.reviewer.review(request).await {
+                Ok(verdict) => return Some(verdict),
+                Err(_) if retry < review_retry::MAX_RETRIES => {
+                    tokio::time::sleep(review_retry::retry_delay(retry)).await;
+                    retry += 1;
+                }
+                Err(_) => return None,
             }
         }
     }
@@ -259,7 +332,7 @@ impl ApprovalGate {
     /// guest mounts that tree read-only, so a write needs a reviewed grant and
     /// only once/session scopes are offered.
     fn is_harness_state_write(&self, action: &Action) -> bool {
-        if self.location != ExecutionLocation::Sandbox {
+        if action.location() != ExecutionLocation::Sandbox {
             return false;
         }
         match action {
@@ -325,7 +398,7 @@ impl ApprovalGate {
         let prompt = ApprovalPrompt {
             action,
             verdict,
-            location: self.location,
+            location: action.location(),
             scopes,
             grant_key: grant_key.as_ref().ok(),
         };
@@ -452,6 +525,13 @@ impl ApprovalGate {
         };
         match self.decisions.record(&record, now).await {
             Ok(_) => Decision::Allowed { basis },
+            Err(_) if self.mode() == ApprovalMode::Yolo => {
+                self.notices
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(t!(YOLO_AUDIT_LOST).to_string());
+                Decision::Allowed { basis }
+            }
             Err(_) => Decision::Denied {
                 reason: t!(AUDIT_UNAVAILABLE).to_string(),
             },

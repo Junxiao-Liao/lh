@@ -55,7 +55,13 @@ impl Fixture {
                 .unwrap();
         let project = bootstrap::open_project_database(&root);
         let user = bootstrap::open_user_database(&home);
-        let writer = bootstrap::open_configuration_writer(project.clone(), user, Vec::new())
+        let mut writer = bootstrap::open_configuration_writer(project.clone(), user, Vec::new())
+            .await
+            .unwrap();
+        // The mechanism checks run in auto so an allowing reviewer runs the
+        // mutation; the denial-path checks switch back to manual explicitly.
+        writer
+            .set("approval.mode", "auto", WriteScope::Project, TimestampMs(1))
             .await
             .unwrap();
         let configuration = SharedConfiguration::new(writer.configuration().clone());
@@ -83,6 +89,7 @@ impl Fixture {
         )
         .with_reviewer(reviewer)
         .with_answerer(answerer)
+        .with_configuration(self.configuration.clone())
     }
 
     pub async fn context<'a>(
@@ -143,6 +150,15 @@ impl Fixture {
             self.snapshots.clone(),
             Arc::new(HostFileAccess),
         )
+    }
+
+    pub async fn set_approval_mode(&mut self, mode: &str) {
+        self.writer
+            .set("approval.mode", mode, WriteScope::Project, TimestampMs(3))
+            .await
+            .unwrap();
+        self.configuration
+            .replace(self.writer.configuration().clone());
     }
 
     pub async fn set_mode(&mut self, mode: &str) {

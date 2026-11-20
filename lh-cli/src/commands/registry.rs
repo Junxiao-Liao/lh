@@ -45,6 +45,7 @@ pub fn registry() -> Vec<Command> {
         Command { name: "theme", description_key: strings::THEME, args: ArgShape::NameOrSelection },
         Command { name: "help", description_key: strings::HELP, args: ArgShape::None },
         Command { name: "copy", description_key: strings::COPY, args: ArgShape::None },
+        Command { name: "learn-auto", description_key: strings::LEARN_AUTO, args: ArgShape::None },
     ]
 }
 

@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::configuration::{Configuration, ConfigurationKey};
+use crate::tools::{ApprovalMode, ApprovalModeKey};
 
 use super::keys::{
     DEFAULT_IMAGE, SandboxCpusKey, SandboxDiskMbKey, SandboxEgressKey, SandboxGitEmailKey,
@@ -23,6 +24,7 @@ pub struct SandboxSettings {
     pub disk_mb: u32,
     pub git_name: String,
     pub git_email: String,
+    pub open_network: bool,
 }
 
 impl SandboxSettings {
@@ -56,6 +58,7 @@ impl SandboxSettings {
                 .resolved_text(SandboxGitEmailKey::NAME)
                 .unwrap_or("")
                 .to_owned(),
+            open_network: ApprovalModeKey::resolve(configuration) == ApprovalMode::Yolo,
         }
     }
 }
@@ -70,6 +73,7 @@ pub struct GuestConfig {
     pub cpus: u8,
     pub memory_mb: u32,
     pub disk_mb: u32,
+    pub open_network: bool,
 }
 
 /// Assemble the desired guest config from settings, the workspace, the granted
@@ -100,6 +104,7 @@ pub fn guest_config(
         cpus: settings.cpus,
         memory_mb: settings.memory_mb,
         disk_mb: settings.disk_mb,
+        open_network: settings.open_network,
     }
 }
 
@@ -113,6 +118,7 @@ pub struct AccessRange {
     pub cpus: u8,
     pub memory_mb: u32,
     pub disk_mb: u32,
+    pub open_network: bool,
 }
 
 impl AccessRange {
@@ -136,11 +142,15 @@ impl AccessRange {
             cpus: config.cpus,
             memory_mb: config.memory_mb,
             disk_mb: config.disk_mb,
+            open_network: config.open_network,
         }
     }
 
     /// A compact status-line summary of the range beyond the workspace.
     pub fn summary(&self) -> String {
+        if self.open_network {
+            return format!("ws+{}p net:open", self.host_paths.len());
+        }
         format!(
             "ws+{}p net+{}h",
             self.host_paths.len(),
@@ -168,7 +178,9 @@ impl AccessRange {
                 lines.push(format!("host path: {} (read-only)", path.display()));
             }
         }
-        if self.egress.is_empty() {
+        if self.open_network {
+            lines.push("network: open (yolo)".to_owned());
+        } else if self.egress.is_empty() {
             lines.push("network: deny all".to_owned());
         } else {
             lines.push(format!("network: {}", self.egress.join(", ")));
@@ -197,6 +209,7 @@ mod tests {
             disk_mb: 4096,
             git_name: String::new(),
             git_email: String::new(),
+            open_network: false,
         }
     }
 
@@ -254,5 +267,18 @@ mod tests {
         assert_eq!(range.host_paths, [PathBuf::from("/etc/hosts")]);
         assert!(!range.harness_writable);
         assert_eq!(range.summary(), "ws+1p net+2h");
+    }
+
+    #[test]
+    fn yolo_opens_the_network_range_and_triggers_a_recreate() {
+        let closed = guest_config(&settings(), Path::new("/work"), &[], false, &[], &identity());
+        let mut open_settings = settings();
+        open_settings.open_network = true;
+        let open = guest_config(&open_settings, Path::new("/work"), &[], false, &[], &identity());
+        assert!(open.open_network);
+        assert_ne!(closed, open);
+        let range = AccessRange::from_config(&open, Path::new("/work"));
+        assert_eq!(range.summary(), "ws+0p net:open");
+        assert!(range.full_lines().contains(&"network: open (yolo)".to_owned()));
     }
 }

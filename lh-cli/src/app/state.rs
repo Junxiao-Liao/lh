@@ -96,6 +96,10 @@ pub enum EngineMessage {
         result: Result<lh_core::CompactionOutcome, String>,
     },
     FilesLoaded(Vec<String>),
+    MemoryPresence {
+        session: String,
+        present: bool,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -155,6 +159,7 @@ pub enum Overlay {
     Plan(Box<crate::plans::PlanEditor>),
     Btw(Box<crate::btw::BtwOverlay>),
     Context { report: Box<lh_core::ContextReport>, scroll: usize },
+    StudyOffer(crate::modes::StudyOffer),
 }
 
 #[derive(Clone, Debug)]
@@ -211,6 +216,9 @@ pub struct AppState {
     pub last_notification_ms: Option<u64>,
     pub scope_policy: crate::config::ScopePolicy,
     pub mode: String,
+    pub study: crate::modes::StudyPhase,
+    pub auto_study: lh_core::AutoStudy,
+    pub reviewer_model_configured: bool,
     pub workspace_name: String,
     pub providers: Vec<crate::login::ProviderChoice>,
     pub current_provider: String,

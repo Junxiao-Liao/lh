@@ -9,9 +9,10 @@ use std::{
 };
 
 use lh_core::{
-    ApplyModelKey, ApprovalModeKey, ConfigurationWriter, CredentialStore, FailClosedReviewer,
-    FailClosedTrust, KeyEntry, ModelKey, ModelReference, OpenAiLogin, ProviderSet, SessionId,
-    SharedConfiguration, ThinkingKey, ToolRegistry, bootstrap,
+    ApplyModelKey, ApprovalModeKey, AutoStudyKey, ConfigurationWriter, CredentialStore,
+    FailClosedTrust, KeyEntry, ModelKey, ModelReference, ModelReviewer, OpenAiLogin, ProviderSet,
+    ReviewerEffortKey, ReviewerModelKey, SessionId, SharedConfiguration, ThinkingKey, ToolRegistry,
+    bootstrap,
 };
 use tokio::sync::mpsc;
 
@@ -87,6 +88,31 @@ impl Handles {
         )
         .map_err(|error| error.to_string())?;
         let tools = ToolRegistry::new();
+        let provider = Arc::new(provider);
+        let reviewer_reference = ReviewerModelKey::resolve(self.writer.configuration())
+            .unwrap_or_else(|| reference.clone());
+        let reviewer_provider = if reviewer_reference == reference {
+            Arc::clone(&provider)
+        } else {
+            let (declaration, _model_id) = self
+                .providers
+                .resolve_model(&reviewer_reference)
+                .map_err(|error| error.to_string())?;
+            Arc::new(
+                bootstrap::build_provider(
+                    declaration.clone(),
+                    self.credentials.clone(),
+                    self.catalog.clone(),
+                    self.login.clone(),
+                )
+                .map_err(|error| error.to_string())?,
+            )
+        };
+        let reviewer = ModelReviewer::new(
+            reviewer_provider,
+            reviewer_reference.as_str(),
+            ReviewerEffortKey::resolve(self.writer.configuration()).as_f64(),
+        );
         let apply = match ApplyModelKey::resolve(self.writer.configuration()) {
             Some(reference) => {
                 let (declaration, _model_id) = self
@@ -108,8 +134,8 @@ impl Handles {
             None => (None, None),
         };
         Ok(lh_core::SessionCapabilities {
-            provider: Arc::new(provider),
-            reviewer: Arc::new(FailClosedReviewer),
+            provider,
+            reviewer: Arc::new(reviewer),
             answerer: Arc::new(InteractiveAnswerer::new(self.engine_tx.clone())),
             tools,
             extensions: None,
@@ -164,7 +190,12 @@ pub async fn initialize(
     let configuration = writer.configuration();
     let default_model = ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
     let thinking = ThinkingKey::resolve(configuration).as_f64();
-    let mode = ApprovalModeKey::resolve(configuration).as_str().to_owned();
+    let mode = ApprovalModeKey::resolve(configuration)
+        .resolved_for_variant(cfg!(feature = "bundled"))
+        .as_str()
+        .to_owned();
+    let auto_study = AutoStudyKey::resolve(configuration);
+    let reviewer_model_configured = ReviewerModelKey::resolve(configuration).is_some();
     let (theme, theme_diagnostic) = active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
     let notifications_enabled = NotificationsEnabledKey::resolve(configuration);
@@ -204,6 +235,9 @@ pub async fn initialize(
         last_notification_ms: None,
         scope_policy: ScopePolicy::new(),
         mode,
+        study: crate::modes::StudyPhase::Idle,
+        auto_study,
+        reviewer_model_configured,
         workspace_name,
         providers: providers_choices,
         current_provider,

@@ -113,6 +113,7 @@ impl WriteTool {
             .unwrap_or_else(|_| resolved.display().to_string());
         let action = Action::PathWrite(PathWriteAction {
             path: resolved.clone(),
+            location: self.file_access.location(),
         });
         if let Decision::Denied { reason } = context
             .approval

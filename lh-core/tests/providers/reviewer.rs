@@ -54,6 +54,7 @@ fn review_request() -> ReviewRequest<'static> {
     let action = Box::leak(Box::new(Action::Command(CommandAction {
         command: "rm -rf /tmp/x".to_owned(),
         working_directory: "/work".into(),
+        location: lh_core::ExecutionLocation::Host,
     })));
     ReviewRequest {
         action,

@@ -27,7 +27,7 @@ use lh_core::{
         store::{SessionId, TimestampMs},
         tools::{
             ApprovalGate, BashExecutor, BashRequest, CommandEnvironment, DEFAULT_OUTPUT_LIMITS,
-            ExecutionLocation, FileAccess, RawExit, tool_call_payload,
+            FileAccess, RawExit, tool_call_payload,
         },
     },
 };
@@ -338,8 +338,7 @@ async fn an_unapproved_egress_destination_is_denied_before_dispatch() {
         &fixture.root,
         &database,
         bootstrap::open_project_grants(bootstrap::open_project_database(&fixture.root)),
-    )
-    .with_location(ExecutionLocation::Sandbox);
+    );
     let executor = GuestBashExecutor::new(Arc::clone(&fixture.sandbox));
     let run = executor
         .run(BashRequest {
@@ -385,6 +384,24 @@ async fn the_vm_allowlist_denies_unlisted_hosts_and_permits_listed_ones() {
         .run(&format!("{probe} http://169.254.169.254/latest/meta-data/"))
         .await;
     assert_ne!(code, 0, "the metadata route stays denied with an allowlist");
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn yolo_opens_the_guest_network_to_unlisted_hosts() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let probe = "python3 -c 'import urllib.request, sys; urllib.request.urlopen(sys.argv[1], timeout=8)'";
+    let (code, _) = fixture.run(&format!("{probe} https://example.com")).await;
+    assert_ne!(code, 0, "an unlisted host must not be reachable before yolo");
+    fixture.set_rows(&[("approval.mode", "yolo")]).await;
+    assert!(fixture.sandbox.access_range().await.open_network);
+    let (code, text) = fixture.run(&format!("{probe} https://example.com")).await;
+    assert_eq!(code, 0, "yolo must reach an unlisted host: {text}");
+    let (code, _) = fixture
+        .run(&format!("{probe} http://169.254.169.254/latest/meta-data/"))
+        .await;
+    assert_ne!(code, 0, "the metadata route stays absent in yolo");
     fixture.sandbox.stop().await;
 }
 

@@ -297,19 +297,29 @@ async fn build_sandbox(name: &str, config: &GuestConfig) -> Result<Sandbox, Sand
         builder = builder.volume(tmp.guest.clone(), move |mount| mount.tmpfs().size(size));
     }
     let egress = config.egress.clone();
-    let policy = NetworkPolicy::builder()
-        .default_deny()
-        .egress(|rule| {
-            rule.deny_loopback();
-            rule.deny_private();
-            rule.deny_link_local();
-            rule.deny_meta();
-            rule.allow_domains(egress)
-        })
-        .build()
-        .map_err(|error| SandboxError::BootFailed {
-            detail: error.to_string(),
-        })?;
+    let policy = if config.open_network {
+        NetworkPolicy::builder()
+            .default_allow()
+            .egress(|rule| {
+                rule.deny_loopback();
+                rule.deny_meta()
+            })
+            .build()
+    } else {
+        NetworkPolicy::builder()
+            .default_deny()
+            .egress(|rule| {
+                rule.deny_loopback();
+                rule.deny_private();
+                rule.deny_link_local();
+                rule.deny_meta();
+                rule.allow_domains(egress)
+            })
+            .build()
+    }
+    .map_err(|error| SandboxError::BootFailed {
+        detail: error.to_string(),
+    })?;
     builder = builder
         .network(|network| network.policy(policy))
         .intercept_tls();

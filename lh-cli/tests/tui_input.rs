@@ -14,6 +14,7 @@ fn approval_request() -> ApprovalRequest {
         action: Action::Command(CommandAction {
             command: "rm -rf /tmp/x".to_owned(),
             working_directory: "/tmp".into(),
+            location: ExecutionLocation::Host,
         }),
         reason: "mutation".to_owned(),
         location: ExecutionLocation::Host,

@@ -275,7 +275,8 @@ async fn a_multi_file_batch_reports_a_partial_commit() {
 
 #[tokio::test]
 async fn a_denied_edit_writes_nothing() {
-    let fixture = Fixture::new("edit-denied").await;
+    let mut fixture = Fixture::new("edit-denied").await;
+    fixture.set_approval_mode("manual").await;
     fixture.write_file("a.txt", "one\n");
     let reviewer = Arc::new(ScriptedReviewer::new(vec![Ok(lh_core::Verdict::ask(
         "mutation",

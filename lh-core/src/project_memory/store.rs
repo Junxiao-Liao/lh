@@ -50,6 +50,13 @@ impl ProjectMemory {
         Ok(render_index(&entries, &omitted))
     }
 
+    /// Whether the project holds at least one valid entry: the auto-mode
+    /// study gate reads this to decide whether the guided pass is needed.
+    pub async fn has_entries(&self) -> Result<bool, ProjectMemoryError> {
+        let (entries, _) = self.scan()?;
+        Ok(!entries.is_empty())
+    }
+
     /// Regenerates `MEMORY.md` from the entries; a missing memory root stays
     /// missing so an unused project keeps a clean scaffold.
     pub async fn rebuild(&self) -> Result<(), ProjectMemoryError> {

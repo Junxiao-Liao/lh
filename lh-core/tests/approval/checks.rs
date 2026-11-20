@@ -13,10 +13,10 @@ use lh_core::{
     testing::session::turn_loop::SessionCapabilities,
     testing::store::{SessionId, TimestampMs},
     testing::tools::{
-        Action, AllowBasis, Answer, AnswerError, ApprovalGate, BashTool, Decision, EgressAction,
-        ExecutionLocation, ExecutionOutcome, GrantColumns, GrantKey, GrantKind, GrantScope,
-        MemoryWriteAction, OutputRecorder, PathReadAction, ReviewError, StoredGrantScope, Tool,
-        ToolCallContext, ToolRegistry, Verdict, VerdictKind,
+        Action, AllowBasis, Answer, AnswerError, ApprovalGate, ApprovalMode, BashTool, Decision,
+        EgressAction, ExecutionLocation, ExecutionOutcome, GrantColumns, GrantKey, GrantKind,
+        GrantScope, MemoryWriteAction, OutputRecorder, PathReadAction, ReviewError,
+        StoredGrantScope, Tool, ToolCallContext, ToolRegistry, Verdict, VerdictKind,
     },
 };
 
@@ -78,7 +78,7 @@ async fn static_allowlisted_command_skips_the_reviewer() {
 async fn a_path_outside_the_workspace_is_reviewed() {
     let fixture = Fixture::new();
     let stores = fixture.stores().await;
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::allow("read-only outside path"))]);
     let records = reviewer.records();
     let gate = gate.with_reviewer(Arc::new(reviewer));
@@ -111,7 +111,7 @@ async fn a_complex_command_and_an_unknown_flag_are_reviewed() {
     let fixture = Fixture::new();
     fixture.write("file.txt", "hello\n");
     let stores = fixture.stores().await;
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![
         Ok(Verdict::allow("complex command")),
         Ok(Verdict::allow("unknown flag")),
@@ -148,7 +148,7 @@ async fn fd_search_is_allowlisted_but_git_and_unsafe_fd_flags_are_reviewed() {
     let fixture = Fixture::new();
     fixture.write("src/main.rs", "fn main() {}\n");
     let stores = fixture.stores().await;
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![
         Ok(Verdict::allow("git")),
         Ok(Verdict::allow("unsafe fd flag")),
@@ -186,7 +186,7 @@ async fn fd_search_is_allowlisted_but_git_and_unsafe_fd_flags_are_reviewed() {
 async fn grep_follow_flag_is_reviewed() {
     let fixture = Fixture::new();
     let stores = fixture.stores().await;
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::allow("grep -R"))]);
     let records = reviewer.records();
     let gate = gate.with_reviewer(Arc::new(reviewer));
@@ -207,7 +207,7 @@ async fn grep_follow_flag_is_reviewed() {
 async fn a_reviewer_allow_runs_without_asking() {
     let fixture = Fixture::new();
     let stores = fixture.stores().await;
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::allow("safe"))]);
     let answerer = ScriptedAnswerer::new(vec![]);
     let prompts = answerer.prompts();
@@ -459,7 +459,7 @@ async fn prompt_injection_text_cannot_raise_the_verdict() {
 async fn a_reviewer_cannot_create_a_grant() {
     let fixture = Fixture::new();
     let stores = fixture.stores().await;
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::allow("safe"))]);
     let gate = gate.with_reviewer(Arc::new(reviewer));
 
@@ -472,14 +472,20 @@ async fn a_reviewer_cannot_create_a_grant() {
         }
     );
     assert!(stores.grants.grants().await.unwrap().is_empty());
-    assert!(!fixture.project_database_path().exists());
+    assert!(
+        bootstrap::open_project_grants(fixture.project_database())
+            .grants()
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[tokio::test]
 async fn a_stored_session_grant_skips_the_reviewer() {
     let fixture = Fixture::new();
     let stores = fixture.stores().await;
-    let first_gate = fixture.gate(&stores);
+    let first_gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::ask("needs a decision"))]);
     let answerer = ScriptedAnswerer::new(vec![Ok(Answer::Forever(StoredGrantScope::Session))]);
     let first_gate = first_gate.with_reviewer(Arc::new(reviewer));
@@ -493,7 +499,7 @@ async fn a_stored_session_grant_skips_the_reviewer() {
         }
     ));
 
-    let second_gate = fixture.gate(&stores);
+    let second_gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![]);
     let records = reviewer.records();
     let second_gate = second_gate.with_reviewer(Arc::new(reviewer));
@@ -512,7 +518,7 @@ async fn a_stored_session_grant_skips_the_reviewer() {
 async fn the_reviewer_context_carries_grants_and_no_conversation() {
     let fixture = Fixture::new();
     let stores = fixture.stores().await;
-    let first_gate = fixture.gate(&stores);
+    let first_gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::ask("needs a decision"))]);
     let answerer = ScriptedAnswerer::new(vec![Ok(Answer::Forever(StoredGrantScope::Session))]);
     let first_gate = first_gate.with_reviewer(Arc::new(reviewer));
@@ -531,7 +537,7 @@ async fn the_reviewer_context_carries_grants_and_no_conversation() {
         }
     ));
 
-    let second_gate = fixture.gate(&stores);
+    let second_gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::ask("changed"))]);
     let records = reviewer.records();
     let answerer = ScriptedAnswerer::new(vec![Ok(Answer::Reject)]);
@@ -560,7 +566,7 @@ async fn the_reviewer_context_carries_grants_and_no_conversation() {
 async fn a_stored_project_grant_round_trips_across_gates() {
     let fixture = Fixture::new();
     let stores = fixture.stores().await;
-    let first_gate = fixture.gate(&stores);
+    let first_gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::ask("needs a decision"))]);
     let answerer = ScriptedAnswerer::new(vec![Ok(Answer::Forever(StoredGrantScope::Project))]);
     let first_gate = first_gate.with_reviewer(Arc::new(reviewer));
@@ -580,7 +586,7 @@ async fn a_stored_project_grant_round_trips_across_gates() {
         .unwrap();
     assert_eq!(rows.len(), 1);
 
-    let second_gate = fixture.gate(&stores);
+    let second_gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![]);
     let records = reviewer.records();
     let second_gate = second_gate.with_reviewer(Arc::new(reviewer));
@@ -680,7 +686,7 @@ async fn a_pattern_argument_does_not_widen_the_grant_scope() {
     let first_command = format!("grep foo {outside}");
     let second_command = format!("grep foo {outside} {outside}.extra");
     let stores = fixture.stores().await;
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![
         Ok(Verdict::ask("outside path")),
         Ok(Verdict::allow("second review")),
@@ -733,7 +739,7 @@ async fn a_path_grant_covers_a_subtree() {
     std::fs::write(outside.join("tests/main.rs"), "fn test() {}\n").unwrap();
     let stores = fixture.stores().await;
     let source = outside.join("src");
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::ask("read outside"))]);
     let answerer = ScriptedAnswerer::new(vec![Ok(Answer::Forever(StoredGrantScope::Session))]);
     let gate = gate.with_reviewer(Arc::new(reviewer));
@@ -744,6 +750,7 @@ async fn a_path_grant_covers_a_subtree() {
         &stores,
         &Action::PathRead(PathReadAction {
             path: source.clone(),
+            location: ExecutionLocation::Host,
         }),
     )
     .await;
@@ -757,7 +764,7 @@ async fn a_path_grant_covers_a_subtree() {
         }
     ));
 
-    let second_gate = fixture.gate(&stores);
+    let second_gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![]);
     let records = reviewer.records();
     let second_gate = second_gate.with_reviewer(Arc::new(reviewer));
@@ -767,6 +774,7 @@ async fn a_path_grant_covers_a_subtree() {
         &stores,
         &Action::PathRead(PathReadAction {
             path: source.join("main.rs"),
+            location: ExecutionLocation::Host,
         }),
     )
     .await;
@@ -788,6 +796,7 @@ async fn a_path_grant_covers_a_subtree() {
         &stores,
         &Action::PathRead(PathReadAction {
             path: outside.join("tests/main.rs"),
+            location: ExecutionLocation::Host,
         }),
     )
     .await;
@@ -799,7 +808,7 @@ async fn a_path_grant_covers_a_subtree() {
 async fn an_egress_grant_covers_one_host() {
     let fixture = Fixture::new();
     let stores = fixture.stores().await;
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::ask("egress"))]);
     let answerer = ScriptedAnswerer::new(vec![Ok(Answer::Forever(StoredGrantScope::Session))]);
     let gate = gate.with_reviewer(Arc::new(reviewer));
@@ -810,6 +819,7 @@ async fn an_egress_grant_covers_one_host() {
         &stores,
         &Action::Egress(EgressAction {
             host: "example.com".into(),
+            location: ExecutionLocation::Host,
         }),
     )
     .await;
@@ -820,7 +830,7 @@ async fn an_egress_grant_covers_one_host() {
         }
     ));
 
-    let second_gate = fixture.gate(&stores);
+    let second_gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![]);
     let records = reviewer.records();
     let second_gate = second_gate.with_reviewer(Arc::new(reviewer));
@@ -830,6 +840,7 @@ async fn an_egress_grant_covers_one_host() {
         &stores,
         &Action::Egress(EgressAction {
             host: "EXAMPLE.com".into(),
+            location: ExecutionLocation::Host,
         }),
     )
     .await;
@@ -851,6 +862,7 @@ async fn an_egress_grant_covers_one_host() {
         &stores,
         &Action::Egress(EgressAction {
             host: "other.com".into(),
+            location: ExecutionLocation::Host,
         }),
     )
     .await;
@@ -938,7 +950,7 @@ async fn the_audit_records_allows_and_refusals() {
     let fixture = Fixture::new();
     fixture.write("file.txt", "hello\n");
     let stores = fixture.stores().await;
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![
         Ok(Verdict::allow("safe")),
         Ok(Verdict::ask("destructive")),
@@ -1093,7 +1105,7 @@ async fn the_bash_tool_returns_a_denied_result_without_running() {
 async fn a_tool_authorizes_through_the_approver_it_is_handed() {
     let fixture = Fixture::new();
     let stores = fixture.stores().await;
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::allow("creates one marker"))]);
     let records = reviewer.records();
     let gate = gate.with_reviewer(Arc::new(reviewer));
@@ -1182,7 +1194,7 @@ async fn a_stored_path_grant_never_exempts_a_memory_write() {
         .await
         .unwrap();
 
-    let gate = fixture.gate(&stores);
+    let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::allow("project knowledge"))]);
     let records = reviewer.records();
     let gate = gate.with_reviewer(Arc::new(reviewer));
