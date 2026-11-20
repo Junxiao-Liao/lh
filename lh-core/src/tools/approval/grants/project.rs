@@ -15,6 +15,7 @@ use crate::{
     },
 };
 
+#[derive(Clone)]
 pub struct ProjectGrantStore {
     database: LazyDatabase,
 }

@@ -24,6 +24,19 @@ pub fn render(surface: &ConfigSurface, width: usize, theme: &Theme) -> Vec<Line<
         Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
     )));
 
+    if let Some(range) = &surface.sandbox_range {
+        lines.push(Line::from(Span::styled(
+            t!(super::strings::SANDBOX_RANGE).to_string(),
+            Style::default().fg(theme.text_muted).add_modifier(Modifier::BOLD),
+        )));
+        for line in range {
+            lines.push(Line::from(Span::styled(
+                truncate(line, width),
+                Style::default().fg(theme.text_faint),
+            )));
+        }
+    }
+
     match &surface.edit {
         Some(ConfigEdit::Value { key, editor }) => {
             lines.push(Line::from(Span::styled(

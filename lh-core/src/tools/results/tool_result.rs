@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::Termination;
 use super::file_results::{FileWrite, ImageRecord, ServedFile};
 use super::output_files::OutputFileId;
+use crate::tools::approval::ExecutionLocation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -55,6 +56,8 @@ pub struct ToolResult {
     pub operation: String,
     pub execution_outcome: ExecutionOutcome,
     pub effect_outcome: EffectOutcome,
+    #[serde(default, skip_serializing_if = "ExecutionLocation::is_host")]
+    pub execution_location: ExecutionLocation,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub termination: Option<Termination>,
     #[serde(skip_serializing_if = "Option::is_none")]

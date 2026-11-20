@@ -98,3 +98,6 @@
 "cli.usage" = "lh - a lightweight agent harness\n\nusage: lh            start the full-screen TUI (requires a terminal)\n       lh exec       run one prompt without the TUI (arriving with headless)\n       lh --help     show this help"
 "cli.exec_pending" = "lh exec arrives with the headless milestone; it is not implemented yet"
 "cli.unknown_subcommand" = "unknown subcommand %{name}"
+"status.sandbox_on" = "sandbox:on"
+
+"config.sandbox_range" = "sandbox access range"

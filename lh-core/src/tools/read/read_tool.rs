@@ -1,4 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use rust_i18n::t;
 
@@ -7,12 +10,12 @@ use crate::{
     project_state::{session_output_directory, session_output_recorded_path},
     provider::ToolCall,
     tools::{
-        Action, Decision, PathReadAction, Tool, ToolCallContext,
+        Action, Decision, ExecutionLocation, PathReadAction, Tool, ToolCallContext,
         edit::{
             EditMode, EditModeKey,
             hashline::{self, EditSnapshots},
         },
-        files::{self, FileKind, FullReads, ReadFailure},
+        files::{self, FileAccess, FileKind, FullReads},
         read::{
             image,
             range::{self, RangeError},
@@ -32,6 +35,7 @@ pub struct ReadTool {
     configuration: SharedConfiguration,
     full_reads: FullReads,
     snapshots: EditSnapshots,
+    file_access: Arc<dyn FileAccess>,
 }
 
 impl ReadTool {
@@ -41,6 +45,7 @@ impl ReadTool {
         configuration: SharedConfiguration,
         full_reads: FullReads,
         snapshots: EditSnapshots,
+        file_access: Arc<dyn FileAccess>,
     ) -> Self {
         Self {
             workspace_root: workspace_root.to_path_buf(),
@@ -48,6 +53,7 @@ impl ReadTool {
             configuration,
             full_reads,
             snapshots,
+            file_access,
         }
     }
 }
@@ -78,7 +84,19 @@ impl Tool for ReadTool {
         })
     }
 
+    fn execution_location(&self) -> ExecutionLocation {
+        self.file_access.location()
+    }
+
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
+        let mut result = self.execute_inner(call, context).await;
+        result.execution_location = self.file_access.location();
+        result
+    }
+}
+
+impl ReadTool {
+    async fn execute_inner(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
         let arguments = match read_arguments::parse_arguments(&call.arguments) {
             Ok(arguments) => arguments,
             Err(error) => {
@@ -149,25 +167,21 @@ impl ReadTool {
     }
 
     async fn load(&self, call: &ToolCall, resolved: &Path) -> Result<Vec<u8>, Box<ToolResult>> {
-        let path = resolved.to_path_buf();
         let display = self.display(resolved);
-        let loaded = tokio::task::spawn_blocking(move || {
-            let metadata = std::fs::metadata(&path).map_err(|error| error.to_string())?;
-            if !metadata.is_file() {
-                return Err(t!(READ_NOT_A_FILE, path = path.display().to_string()).to_string());
+        let loaded = async {
+            let is_file = self.file_access.is_file(resolved).await?;
+            if !is_file {
+                return Err(t!(READ_NOT_A_FILE, path = resolved.display().to_string()).to_string());
             }
-            files::read_bytes(&path).map_err(|failure| match failure {
-                ReadFailure::TooLarge { .. } => failure.message(),
-                ReadFailure::Io(source) => source.to_string(),
-            })
-        })
-        .await
-        .map_err(|_| t!(super::super::strings::TASK_FAILED).to_string());
+            self.file_access
+                .read_bytes(resolved)
+                .await
+                .map_err(|failure| failure.message())
+        }
+        .await;
         match loaded {
-            Ok(Ok(bytes)) => Ok(bytes),
-            Ok(Err(message)) | Err(message) => {
-                Err(Box::new(read_result::failed(call, display, message)))
-            }
+            Ok(bytes) => Ok(bytes),
+            Err(message) => Err(Box::new(read_result::failed(call, display, message))),
         }
     }
 

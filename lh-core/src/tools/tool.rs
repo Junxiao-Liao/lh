@@ -1,3 +1,5 @@
+use crate::tools::ExecutionLocation;
+
 use std::{collections::HashMap, sync::Arc, sync::atomic::AtomicBool};
 
 use rust_i18n::t;
@@ -22,6 +24,12 @@ pub trait Tool: Send + Sync {
     fn description(&self) -> &str;
 
     fn input_schema(&self) -> serde_json::Value;
+
+    /// Where this tool's actions run. Host-side tools keep the default; the
+    /// executing tools report their executor's or file-access's location.
+    fn execution_location(&self) -> ExecutionLocation {
+        ExecutionLocation::Host
+    }
 
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult;
 }
@@ -81,6 +89,7 @@ impl ToolRegistry {
 
 fn unknown_tool_result(call: &ToolCall) -> ToolResult {
     ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
         operation: call.arguments.clone(),
@@ -101,6 +110,7 @@ fn unknown_tool_result(call: &ToolCall) -> ToolResult {
 
 pub fn lost_tool_result(call: &ToolCall) -> ToolResult {
     ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
         operation: call.arguments.clone(),

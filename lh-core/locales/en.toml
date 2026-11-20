@@ -300,3 +300,10 @@ _version = 1
 "extensions.runtime_crashed" = "extension VM stopped unexpectedly"
 "extensions.runtime_protocol" = "extension protocol error: %{detail}"
 "extensions.device_closed" = "extension device channel closed"
+
+"sandbox.invalid_image" = "invalid sandbox image %{value}: expected a non-empty image reference without whitespace"
+"sandbox.invalid_egress" = "invalid sandbox egress list %{value}: expected comma-separated hostnames"
+"sandbox.invalid_cpus" = "invalid sandbox cpus %{value}: expected an integer from 1 to 255"
+"sandbox.invalid_count" = "invalid sandbox size %{value}: expected at least 64 mebibytes"
+"sandbox.runtime_unavailable" = "the sandbox runtime is unavailable: %{detail}"
+"sandbox.boot_failed" = "the sandbox guest failed to start: %{detail}"

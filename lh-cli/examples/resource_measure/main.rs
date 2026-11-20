@@ -12,7 +12,7 @@ mod report;
 mod sample;
 mod stub;
 
-use std::{path::PathBuf, time::{Duration, Instant}};
+use std::{path::{Path, PathBuf}, time::{Duration, Instant}};
 
 use pty::Pty;
 use sample::{Sample, machine_tag};
@@ -28,11 +28,12 @@ fn main() {
     std::fs::create_dir_all(&output).expect("create output directory");
     let binary = binary_path();
     let machine = machine_tag();
+    let sandbox = std::env::args().any(|arg| arg == "--sandbox");
     let mut samples = Vec::new();
 
     for trial in 0..TRIALS {
         eprintln!("trial {}/{}", trial + 1, TRIALS);
-        run_trial(&binary, trial, &machine, &mut samples);
+        run_trial(&binary, trial, &machine, &mut samples, sandbox, &output);
     }
 
     report::write_samples(&output.join("samples.jsonl"), &samples).expect("write samples");
@@ -42,7 +43,12 @@ fn main() {
 
 fn binary_path() -> String {
     if let Some(path) = std::env::args().skip(1).find_map(|arg| arg.strip_prefix("--binary=").map(str::to_owned)) {
-        return path;
+        // Trials spawn with the workspace as cwd, so a relative path must be
+        // resolved against the invocation directory first.
+        return std::fs::canonicalize(&path)
+            .unwrap_or_else(|error| panic!("--binary={path}: {error}"))
+            .display()
+            .to_string();
     }
     option_env!("CARGO_BIN_EXE_lh")
         .map(str::to_owned)
@@ -55,11 +61,16 @@ fn binary_path() -> String {
         })
 }
 
-fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: &mut Vec<Sample>) {
-    let base = std::env::temp_dir().join(format!("lh-measure-{}-{trial}-{}", std::process::id(), nanos()));
+fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: &mut Vec<Sample>, sandbox: bool, output: &Path) {
+    // The SDK derives a Unix socket path under the home's sandbox cache; the
+    // name must stay short enough for the 108-byte socket limit.
+    let base = std::env::temp_dir().join(format!("lhm-{}-{trial}", std::process::id()));
     let home = base.join("home");
     let workspace = base.join("project");
     std::fs::create_dir_all(&home).unwrap();
+    if sandbox {
+        share_sandbox_cache(&home);
+    }
 
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let server = stub::StubServer::start();
@@ -74,7 +85,11 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
     let pid = pty.pid();
 
     // Startup: time to the first composer prompt.
-    let (startup, ready) = pty.read_until(">", Duration::from_secs(30));
+    let mut transcript = String::new();
+    let startup_start = Instant::now();
+    let (startup_text, ready) = pty.read_until_text(">", Duration::from_secs(30));
+    let startup = startup_start.elapsed();
+    transcript.push_str(&startup_text);
     if !ready {
         eprintln!("warning: startup prompt not detected");
     }
@@ -98,6 +113,7 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
         }
     }
     let turn_wall = start.elapsed();
+    transcript.push_str(&screen);
     if !done {
         eprintln!("warning: turn did not complete; screen:\n{}", pty::strip_ansi(&screen));
     }
@@ -105,6 +121,29 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
     push(samples, "active", trial, machine, "turn_wall", turn_wall.as_secs_f64() * 1000.0, "ms");
     push(samples, "active", trial, machine, "spool_bytes", process_tree::spool_bytes(&workspace) as f64, "bytes");
     push(samples, "active", trial, machine, "remaining_children", process_tree::descendants(pid).len() as f64, "count");
+
+    // Sandbox: with a bundled binary the active turn booted the guest. Record
+    // the boot-inclusive command wall and VMM/guest memory, then a warm command.
+    if sandbox {
+        push(samples, "sandbox", trial, machine, "guest_boot_command_ms", turn_wall.as_secs_f64() * 1000.0, "ms");
+        push(samples, "sandbox", trial, machine, "vmm_guest_rss", process_tree::vmm_rss_kb(pid) as f64, "kb");
+        pty.drain(Duration::from_millis(300));
+        pty.write("run warm\r");
+        let warm_start = Instant::now();
+        let mut warm_done = false;
+        while warm_start.elapsed() < Duration::from_secs(30) {
+            let (text, found) = pty.read_until_text("done", Duration::from_millis(100));
+            transcript.push_str(&text);
+            if found {
+                warm_done = true;
+                break;
+            }
+        }
+        if !warm_done {
+            eprintln!("warning: warm sandbox command did not complete");
+        }
+        push(samples, "sandbox", trial, machine, "warm_command_ms", warm_start.elapsed().as_secs_f64() * 1000.0, "ms");
+    }
 
     // Idle: resident memory after the turn, with no dedicated session worker.
     pty.drain(Duration::from_millis(300));
@@ -115,8 +154,18 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
     push(samples, "idle", trial, machine, "rss_drift", (idle_rss_later as f64) - (idle_rss as f64), "kb");
     push(samples, "idle", trial, machine, "process_count", process_tree::tree_process_count(pid) as f64, "count");
 
+    let _ = std::fs::write(
+        output.join(format!("screen-trial{trial}.txt")),
+        pty::strip_ansi(&transcript),
+    );
     pty.kill();
-    let _ = std::fs::remove_dir_all(&base);
+    if sandbox {
+        std::thread::sleep(Duration::from_millis(500));
+        push(samples, "sandbox", trial, machine, "teardown_descendants", process_tree::descendants(pid).len() as f64, "count");
+    }
+    if std::env::var_os("LH_MEASURE_KEEP").is_none() {
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -131,6 +180,13 @@ fn push(samples: &mut Vec<Sample>, scenario: &str, trial: usize, machine: &sampl
     });
 }
 
-fn nanos() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+/// The guest runtime and image are regenerable downloads; link the trial's
+/// cache to the user cache so trials do not re-fetch them into isolated homes.
+fn share_sandbox_cache(home: &Path) {
+    let user_home = PathBuf::from(std::env::var("HOME").expect("HOME"));
+    let shared = lh_core::sandbox_cache_directory(&user_home);
+    std::fs::create_dir_all(&shared).unwrap();
+    let trial = lh_core::sandbox_cache_directory(home);
+    std::fs::create_dir_all(trial.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&shared, &trial).unwrap();
 }

@@ -34,6 +34,7 @@ pub enum EngineMessage {
     TurnFinished {
         session: String,
         outcome: TurnOutcome,
+        sandbox_summary: Option<String>,
     },
     Approval {
         request: crate::approval::ApprovalRequest,
@@ -47,6 +48,7 @@ pub enum EngineMessage {
     ConfigLoaded {
         keys: Vec<crate::config::KeyRow>,
         grants: Vec<crate::config::GrantEntry>,
+        sandbox_range: Option<Vec<String>>,
     },
     SubscriptionUrl {
         provider: String,
@@ -114,6 +116,8 @@ pub struct SessionState {
     pub model: String,
     pub read_only: bool,
     pub generation: GenerationStats,
+    #[cfg(feature = "bundled")]
+    pub sandbox_summary: Option<String>,
 }
 
 impl SessionState {
@@ -129,6 +133,8 @@ impl SessionState {
             model: model.to_owned(),
             read_only: false,
             generation: GenerationStats::default(),
+            #[cfg(feature = "bundled")]
+            sandbox_summary: None,
         }
     }
 }

@@ -1,3 +1,5 @@
+use crate::tools::ExecutionLocation;
+
 use rust_i18n::t;
 
 use crate::{
@@ -37,6 +39,7 @@ pub fn forgotten(call: &ToolCall, path: &str) -> ToolResult {
 
 fn committed(call: &ToolCall, operation: String, message: String) -> ToolResult {
     ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
         operation,
@@ -95,6 +98,7 @@ fn base(
     message: String,
 ) -> ToolResult {
     ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
         operation,
@@ -134,6 +138,7 @@ pub fn search_results(call: &ToolCall, query: &str, matches: &[SearchMatch]) -> 
     };
     let bounded = bound_head(&text, &crate::tools::results::DEFAULT_OUTPUT_LIMITS);
     ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
         operation: format!("search {query}"),
@@ -163,6 +168,7 @@ pub fn read_body(
     output_unavailable: bool,
 ) -> ToolResult {
     ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
         operation: entry.path.clone(),

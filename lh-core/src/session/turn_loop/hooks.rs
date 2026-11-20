@@ -43,6 +43,8 @@ pub(super) async fn session_start(engine: &SessionEngine) {
 }
 
 pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
+    #[cfg(feature = "sandbox")]
+    engine.sandbox.begin_turn().await;
     for extension in &engine.extensions.extensions {
         if !extension.hooks.contains(&HookKind::TurnStart) {
             continue;
@@ -59,6 +61,8 @@ pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
 }
 
 pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize) {
+    #[cfg(feature = "sandbox")]
+    engine.sandbox.end_turn().await;
     for extension in &engine.extensions.extensions {
         if !extension.hooks.contains(&HookKind::TurnEnd) {
             continue;
@@ -129,7 +133,17 @@ pub(super) async fn after_tool_result(
     }
 }
 
+/// An interrupt stops the guest; the next turn or resume starts a fresh VM.
+pub(super) async fn interrupted(engine: &SessionEngine) {
+    #[cfg(feature = "sandbox")]
+    engine.sandbox.stop().await;
+    #[cfg(not(feature = "sandbox"))]
+    let _ = engine;
+}
+
 pub(super) async fn session_end(engine: &SessionEngine) {
+    #[cfg(feature = "sandbox")]
+    engine.sandbox.stop().await;
     for extension in &engine.extensions.extensions {
         if extension.hooks.contains(&HookKind::SessionEnd) {
             let payload = Sexpr::List(vec![pair("session-id", &engine.session_id)]);

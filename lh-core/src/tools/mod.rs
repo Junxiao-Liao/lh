@@ -22,10 +22,11 @@ pub use approval::{
     StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind, config_keys, resolve_path,
 };
 pub use bash::{
-    BashTool, CommandEnvironment, DEFAULT_TIMEOUT_SECONDS, ProgressFn, RawExit, RawRun, run_command,
+    BashExecutor, BashRequest, BashTool, CommandEnvironment, DEFAULT_TIMEOUT_SECONDS,
+    HostBashExecutor, ProgressFn, RawExit, RawRun, run_command,
 };
 pub use edit::{ApplyModelKey, EditMode, EditModeKey, EditTool, hashline::EditSnapshots};
-pub use files::{FullReads, PathWriteLocks};
+pub use files::{FileAccess, FullReads, HostFileAccess, PathWriteLocks};
 pub use memory::MemoryTool;
 pub use plan::PlanTool;
 pub use read::ReadTool;

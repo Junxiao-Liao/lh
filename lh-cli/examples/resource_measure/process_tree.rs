@@ -12,11 +12,17 @@ pub fn rss_kb(pid: u32) -> Option<u64> {
 }
 
 pub fn children(pid: u32) -> Vec<u32> {
-    let path = format!("/proc/{pid}/task/{pid}/children");
-    std::fs::read_to_string(path)
-        .ok()
-        .map(|text| text.split_whitespace().filter_map(|value| value.parse().ok()).collect())
-        .unwrap_or_default()
+    // A child belongs to the thread that spawned it, so every task's children
+    // list must be read, not just the group leader's.
+    let mut result: Vec<u32> = Vec::new();
+    if let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) {
+        for task in tasks.flatten() {
+            if let Ok(text) = std::fs::read_to_string(task.path().join("children")) {
+                result.extend(text.split_whitespace().filter_map(|value| value.parse::<u32>().ok()));
+            }
+        }
+    }
+    result
 }
 
 pub fn descendants(pid: u32) -> Vec<u32> {
@@ -41,6 +47,27 @@ pub fn tree_rss_kb(pid: u32) -> u64 {
 
 pub fn tree_process_count(pid: u32) -> usize {
     1 + descendants(pid).len()
+}
+
+pub fn comm(pid: u32) -> Option<String> {
+    std::fs::read_to_string(format!("/proc/{pid}/comm"))
+        .ok()
+        .map(|text| text.trim().to_owned())
+}
+
+/// Resident memory of the microsandbox VMM child(ren); the guest RAM is mapped
+/// into the VMM process, so this captures VMM plus guest memory. The runtime
+/// starts as `msb` and renames itself to `libkrun VM` once the VM boots.
+pub fn vmm_rss_kb(pid: u32) -> u64 {
+    descendants(pid)
+        .iter()
+        .filter(|descendant| {
+            comm(**descendant)
+                .map(|name| name.contains("msb") || name.contains("libkrun"))
+                .unwrap_or(false)
+        })
+        .filter_map(|descendant| rss_kb(*descendant))
+        .sum()
 }
 
 pub fn spool_bytes(workspace: &Path) -> u64 {

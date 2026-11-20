@@ -15,11 +15,13 @@ use crate::{
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
     tools::{
-        Answerer, ApprovalGate, EditSnapshots, EditTool, FullReads, MemoryTool, OutputFiles,
-        OutputRecorder, PathWriteLocks, PlanTool, ProjectGrantStore, ReadTool, Reviewer,
-        ToolRegistry, WriteTool,
+        Answerer, ApprovalGate, BashExecutor, BashTool, EditSnapshots, EditTool, ExecutionLocation,
+        FileAccess, FullReads, MemoryTool, OutputFiles, OutputRecorder, PathWriteLocks, PlanTool,
+        ProjectGrantStore, ReadTool, Reviewer, ToolRegistry, WriteTool,
     },
 };
+#[cfg(not(feature = "sandbox"))]
+use crate::tools::{HostBashExecutor, HostFileAccess};
 
 use super::{context::LiveContexts, plan_updates::PlanUpdates};
 
@@ -82,6 +84,8 @@ pub struct SessionEngine {
     pub(super) workspace_root: PathBuf,
     pub(super) session_id: String,
     pub(super) session_started: AtomicBool,
+    #[cfg(feature = "sandbox")]
+    pub(super) sandbox: Arc<crate::sandbox::SessionSandbox>,
 }
 
 impl SessionEngine {
@@ -126,12 +130,53 @@ impl SessionEngine {
         let full_reads = FullReads::new();
         let write_locks = PathWriteLocks::new();
         let snapshots = EditSnapshots::new();
+        #[cfg(feature = "sandbox")]
+        let (bash_executor, file_access, execution_location, sandbox) = {
+            use crate::{
+                project_state::sandbox_cache_directory,
+                sandbox::{GuestBashExecutor, GuestFileAccess, SessionSandbox},
+                tools::SessionGrants,
+            };
+            let grants = Arc::new(super::sandbox_grants::SandboxGrantReader::new(
+                SessionGrants::new(&database),
+                project_grants.clone(),
+                workspace_root.clone(),
+            ));
+            let home = std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| workspace_root.clone());
+            let supervisor = Arc::new(SessionSandbox::new(
+                workspace_root.clone(),
+                session_id.clone(),
+                sandbox_cache_directory(&home),
+                configuration.clone(),
+                grants,
+            ));
+            (
+                Arc::new(GuestBashExecutor::new(supervisor.clone())) as Arc<dyn BashExecutor>,
+                Arc::new(GuestFileAccess::new(supervisor.clone())) as Arc<dyn FileAccess>,
+                ExecutionLocation::Sandbox,
+                supervisor,
+            )
+        };
+        #[cfg(not(feature = "sandbox"))]
+        let (bash_executor, file_access, execution_location) = (
+            Arc::new(HostBashExecutor) as Arc<dyn BashExecutor>,
+            Arc::new(HostFileAccess) as Arc<dyn FileAccess>,
+            ExecutionLocation::Host,
+        );
+        tools.register(Arc::new(BashTool::with_executor(
+            &workspace_root,
+            &session_id,
+            bash_executor,
+        )));
         tools.register(Arc::new(ReadTool::new(
             &workspace_root,
             &session_id,
             configuration.clone(),
             full_reads.clone(),
             snapshots.clone(),
+            file_access.clone(),
         )));
         tools.register(Arc::new(EditTool::new(
             &workspace_root,
@@ -142,6 +187,7 @@ impl SessionEngine {
             snapshots.clone(),
             apply_provider.unwrap_or_else(|| Arc::clone(&provider)),
             apply_model.unwrap_or_else(|| model.clone()),
+            file_access.clone(),
         )));
         tools.register(Arc::new(WriteTool::new(
             &workspace_root,
@@ -149,6 +195,7 @@ impl SessionEngine {
             full_reads,
             write_locks.clone(),
             snapshots,
+            file_access,
         )));
         for extension in &extensions.extensions {
             for tool in &extension.tools {
@@ -177,7 +224,8 @@ impl SessionEngine {
             memory,
             approval: ApprovalGate::new(&workspace_root, &database, project_grants)
                 .with_reviewer(reviewer)
-                .with_answerer(answerer),
+                .with_answerer(answerer)
+                .with_location(execution_location),
             ownership,
             provider,
             model: Arc::new(RwLock::new(model)),
@@ -191,6 +239,8 @@ impl SessionEngine {
             workspace_root,
             session_id,
             session_started: AtomicBool::new(false),
+            #[cfg(feature = "sandbox")]
+            sandbox,
         }
     }
 }

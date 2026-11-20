@@ -74,13 +74,8 @@ impl Pty {
 
     /// Reads until the visible output contains the marker or the timeout hits.
     /// Returns the elapsed time and whether the marker appeared.
-    pub fn read_until(&mut self, marker: &str, timeout: Duration) -> (Duration, bool) {
-        let start = Instant::now();
-        let (_, found) = self.read_until_text(marker, timeout);
-        (start.elapsed(), found)
-    }
-
-    /// Like `read_until` but also returns the raw text read during the window.
+    /// Reads until the marker appears in the stripped output or the window
+    /// closes; returns the raw text read during the window.
     pub fn read_until_text(&mut self, marker: &str, timeout: Duration) -> (String, bool) {
         let start = Instant::now();
         let mut accumulated = Vec::new();

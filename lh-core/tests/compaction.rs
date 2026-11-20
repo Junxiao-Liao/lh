@@ -4,6 +4,8 @@
 //! checkpoint validity, durable brackets, lineage across repeated passes and
 //! recovery from a crash halfway through a commit.
 
+use lh_core::ExecutionLocation;
+
 use std::{
     collections::VecDeque,
     fs,
@@ -497,6 +499,7 @@ async fn masking_stubs_old_large_results_with_locators() {
         .unwrap();
     let big_output = "line of output\n".repeat(300);
     let result = ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: "call-1".to_owned(),
         tool_name: "bash".to_owned(),
         operation: "big".to_owned(),

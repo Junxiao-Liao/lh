@@ -20,6 +20,11 @@ pub fn user_extensions_directory(home: &Path) -> PathBuf {
     user_data_directory(home).join("extensions")
 }
 
+/// The bundled sandbox's runtime bundle and guest-image cache. Regenerable.
+pub fn sandbox_cache_directory(home: &Path) -> PathBuf {
+    user_data_directory(home).join("cache").join("sandbox")
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]

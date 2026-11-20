@@ -9,9 +9,9 @@ use std::{
 };
 
 use lh_core::{
-    ApplyModelKey, ApprovalModeKey, BashTool, ConfigurationWriter, CredentialStore,
-    FailClosedReviewer, FailClosedTrust, KeyEntry, ModelKey, ModelReference, OpenAiLogin,
-    ProviderSet, SessionId, SharedConfiguration, ThinkingKey, ToolRegistry, bootstrap,
+    ApplyModelKey, ApprovalModeKey, ConfigurationWriter, CredentialStore, FailClosedReviewer,
+    FailClosedTrust, KeyEntry, ModelKey, ModelReference, OpenAiLogin, ProviderSet, SessionId,
+    SharedConfiguration, ThinkingKey, ToolRegistry, bootstrap,
 };
 use tokio::sync::mpsc;
 
@@ -86,8 +86,7 @@ impl Handles {
             self.login.clone(),
         )
         .map_err(|error| error.to_string())?;
-        let mut tools = ToolRegistry::new();
-        tools.register(Arc::new(BashTool::new(&self.workspace_root, id.as_str())));
+        let tools = ToolRegistry::new();
         let apply = match ApplyModelKey::resolve(self.writer.configuration()) {
             Some(reference) => {
                 let (declaration, _model_id) = self

@@ -41,6 +41,7 @@ pub struct ApprovalGate {
     decisions: ApprovalDecisions,
     reviewer: Arc<dyn Reviewer>,
     answerer: Arc<dyn Answerer>,
+    location: ExecutionLocation,
 }
 
 impl ApprovalGate {
@@ -57,6 +58,7 @@ impl ApprovalGate {
             workspace_root,
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
+            location: ExecutionLocation::Host,
         }
     }
 
@@ -67,6 +69,13 @@ impl ApprovalGate {
 
     pub fn with_answerer(mut self, answerer: Arc<dyn Answerer>) -> Self {
         self.answerer = answerer;
+        self
+    }
+
+    /// Where the gated actions will run. The bundled release sets `Sandbox`;
+    /// it also restricts harness-state writes to once/session scopes.
+    pub fn with_location(mut self, location: ExecutionLocation) -> Self {
+        self.location = location;
         self
     }
 
@@ -246,6 +255,22 @@ impl ApprovalGate {
         }
     }
 
+    /// A write under the workspace's `.agents/` in the bundled release. The
+    /// guest mounts that tree read-only, so a write needs a reviewed grant and
+    /// only once/session scopes are offered.
+    fn is_harness_state_write(&self, action: &Action) -> bool {
+        if self.location != ExecutionLocation::Sandbox {
+            return false;
+        }
+        match action {
+            Action::PathWrite(write) => {
+                let agents = crate::project_state::project_agents_directory(&self.workspace_root);
+                write.path.starts_with(agents)
+            }
+            _ => false,
+        }
+    }
+
     async fn load_grants(&self) -> Result<Vec<GrantRecord>, StoreFailure> {
         let session_rows = self
             .session_grants
@@ -288,15 +313,19 @@ impl ApprovalGate {
                 GrantKey::for_action(action, prepared.tokens.as_ref(), &[])
             }
         };
-        let scopes: &[GrantScope] = if grant_key.is_ok() {
-            &[GrantScope::Once, GrantScope::Session, GrantScope::Project]
-        } else {
+        let scopes: &[GrantScope] = if !grant_key.is_ok() {
             &[GrantScope::Once]
+        } else if self.is_harness_state_write(action) {
+            // A project-scope row would persist in the very database the guest
+            // is asking to write and outlive the review.
+            &[GrantScope::Once, GrantScope::Session]
+        } else {
+            &[GrantScope::Once, GrantScope::Session, GrantScope::Project]
         };
         let prompt = ApprovalPrompt {
             action,
             verdict,
-            location: ExecutionLocation::Host,
+            location: self.location,
             scopes,
             grant_key: grant_key.as_ref().ok(),
         };

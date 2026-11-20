@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use lh_core::ExecutionLocation;
+
 use std::{
     fs,
     path::PathBuf,
@@ -155,6 +157,7 @@ async fn every_execution_and_effect_outcome_round_trips_through_storage() {
     for (i, execution_outcome) in executions.iter().enumerate() {
         for (j, effect_outcome) in effects.iter().enumerate() {
             let result = ToolResult {
+                execution_location: ExecutionLocation::Host,
                 call_id: format!("call-{i}-{j}"),
                 tool_name: "bash".into(),
                 operation: format!("run {i}-{j}"),
@@ -212,6 +215,7 @@ async fn output_file_reference_round_trips_and_resolves() {
         created_at: TimestampMs(10),
     };
     let result = ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: "call-1".into(),
         tool_name: "bash".into(),
         operation: "cargo test".into(),
@@ -272,6 +276,7 @@ async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
         arguments: "{}".into(),
     };
     let result = ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: "call-9".into(),
         tool_name: "read".into(),
         operation: "src/lib.rs".into(),
@@ -350,6 +355,7 @@ async fn a_corrupt_tool_result_payload_fails_with_its_entry_ordinal() {
 async fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
     let fixture = Fixture::new();
     let result = ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: "call-9".into(),
         tool_name: "bash".into(),
         operation: "cargo test".into(),
@@ -387,6 +393,7 @@ async fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
 async fn an_output_file_reference_without_a_registered_record_still_renders() {
     let fixture = Fixture::new();
     let result = ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: "call-1".into(),
         tool_name: "bash".into(),
         operation: "cargo test".into(),

@@ -106,7 +106,15 @@ impl SessionBridge {
                 Err(error) => TurnOutcome::Failed(error.to_string()),
             };
             turn_running.store(false, Ordering::SeqCst);
-            let _ = engine_tx.send(EngineMessage::TurnFinished { session, outcome });
+            #[cfg(feature = "bundled")]
+            let sandbox_summary = runner.sandbox_cached_range().map(|range| range.summary());
+            #[cfg(not(feature = "bundled"))]
+            let sandbox_summary = None;
+            let _ = engine_tx.send(EngineMessage::TurnFinished {
+                session,
+                outcome,
+                sandbox_summary,
+            });
         });
     }
 

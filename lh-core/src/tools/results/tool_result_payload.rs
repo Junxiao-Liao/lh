@@ -1,3 +1,6 @@
+#[cfg(test)]
+use crate::tools::ExecutionLocation;
+
 use super::tool_result::ToolResult;
 
 pub fn tool_result_payload(result: &ToolResult) -> Result<String, serde_json::Error> {
@@ -20,6 +23,7 @@ mod tests {
 
     fn minimal_result() -> ToolResult {
         ToolResult {
+            execution_location: ExecutionLocation::Host,
             call_id: "call-1".into(),
             tool_name: "read".into(),
             operation: "src/lib.rs".into(),
@@ -51,6 +55,7 @@ mod tests {
     #[test]
     fn every_optional_field_survives_a_round_trip() {
         let result = ToolResult {
+            execution_location: ExecutionLocation::Host,
             call_id: "call-2".into(),
             tool_name: "bash".into(),
             operation: "cargo test".into(),

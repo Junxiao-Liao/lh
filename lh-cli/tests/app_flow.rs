@@ -10,8 +10,8 @@ use std::{
 use lh_cli::app::state::{EngineMessage, TurnOutcome};
 use lh_cli::engine::{ChannelEventSink, SessionBridge};
 use lh_core::{
-    BashTool, FailClosedReviewer, ModelResponse, NullEventSink, Provider, SessionCapabilities,
-    SessionId, ToolCall, ToolRegistry, UnavailableAnswerer, Usage, bootstrap,
+    FailClosedReviewer, ModelResponse, NullEventSink, Provider, SessionCapabilities, SessionId,
+    ToolCall, ToolRegistry, UnavailableAnswerer, Usage, bootstrap,
     testing::provider::{ModelRequest, ProviderError},
 };
 use tokio::sync::mpsc;
@@ -32,9 +32,8 @@ impl Workspace {
         Self { root }
     }
 
-    fn capabilities(&self, id: &str, provider: Arc<dyn Provider>, events: Arc<dyn lh_core::EventSink>) -> SessionCapabilities {
-        let mut tools = ToolRegistry::new();
-        tools.register(Arc::new(BashTool::new(&self.root, id)));
+    fn capabilities(&self, _id: &str, provider: Arc<dyn Provider>, events: Arc<dyn lh_core::EventSink>) -> SessionCapabilities {
+        let tools = ToolRegistry::new();
         SessionCapabilities {
             provider,
             reviewer: Arc::new(FailClosedReviewer),
@@ -187,8 +186,7 @@ async fn interrupt_stops_a_running_turn() {
     };
     let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
     let events = Arc::new(ChannelEventSink::new("interrupt", engine_tx.clone()));
-    let mut tools = ToolRegistry::new();
-    tools.register(Arc::new(BashTool::new(&workspace.root, "interrupt")));
+    let tools = ToolRegistry::new();
     let capabilities = SessionCapabilities {
         provider: Arc::new(provider),
         reviewer: Arc::new(AllowReviewer),

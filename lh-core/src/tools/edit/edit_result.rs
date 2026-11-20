@@ -1,3 +1,5 @@
+use crate::tools::ExecutionLocation;
+
 use crate::{
     provider::ToolCall,
     tools::results::{
@@ -88,6 +90,7 @@ fn result(
     output_unavailable: bool,
 ) -> ToolResult {
     ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
         operation,

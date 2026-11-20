@@ -41,6 +41,13 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) {
         );
         frame.render_widget(Paragraph::new(lines), regions.transcript);
 
+        #[cfg(feature = "bundled")]
+        let sandbox = Some(match &session.sandbox_summary {
+            Some(summary) => format!("{} {}", rust_i18n::t!("status.sandbox_on"), summary),
+            None => rust_i18n::t!("status.sandbox_on").to_string(),
+        });
+        #[cfg(not(feature = "bundled"))]
+        let sandbox = None;
         let info = StatusInfo {
             mode: state.mode.clone(),
             model: session.model.clone(),
@@ -48,6 +55,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) {
             running: session.running_turn,
             elapsed_ms: session.turn_started_ms.map(|start| crate::engine::now_ms().0.saturating_sub(start) as u64).unwrap_or(0),
             queued: session.queued,
+            sandbox,
         };
         frame.render_widget(
             Paragraph::new(status_line(&info, regions.status.width as usize, &state.theme)),

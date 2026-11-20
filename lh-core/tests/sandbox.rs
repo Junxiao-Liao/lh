@@ -1,0 +1,415 @@
+#![cfg(feature = "sandbox")]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+//! The bundled sandbox's guest boundary, proven against a real microVM. These
+//! checks require `/dev/kvm` and the microsandbox runtime; without KVM they
+//! report a skip and pass trivially. Run with `--features sandbox`. The runtime
+//! and guest image cache in the user cache directory, shared across fixtures
+//! and runs; the first run downloads them.
+
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use lh_core::{
+    SharedConfiguration, bootstrap,
+    testing::{
+        configuration::WriteScope,
+        entry_tree::{EntryKind, EntryTree},
+        project_state::{ensure_state_tree, sandbox_cache_directory, sessions_directory},
+        provider::ToolCall,
+        sandbox::{AccessGrants, GuestBashExecutor, GuestFileAccess, SessionSandbox},
+        store::{SessionId, TimestampMs},
+        tools::{
+            ApprovalGate, BashExecutor, BashRequest, CommandEnvironment, DEFAULT_OUTPUT_LIMITS,
+            ExecutionLocation, FileAccess, RawExit, tool_call_payload,
+        },
+    },
+};
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+fn kvm_available() -> bool {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/kvm")
+        .is_ok()
+}
+
+struct NoGrants;
+
+#[async_trait::async_trait]
+impl AccessGrants for NoGrants {
+    async fn readable_paths(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
+    async fn harness_write(&self) -> bool {
+        false
+    }
+    async fn egress_hosts(&self) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+struct Fixture {
+    root: PathBuf,
+    configuration: SharedConfiguration,
+    sandbox: Arc<SessionSandbox>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!("lh-sbx-{}-{time}-{serial}", std::process::id()));
+        let root = base.join("work");
+        std::fs::create_dir_all(&root).unwrap();
+        ensure_state_tree(&root).unwrap();
+        let home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_owned()));
+        let configuration =
+            SharedConfiguration::new(lh_core::Configuration::default());
+        let sandbox = Arc::new(SessionSandbox::new(
+            root.clone(),
+            format!("sbx{serial}"),
+            sandbox_cache_directory(&home),
+            configuration.clone(),
+            Arc::new(NoGrants),
+        ));
+        Self { root, configuration, sandbox }
+    }
+
+    /// Write configuration rows through the real writer and replace the shared
+    /// snapshot, so the next guest start resolves them.
+    async fn set_rows(&self, rows: &[(&str, &str)]) {
+        let home = self.root.parent().unwrap().join("config-home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut writer = bootstrap::open_configuration_writer(
+            bootstrap::open_project_database(&self.root),
+            bootstrap::open_user_database(&home),
+            Vec::new(),
+        )
+        .await
+        .unwrap();
+        for (key, value) in rows {
+            writer
+                .set(key, value, WriteScope::Project, TimestampMs(0))
+                .await
+                .unwrap();
+        }
+        self.configuration.replace(writer.configuration().clone());
+    }
+
+    /// Run as the guest user, the same way the bundled executor dispatches.
+    async fn run(&self, command: &str) -> (i32, String) {
+        let guest = self.sandbox.guest().await.unwrap();
+        let workspace = self.root.display().to_string();
+        let user = self.sandbox.host_user().to_owned();
+        let output = guest
+            .exec_with("bash", move |exec| {
+                exec.args(["-c", command])
+                    .cwd(workspace)
+                    .user(user)
+                    .stdin_null()
+            })
+            .await
+            .unwrap();
+        let code = output.status().code;
+        let text = format!(
+            "{}{}",
+            output.stdout().unwrap_or_default(),
+            output.stderr().unwrap_or_default()
+        );
+        (code, text)
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.root.parent().unwrap());
+    }
+}
+
+macro_rules! require_kvm {
+    () => {
+        if !kvm_available() {
+            eprintln!("skipped: /dev/kvm is not available");
+            return;
+        }
+    };
+}
+
+#[tokio::test]
+async fn a_guest_command_runs_and_workspace_reads_and_writes_work() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let (code, text) = fixture.run("echo hello-from-guest").await;
+    assert_eq!(code, 0, "guest echo failed: {text}");
+    assert!(text.contains("hello-from-guest"));
+    std::fs::write(fixture.root.join("host-file.txt"), "host-data").unwrap();
+    let (code, text) = fixture.run("cat host-file.txt").await;
+    assert_eq!(code, 0, "guest workspace read failed: {text}");
+    assert!(text.contains("host-data"));
+    let (code, text) = fixture.run("touch created-in-guest.txt").await;
+    assert_eq!(code, 0, "guest workspace write failed: {text}");
+    assert!(fixture.root.join("created-in-guest.txt").exists());
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn a_host_path_outside_the_workspace_is_not_visible_without_a_grant() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let secret = std::env::temp_dir().join(format!("lh-sbx-secret-{}", std::process::id()));
+    std::fs::write(&secret, "host-secret").unwrap();
+    let (code, text) = fixture
+        .run(&format!("cat {}", secret.display()))
+        .await;
+    assert_ne!(code, 0, "the host file must not be readable: {text}");
+    assert!(!text.contains("host-secret"));
+    let _ = std::fs::remove_file(&secret);
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn the_agents_tree_is_read_only_in_the_guest() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let (code, _) = fixture.run("touch .agents/probe-write").await;
+    assert_ne!(code, 0, "a guest write under .agents must fail");
+    assert!(!fixture.root.join(".agents/probe-write").exists());
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn a_once_read_grant_exposes_the_path_read_only() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let outside = std::env::temp_dir().join(format!("lh-sbx-grant-{}", std::process::id()));
+    std::fs::write(&outside, "granted-content").unwrap();
+    let (code, _) = fixture.run(&format!("cat {}", outside.display())).await;
+    assert_ne!(code, 0, "not readable before the grant");
+    fixture
+        .sandbox
+        .grant_once_paths(std::slice::from_ref(&outside))
+        .await;
+    let (code, text) = fixture.run(&format!("cat {}", outside.display())).await;
+    assert_eq!(code, 0);
+    assert!(text.contains("granted-content"));
+    let (write_code, _) = fixture
+        .run(&format!("echo more >> {}", outside.display()))
+        .await;
+    assert_ne!(write_code, 0, "the granted path must be read-only");
+    let _ = std::fs::remove_file(&outside);
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn the_guest_home_is_guest_local_and_holds_no_host_dotfiles() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let user = fixture.sandbox.host_user().to_owned();
+    let (code, text) = fixture
+        .run(&format!("test -e /home/{user}/.ssh && echo present"))
+        .await;
+    assert!(
+        !text.contains("present"),
+        "the guest home must not carry host dotfiles"
+    );
+    let _ = code;
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn a_vm_death_leaves_the_next_call_a_fresh_guest() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let (code, _) = fixture.run("echo first").await;
+    assert_eq!(code, 0);
+    let guest = fixture.sandbox.guest().await.unwrap();
+    guest.kill().await.unwrap();
+    fixture.sandbox.invalidate().await;
+    let (code, text) = fixture.run("echo second").await;
+    assert_eq!(code, 0);
+    assert!(text.contains("second"));
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn guest_file_writes_land_owned_by_the_guest_user() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let files = GuestFileAccess::new(Arc::clone(&fixture.sandbox));
+    let path = fixture.root.join("tool-written.txt");
+    files.write_atomic(&path, b"tool-data").await.unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"tool-data");
+    let bytes = files.read_bytes(&path).await.unwrap();
+    assert_eq!(bytes, b"tool-data");
+    let (code, text) = fixture
+        .run("cat tool-written.txt && echo more >> tool-written.txt && echo append-ok")
+        .await;
+    assert_eq!(
+        code, 0,
+        "the guest user must be able to modify a tool-written file: {text}"
+    );
+    assert!(text.contains("append-ok"));
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn the_seeded_git_identity_commits_in_the_workspace() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    fixture
+        .set_rows(&[
+            ("sandbox.git_name", "Sandbox Tester"),
+            ("sandbox.git_email", "tester@example.invalid"),
+        ])
+        .await;
+    let (code, text) = fixture
+        .run(
+            "git init identity-repo >/dev/null 2>&1 && cd identity-repo \
+             && git commit --allow-empty -m seeded >/dev/null 2>&1 \
+             && git log -1 --format='%an <%ae>'",
+        )
+        .await;
+    assert_eq!(
+        code, 0,
+        "the guest user must be able to commit in the workspace: {text}"
+    );
+    assert!(text.contains("Sandbox Tester <tester@example.invalid>"));
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn tmp_scratch_is_tmpfs_and_discarded_with_the_vm() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let (code, text) = fixture.run("stat -f -c %T /tmp").await;
+    assert_eq!(code, 0);
+    assert_eq!(text.trim(), "tmpfs");
+    let (code, _) = fixture.run("touch /tmp/lh-scratch-probe").await;
+    assert_eq!(code, 0);
+    let guest = fixture.sandbox.guest().await.unwrap();
+    guest.kill().await.unwrap();
+    fixture.sandbox.invalidate().await;
+    let (_, text) = fixture
+        .run("test -e /tmp/lh-scratch-probe && echo survived")
+        .await;
+    assert!(!text.contains("survived"), "scratch must not survive the VM");
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn an_unapproved_egress_destination_is_denied_before_dispatch() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let database = bootstrap::open_session(
+        &sessions_directory(&fixture.root),
+        &SessionId::new("sbxegress").unwrap(),
+        TimestampMs(0),
+    )
+    .await
+    .unwrap();
+    let entries = EntryTree::new(&database);
+    let call = ToolCall {
+        call_id: "call-egress".into(),
+        tool_name: "bash".into(),
+        arguments: "{}".into(),
+    };
+    let call_entry = entries
+        .append(
+            EntryKind::ToolCall,
+            &tool_call_payload(&call).unwrap(),
+            TimestampMs(1),
+        )
+        .await
+        .unwrap()
+        .ordinal;
+    let gate = ApprovalGate::new(
+        &fixture.root,
+        &database,
+        bootstrap::open_project_grants(bootstrap::open_project_database(&fixture.root)),
+    )
+    .with_location(ExecutionLocation::Sandbox);
+    let executor = GuestBashExecutor::new(Arc::clone(&fixture.sandbox));
+    let run = executor
+        .run(BashRequest {
+            command: "curl -fsSL https://example.com/probe".to_owned(),
+            working_directory: fixture.root.clone(),
+            timeout: Duration::from_secs(30),
+            interrupt: Arc::new(AtomicBool::new(false)),
+            spool_path: fixture.root.join("egress-spool"),
+            limits: DEFAULT_OUTPUT_LIMITS,
+            environment: CommandEnvironment::Inherited,
+            progress: Arc::new(|_| {}),
+            approval: gate.approver(),
+            call_entry,
+            now: TimestampMs(2),
+        })
+        .await;
+    match run.exit {
+        RawExit::Denied { reason } => assert!(!reason.is_empty()),
+        other => panic!("expected a denied result, got {other:?}"),
+    }
+    assert!(
+        fixture.sandbox.cached_range().is_none(),
+        "a denied command must not start the VM"
+    );
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn the_vm_allowlist_denies_unlisted_hosts_and_permits_listed_ones() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let probe = "python3 -c 'import urllib.request, sys; urllib.request.urlopen(sys.argv[1], timeout=8)'";
+    let (code, _) = fixture.run(&format!("{probe} https://example.com")).await;
+    assert_ne!(code, 0, "an unlisted host must not be reachable");
+    let (code, _) = fixture
+        .run(&format!("{probe} http://169.254.169.254/latest/meta-data/"))
+        .await;
+    assert_ne!(code, 0, "the metadata route must be denied");
+    fixture.set_rows(&[("sandbox.egress", "example.com")]).await;
+    let (code, text) = fixture.run(&format!("{probe} https://example.com")).await;
+    assert_eq!(code, 0, "a listed host must be reachable: {text}");
+    let (code, _) = fixture
+        .run(&format!("{probe} http://169.254.169.254/latest/meta-data/"))
+        .await;
+    assert_ne!(code, 0, "the metadata route stays denied with an allowlist");
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn no_host_credential_reaches_the_guest() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let marker = "lh-sbx-credential-probe-value";
+    unsafe { std::env::set_var("LH_SBX_CREDENTIAL_PROBE", marker) };
+    let (code, text) = fixture.run("env").await;
+    assert_eq!(code, 0);
+    assert!(
+        !text.contains(marker),
+        "the harness environment must not enter the guest"
+    );
+    let (_, text) = fixture
+        .run(
+            "for p in .ssh .npmrc .netrc .aws .config/gcloud .git-credentials; do \
+             test -e \"$HOME/$p\" && echo \"present:$p\"; done; true",
+        )
+        .await;
+    assert!(
+        !text.contains("present:"),
+        "credential files must be absent from the guest home: {text}"
+    );
+    unsafe { std::env::remove_var("LH_SBX_CREDENTIAL_PROBE") };
+    fixture.sandbox.stop().await;
+}

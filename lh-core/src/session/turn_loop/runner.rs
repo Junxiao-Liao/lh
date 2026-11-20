@@ -1,3 +1,5 @@
+use crate::tools::ExecutionLocation;
+
 use std::{
     num::NonZeroU16,
     sync::{Arc, atomic::Ordering},
@@ -180,10 +182,14 @@ impl SessionRunner {
                     turn_index += 1;
                     completed.push(turn);
                     if self.engine.interrupt_state.load(Ordering::Relaxed) {
+                        super::hooks::interrupted(&self.engine).await;
                         return Err(TurnLoopError::Interrupted);
                     }
                 }
-                None => return Err(TurnLoopError::Interrupted),
+                None => {
+                    super::hooks::interrupted(&self.engine).await;
+                    return Err(TurnLoopError::Interrupted);
+                }
             }
         }
     }
@@ -193,6 +199,18 @@ impl SessionRunner {
     /// backstop that releases the VMs without the handler.
     pub async fn end_session(&self) {
         super::hooks::session_end(&self.engine).await;
+    }
+
+    /// The current desired access range, for `/config`. Bundled release only.
+    #[cfg(feature = "sandbox")]
+    pub async fn sandbox_range(&self) -> crate::sandbox::AccessRange {
+        self.engine.sandbox.access_range().await
+    }
+
+    /// The last applied range, for the status line. `None` before first use.
+    #[cfg(feature = "sandbox")]
+    pub fn sandbox_cached_range(&self) -> Option<crate::sandbox::AccessRange> {
+        self.engine.sandbox.cached_range()
     }
 
     /// Regenerates the memory index file at session start and completed
@@ -718,6 +736,7 @@ fn tool_outcome(result: &ToolResult) -> ToolOutcome {
 
 fn hook_denied_result(call: &crate::provider::ToolCall, reason: &str) -> ToolResult {
     ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
         operation: call.arguments.clone(),

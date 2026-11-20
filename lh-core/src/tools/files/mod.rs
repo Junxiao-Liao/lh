@@ -1,4 +1,5 @@
 mod diff;
+pub mod file_access;
 mod full_reads;
 mod kind;
 mod reading;
@@ -8,6 +9,7 @@ mod text;
 mod write_locks;
 
 pub use diff::{LineRun, line_runs, unified_diff};
+pub use file_access::{FileAccess, HostFileAccess};
 pub use full_reads::FullReads;
 pub use kind::{FileKind, ImageFormat, sniff};
 pub use reading::{MAX_FILE_BYTES, ReadFailure, read_bytes};

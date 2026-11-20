@@ -247,6 +247,8 @@ fn configuration_keys() -> Vec<KeyEntry> {
     keys.extend(approval::config_keys());
     keys.extend(provider::keys::config_keys());
     keys.extend(edit::config_keys());
+    #[cfg(feature = "sandbox")]
+    keys.extend(crate::sandbox::keys::config_keys());
     keys
 }
 

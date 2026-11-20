@@ -39,10 +39,18 @@ pub struct MemoryWriteAction {
     pub entry_text: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ExecutionLocation {
+    #[default]
     Host,
     Sandbox,
+}
+
+impl ExecutionLocation {
+    pub fn is_host(&self) -> bool {
+        *self == Self::Host
+    }
 }
 
 impl Action {

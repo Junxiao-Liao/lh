@@ -50,6 +50,9 @@ pub enum RawExit {
     Signaled { signal: i32 },
     Unobserved,
     SpawnFailed { source: std::io::Error },
+    /// A pre-run access review (e.g. sandbox egress) denied a resource the
+    /// command needs; the command never ran. Reported as denied, not failed.
+    Denied { reason: String },
 }
 
 pub struct RawRun {

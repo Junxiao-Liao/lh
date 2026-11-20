@@ -1,17 +1,20 @@
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use rust_i18n::t;
 
 use crate::{
-    project_state::{session_output_directory, session_output_recorded_path, write_atomic},
+    project_state::{session_output_directory, session_output_recorded_path},
     provider::ToolCall,
     tools::{
-        Action, Decision, PathWriteAction, Tool, ToolCallContext,
+        Action, Decision, ExecutionLocation, PathWriteAction, Tool, ToolCallContext,
         edit::{
             committed as file_write_committed, failed as file_write_failed,
             hashline::EditSnapshots, rejected as file_write_rejected,
         },
-        files::{self, FullReads, PathWriteLocks, ReadFailure},
+        files::{self, FileAccess, FullReads, PathWriteLocks, ReadFailure},
         results::{DEFAULT_OUTPUT_LIMITS, FileWrite, OutputFileId, ToolResult, bound_head},
         strings::{BINARY_TARGET, PATH_FAILED, WHOLE_FILE_UNREAD, WRITE_FAILED},
         write::{strings::WRITE_STALE, write_arguments},
@@ -27,6 +30,7 @@ pub struct WriteTool {
     full_reads: FullReads,
     write_locks: PathWriteLocks,
     snapshots: EditSnapshots,
+    file_access: Arc<dyn FileAccess>,
 }
 
 impl WriteTool {
@@ -36,6 +40,7 @@ impl WriteTool {
         full_reads: FullReads,
         write_locks: PathWriteLocks,
         snapshots: EditSnapshots,
+        file_access: Arc<dyn FileAccess>,
     ) -> Self {
         Self {
             workspace_root: workspace_root.to_path_buf(),
@@ -43,6 +48,7 @@ impl WriteTool {
             full_reads,
             write_locks,
             snapshots,
+            file_access,
         }
     }
 }
@@ -71,7 +77,19 @@ impl Tool for WriteTool {
         })
     }
 
+    fn execution_location(&self) -> ExecutionLocation {
+        self.file_access.location()
+    }
+
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
+        let mut result = self.execute_inner(call, context).await;
+        result.execution_location = self.file_access.location();
+        result
+    }
+}
+
+impl WriteTool {
+    async fn execute_inner(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
         let arguments = match write_arguments::parse_arguments(&call.arguments) {
             Ok(arguments) => arguments,
             Err(error) => {
@@ -149,16 +167,15 @@ impl Tool for WriteTool {
                 t!(WRITE_STALE, path = display.as_str()).to_string(),
             );
         }
-        if let Err(error) = write_atomic(&resolved, arguments.content.as_bytes()) {
+        if let Err(error) = self
+            .file_access
+            .write_atomic(&resolved, arguments.content.as_bytes())
+            .await
+        {
             return file_write_failed(
                 call,
                 display.clone(),
-                t!(
-                    WRITE_FAILED,
-                    path = display.as_str(),
-                    detail = error.to_string()
-                )
-                .to_string(),
+                t!(WRITE_FAILED, path = display.as_str(), detail = error.as_str()).to_string(),
             );
         }
         let new_revision = files::revision(arguments.content.as_bytes());
@@ -213,15 +230,12 @@ impl Tool for WriteTool {
 
 impl WriteTool {
     async fn load(&self, resolved: &Path) -> Result<Option<Vec<u8>>, String> {
-        let path = resolved.to_path_buf();
-        tokio::task::spawn_blocking(move || match files::read_bytes(&path) {
+        match self.file_access.read_bytes(resolved).await {
             Ok(bytes) => Ok(Some(bytes)),
             Err(ReadFailure::Io(source)) if source.kind() == std::io::ErrorKind::NotFound => {
                 Ok(None)
             }
             Err(failure) => Err(failure.message()),
-        })
-        .await
-        .map_err(|_| t!(super::super::strings::TASK_FAILED).to_string())?
+        }
     }
 }

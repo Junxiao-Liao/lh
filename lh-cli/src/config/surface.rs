@@ -42,10 +42,11 @@ pub struct ConfigSurface {
     pub grant_selection: Selection,
     pub edit: Option<ConfigEdit>,
     pub message: Option<String>,
+    pub sandbox_range: Option<Vec<String>>,
 }
 
 impl ConfigSurface {
-    pub fn new(keys: Vec<KeyRow>, grants: Vec<GrantEntry>) -> Self {
+    pub fn new(keys: Vec<KeyRow>, grants: Vec<GrantEntry>, sandbox_range: Option<Vec<String>>) -> Self {
         let key_labels = keys.iter().map(|row| row.name.clone()).collect();
         let grant_labels = grants
             .iter()
@@ -59,6 +60,7 @@ impl ConfigSurface {
             grant_selection: Selection::new(grant_labels),
             edit: None,
             message: None,
+            sandbox_range,
         }
     }
 

@@ -12,6 +12,8 @@ pub(crate) mod project_memory;
 pub(crate) mod project_state;
 pub(crate) mod provider;
 pub(crate) mod request_construction;
+#[cfg(feature = "sandbox")]
+pub(crate) mod sandbox;
 pub(crate) mod session;
 pub(crate) mod session_events;
 pub(crate) mod session_plan;
@@ -32,7 +34,8 @@ pub use extensions::{
 };
 pub use input_admission::InputAdmissionError;
 pub use project_state::{
-    StateError, ensure_state_tree, resolve_workspace_root, sessions_directory,
+    StateError, ensure_state_tree, resolve_workspace_root, sandbox_cache_directory,
+    sessions_directory,
 };
 pub use provider::keys::{ModelKey, ThinkingKey};
 pub use provider::{
@@ -46,6 +49,8 @@ pub use provider::{
 pub use request_construction::{
     ContextReport, ContextSection, ContextSectionKind, RequestConstructionError, UsageBaseline,
 };
+#[cfg(feature = "sandbox")]
+pub use sandbox::AccessRange;
 pub use session::{
     KindTotals, SessionError, SessionListing, SessionMetadata, SessionOwnership, UsageTotals,
     turn_loop::{
@@ -98,6 +103,10 @@ pub mod testing {
     }
     pub mod request_construction {
         pub use crate::request_construction::*;
+    }
+    #[cfg(feature = "sandbox")]
+    pub mod sandbox {
+        pub use crate::sandbox::*;
     }
     pub mod session {
         pub use crate::session::*;

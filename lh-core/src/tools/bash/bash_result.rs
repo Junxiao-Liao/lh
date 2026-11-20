@@ -1,3 +1,5 @@
+use crate::tools::ExecutionLocation;
+
 use rust_i18n::t;
 
 use crate::{
@@ -61,14 +63,17 @@ pub fn from_run(
             None,
         ),
         RawExit::SpawnFailed { .. } => (ExecutionOutcome::Failed, EffectOutcome::None, None, None),
+        RawExit::Denied { .. } => (ExecutionOutcome::Rejected, EffectOutcome::None, None, None),
     };
     let bounded_output = match &run.exit {
         RawExit::SpawnFailed { source } => {
             Some(t!(START_FAILED, source = source.to_string().as_str()).to_string())
         }
+        RawExit::Denied { reason } => Some(reason.clone()),
         _ => bounded.text,
     };
     ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
         operation: arguments.command.clone(),

@@ -2,6 +2,8 @@
 //! event to the extension VM and maps the handler's result to the ordinary tool
 //! result shape. Its effects pass the approval gate through the dispatcher.
 
+use crate::tools::ExecutionLocation;
+
 use std::{path::PathBuf, sync::Arc};
 
 use crate::{
@@ -107,6 +109,7 @@ fn result_from_value(call: &ToolCall, name: &str, value: &Sexpr) -> ToolResult {
         .to_owned();
     match tag {
         Some("ok") => ToolResult {
+            execution_location: ExecutionLocation::Host,
             call_id: call.call_id.clone(),
             tool_name: name.to_owned(),
             operation: call.arguments.clone(),
@@ -129,6 +132,7 @@ fn result_from_value(call: &ToolCall, name: &str, value: &Sexpr) -> ToolResult {
 
 fn failed_result(call: &ToolCall, name: &str, message: &str) -> ToolResult {
     ToolResult {
+        execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: name.to_owned(),
         operation: call.arguments.clone(),

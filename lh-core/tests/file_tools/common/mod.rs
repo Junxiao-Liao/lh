@@ -12,8 +12,8 @@ use lh_core::{
     testing::{
         entry_tree::{EntryKind, EntryTree},
         tools::{
-            ApprovalGate, EditSnapshots, EditTool, FullReads, OutputRecorder, PathWriteLocks,
-            ReadTool, WriteTool, tool_call_payload,
+            ApprovalGate, EditSnapshots, EditTool, FullReads, HostFileAccess, OutputRecorder,
+            PathWriteLocks, ReadTool, WriteTool, tool_call_payload,
         },
     },
 };
@@ -116,6 +116,7 @@ impl Fixture {
             self.configuration.clone(),
             self.full_reads.clone(),
             self.snapshots.clone(),
+            Arc::new(HostFileAccess),
         )
     }
 
@@ -129,6 +130,7 @@ impl Fixture {
             self.snapshots.clone(),
             apply_provider,
             "stub/apply".to_owned(),
+            Arc::new(HostFileAccess),
         )
     }
 
@@ -139,6 +141,7 @@ impl Fixture {
             self.full_reads.clone(),
             self.locks.clone(),
             self.snapshots.clone(),
+            Arc::new(HostFileAccess),
         )
     }
 

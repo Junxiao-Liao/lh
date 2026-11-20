@@ -7,10 +7,10 @@ use rust_i18n::t;
 
 use crate::{
     configuration::SharedConfiguration,
-    project_state::{session_output_directory, session_output_recorded_path, write_atomic},
+    project_state::{session_output_directory, session_output_recorded_path},
     provider::{Provider, ToolCall},
     tools::{
-        Action, Decision, PathWriteAction, Tool, ToolCallContext,
+        Action, Decision, ExecutionLocation, PathWriteAction, Tool, ToolCallContext,
         edit::{
             edit_arguments::{self, EditArguments},
             exact::{self, Replacement},
@@ -20,7 +20,7 @@ use crate::{
             patch::{self, FilePatch},
             search_replace,
         },
-        files::{self, FileText, FullReads, PathWriteLocks, ReadFailure},
+        files::{self, FileAccess, FileText, FullReads, PathWriteLocks, ReadFailure},
         results::{DEFAULT_OUTPUT_LIMITS, FileWrite, OutputFileId, ToolResult, bound_head},
         strings::{BINARY_TARGET, WRITE_FAILED},
     },
@@ -40,6 +40,7 @@ pub struct EditTool {
     snapshots: EditSnapshots,
     apply_provider: Arc<dyn Provider>,
     apply_model: String,
+    file_access: Arc<dyn FileAccess>,
 }
 
 impl EditTool {
@@ -53,6 +54,7 @@ impl EditTool {
         snapshots: EditSnapshots,
         apply_provider: Arc<dyn Provider>,
         apply_model: String,
+        file_access: Arc<dyn FileAccess>,
     ) -> Self {
         Self {
             workspace_root: workspace_root.to_path_buf(),
@@ -63,6 +65,7 @@ impl EditTool {
             snapshots,
             apply_provider,
             apply_model,
+            file_access,
         }
     }
 }
@@ -211,7 +214,19 @@ impl Tool for EditTool {
         }
     }
 
+    fn execution_location(&self) -> ExecutionLocation {
+        self.file_access.location()
+    }
+
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
+        let mut result = self.execute_inner(call, context).await;
+        result.execution_location = self.file_access.location();
+        result
+    }
+}
+
+impl EditTool {
+    async fn execute_inner(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
         let mode = EditModeKey::resolve(&self.configuration.get());
         let arguments = match edit_arguments::parse_arguments(mode, &call.arguments) {
             Ok(arguments) => arguments,
@@ -311,7 +326,7 @@ impl EditTool {
     }
 
     async fn prepare(&self, call: &ToolCall, target: Target) -> Result<Prepared, Box<ToolResult>> {
-        let bytes = match read_existing(&target.resolved).await {
+        let bytes = match self.read_existing(&target.resolved).await {
             Ok(bytes) => bytes,
             Err(message) => {
                 return Err(Box::new(edit_result::failed(
@@ -478,7 +493,7 @@ impl EditTool {
         let mut notices = String::new();
         for file in prepared {
             let _guard = self.write_locks.lock(&file.target.resolved).await;
-            let current = read_existing(&file.target.resolved).await;
+            let current = self.read_existing(&file.target.resolved).await;
             let current_revision = match &current {
                 Ok(Some(bytes)) => Some(files::revision(bytes)),
                 _ => None,
@@ -504,11 +519,12 @@ impl EditTool {
                 continue;
             }
             let outcome = if file.delete {
-                std::fs::remove_file(&file.target.resolved).map_err(|error| error.to_string())
+                self.file_access.remove(&file.target.resolved).await
             } else {
                 let bytes = files::encode(&file.original, &file.new_text);
-                write_atomic(&file.target.resolved, &bytes)
-                    .map_err(|error| error.to_string())
+                self.file_access
+                    .write_atomic(&file.target.resolved, &bytes)
+                    .await
             };
             let committed = outcome.is_ok();
             if let Err(detail) = outcome {
@@ -610,13 +626,14 @@ impl EditTool {
     }
 }
 
-async fn read_existing(path: &Path) -> Result<Option<Vec<u8>>, String> {
-    let path = path.to_path_buf();
-    tokio::task::spawn_blocking(move || match files::read_bytes(&path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(ReadFailure::Io(source)) if source.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(failure) => Err(failure.message()),
-    })
-    .await
-    .map_err(|_| t!(super::super::strings::TASK_FAILED).to_string())?
+impl EditTool {
+    async fn read_existing(&self, path: &Path) -> Result<Option<Vec<u8>>, String> {
+        match self.file_access.read_bytes(path).await {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(ReadFailure::Io(source)) if source.kind() == std::io::ErrorKind::NotFound => {
+                Ok(None)
+            }
+            Err(failure) => Err(failure.message()),
+        }
+    }
 }

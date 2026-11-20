@@ -8,6 +8,8 @@ mod interrupt;
 mod plan_updates;
 mod recovery;
 mod runner;
+#[cfg(feature = "sandbox")]
+mod sandbox_grants;
 mod side_request;
 mod strings;
 mod submit;

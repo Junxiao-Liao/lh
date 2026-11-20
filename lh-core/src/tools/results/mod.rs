@@ -13,6 +13,7 @@ mod tool_result_rendering;
 mod tool_result_status;
 
 pub use error::OutputFileError;
+pub use crate::tools::approval::ExecutionLocation;
 pub use file_results::{FileWrite, ImageRecord, ServedFile};
 pub use output_bounds::{
     BoundedOutput, DEFAULT_OUTPUT_LIMITS, OutputLimits, bound_head, bound_output,

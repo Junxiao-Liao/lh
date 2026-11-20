@@ -214,7 +214,14 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 Some(session_grants) => config::load_grants(&handles.project_grants, &session_grants).await,
                 None => config::load_project_grants(&handles.project_grants).await,
             };
-            let _ = handles.engine_tx.send(EngineMessage::ConfigLoaded { keys, grants });
+            #[cfg(feature = "bundled")]
+            let sandbox_range = match state.tabs.active_id().and_then(|id| handles.bridges.get(id)) {
+                Some(bridge) => Some(bridge.runner().sandbox_range().await.full_lines()),
+                None => None,
+            };
+            #[cfg(not(feature = "bundled"))]
+            let sandbox_range = None;
+            let _ = handles.engine_tx.send(EngineMessage::ConfigLoaded { keys, grants, sandbox_range });
         }
         Effect::LoadTree { session } => {
             let entries = load_tree(handles, &session).await;

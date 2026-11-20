@@ -19,7 +19,7 @@ fn keys() -> Vec<KeyRow> {
 
 #[test]
 fn editing_a_value_with_a_remembered_scope_writes_directly() {
-    let mut surface = ConfigSurface::new(keys(), Vec::new());
+    let mut surface = ConfigSurface::new(keys(), Vec::new(), None);
     surface.start_edit();
     surface.edit_input("light");
     let outcome = surface.confirm_value(Some(WriteScope::Global));
@@ -35,7 +35,7 @@ fn editing_a_value_with_a_remembered_scope_writes_directly() {
 
 #[test]
 fn editing_without_a_remembered_scope_asks_for_the_scope() {
-    let mut surface = ConfigSurface::new(keys(), Vec::new());
+    let mut surface = ConfigSurface::new(keys(), Vec::new(), None);
     surface.start_edit();
     let outcome = surface.confirm_value(None);
     assert!(matches!(outcome, ConfigOutcome::None));
@@ -46,7 +46,7 @@ fn editing_without_a_remembered_scope_asks_for_the_scope() {
 
 #[test]
 fn cancel_closes_the_edit_then_the_surface() {
-    let mut surface = ConfigSurface::new(keys(), Vec::new());
+    let mut surface = ConfigSurface::new(keys(), Vec::new(), None);
     surface.start_edit();
     assert!(matches!(surface.cancel(), ConfigOutcome::None));
     assert!(surface.edit.is_none());

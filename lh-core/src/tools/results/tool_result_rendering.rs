@@ -1,3 +1,6 @@
+#[cfg(test)]
+use crate::tools::ExecutionLocation;
+
 use rust_i18n::t;
 
 use super::{
@@ -101,6 +104,7 @@ mod tests {
         output_file: Option<OutputFileReference>,
     ) -> ToolResult {
         ToolResult {
+            execution_location: ExecutionLocation::Host,
             call_id: "call-1".into(),
             tool_name: "bash".into(),
             operation: "cargo test".into(),

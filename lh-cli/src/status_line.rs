@@ -18,11 +18,15 @@ pub struct StatusInfo {
     pub running: bool,
     pub elapsed_ms: u64,
     pub queued: usize,
+    pub sandbox: Option<String>,
 }
 
 pub fn status_line(info: &StatusInfo, width: usize, theme: &Theme) -> Line<'static> {
     let mut segments: Vec<(u8, String)> = Vec::new();
     segments.push((0, info.mode.clone()));
+    if let Some(sandbox) = &info.sandbox {
+        segments.push((0, sandbox.clone()));
+    }
     if info.running {
         segments.push((1, format!("running · {}", format_elapsed(info.elapsed_ms))));
     }

@@ -38,11 +38,17 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             apply_session_event(state, &session, event);
             Vec::new()
         }
-        EngineMessage::TurnFinished { session, outcome } => {
+        EngineMessage::TurnFinished { session, outcome, sandbox_summary } => {
             if let Some(session_state) = state.sessions.get_mut(&session) {
                 session_state.running_turn = false;
                 session_state.turn_started_ms = None;
                 session_state.queued = 0;
+                #[cfg(feature = "bundled")]
+                {
+                    session_state.sandbox_summary = sandbox_summary;
+                }
+                #[cfg(not(feature = "bundled"))]
+                let _ = sandbox_summary;
                 match outcome {
                     TurnOutcome::Failed(error) => {
                         session_state.transcript.push(Block::System { text: error });
@@ -75,8 +81,8 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             }
             Vec::new()
         }
-        EngineMessage::ConfigLoaded { keys, grants } => {
-            state.overlay = Some(Overlay::Config(Box::new(crate::config::ConfigSurface::new(keys, grants))));
+        EngineMessage::ConfigLoaded { keys, grants, sandbox_range } => {
+            state.overlay = Some(Overlay::Config(Box::new(crate::config::ConfigSurface::new(keys, grants, sandbox_range))));
             Vec::new()
         }
         EngineMessage::SubscriptionUrl { provider, url } => {
