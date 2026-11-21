@@ -1,6 +1,6 @@
-//! The host effect dispatcher: performs a declared primitive for a VM request,
-//! passing mutations through the approval gate. Effects need a tool-call audit
-//! entry, so a hook context (no entry) fails closed.
+//! The host effect dispatcher: performs a declared primitive for a bound
+//! function call, passing mutations through the approval gate. Effects need a
+//! tool-call audit entry, so a hook context (no entry) fails closed.
 
 use std::{
     fs,
@@ -11,13 +11,14 @@ use std::{
 };
 
 use rust_i18n::t;
+use serde_json::{Value as Json, json};
 
 use crate::session_events::ToolProgress;
 use crate::{
     entry_tree::EntryOrdinal,
     extensions::{
+        lua::EffectHandler,
         manifest::Primitive,
-        scheme::{EffectHandler, sexpr::Sexpr},
         strings::{
             EFFECT_DENIED, EFFECT_FAILED, EFFECT_UNAVAILABLE, EFFECT_UNDECLARED,
             FETCH_UNIMPLEMENTED,
@@ -71,7 +72,7 @@ impl<'a> EffectDispatcher<'a> {
 
 #[async_trait::async_trait]
 impl EffectHandler for EffectDispatcher<'_> {
-    async fn handle(&mut self, primitive: &str, arguments: &Sexpr) -> Result<Sexpr, String> {
+    async fn handle(&mut self, primitive: &str, arguments: &Json) -> Result<Json, String> {
         let parsed = Primitive::from_name(primitive)
             .ok_or_else(|| t!(EFFECT_UNDECLARED, name = primitive).to_string())?;
         if !self.declared.contains(&parsed) {
@@ -84,23 +85,23 @@ impl EffectHandler for EffectDispatcher<'_> {
             .context
             .as_ref()
             .ok_or_else(|| t!(EFFECT_UNAVAILABLE, name = primitive).to_string())?;
-        let items = arguments.as_list().unwrap_or(&[]);
+        let items = arguments.as_array().map(Vec::as_slice).unwrap_or(&[]);
         match parsed {
             Primitive::Exec => self.exec(context, items).await,
             Primitive::ReadFile => self.read_file(context, items).await,
             Primitive::WriteFile => self.write_file(context, items).await,
             Primitive::Log => log(items),
-            Primitive::Time => Ok(Sexpr::Integer(context.now.0)),
+            Primitive::Time => Ok(json!(context.now.0)),
             Primitive::Fetch => Err(t!(FETCH_UNIMPLEMENTED).to_string()),
         }
     }
 }
 
 impl EffectDispatcher<'_> {
-    async fn exec(&self, context: &EffectContext<'_>, items: &[Sexpr]) -> Result<Sexpr, String> {
+    async fn exec(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
         let command = items
             .first()
-            .and_then(Sexpr::as_str)
+            .and_then(Json::as_str)
             .ok_or_else(|| "exec needs a command string".to_owned())?;
         let action = Action::Command(CommandAction {
             command: command.to_owned(),
@@ -138,20 +139,14 @@ impl EffectDispatcher<'_> {
             _ => -1,
         };
         let output = String::from_utf8_lossy(run.tail.window()).into_owned();
-        Ok(Sexpr::List(vec![
-            Sexpr::List(vec![
-                Sexpr::symbol("exit-code"),
-                Sexpr::Integer(exit_code as i64),
-            ]),
-            Sexpr::List(vec![Sexpr::symbol("output"), Sexpr::string(&output)]),
-        ]))
+        Ok(json!({"exit_code": exit_code, "output": output}))
     }
 
     async fn read_file(
         &self,
         context: &EffectContext<'_>,
-        items: &[Sexpr],
-    ) -> Result<Sexpr, String> {
+        items: &[Json],
+    ) -> Result<Json, String> {
         let path = resolve_path(&context.workspace_root, items)?;
         let action = Action::PathRead(PathReadAction {
             path: path.clone(),
@@ -177,18 +172,18 @@ impl EffectDispatcher<'_> {
                 )
                 .to_string()
             })?;
-        Ok(Sexpr::string(&content))
+        Ok(Json::String(content))
     }
 
     async fn write_file(
         &self,
         context: &EffectContext<'_>,
-        items: &[Sexpr],
-    ) -> Result<Sexpr, String> {
+        items: &[Json],
+    ) -> Result<Json, String> {
         let path = resolve_path(&context.workspace_root, items)?;
         let content = items
             .get(1)
-            .and_then(Sexpr::as_str)
+            .and_then(Json::as_str)
             .ok_or_else(|| "write-file needs content".to_owned())?;
         let action = Action::PathWrite(PathWriteAction {
             path: path.clone(),
@@ -204,23 +199,23 @@ impl EffectDispatcher<'_> {
             )
             .to_string()
         })?;
-        Ok(Sexpr::symbol("ok"))
+        Ok(Json::Bool(true))
     }
 }
 
-fn log(items: &[Sexpr]) -> Result<Sexpr, String> {
+fn log(items: &[Json]) -> Result<Json, String> {
     let message = items
         .first()
-        .and_then(Sexpr::as_str)
+        .and_then(Json::as_str)
         .ok_or_else(|| "log needs a message".to_owned())?;
     eprintln!("[extension] {message}");
-    Ok(Sexpr::symbol("ok"))
+    Ok(Json::Bool(true))
 }
 
-fn resolve_path(workspace_root: &Path, items: &[Sexpr]) -> Result<PathBuf, String> {
+fn resolve_path(workspace_root: &Path, items: &[Json]) -> Result<PathBuf, String> {
     let path = items
         .first()
-        .and_then(Sexpr::as_str)
+        .and_then(Json::as_str)
         .ok_or_else(|| "a file path string is required".to_owned())?;
     let path = PathBuf::from(path);
     Ok(if path.is_absolute() {

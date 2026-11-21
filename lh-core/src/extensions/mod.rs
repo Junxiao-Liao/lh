@@ -1,9 +1,7 @@
 pub mod capability;
+pub mod lua;
 pub mod manifest;
-pub mod scheme;
 
-mod bytecode_cache;
-mod cache_key;
 mod error;
 mod loader;
 mod strings;

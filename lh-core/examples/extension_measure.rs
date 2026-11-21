@@ -1,5 +1,5 @@
-//! Records extension resource samples: first-load compile time, cached-load
-//! time and per-hook dispatch latency. Run with
+//! Records extension resource samples: first-load time, second-load time and
+//! per-hook dispatch latency. Run with
 //! `cargo run -p lh-core --example extension_measure --release`. Binary size is
 //! measured from the built example binary; these samples are machine-tagged and
 //! not a cross-machine baseline.
@@ -14,18 +14,19 @@ use std::{
 
 use lh_core::{
     FailClosedTrust, TimestampMs, bootstrap,
-    testing::extensions::scheme::{EffectHandler, sexpr::Sexpr},
+    testing::extensions::lua::EffectHandler,
 };
+use serde_json::{Value as Json, json};
 
 const MANIFEST: &str =
-    "name = \"bench\"\nversion = \"0.1.0\"\nentry = \"main.scm\"\nkinds = [\"hook\"]\n";
-const ENTRY: &str = "(register-hook 'turn-start (lambda (payload) '()))";
+    "name = \"bench\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"hook\"]\n";
+const ENTRY: &str = r#"register_hook("turn-start", function(payload) end)"#;
 
 struct NoEffects;
 
 #[async_trait::async_trait]
 impl EffectHandler for NoEffects {
-    async fn handle(&mut self, primitive: &str, _arguments: &Sexpr) -> Result<Sexpr, String> {
+    async fn handle(&mut self, primitive: &str, _arguments: &Json) -> Result<Json, String> {
         Err(format!("primitive {primitive} unavailable"))
     }
 }
@@ -39,7 +40,7 @@ async fn main() {
     fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(&extension).unwrap();
     fs::write(extension.join("extension.toml"), MANIFEST).unwrap();
-    fs::write(extension.join("main.scm"), ENTRY).unwrap();
+    fs::write(extension.join("main.lua"), ENTRY).unwrap();
     lh_core::testing::project_state::ensure_state_tree(&root).unwrap();
 
     let project = bootstrap::open_project_database(&root);
@@ -71,10 +72,10 @@ async fn main() {
         TimestampMs(1),
     )
     .await;
-    let cached_load = start.elapsed();
+    let second_load = start.elapsed();
     assert_eq!(second.extensions.len(), 1);
 
-    let payload = Sexpr::List(vec![]);
+    let payload = json!({});
     let iterations = 200u32;
     let start = Instant::now();
     for _ in 0..iterations {
@@ -92,10 +93,10 @@ async fn main() {
         std::env::consts::OS
     );
     println!(
-        "first_load_compile_ms={:.3}",
+        "first_load_ms={:.3}",
         first_load.as_secs_f64() * 1000.0
     );
-    println!("cached_load_ms={:.3}", cached_load.as_secs_f64() * 1000.0);
+    println!("second_load_ms={:.3}", second_load.as_secs_f64() * 1000.0);
     println!(
         "per_hook_dispatch_us={:.3}",
         per_hook.as_secs_f64() * 1_000_000.0
@@ -103,10 +104,10 @@ async fn main() {
     println!("hook_iterations={iterations}");
 
     for extension in &first.extensions {
-        extension.runtime.close();
+        extension.runtime.close().await;
     }
     for extension in &second.extensions {
-        extension.runtime.close();
+        extension.runtime.close().await;
     }
     let _ = fs::remove_dir_all(&base);
 }

@@ -9,18 +9,13 @@ base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 jsonwebtoken = "9"
 microsandbox = { version = "0.7.16", default-features = false, features = ["local", "net", "download-binaries"], optional = true }
+mlua = { version = "0.12.2", features = ["lua54", "vendored", "async", "send"] }
 rand = "0.8"
 rust-i18n = "4"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.10"
 similar = "2"
-stak-device = { version = "=0.12.34", features = ["std"] }
-stak-file = "=0.12.34"
-stak-process-context = "=0.12.34"
-stak-r7rs = "=0.12.34"
-stak-time = "=0.12.34"
-stak-vm = { version = "=0.12.34", features = ["float", "profile"] }
 toasty = { version = "0.11", features = ["turso"] }
 toasty-driver-turso = "0.11"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
@@ -29,8 +24,6 @@ ureq = { version = "3", features = ["json"] }
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 
-[build-dependencies]
-stak-compiler = "=0.12.34"
 
 [features]
 sandbox = ["dep:microsandbox"]

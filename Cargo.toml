@@ -10,11 +10,6 @@ edition = "2024"
 unwrap_used = "deny"
 expect_used = "deny"
 
-# The build-time Scheme compiler is slow interpreted; optimize build scripts.
-[profile.dev.build-override]
-opt-level = 3
-
-# The Scheme VM interprets bytecode; optimize dependencies so extension compile
-# and handler runs are not dominated by a debug-mode interpreter.
+# Optimize dependencies so vendored C code (Lua, crypto) is not built debug.
 [profile.dev.package."*"]
 opt-level = 3

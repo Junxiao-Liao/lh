@@ -1,5 +1,5 @@
 //! Loads extensions end to end: discover, enforce the project provider rule and
-//! one-time trust, compile through the cache, start the VM, and collect the
+//! one-time trust, create the Lua state and run the entry, collecting the
 //! registrations the code declares against the manifest's kinds. A failing
 //! extension is reported and skipped; the rest still load.
 
@@ -12,30 +12,21 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     extensions::{
-        bytecode_cache, cache_key,
         capability::registration::{
             CatalogReaderRegistration, CommandRegistration, HookKind, Registration,
             ToolRegistration,
         },
         error::ExtensionError,
+        lua::ExtensionRuntime,
         manifest::{
-            Kind, Primitive,
+            Primitive,
             discovery::{self, DiscoveredExtension, SourceKind},
             trust::TrustStore,
         },
-        scheme::{
-            EffectHandler, ExtensionRuntime,
-            compile::{self, CompileError},
-            sexpr::Sexpr,
-        },
-        strings::REGISTRATION_UNDECLARED,
     },
-    project_state::extension_cache_directory,
     provider::ProviderDeclaration,
     store::{LazyDatabase, TimestampMs},
 };
-
-use rust_i18n::t;
 
 /// The frontend's one-time project trust decision. The default fails closed;
 /// the interactive prompt arrives with the frontend.
@@ -97,7 +88,6 @@ pub(crate) async fn load(
             }
         };
         match load_one(
-            workspace_root,
             &discovered,
             &trust_store,
             trust,
@@ -114,7 +104,6 @@ pub(crate) async fn load(
 }
 
 async fn load_one(
-    workspace_root: &Path,
     discovered: &DiscoveredExtension,
     trust_store: &TrustStore,
     trust: &dyn TrustDecider,
@@ -163,52 +152,23 @@ async fn load_one(
         }
     }
 
-    let source = compile::extension_source(&entry);
-    let cache_directory = extension_cache_directory(workspace_root, &name);
-    let file_name = cache_key::cache_file_name(&source, &compile::compiler_fingerprint());
-    let bytecode = match bytecode_cache::read(&cache_directory, &file_name) {
-        Some(bytecode) => bytecode,
-        None => {
-            let bytecode = compile::compile(&source, Arc::clone(&interrupt)).map_err(|error| {
-                ExtensionError::Compile {
-                    name: name.clone(),
-                    detail: compile_detail(&error),
-                }
-            })?;
-            let _ = bytecode_cache::write(&cache_directory, &file_name, &bytecode);
-            bytecode
-        }
-    };
-
-    let runtime = Arc::new(ExtensionRuntime::start(bytecode, interrupt));
-    let mut collector = RegisterCollector {
-        kinds: manifest.kinds.clone(),
-        registrations: Vec::new(),
-    };
-    let registered = runtime
-        .dispatch("register", Sexpr::List(vec![]), &mut collector)
-        .await
-        .map_err(|error| ExtensionError::Load {
-            name: name.clone(),
-            detail: error.to_string(),
-        })?;
-    if registered
-        .as_list()
-        .and_then(|items| items.first())
-        .and_then(Sexpr::as_symbol)
-        == Some("error")
-    {
-        return Err(ExtensionError::Load {
-            name,
-            detail: registered.render(),
-        });
-    }
+    let (runtime, registrations) = ExtensionRuntime::load(
+        &entry,
+        manifest.kinds.clone(),
+        manifest.primitives.clone(),
+        interrupt,
+    )
+    .await
+    .map_err(|error| ExtensionError::Load {
+        name: name.clone(),
+        detail: error.to_string(),
+    })?;
 
     let mut tools = Vec::new();
     let mut commands = Vec::new();
     let mut hooks = Vec::new();
     let mut readers = Vec::new();
-    for registration in collector.registrations {
+    for registration in registrations {
         match registration {
             Registration::Tool(tool) => tools.push(tool),
             Registration::Command(command) => commands.push(command),
@@ -219,7 +179,7 @@ async fn load_one(
 
     Ok(LoadedExtension {
         name,
-        runtime,
+        runtime: Arc::new(runtime),
         declared: manifest.primitives.clone(),
         tools,
         commands,
@@ -229,43 +189,10 @@ async fn load_one(
     })
 }
 
-fn compile_detail(error: &CompileError) -> String {
-    error.to_string()
-}
-
 fn source_hash(manifest_text: &str, entry: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(manifest_text.as_bytes());
     hasher.update(entry.as_bytes());
     let hash = hasher.finalize();
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-struct RegisterCollector {
-    kinds: Vec<Kind>,
-    registrations: Vec<Registration>,
-}
-
-#[async_trait::async_trait]
-impl EffectHandler for RegisterCollector {
-    async fn handle(&mut self, primitive: &str, arguments: &Sexpr) -> Result<Sexpr, String> {
-        if primitive != "register" {
-            return Err(format!("unexpected primitive {primitive} during load"));
-        }
-        let registration = Registration::parse(arguments)?;
-        if !self
-            .kinds
-            .iter()
-            .any(|kind| kind.as_str() == registration.kind_name())
-        {
-            return Err(t!(
-                REGISTRATION_UNDECLARED,
-                name = "extension",
-                kind = registration.kind_name()
-            )
-            .to_string());
-        }
-        self.registrations.push(registration);
-        Ok(Sexpr::symbol("ok"))
-    }
 }

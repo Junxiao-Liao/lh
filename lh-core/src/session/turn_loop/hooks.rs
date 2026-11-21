@@ -3,13 +3,14 @@
 //! extension disabled for the session, and the turn survives. Hooks carry no
 //! effect context, so an effect request from a hook fails closed.
 
+use serde_json::{Value as Json, json};
+
 use crate::{
     extensions::{
         LoadedExtension,
         capability::{HookKind, effect::EffectDispatcher},
-        scheme::{RuntimeError, sexpr::Sexpr},
+        lua::RuntimeError,
     },
-    project_state::extension_cache_directory,
     session::turn_loop::engine::SessionEngine,
     tools::ToolResult,
 };
@@ -25,19 +26,10 @@ pub(super) async fn session_start(engine: &SessionEngine) {
         if !extension.hooks.contains(&HookKind::SessionStart) {
             continue;
         }
-        let payload = Sexpr::List(vec![
-            pair("session-id", &engine.session_id),
-            pair(
-                "workspace-root",
-                &engine.workspace_root.display().to_string(),
-            ),
-            pair(
-                "cache-path",
-                &extension_cache_directory(&engine.workspace_root, &extension.name)
-                    .display()
-                    .to_string(),
-            ),
-        ]);
+        let payload = json!({
+            "session_id": engine.session_id,
+            "workspace_root": engine.workspace_root.display().to_string(),
+        });
         dispatch(extension, "session-start", payload).await;
     }
 }
@@ -49,13 +41,7 @@ pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
         if !extension.hooks.contains(&HookKind::TurnStart) {
             continue;
         }
-        let payload = Sexpr::List(vec![
-            pair("session-id", &engine.session_id),
-            Sexpr::List(vec![
-                Sexpr::symbol("turn-index"),
-                Sexpr::Integer(turn_index as i64),
-            ]),
-        ]);
+        let payload = turn_payload(engine, turn_index);
         dispatch(extension, "turn-start", payload).await;
     }
 }
@@ -67,47 +53,31 @@ pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize) {
         if !extension.hooks.contains(&HookKind::TurnEnd) {
             continue;
         }
-        let payload = Sexpr::List(vec![
-            pair("session-id", &engine.session_id),
-            Sexpr::List(vec![
-                Sexpr::symbol("turn-index"),
-                Sexpr::Integer(turn_index as i64),
-            ]),
-        ]);
+        let payload = turn_payload(engine, turn_index);
         dispatch(extension, "turn-end", payload).await;
     }
 }
 
 /// Returns a denial reason when a `before_tool_call` hook restricts the call.
-/// A hook can only deny; it can never allow a mutation.
+/// A hook can only deny; it can never allow a mutation. A string return value
+/// is the denial reason; nil or true allows.
 pub(super) async fn before_tool_call(
     engine: &SessionEngine,
     tool_name: &str,
     arguments: &str,
 ) -> Option<String> {
-    let arguments = serde_json::from_str(arguments).unwrap_or(serde_json::Value::Null);
+    let arguments = serde_json::from_str(arguments).unwrap_or(Json::Null);
     for extension in &engine.extensions.extensions {
         if !extension.hooks.contains(&HookKind::BeforeToolCall) {
             continue;
         }
-        let payload = Sexpr::List(vec![
-            pair("tool-name", tool_name),
-            Sexpr::List(vec![
-                Sexpr::symbol("arguments"),
-                crate::extensions::scheme::sexpr::from_json(&arguments),
-            ]),
-            pair("mode", "manual"),
-        ]);
-        if let Some(value) = dispatch(extension, "before-tool-call", payload).await {
-            let items = value.as_list().unwrap_or(&[]);
-            if items.first().and_then(Sexpr::as_symbol) == Some("deny") {
-                let reason = items
-                    .get(1)
-                    .and_then(Sexpr::as_str)
-                    .unwrap_or("denied by extension hook")
-                    .to_owned();
-                return Some(reason);
-            }
+        let payload = json!({
+            "tool_name": tool_name,
+            "arguments": arguments,
+            "mode": engine.approval.mode().as_str(),
+        });
+        if let Some(Json::String(reason)) = dispatch(extension, "before-tool-call", payload).await {
+            return Some(reason);
         }
     }
     None
@@ -122,13 +92,10 @@ pub(super) async fn after_tool_result(
         if !extension.hooks.contains(&HookKind::AfterToolResult) {
             continue;
         }
-        let payload = Sexpr::List(vec![
-            pair("tool-name", tool_name),
-            Sexpr::List(vec![
-                Sexpr::symbol("outcome"),
-                Sexpr::symbol(&format!("{:?}", result.execution_outcome).to_lowercase()),
-            ]),
-        ]);
+        let payload = json!({
+            "tool_name": tool_name,
+            "outcome": format!("{:?}", result.execution_outcome).to_lowercase(),
+        });
         dispatch(extension, "after-tool-result", payload).await;
     }
 }
@@ -155,14 +122,14 @@ pub(super) async fn session_end(engine: &SessionEngine) {
     engine.sandbox.stop().await;
     for extension in &engine.extensions.extensions {
         if extension.hooks.contains(&HookKind::SessionEnd) {
-            let payload = Sexpr::List(vec![pair("session-id", &engine.session_id)]);
+            let payload = json!({"session_id": engine.session_id});
             dispatch(extension, "session-end", payload).await;
         }
-        extension.runtime.close();
+        extension.runtime.close().await;
     }
 }
 
-async fn dispatch(extension: &LoadedExtension, event: &str, payload: Sexpr) -> Option<Sexpr> {
+async fn dispatch(extension: &LoadedExtension, event: &str, payload: Json) -> Option<Json> {
     let mut effects = EffectDispatcher::new(vec![], None);
     match extension
         .runtime
@@ -171,14 +138,21 @@ async fn dispatch(extension: &LoadedExtension, event: &str, payload: Sexpr) -> O
     {
         Ok(value) => Some(value),
         Err(RuntimeError::Disabled) => None,
+        Err(RuntimeError::Handler(message)) => {
+            eprintln!("[extension] {} {event} failed: {message}", extension.name);
+            None
+        }
         Err(error) => {
             eprintln!("[extension] {} {event} failed: {error}", extension.name);
-            extension.runtime.close();
+            extension.runtime.close().await;
             None
         }
     }
 }
 
-fn pair(key: &str, value: &str) -> Sexpr {
-    Sexpr::List(vec![Sexpr::symbol(key), Sexpr::string(value)])
+fn turn_payload(engine: &SessionEngine, turn_index: usize) -> Json {
+    json!({
+        "session_id": engine.session_id,
+        "turn_index": turn_index,
+    })
 }

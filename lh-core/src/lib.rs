@@ -8,6 +8,7 @@ pub(crate) mod configuration;
 pub(crate) mod entry_tree;
 pub(crate) mod extensions;
 pub(crate) mod input_admission;
+pub(crate) mod lua;
 pub(crate) mod project_memory;
 pub(crate) mod project_state;
 pub(crate) mod provider;

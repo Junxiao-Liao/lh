@@ -1,0 +1,273 @@
+//! The persistent extension Lua state: one sandboxed state per loaded
+//! extension, created only when the extension loads. Declared primitives are
+//! bound as async capability functions; an undeclared primitive does not exist.
+//! The inner lock serializes dispatch across callers, and the instruction
+//! budget resets at each event.
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+use mlua::{Function, Lua, Value};
+use rust_i18n::t;
+use serde_json::Value as Json;
+use tokio::sync::{Mutex, mpsc};
+
+use crate::{
+    extensions::{
+        capability::registration::{HookKind, Registration},
+        lua::{
+            primitives::{self, EffectRequest, EffectSlot},
+            registration::{self, Handlers, RegistrationCollector},
+        },
+        manifest::{Kind, Primitive},
+        strings::{
+            RUNTIME_BUDGET, RUNTIME_CANCELLED, RUNTIME_CRASHED, RUNTIME_DISABLED, RUNTIME_HANDLER,
+            RUNTIME_MEMORY,
+        },
+    },
+    lua::{InstructionBudget, LuaError, from_lua, sandboxed_state, to_lua},
+};
+
+pub const EXTENSION_MEMORY_LIMIT: usize = 8 << 20;
+pub const EXTENSION_INSTRUCTION_BUDGET: u64 = 10_000_000;
+
+/// Performs a declared host effect for a primitive call. The tool context
+/// supplies an approval-backed handler; hook contexts supply one that fails
+/// closed.
+#[async_trait::async_trait]
+pub trait EffectHandler: Send {
+    async fn handle(&mut self, primitive: &str, arguments: &Json) -> Result<Json, String>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RuntimeError {
+    Disabled,
+    Budget,
+    Cancelled,
+    Memory,
+    Handler(String),
+    Crashed,
+}
+
+impl std::fmt::Display for RuntimeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Self::Disabled => t!(RUNTIME_DISABLED).to_string(),
+            Self::Budget => t!(RUNTIME_BUDGET).to_string(),
+            Self::Cancelled => t!(RUNTIME_CANCELLED).to_string(),
+            Self::Memory => t!(RUNTIME_MEMORY).to_string(),
+            Self::Handler(detail) => t!(RUNTIME_HANDLER, detail = detail.as_str()).to_string(),
+            Self::Crashed => t!(RUNTIME_CRASHED).to_string(),
+        };
+        formatter.write_str(&text)
+    }
+}
+
+impl std::error::Error for RuntimeError {}
+
+struct Inner {
+    handlers: Arc<std::sync::Mutex<Handlers>>,
+    lua: Lua,
+}
+
+pub struct ExtensionRuntime {
+    inner: Mutex<Option<Inner>>,
+    disabled: Arc<AtomicBool>,
+    budget: InstructionBudget,
+    effect_slot: EffectSlot,
+}
+
+impl ExtensionRuntime {
+    /// Creates the state, binds the registration API and declared primitives,
+    /// and runs the entry once to collect its registrations.
+    pub async fn load(
+        entry: &str,
+        kinds: Vec<Kind>,
+        declared: Vec<Primitive>,
+        interrupt: Arc<AtomicBool>,
+    ) -> Result<(Self, Vec<Registration>), RuntimeError> {
+        let budget = InstructionBudget::new(EXTENSION_INSTRUCTION_BUDGET, interrupt);
+        let lua = sandboxed_state(EXTENSION_MEMORY_LIMIT, &budget).map_err(|error| {
+            Self::classify_static(&budget, error)
+        })?;
+        let handlers = Arc::new(std::sync::Mutex::new(Handlers::default()));
+        let collector = Arc::new(RegistrationCollector::new(kinds, Arc::clone(&handlers)));
+        registration::bind(&lua, Arc::clone(&collector)).map_err(|error| {
+            Self::classify_static(&budget, error)
+        })?;
+        let effect_slot: EffectSlot = Arc::new(std::sync::Mutex::new(None));
+        primitives::bind(&lua, &declared, Arc::clone(&effect_slot)).map_err(|error| {
+            Self::classify_static(&budget, error)
+        })?;
+        let runtime = Self {
+            inner: Mutex::new(Some(Inner { handlers, lua })),
+            disabled: Arc::new(AtomicBool::new(false)),
+            budget,
+            effect_slot,
+        };
+        let registrations = runtime.run_entry(entry, collector).await?;
+        Ok((runtime, registrations))
+    }
+
+    async fn run_entry(
+        &self,
+        entry: &str,
+        collector: Arc<RegistrationCollector>,
+    ) -> Result<Vec<Registration>, RuntimeError> {
+        let mut guard = self.inner.lock().await;
+        let inner = guard.as_mut().ok_or(RuntimeError::Disabled)?;
+        self.budget.reset();
+        let function = inner
+            .lua
+            .load(entry)
+            .into_function()
+            .map_err(|error| self.classify(error))?;
+        let result = function.call_async::<Value>(()).await;
+        if let Err(error) = result {
+            let classified = self.classify(error);
+            if !matches!(classified, RuntimeError::Handler(_)) {
+                self.disabled.store(true, Ordering::SeqCst);
+            }
+            return Err(classified);
+        }
+        Ok(collector.take_registrations())
+    }
+
+    /// Drives one event to its handler's result, performing declared effects
+    /// through the handler while the handler runs.
+    pub async fn dispatch(
+        &self,
+        event: &str,
+        payload: Json,
+        effects: &mut dyn EffectHandler,
+    ) -> Result<Json, RuntimeError> {
+        let mut guard = self.inner.lock().await;
+        if self.disabled.load(Ordering::SeqCst) {
+            return Err(RuntimeError::Disabled);
+        }
+        let inner = guard.as_mut().ok_or(RuntimeError::Disabled)?;
+        self.budget.reset();
+        let (sender, mut receiver) = mpsc::unbounded_channel::<EffectRequest>();
+        *self.effect_slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sender);
+        let result = Self::dispatch_inner(inner, &self.budget, event, payload, effects, &mut receiver).await;
+        *self.effect_slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        match result {
+            Ok(value) => Ok(value),
+            Err(error) => {
+                if !matches!(error, RuntimeError::Handler(_)) {
+                    self.disabled.store(true, Ordering::SeqCst);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    async fn dispatch_inner(
+        inner: &mut Inner,
+        budget: &InstructionBudget,
+        event: &str,
+        payload: Json,
+        effects: &mut dyn EffectHandler,
+        receiver: &mut mpsc::UnboundedReceiver<EffectRequest>,
+    ) -> Result<Json, RuntimeError> {
+        let (key, argument) = {
+            let handlers = inner.handlers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            match event {
+                "tool-call" => {
+                    let name = payload["tool-name"].as_str().unwrap_or_default();
+                    (handlers.tools.get(name).cloned(), payload["arguments"].clone())
+                }
+                "command" => {
+                    let name = payload["name"].as_str().unwrap_or_default();
+                    (handlers.commands.get(name).cloned(), payload["arguments"].clone())
+                }
+                "read-catalog" => {
+                    let name = payload["name"].as_str().unwrap_or_default();
+                    (handlers.readers.get(name).cloned(), payload["body"].clone())
+                }
+                hook => {
+                    let kind = HookKind::parse(hook)
+                        .ok_or_else(|| RuntimeError::Handler(format!("unknown event {hook}")))?;
+                    (handlers.hooks.get(&kind).cloned(), payload)
+                }
+            }
+        };
+        let key = key.ok_or_else(|| {
+            RuntimeError::Handler(format!("no handler is registered for {event}"))
+        })?;
+        let function: Function = inner
+            .lua
+            .registry_value(&key)
+            .map_err(|error| Self::classify_with(budget, error))?;
+        let argument = to_lua(&inner.lua, &argument)
+            .map_err(|error| RuntimeError::Handler(error.to_string()))?;
+        let mut call = Box::pin(function.call_async::<Value>(argument));
+        loop {
+            tokio::select! {
+                result = &mut call => {
+                    return match result {
+                        Ok(value) => from_lua(value)
+                            .map_err(|error| RuntimeError::Handler(error.to_string())),
+                        Err(error) => Err(Self::classify_with(budget, error)),
+                    };
+                }
+                request = receiver.recv() => match request {
+                    Some(request) => {
+                        let response = effects.handle(&request.primitive, &request.arguments).await;
+                        let _ = request.response.send(response);
+                    }
+                    None => return Err(RuntimeError::Crashed),
+                },
+            }
+        }
+    }
+
+    fn classify(&self, error: mlua::Error) -> RuntimeError {
+        Self::classify_with(&self.budget, error)
+    }
+
+    fn classify_static(budget: &InstructionBudget, error: LuaError) -> RuntimeError {
+        if let Some(failure) = budget.failure() {
+            return match failure {
+                LuaError::Budget => RuntimeError::Budget,
+                LuaError::Cancelled => RuntimeError::Cancelled,
+                _ => RuntimeError::Crashed,
+            };
+        }
+        match error {
+            LuaError::Budget => RuntimeError::Budget,
+            LuaError::Cancelled => RuntimeError::Cancelled,
+            LuaError::Memory => RuntimeError::Memory,
+            LuaError::Runtime(_) => RuntimeError::Crashed,
+        }
+    }
+
+    fn classify_with(budget: &InstructionBudget, error: mlua::Error) -> RuntimeError {
+        if let Some(failure) = budget.failure() {
+            return match failure {
+                LuaError::Budget => RuntimeError::Budget,
+                LuaError::Cancelled => RuntimeError::Cancelled,
+                _ => RuntimeError::Crashed,
+            };
+        }
+        match error {
+            mlua::Error::MemoryError(_) => RuntimeError::Memory,
+            mlua::Error::RuntimeError(message) => RuntimeError::Handler(message),
+            _ => RuntimeError::Crashed,
+        }
+    }
+
+    /// Releases the state. The caller dispatches `session-end` first.
+    pub async fn close(&self) {
+        self.disabled.store(true, Ordering::SeqCst);
+        *self.inner.lock().await = None;
+    }
+}
+
+impl Drop for ExtensionRuntime {
+    fn drop(&mut self) {
+        self.disabled.store(true, Ordering::SeqCst);
+    }
+}

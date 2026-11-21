@@ -15,24 +15,22 @@ use lh_core::{
     ExtensionRequest, FailClosedTrust, SessionCapabilities, SessionId, TimestampMs, ToolRegistry,
     bootstrap,
     testing::{
+        entry_tree::{EntryKind, EntryTree},
         extensions::{
             TrustDecider,
             capability::HookKind,
-            manifest::{self, Primitive},
-            scheme::{
-                EffectHandler, ExtensionRuntime,
-                compile::{compile, extension_source},
-                sexpr::Sexpr,
-            },
+            lua::{EffectHandler, ExtensionRuntime, RuntimeError},
+            manifest::{self, Kind, Primitive},
         },
         project_state::ensure_state_tree,
         provider::{ModelResponse, Provider, ProviderError, ToolCall},
         tools::{
             Answer, AnswerError, Answerer, ApprovalPrompt, ReviewError, ReviewRequest, Reviewer,
-            Verdict,
+            Verdict, payload_tool_result,
         },
     },
 };
+use serde_json::{Value as Json, json};
 
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
@@ -76,7 +74,7 @@ impl Fixture {
         };
         fs::create_dir_all(&directory).unwrap();
         fs::write(directory.join("extension.toml"), manifest).unwrap();
-        fs::write(directory.join("main.scm"), entry).unwrap();
+        fs::write(directory.join("main.lua"), entry).unwrap();
         directory
     }
 
@@ -113,6 +111,23 @@ impl Fixture {
         )
         .await
         .unwrap()
+    }
+
+    async fn tool_results(&self) -> Vec<lh_core::ToolResult> {
+        let database = bootstrap::open_session(
+            &lh_core::sessions_directory(&self.root),
+            &self.id,
+            TimestampMs(0),
+        )
+        .await
+        .unwrap();
+        let tree = EntryTree::new(&database);
+        let entries = tree.entries_after(None, std::num::NonZeroU16::new(500).unwrap()).await.unwrap();
+        entries
+            .iter()
+            .filter(|entry| entry.kind == EntryKind::ToolResult)
+            .map(|entry| payload_tool_result(&entry.payload).unwrap())
+            .collect()
     }
 }
 
@@ -197,12 +212,12 @@ impl TrustDecider for ApproveTrust {
 const ECHO_MANIFEST: &str = r#"
 name = "echo"
 version = "0.1.0"
-entry = "main.scm"
+entry = "main.lua"
 kinds = ["tool"]
 "#;
 
 const ECHO_ENTRY: &str =
-    "(register-tool \"echo\" \"echoes its input\" (list) (lambda (args) (list 'ok \"hello\")))";
+    r#"register_tool("echo", "echoes its input", {}, function(args) return "hello" end)"#;
 
 #[tokio::test]
 async fn a_user_extension_loads_and_its_tool_runs() {
@@ -219,6 +234,9 @@ async fn a_user_extension_loads_and_its_tool_runs() {
     runner.submit("go", TimestampMs(2)).await.unwrap();
     let completed = runner.run_turns(&mut || TimestampMs(3)).await.unwrap();
     assert_eq!(completed.len(), 1);
+    let results = fixture.tool_results().await;
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].bounded_output.as_deref(), Some("hello"));
     runner.end_session().await;
 }
 
@@ -297,7 +315,7 @@ async fn a_fresh_clone_prompts_again() {
 #[tokio::test]
 async fn a_project_provider_declaration_is_rejected_by_name() {
     let fixture = Fixture::new();
-    let manifest = "name = \"acme\"\nversion = \"0.1.0\"\nentry = \"main.scm\"\nkinds = [\"tool\"]\n[provider]\nid = \"acme\"\nbase_url = \"https://api.acme.example\"\nformat = \"chat-completions\"\ncatalog_url = \"https://api.acme.example/models\"\ncatalog_reader = \"openai-compatible\"\n[[provider.auth]]\nkind = \"api-key\"\n";
+    let manifest = "name = \"acme\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n[provider]\nid = \"acme\"\nbase_url = \"https://api.acme.example\"\nformat = \"chat-completions\"\ncatalog_url = \"https://api.acme.example/models\"\ncatalog_reader = \"openai-compatible\"\n[[provider.auth]]\nkind = \"api-key\"\n";
     fixture.write_extension(SourceKind::Project, "acme", manifest, ECHO_ENTRY);
     let loaded = bootstrap::load_extensions(
         &fixture.root,
@@ -321,7 +339,7 @@ async fn a_project_provider_declaration_is_rejected_by_name() {
 #[tokio::test]
 async fn an_undeclared_capability_kind_fails_closed() {
     let fixture = Fixture::new();
-    let manifest = "name = \"echo\"\nversion = \"0.1.0\"\nentry = \"main.scm\"\nkinds = []\n";
+    let manifest = "name = \"echo\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n";
     fixture.write_extension(SourceKind::User, "echo", manifest, ECHO_ENTRY);
     let loaded = bootstrap::load_extensions(
         &fixture.root,
@@ -341,9 +359,8 @@ async fn an_undeclared_capability_kind_fails_closed() {
 async fn a_before_tool_call_hook_denies_and_the_call_is_rejected() {
     let fixture = Fixture::new();
     let manifest =
-        "name = \"guard\"\nversion = \"0.1.0\"\nentry = \"main.scm\"\nkinds = [\"hook\"]\n";
-    let entry =
-        "(register-hook 'before-tool-call (lambda (payload) (list 'deny \"blocked by hook\")))";
+        "name = \"guard\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"hook\"]\n";
+    let entry = r#"register_hook("before-tool-call", function(payload) return "blocked by hook" end)"#;
     fixture.write_extension(SourceKind::User, "guard", manifest, entry);
     let runner = fixture
         .runner(
@@ -355,11 +372,24 @@ async fn a_before_tool_call_hook_denies_and_the_call_is_rejected() {
         .await;
     runner.submit("go", TimestampMs(2)).await.unwrap();
     runner.run_turns(&mut || TimestampMs(3)).await.unwrap();
+    let results = fixture.tool_results().await;
+    assert_eq!(results.len(), 1);
+    assert_eq!(
+        results[0].execution_outcome,
+        lh_core::ExecutionOutcome::Rejected
+    );
+    assert!(
+        results[0]
+            .bounded_output
+            .as_deref()
+            .unwrap_or_default()
+            .contains("blocked by hook")
+    );
     runner.end_session().await;
 }
 
 #[tokio::test]
-async fn a_session_with_no_extensions_loads_no_vm() {
+async fn a_session_with_no_extensions_loads_no_state() {
     let fixture = Fixture::new();
     let loaded = bootstrap::load_extensions(
         &fixture.root,
@@ -390,9 +420,9 @@ fn a_manifest_parses_as_data_with_a_provider_declaration() {
 
 #[test]
 fn unknown_primitives_and_kinds_fail_by_name() {
-    let text = "name = \"x\"\nversion = \"1\"\nentry = \"m.scm\"\nprimitives = [\"teleport\"]\n";
+    let text = "name = \"x\"\nversion = \"1\"\nentry = \"m.lua\"\nprimitives = [\"teleport\"]\n";
     assert!(manifest::parse(text).is_err());
-    let text = "name = \"x\"\nversion = \"1\"\nentry = \"m.scm\"\nkinds = [\"widget\"]\n";
+    let text = "name = \"x\"\nversion = \"1\"\nentry = \"m.lua\"\nkinds = [\"widget\"]\n";
     assert!(manifest::parse(text).is_err());
     assert!(Primitive::from_name("exec").is_some());
     assert!(Primitive::from_name("teleport").is_none());
@@ -402,41 +432,34 @@ struct NoEffects;
 
 #[async_trait::async_trait]
 impl EffectHandler for NoEffects {
-    async fn handle(&mut self, primitive: &str, _arguments: &Sexpr) -> Result<Sexpr, String> {
+    async fn handle(&mut self, primitive: &str, _arguments: &Json) -> Result<Json, String> {
         Err(format!("primitive {primitive} is not available"))
     }
 }
 
 #[tokio::test]
-async fn a_runaway_handler_stops_at_the_call_budget() {
-    let entry = "(register-hook 'turn-start (lambda (payload) (let loop () (loop))))";
-    let bytecode = compile(
-        &extension_source(entry),
+async fn a_runaway_handler_stops_at_the_instruction_budget() {
+    let entry = r#"register_hook("turn-start", function(payload) while true do end end)"#;
+    let (runtime, registrations) = ExtensionRuntime::load(
+        entry,
+        vec![Kind::Hook],
+        vec![],
         Arc::new(std::sync::atomic::AtomicBool::new(false)),
     )
+    .await
     .unwrap();
-    let runtime = ExtensionRuntime::start(
-        bytecode,
-        Arc::new(std::sync::atomic::AtomicBool::new(false)),
-    );
-    runtime
-        .dispatch("register", Sexpr::List(vec![]), &mut NoEffects)
-        .await
-        .unwrap();
+    assert_eq!(registrations.len(), 1);
     let result = runtime
-        .dispatch("turn-start", Sexpr::List(vec![]), &mut NoEffects)
+        .dispatch("turn-start", json!({}), &mut NoEffects)
         .await;
-    assert!(matches!(
-        result,
-        Err(lh_core::testing::extensions::scheme::RuntimeError::Budget)
-    ));
-    runtime.close();
+    assert!(matches!(result, Err(RuntimeError::Budget)));
+    runtime.close().await;
 }
 
 #[tokio::test]
 async fn an_undeclared_primitive_call_fails_closed() {
-    let manifest = "name = \"reader\"\nversion = \"0.1.0\"\nentry = \"main.scm\"\nkinds = [\"tool\"]\nprimitives = []\n";
-    let entry = "(register-tool \"peek\" \"reads\" (list) (lambda (args) (list 'ok (read-file \"/etc/hostname\"))))";
+    let manifest = "name = \"reader\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\nprimitives = []\n";
+    let entry = r#"register_tool("peek", "reads", {}, function(args) return read_file("/etc/hostname") end)"#;
     let fixture = Fixture::new();
     fixture.write_extension(SourceKind::User, "reader", manifest, entry);
     let runner = fixture
@@ -449,15 +472,17 @@ async fn an_undeclared_primitive_call_fails_closed() {
         .await;
     runner.submit("go", TimestampMs(2)).await.unwrap();
     runner.run_turns(&mut || TimestampMs(3)).await.unwrap();
+    let results = fixture.tool_results().await;
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].execution_outcome, lh_core::ExecutionOutcome::Failed);
     runner.end_session().await;
 }
 
 #[tokio::test]
 async fn the_exec_primitive_runs_with_approval_and_a_minimal_environment() {
     let fixture = Fixture::new();
-    let manifest = "name = \"runner\"\nversion = \"0.1.0\"\nentry = \"main.scm\"\nkinds = [\"tool\"]\nprimitives = [\"exec\"]\n";
-    let entry =
-        "(register-tool \"run\" \"runs\" (list) (lambda (args) (list 'ok (exec \"echo $HOME\"))))";
+    let manifest = "name = \"runner\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\nprimitives = [\"exec\"]\n";
+    let entry = r#"register_tool("run", "runs", {}, function(args) local result = exec("echo $HOME") return result.output end)"#;
     fixture.write_extension(SourceKind::User, "runner", manifest, entry);
     let runner = fixture
         .runner(
@@ -470,16 +495,31 @@ async fn the_exec_primitive_runs_with_approval_and_a_minimal_environment() {
     runner.submit("go", TimestampMs(2)).await.unwrap();
     let completed = runner.run_turns(&mut || TimestampMs(3)).await.unwrap();
     assert_eq!(completed.len(), 1);
+    let results = fixture.tool_results().await;
+    assert_eq!(results.len(), 1);
+    assert_eq!(
+        results[0].execution_outcome,
+        lh_core::ExecutionOutcome::Completed
+    );
+    assert!(
+        !results[0]
+            .bounded_output
+            .as_deref()
+            .unwrap_or_default()
+            .trim()
+            .is_empty(),
+        "exec returns the command output"
+    );
     runner.end_session().await;
 }
 
 #[tokio::test]
-async fn the_bytecode_cache_is_keyed_by_source_and_compiler() {
+async fn loading_creates_no_bytecode_cache() {
     let fixture = Fixture::new();
     fixture.write_extension(SourceKind::User, "echo", ECHO_MANIFEST, ECHO_ENTRY);
     let database = bootstrap::open_project_database(&fixture.root);
     let interrupt = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let first = bootstrap::load_extensions(
+    let loaded = bootstrap::load_extensions(
         &fixture.root,
         &fixture.home,
         &database,
@@ -489,29 +529,13 @@ async fn the_bytecode_cache_is_keyed_by_source_and_compiler() {
         TimestampMs(1),
     )
     .await;
-    assert_eq!(first.extensions.len(), 1);
-    let cache_dir = fixture.root.join(".agents/cache/extensions/echo");
-    let entries: Vec<_> = fs::read_dir(&cache_dir).unwrap().collect();
-    assert_eq!(entries.len(), 1, "one cached bytecode file");
-    for extension in &first.extensions {
-        extension.runtime.close();
-    }
-
-    let second = bootstrap::load_extensions(
-        &fixture.root,
-        &fixture.home,
-        &database,
-        &[],
-        &FailClosedTrust,
-        Arc::clone(&interrupt),
-        TimestampMs(1),
-    )
-    .await;
-    assert_eq!(second.extensions.len(), 1);
-    let entries_after: Vec<_> = fs::read_dir(&cache_dir).unwrap().collect();
-    assert_eq!(entries_after.len(), 1, "a cached load adds no new file");
-    for extension in &second.extensions {
-        extension.runtime.close();
+    assert_eq!(loaded.extensions.len(), 1);
+    assert!(
+        !fixture.root.join(".agents/cache/extensions").exists(),
+        "Lua loads source directly; no bytecode cache exists"
+    );
+    for extension in &loaded.extensions {
+        extension.runtime.close().await;
     }
 }
 

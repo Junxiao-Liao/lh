@@ -132,12 +132,14 @@ async fn load_acme_reader_extension(
     std::fs::create_dir_all(&extension_dir).unwrap();
     std::fs::write(
         extension_dir.join("extension.toml"),
-        "name = \"acme\"\nversion = \"0.1.0\"\nentry = \"main.scm\"\nprimitives = []\nkinds = [\"catalog-reader\"]\n",
+        "name = \"acme\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nprimitives = []\nkinds = [\"catalog-reader\"]\n",
     )
     .unwrap();
     std::fs::write(
-        extension_dir.join("main.scm"),
-        "(register-catalog-reader \"acme-reader\" (lambda (body) (list (list (list 'id \"m1\") (list 'display-name \"Model One\") (list 'thinking-style 'effort) (list 'thinking-levels (list \"low\" \"high\"))))))",
+        extension_dir.join("main.lua"),
+        r#"register_catalog_reader("acme-reader", function(body)
+    return { { id = "m1", display_name = "Model One", thinking_style = "effort", thinking_levels = { "low", "high" } } }
+end)"#,
     )
     .unwrap();
     let project = open_project_database(root);

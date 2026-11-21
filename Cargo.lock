@@ -592,7 +592,7 @@ dependencies = [
  "rustc-hash 1.1.0",
  "shlex 1.3.0",
  "syn 2.0.119",
- "which",
+ "which 4.4.2",
 ]
 
 [[package]]
@@ -2279,15 +2279,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hash32"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d60b12902ba28e2730cd37e95b8c9223af2808df9e902d4df49588d1470606"
-dependencies = [
- "byteorder",
-]
-
-[[package]]
 name = "hashbrown"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2316,16 +2307,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "824e001ac4f3012dd16a264bec811403a67ca9deb6c102fc5049b32c4574b35f"
 dependencies = [
  "hashbrown 0.16.1",
-]
-
-[[package]]
-name = "heapless"
-version = "0.9.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25ba4bd83f9415b58b4ed8dc5714c76e626a105be4646c02630ad730ad3b5aa4"
-dependencies = [
- "hash32",
- "stable_deref_trait",
 ]
 
 [[package]]
@@ -3195,6 +3176,7 @@ dependencies = [
  "jsonwebtoken",
  "libc",
  "microsandbox",
+ "mlua",
  "rand 0.8.8",
  "rsa 0.9.10",
  "rust-i18n",
@@ -3202,13 +3184,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "similar",
- "stak-compiler",
- "stak-device",
- "stak-file",
- "stak-process-context",
- "stak-r7rs",
- "stak-time",
- "stak-vm",
  "toasty",
  "toasty-driver-turso",
  "tokio",
@@ -3374,6 +3349,25 @@ name = "lru-slab"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
+
+[[package]]
+name = "lua-src"
+version = "551.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d400ffef0e3d4d29287092bdc5a276d0bf468b2c69709d5bab0d469312d9f947"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "luajit-src"
+version = "210.7.5+63c8f1a"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a98fb6f037124098f4c2283286a0431a4bb0b1d243b90ca1a4d34dd268ea5b96"
+dependencies = [
+ "cc",
+ "which 8.0.6",
+]
 
 [[package]]
 name = "lz4_flex"
@@ -3850,6 +3844,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "mlua"
+version = "0.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7a7ae6b65bf54b7fdd4cf5b6f44f60862350ebf3fe3779b3a9cc005e7fa14f81"
+dependencies = [
+ "bstr",
+ "either",
+ "futures-util",
+ "libc",
+ "mlua-sys",
+ "num-traits",
+ "parking_lot",
+ "rustc-hash 2.1.3",
+]
+
+[[package]]
+name = "mlua-sys"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1631cda17bd6486410ab751d91f5fd4484f441589278cdad879eb3afc721a285"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "libc",
+ "lua-src",
+ "luajit-src",
+ "pkg-config",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4125,18 +4149,6 @@ dependencies = [
  "memchr",
  "minimal-lexical",
 ]
-
-[[package]]
-name = "nonbox"
-version = "0.5.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e513b0974b8652b6d383df4f6000d76ecfccad40bfe424c21c9fa9f92f6cdc0"
-
-[[package]]
-name = "noop-executor"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2210df1456ef75748760c6c7edf157afeb1cb6d3878fa0a36274db1e2e615600"
 
 [[package]]
 name = "normpath"
@@ -6496,133 +6508,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "stak-compiler"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7989c53797e3e21ed5ae1c54ffafa16619938d8783904aa1a5f170e669f11a1"
-dependencies = [
- "stak-configuration",
- "stak-device",
- "stak-file",
- "stak-process-context",
- "stak-r7rs",
- "stak-time",
- "stak-vm",
-]
-
-[[package]]
-name = "stak-configuration"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07a24e7dc468076e4076e40fda942d5a4861054a5afc6b27fb02abca8f96822f"
-
-[[package]]
-name = "stak-device"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e93a235247519b7d2d87abf0a83cb7b0c52ee96f743ea4e4eccf4d91a76e316c"
-dependencies = [
- "stak-vm",
- "winter-maybe-async",
-]
-
-[[package]]
-name = "stak-file"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "348220a299583028cbffe77d2177313f6ad3986ebf5857f3392b1e692121e1b6"
-dependencies = [
- "heapless",
- "stak-vm",
- "winter-maybe-async",
-]
-
-[[package]]
-name = "stak-inexact"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "618b4ec7a3eacad757518566b74d6ef85e1e64bc22427e1653ac797ec8155145"
-dependencies = [
- "libm",
- "stak-vm",
- "winter-maybe-async",
-]
-
-[[package]]
-name = "stak-lzss"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d1ea2e78f1072f2b4cc4809a0c0423135902a097ef31107a8cfdf797fb5f3e7"
-
-[[package]]
-name = "stak-native"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62cdfaeb389c15dd92ae8c98521845322aa36dc2719a6bc9ee706ae124f4156e"
-dependencies = [
- "stak-vm",
- "winter-maybe-async",
-]
-
-[[package]]
-name = "stak-process-context"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a253fffef0293e83dd5c2da87e9f1a08dab02fa32d3f751eb5ae6aa611bd1b26"
-dependencies = [
- "stak-vm",
- "winter-maybe-async",
-]
-
-[[package]]
-name = "stak-r7rs"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65fdc6053ce14f7cd777bdf52d96eb9eac85fc0cf682c1c0f0088c9f52feeb41"
-dependencies = [
- "stak-device",
- "stak-file",
- "stak-inexact",
- "stak-native",
- "stak-process-context",
- "stak-time",
- "stak-vm",
- "winter-maybe-async",
-]
-
-[[package]]
-name = "stak-time"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "99c50433a9712cce0e5b7b2e6b16f98da2a2b6a5b9142e17a10a86b67f9a658b"
-dependencies = [
- "stak-vm",
- "winter-maybe-async",
-]
-
-[[package]]
-name = "stak-util"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5fd556af552d6e54b8ce6487bbe69fbb460aba431be70b0a9d491c30a5ea565"
-dependencies = [
- "noop-executor",
-]
-
-[[package]]
-name = "stak-vm"
-version = "0.12.34"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b875f65bff8db37dcdf39ae7d84458ad55f3129b9bcef7c1c6f9f12237392fc"
-dependencies = [
- "libm",
- "nonbox",
- "stak-lzss",
- "stak-util",
- "winter-maybe-async",
-]
-
-[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8288,6 +8173,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "which"
+version = "8.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bae2f2b2b816647a1cab1acc91f5bd20812d53cb344382635ec2181940c8034f"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "whoami"
 version = "2.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8560,16 +8454,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 dependencies = [
  "memchr",
-]
-
-[[package]]
-name = "winter-maybe-async"
-version = "0.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d31a19dae58475d019850e25b0170e94b16d382fbf6afee9c0e80fdc935e73e"
-dependencies = [
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]

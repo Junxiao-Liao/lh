@@ -6,7 +6,7 @@ use rust_i18n::t;
 use super::{
     manifest::TrustError,
     strings::{
-        COMPILE_FAILED, DISCOVERY_READ, ENTRY_MISSING, LOAD_FAILED, PROJECT_PROVIDER,
+        DISCOVERY_READ, ENTRY_MISSING, LOAD_FAILED, PROJECT_PROVIDER,
         REGISTRATION_UNDECLARED, TRUST_REQUIRED, TRUST_STORE,
     },
 };
@@ -19,7 +19,6 @@ pub enum ExtensionError {
     ProjectProvider { name: String },
     TrustRequired { name: String },
     Trust(TrustError),
-    Compile { name: String, detail: String },
     Load { name: String, detail: String },
     RegistrationUndeclared { name: String, kind: String },
 }
@@ -44,12 +43,6 @@ impl std::fmt::Display for ExtensionError {
             }
             Self::TrustRequired { name } => t!(TRUST_REQUIRED, name = name.as_str()).to_string(),
             Self::Trust(source) => t!(TRUST_STORE, detail = source.to_string()).to_string(),
-            Self::Compile { name, detail } => t!(
-                COMPILE_FAILED,
-                name = name.as_str(),
-                detail = detail.as_str()
-            )
-            .to_string(),
             Self::Load { name, detail } => {
                 t!(LOAD_FAILED, name = name.as_str(), detail = detail.as_str()).to_string()
             }

@@ -29,11 +29,3 @@ pub fn project_memory_directory(workspace_root: &Path) -> PathBuf {
 pub fn project_extensions_directory(workspace_root: &Path) -> PathBuf {
     workspace_root.join(AGENTS_DIR).join("extensions")
 }
-
-pub fn extension_cache_directory(workspace_root: &Path, name: &str) -> PathBuf {
-    workspace_root
-        .join(AGENTS_DIR)
-        .join("cache")
-        .join("extensions")
-        .join(name)
-}

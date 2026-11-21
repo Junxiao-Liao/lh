@@ -96,10 +96,10 @@ pub async fn setup(home: &Path, workspace: &Path, port: u16) {
     let extension_dir = home.join(".local/share/lh/extensions/aaa-stub");
     std::fs::create_dir_all(&extension_dir).unwrap();
     let manifest = format!(
-        "name = \"aaa-stub\"\nversion = \"0.1.0\"\nentry = \"main.scm\"\nkinds = []\n[provider]\nid = \"aaa-stub\"\nbase_url = \"http://127.0.0.1:{port}\"\nformat = \"chat-completions\"\ncatalog_url = \"http://127.0.0.1:{port}/models\"\ncatalog_reader = \"openai-list\"\n[provider.auth]\nkind = \"api-key\"\n"
+        "name = \"aaa-stub\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n[provider]\nid = \"aaa-stub\"\nbase_url = \"http://127.0.0.1:{port}\"\nformat = \"chat-completions\"\ncatalog_url = \"http://127.0.0.1:{port}/models\"\ncatalog_reader = \"openai-list\"\n[provider.auth]\nkind = \"api-key\"\n"
     );
     std::fs::write(extension_dir.join("extension.toml"), manifest).unwrap();
-    std::fs::write(extension_dir.join("main.scm"), "; stub provider extension\n").unwrap();
+    std::fs::write(extension_dir.join("main.lua"), "-- stub provider extension\n").unwrap();
 
     std::fs::create_dir_all(workspace).unwrap();
     std::fs::write(workspace.join("AGENTS.md"), "# measurement workspace\n").unwrap();

@@ -13,7 +13,7 @@ mod workspace_root;
 pub use atomic_write::write_atomic;
 pub use state_error::StateError;
 pub use state_paths::{
-    extension_cache_directory, project_agents_directory, project_config_database,
+    project_agents_directory, project_config_database,
     project_extensions_directory, project_memory_directory, session_output_directory,
     session_output_recorded_path, sessions_directory,
 };

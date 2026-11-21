@@ -1,10 +1,10 @@
 //! An extension-registered tool: a `Tool` whose execution dispatches a tool-call
-//! event to the extension VM and maps the handler's result to the ordinary tool
-//! result shape. Its effects pass the approval gate through the dispatcher.
-
-use crate::tools::ExecutionLocation;
+//! event to the extension state and maps the handler's result to the ordinary
+//! tool result shape. Its effects pass the approval gate through the dispatcher.
 
 use std::{path::PathBuf, sync::Arc};
+
+use serde_json::{Value as Json, json};
 
 use crate::{
     extensions::{
@@ -12,14 +12,12 @@ use crate::{
             effect::{EffectContext, EffectDispatcher},
             registration::ToolRegistration,
         },
+        lua::ExtensionRuntime,
         manifest::Primitive,
-        scheme::sexpr::{self, Sexpr},
     },
     provider::ToolCall,
-    tools::{EffectOutcome, ExecutionOutcome, PathWriteLocks, Tool, ToolCallContext, ToolResult},
+    tools::{EffectOutcome, ExecutionLocation, ExecutionOutcome, PathWriteLocks, Tool, ToolCallContext, ToolResult},
 };
-
-use super::super::scheme::ExtensionRuntime;
 
 pub struct ExtensionTool {
     runtime: Arc<ExtensionRuntime>,
@@ -65,17 +63,11 @@ impl Tool for ExtensionTool {
     }
 
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
-        let arguments = serde_json::from_str(&call.arguments).unwrap_or(serde_json::Value::Null);
-        let payload = Sexpr::List(vec![
-            Sexpr::List(vec![
-                Sexpr::symbol("tool-name"),
-                Sexpr::string(&self.registration.name),
-            ]),
-            Sexpr::List(vec![
-                Sexpr::symbol("arguments"),
-                sexpr::from_json(&arguments),
-            ]),
-        ]);
+        let arguments = serde_json::from_str(&call.arguments).unwrap_or(Json::Null);
+        let payload = json!({
+            "tool-name": self.registration.name,
+            "arguments": arguments,
+        });
         let effect_context = EffectContext {
             approver: context.approval,
             call_entry: context.call_entry,
@@ -99,35 +91,30 @@ impl Tool for ExtensionTool {
     }
 }
 
-fn result_from_value(call: &ToolCall, name: &str, value: &Sexpr) -> ToolResult {
-    let items = value.as_list().unwrap_or(&[]);
-    let tag = items.first().and_then(Sexpr::as_symbol);
-    let message = items
-        .get(1)
-        .and_then(Sexpr::as_str)
-        .unwrap_or_default()
-        .to_owned();
-    match tag {
-        Some("ok") => ToolResult {
-            execution_location: ExecutionLocation::Host,
-            call_id: call.call_id.clone(),
-            tool_name: name.to_owned(),
-            operation: call.arguments.clone(),
-            execution_outcome: ExecutionOutcome::Completed,
-            effect_outcome: EffectOutcome::None,
-            termination: None,
-            exit_code: None,
-            bounded_output: Some(message),
-            omission: None,
-            output_file: None,
-            output_unavailable: false,
-            served: None,
-            files: None,
-            edit_mode: None,
-            image: None,
-            task: None,
-        },
-        _ => failed_result(call, name, &message),
+fn result_from_value(call: &ToolCall, name: &str, value: &Json) -> ToolResult {
+    let output = match value {
+        Json::String(text) => text.clone(),
+        Json::Null => String::new(),
+        other => other.to_string(),
+    };
+    ToolResult {
+        execution_location: ExecutionLocation::Host,
+        call_id: call.call_id.clone(),
+        tool_name: name.to_owned(),
+        operation: call.arguments.clone(),
+        execution_outcome: ExecutionOutcome::Completed,
+        effect_outcome: EffectOutcome::None,
+        termination: None,
+        exit_code: None,
+        bounded_output: Some(output),
+        omission: None,
+        output_file: None,
+        output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
+        task: None,
     }
 }
 

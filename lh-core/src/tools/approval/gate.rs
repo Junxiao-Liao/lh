@@ -101,7 +101,7 @@ impl ApprovalGate {
         )
     }
 
-    fn mode(&self) -> ApprovalMode {
+    pub(crate) fn mode(&self) -> ApprovalMode {
         ApprovalModeKey::resolve(&self.configuration.get())
             .resolved_for_variant(cfg!(feature = "sandbox"))
     }
