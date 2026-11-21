@@ -12,7 +12,7 @@ use ratatui::{
 use super::{
     block::{Block, ToolStatus},
     markdown::{display_width, markdown_lines, wrap_line},
-    strings::{FULL_OUTPUT, RUNNING},
+    strings::{BACKGROUND, FULL_OUTPUT, RUNNING},
 };
 use crate::theme::Theme;
 
@@ -166,6 +166,8 @@ fn render_tool(
     let duration = format_duration(duration_ms);
     let label = if status == ToolStatus::Running {
         format!("{glyph} {summary} · {}", rust_i18n::t!(RUNNING))
+    } else if status == ToolStatus::Background {
+        format!("{glyph} {summary} · {}", rust_i18n::t!(BACKGROUND))
     } else {
         format!("{glyph} {summary} · {duration}")
     };
@@ -227,6 +229,7 @@ fn render_plan(entries: &[lh_core::PlanEntry], width: usize, theme: &Theme) -> V
 fn status_glyph(status: ToolStatus, theme: &Theme) -> (&'static str, ratatui::style::Color) {
     match status {
         ToolStatus::Running => ("⧖", theme.accent),
+        ToolStatus::Background => ("⧖", theme.text_muted),
         ToolStatus::Completed => ("✓", theme.success),
         ToolStatus::Failed => ("✗", theme.error),
         ToolStatus::Rejected => ("⊘", theme.warning),

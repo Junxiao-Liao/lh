@@ -116,7 +116,7 @@ impl EntryTree {
                 .iter()
                 .find(|entry| entry.kind == EntryKind::UserMessage)
             {
-                return Ok(Some(entry_text(entry)?.to_owned()));
+                return Ok(Some(entry_text(entry)?));
             }
             after = Some(entries[entries.len() - 1].ordinal);
         }

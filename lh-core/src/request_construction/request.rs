@@ -37,10 +37,10 @@ pub async fn build(
         current = entry.parent;
         let message = match entry.kind {
             EntryKind::UserMessage => ModelMessage::User {
-                text: entry_text(&entry)?.to_owned(),
+                text: entry_text(&entry)?,
             },
             EntryKind::AssistantMessage => ModelMessage::Assistant {
-                text: entry_text(&entry)?.to_owned(),
+                text: entry_text(&entry)?,
             },
             EntryKind::ToolCall => {
                 let call = payload_tool_call(&entry.payload)

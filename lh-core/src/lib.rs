@@ -23,6 +23,7 @@ pub(crate) mod tools;
 // The curated crate edge: the vocabulary a frontend needs. Feature modules are
 // pub(crate), so this facade is the only public route to their types; the exact
 // minimal subset is fixed when the first frontend lands.
+pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notification};
 pub use configuration::{
     Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, KeyEntry,
     SharedConfiguration, WriteScope,
@@ -59,7 +60,8 @@ pub use session::{
     },
 };
 pub use session_events::{
-    EventSink, NullEventSink, RequestKind, SessionEvent, ToolOutcome, ToolProgress,
+    EventSink, NullEventSink, RequestKind, SessionEvent, TaskDisposition, TaskId, TaskState,
+    TaskSummary, ToolOutcome, ToolProgress,
 };
 pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
@@ -71,13 +73,16 @@ pub use tools::{
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
     MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction, PathWriteAction,
     ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey,
-    ReviewerModelKey, SessionGrants, StoredGrantScope, Termination, Tool, ToolCallContext,
+    ReviewerModelKey, SessionGrants, StoredGrantScope, TaskReport, Termination, Tool, ToolCallContext,
     ToolRegistry, ToolResult, UnavailableAnswerer, Verdict, VerdictKind,
 };
 
 // Test-only access to feature internals. Not part of the frontend vocabulary.
 #[doc(hidden)]
 pub mod testing {
+    pub mod background_tasks {
+        pub use crate::tools::tasks::*;
+    }
     pub mod compaction {
         pub use crate::compaction::*;
     }

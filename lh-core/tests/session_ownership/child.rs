@@ -14,7 +14,7 @@ use lh_core::{
     testing::session::turn_loop::SessionCapabilities,
     testing::store::{SessionId, TimestampMs},
     testing::tools::{
-        BashTool, FailClosedReviewer, ReviewError, ReviewRequest, Reviewer, ToolRegistry,
+        FailClosedReviewer, ReviewError, ReviewRequest, Reviewer, ToolRegistry,
         UnavailableAnswerer, Verdict,
     },
 };
@@ -168,8 +168,7 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
         command: format!("sleep 1; touch {}", signals.join("marker").display()),
         called: signals.join("called"),
     };
-    let mut tools = ToolRegistry::new();
-    tools.register(Arc::new(BashTool::new(Path::new(root), id.as_str())));
+    let tools = ToolRegistry::new();
     let runner = bootstrap::open_runner(
         Path::new(root),
         bootstrap::open_project_database(Path::new(root)),

@@ -6,6 +6,7 @@ pub mod memory;
 pub mod plan;
 pub mod read;
 pub mod results;
+pub mod tasks;
 pub mod write;
 
 mod strings;
@@ -23,8 +24,9 @@ pub use approval::{
     StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind, config_keys, resolve_path,
 };
 pub use bash::{
-    BashExecutor, BashRequest, BashTool, CommandEnvironment, DEFAULT_TIMEOUT_SECONDS,
-    HostBashExecutor, ProgressFn, RawExit, RawRun, run_command,
+    BashExecutor, BashRequest, BashTool, CaptureSnapshot, CommandEnvironment, CommandStart,
+    DEFAULT_TIMEOUT_SECONDS, HostBashExecutor, HostCommand, OwnedBashRequest, OutputCapture,
+    ProgressFn, RawExit, RawRun, TaskControl, run_command, spawn_command,
 };
 pub use edit::{ApplyModelKey, EditMode, EditModeKey, EditTool, hashline::EditSnapshots};
 pub use files::{FileAccess, FullReads, HostFileAccess, PathWriteLocks};
@@ -35,8 +37,8 @@ pub use results::{
     BoundedOutput, ByteCount, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, FileWrite,
     ImageRecord, Omission, OutputFile, OutputFileError, OutputFileId, OutputFileReference,
     OutputFiles, OutputLimits, OutputRecorder, OutputSpool, OutputTail, ReachedLimit, ServedFile,
-    Termination, ToolResult, bound_head, bound_output, payload_tool_call, payload_tool_result,
-    render_tool_result, save_spool, tool_call_payload, tool_result_payload,
+    TaskReport, Termination, ToolResult, bound_head, bound_output, payload_tool_call,
+    payload_tool_result, render_tool_result, save_spool, tool_call_payload, tool_result_payload,
 };
 pub use tool::{Tool, ToolCallContext, ToolRegistry, lost_tool_result};
 pub use write::WriteTool;

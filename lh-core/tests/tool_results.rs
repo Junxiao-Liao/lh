@@ -185,6 +185,7 @@ async fn every_execution_and_effect_outcome_round_trips_through_storage() {
                 files: None,
                 edit_mode: None,
                 image: None,
+                task: None,
             };
             let payload = tool_result_payload(&result).unwrap();
             let entry = stores
@@ -239,6 +240,7 @@ async fn output_file_reference_round_trips_and_resolves() {
         files: None,
         edit_mode: None,
         image: None,
+        task: None,
     };
     let stores = fixture.stores().await;
     stores.outputs.record(&output).await.unwrap();
@@ -292,6 +294,7 @@ async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
         files: None,
         edit_mode: None,
         image: None,
+        task: None,
     };
     let stores = fixture.stores().await;
     stores
@@ -371,6 +374,7 @@ async fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
         files: None,
         edit_mode: None,
         image: None,
+        task: None,
     };
     let stores = fixture.stores().await;
     let entry = stores
@@ -412,6 +416,7 @@ async fn an_output_file_reference_without_a_registered_record_still_renders() {
         files: None,
         edit_mode: None,
         image: None,
+        task: None,
     };
     assert!(render_tool_result(&result).contains("Full output: never-registered.log"));
     let stores = fixture.stores().await;

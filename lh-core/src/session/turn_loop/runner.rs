@@ -220,6 +220,58 @@ impl SessionRunner {
         self.engine.memory.has_entries().await.unwrap_or(false)
     }
 
+    /// The active background tasks for the footer, newest first.
+    pub async fn background_tasks(&self) -> Result<Vec<crate::TaskSummary>, TurnLoopError> {
+        self.engine
+            .tasks
+            .active()
+            .await
+            .map_err(TurnLoopError::BackgroundTask)
+    }
+
+    /// Read a background task's state and the output since a byte cursor.
+    pub async fn task_output(
+        &self,
+        task_id: &crate::TaskId,
+        cursor: u64,
+    ) -> Result<crate::TaskQuery, TurnLoopError> {
+        self.engine
+            .tasks
+            .query(task_id, cursor)
+            .await
+            .map_err(TurnLoopError::BackgroundTask)
+    }
+
+    /// Ctrl+B: move the running foreground command of the active turn to the
+    /// background. Returns whether a running command was detached.
+    pub fn background_foreground_command(&self) -> bool {
+        self.engine.tasks.background_foreground_command()
+    }
+
+    /// Whether input or a task notification waits for a turn boundary. The
+    /// frontend uses it to start a turn for an idle completion notification.
+    pub async fn has_pending_input(&self) -> bool {
+        self.engine
+            .input_admission
+            .pending_inputs_after(None, std::num::NonZeroU16::MIN)
+            .await
+            .map(|inputs| !inputs.is_empty())
+            .unwrap_or(false)
+    }
+
+    /// A fresh owner reconciles task records left active by a dead process.
+    pub(crate) async fn reconcile_background_tasks(
+        &self,
+        now: TimestampMs,
+    ) -> Result<(), TurnLoopError> {
+        self.engine
+            .tasks
+            .reconcile_interrupted(now)
+            .await
+            .map_err(TurnLoopError::BackgroundTask)?;
+        Ok(())
+    }
+
     /// Regenerates the memory index file at session start and completed
     /// interaction boundaries; a failure is visible but never kills the turn.
     async fn rebuild_memory(&self) {
@@ -741,9 +793,10 @@ fn tool_outcome(result: &ToolResult) -> ToolOutcome {
     }
     match result.execution_outcome {
         ExecutionOutcome::Completed => ToolOutcome::Completed,
+        ExecutionOutcome::Running => ToolOutcome::Running,
         ExecutionOutcome::Failed => ToolOutcome::Failed,
         ExecutionOutcome::Rejected => ToolOutcome::Rejected,
-        ExecutionOutcome::Running | ExecutionOutcome::Unknown => ToolOutcome::Unknown,
+        ExecutionOutcome::Unknown => ToolOutcome::Unknown,
     }
 }
 
@@ -765,6 +818,7 @@ fn hook_denied_result(call: &crate::provider::ToolCall, reason: &str) -> ToolRes
         files: None,
         edit_mode: None,
         image: None,
+        task: None,
     }
 }
 

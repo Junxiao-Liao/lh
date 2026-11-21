@@ -33,6 +33,7 @@ pub mod sessions;
 pub mod startup;
 pub mod status_line;
 pub mod strings;
+pub mod tasks;
 pub mod terminal;
 pub mod theme;
 pub mod transcript;

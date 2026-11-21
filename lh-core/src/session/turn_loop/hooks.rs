@@ -133,8 +133,13 @@ pub(super) async fn after_tool_result(
     }
 }
 
-/// An interrupt stops the guest; the next turn or resume starts a fresh VM.
+/// An interrupt stops the guest and terminates background tasks; the next
+/// turn or resume starts a fresh VM and reconciles their records.
 pub(super) async fn interrupted(engine: &SessionEngine) {
+    engine
+        .tasks
+        .terminate_all(crate::tools::tasks::current_timestamp())
+        .await;
     #[cfg(feature = "sandbox")]
     engine.sandbox.stop().await;
     #[cfg(not(feature = "sandbox"))]
@@ -142,6 +147,10 @@ pub(super) async fn interrupted(engine: &SessionEngine) {
 }
 
 pub(super) async fn session_end(engine: &SessionEngine) {
+    engine
+        .tasks
+        .terminate_all(crate::tools::tasks::current_timestamp())
+        .await;
     #[cfg(feature = "sandbox")]
     engine.sandbox.stop().await;
     for extension in &engine.extensions.extensions {

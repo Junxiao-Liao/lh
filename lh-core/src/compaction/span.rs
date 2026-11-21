@@ -22,7 +22,7 @@ pub fn estimate_entries(entries: &[MessageEntry]) -> u64 {
 fn entry_tokens(entry: &MessageEntry) -> u64 {
     match entry.kind {
         EntryKind::UserMessage | EntryKind::AssistantMessage => entry_text(entry)
-            .map(estimate_text_tokens)
+            .map(|text| estimate_text_tokens(&text))
             .unwrap_or(0),
         EntryKind::ToolCall => payload_tool_call(&entry.payload)
             .map(|call| {

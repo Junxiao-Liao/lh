@@ -34,6 +34,7 @@ pub enum Action {
     ToggleHelp,
     ReviewDiff,
     CycleMode,
+    BackgroundTask,
 }
 
 impl Action {
@@ -69,6 +70,7 @@ impl Action {
         Action::ToggleHelp,
         Action::ReviewDiff,
         Action::CycleMode,
+        Action::BackgroundTask,
     ];
 
     pub fn name(self) -> &'static str {
@@ -104,6 +106,7 @@ impl Action {
             Action::ToggleHelp => "toggle_help",
             Action::ReviewDiff => "review_diff",
             Action::CycleMode => "cycle_mode",
+            Action::BackgroundTask => "background_task",
         }
     }
 

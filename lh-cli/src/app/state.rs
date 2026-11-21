@@ -91,6 +91,11 @@ pub enum EngineMessage {
         session: String,
         report: Result<lh_core::ContextReport, String>,
     },
+    TaskOutputLoaded {
+        session: String,
+        task_id: String,
+        output: Result<Option<String>, String>,
+    },
     CompactionRequested {
         session: String,
         result: Result<lh_core::CompactionOutcome, String>,
@@ -120,6 +125,7 @@ pub struct SessionState {
     pub model: String,
     pub read_only: bool,
     pub generation: GenerationStats,
+    pub tasks: Vec<lh_core::TaskSummary>,
     #[cfg(feature = "bundled")]
     pub sandbox_summary: Option<String>,
 }
@@ -137,6 +143,7 @@ impl SessionState {
             model: model.to_owned(),
             read_only: false,
             generation: GenerationStats::default(),
+            tasks: Vec::new(),
             #[cfg(feature = "bundled")]
             sandbox_summary: None,
         }
@@ -160,6 +167,7 @@ pub enum Overlay {
     Btw(Box<crate::btw::BtwOverlay>),
     Context { report: Box<lh_core::ContextReport>, scroll: usize },
     StudyOffer(crate::modes::StudyOffer),
+    TaskOutput { task_id: String, output: Option<String>, scroll: usize },
 }
 
 #[derive(Clone, Debug)]
@@ -205,6 +213,7 @@ pub struct AppState {
     pub sessions: HashMap<String, SessionState>,
     pub overlay: Option<Overlay>,
     pub focus: Focus,
+    pub footer: crate::tasks::FooterState,
     pub theme: Theme,
     pub keymap: Keymap,
     pub notifications_enabled: bool,

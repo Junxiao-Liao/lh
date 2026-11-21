@@ -22,7 +22,7 @@ use lh_core::{
     testing::session::turn_loop::{SessionCapabilities, SessionRunner, TurnLoopError},
     testing::store::{SessionId, TimestampMs},
     testing::tools::{
-        BashTool, EffectOutcome, ExecutionOutcome, ReachedLimit, ReviewError, ReviewRequest,
+        EffectOutcome, ExecutionOutcome, ReachedLimit, ReviewError, ReviewRequest,
         Reviewer, Termination, ToolRegistry, ToolResult, UnavailableAnswerer, Verdict,
         payload_tool_result, render_tool_result,
     },
@@ -88,8 +88,7 @@ impl Fixture {
     }
 
     async fn runner(&self, provider: StubProvider) -> SessionRunner {
-        let mut tools = ToolRegistry::new();
-        tools.register(Arc::new(BashTool::new(&self.root, self.id.as_str())));
+        let tools = ToolRegistry::new();
         bootstrap::open_runner(
             &self.root,
             bootstrap::open_project_database(&self.root),

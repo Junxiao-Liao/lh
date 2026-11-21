@@ -4,10 +4,11 @@ use rust_i18n::t;
 
 use crate::{
     provider::ToolCall,
+    session_events::{TaskDisposition, TaskId, TaskState},
     tools::{
         results::{
-            BoundedOutput, EffectOutcome, ExecutionOutcome, OutputFileReference, Termination,
-            ToolResult,
+            BoundedOutput, EffectOutcome, ExecutionOutcome, OutputFileReference, TaskReport,
+            Termination, ToolResult,
         },
         strings::START_FAILED,
     },
@@ -89,6 +90,127 @@ pub fn from_run(
         files: None,
         edit_mode: None,
         image: None,
+        task: None,
+    }
+}
+
+/// A background, monitor or detached start: the command keeps running and the
+/// result carries the task facts instead of an exit.
+#[allow(clippy::too_many_arguments)]
+pub fn running(
+    call: &ToolCall,
+    command: &str,
+    location: ExecutionLocation,
+    notice: String,
+    task_id: TaskId,
+    disposition: TaskDisposition,
+    state: TaskState,
+    output_file: Option<OutputFileReference>,
+) -> ToolResult {
+    ToolResult {
+        execution_location: location,
+        call_id: call.call_id.clone(),
+        tool_name: call.tool_name.clone(),
+        operation: command.to_owned(),
+        execution_outcome: ExecutionOutcome::Running,
+        effect_outcome: EffectOutcome::Unknown,
+        termination: None,
+        exit_code: None,
+        bounded_output: Some(notice),
+        omission: None,
+        output_file,
+        output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
+        task: Some(TaskReport {
+            task_id,
+            disposition,
+            state,
+            exit_code: None,
+            next_cursor: None,
+        }),
+    }
+}
+
+/// A background spawn that never ran: report its end directly.
+pub fn failed_start(
+    call: &ToolCall,
+    command: &str,
+    location: ExecutionLocation,
+    exit: RawExit,
+) -> ToolResult {
+    let run = RawRun {
+        tail: crate::tools::results::OutputTail::new(crate::tools::results::DEFAULT_OUTPUT_LIMITS),
+        exit,
+        spool: None,
+        spool_failed: false,
+    };
+    let mut result = from_run(
+        call,
+        &BashArguments {
+            action: super::bash_arguments::BashAction::Run,
+            command: command.to_owned(),
+            timeout_seconds: None,
+            disposition: super::bash_arguments::RunDisposition::Background,
+            description: None,
+            task_id: None,
+            cursor: None,
+        },
+        run,
+        BoundedOutput {
+            text: None,
+            omission: None,
+        },
+        None,
+    );
+    result.execution_location = location;
+    result
+}
+
+/// A task query: the state plus the output served since the cursor.
+#[allow(clippy::too_many_arguments)]
+pub fn query(
+    call: &ToolCall,
+    location: ExecutionLocation,
+    task_id: TaskId,
+    disposition: TaskDisposition,
+    state: TaskState,
+    exit_code: Option<i32>,
+    output: Option<String>,
+    next_cursor: u64,
+    output_file: Option<OutputFileReference>,
+    output_unavailable: bool,
+) -> ToolResult {
+    ToolResult {
+        execution_location: location,
+        call_id: call.call_id.clone(),
+        tool_name: call.tool_name.clone(),
+        operation: t!(
+            super::super::strings::BASH_QUERY_OPERATION,
+            task_id = task_id.as_str()
+        )
+        .to_string(),
+        execution_outcome: ExecutionOutcome::Completed,
+        effect_outcome: EffectOutcome::None,
+        termination: None,
+        exit_code,
+        bounded_output: output,
+        omission: None,
+        output_file,
+        output_unavailable,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
+        task: Some(TaskReport {
+            task_id,
+            disposition,
+            state,
+            exit_code,
+            next_cursor: Some(next_cursor),
+        }),
     }
 }
 
@@ -118,8 +240,13 @@ mod tests {
 
     fn arguments() -> BashArguments {
         BashArguments {
+            action: super::super::bash_arguments::BashAction::Run,
             command: "cargo test".into(),
             timeout_seconds: None,
+            disposition: super::super::bash_arguments::RunDisposition::Foreground,
+            description: None,
+            task_id: None,
+            cursor: None,
         }
     }
 

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use super::Termination;
 use super::file_results::{FileWrite, ImageRecord, ServedFile};
 use super::output_files::OutputFileId;
+use super::task_report::TaskReport;
 use crate::tools::approval::ExecutionLocation;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +79,8 @@ pub struct ToolResult {
     pub edit_mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<ImageRecord>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskReport>,
 }
 
 fn is_false(value: &bool) -> bool {

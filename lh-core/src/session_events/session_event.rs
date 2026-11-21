@@ -1,6 +1,6 @@
 use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry};
 
-use super::request_kind::RequestKind;
+use super::{request_kind::RequestKind, task::TaskSummary};
 
 /// The live-view outcome of a tool call. It mirrors the storage vocabulary in
 /// `tools` without importing it: the event feature sits below tools, so the
@@ -8,6 +8,7 @@ use super::request_kind::RequestKind;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolOutcome {
     Completed,
+    Running,
     Failed,
     Rejected,
     Interrupted,
@@ -62,5 +63,23 @@ pub enum SessionEvent {
     },
     MemoryRebuildFailed {
         message: String,
+    },
+    BackgroundTaskStarted {
+        task: TaskSummary,
+    },
+    BackgroundTaskUpdated {
+        task: TaskSummary,
+    },
+    /// A background task finished. `notification` is the message admitted to
+    /// the session for natural ends; an interrupted task carries the notice
+    /// text for display but admits nothing, so an interrupt never starts a
+    /// turn by itself.
+    BackgroundTaskCompleted {
+        task: TaskSummary,
+        notification: String,
+    },
+    BackgroundTaskStalled {
+        task: TaskSummary,
+        notification: String,
     },
 }

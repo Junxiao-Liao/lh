@@ -21,6 +21,7 @@ pub fn test_state() -> AppState {
         sessions,
         overlay: None,
         focus: Focus::Composer,
+        footer: lh_cli::tasks::FooterState::new(),
         theme: builtin("dark").unwrap(),
         keymap: Keymap::defaults(),
         notifications_enabled: false,

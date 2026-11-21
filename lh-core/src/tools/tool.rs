@@ -105,6 +105,7 @@ fn unknown_tool_result(call: &ToolCall) -> ToolResult {
         files: None,
         edit_mode: None,
         image: None,
+        task: None,
     }
 }
 
@@ -126,5 +127,6 @@ pub fn lost_tool_result(call: &ToolCall) -> ToolResult {
         files: None,
         edit_mode: None,
         image: None,
+        task: None,
     }
 }

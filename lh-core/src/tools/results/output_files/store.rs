@@ -50,6 +50,30 @@ impl OutputFiles {
             .to_string(),
         ))
     }
+
+    /// Update the recorded byte count of an already-registered spool, so a
+    /// background task's output-file record reflects its complete output.
+    pub async fn update_byte_count(
+        &self,
+        id: &OutputFileId,
+        bytes: i64,
+    ) -> Result<(), OutputFileError> {
+        let mut db = self.database.db();
+        OutputFileRow::filter_by_output_file_id(id.as_str())
+            .update()
+            .byte_count(bytes)
+            .exec(&mut db)
+            .await
+            .map_err(failure::<OutputFileError>(
+                self.database.path(),
+                t!(
+                    super::super::strings::OPERATION_RECORD_OUTPUT_FILE,
+                    id = format!("{id:?}")
+                )
+                .to_string(),
+            ))?;
+        Ok(())
+    }
 }
 
 async fn record(db: &mut toasty::Db, output: &OutputFile) -> toasty::Result<()> {

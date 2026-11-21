@@ -125,6 +125,7 @@ fn result_from_value(call: &ToolCall, name: &str, value: &Sexpr) -> ToolResult {
             files: None,
             edit_mode: None,
             image: None,
+            task: None,
         },
         _ => failed_result(call, name, &message),
     }
@@ -148,5 +149,6 @@ fn failed_result(call: &ToolCall, name: &str, message: &str) -> ToolResult {
         files: None,
         edit_mode: None,
         image: None,
+        task: None,
     }
 }

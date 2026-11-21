@@ -5,7 +5,9 @@
 mod request_kind;
 mod session_event;
 mod sink;
+mod task;
 
 pub use request_kind::RequestKind;
 pub use session_event::{SessionEvent, ToolOutcome};
 pub use sink::{EventSink, NullEventSink, ToolProgress};
+pub use task::{TaskDisposition, TaskId, TaskState, TaskSummary};

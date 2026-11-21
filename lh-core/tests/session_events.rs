@@ -12,7 +12,7 @@ use std::{
 };
 
 use lh_core::{
-    BashTool, EventSink, ModelResponse, NullEventSink, Provider, SessionEvent, ToolCall, ToolOutcome,
+    EventSink, ModelResponse, NullEventSink, Provider, SessionEvent, ToolCall, ToolOutcome,
     ToolRegistry, Usage,
     bootstrap,
     testing::project_state::ensure_state_tree,
@@ -51,8 +51,7 @@ impl Fixture {
         provider: ScriptedProvider,
         events: Arc<dyn EventSink>,
     ) -> lh_core::SessionRunner {
-        let mut tools = ToolRegistry::new();
-        tools.register(Arc::new(BashTool::new(&self.root, self.id.as_str())));
+        let tools = ToolRegistry::new();
         bootstrap::open_runner(
             &self.root,
             bootstrap::open_project_database(&self.root),

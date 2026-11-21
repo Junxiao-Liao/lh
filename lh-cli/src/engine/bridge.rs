@@ -76,6 +76,25 @@ impl SessionBridge {
         self.interrupt.request();
     }
 
+    /// Start a turn when none runs and input or a task notification waits.
+    /// Background completion admits its notification durably; this drains it
+    /// without the user typing, closing the race with a turn just ending.
+    pub async fn ensure_turn(&self) {
+        if self.turn_running.load(Ordering::SeqCst) {
+            return;
+        }
+        if !self.runner.has_pending_input().await {
+            return;
+        }
+        if self
+            .turn_running
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_ok()
+        {
+            self.spawn_turn();
+        }
+    }
+
     /// Admits input durably and starts a turn task when none is running. Input
     /// admitted mid-turn is claimed by the running loop at its next boundary.
     pub async fn submit(&self, text: &str) -> Result<(), String> {

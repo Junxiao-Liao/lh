@@ -11,10 +11,10 @@ use std::{
 };
 
 use super::super::results::{OutputLimits, OutputSpool, OutputTail};
+use super::bash_capture::OutputCapture;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const OUTPUT_IDLE_GRACE: Duration = Duration::from_millis(100);
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 const READ_CHUNK: usize = 8 * 1024;
 
 #[cfg(unix)]
@@ -62,19 +62,74 @@ pub struct RawRun {
     pub spool_failed: bool,
 }
 
-struct Capture {
-    tail: OutputTail,
-    spool: Option<OutputSpool>,
-    spool_failed: bool,
-    closed_pipes: u8,
-    last_write: Instant,
-    last_emit: Instant,
-}
-
 /// A live output observer: called with the current tail window at most once per
 /// progress interval while the command runs. It must not block.
 pub type ProgressFn = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// A spawned host command whose output readers already run. The wait is a
+/// separate step so a foreground call can detach into a background task
+/// without restarting the process.
+pub struct HostCommand {
+    child: Child,
+    capture: Arc<Mutex<OutputCapture>>,
+    terminate: Arc<AtomicBool>,
+    limits: OutputLimits,
+    pipes: u8,
+}
+
+impl HostCommand {
+    pub fn capture(&self) -> Arc<Mutex<OutputCapture>> {
+        Arc::clone(&self.capture)
+    }
+
+    pub fn terminate_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.terminate)
+    }
+
+    /// Wait for exit, timeout, interrupt or termination, then drain the
+    /// readers and take the accumulated output. `None` timeout waits without
+    /// a deadline (the monitor disposition).
+    pub fn wait(mut self, timeout: Option<Duration>, interrupt: &AtomicBool) -> RawRun {
+        let exit = wait_for_exit(&mut self.child, timeout, interrupt, &self.terminate);
+        drain_readers(&self.capture, self.pipes);
+        let mut capture = lock(&self.capture);
+        let (tail, spool, spool_failed) = capture.finish(self.limits);
+        RawRun {
+            tail,
+            exit,
+            spool,
+            spool_failed,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn spawn_command(
+    command: &str,
+    working_directory: &Path,
+    environment: CommandEnvironment,
+    spool_path: &Path,
+    limits: OutputLimits,
+    spool: Option<OutputSpool>,
+    progress: ProgressFn,
+) -> std::io::Result<HostCommand> {
+    let mut child = spawn(command, working_directory, environment)?;
+    let capture = Arc::new(Mutex::new(match spool {
+        Some(spool) => OutputCapture::with_spool(limits, spool),
+        None => OutputCapture::new(limits),
+    }));
+    let pipes = spawn_readers(&mut child, Arc::clone(&capture), spool_path, progress);
+    Ok(HostCommand {
+        child,
+        capture,
+        terminate: Arc::new(AtomicBool::new(false)),
+        limits,
+        pipes,
+    })
+}
+
+/// The blocking foreground run: spawn, wait and drain in one call. Extension
+/// `exec` uses this; the bash tool goes through spawn/wait so it can detach.
 #[allow(clippy::too_many_arguments)]
 pub fn run_command(
     command: &str,
@@ -94,36 +149,22 @@ pub fn run_command(
             spool_failed: false,
         };
     }
-    let mut child = match spawn(command, working_directory, environment) {
-        Ok(child) => child,
-        Err(source) => {
-            return RawRun {
-                tail: OutputTail::new(limits),
-                exit: RawExit::SpawnFailed { source },
-                spool: None,
-                spool_failed: false,
-            };
-        }
-    };
-    let capture = Arc::new(Mutex::new(Capture {
-        tail: OutputTail::new(limits),
-        spool: None,
-        spool_failed: false,
-        closed_pipes: 0,
-        last_write: Instant::now(),
-        last_emit: Instant::now(),
-    }));
-    let pipes = spawn_readers(&mut child, Arc::clone(&capture), spool_path, progress);
-    let exit = wait_for_exit(&mut child, timeout, interrupt);
-    drain_readers(&capture, pipes);
-    let mut capture = capture
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    RawRun {
-        tail: std::mem::replace(&mut capture.tail, OutputTail::new(limits)),
-        exit,
-        spool: capture.spool.take(),
-        spool_failed: capture.spool_failed,
+    match spawn_command(
+        command,
+        working_directory,
+        environment,
+        spool_path,
+        limits,
+        None,
+        progress,
+    ) {
+        Ok(host) => host.wait(Some(timeout), interrupt),
+        Err(source) => RawRun {
+            tail: OutputTail::new(limits),
+            exit: RawExit::SpawnFailed { source },
+            spool: None,
+            spool_failed: false,
+        },
     }
 }
 
@@ -148,7 +189,7 @@ fn spawn(
 
 fn spawn_readers(
     child: &mut Child,
-    capture: Arc<Mutex<Capture>>,
+    capture: Arc<Mutex<OutputCapture>>,
     spool_path: &Path,
     progress: ProgressFn,
 ) -> u8 {
@@ -171,7 +212,7 @@ fn spawn_readers(
 
 fn spawn_reader(
     mut stream: impl Read + Send + 'static,
-    capture: Arc<Mutex<Capture>>,
+    capture: Arc<Mutex<OutputCapture>>,
     spool_path: PathBuf,
     progress: ProgressFn,
 ) {
@@ -186,39 +227,26 @@ fn spawn_reader(
                         Ok(capture) => capture,
                         Err(_) => break,
                     };
-                    capture.tail.append(&chunk);
-                    if let Some(spool) = capture.spool.as_mut() {
-                        if spool.write(&chunk).is_err() {
-                            capture.spool = None;
-                            capture.spool_failed = true;
-                        }
-                    } else if !capture.spool_failed && capture.tail.needs_spool() {
-                        match OutputSpool::create(&spool_path) {
-                            Ok(mut spool) => match spool.write(capture.tail.window()) {
-                                Ok(()) => capture.spool = Some(spool),
-                                Err(_) => capture.spool_failed = true,
-                            },
-                            Err(_) => capture.spool_failed = true,
-                        }
-                    }
-                    capture.tail.trim();
-                    capture.last_write = Instant::now();
-                    if capture.last_emit.elapsed() >= PROGRESS_INTERVAL {
-                        let window = String::from_utf8_lossy(capture.tail.window()).into_owned();
+                    capture.append(&chunk, &spool_path);
+                    if let Some(window) = capture.progress_window() {
                         progress(&window);
-                        capture.last_emit = Instant::now();
                     }
                 }
             }
         }
         if let Ok(mut capture) = capture.lock() {
-            capture.closed_pipes += 1;
+            capture.pipe_closed();
         }
     });
 }
 
-fn wait_for_exit(child: &mut Child, timeout: Duration, interrupt: &AtomicBool) -> RawExit {
-    let deadline = Instant::now() + timeout;
+fn wait_for_exit(
+    child: &mut Child,
+    timeout: Option<Duration>,
+    interrupt: &AtomicBool,
+    terminate: &AtomicBool,
+) -> RawExit {
+    let deadline = timeout.map(|timeout| Instant::now() + timeout);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return exited(status),
@@ -229,16 +257,16 @@ fn wait_for_exit(child: &mut Child, timeout: Duration, interrupt: &AtomicBool) -
                 return RawExit::Unobserved;
             }
         }
-        if interrupt.load(Ordering::Relaxed) {
+        if interrupt.load(Ordering::Relaxed) || terminate.load(Ordering::Relaxed) {
             kill_descendants(child);
             let _ = child.wait();
             return RawExit::Interrupted { started: true };
         }
-        if Instant::now() >= deadline {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             kill_descendants(child);
             let _ = child.wait();
             return RawExit::TimedOut {
-                seconds: timeout.as_secs(),
+                seconds: timeout.map(|timeout| timeout.as_secs()).unwrap_or(0),
             };
         }
         thread::sleep(POLL_INTERVAL);
@@ -276,13 +304,13 @@ fn kill_descendants(child: &mut Child) {
     let _ = child.kill();
 }
 
-fn drain_readers(capture: &Mutex<Capture>, pipes: u8) {
+fn drain_readers(capture: &Mutex<OutputCapture>, pipes: u8) {
     if pipes == 0 {
         return;
     }
     loop {
         let (closed, last_write) = match capture.lock() {
-            Ok(capture) => (capture.closed_pipes, capture.last_write),
+            Ok(capture) => (capture.closed_pipes(), capture.last_write()),
             Err(_) => break,
         };
         if closed >= pipes || last_write.elapsed() >= OUTPUT_IDLE_GRACE {
@@ -290,6 +318,12 @@ fn drain_readers(capture: &Mutex<Capture>, pipes: u8) {
         }
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+fn lock(capture: &Mutex<OutputCapture>) -> std::sync::MutexGuard<'_, OutputCapture> {
+    capture
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[cfg(test)]
@@ -449,6 +483,39 @@ mod tests {
             seen.iter().any(|tail| tail.contains("first")),
             "progress must report the running tail: {seen:?}"
         );
+    }
+
+    #[test]
+    fn a_spawned_command_can_be_terminated_while_it_keeps_running() {
+        let limits = OutputLimits {
+            max_lines: 2000,
+            max_bytes: 50 * 1024,
+        };
+        let interrupt = AtomicBool::new(false);
+        let host = spawn_command(
+            "echo early; sleep 30",
+            std::env::temp_dir().as_path(),
+            CommandEnvironment::Inherited,
+            &std::env::temp_dir().join("unused-detach-spool.log"),
+            limits,
+            None,
+            Arc::new(|_| {}),
+        )
+        .unwrap();
+        let terminate = host.terminate_flag();
+        let capture = host.capture();
+        let waiter = thread::spawn(move || host.wait(None, &interrupt));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if lock(&capture).snapshot().total_bytes > 0 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        terminate.store(true, Ordering::Relaxed);
+        let run = waiter.join().unwrap();
+        assert!(matches!(run.exit, RawExit::Interrupted { started: true }));
+        assert_eq!(run.tail.window(), b"early\n");
     }
 
     #[cfg(unix)]

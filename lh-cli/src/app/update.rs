@@ -36,8 +36,7 @@ pub fn update(state: &mut AppState, event: Event) -> Vec<Effect> {
 fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
     match message {
         EngineMessage::Session { session, event } => {
-            apply_session_event(state, &session, event);
-            Vec::new()
+            apply_session_event(state, &session, event)
         }
         EngineMessage::TurnFinished { session, outcome, sandbox_summary } => {
             if let Some(session_state) = state.sessions.get_mut(&session) {
@@ -64,6 +63,7 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             }
             let mut effects =
                 notify(state, NoticeKind::TurnComplete, t!("notifications.turn_complete").to_string());
+            let ensure_session = session.clone();
             if let StudyPhase::Learning { session: studying } = &state.study
                 && studying == &session
             {
@@ -78,6 +78,7 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                     }
                 }
             }
+            effects.push(Effect::EnsureTurn { session: ensure_session });
             effects
         }
         EngineMessage::Approval { request, answer } => {
@@ -227,6 +228,17 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             }
             Vec::new()
         }
+        EngineMessage::TaskOutputLoaded { session, task_id, output } => {
+            if state.tabs.active_id() == Some(session.as_str()) {
+                match output {
+                    Ok(output) => {
+                        state.overlay = Some(Overlay::TaskOutput { task_id, output, scroll: 0 });
+                    }
+                    Err(error) => state.status_message = Some(error),
+                }
+            }
+            Vec::new()
+        }
         EngineMessage::CompactionRequested { result, .. } => {
             state.status_message = Some(match result {
                 Ok(lh_core::CompactionOutcome::Pending) => t!("app.compaction_pending").to_string(),
@@ -277,9 +289,10 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
     }
 }
 
-fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent) {
+fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent) -> Vec<Effect> {
+    let mut effects = Vec::new();
     let Some(session_state) = state.sessions.get_mut(session) else {
-        return;
+        return effects;
     };
     match event {
         SessionEvent::TurnStarted => {
@@ -335,12 +348,43 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
                 text: t!("app.memory_rebuild_failed", message = message.as_str()).to_string(),
             });
         }
+        SessionEvent::BackgroundTaskStarted { task } => {
+            upsert_task(&mut session_state.tasks, task);
+            state.footer.clamp(session_state.tasks.len());
+        }
+        SessionEvent::BackgroundTaskUpdated { task } => {
+            upsert_task(&mut session_state.tasks, task);
+            state.footer.clamp(session_state.tasks.len());
+        }
+        SessionEvent::BackgroundTaskCompleted { task, notification } => {
+            session_state.tasks.retain(|existing| existing.task_id != task.task_id);
+            state.footer.clamp(session_state.tasks.len());
+            if !notification.is_empty() {
+                session_state.transcript.push(Block::System { text: notification });
+            }
+            effects.push(Effect::EnsureTurn { session: session.to_owned() });
+        }
+        SessionEvent::BackgroundTaskStalled { task, notification } => {
+            session_state.transcript.push(Block::System { text: notification });
+            let _ = task;
+            effects.push(Effect::EnsureTurn { session: session.to_owned() });
+        }
+    }
+    effects
+}
+
+fn upsert_task(tasks: &mut Vec<lh_core::TaskSummary>, task: lh_core::TaskSummary) {
+    if let Some(existing) = tasks.iter_mut().find(|existing| existing.task_id == task.task_id) {
+        *existing = task;
+    } else {
+        tasks.push(task);
     }
 }
 
 fn tool_status(outcome: ToolOutcome) -> ToolStatus {
     match outcome {
         ToolOutcome::Completed => ToolStatus::Completed,
+        ToolOutcome::Running => ToolStatus::Background,
         ToolOutcome::Failed => ToolStatus::Failed,
         ToolOutcome::Rejected => ToolStatus::Rejected,
         ToolOutcome::Interrupted => ToolStatus::Interrupted,
@@ -575,6 +619,16 @@ fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             state.overlay = Some(Overlay::Context { report, scroll });
             Vec::new()
         }
+        Some(Overlay::TaskOutput { task_id, output, mut scroll }) => {
+            match key {
+                Key::Esc | Key::Enter => return Vec::new(),
+                Key::Up => scroll = scroll.saturating_sub(1),
+                Key::Down => scroll += 1,
+                _ => {}
+            }
+            state.overlay = Some(Overlay::TaskOutput { task_id, output, scroll });
+            Vec::new()
+        }
         None => Vec::new(),
     }
 }
@@ -745,6 +799,39 @@ fn handle_login(state: &mut AppState, mut flow: crate::login::LoginFlow, key: Ke
 
 fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
     let action = state.keymap.resolve(key);
+    if state.footer.focused {
+        let count = state.active_session().map(|session| session.tasks.len()).unwrap_or(0);
+        match key {
+            Key::Esc => {
+                state.footer.exit();
+                return Vec::new();
+            }
+            Key::Up => {
+                state.footer.move_up();
+                return Vec::new();
+            }
+            Key::Down => {
+                state.footer.move_down(count);
+                return Vec::new();
+            }
+            Key::Enter => {
+                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                let task_id = state
+                    .active_session()
+                    .and_then(|session| session.tasks.get(state.footer.selection))
+                    .map(|task| task.task_id.clone());
+                if let Some(task_id) = task_id {
+                    return vec![Effect::LoadTaskOutput { session, task_id }];
+                }
+                return Vec::new();
+            }
+            _ => state.footer.exit(),
+        }
+    }
+    if let Some(Action::BackgroundTask) = action {
+        let session = state.tabs.active_id().unwrap_or("").to_owned();
+        return vec![Effect::BackgroundCommand { session }];
+    }
     if let Some(Action::Quit) = action
         && state.active_session().is_some_and(|session| session.composer.is_empty()) {
             return vec![Effect::Quit];
@@ -792,6 +879,17 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
     if let Some(Action::CloseTab) = action {
         let id = state.tabs.active_id().unwrap_or("").to_owned();
         return vec![Effect::CloseSession { id }];
+    }
+
+    if matches!(action, Some(Action::CursorDown))
+        && let Some(session) = state.active_session()
+        && session.composer.is_empty()
+        && session.composer.at_last_line()
+        && !session.tasks.is_empty()
+    {
+        let count = session.tasks.len();
+        state.footer.enter(count);
+        return Vec::new();
     }
 
     let Some(session) = state.active_session_mut() else {

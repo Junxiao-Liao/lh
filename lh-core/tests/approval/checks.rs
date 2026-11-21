@@ -1038,8 +1038,7 @@ async fn the_bash_tool_returns_a_denied_result_without_running() {
     let records = reviewer.records();
     let answerer = ScriptedAnswerer::new(vec![Ok(Answer::Reject)]);
     let prompts = answerer.prompts();
-    let mut tools = ToolRegistry::new();
-    tools.register(Arc::new(BashTool::new(&fixture.root, id.as_str())));
+    let tools = ToolRegistry::new();
     let runner = bootstrap::open_runner(
         &fixture.root,
         fixture.project_database(),
@@ -1121,7 +1120,15 @@ async fn a_tool_authorizes_through_the_approver_it_is_handed() {
         output: &output,
         progress: lh_core::ToolProgress::new(Arc::new(NullEventSink), "call".to_owned()),
     };
-    let tool = BashTool::new(&fixture.root, fixture.id.as_str());
+    let registry = Arc::new(lh_core::testing::tools::tasks::TaskRegistry::new(
+        &stores.database,
+        &fixture.root,
+        fixture.id.as_str(),
+        Arc::new(lh_core::testing::tools::HostBashExecutor),
+        Arc::new(NullEventSink),
+        lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
+    ));
+    let tool = BashTool::new(&fixture.root, registry);
     let result = tool.execute(&bash_call("touch marker"), &context).await;
 
     assert_eq!(result.execution_outcome, ExecutionOutcome::Completed);

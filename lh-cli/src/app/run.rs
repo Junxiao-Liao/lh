@@ -102,6 +102,7 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 if let Ok(totals) = bridge.runner().usage_totals().await {
                     session_state.generation = GenerationStats::from_totals(totals);
                 }
+                session_state.tasks = bridge.runner().background_tasks().await.unwrap_or_default();
             }
             state.tabs.open(&id, "");
             state.overlay = None;
@@ -316,6 +317,34 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             let files = crate::composer::complete_files(&handles.workspace_root, &prefix, 50);
             let _ = handles.engine_tx.send(EngineMessage::FilesLoaded(files));
         }
+        Effect::BackgroundCommand { session } => {
+            if let Some(bridge) = handles.bridges.get(&session)
+                && !bridge.runner().background_foreground_command()
+            {
+                state.status_message = Some(rust_i18n::t!("app.no_running_command").to_string());
+            }
+        }
+        Effect::LoadTaskOutput { session, task_id } => {
+            let output = match handles.bridges.get(&session) {
+                Some(bridge) => bridge
+                    .runner()
+                    .task_output(&task_id, 0)
+                    .await
+                    .map(|query| query.output)
+                    .map_err(|error| error.to_string()),
+                None => Err("no active session".to_owned()),
+            };
+            let _ = handles.engine_tx.send(EngineMessage::TaskOutputLoaded {
+                session,
+                task_id: task_id.as_str().to_owned(),
+                output,
+            });
+        }
+        Effect::EnsureTurn { session } => {
+            if let Some(bridge) = handles.bridges.get(&session) {
+                bridge.ensure_turn().await;
+            }
+        }
         Effect::Notify { message } => {
             let _ = notifications::emit(&message);
         }
@@ -437,7 +466,11 @@ fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
         match entry.kind {
             EntryKind::UserMessage => {
                 if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
-                    blocks.push(Block::User { text });
+                    if lh_core::is_task_notification(&text) {
+                        blocks.push(Block::System { text });
+                    } else {
+                        blocks.push(Block::User { text });
+                    }
                 }
             }
             EntryKind::AssistantMessage => {
@@ -467,7 +500,7 @@ fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
                         .rev()
                         .find(|block| block.tool_call_id() == Some(result.call_id.as_str()))
                     {
-                        *status = ToolStatus::Completed;
+                        *status = reload_status(&result);
                         *output = result.bounded_output;
                         *output_file = result.output_file.map(|file| file.path);
                     }
@@ -476,6 +509,20 @@ fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
         }
     }
     blocks
+}
+
+fn reload_status(result: &ToolResult) -> ToolStatus {
+    use lh_core::{ExecutionOutcome, Termination};
+    if matches!(result.termination, Some(Termination::Interrupted)) {
+        return ToolStatus::Interrupted;
+    }
+    match result.execution_outcome {
+        ExecutionOutcome::Completed => ToolStatus::Completed,
+        ExecutionOutcome::Running => ToolStatus::Background,
+        ExecutionOutcome::Failed => ToolStatus::Failed,
+        ExecutionOutcome::Rejected => ToolStatus::Rejected,
+        ExecutionOutcome::Unknown => ToolStatus::Unknown,
+    }
 }
 
 fn copy_osc52(text: &str) -> std::io::Result<()> {

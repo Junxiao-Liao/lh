@@ -39,6 +39,7 @@ mod tests {
             files: None,
             edit_mode: None,
             image: None,
+            task: None,
         }
     }
 
@@ -79,6 +80,7 @@ mod tests {
             files: None,
             edit_mode: None,
             image: None,
+            task: None,
         };
         assert_eq!(
             payload_tool_result(&tool_result_payload(&result).unwrap()).unwrap(),

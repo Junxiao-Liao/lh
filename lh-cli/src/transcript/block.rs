@@ -7,6 +7,7 @@ use lh_core::PlanEntry;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolStatus {
     Running,
+    Background,
     Completed,
     Failed,
     Rejected,

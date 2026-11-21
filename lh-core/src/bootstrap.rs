@@ -18,7 +18,7 @@ use crate::{
     session::{self, SessionError, SessionOwnership, initialize, turn_loop},
     session_plan,
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
-    tools::{approval, edit, results},
+    tools::{approval, edit, results, tasks},
 };
 
 /// The project database opened once: configuration and project grants share
@@ -239,7 +239,9 @@ pub async fn open_runner(
         extensions,
         interrupt,
     );
-    Ok(turn_loop::SessionRunner::new(engine))
+    let runner = turn_loop::SessionRunner::new(engine);
+    runner.reconcile_background_tasks(now).await?;
+    Ok(runner)
 }
 
 fn configuration_keys() -> Vec<KeyEntry> {
@@ -247,6 +249,7 @@ fn configuration_keys() -> Vec<KeyEntry> {
     keys.extend(approval::config_keys());
     keys.extend(provider::keys::config_keys());
     keys.extend(edit::config_keys());
+    keys.extend(tasks::keys::config_keys());
     #[cfg(feature = "sandbox")]
     keys.extend(crate::sandbox::keys::config_keys());
     keys
@@ -260,6 +263,7 @@ fn session_models() -> toasty::ModelSet {
     session_plan::register(&mut set);
     turn_loop::register(&mut set);
     results::register(&mut set);
+    tasks::register(&mut set);
     approval::register_session(&mut set);
     approval::register_decisions(&mut set);
     set

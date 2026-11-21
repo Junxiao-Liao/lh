@@ -4,6 +4,7 @@ use std::{
 };
 
 use crate::{
+    tools::tasks::TaskRegistry,
     configuration::SharedConfiguration,
     entry_tree::EntryTree,
     extensions::{LoadedExtensions, TrustDecider, capability::ExtensionTool},
@@ -73,6 +74,7 @@ pub struct SessionEngine {
     pub(super) model: Arc<RwLock<String>>,
     pub(super) thinking: f64,
     pub(super) tools: ToolRegistry,
+    pub(super) tasks: Arc<TaskRegistry>,
     pub(super) approval: ApprovalGate,
     pub(super) events: Arc<dyn EventSink>,
     pub(super) interrupt_state: Arc<AtomicBool>,
@@ -163,11 +165,15 @@ impl SessionEngine {
             Arc::new(HostBashExecutor) as Arc<dyn BashExecutor>,
             Arc::new(HostFileAccess) as Arc<dyn FileAccess>,
         );
-        tools.register(Arc::new(BashTool::with_executor(
+        let tasks = Arc::new(TaskRegistry::new(
+            &database,
             &workspace_root,
             &session_id,
             bash_executor,
-        )));
+            Arc::clone(&events),
+            configuration.clone(),
+        ));
+        tools.register(Arc::new(BashTool::new(&workspace_root, Arc::clone(&tasks))));
         tools.register(Arc::new(ReadTool::new(
             &workspace_root,
             &session_id,
@@ -229,6 +235,7 @@ impl SessionEngine {
             model: Arc::new(RwLock::new(model)),
             thinking,
             tools,
+            tasks,
             events,
             interrupt_state,
             turn_active: Arc::new(AtomicBool::new(false)),

@@ -33,6 +33,10 @@ pub enum Effect {
     SideRequest { session: String, question: String, cancel: std::sync::Arc<std::sync::atomic::AtomicBool> },
     LoadContext { session: String },
     RequestCompaction { session: String, instructions: Option<String> },
+    BackgroundCommand { session: String },
+    LoadTaskOutput { session: String, task_id: lh_core::TaskId },
+    /// Start a turn for an idle session when a notification or input waits.
+    EnsureTurn { session: String },
     LoadFiles { prefix: String },
     Notify { message: String },
     Copy { text: String },

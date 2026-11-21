@@ -106,6 +106,7 @@ fn result(
         files,
         edit_mode,
         image: None,
+        task: None,
     }
 }
 

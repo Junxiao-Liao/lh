@@ -2,19 +2,21 @@
 //! command runs in the session guest. Output, timeout, interrupt and spooling
 //! stay on the host; a timeout or interrupt kills the guest process group and
 //! the VM survives. A VM death leaves the result unknown and invalidates the
-//! handle so the next call starts fresh.
+//! handle so the next call starts fresh. Spawn returns immediately with a
+//! live handle, so background tasks run in the same guest as foreground calls.
 
 use std::{
-    sync::{Arc, atomic::Ordering},
+    sync::{Arc, Mutex, atomic::Ordering},
     time::{Duration, Instant},
 };
 
-use microsandbox::{ExecEvent, Sandbox};
+use microsandbox::ExecEvent;
+use tokio::sync::oneshot;
 
 use crate::tools::{
-    Action, AllowBasis, BashExecutor, BashRequest, Decision, EgressAction, ExecutionLocation,
-    GrantScope, RawExit, RawRun,
-    results::{OutputSpool, OutputTail},
+    Action, AllowBasis, BashExecutor, BashRequest, CommandStart, Decision, EgressAction,
+    ExecutionLocation, GrantScope, OutputCapture, OwnedBashRequest, RawExit, RawRun, TaskControl,
+    results::OutputTail,
 };
 
 use super::{
@@ -24,7 +26,6 @@ use super::{
 };
 
 const POLL: Duration = Duration::from_millis(25);
-const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 
 pub struct GuestBashExecutor {
     sandbox: Arc<SessionSandbox>,
@@ -42,45 +43,10 @@ impl BashExecutor for GuestBashExecutor {
         ExecutionLocation::Sandbox
     }
 
-    async fn run(&self, request: BashRequest<'_>) -> RawRun {
-        if request.interrupt.load(Ordering::Relaxed) {
-            return RawRun {
-                tail: OutputTail::new(request.limits),
-                exit: RawExit::Interrupted { started: false },
-                spool: None,
-                spool_failed: false,
-            };
-        }
-        if let Some(denial) = self.review_egress(&request).await {
-            return RawRun {
-                tail: OutputTail::new(request.limits),
-                exit: RawExit::Denied { reason: denial },
-                spool: None,
-                spool_failed: false,
-            };
-        }
-        let guest = match self.sandbox.guest().await {
-            Ok(guest) => guest,
-            Err(error) => {
-                return RawRun {
-                    tail: OutputTail::new(request.limits),
-                    exit: RawExit::SpawnFailed {
-                        source: std::io::Error::other(error.to_string()),
-                    },
-                    spool: None,
-                    spool_failed: false,
-                };
-            }
-        };
-        self.execute(guest, request).await
-    }
-}
-
-impl GuestBashExecutor {
     /// Authorize each extracted destination not already in the allowlist. A
     /// denial is returned as the reason; once/reviewer-allowed hosts widen the
     /// current VM's allowlist, stored grants are picked up at the next ensure.
-    async fn review_egress(&self, request: &BashRequest<'_>) -> Option<String> {
+    async fn review(&self, request: &BashRequest<'_>) -> Option<String> {
         let range = self.sandbox.access_range().await;
         if range.open_network {
             return None;
@@ -120,7 +86,28 @@ impl GuestBashExecutor {
         None
     }
 
-    async fn execute(&self, guest: Sandbox, request: BashRequest<'_>) -> RawRun {
+    async fn spawn(&self, mut request: OwnedBashRequest) -> CommandStart {
+        if request.interrupt.load(Ordering::Relaxed) {
+            return CommandStart::Failed(RawRun {
+                tail: OutputTail::new(request.limits),
+                exit: RawExit::Interrupted { started: false },
+                spool: None,
+                spool_failed: false,
+            });
+        }
+        let guest = match self.sandbox.guest().await {
+            Ok(guest) => guest,
+            Err(error) => {
+                return CommandStart::Failed(RawRun {
+                    tail: OutputTail::new(request.limits),
+                    exit: RawExit::SpawnFailed {
+                        source: std::io::Error::other(error.to_string()),
+                    },
+                    spool: None,
+                    spool_failed: false,
+                });
+            }
+        };
         let limits = request.limits;
         let command = request.command.clone();
         let workspace = request.working_directory.display().to_string();
@@ -137,110 +124,125 @@ impl GuestBashExecutor {
             Ok(handle) => handle,
             Err(error) => {
                 self.sandbox.invalidate().await;
-                return RawRun {
+                return CommandStart::Failed(RawRun {
                     tail: OutputTail::new(limits),
                     exit: RawExit::SpawnFailed {
                         source: std::io::Error::other(error.to_string()),
                     },
                     spool: None,
                     spool_failed: false,
-                };
+                });
             }
         };
         let control = handle.control();
-        let mut tail = OutputTail::new(limits);
-        let mut spool: Option<OutputSpool> = None;
-        let mut spool_failed = false;
-        let mut exit_code: Option<i32> = None;
-        let mut killed: Option<KillReason> = None;
-        let mut started = false;
-        let mut vm_died = false;
-        let mut last_emit = Instant::now();
-        let deadline = Instant::now() + request.timeout;
-
-        loop {
-            if killed.is_none() {
-                if request.interrupt.load(Ordering::Relaxed) {
-                    let _ = control.kill().await;
-                    killed = Some(KillReason::Interrupt);
-                } else if Instant::now() >= deadline {
-                    let _ = control.kill().await;
-                    killed = Some(KillReason::Timeout {
-                        seconds: request.timeout.as_secs(),
-                    });
-                }
-            }
-            match tokio::time::timeout(POLL, handle.recv()).await {
-                Ok(Some(ExecEvent::Started { .. })) => started = true,
-                Ok(Some(ExecEvent::Stdout(bytes))) | Ok(Some(ExecEvent::Stderr(bytes))) => {
-                    capture(
-                        &bytes,
-                        &mut tail,
-                        &mut spool,
-                        &mut spool_failed,
-                        &request.spool_path,
-                    );
-                    if last_emit.elapsed() >= PROGRESS_INTERVAL {
-                        let window = String::from_utf8_lossy(tail.window()).into_owned();
-                        (request.progress)(&window);
-                        last_emit = Instant::now();
-                    }
-                }
-                Ok(Some(ExecEvent::Exited { code })) => {
-                    exit_code = Some(code);
-                    break;
-                }
-                Ok(Some(ExecEvent::Failed(failure))) => {
-                    return RawRun {
-                        tail,
-                        exit: RawExit::SpawnFailed {
-                            source: std::io::Error::other(format!("{failure:?}")),
-                        },
-                        spool,
-                        spool_failed,
-                    };
-                }
-                Ok(Some(ExecEvent::StdinError(_))) => {}
-                Ok(None) => {
-                    vm_died = true;
-                    break;
-                }
-                Err(_) => {}
-            }
-        }
-        if vm_died {
-            self.sandbox.invalidate().await;
-        }
-        RawRun {
-            tail,
-            exit: exec_mapping::outcome(exit_code, killed, vm_died, started),
-            spool,
-            spool_failed,
+        let capture = Arc::new(Mutex::new(match request.spool.take() {
+            Some(spool) => OutputCapture::with_spool(limits, spool),
+            None => OutputCapture::new(limits),
+        }));
+        let task_control = TaskControl::new(Arc::clone(&capture), request.spool_path.clone());
+        let terminate = task_control.terminate_flag();
+        let sandbox = Arc::clone(&self.sandbox);
+        let (tx, rx) = oneshot::channel();
+        tokio::spawn(async move {
+            let run = wait_guest(
+                &mut handle,
+                control,
+                capture,
+                &request,
+                terminate,
+                sandbox,
+            )
+            .await;
+            let _ = tx.send(run);
+        });
+        CommandStart::Running {
+            control: task_control,
+            completion: rx,
         }
     }
 }
 
-fn capture(
-    bytes: &[u8],
-    tail: &mut OutputTail,
-    spool: &mut Option<OutputSpool>,
-    spool_failed: &mut bool,
-    spool_path: &std::path::Path,
-) {
-    tail.append(bytes);
-    if let Some(active) = spool.as_mut() {
-        if active.write(bytes).is_err() {
-            *spool = None;
-            *spool_failed = true;
+async fn wait_guest(
+    handle: &mut microsandbox::ExecHandle,
+    control: microsandbox::ExecControl,
+    capture: Arc<Mutex<OutputCapture>>,
+    request: &OwnedBashRequest,
+    terminate: Arc<std::sync::atomic::AtomicBool>,
+    sandbox: Arc<SessionSandbox>,
+) -> RawRun {
+    let mut exit_code: Option<i32> = None;
+    let mut killed: Option<KillReason> = None;
+    let mut started = false;
+    let mut vm_died = false;
+    let deadline = request.timeout.map(|timeout| Instant::now() + timeout);
+
+    loop {
+        if killed.is_none() {
+            if request.interrupt.load(Ordering::Relaxed) || terminate.load(Ordering::Relaxed) {
+                let _ = control.kill().await;
+                killed = Some(KillReason::Interrupt);
+            } else if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                let _ = control.kill().await;
+                killed = Some(KillReason::Timeout {
+                    seconds: request.timeout.map(|timeout| timeout.as_secs()).unwrap_or(0),
+                });
+            }
         }
-    } else if !*spool_failed && tail.needs_spool() {
-        match OutputSpool::create(spool_path) {
-            Ok(mut fresh) => match fresh.write(tail.window()) {
-                Ok(()) => *spool = Some(fresh),
-                Err(_) => *spool_failed = true,
-            },
-            Err(_) => *spool_failed = true,
+        match tokio::time::timeout(POLL, handle.recv()).await {
+            Ok(Some(ExecEvent::Started { .. })) => started = true,
+            Ok(Some(ExecEvent::Stdout(bytes))) | Ok(Some(ExecEvent::Stderr(bytes))) => {
+                let window = {
+                    let mut capture = capture
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    capture.append(&bytes, &request.spool_path);
+                    capture.progress_window()
+                };
+                if let Some(window) = window {
+                    (request.progress)(&window);
+                }
+            }
+            Ok(Some(ExecEvent::Exited { code })) => {
+                exit_code = Some(code);
+                break;
+            }
+            Ok(Some(ExecEvent::Failed(failure))) => {
+                let (tail, spool, spool_failed) = finish_capture(&capture, request.limits);
+                return RawRun {
+                    tail,
+                    exit: RawExit::SpawnFailed {
+                        source: std::io::Error::other(format!("{failure:?}")),
+                    },
+                    spool,
+                    spool_failed,
+                };
+            }
+            Ok(Some(ExecEvent::StdinError(_))) => {}
+            Ok(None) => {
+                vm_died = true;
+                break;
+            }
+            Err(_) => {}
         }
     }
-    tail.trim();
+    if vm_died {
+        sandbox.invalidate().await;
+    }
+    let (tail, spool, spool_failed) = finish_capture(&capture, request.limits);
+    RawRun {
+        tail,
+        exit: exec_mapping::outcome(exit_code, killed, vm_died, started),
+        spool,
+        spool_failed,
+    }
+}
+
+fn finish_capture(
+    capture: &Mutex<OutputCapture>,
+    limits: crate::tools::results::OutputLimits,
+) -> (OutputTail, Option<crate::tools::results::OutputSpool>, bool) {
+    capture
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .finish(limits)
 }

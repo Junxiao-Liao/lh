@@ -26,8 +26,8 @@ use lh_core::{
         sandbox::{AccessGrants, GuestBashExecutor, GuestFileAccess, SessionSandbox},
         store::{SessionId, TimestampMs},
         tools::{
-            ApprovalGate, BashExecutor, BashRequest, CommandEnvironment, DEFAULT_OUTPUT_LIMITS,
-            FileAccess, RawExit, tool_call_payload,
+            ApprovalGate, BashExecutor, BashRequest, CommandEnvironment, CommandStart,
+            DEFAULT_OUTPUT_LIMITS, FileAccess, OwnedBashRequest, RawExit, tool_call_payload,
         },
     },
 };
@@ -340,24 +340,18 @@ async fn an_unapproved_egress_destination_is_denied_before_dispatch() {
         bootstrap::open_project_grants(bootstrap::open_project_database(&fixture.root)),
     );
     let executor = GuestBashExecutor::new(Arc::clone(&fixture.sandbox));
-    let run = executor
-        .run(BashRequest {
+    let denial = executor
+        .review(&BashRequest {
             command: "curl -fsSL https://example.com/probe".to_owned(),
             working_directory: fixture.root.clone(),
-            timeout: Duration::from_secs(30),
-            interrupt: Arc::new(AtomicBool::new(false)),
-            spool_path: fixture.root.join("egress-spool"),
-            limits: DEFAULT_OUTPUT_LIMITS,
-            environment: CommandEnvironment::Inherited,
-            progress: Arc::new(|_| {}),
             approval: gate.approver(),
             call_entry,
             now: TimestampMs(2),
         })
         .await;
-    match run.exit {
-        RawExit::Denied { reason } => assert!(!reason.is_empty()),
-        other => panic!("expected a denied result, got {other:?}"),
+    match denial {
+        Some(reason) => assert!(!reason.is_empty()),
+        None => panic!("expected a denied review, got approval"),
     }
     assert!(
         fixture.sandbox.cached_range().is_none(),
@@ -429,4 +423,59 @@ async fn no_host_credential_reaches_the_guest() {
     );
     unsafe { std::env::remove_var("LH_SBX_CREDENTIAL_PROBE") };
     fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn a_background_command_runs_in_the_guest_and_completes() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let executor = GuestBashExecutor::new(Arc::clone(&fixture.sandbox));
+    let request = OwnedBashRequest {
+        command: "echo guest-bg; touch guest-bg-marker".to_owned(),
+        working_directory: fixture.root.clone(),
+        timeout: Some(Duration::from_secs(30)),
+        interrupt: Arc::new(AtomicBool::new(false)),
+        spool_path: fixture.root.join("bg-spool.log"),
+        limits: DEFAULT_OUTPUT_LIMITS,
+        environment: CommandEnvironment::Inherited,
+        progress: Arc::new(|_| {}),
+        spool: None,
+    };
+    match executor.spawn(request).await {
+        CommandStart::Running { completion, .. } => {
+            let run = completion.await.unwrap();
+            assert!(matches!(run.exit, RawExit::Exited { code: 0 }), "got {:?}", run.exit);
+            assert!(String::from_utf8_lossy(run.tail.window()).contains("guest-bg"));
+        }
+        CommandStart::Failed(run) => panic!("background spawn failed: {:?}", run.exit),
+    }
+    let (code, _) = fixture.run("test -e guest-bg-marker && echo yes").await;
+    assert_eq!(code, 0, "the background command's guest effect lands");
+    fixture.sandbox.stop().await;
+}
+
+#[tokio::test]
+async fn a_vm_death_leaves_a_running_background_command_unknown() {
+    require_kvm!();
+    let fixture = Fixture::new();
+    let executor = GuestBashExecutor::new(Arc::clone(&fixture.sandbox));
+    let request = OwnedBashRequest {
+        command: "sleep 30".to_owned(),
+        working_directory: fixture.root.clone(),
+        timeout: None,
+        interrupt: Arc::new(AtomicBool::new(false)),
+        spool_path: fixture.root.join("bg-death-spool.log"),
+        limits: DEFAULT_OUTPUT_LIMITS,
+        environment: CommandEnvironment::Inherited,
+        progress: Arc::new(|_| {}),
+        spool: None,
+    };
+    let completion = match executor.spawn(request).await {
+        CommandStart::Running { completion, .. } => completion,
+        CommandStart::Failed(run) => panic!("background spawn failed: {:?}", run.exit),
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    fixture.sandbox.stop().await;
+    let run = completion.await.unwrap();
+    assert!(matches!(run.exit, RawExit::Unobserved), "a VM death is unknown, got {:?}", run.exit);
 }

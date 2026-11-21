@@ -120,6 +120,7 @@ mod tests {
             files: None,
             edit_mode: None,
             image: None,
+            task: None,
         }
     }
 

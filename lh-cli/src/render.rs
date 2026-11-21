@@ -24,7 +24,17 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) {
         .active_session()
         .map(|session| session.composer.lines().len() as u16)
         .unwrap_or(1);
-    let regions = layout::compute(area.width, area.height, composer_lines, state.tabs.len());
+    let task_count = state
+        .active_session()
+        .map(|session| session.tasks.len())
+        .unwrap_or(0);
+    let regions = layout::compute(
+        area.width,
+        area.height,
+        composer_lines,
+        state.tabs.len(),
+        task_count,
+    );
 
     draw_header(frame, state, regions.header);
     if let Some(tabs) = regions.tabs {
@@ -72,6 +82,17 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) {
 
         if let Some(menu) = &session.menu {
             draw_menu(frame, menu, regions.composer, state);
+        }
+
+        if let Some(tasks_area) = regions.tasks {
+            let lines = crate::tasks::footer_lines(
+                &session.tasks,
+                state.footer.selection,
+                state.footer.focused,
+                tasks_area.width as usize,
+                &state.theme,
+            );
+            frame.render_widget(Paragraph::new(lines), tasks_area);
         }
     }
 
@@ -181,6 +202,11 @@ fn draw_overlay(frame: &mut Frame, state: &AppState, overlay: &Overlay, area: Re
         }
         Overlay::Diff { diff, scroll } => {
             let lines = crate::diff::render(diff, 70, &state.theme);
+            let scrolled: Vec<Line<'static>> = lines.into_iter().skip(*scroll).collect();
+            (scrolled, 70)
+        }
+        Overlay::TaskOutput { task_id, output, scroll } => {
+            let lines = crate::tasks::output_lines(task_id, output.as_deref(), 70, &state.theme);
             let scrolled: Vec<Line<'static>> = lines.into_iter().skip(*scroll).collect();
             (scrolled, 70)
         }

@@ -224,6 +224,7 @@ pub async fn initialize(
         sessions,
         overlay: None,
         focus: Focus::Composer,
+        footer: crate::tasks::FooterState::new(),
         theme,
         keymap,
         notifications_enabled,

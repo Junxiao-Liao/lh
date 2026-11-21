@@ -5,6 +5,7 @@ mod output_files;
 mod output_spool;
 mod output_tail;
 mod strings;
+mod task_report;
 mod termination;
 mod tool_call_payload;
 mod tool_result;
@@ -21,6 +22,7 @@ pub use output_bounds::{
 pub use output_files::{ByteCount, OutputFile, OutputFileId, OutputFiles, OutputRecorder};
 pub use output_spool::{OutputSpool, save_spool};
 pub use output_tail::OutputTail;
+pub use task_report::TaskReport;
 pub use termination::Termination;
 pub use tool_call_payload::{payload_tool_call, tool_call_payload};
 pub use tool_result::{

@@ -123,5 +123,6 @@ fn base(
         files: None,
         edit_mode: None,
         image,
+        task: None,
     }
 }
