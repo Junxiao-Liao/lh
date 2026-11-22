@@ -6,7 +6,8 @@ use super::{
     error::SessionError,
     orm::SessionMetadataRow,
     strings::{
-        OPERATION_INITIALIZE, OPERATION_READ_METADATA, OPERATION_SET_MODEL, OPERATION_SET_TITLE,
+        OPERATION_INITIALIZE, OPERATION_READ_METADATA, OPERATION_SET_MODEL, OPERATION_SET_PARENT,
+        OPERATION_SET_TITLE,
     },
 };
 use crate::{
@@ -19,6 +20,7 @@ pub struct SessionMetadata {
     pub id: SessionId,
     pub title: Option<String>,
     pub model: Option<String>,
+    pub parent: Option<SessionId>,
     pub created_at: TimestampMs,
     pub updated_at: TimestampMs,
 }
@@ -55,6 +57,24 @@ impl Session {
             .map_err(failure(
                 self.database.path(),
                 t!(OPERATION_SET_TITLE).to_string(),
+            ))
+    }
+
+    pub(crate) async fn set_parent(
+        &self,
+        parent: &SessionId,
+        now: TimestampMs,
+    ) -> Result<(), SessionError> {
+        let mut db = self.database.db();
+        SessionMetadataRow::filter_by_session_id(self.database.id().as_str())
+            .update()
+            .parent_session_id(Some(parent.as_str().to_owned()))
+            .updated_at_ms(now)
+            .exec(&mut db)
+            .await
+            .map_err(failure(
+                self.database.path(),
+                t!(OPERATION_SET_PARENT).to_string(),
             ))
     }
 
@@ -102,6 +122,7 @@ pub(crate) async fn initialize(
                 .map_err(failure::<SessionError>(path, operation.clone()))?;
             toasty::create!(SessionMetadataRow {
                 session_id: id.as_str(),
+                parent_session_id: None,
                 created_at_ms: now,
                 updated_at_ms: now,
             })
@@ -160,6 +181,7 @@ impl From<SessionMetadataRow> for SessionMetadata {
             id: SessionId::trusted(row.session_id),
             title: row.title,
             model: row.model,
+            parent: row.parent_session_id.map(SessionId::trusted),
             created_at: row.created_at_ms,
             updated_at: row.updated_at_ms,
         }

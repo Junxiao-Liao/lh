@@ -90,6 +90,84 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             state.overlay = Some(Overlay::SessionPicker(crate::sessions::SessionPicker::new(listings)));
             Vec::new()
         }
+        EngineMessage::AgentsLoaded(agents) => {
+            state.overlay = Some(Overlay::Subtask(crate::subtask::SubtaskFlow::new(agents)));
+            Vec::new()
+        }
+        EngineMessage::WorkflowsLoaded(files) => {
+            state.overlay = Some(Overlay::Workflow(crate::workflows::WorkflowFlow::new(files)));
+            Vec::new()
+        }
+        EngineMessage::SubtaskFinished { session, result } => {
+            match result.map(|outcome| *outcome) {
+                Ok(lh_core::SubtaskOutcome::Pending) => {
+                    state.status_message = Some(t!("app.subtask_pending").to_string());
+                }
+                Ok(lh_core::SubtaskOutcome::Recorded(_)) => {
+                    state.status_message = Some(t!("app.subtask_done").to_string());
+                }
+                Ok(lh_core::SubtaskOutcome::Detached(child)) => {
+                    state.status_message = Some(
+                        t!("app.subtask_detached", child_id = child.child_id.as_str()).to_string(),
+                    );
+                }
+                Ok(lh_core::SubtaskOutcome::Refused(reason)) => {
+                    state.status_message = Some(reason);
+                }
+                Err(error) => state.status_message = Some(error),
+            }
+            let _ = session;
+            Vec::new()
+        }
+        EngineMessage::WorkflowFinished { session, result } => {
+            if let Some(session_state) = state.sessions.get_mut(&session) {
+                match result {
+                    Ok(outcome) => {
+                        session_state.transcript.push(Block::System {
+                            text: t!("app.workflow_result",
+                                name = outcome.run_id.as_str(),
+                                state = outcome.state.as_str(),
+                                result = outcome.result.as_deref().unwrap_or("")
+                            )
+                            .to_string(),
+                        });
+                        state.status_message = None;
+                    }
+                    Err(error) => {
+                        session_state.transcript.push(Block::System { text: error });
+                        state.status_message = None;
+                    }
+                }
+            }
+            Vec::new()
+        }
+        EngineMessage::ReadOnlyLoaded { session, blocks, model } => {
+            let session_state = state
+                .sessions
+                .entry(session.clone())
+                .or_insert_with(|| SessionState::new(&session, &model));
+            session_state.read_only = true;
+            session_state.model = model;
+            session_state.transcript = crate::transcript::Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
+            for block in blocks {
+                session_state.transcript.push(block);
+            }
+            state.tabs.open(&session, "");
+            state.overlay = None;
+            Vec::new()
+        }
+        EngineMessage::TrustPrompt { name, summary, answer } => {
+            state.overlay = Some(Overlay::Trust {
+                name,
+                summary,
+                answer,
+                selection: crate::selection::Selection::new(vec![
+                    t!("app.trust_allow").to_string(),
+                    t!("app.trust_deny").to_string(),
+                ]),
+            });
+            notify(state, NoticeKind::ActionRequired, t!("notifications.action_required").to_string())
+        }
         EngineMessage::ModelsLoaded { provider, models } => {
             match models {
                 Ok(models) => {
@@ -369,8 +447,64 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
             let _ = task;
             effects.push(Effect::EnsureTurn { session: session.to_owned() });
         }
+        SessionEvent::SystemNotice { message } => {
+            session_state.transcript.push(Block::System { text: message });
+        }
+        SessionEvent::ChildStarted { child } | SessionEvent::ChildUpdated { child } => {
+            upsert_child(&mut session_state.children, child);
+            state.footer.clamp(footer_count(session_state));
+        }
+        SessionEvent::ChildCompleted { child, notification } => {
+            session_state.children.retain(|existing| existing.child_id != child.child_id);
+            state.footer.clamp(footer_count(session_state));
+            if !notification.is_empty() {
+                session_state.transcript.push(Block::System { text: notification });
+                effects.push(Effect::EnsureTurn { session: session.to_owned() });
+            }
+        }
+        SessionEvent::SubtaskReportStored { agent, status, report, .. } => {
+            session_state.transcript.push(Block::System {
+                text: t!("app.subtask_report",
+                    agent = agent.as_str(),
+                    status = status.as_str(),
+                    report = report.as_str()
+                )
+                .to_string(),
+            });
+        }
+        SessionEvent::WorkflowStarted { workflow } | SessionEvent::WorkflowUpdated { workflow } => {
+            state.status_message = Some(
+                t!(
+                    "app.workflow_progress",
+                    name = workflow.name.as_str(),
+                    phase = workflow.phase.as_deref().unwrap_or("")
+                )
+                .to_string(),
+            );
+        }
+        SessionEvent::WorkflowCompleted { workflow, notification } => {
+            state.status_message = None;
+            if !notification.is_empty() {
+                session_state.transcript.push(Block::System { text: notification });
+                effects.push(Effect::EnsureTurn { session: session.to_owned() });
+            }
+            let _ = workflow;
+        }
     }
     effects
+}
+
+fn upsert_child(children: &mut Vec<lh_core::ChildSummary>, child: lh_core::ChildSummary) {
+    if let Some(existing) = children.iter_mut().find(|existing| existing.child_id == child.child_id) {
+        *existing = child;
+    } else {
+        children.push(child);
+    }
+}
+
+/// The footer spans background tasks and child runs, tasks first.
+pub fn footer_count(session: &SessionState) -> usize {
+    session.tasks.len() + session.children.len()
 }
 
 fn upsert_task(tasks: &mut Vec<lh_core::TaskSummary>, task: lh_core::TaskSummary) {
@@ -438,6 +572,79 @@ fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 _ => {}
             }
             state.overlay = Some(Overlay::Approval { view, answer });
+            Vec::new()
+        }
+        Some(Overlay::Subtask(mut flow)) => {
+            match key {
+                Key::Esc => return Vec::new(),
+                Key::Up => flow.move_up(),
+                Key::Down => flow.move_down(),
+                Key::Backspace => flow.backspace(),
+                Key::Char(character) => flow.input(&character.to_string()),
+                Key::Enter => {
+                    return match flow.confirm() {
+                        crate::subtask::SubtaskOutcome::Launch { agent, task } => {
+                            let session = state.tabs.active_id().unwrap_or("").to_owned();
+                            vec![Effect::RunSubtask { session, agent, task }]
+                        }
+                        crate::subtask::SubtaskOutcome::Close => Vec::new(),
+                        crate::subtask::SubtaskOutcome::None => {
+                            state.overlay = Some(Overlay::Subtask(flow));
+                            Vec::new()
+                        }
+                    };
+                }
+                _ => {}
+            }
+            state.overlay = Some(Overlay::Subtask(flow));
+            Vec::new()
+        }
+        Some(Overlay::Workflow(mut flow)) => {
+            match key {
+                Key::Esc => return Vec::new(),
+                Key::Up => flow.move_up(),
+                Key::Down => flow.move_down(),
+                Key::Backspace => flow.backspace(),
+                Key::Char(character) => flow.input(&character.to_string()),
+                Key::Enter => {
+                    return match flow.confirm() {
+                        crate::workflows::WorkflowOutcome::Launch { file, arguments } => {
+                            let session = state.tabs.active_id().unwrap_or("").to_owned();
+                            vec![Effect::RunWorkflow {
+                                session,
+                                name: file.name,
+                                path: file.path,
+                                origin: file.origin,
+                                arguments,
+                            }]
+                        }
+                        crate::workflows::WorkflowOutcome::Close => Vec::new(),
+                        crate::workflows::WorkflowOutcome::None => {
+                            state.overlay = Some(Overlay::Workflow(flow));
+                            Vec::new()
+                        }
+                    };
+                }
+                _ => {}
+            }
+            state.overlay = Some(Overlay::Workflow(flow));
+            Vec::new()
+        }
+        Some(Overlay::Trust { name, summary, answer, mut selection }) => {
+            match key {
+                Key::Up => selection.move_up(),
+                Key::Down => selection.move_down(),
+                Key::Enter => {
+                    let _ = answer.send(selection.selected_index() == Some(0));
+                    return Vec::new();
+                }
+                Key::Esc => {
+                    let _ = answer.send(false);
+                    return Vec::new();
+                }
+                _ => {}
+            }
+            state.overlay = Some(Overlay::Trust { name, summary, answer, selection });
             Vec::new()
         }
         Some(Overlay::Help) => {
@@ -800,7 +1007,7 @@ fn handle_login(state: &mut AppState, mut flow: crate::login::LoginFlow, key: Ke
 fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
     let action = state.keymap.resolve(key);
     if state.footer.focused {
-        let count = state.active_session().map(|session| session.tasks.len()).unwrap_or(0);
+        let count = state.active_session().map(footer_count).unwrap_or(0);
         match key {
             Key::Esc => {
                 state.footer.exit();
@@ -816,14 +1023,22 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
             }
             Key::Enter => {
                 let session = state.tabs.active_id().unwrap_or("").to_owned();
-                let task_id = state
-                    .active_session()
-                    .and_then(|session| session.tasks.get(state.footer.selection))
-                    .map(|task| task.task_id.clone());
-                if let Some(task_id) = task_id {
-                    return vec![Effect::LoadTaskOutput { session, task_id }];
-                }
-                return Vec::new();
+                let selection = state.footer.selection;
+                let target = state.active_session().and_then(|session_state| {
+                    match session_state.tasks.get(selection) {
+                        Some(task) => Some(Effect::LoadTaskOutput {
+                            session: session.clone(),
+                            task_id: task.task_id.clone(),
+                        }),
+                        None => session_state
+                            .children
+                            .get(selection - session_state.tasks.len())
+                            .map(|child| Effect::OpenChildSession {
+                                id: child.child_id.as_str().to_owned(),
+                            }),
+                    }
+                });
+                return target.into_iter().collect();
             }
             _ => state.footer.exit(),
         }
@@ -885,9 +1100,9 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         && let Some(session) = state.active_session()
         && session.composer.is_empty()
         && session.composer.at_last_line()
-        && !session.tasks.is_empty()
+        && footer_count(session) > 0
     {
-        let count = session.tasks.len();
+        let count = footer_count(session);
         state.footer.enter(count);
         return Vec::new();
     }
@@ -1140,6 +1355,8 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
                 }
             }
         }
+        "subtask" => vec![Effect::LoadAgents],
+        "workflow" => vec![Effect::LoadWorkflows],
         "session" => {
             if args.is_empty() {
                 state.status_message = Some(session_summary(state));

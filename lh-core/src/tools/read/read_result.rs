@@ -124,5 +124,6 @@ fn base(
         edit_mode: None,
         image,
         task: None,
+        child: None,
     }
 }

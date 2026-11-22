@@ -56,6 +56,7 @@ fn committed(call: &ToolCall, operation: String, message: String) -> ToolResult 
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     }
 }
 
@@ -116,6 +117,7 @@ fn base(
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     }
 }
 
@@ -157,6 +159,7 @@ pub fn search_results(call: &ToolCall, query: &str, matches: &[SearchMatch]) -> 
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     }
 }
 
@@ -188,5 +191,6 @@ pub fn read_body(
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     }
 }

@@ -13,6 +13,7 @@ mod sandbox_grants;
 mod side_request;
 mod strings;
 mod submit;
+mod subtask;
 
 pub use completed_turn::CompletedTurn;
 pub use compaction_pass::CompactionOutcome;
@@ -23,6 +24,9 @@ pub use interrupt::Interrupt;
 pub use runner::SessionRunner;
 pub use side_request::SideAnswer;
 pub use submit::SubmitHandle;
+pub use subtask::{SubtaskOutcome, SubtaskRequest};
+
+pub(crate) use crate::session::ChildDatabaseOpener;
 
 pub(crate) use context::register;
-pub(crate) use engine::SessionEngine;
+pub(crate) use engine::{ChildContext, SessionEngine};

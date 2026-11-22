@@ -4,6 +4,7 @@
 //! summary alone.
 
 use super::summary::decode_summary;
+use crate::agents::payload_subtask_report;
 use crate::{
     entry_tree::{EntryKind, MessageEntry, entry_text},
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
@@ -57,6 +58,17 @@ pub fn summarize_input(entries: &[MessageEntry]) -> String {
                     lines.push(format!(
                         "[Earlier compaction summary of records {}..={}]: {}",
                         payload.covered_start, payload.covered_end, payload.summary
+                    ));
+                }
+            }
+            EntryKind::SubtaskReport => {
+                if let Ok(report) = payload_subtask_report(&entry.payload) {
+                    lines.push(format!(
+                        "[Subtask {} ({})]: {}\n{}",
+                        report.agent,
+                        report.status.as_str(),
+                        truncate(&report.task),
+                        truncate(&report.report)
                     ));
                 }
             }

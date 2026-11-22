@@ -28,3 +28,8 @@ pub(super) const PROJECT_OPERATION_RECORD_GRANT: &str =
     "approval.project_grant.operation.record_grant";
 pub(super) const PROJECT_OPERATION_REVOKE_GRANT: &str =
     "approval.project_grant.operation.revoke_grant";
+
+pub(super) const CHILD_POLICY_COMMAND: &str = "approval.child_policy_command";
+pub(super) const CHILD_POLICY_WRITE: &str = "approval.child_policy_write";
+pub(super) const CHILD_POLICY_MEMORY: &str = "approval.child_policy_memory";
+pub(super) const CHILD_POLICY_DELEGATION: &str = "approval.child_policy_delegation";

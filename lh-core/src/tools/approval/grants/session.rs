@@ -79,6 +79,10 @@ async fn insert(
                 argument_prefix: columns.argument_prefix.clone(),
                 path_scope: columns.path_scope.clone(),
                 host: columns.host.clone(),
+                agent: columns.agent.clone(),
+                model: columns.model.clone(),
+                revision: columns.revision.clone(),
+                digest: columns.digest.clone(),
                 created_at_ms: now,
             })
             .exec(&mut tx)
@@ -116,6 +120,10 @@ impl From<SessionGrantRow> for GrantRow {
                 argument_prefix: row.argument_prefix,
                 path_scope: row.path_scope,
                 host: row.host,
+                agent: row.agent,
+                model: row.model,
+                revision: row.revision,
+                digest: row.digest,
             },
             created_at: row.created_at_ms,
         }

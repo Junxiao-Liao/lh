@@ -2,6 +2,7 @@ mod action;
 mod answerer;
 mod approver;
 mod auto_study;
+mod child_policy;
 mod command_tokens;
 mod decision_reviewer;
 mod decisions;
@@ -26,10 +27,12 @@ mod verdict;
 
 pub use action::{
     Action, CommandAction, EgressAction, ExecutionLocation, MemoryWriteAction, PathReadAction,
-    PathWriteAction,
+    PathWriteAction, SubagentSpawnAction, SubagentWriteAction, WorkflowFanoutAction,
+    WorkflowScriptAction,
 };
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub use approver::Approver;
+pub use child_policy::ToolPolicy;
 pub use auto_study::{AutoStudy, AutoStudyKey};
 pub use decision_reviewer::DecisionReviewer;
 pub use decisions::{ApprovalDecision, ApprovalDecisions, NewApprovalDecision};

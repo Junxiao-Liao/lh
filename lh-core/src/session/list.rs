@@ -43,6 +43,9 @@ async fn read_listing(path: &Path, id: SessionId) -> Option<SessionListing> {
     let database = connect(path, models).await.ok()?;
     let database = SessionDatabase::new(database, path.to_path_buf(), id);
     let metadata = Session::new(&database).metadata().await.ok()?;
+    if metadata.parent.is_some() {
+        return None;
+    }
     let first_message = EntryTree::new(&database)
         .first_user_text()
         .await

@@ -42,6 +42,7 @@ pub(crate) async fn hold(root: &str, id: &str, signals: &str) {
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         },
         TimestampMs(1),
     )
@@ -79,6 +80,7 @@ pub(crate) async fn blocked(root: &str, id: &str, signals: &str) {
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         },
         TimestampMs(1),
     )
@@ -186,6 +188,7 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         },
         TimestampMs(1),
     )

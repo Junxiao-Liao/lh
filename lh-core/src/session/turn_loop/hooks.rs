@@ -1,7 +1,9 @@
 //! Fires extension lifecycle hooks over the loaded extensions. A hook observes
 //! or constrains; a throwing or over-budget handler is reported and its
 //! extension disabled for the session, and the turn survives. Hooks carry no
-//! effect context, so an effect request from a hook fails closed.
+//! effect context, so an effect request from a hook fails closed. Hooks and
+//! sandbox turn boundaries belong to the session that loaded the extensions
+//! and owns the guest: a child shares both and fires neither.
 
 use serde_json::{Value as Json, json};
 
@@ -16,6 +18,9 @@ use crate::{
 };
 
 pub(super) async fn session_start(engine: &SessionEngine) {
+    if engine.child_prompt.is_some() {
+        return;
+    }
     if engine
         .session_started
         .swap(true, std::sync::atomic::Ordering::SeqCst)
@@ -35,6 +40,9 @@ pub(super) async fn session_start(engine: &SessionEngine) {
 }
 
 pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
+    if engine.child_prompt.is_some() {
+        return;
+    }
     #[cfg(feature = "sandbox")]
     engine.sandbox.begin_turn().await;
     for extension in &engine.extensions.extensions {
@@ -47,6 +55,9 @@ pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
 }
 
 pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize) {
+    if engine.child_prompt.is_some() {
+        return;
+    }
     #[cfg(feature = "sandbox")]
     engine.sandbox.end_turn().await;
     for extension in &engine.extensions.extensions {
@@ -66,6 +77,9 @@ pub(super) async fn before_tool_call(
     tool_name: &str,
     arguments: &str,
 ) -> Option<String> {
+    if engine.child_prompt.is_some() {
+        return None;
+    }
     let arguments = serde_json::from_str(arguments).unwrap_or(Json::Null);
     for extension in &engine.extensions.extensions {
         if !extension.hooks.contains(&HookKind::BeforeToolCall) {
@@ -88,6 +102,9 @@ pub(super) async fn after_tool_result(
     tool_name: &str,
     result: &ToolResult,
 ) {
+    if engine.child_prompt.is_some() {
+        return;
+    }
     for extension in &engine.extensions.extensions {
         if !extension.hooks.contains(&HookKind::AfterToolResult) {
             continue;
@@ -100,26 +117,33 @@ pub(super) async fn after_tool_result(
     }
 }
 
-/// An interrupt stops the guest and terminates background tasks; the next
-/// turn or resume starts a fresh VM and reconciles their records.
+/// An interrupt stops the guest and terminates background tasks and child
+/// runs; the next turn or resume starts a fresh VM and reconciles their
+/// records. A child interrupt stops its own tasks but never the shared guest.
 pub(super) async fn interrupted(engine: &SessionEngine) {
-    engine
-        .tasks
-        .terminate_all(crate::tools::tasks::current_timestamp())
-        .await;
+    let now = crate::tools::tasks::current_timestamp();
+    engine.tasks.terminate_all(now).await;
+    if engine.child_prompt.is_some() {
+        return;
+    }
     #[cfg(feature = "sandbox")]
     engine.sandbox.stop().await;
-    #[cfg(not(feature = "sandbox"))]
-    let _ = engine;
+    if let Some(children) = &engine.children {
+        children.terminate_all(now).await;
+    }
 }
 
 pub(super) async fn session_end(engine: &SessionEngine) {
-    engine
-        .tasks
-        .terminate_all(crate::tools::tasks::current_timestamp())
-        .await;
+    let now = crate::tools::tasks::current_timestamp();
+    engine.tasks.terminate_all(now).await;
+    if engine.child_prompt.is_some() {
+        return;
+    }
     #[cfg(feature = "sandbox")]
     engine.sandbox.stop().await;
+    if let Some(children) = &engine.children {
+        children.terminate_all(now).await;
+    }
     for extension in &engine.extensions.extensions {
         if extension.hooks.contains(&HookKind::SessionEnd) {
             let payload = json!({"session_id": engine.session_id});

@@ -7,6 +7,7 @@ mod decision_provider;
 mod declaration;
 mod declared_provider;
 mod error;
+mod factory;
 mod estimate;
 pub mod formats;
 pub mod http;
@@ -30,6 +31,7 @@ pub use decision_provider::DecisionProvider;
 pub use declaration::{AuthEntry, ProviderDeclaration};
 pub use declared_provider::DeclaredProvider;
 pub use error::{ProviderError, ProviderErrorKind};
+pub use factory::{ProviderFactory, ResolvedProvider};
 pub use estimate::{
     estimate_message_tokens, estimate_request_tokens, estimate_text_tokens, estimate_tool_tokens,
 };

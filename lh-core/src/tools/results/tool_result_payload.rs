@@ -40,6 +40,7 @@ mod tests {
             edit_mode: None,
             image: None,
             task: None,
+            child: None,
         }
     }
 
@@ -81,6 +82,7 @@ mod tests {
             edit_mode: None,
             image: None,
             task: None,
+            child: None,
         };
         assert_eq!(
             payload_tool_result(&tool_result_payload(&result).unwrap()).unwrap(),

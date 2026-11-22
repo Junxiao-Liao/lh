@@ -47,6 +47,7 @@ impl Workspace {
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&self.root.join("home"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         }
     }
 }
@@ -221,6 +222,7 @@ async fn interrupt_stops_a_running_turn() {
         catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&workspace.root.join("home"))),
         apply_provider: None,
         apply_model: None,
+        provider_factory: None,
     };
     let bridge = SessionBridge::open(
         &workspace.root,

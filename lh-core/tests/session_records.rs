@@ -114,6 +114,7 @@ async fn every_record_and_enumerated_value_survives_reopen() {
             id: SessionId::new("test").unwrap(),
             title: None,
             model: None,
+             parent: None,
             created_at: TimestampMs(100),
             updated_at: TimestampMs(100)
         }

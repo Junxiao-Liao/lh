@@ -146,6 +146,12 @@ impl Handles {
             catalog: self.catalog_store.clone(),
             apply_provider: apply.0,
             apply_model: apply.1,
+            provider_factory: Some(bootstrap::build_provider_factory(
+                self.providers.clone(),
+                self.credentials.clone(),
+                self.catalog.clone(),
+                self.login.clone(),
+            )),
         })
     }
 }

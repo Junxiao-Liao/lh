@@ -10,6 +10,8 @@ pub(super) struct SessionMetadataRow {
     pub(super) session_id: String,
     pub(super) title: Option<String>,
     pub(super) model: Option<String>,
+    /// The owning parent session for a child; absent for a parent session.
+    pub(super) parent_session_id: Option<String>,
     pub(super) created_at_ms: TimestampMs,
     pub(super) updated_at_ms: TimestampMs,
 }

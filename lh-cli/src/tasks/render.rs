@@ -53,9 +53,11 @@ fn status_glyph(state: TaskState) -> &'static str {
     }
 }
 
-/// The footer field below the composer: one line per active task.
+/// The footer field below the composer: one line per active task, then one
+/// per child run; the selection spans both groups, tasks first.
 pub fn footer_lines(
     tasks: &[TaskSummary],
+    children: &[lh_core::ChildSummary],
     selection: usize,
     focused: bool,
     width: usize,
@@ -75,6 +77,30 @@ pub fn footer_lines(
                 "{marker}{glyph} {} · {}",
                 truncate(&task.label, label_width),
                 task.state.as_str()
+            )
+        };
+        let style = if selected {
+            Style::default().fg(color).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(color)
+        };
+        lines.push(Line::from(Span::styled(truncate(&text, width), style)));
+    }
+    for (index, child) in children.iter().enumerate() {
+        let index = tasks.len() + index;
+        let selected = focused && index == selection;
+        let marker = if selected { "> " } else { "  " };
+        let glyph = status_glyph(child.state);
+        let color = status_color(child.state, theme);
+        let text = if width < 40 {
+            format!("{marker}{glyph} {}", child.state.as_str())
+        } else {
+            let label_width = width.saturating_sub(8);
+            format!(
+                "{marker}{glyph} {} · {} · {}",
+                child.agent,
+                truncate(&child.label, label_width),
+                child.state.as_str()
             )
         };
         let style = if selected {

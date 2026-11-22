@@ -25,6 +25,17 @@ pub fn render(view: &ApprovalView, width: usize, theme: &Theme) -> Vec<Line<'sta
     for text in [&view.action_line, &view.location_line, &view.reason_line] {
         lines.push(box_line(text, inner, Style::default().fg(theme.text), theme));
     }
+    if let Some(body) = &view.script_body {
+        lines.push(box_line("", inner, Style::default(), theme));
+        for line in body.lines() {
+            lines.push(box_line(
+                &format!("  {line}"),
+                inner,
+                Style::default().fg(theme.text_muted),
+                theme,
+            ));
+        }
+    }
     lines.push(box_line("", inner, Style::default(), theme));
 
     let focused = view.selection.selected_position();

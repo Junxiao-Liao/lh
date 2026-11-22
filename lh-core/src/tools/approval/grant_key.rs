@@ -27,6 +27,18 @@ pub enum GrantKey {
     Egress {
         host: String,
     },
+    SubagentModel {
+        agent: String,
+        model: String,
+    },
+    SubagentWrite {
+        agent: String,
+        revision: String,
+    },
+    WorkflowScript {
+        digest: String,
+    },
+    WorkflowFanout,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +106,33 @@ impl GrantKey {
                 })
             }
             Action::MemoryWrite(_) => Err(GrantKeyError::InvalidResource),
+            Action::SubagentSpawn(spawn) => {
+                if spawn.agent.is_empty() || spawn.model.is_empty() {
+                    return Err(GrantKeyError::InvalidResource);
+                }
+                Ok(Self::SubagentModel {
+                    agent: spawn.agent.clone(),
+                    model: spawn.model.clone(),
+                })
+            }
+            Action::SubagentWrite(write) => {
+                if write.agent.is_empty() || write.policy_revision.is_empty() {
+                    return Err(GrantKeyError::InvalidResource);
+                }
+                Ok(Self::SubagentWrite {
+                    agent: write.agent.clone(),
+                    revision: write.policy_revision.clone(),
+                })
+            }
+            Action::WorkflowScript(script) => {
+                if script.digest.is_empty() {
+                    return Err(GrantKeyError::InvalidResource);
+                }
+                Ok(Self::WorkflowScript {
+                    digest: script.digest.clone(),
+                })
+            }
+            Action::WorkflowFanout(_) => Ok(Self::WorkflowFanout),
         }
     }
 
@@ -111,6 +150,14 @@ impl GrantKey {
             Self::Path { path } => GrantColumns::path(path.display().to_string()),
             Self::PathWrite { path } => GrantColumns::path_write(path.display().to_string()),
             Self::Egress { host } => GrantColumns::egress(host.clone()),
+            Self::SubagentModel { agent, model } => {
+                GrantColumns::subagent_model(agent.clone(), model.clone())
+            }
+            Self::SubagentWrite { agent, revision } => {
+                GrantColumns::subagent_write(agent.clone(), revision.clone())
+            }
+            Self::WorkflowScript { digest } => GrantColumns::workflow_script(digest.clone()),
+            Self::WorkflowFanout => GrantColumns::workflow_fanout(),
         }
     }
 
@@ -185,6 +232,30 @@ impl GrantKey {
                 }
                 Self::Egress { host }
             }
+            GrantKind::SubagentModel => {
+                let agent = row.columns.agent.clone().ok_or(GrantKeyError::InvalidRow)?;
+                let model = row.columns.model.clone().ok_or(GrantKeyError::InvalidRow)?;
+                if agent.is_empty() || model.is_empty() {
+                    return Err(GrantKeyError::InvalidRow);
+                }
+                Self::SubagentModel { agent, model }
+            }
+            GrantKind::SubagentWrite => {
+                let agent = row.columns.agent.clone().ok_or(GrantKeyError::InvalidRow)?;
+                let revision = row.columns.revision.clone().ok_or(GrantKeyError::InvalidRow)?;
+                if agent.is_empty() || revision.is_empty() {
+                    return Err(GrantKeyError::InvalidRow);
+                }
+                Self::SubagentWrite { agent, revision }
+            }
+            GrantKind::WorkflowScript => {
+                let digest = row.columns.digest.clone().ok_or(GrantKeyError::InvalidRow)?;
+                if digest.is_empty() {
+                    return Err(GrantKeyError::InvalidRow);
+                }
+                Self::WorkflowScript { digest }
+            }
+            GrantKind::WorkflowFanout => Self::WorkflowFanout,
         };
         Ok(GrantRecord {
             id: row.id,

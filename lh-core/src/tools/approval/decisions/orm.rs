@@ -13,6 +13,14 @@ pub(super) enum ActionKindRow {
     Egress,
     #[column(variant = "memory-write")]
     MemoryWrite,
+    #[column(variant = "subagent-spawn")]
+    SubagentSpawn,
+    #[column(variant = "subagent-write")]
+    SubagentWrite,
+    #[column(variant = "workflow-script")]
+    WorkflowScript,
+    #[column(variant = "workflow-fanout")]
+    WorkflowFanout,
 }
 
 #[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +30,7 @@ pub(super) enum VerdictRow {
     ReviewerAllow,
     ReviewerAsk,
     ModeAllow,
+    PolicyDenied,
     Unavailable,
 }
 
@@ -66,6 +75,10 @@ impl ActionKindRow {
             "path-write" => Some(Self::PathWrite),
             "egress" => Some(Self::Egress),
             "memory-write" => Some(Self::MemoryWrite),
+            "subagent-spawn" => Some(Self::SubagentSpawn),
+            "subagent-write" => Some(Self::SubagentWrite),
+            "workflow-script" => Some(Self::WorkflowScript),
+            "workflow-fanout" => Some(Self::WorkflowFanout),
             _ => None,
         }
     }
@@ -77,6 +90,10 @@ impl ActionKindRow {
             Self::PathWrite => "path-write",
             Self::Egress => "egress",
             Self::MemoryWrite => "memory-write",
+            Self::SubagentSpawn => "subagent-spawn",
+            Self::SubagentWrite => "subagent-write",
+            Self::WorkflowScript => "workflow-script",
+            Self::WorkflowFanout => "workflow-fanout",
         }
     }
 }
@@ -89,6 +106,7 @@ impl VerdictRow {
             "reviewer_allow" => Some(Self::ReviewerAllow),
             "reviewer_ask" => Some(Self::ReviewerAsk),
             "mode_allow" => Some(Self::ModeAllow),
+            "policy_denied" => Some(Self::PolicyDenied),
             "unavailable" => Some(Self::Unavailable),
             _ => None,
         }
@@ -101,6 +119,7 @@ impl VerdictRow {
             Self::ReviewerAllow => "reviewer_allow",
             Self::ReviewerAsk => "reviewer_ask",
             Self::ModeAllow => "mode_allow",
+            Self::PolicyDenied => "policy_denied",
             Self::Unavailable => "unavailable",
         }
     }

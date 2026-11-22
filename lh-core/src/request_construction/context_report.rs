@@ -13,6 +13,8 @@ pub enum ContextSectionKind {
     Guidance,
     MemoryIndex,
     Plan,
+    AgentCatalog,
+    AgentPrompt,
     ToolSchemas,
     Conversation,
 }
@@ -49,27 +51,29 @@ pub fn assemble_context_report(
     request: &crate::provider::ModelRequest,
     memory_present: bool,
     plan_present: bool,
+    catalog_present: bool,
+    agent_prompt_present: bool,
     baseline: Option<UsageBaseline>,
     window: Option<u64>,
 ) -> ContextReport {
-    // The prefix sections ride `system` in a fixed order: memory, then plan.
+    // The prefix sections ride `system` in a fixed order: memory, plan, then
+    // the volatile agent catalog. A child request carries only its agent
+    // prompt.
     let mut system = request.system.iter();
-    let memory_tokens: u64 = if memory_present {
-        system
-            .next()
-            .map(|section| estimate_text_tokens(section))
-            .unwrap_or(0)
-    } else {
-        0
+    let mut next_tokens = |present: bool| -> u64 {
+        if present {
+            system
+                .next()
+                .map(|section| estimate_text_tokens(section))
+                .unwrap_or(0)
+        } else {
+            0
+        }
     };
-    let plan_tokens: u64 = if plan_present {
-        system
-            .next()
-            .map(|section| estimate_text_tokens(section))
-            .unwrap_or(0)
-    } else {
-        0
-    };
+    let agent_prompt_tokens = next_tokens(agent_prompt_present);
+    let memory_tokens = next_tokens(memory_present);
+    let plan_tokens = next_tokens(plan_present);
+    let catalog_tokens = next_tokens(catalog_present);
     let tool_tokens: u64 = request.tools.iter().map(estimate_tool_tokens).sum();
     let conversation_tokens: u64 = request
         .messages
@@ -91,6 +95,16 @@ pub fn assemble_context_report(
             kind: ContextSectionKind::Plan,
             present: plan_present,
             estimated_tokens: plan_tokens,
+        },
+        ContextSection {
+            kind: ContextSectionKind::AgentCatalog,
+            present: catalog_present,
+            estimated_tokens: catalog_tokens,
+        },
+        ContextSection {
+            kind: ContextSectionKind::AgentPrompt,
+            present: agent_prompt_present,
+            estimated_tokens: agent_prompt_tokens,
         },
         ContextSection {
             kind: ContextSectionKind::ToolSchemas,

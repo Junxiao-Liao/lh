@@ -107,6 +107,7 @@ fn result(
         edit_mode,
         image: None,
         task: None,
+        child: None,
     }
 }
 

@@ -26,7 +26,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) {
         .unwrap_or(1);
     let task_count = state
         .active_session()
-        .map(|session| session.tasks.len())
+        .map(crate::app::update::footer_count)
         .unwrap_or(0);
     let regions = layout::compute(
         area.width,
@@ -87,6 +87,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) {
         if let Some(tasks_area) = regions.tasks {
             let lines = crate::tasks::footer_lines(
                 &session.tasks,
+                &session.children,
                 state.footer.selection,
                 state.footer.focused,
                 tasks_area.width as usize,
@@ -209,6 +210,22 @@ fn draw_overlay(frame: &mut Frame, state: &AppState, overlay: &Overlay, area: Re
             let lines = crate::tasks::output_lines(task_id, output.as_deref(), 70, &state.theme);
             let scrolled: Vec<Line<'static>> = lines.into_iter().skip(*scroll).collect();
             (scrolled, 70)
+        }
+        Overlay::Subtask(flow) => (crate::subtask::overlay_lines(flow, 70, &state.theme), 70),
+        Overlay::Workflow(flow) => (crate::workflows::overlay_lines(flow, 70, &state.theme), 70),
+        Overlay::Trust { name, summary, selection, .. } => {
+            let mut lines = vec![
+                Line::from(Span::styled(
+                    rust_i18n::t!("app.trust_title", name = name.as_str()).to_string(),
+                    Style::default().fg(state.theme.accent).add_modifier(Modifier::BOLD),
+                )),
+                Line::from(Span::styled(
+                    summary.clone(),
+                    Style::default().fg(state.theme.text_muted),
+                )),
+            ];
+            lines.extend(selection_lines(selection, &state.theme));
+            (lines, 70)
         }
     };
     let height = (lines.len() as u16).min(area.height.saturating_sub(2));

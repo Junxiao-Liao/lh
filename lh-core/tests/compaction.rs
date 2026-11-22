@@ -106,6 +106,7 @@ impl Fixture {
                 catalog: self.catalog(),
                 apply_provider: None,
                 apply_model: None,
+                provider_factory: None,
             },
             TimestampMs(1),
         )
@@ -519,6 +520,7 @@ async fn masking_stubs_old_large_results_with_locators() {
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     };
     let result_entry = entries
         .append(EntryKind::ToolResult, &tool_result_payload(&result).unwrap(), TimestampMs(4))

@@ -11,6 +11,14 @@ pub(super) enum GrantKindRow {
     #[column(variant = "path-write")]
     PathWrite,
     Egress,
+    #[column(variant = "subagent-model")]
+    SubagentModel,
+    #[column(variant = "subagent-write")]
+    SubagentWrite,
+    #[column(variant = "workflow-script")]
+    WorkflowScript,
+    #[column(variant = "workflow-fanout")]
+    WorkflowFanout,
 }
 
 #[derive(Debug, Model)]
@@ -24,6 +32,10 @@ pub(super) struct SessionGrantRow {
     pub(super) argument_prefix: Option<String>,
     pub(super) path_scope: Option<String>,
     pub(super) host: Option<String>,
+    pub(super) agent: Option<String>,
+    pub(super) model: Option<String>,
+    pub(super) revision: Option<String>,
+    pub(super) digest: Option<String>,
     pub(super) created_at_ms: TimestampMs,
 }
 
@@ -38,6 +50,10 @@ pub(super) struct ProjectGrantRow {
     pub(super) argument_prefix: Option<String>,
     pub(super) path_scope: Option<String>,
     pub(super) host: Option<String>,
+    pub(super) agent: Option<String>,
+    pub(super) model: Option<String>,
+    pub(super) revision: Option<String>,
+    pub(super) digest: Option<String>,
     pub(super) created_at_ms: TimestampMs,
 }
 

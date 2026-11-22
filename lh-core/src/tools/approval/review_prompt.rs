@@ -20,6 +20,12 @@ pub fn render_context(request: &ReviewRequest<'_>) -> String {
         super::action::Action::MemoryWrite(write) => {
             format!("memory-write {}\n{}", write.path.display(), write.entry_text)
         }
+        super::action::Action::WorkflowScript(script) => {
+            format!(
+                "workflow-script {}\narguments: {}\n{}",
+                script.name, script.arguments, script.script
+            )
+        }
         other => format!("{} {}", other.kind(), other.resource()),
     };
     let grants = request

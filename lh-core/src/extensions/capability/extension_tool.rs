@@ -115,6 +115,7 @@ fn result_from_value(call: &ToolCall, name: &str, value: &Json) -> ToolResult {
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     }
 }
 
@@ -137,5 +138,6 @@ fn failed_result(call: &ToolCall, name: &str, message: &str) -> ToolResult {
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     }
 }

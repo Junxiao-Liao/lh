@@ -70,6 +70,7 @@ impl Fixture {
                 catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
                 apply_provider: None,
                 apply_model: None,
+                provider_factory: None,
             },
             TimestampMs(1),
         )
@@ -272,7 +273,7 @@ async fn the_plan_tool_round_trips_through_the_store_and_streams() {
 
     let requests = provider.requests();
     assert!(requests[0].tools.iter().any(|tool| tool.name == "plan"));
-    assert!(requests[0].system.is_empty());
+    assert!(requests[0].system.iter().all(|section| !section.starts_with("Current session plan.")));
     assert!(requests[1].system[0].contains("- [pending] (high) survey"));
     assert!(requests[2].system[0].contains("- [completed] (high) survey"));
     assert!(requests[2].system[0].contains("- [in_progress] (medium) implement"));
@@ -447,7 +448,7 @@ async fn the_plan_copies_to_another_session_and_stays_per_session() {
     assert!(runner.plan().await.unwrap().is_empty());
     runner.submit("hello", TimestampMs(30)).await.unwrap();
     runner.run_turns(&mut clock(40)).await.unwrap();
-    assert!(provider.requests()[0].system.is_empty());
+    assert!(provider.requests()[0].system.iter().all(|section| !section.starts_with("Current session plan.")));
     runner.end_session().await;
     drop(runner);
 

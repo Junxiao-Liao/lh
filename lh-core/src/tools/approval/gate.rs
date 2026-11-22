@@ -13,6 +13,7 @@ use crate::{
 
 use super::{
     action::{Action, ExecutionLocation},
+    child_policy::{self, ToolPolicy},
     answerer::{Answer, Answerer, ApprovalPrompt, UnavailableAnswerer},
     approver::Approver,
     command_tokens::{self, CommandTokens},
@@ -46,6 +47,7 @@ pub struct ApprovalGate {
     reviewer: Arc<dyn Reviewer>,
     answerer: Arc<dyn Answerer>,
     configuration: SharedConfiguration,
+    policy: ToolPolicy,
     notices: Mutex<Vec<String>>,
 }
 
@@ -64,6 +66,7 @@ impl ApprovalGate {
             reviewer: Arc::new(FailClosedReviewer),
             answerer: Arc::new(UnavailableAnswerer),
             configuration: SharedConfiguration::new(Configuration::default()),
+            policy: ToolPolicy::Normal,
             notices: Mutex::new(Vec::new()),
         }
     }
@@ -82,6 +85,13 @@ impl ApprovalGate {
     /// every authorization, so a mode switch applies without reassembly.
     pub fn with_configuration(mut self, configuration: SharedConfiguration) -> Self {
         self.configuration = configuration;
+        self
+    }
+
+    /// The child tool policy, checked before any mode transform: yolo removes
+    /// review, not policy. A child gate is assembled with its explicit policy.
+    pub fn with_policy(mut self, policy: ToolPolicy) -> Self {
+        self.policy = policy;
         self
     }
 
@@ -114,6 +124,17 @@ impl ApprovalGate {
     ) -> Decision {
         let mode = self.mode();
         let prepared = self.prepare(action);
+        if let Some(reason_key) = child_policy::denial(self.policy, action, prepared.gate_outcome) {
+            return self
+                .deny(
+                    call_entry,
+                    action,
+                    AuditVerdict::PolicyDenied,
+                    t!(reason_key).to_string(),
+                    now,
+                )
+                .await;
+        }
         if let PolicyDecision::Allow(basis) = policy::evaluate(prepared.gate_outcome, None, None) {
             return self.allow(call_entry, action, basis, None, now).await;
         }
@@ -392,6 +413,8 @@ impl ApprovalGate {
             // A project-scope row would persist in the very database the guest
             // is asking to write and outlive the review.
             &[GrantScope::Once, GrantScope::Session]
+        } else if matches!(action, Action::WorkflowFanout(_)) {
+            &[GrantScope::Once, GrantScope::Project]
         } else {
             &[GrantScope::Once, GrantScope::Session, GrantScope::Project]
         };

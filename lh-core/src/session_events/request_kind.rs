@@ -6,6 +6,7 @@ pub enum RequestKind {
     Turn,
     Side,
     Summary,
+    Child,
 }
 
 impl RequestKind {
@@ -14,6 +15,7 @@ impl RequestKind {
             Self::Turn => "turn",
             Self::Side => "side",
             Self::Summary => "summary",
+            Self::Child => "child",
         }
     }
 }

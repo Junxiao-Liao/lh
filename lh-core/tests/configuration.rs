@@ -7,12 +7,14 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use lh_core::testing::agents::keys::{
+    SubagentsDefaultModelKey, SubagentsGeneralEnabledKey, SubagentsMaxConcurrentKey,
+    SubagentsModelsExploreKey, SubagentsModelsGeneralKey,
+};
 use lh_core::{
     bootstrap,
     testing::configuration::{
-        ConfigurationError, ConfigurationWriter, SubagentsDefaultModelKey,
-        SubagentsGeneralEnabledKey, SubagentsMaxConcurrentKey, SubagentsModelsExploreKey,
-        SubagentsModelsGeneralKey, WriteScope,
+        ConfigurationError, ConfigurationWriter, WriteScope,
     },
     testing::project_state::ensure_state_tree,
     testing::store::TimestampMs,

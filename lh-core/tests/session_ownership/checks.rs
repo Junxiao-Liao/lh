@@ -67,6 +67,7 @@ async fn a_second_process_is_refused_while_the_owner_holds() -> Result<(), Strin
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         },
         TimestampMs(50),
     )
@@ -96,6 +97,7 @@ async fn a_second_process_is_refused_while_the_owner_holds() -> Result<(), Strin
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         },
         TimestampMs(60),
     )
@@ -140,6 +142,7 @@ async fn killed_owner_loses_no_admitted_input() -> Result<(), String> {
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         },
         TimestampMs(50),
     )
@@ -224,6 +227,7 @@ async fn mid_turn_kill_leaves_an_honest_incomplete_turn() -> Result<(), String> 
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         },
         TimestampMs(50),
     )
@@ -324,6 +328,7 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         },
         TimestampMs(50),
     )

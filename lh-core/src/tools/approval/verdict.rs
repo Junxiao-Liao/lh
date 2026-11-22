@@ -151,6 +151,7 @@ pub(crate) enum AuditVerdict {
     ReviewerAllow,
     ReviewerAsk,
     ModeAllow,
+    PolicyDenied,
     Unavailable,
 }
 
@@ -162,6 +163,7 @@ impl AuditVerdict {
             Self::ReviewerAllow => "reviewer_allow",
             Self::ReviewerAsk => "reviewer_ask",
             Self::ModeAllow => "mode_allow",
+            Self::PolicyDenied => "policy_denied",
             Self::Unavailable => "unavailable",
         }
     }

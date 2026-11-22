@@ -41,5 +41,16 @@ pub enum Effect {
     Notify { message: String },
     Copy { text: String },
     RefreshTheme { name: String },
+    LoadAgents,
+    LoadWorkflows,
+    RunSubtask { session: String, agent: String, task: String },
+    RunWorkflow {
+        session: String,
+        name: String,
+        path: std::path::PathBuf,
+        origin: lh_core::WorkflowOrigin,
+        arguments: String,
+    },
+    OpenChildSession { id: String },
     Quit,
 }

@@ -6,4 +6,5 @@ pub enum EntryKind {
     ToolResult,
     TurnBoundary,
     CompactionSummary,
+    SubtaskReport,
 }

@@ -7,6 +7,10 @@ pub enum Action {
     PathWrite(PathWriteAction),
     Egress(EgressAction),
     MemoryWrite(MemoryWriteAction),
+    SubagentSpawn(SubagentSpawnAction),
+    SubagentWrite(SubagentWriteAction),
+    WorkflowScript(WorkflowScriptAction),
+    WorkflowFanout(WorkflowFanoutAction),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +47,44 @@ pub struct MemoryWriteAction {
     pub entry_text: String,
 }
 
+/// A model-requested subagent model override (or a spawn with no configured
+/// model). The grant is keyed by agent and model; an equal configured model
+/// starts without a prompt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubagentSpawnAction {
+    pub agent: String,
+    pub model: String,
+    pub task_label: String,
+}
+
+/// A spawn of the write-capable General agent. The grant is keyed by agent
+/// and the code-owned tool-policy revision, so a policy change invalidates it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubagentWriteAction {
+    pub agent: String,
+    pub task_label: String,
+    pub policy_revision: String,
+}
+
+/// A model-authored workflow run. The grant is keyed by the script's content
+/// digest, so an edited script re-prompts. The reviewer and the user see the
+/// script and its arguments, not just a name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkflowScriptAction {
+    pub name: String,
+    pub digest: String,
+    pub script: String,
+    pub arguments: String,
+}
+
+/// A workflow run about to exceed the fan-out threshold. The project grant
+/// lifts the prompt for every later run in the project; once covers this run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkflowFanoutAction {
+    pub name: String,
+    pub child_count: u64,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ExecutionLocation {
@@ -66,7 +108,11 @@ impl Action {
             Self::PathRead(action) => action.location,
             Self::PathWrite(action) => action.location,
             Self::Egress(action) => action.location,
-            Self::MemoryWrite(_) => ExecutionLocation::Host,
+            Self::MemoryWrite(_)
+            | Self::SubagentSpawn(_)
+            | Self::SubagentWrite(_)
+            | Self::WorkflowScript(_)
+            | Self::WorkflowFanout(_) => ExecutionLocation::Host,
         }
     }
 
@@ -77,6 +123,10 @@ impl Action {
             Self::PathWrite(_) => "path-write",
             Self::Egress(_) => "egress",
             Self::MemoryWrite(_) => "memory-write",
+            Self::SubagentSpawn(_) => "subagent-spawn",
+            Self::SubagentWrite(_) => "subagent-write",
+            Self::WorkflowScript(_) => "workflow-script",
+            Self::WorkflowFanout(_) => "workflow-fanout",
         }
     }
 
@@ -87,6 +137,10 @@ impl Action {
             Self::PathWrite(write) => write.path.display().to_string(),
             Self::Egress(egress) => egress.host.clone(),
             Self::MemoryWrite(write) => write.path.display().to_string(),
+            Self::SubagentSpawn(spawn) => format!("{} {}", spawn.agent, spawn.model),
+            Self::SubagentWrite(write) => write.agent.clone(),
+            Self::WorkflowScript(script) => format!("{} {}", script.name, script.digest),
+            Self::WorkflowFanout(fanout) => fanout.name.clone(),
         }
     }
 }

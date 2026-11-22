@@ -94,6 +94,7 @@ impl Fixture {
                 catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
                 apply_provider: None,
                 apply_model: None,
+                provider_factory: None,
             },
             TimestampMs(1),
         )
@@ -186,6 +187,7 @@ async fn every_execution_and_effect_outcome_round_trips_through_storage() {
                 edit_mode: None,
                 image: None,
                 task: None,
+                child: None,
             };
             let payload = tool_result_payload(&result).unwrap();
             let entry = stores
@@ -241,6 +243,7 @@ async fn output_file_reference_round_trips_and_resolves() {
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     };
     let stores = fixture.stores().await;
     stores.outputs.record(&output).await.unwrap();
@@ -295,6 +298,7 @@ async fn tool_results_render_into_the_request_as_call_linked_tool_messages() {
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     };
     let stores = fixture.stores().await;
     stores
@@ -375,6 +379,7 @@ async fn a_tool_result_without_its_call_fails_with_its_entry_ordinal() {
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     };
     let stores = fixture.stores().await;
     let entry = stores
@@ -417,6 +422,7 @@ async fn an_output_file_reference_without_a_registered_record_still_renders() {
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     };
     assert!(render_tool_result(&result).contains("Full output: never-registered.log"));
     let stores = fixture.stores().await;

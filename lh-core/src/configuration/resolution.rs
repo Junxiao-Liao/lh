@@ -45,14 +45,13 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
-    use crate::configuration::{
-        config_keys,
-        keys::{SubagentsDefaultModelKey, SubagentsMaxConcurrentKey, SubagentsModelsExploreKey},
+    use crate::agents::keys::{
+        SubagentsDefaultModelKey, SubagentsMaxConcurrentKey, SubagentsModelsExploreKey,
     };
     use crate::tools::approval::{ApprovalMode, ApprovalModeKey};
 
     fn registered_keys() -> Vec<KeyEntry> {
-        let mut keys = config_keys();
+        let mut keys = crate::agents::keys::config_keys();
         keys.extend(crate::tools::approval::config_keys());
         keys
     }

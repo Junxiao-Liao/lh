@@ -56,6 +56,7 @@ async fn a_named_plan_file_is_read_and_edited_without_touching_the_session_plan(
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         },
         TimestampMs(1),
     )

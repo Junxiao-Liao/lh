@@ -3,6 +3,7 @@
 rust_i18n::i18n!("locales");
 
 pub mod bootstrap;
+pub(crate) mod agents;
 pub(crate) mod compaction;
 pub(crate) mod configuration;
 pub(crate) mod entry_tree;
@@ -20,11 +21,21 @@ pub(crate) mod session_events;
 pub(crate) mod session_plan;
 pub(crate) mod store;
 pub(crate) mod tools;
+pub(crate) mod workflows;
 
 // The curated crate edge: the vocabulary a frontend needs. Feature modules are
 // pub(crate), so this facade is the only public route to their types; the exact
 // minimal subset is fixed when the first frontend lands.
 pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notification};
+pub use agents::{
+    AgentsError, CatalogEntry, SubtaskReport, catalog_entries, payload_subtask_report,
+    render_subtask_report,
+};
+pub use agents::keys::{
+    SubagentsDefaultModelKey, SubagentsGeneralEnabledKey, SubagentsMaxConcurrentKey,
+    SubagentsModelsExploreKey, SubagentsModelsGeneralKey,
+};
+pub use extensions::manifest::TrustStore;
 pub use configuration::{
     Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, KeyEntry,
     SharedConfiguration, WriteScope,
@@ -45,7 +56,8 @@ pub use provider::{
     DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest, DecisionResponse,
     DeclaredProvider, Endpoints, ImagePart, LoginAttempt, LoginTokens, ModelCapabilities,
     ModelEntry, ModelMessage, ModelReference, ModelRequest, ModelResponse, ModelStreamEvent,
-    OpenAiLogin, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet,
+    OpenAiLogin, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderFactory,
+    ProviderSet, ResolvedProvider,
     ReaderRegistry, Secret, ThinkingStyle, ThinkingValue, ToolCall, ToolDefinition, Usage,
 };
 pub use request_construction::{
@@ -54,33 +66,44 @@ pub use request_construction::{
 #[cfg(feature = "sandbox")]
 pub use sandbox::AccessRange;
 pub use session::{
-    KindTotals, SessionError, SessionListing, SessionMetadata, SessionOwnership, UsageTotals,
+    KindTotals, ReadOnlySession, SessionError, SessionListing, SessionMetadata, SessionOwnership,
+    UsageTotals,
     turn_loop::{
         CompactionOutcome, CompletedTurn, ExtensionRequest, Interrupt, SessionCapabilities,
-        SessionRunner, SideAnswer, SubmitHandle, TurnLoopError,
+        SessionRunner, SideAnswer, SubmitHandle, SubtaskOutcome, SubtaskRequest, TurnLoopError,
     },
 };
 pub use session_events::{
-    EventSink, NullEventSink, RequestKind, SessionEvent, TaskDisposition, TaskId, TaskState,
-    TaskSummary, ToolOutcome, ToolProgress,
+    ChildAccess, ChildDisposition, ChildSummary, EventSink, NullEventSink, RequestKind,
+    SessionEvent, TaskDisposition, TaskId, TaskState, TaskSummary, ToolOutcome, ToolProgress,
+    WorkflowRunId, WorkflowRunState, WorkflowSummary,
 };
 pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
+pub use workflows::{
+    WorkflowFile, WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsDefaultModelKey,
+    WorkflowsError, discover as discover_workflows, ensure_trusted as ensure_workflow_trusted,
+    read_source as read_workflow_source,
+};
 pub use tools::{
     Action, Answer, AnswerError, Answerer, ApplyModelKey, ApprovalError, ApprovalMode,
-    ApprovalModeKey, ApprovalPrompt, AutoStudy, AutoStudyKey, BashTool, CommandAction,
+    ApprovalModeKey, ApprovalPrompt, AutoStudy, AutoStudyKey, BashTool, ChildReport, CommandAction,
     DecisionReviewer, EditMode,
     EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
     MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction, PathWriteAction,
     ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey,
-    ReviewerModelKey, SessionGrants, StoredGrantScope, TaskReport, Termination, Tool, ToolCallContext,
-    ToolRegistry, ToolResult, UnavailableAnswerer, Verdict, VerdictKind,
+    ReviewerModelKey, SessionGrants, StoredGrantScope, SubagentSpawnAction, SubagentWriteAction,
+    TaskReport, Termination, Tool, ToolCallContext, ToolPolicy, ToolRegistry, ToolResult,
+    UnavailableAnswerer, Verdict, VerdictKind, WorkflowFanoutAction, WorkflowScriptAction,
 };
 
 // Test-only access to feature internals. Not part of the frontend vocabulary.
 #[doc(hidden)]
 pub mod testing {
+    pub mod agents {
+        pub use crate::agents::*;
+    }
     pub mod background_tasks {
         pub use crate::tools::tasks::*;
     }
@@ -117,6 +140,9 @@ pub mod testing {
     }
     pub mod session {
         pub use crate::session::*;
+        pub mod children {
+            pub use crate::session::children::*;
+        }
     }
     pub mod session_events {
         pub use crate::session_events::*;
@@ -129,6 +155,9 @@ pub mod testing {
     }
     pub mod tools {
         pub use crate::tools::*;
+    }
+    pub mod workflows {
+        pub use crate::workflows::*;
     }
 }
 

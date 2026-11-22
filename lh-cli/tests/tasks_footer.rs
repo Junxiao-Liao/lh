@@ -7,7 +7,10 @@ use lh_cli::app::state::{AppState, EngineMessage, Overlay};
 use lh_cli::app::update::{Event, update};
 use lh_cli::terminal::{Input, Key};
 use lh_cli::transcript::{Block, ToolStatus};
-use lh_core::{SessionEvent, TaskDisposition, TaskId, TaskState, TaskSummary, ToolOutcome};
+use lh_core::{
+    ChildDisposition, ChildSummary, SessionEvent, TaskDisposition, TaskId, TaskState, TaskSummary,
+    ToolOutcome,
+};
 
 fn task(id: &str, state: TaskState) -> TaskSummary {
     TaskSummary {
@@ -142,4 +145,65 @@ fn the_footer_region_appears_only_with_active_tasks() {
     let without = lh_cli::layout::compute(80, 24, 1, 1, 0);
     assert!(without.tasks.is_none());
     assert!(with_tasks.transcript.height < without.transcript.height);
+}
+fn child(id: &str, state: TaskState) -> ChildSummary {
+    ChildSummary {
+        child_id: lh_core::SessionId::new(id).unwrap(),
+        agent: "explore".to_owned(),
+        label: format!("task {id}"),
+        disposition: ChildDisposition::Background,
+        state,
+        model: "acme/m1".to_owned(),
+    }
+}
+
+#[test]
+fn child_rows_join_the_footer_and_enter_opens_the_child_view() {
+    let mut state = common::test_state();
+    session_event(&mut state, SessionEvent::BackgroundTaskStarted { task: task("bash-2", TaskState::Running) });
+    session_event(&mut state, SessionEvent::ChildStarted { child: child("c-1", TaskState::Queued) });
+    session_event(&mut state, SessionEvent::ChildUpdated { child: child("c-1", TaskState::Running) });
+    assert_eq!(state.sessions["test"].children.len(), 1);
+
+    key(&mut state, Key::Down);
+    assert!(state.footer.focused);
+    key(&mut state, Key::Down);
+    assert_eq!(state.footer.selection, 1);
+    let effects = key(&mut state, Key::Enter);
+    assert!(matches!(effects[0], Effect::OpenChildSession { ref id } if id == "c-1"));
+
+    let lines = lh_cli::tasks::footer_lines(
+        &state.sessions["test"].tasks,
+        &state.sessions["test"].children,
+        1,
+        true,
+        80,
+        &state.theme,
+    );
+    assert!(lines.iter().any(|line| line.to_string().contains("explore")));
+}
+
+#[test]
+fn a_completed_child_leaves_the_footer_and_notifies() {
+    let mut state = common::test_state();
+    session_event(&mut state, SessionEvent::ChildStarted { child: child("c-1", TaskState::Running) });
+    let effects = session_event(&mut state, SessionEvent::ChildCompleted {
+        child: child("c-1", TaskState::Completed),
+        notification: "[subagent explore completed: task c-1 (child c-1)]\nreport".to_owned(),
+    });
+    assert!(state.sessions["test"].children.is_empty());
+    assert!(effects.iter().any(|effect| matches!(effect, Effect::EnsureTurn { .. })));
+    assert!(state.sessions["test"].transcript.blocks().iter().any(|block| matches!(
+        block, Block::System { text } if text.contains("[subagent explore completed")
+    )));
+}
+
+#[test]
+fn the_footer_region_counts_children_with_tasks() {
+    let mut state = common::test_state();
+    session_event(&mut state, SessionEvent::ChildStarted { child: child("c-1", TaskState::Running) });
+    let count = lh_cli::app::update::footer_count(&state.sessions["test"]);
+    assert_eq!(count, 1);
+    let regions = lh_cli::layout::compute(80, 24, 1, 1, count);
+    assert!(regions.tasks.is_some());
 }

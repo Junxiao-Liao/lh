@@ -120,3 +120,32 @@
 "status.sandbox_on" = "sandbox:on"
 
 "config.sandbox_range" = "sandbox access range"
+
+"app.subtask_report" = "Subtask %{agent} %{status}: %{report}"
+
+"context.section_agent_catalog" = "agent catalog"
+"context.section_agent_prompt" = "agent prompt"
+
+"command.subtask" = "delegate a task to a built-in subagent"
+"command.workflow" = "run a deterministic workflow script over child sessions"
+
+"subtask.title" = "New subtask"
+"subtask.agent_hint" = "Choose an agent (Enter), then write the task brief."
+"subtask.task_hint" = "Task brief for %{agent} — it sees none of this conversation. Enter launches."
+"subtask.disabled" = "agent %{agent} is disabled; enable it with /config (subagents.general.enabled)"
+"subtask.empty_task" = "write a task brief before launching"
+
+"workflow.title" = "Run workflow"
+"workflow.select" = "Choose a workflow (Enter), then write its arguments."
+"workflow.args_hint" = "Arguments for %{name}: a JSON object, or free text. Enter runs."
+"workflow.empty" = "no workflows found; add .lua scripts to ~/.local/share/lh/workflows/ or .agents/workflows/"
+
+"app.subtask_pending" = "subtask parked; it runs at the next turn boundary"
+"app.subtask_done" = "subtask report recorded"
+"app.subtask_detached" = "subtask moved to background: child %{child_id}"
+"app.workflow_progress" = "workflow %{name} running %{phase}"
+"app.workflow_result" = "Workflow %{name} %{state}: %{result}"
+"app.workflow_trust_refused" = "project workflow %{name} was not trusted; nothing ran"
+"app.trust_title" = "Trust %{name}?"
+"app.trust_allow" = "trust once and load"
+"app.trust_deny" = "do not load"

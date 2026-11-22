@@ -30,6 +30,7 @@ pub mod plans;
 pub mod render;
 pub mod selection;
 pub mod sessions;
+pub mod subtask;
 pub mod startup;
 pub mod status_line;
 pub mod strings;
@@ -37,6 +38,7 @@ pub mod tasks;
 pub mod terminal;
 pub mod theme;
 pub mod transcript;
+pub mod workflows;
 
 #[cfg(test)]
 mod tests {

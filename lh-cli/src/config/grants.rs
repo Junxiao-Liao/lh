@@ -73,5 +73,20 @@ pub fn grant_label(columns: &GrantColumns) -> String {
             columns.path_scope.as_deref().unwrap_or("")
         ),
         GrantKind::Egress => format!("egress: {}", columns.host.as_deref().unwrap_or("")),
+        GrantKind::SubagentModel => format!(
+            "subagent model: {} -> {}",
+            columns.agent.as_deref().unwrap_or(""),
+            columns.model.as_deref().unwrap_or("")
+        ),
+        GrantKind::SubagentWrite => format!(
+            "subagent write: {} (policy {})",
+            columns.agent.as_deref().unwrap_or(""),
+            columns.revision.as_deref().unwrap_or("")
+        ),
+        GrantKind::WorkflowScript => format!(
+            "workflow script: {}",
+            columns.digest.as_deref().unwrap_or("")
+        ),
+        GrantKind::WorkflowFanout => "workflow fan-out: always allowed".to_owned(),
     }
 }

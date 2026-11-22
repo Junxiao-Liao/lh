@@ -105,6 +105,26 @@ pub enum EngineMessage {
         session: String,
         present: bool,
     },
+    AgentsLoaded(Vec<lh_core::CatalogEntry>),
+    WorkflowsLoaded(Vec<lh_core::WorkflowFile>),
+    SubtaskFinished {
+        session: String,
+        result: Result<Box<lh_core::SubtaskOutcome>, String>,
+    },
+    WorkflowFinished {
+        session: String,
+        result: Result<lh_core::WorkflowOutcome, String>,
+    },
+    ReadOnlyLoaded {
+        session: String,
+        blocks: Vec<crate::transcript::Block>,
+        model: String,
+    },
+    TrustPrompt {
+        name: String,
+        summary: String,
+        answer: oneshot::Sender<bool>,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -126,6 +146,7 @@ pub struct SessionState {
     pub read_only: bool,
     pub generation: GenerationStats,
     pub tasks: Vec<lh_core::TaskSummary>,
+    pub children: Vec<lh_core::ChildSummary>,
     #[cfg(feature = "bundled")]
     pub sandbox_summary: Option<String>,
 }
@@ -144,6 +165,7 @@ impl SessionState {
             read_only: false,
             generation: GenerationStats::default(),
             tasks: Vec::new(),
+            children: Vec::new(),
             #[cfg(feature = "bundled")]
             sandbox_summary: None,
         }
@@ -168,6 +190,14 @@ pub enum Overlay {
     Context { report: Box<lh_core::ContextReport>, scroll: usize },
     StudyOffer(crate::modes::StudyOffer),
     TaskOutput { task_id: String, output: Option<String>, scroll: usize },
+    Subtask(crate::subtask::SubtaskFlow),
+    Workflow(crate::workflows::WorkflowFlow),
+    Trust {
+        name: String,
+        summary: String,
+        answer: oneshot::Sender<bool>,
+        selection: crate::selection::Selection,
+    },
 }
 
 #[derive(Clone, Debug)]

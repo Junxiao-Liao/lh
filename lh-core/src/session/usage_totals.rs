@@ -45,26 +45,33 @@ pub struct UsageTotals {
     pub turn: KindTotals,
     pub side: KindTotals,
     pub summary: KindTotals,
+    pub child: KindTotals,
 }
 
 impl UsageTotals {
     pub fn requests(&self) -> u64 {
-        self.turn.requests + self.side.requests + self.summary.requests
+        self.turn.requests + self.side.requests + self.summary.requests + self.child.requests
     }
 
     pub fn total_input(&self) -> u64 {
-        self.turn.total_input() + self.side.total_input() + self.summary.total_input()
+        self.turn.total_input()
+            + self.side.total_input()
+            + self.summary.total_input()
+            + self.child.total_input()
     }
 
     pub fn total_output(&self) -> u64 {
-        self.turn.output + self.side.output + self.summary.output
+        self.turn.output + self.side.output + self.summary.output + self.child.output
     }
 
     /// Total output tokens over total generation time of usage-reporting
     /// requests; unavailable before the first such request.
     pub fn output_rate(&self) -> Option<f64> {
         let output = self.total_output();
-        let ms = self.turn.generation_ms + self.side.generation_ms + self.summary.generation_ms;
+        let ms = self.turn.generation_ms
+            + self.side.generation_ms
+            + self.summary.generation_ms
+            + self.child.generation_ms;
         if ms == 0 {
             None
         } else {
@@ -76,11 +83,13 @@ impl UsageTotals {
     /// telemetry, never a zero hit rate.
     pub fn cache_share(&self) -> Option<f64> {
         let input = self.total_input();
-        let reported = self.turn.reported + self.side.reported + self.summary.reported;
+        let reported =
+            self.turn.reported + self.side.reported + self.summary.reported + self.child.reported;
         if input == 0 || reported == 0 {
             None
         } else {
-            let read = self.turn.cache_read + self.side.cache_read + self.summary.cache_read;
+            let read =
+            self.turn.cache_read + self.side.cache_read + self.summary.cache_read + self.child.cache_read;
             Some(read as f64 / input as f64)
         }
     }
@@ -93,6 +102,7 @@ pub fn usage_totals(rows: &[RequestUsage]) -> UsageTotals {
             RequestKind::Turn => totals.turn.record(row),
             RequestKind::Side => totals.side.record(row),
             RequestKind::Summary => totals.summary.record(row),
+            RequestKind::Child => totals.child.record(row),
         }
     }
     totals

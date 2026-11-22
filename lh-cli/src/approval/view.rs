@@ -15,6 +15,9 @@ pub struct ApprovalView {
     pub action_line: String,
     pub location_line: String,
     pub reason_line: String,
+    /// A model-authored workflow shows its script body for review before any
+    /// child starts; bounded so a long script cannot flood the modal.
+    pub script_body: Option<String>,
     pub selection: Selection,
     options: Vec<Answer>,
 }
@@ -56,11 +59,16 @@ impl ApprovalView {
         } else {
             request.reason.clone()
         };
+        let script_body = match &request.action {
+            Action::WorkflowScript(script) => Some(bounded_script(&script.script)),
+            _ => None,
+        };
         Self {
             title: t!(TITLE, kind = request.action.kind()).to_string(),
             action_line: action_line(&request.action),
             location_line,
             reason_line,
+            script_body,
             selection,
             options,
         }
@@ -92,5 +100,33 @@ fn action_line(action: &Action) -> String {
                 format!("memory write {}: {}", write.path.display(), title)
             }
         }
+        Action::SubagentSpawn(spawn) => {
+            format!(
+                "spawn {} with model {} for {}",
+                spawn.agent, spawn.model, spawn.task_label
+            )
+        }
+        Action::SubagentWrite(write) => {
+            format!("spawn write-capable {} for {}", write.agent, write.task_label)
+        }
+        Action::WorkflowScript(script) => {
+            format!(
+                "run model-authored workflow {} with args {}",
+                script.name, script.arguments
+            )
+        }
+        Action::WorkflowFanout(fanout) => {
+            format!("workflow {} starts child {}", fanout.name, fanout.child_count)
+        }
     }
+}
+const SCRIPT_BODY_LINES: usize = 16;
+
+fn bounded_script(script: &str) -> String {
+    let lines: Vec<&str> = script.lines().collect();
+    let mut body = lines[..lines.len().min(SCRIPT_BODY_LINES)].join("\n");
+    if lines.len() > SCRIPT_BODY_LINES {
+        body.push_str(&format!("\n… {} more lines", lines.len() - SCRIPT_BODY_LINES));
+    }
+    body
 }

@@ -45,6 +45,7 @@ pub fn updated(call: &ToolCall, entries: &[PlanEntry]) -> ToolResult {
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     }
 }
 
@@ -67,5 +68,6 @@ pub fn rejected(call: &ToolCall, message: String) -> ToolResult {
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     }
 }

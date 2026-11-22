@@ -4,7 +4,6 @@
 //! The project/global choice is frontend policy and lives in `lh-cli`.
 
 mod error;
-mod keys;
 mod orm;
 mod registration;
 mod resolution;
@@ -16,10 +15,12 @@ mod types;
 mod writer;
 
 pub use error::ConfigurationError;
-pub use keys::{
-    SubagentsDefaultModelKey, SubagentsGeneralEnabledKey, SubagentsMaxConcurrentKey,
-    SubagentsModelsExploreKey, SubagentsModelsGeneralKey, config_keys,
-};
+
+/// The engine owns no keys of its own; features register theirs through the
+/// key trait and the composition root assembles the set.
+pub fn config_keys() -> Vec<KeyEntry> {
+    Vec::new()
+}
 pub use registration::{ConfigurationKey, KeyEntry};
 pub use shared::SharedConfiguration;
 pub use snapshot::Configuration;

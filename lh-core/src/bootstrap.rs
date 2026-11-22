@@ -4,6 +4,7 @@ use std::{
 };
 
 use crate::{
+    agents,
     configuration::{self, ConfigurationError, ConfigurationWriter, KeyEntry},
     entry_tree, extensions, input_admission,
     project_state::{
@@ -15,10 +16,11 @@ use crate::{
         http::HttpClient,
         login::{Endpoints, OpenAiLogin},
     },
-    session::{self, SessionError, SessionOwnership, initialize, turn_loop},
+    session::{self, ReadOnlySession, SessionError, SessionOwnership, initialize, turn_loop},
     session_plan,
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
     tools::{approval, edit, results, tasks},
+    workflows,
 };
 
 /// The project database opened once: configuration and project grants share
@@ -136,6 +138,17 @@ pub fn build_provider(
     DeclaredProvider::new(declaration, credentials, catalog, HttpClient::new(), login)
 }
 
+/// Builds the auxiliary-model provider factory: child sessions resolve their
+/// own provider/model through it, never the parent session model.
+pub fn build_provider_factory(
+    providers: ProviderSet,
+    credentials: CredentialStore,
+    catalog: CatalogFetcher,
+    login: OpenAiLogin,
+) -> provider::ProviderFactory {
+    provider::ProviderFactory::new(providers, credentials, catalog, login)
+}
+
 /// Builds a decision provider for one declaration.
 pub fn build_decision_provider(
     declaration: provider::ProviderDeclaration,
@@ -168,8 +181,23 @@ pub fn open_project_grants(project: ProjectDatabase) -> approval::ProjectGrantSt
     approval::ProjectGrantStore::new(project.database)
 }
 
+/// The extension and workflow trust store over the shared project connection.
+pub fn open_trust_store(project: ProjectDatabase) -> extensions::manifest::TrustStore {
+    extensions::manifest::TrustStore::new(project.database)
+}
+
 /// Lists the workspace's sessions for the picker, newest first, without
 /// loading full histories or creating files.
+/// Opens a session for reading without ownership: the child view reads a
+/// running child's records while its runner keeps the ownership guard.
+pub async fn open_read_only_session(
+    sessions_directory: &Path,
+    id: &SessionId,
+) -> Result<ReadOnlySession, SessionError> {
+    let database = open_session(sessions_directory, id, TimestampMs(0)).await?;
+    Ok(ReadOnlySession::new(database))
+}
+
 pub async fn list_sessions(workspace_root: &Path) -> Vec<session::SessionListing> {
     session::list_sessions(&sessions_directory(workspace_root)).await
 }
@@ -230,6 +258,13 @@ pub async fn open_runner(
             errors: Vec::new(),
         },
     };
+    let child_opener: turn_loop::ChildDatabaseOpener = {
+        let sessions_directory = sessions_directory.clone();
+        Arc::new(move |id, now| {
+            let sessions_directory = sessions_directory.clone();
+            Box::pin(async move { open_session(&sessions_directory, &id, now).await })
+        })
+    };
     let engine = turn_loop::SessionEngine::assemble(
         workspace_root.to_path_buf(),
         database,
@@ -238,14 +273,19 @@ pub async fn open_runner(
         approval::ProjectGrantStore::new(project.database),
         extensions,
         interrupt,
+        child_opener,
     );
     let runner = turn_loop::SessionRunner::new(engine);
     runner.reconcile_background_tasks(now).await?;
+    runner.reconcile_children(now).await?;
+    runner.reconcile_workflows(now).await?;
     Ok(runner)
 }
 
 fn configuration_keys() -> Vec<KeyEntry> {
     let mut keys = configuration::config_keys();
+    keys.extend(agents::keys::config_keys());
+    keys.extend(workflows::config_keys());
     keys.extend(approval::config_keys());
     keys.extend(provider::keys::config_keys());
     keys.extend(edit::config_keys());
@@ -266,5 +306,7 @@ fn session_models() -> toasty::ModelSet {
     tasks::register(&mut set);
     approval::register_session(&mut set);
     approval::register_decisions(&mut set);
+    agents::register(&mut set);
+    workflows::register(&mut set);
     set
 }

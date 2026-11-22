@@ -68,7 +68,15 @@ pub(super) fn verdict_effect(
             (_, VerdictKind::Ask) => VerdictEffect::AskUser,
         };
     }
-    let mutation = matches!(action, Action::Command(_) | Action::PathWrite(_));
+    let mutation = matches!(
+        action,
+        Action::Command(_)
+            | Action::PathWrite(_)
+            | Action::SubagentSpawn(_)
+            | Action::SubagentWrite(_)
+            | Action::WorkflowScript(_)
+            | Action::WorkflowFanout(_)
+    );
     match mode {
         ApprovalMode::Yolo => VerdictEffect::Run,
         ApprovalMode::Manual if mutation => match verdict {

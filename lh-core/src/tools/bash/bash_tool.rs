@@ -63,6 +63,7 @@ impl BashTool {
             edit_mode: None,
             image: None,
             task: None,
+            child: None,
         }
     }
 }

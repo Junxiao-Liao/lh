@@ -11,3 +11,5 @@ pub(super) const ESTIMATED: &str = "context.estimated";
 pub(super) const WINDOW: &str = "context.window";
 pub(super) const WINDOW_UNAVAILABLE: &str = "context.window_unavailable";
 pub(super) const HINT: &str = "context.hint";
+pub const SECTION_AGENT_CATALOG: &str = "context.section_agent_catalog";
+pub const SECTION_AGENT_PROMPT: &str = "context.section_agent_prompt";

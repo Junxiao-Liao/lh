@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use super::summary::decode_summary;
+use crate::agents::payload_subtask_report;
 use crate::{
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text},
     provider::estimate_text_tokens,
@@ -37,6 +38,11 @@ fn entry_tokens(entry: &MessageEntry) -> u64 {
             .unwrap_or(0),
         EntryKind::CompactionSummary => decode_summary(&entry.payload)
             .map(|payload| estimate_text_tokens(&payload.summary))
+            .unwrap_or(0),
+        EntryKind::SubtaskReport => payload_subtask_report(&entry.payload)
+            .map(|report| {
+                estimate_text_tokens(&report.task) + estimate_text_tokens(&report.report)
+            })
             .unwrap_or(0),
         EntryKind::TurnBoundary => 0,
     }

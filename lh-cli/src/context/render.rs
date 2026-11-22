@@ -69,6 +69,8 @@ fn section_label(kind: ContextSectionKind) -> String {
         ContextSectionKind::Guidance => strings::SECTION_GUIDANCE,
         ContextSectionKind::MemoryIndex => strings::SECTION_MEMORY,
         ContextSectionKind::Plan => strings::SECTION_PLAN,
+        ContextSectionKind::AgentCatalog => strings::SECTION_AGENT_CATALOG,
+        ContextSectionKind::AgentPrompt => strings::SECTION_AGENT_PROMPT,
         ContextSectionKind::ToolSchemas => strings::SECTION_TOOLS,
         ContextSectionKind::Conversation => strings::SECTION_CONVERSATION,
     };

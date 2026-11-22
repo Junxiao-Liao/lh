@@ -1,0 +1,425 @@
+//! The per-session child registry: process-wide concurrency slots in
+//! admission order, the live child handles, foreground detach without a
+//! restart, and interrupt propagation. A background child runs on its own
+//! task and admits its completion to the parent; a foreground child resolves
+//! the spawn call with its report.
+
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::{
+        Arc, LazyLock, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+use async_trait::async_trait;
+use tokio::sync::oneshot;
+
+use crate::{
+    agents::{
+        ChildRunRecord, ChildRuns, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest,
+        ChildSpawner, builtin, keys::SubagentsMaxConcurrentKey,
+    },
+    input_admission::InputAdmission,
+    session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
+    store::{SessionDatabase, SessionId, TimestampMs},
+    tools::tasks::current_timestamp,
+};
+
+use super::{
+    child_runner::{self, ChildAssembly},
+    completion,
+};
+
+const DETACH_POLL: Duration = Duration::from_millis(25);
+
+/// The process-wide child-turn slots: at most `subagents.max_concurrent`
+/// children run at once across sessions; excess spawns queue in admission
+/// order and a released slot passes to the longest-waiting spawn.
+pub struct ChildSlots {
+    state: Mutex<Slots>,
+}
+
+#[derive(Default)]
+struct Slots {
+    active: usize,
+    waiters: VecDeque<oneshot::Sender<()>>,
+}
+
+impl ChildSlots {
+    pub fn process() -> Arc<Self> {
+        static PROCESS: LazyLock<Arc<ChildSlots>> =
+            LazyLock::new(|| Arc::new(ChildSlots::new()));
+        Arc::clone(&PROCESS)
+    }
+
+    pub fn new() -> Self {
+        Self {
+            state: Mutex::new(Slots::default()),
+        }
+    }
+
+    async fn acquire(&self, cap: usize) {
+        loop {
+            let receiver = {
+                let mut slots = self.lock();
+                if slots.active < cap {
+                    slots.active += 1;
+                    return;
+                }
+                let (sender, receiver) = oneshot::channel();
+                slots.waiters.push_back(sender);
+                receiver
+            };
+            if receiver.await.is_ok() {
+                return;
+            }
+        }
+    }
+
+    pub(super) fn release(&self) {
+        let mut slots = self.lock();
+        while let Some(sender) = slots.waiters.pop_front() {
+            if sender.send(()).is_ok() {
+                return;
+            }
+        }
+        slots.active = slots.active.saturating_sub(1);
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Slots> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl Default for ChildSlots {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub(super) struct LiveChild {
+    pub summary: ChildSummary,
+    pub interrupt: Arc<AtomicBool>,
+    pub detach: Arc<AtomicBool>,
+    pub terminating: bool,
+    pub completion: tokio::sync::watch::Sender<Option<crate::agents::ChildRunResult>>,
+}
+
+pub(super) struct Inner {
+    pub runs: ChildRuns,
+    pub admission: InputAdmission,
+    pub events: Arc<dyn crate::session_events::EventSink>,
+    pub assembly: ChildAssembly,
+    pub slots: Arc<ChildSlots>,
+    live: Mutex<HashMap<SessionId, LiveChild>>,
+}
+
+impl Inner {
+    pub(super) fn take_live(&self, child_id: &SessionId) -> Option<LiveChild> {
+        self.live
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(child_id)
+    }
+}
+
+pub struct ChildRegistry {
+    inner: Arc<Inner>,
+}
+
+impl ChildRegistry {
+    pub fn new(
+        parent_database: &SessionDatabase,
+        assembly: ChildAssembly,
+        slots: Arc<ChildSlots>,
+    ) -> Self {
+        let events = Arc::clone(&assembly.events);
+        Self {
+            inner: Arc::new(Inner {
+                runs: ChildRuns::new(parent_database),
+                admission: InputAdmission::new(parent_database),
+                events,
+                assembly,
+                slots,
+                live: Mutex::new(HashMap::new()),
+            }),
+        }
+    }
+
+    /// Interrupt or session end: stop every live child, mark active records
+    /// interrupted and suppress their completion notifications.
+    pub async fn terminate_all(&self, now: TimestampMs) {
+        {
+            let mut live = self
+                .inner
+                .live
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for entry in live.values_mut() {
+                entry.terminating = true;
+                entry.interrupt.store(true, Ordering::Relaxed);
+            }
+        }
+        let _ = self.inner.runs.reconcile_interrupted(now).await;
+    }
+
+    /// A fresh owner reconciles records left active by a dead process.
+    pub async fn reconcile(&self, now: TimestampMs) -> Result<usize, crate::agents::AgentsError> {
+        self.inner.runs.reconcile_interrupted(now).await
+    }
+}
+
+#[async_trait]
+impl ChildSpawner for ChildRegistry {
+    async fn spawn(&self, request: ChildSpawnRequest) -> Result<ChildSpawnOutcome, ChildSpawnError> {
+        let inner = Arc::clone(&self.inner);
+        let (child_id, summary, interrupt, detach, completion) = prepare(&inner, &request).await?;
+        let background = request.background;
+        let detach_id = child_id.clone();
+        let run = Box::pin({
+            let inner = Arc::clone(&inner);
+            let interrupt = Arc::clone(&interrupt);
+            let mut summary = summary.clone();
+            async move {
+                let cap =
+                    SubagentsMaxConcurrentKey::resolve(&inner.assembly.configuration.get()).get()
+                        as usize;
+                inner.slots.acquire(cap).await;
+                let now = current_timestamp();
+                let output = if interrupt.load(Ordering::Relaxed) {
+                    child_runner::ChildRunOutput {
+                        state: TaskState::Interrupted,
+                        report: String::new(),
+                        usage: None,
+                        database: None,
+                    }
+                } else {
+                    let _ = inner
+                        .runs
+                        .set_state(&child_id, TaskState::Running, Some(now), None)
+                        .await;
+                    summary.state = TaskState::Running;
+                    if let Some(entry) = inner
+                        .live
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .get_mut(&child_id)
+                    {
+                        entry.summary.state = TaskState::Running;
+                    }
+                    inner.events.emit(SessionEvent::ChildUpdated {
+                        child: summary.clone(),
+                    });
+                    child_runner::run(
+                        &inner.assembly,
+                        &request,
+                        &child_id,
+                        Arc::clone(&interrupt),
+                        now,
+                    )
+                    .await
+                };
+                completion::finish(&inner, &request, &child_id, output, now).await
+            }
+        });
+        if background {
+            tokio::spawn(run);
+            return Ok(ChildSpawnOutcome::Running {
+                summary,
+                completion: crate::agents::ChildCompletion::new(completion),
+            });
+        }
+        let mut run = run;
+        loop {
+            tokio::select! {
+                result = &mut run => return Ok(ChildSpawnOutcome::Completed(result)),
+                () = tokio::time::sleep(DETACH_POLL) => {
+                    if detach.load(Ordering::Relaxed) {
+                        let mut detached = summary.clone();
+                        detached.disposition = ChildDisposition::Background;
+                        let receiver = inner
+                            .live
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .get(&detach_id)
+                            .map(|entry| entry.completion.subscribe());
+                        tokio::spawn(async move {
+                            let _ = run.await;
+                        });
+                        return Ok(ChildSpawnOutcome::Running {
+                            summary: detached,
+                            completion: crate::agents::ChildCompletion::new(
+                                receiver.unwrap_or_else(|| {
+                                    tokio::sync::watch::channel(None).1
+                                }),
+                            ),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    fn detach_foreground(&self) -> bool {
+        let mut live = self
+            .inner
+            .live
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for entry in live.values_mut() {
+            if entry.summary.disposition == ChildDisposition::Foreground {
+                entry.detach.store(true, Ordering::Relaxed);
+                entry.summary.disposition = ChildDisposition::Background;
+                self.inner.events.emit(SessionEvent::ChildUpdated {
+                    child: entry.summary.clone(),
+                });
+                return true;
+            }
+        }
+        false
+    }
+
+    fn interrupt_child(&self, child_id: &SessionId) -> bool {
+        let mut live = self
+            .inner
+            .live
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match live.get_mut(child_id) {
+            Some(entry) => {
+                entry.terminating = true;
+                entry.interrupt.store(true, Ordering::Relaxed);
+                true
+            }
+            None => false,
+        }
+    }
+
+    async fn active(&self) -> Vec<ChildSummary> {
+        self.inner
+            .runs
+            .active()
+            .await
+            .map(|records| records.iter().map(ChildRunRecord::summary).collect())
+            .unwrap_or_default()
+    }
+}
+
+async fn prepare(
+    inner: &Inner,
+    request: &ChildSpawnRequest,
+) -> Result<
+    (
+        SessionId,
+        ChildSummary,
+        Arc<AtomicBool>,
+        Arc<AtomicBool>,
+        tokio::sync::watch::Receiver<Option<crate::agents::ChildRunResult>>,
+    ),
+    ChildSpawnError,
+> {
+    if builtin(&request.agent).is_none() {
+        return Err(ChildSpawnError::Failed {
+            reason: format!("unknown agent {}", request.agent),
+        });
+    }
+    let disposition = if request.background {
+        ChildDisposition::Background
+    } else {
+        ChildDisposition::Foreground
+    };
+    let model = request.model.as_str().to_owned();
+    let mut continuation = false;
+    let child_id = match &request.child_id {
+        Some(id) => {
+            let record = inner
+                .runs
+                .child(id)
+                .await
+                .map_err(|error| ChildSpawnError::Failed {
+                    reason: error.to_string(),
+                })?
+                .ok_or_else(|| ChildSpawnError::NotAChild {
+                    child_id: id.clone(),
+                })?;
+            if record.agent != request.agent {
+                new_child_id()?
+            } else if record.state.is_active() {
+                return Err(ChildSpawnError::Running {
+                    child_id: id.clone(),
+                });
+            } else {
+                inner
+                    .runs
+                    .restart(id, &request.label, disposition, &model)
+                    .await
+                    .map_err(|error| ChildSpawnError::Failed {
+                        reason: error.to_string(),
+                    })?;
+                continuation = true;
+                id.clone()
+            }
+        }
+        None => new_child_id()?,
+    };
+    if !continuation {
+        inner
+            .runs
+            .record(&ChildRunRecord {
+                child_id: child_id.clone(),
+                agent: request.agent.clone(),
+                label: request.label.clone(),
+                disposition,
+                state: TaskState::Queued,
+                model: model.clone(),
+                created_at: request.now,
+                started_at: None,
+                ended_at: None,
+            })
+            .await
+            .map_err(|error| ChildSpawnError::Failed {
+                reason: error.to_string(),
+            })?;
+    }
+    let interrupt = Arc::new(AtomicBool::new(false));
+    let detach = Arc::new(AtomicBool::new(false));
+    let (completion_sender, completion_receiver) = tokio::sync::watch::channel(None);
+    let summary = ChildSummary {
+        child_id: child_id.clone(),
+        agent: request.agent.clone(),
+        label: request.label.clone(),
+        disposition,
+        state: TaskState::Queued,
+        model,
+    };
+    inner
+        .live
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(
+            child_id.clone(),
+            LiveChild {
+                summary: summary.clone(),
+                interrupt: Arc::clone(&interrupt),
+                detach: Arc::clone(&detach),
+                terminating: false,
+                completion: completion_sender,
+            },
+        );
+    inner.events.emit(SessionEvent::ChildStarted {
+        child: summary.clone(),
+    });
+    Ok((child_id, summary, interrupt, detach, completion_receiver))
+}
+
+fn new_child_id() -> Result<SessionId, ChildSpawnError> {
+    SessionId::new(format!("c-{}", uuid::Uuid::new_v4().simple())).map_err(|error| {
+        ChildSpawnError::Failed {
+            reason: error.to_string(),
+        }
+    })
+}

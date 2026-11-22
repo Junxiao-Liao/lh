@@ -1,10 +1,12 @@
 use std::{collections::HashMap, path::Path};
 
 use super::{
-    RequestConstructionError, image_parts::load_images, memory_section::render_memory_section,
+    RequestConstructionError,
+    image_parts::load_images, memory_section::render_memory_section,
     plan_section::render_plan_section,
 };
 use crate::{
+    agents::{payload_subtask_report, render_subtask_report},
     compaction::{MaskPlan, decode_summary, masked_text, render_summary_message},
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, entry_text},
     project_memory::MemoryIndex,
@@ -13,6 +15,15 @@ use crate::{
     tools::results::{OutputFiles, payload_tool_call, payload_tool_result, render_tool_result},
 };
 
+/// The prefix sections of one request. A child request carries only its agent
+/// prompt: no parent memory index, plan or catalog crosses into it.
+pub struct PrefixSections<'a> {
+    pub memory: &'a MemoryIndex,
+    pub plan: &'a [PlanEntry],
+    pub catalog: Option<&'a str>,
+    pub agent_prompt: Option<&'a str>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn build(
     entry_tree: &EntryTree,
@@ -20,8 +31,7 @@ pub async fn build(
     workspace_root: &Path,
     leaf: EntryOrdinal,
     start: EntryOrdinal,
-    plan: &[PlanEntry],
-    memory: &MemoryIndex,
+    sections: &PrefixSections<'_>,
     mask: &MaskPlan,
 ) -> Result<ModelRequest, RequestConstructionError> {
     let mut walked = Vec::new();
@@ -61,6 +71,13 @@ pub async fn build(
                     images: load_images(&result, output_files, workspace_root).await,
                 }
             }
+            EntryKind::SubtaskReport => {
+                let report = payload_subtask_report(&entry.payload)
+                    .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                ModelMessage::User {
+                    text: render_subtask_report(&report),
+                }
+            }
             EntryKind::CompactionSummary => {
                 let payload = decode_summary(&entry.payload)
                     .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
@@ -91,11 +108,18 @@ pub async fn build(
         return Err(RequestConstructionError::InvalidTranscript { ordinal: *ordinal });
     }
     let mut system = Vec::new();
-    if !memory.is_empty() {
-        system.push(render_memory_section(memory));
-    }
-    if !plan.is_empty() {
-        system.push(render_plan_section(plan));
+    if let Some(prompt) = sections.agent_prompt {
+        system.push(prompt.to_owned());
+    } else {
+        if !sections.memory.is_empty() {
+            system.push(render_memory_section(sections.memory));
+        }
+        if !sections.plan.is_empty() {
+            system.push(render_plan_section(sections.plan));
+        }
+        if let Some(catalog) = sections.catalog {
+            system.push(catalog.to_owned());
+        }
     }
     Ok(ModelRequest {
         system,

@@ -121,6 +121,7 @@ mod tests {
             edit_mode: None,
             image: None,
             task: None,
+            child: None,
         }
     }
 

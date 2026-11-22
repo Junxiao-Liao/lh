@@ -39,6 +39,16 @@ pub fn matches(
         (GrantKey::Egress { host }, Action::Egress(egress)) => {
             host.eq_ignore_ascii_case(&egress.host)
         }
+        (GrantKey::SubagentModel { agent, model }, Action::SubagentSpawn(spawn)) => {
+            agent == &spawn.agent && model == &spawn.model
+        }
+        (GrantKey::SubagentWrite { agent, revision }, Action::SubagentWrite(write)) => {
+            agent == &write.agent && revision == &write.policy_revision
+        }
+        (GrantKey::WorkflowScript { digest }, Action::WorkflowScript(script)) => {
+            digest == &script.digest
+        }
+        (GrantKey::WorkflowFanout, Action::WorkflowFanout(_)) => true,
         _ => false,
     }
 }

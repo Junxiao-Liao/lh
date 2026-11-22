@@ -91,6 +91,7 @@ pub fn from_run(
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     }
 }
 
@@ -131,6 +132,7 @@ pub fn running(
             exit_code: None,
             next_cursor: None,
         }),
+        child: None,
     }
 }
 
@@ -211,6 +213,7 @@ pub fn query(
             exit_code,
             next_cursor: Some(next_cursor),
         }),
+        child: None,
     }
 }
 

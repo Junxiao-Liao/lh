@@ -2,13 +2,12 @@ use std::num::NonZeroU32;
 
 use rust_i18n::t;
 
-use crate::provider::ModelReference;
-
-use super::{
-    registration::{ConfigurationKey, KeyEntry},
-    snapshot::Configuration,
-    strings::{INVALID_BOOLEAN, INVALID_COUNT, INVALID_MODEL},
+use crate::{
+    configuration::{Configuration, ConfigurationKey, KeyEntry},
+    provider::ModelReference,
 };
+
+use super::strings::{INVALID_BOOLEAN, INVALID_COUNT, INVALID_MODEL};
 
 pub(crate) const DEFAULT_MAX_CONCURRENT: NonZeroU32 = match NonZeroU32::new(2) {
     Some(value) => value,
@@ -138,8 +137,6 @@ impl SubagentsMaxConcurrentKey {
     }
 }
 
-/// The subagent keys stay with the configuration engine until the agents
-/// module takes ownership.
 pub fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<SubagentsDefaultModelKey>(),

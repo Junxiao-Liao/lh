@@ -1067,6 +1067,7 @@ async fn the_bash_tool_returns_a_denied_result_without_running() {
             catalog: bootstrap::open_catalog_store(&bootstrap::open_user_database(&std::env::temp_dir().join("lh-absent-catalog"))),
             apply_provider: None,
             apply_model: None,
+            provider_factory: None,
         },
         TimestampMs(1),
     )

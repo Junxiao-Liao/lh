@@ -25,9 +25,8 @@ pub struct Command {
     pub args: ArgShape,
 }
 
-/// The commands available in this build. `/subtask` and `/workflow` arrive
-/// with delegation; `/fork` and `/clone` once branch storage exists;
-/// `/export` once its mechanism is built.
+/// The commands available in this build. `/fork` and `/clone` arrive once
+/// branch storage exists; `/export` once its mechanism is built.
 pub fn registry() -> Vec<Command> {
     vec![
         Command { name: "login", description_key: strings::LOGIN, args: ArgShape::ChoiceThenText },
@@ -46,6 +45,8 @@ pub fn registry() -> Vec<Command> {
         Command { name: "help", description_key: strings::HELP, args: ArgShape::None },
         Command { name: "copy", description_key: strings::COPY, args: ArgShape::None },
         Command { name: "learn-auto", description_key: strings::LEARN_AUTO, args: ArgShape::None },
+        Command { name: "subtask", description_key: strings::SUBTASK, args: ArgShape::ChoiceThenText },
+        Command { name: "workflow", description_key: strings::WORKFLOW, args: ArgShape::ChoiceThenText },
     ]
 }
 

@@ -25,6 +25,7 @@ _version = 1
 "session.operation.read_metadata" = "read metadata"
 "session.operation.set_title" = "set title"
 "session.operation.set_model" = "set model"
+"session.operation.set_parent" = "set parent session"
 "session.operation.record_usage" = "record %{kind} request usage"
 "session.operation.read_usage" = "read request usage"
 
@@ -124,9 +125,6 @@ _version = 1
 "turn_loop.operation.read_open_live_context" = "read open live context"
 
 "configuration.unknown_key" = "unknown configuration key %{key}"
-"configuration.invalid_model" = "invalid model reference %{value}: expected provider/model"
-"configuration.invalid_boolean" = "invalid boolean %{value}: expected true or false"
-"configuration.invalid_count" = "invalid count %{value}: expected a positive integer"
 "configuration.unknown_stored_key" = "%{scope} configuration holds unknown key %{key}"
 "configuration.invalid_stored_value" = "%{scope} configuration key %{key} holds a value this build cannot read"
 "configuration.operation.read" = "read configuration"
@@ -338,3 +336,55 @@ _version = 1
 "sandbox.invalid_count" = "invalid sandbox size %{value}: expected at least 64 mebibytes"
 "sandbox.runtime_unavailable" = "the sandbox runtime is unavailable: %{detail}"
 "sandbox.boot_failed" = "the sandbox guest failed to start: %{detail}"
+
+"agents.operation.record_child" = "record child run"
+"agents.operation.read_child" = "read child run"
+"agents.operation.list_children" = "list child runs"
+"agents.operation.update_child" = "update child run"
+"agents.operation.reconcile_children" = "reconcile child runs"
+"agents.invalid_state" = "invalid child run state %{value}"
+"agents.invalid_disposition" = "invalid child run disposition %{value}"
+
+"workflows.operation.record_run" = "record workflow run"
+"workflows.operation.read_run" = "read workflow run"
+"workflows.operation.update_run" = "update workflow run"
+"workflows.operation.record_child" = "record workflow child"
+"workflows.operation.list_children" = "list workflow children"
+"workflows.operation.reconcile_runs" = "reconcile workflow runs"
+"workflows.invalid_state" = "invalid workflow run state %{value}"
+"workflows.invalid_origin" = "invalid workflow origin %{value}"
+
+"approval.child_policy_command" = "the read-only child policy allows only provably read-only workspace commands"
+"approval.child_policy_write" = "the read-only child policy forbids writes"
+"approval.child_policy_memory" = "the read-only child policy forbids memory writes"
+"approval.child_policy_delegation" = "a child cannot delegate further"
+
+"agents.invalid_model" = "invalid model reference %{value}: expected provider/model"
+"agents.invalid_boolean" = "invalid boolean %{value}: expected true or false"
+"agents.invalid_count" = "invalid count %{value}: expected a positive integer"
+
+"agents.prompt.explore" = """
+You are explore, a read-only investigation subagent running in a child session. You locate code, trace behavior and survey tests and architecture; you never modify files, configuration or permissions, and you only run commands that are provably read-only inside the workspace. The tool policy enforces this; do not ask for it to be widened. If the task cannot be completed read-only, report the blocker instead.
+Work from the task brief alone: you do not see the parent conversation. Read the guidance or memory entries you need through the read tool.
+Return a bounded final report with the evidence the parent needs: paths and line ranges rather than large file bodies. State what you found, what you could not determine, and where to look next. Keep the report short enough to read in one screen when the task allows."""
+"agents.prompt.general" = """
+You are general, a write-capable implementation subagent running in a child session. You carry out the delegated implementation task; every command and file mutation you make passes the ordinary approval gate, and the user sees each one. You cannot change configuration, permissions or the sandbox range, and you cannot delegate further.
+Work from the task brief alone: you do not see the parent conversation. Read the guidance or memory entries you need through the read tool. Before retrying an interrupted action, check its effects; a lost result never authorizes replaying a mutation.
+Return a bounded final report: what changed (paths), what was verified (checks and outcomes), and anything left uncertain. Do not reproduce large file bodies."""
+"agents.spawn_disabled" = "agent %{agent} is disabled; enable it with /config (subagents.general.enabled) and try again"
+"agents.spawn_unconfigured" = "agent %{agent} has no model configured; set subagents.default_model or subagents.models.%{agent} with /config, or pass a model"
+"agents.model_unavailable" = "model %{model} is not in the available model catalog; check /model and the provider catalog"
+
+"agents.invalid_arguments" = "invalid subagent arguments: %{detail}"
+"agents.subagent_started" = "Subagent %{agent} started (%{disposition}): child %{child_id}. Its completion arrives as a notification; do not poll for it or invent its findings."
+
+"workflows.script_failed" = "workflow script failed: %{detail}"
+"workflows.spawn_failed" = "workflow child spawn refused: %{detail}"
+"workflows.fanout_denied" = "workflow fan-out denied: %{reason}"
+"workflows.interrupted" = "the workflow run was interrupted; resume it to replay stored children"
+"workflows.trust_required" = "project workflow %{name} is not trusted; approve it once through /workflow"
+"workflows.trust_failed" = "workflow trust decision failed: %{detail}"
+"workflows.discovery_read" = "cannot read workflow %{name}: %{detail}"
+"workflows.invalid_arguments" = "invalid workflow arguments: %{detail}"
+"workflows.run_not_found" = "workflow run %{run_id} is not recorded in this session"
+"workflows.invalid_model" = "invalid model reference %{value}: expected provider/model"

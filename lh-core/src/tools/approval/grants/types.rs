@@ -11,6 +11,10 @@ pub enum GrantKind {
     Path,
     PathWrite,
     Egress,
+    SubagentModel,
+    SubagentWrite,
+    WorkflowScript,
+    WorkflowFanout,
 }
 
 impl GrantKind {
@@ -20,6 +24,10 @@ impl GrantKind {
             Self::Path => "path",
             Self::PathWrite => "path-write",
             Self::Egress => "egress",
+            Self::SubagentModel => "subagent-model",
+            Self::SubagentWrite => "subagent-write",
+            Self::WorkflowScript => "workflow-script",
+            Self::WorkflowFanout => "workflow-fanout",
         }
     }
 }
@@ -31,6 +39,10 @@ pub struct GrantColumns {
     pub argument_prefix: Option<String>,
     pub path_scope: Option<String>,
     pub host: Option<String>,
+    pub agent: Option<String>,
+    pub model: Option<String>,
+    pub revision: Option<String>,
+    pub digest: Option<String>,
 }
 
 impl GrantColumns {
@@ -45,6 +57,10 @@ impl GrantColumns {
             argument_prefix: Some(argument_prefix.into()),
             path_scope: Some(path_scope.into()),
             host: None,
+            agent: None,
+            model: None,
+            revision: None,
+            digest: None,
         }
     }
 
@@ -55,6 +71,10 @@ impl GrantColumns {
             argument_prefix: None,
             path_scope: Some(path_scope.into()),
             host: None,
+            agent: None,
+            model: None,
+            revision: None,
+            digest: None,
         }
     }
 
@@ -65,6 +85,10 @@ impl GrantColumns {
             argument_prefix: None,
             path_scope: Some(path_scope.into()),
             host: None,
+            agent: None,
+            model: None,
+            revision: None,
+            digest: None,
         }
     }
 
@@ -75,6 +99,66 @@ impl GrantColumns {
             argument_prefix: None,
             path_scope: None,
             host: Some(host.into()),
+            agent: None,
+            model: None,
+            revision: None,
+            digest: None,
+        }
+    }
+
+    pub fn subagent_model(agent: impl Into<String>, model: impl Into<String>) -> Self {
+        Self {
+            kind: GrantKind::SubagentModel,
+            program: None,
+            argument_prefix: None,
+            path_scope: None,
+            host: None,
+            agent: Some(agent.into()),
+            model: Some(model.into()),
+            revision: None,
+            digest: None,
+        }
+    }
+
+    pub fn subagent_write(agent: impl Into<String>, revision: impl Into<String>) -> Self {
+        Self {
+            kind: GrantKind::SubagentWrite,
+            program: None,
+            argument_prefix: None,
+            path_scope: None,
+            host: None,
+            agent: Some(agent.into()),
+            model: None,
+            revision: Some(revision.into()),
+            digest: None,
+        }
+    }
+
+    pub fn workflow_script(digest: impl Into<String>) -> Self {
+        Self {
+            kind: GrantKind::WorkflowScript,
+            program: None,
+            argument_prefix: None,
+            path_scope: None,
+            host: None,
+            agent: None,
+            model: None,
+            revision: None,
+            digest: Some(digest.into()),
+        }
+    }
+
+    pub fn workflow_fanout() -> Self {
+        Self {
+            kind: GrantKind::WorkflowFanout,
+            program: None,
+            argument_prefix: None,
+            path_scope: None,
+            host: None,
+            agent: None,
+            model: None,
+            revision: None,
+            digest: None,
         }
     }
 }
@@ -93,6 +177,10 @@ impl From<GrantKind> for GrantKindRow {
             GrantKind::Path => Self::PathScope,
             GrantKind::PathWrite => Self::PathWrite,
             GrantKind::Egress => Self::Egress,
+            GrantKind::SubagentModel => Self::SubagentModel,
+            GrantKind::SubagentWrite => Self::SubagentWrite,
+            GrantKind::WorkflowScript => Self::WorkflowScript,
+            GrantKind::WorkflowFanout => Self::WorkflowFanout,
         }
     }
 }
@@ -104,6 +192,10 @@ impl From<GrantKindRow> for GrantKind {
             GrantKindRow::PathScope => Self::Path,
             GrantKindRow::PathWrite => Self::PathWrite,
             GrantKindRow::Egress => Self::Egress,
+            GrantKindRow::SubagentModel => Self::SubagentModel,
+            GrantKindRow::SubagentWrite => Self::SubagentWrite,
+            GrantKindRow::WorkflowScript => Self::WorkflowScript,
+            GrantKindRow::WorkflowFanout => Self::WorkflowFanout,
         }
     }
 }

@@ -1,0 +1,19 @@
+pub const OPERATION_RECORD_RUN: &str = "workflows.operation.record_run";
+pub const OPERATION_READ_RUN: &str = "workflows.operation.read_run";
+pub const OPERATION_UPDATE_RUN: &str = "workflows.operation.update_run";
+pub const OPERATION_RECORD_CHILD: &str = "workflows.operation.record_child";
+pub const OPERATION_LIST_CHILDREN: &str = "workflows.operation.list_children";
+pub const OPERATION_RECONCILE_RUNS: &str = "workflows.operation.reconcile_runs";
+
+pub const INVALID_STATE: &str = "workflows.invalid_state";
+pub const INVALID_ORIGIN: &str = "workflows.invalid_origin";
+pub const SCRIPT_FAILED: &str = "workflows.script_failed";
+pub const SPAWN_FAILED: &str = "workflows.spawn_failed";
+pub const FANOUT_DENIED: &str = "workflows.fanout_denied";
+pub const INTERRUPTED: &str = "workflows.interrupted";
+pub const TRUST_REQUIRED: &str = "workflows.trust_required";
+pub const TRUST_FAILED: &str = "workflows.trust_failed";
+pub const DISCOVERY_READ: &str = "workflows.discovery_read";
+pub const INVALID_ARGUMENTS: &str = "workflows.invalid_arguments";
+pub const RUN_NOT_FOUND: &str = "workflows.run_not_found";
+pub const INVALID_MODEL: &str = "workflows.invalid_model";

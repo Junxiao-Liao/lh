@@ -1,6 +1,9 @@
-use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry};
+use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry, store::SessionId};
 
-use super::{request_kind::RequestKind, task::TaskSummary};
+use super::{
+    child::ChildSummary, request_kind::RequestKind, task::TaskState, task::TaskSummary,
+    workflow::WorkflowSummary,
+};
 
 /// The live-view outcome of a tool call. It mirrors the storage vocabulary in
 /// `tools` without importing it: the event feature sits below tools, so the
@@ -64,6 +67,11 @@ pub enum SessionEvent {
     MemoryRebuildFailed {
         message: String,
     },
+    /// A harness notice with no dedicated record: a refused parked subtask,
+    /// for example. The frontend renders it as a system block.
+    SystemNotice {
+        message: String,
+    },
     BackgroundTaskStarted {
         task: TaskSummary,
     },
@@ -80,6 +88,37 @@ pub enum SessionEvent {
     },
     BackgroundTaskStalled {
         task: TaskSummary,
+        notification: String,
+    },
+    ChildStarted {
+        child: ChildSummary,
+    },
+    ChildUpdated {
+        child: ChildSummary,
+    },
+    /// A background child finished. `notification` is the message admitted to
+    /// the parent for natural ends; an interrupted child carries the notice
+    /// text for display but admits nothing.
+    ChildCompleted {
+        child: ChildSummary,
+        notification: String,
+    },
+    /// A user-initiated subtask report was recorded as parent history.
+    SubtaskReportStored {
+        ordinal: EntryOrdinal,
+        child_id: SessionId,
+        agent: String,
+        status: TaskState,
+        report: String,
+    },
+    WorkflowStarted {
+        workflow: WorkflowSummary,
+    },
+    WorkflowUpdated {
+        workflow: WorkflowSummary,
+    },
+    WorkflowCompleted {
+        workflow: WorkflowSummary,
         notification: String,
     },
 }

@@ -479,3 +479,226 @@ async fn a_vm_death_leaves_a_running_background_command_unknown() {
     let run = completion.await.unwrap();
     assert!(matches!(run.exit, RawExit::Unobserved), "a VM death is unknown, got {:?}", run.exit);
 }
+/// A child session shares the parent's guest: one VM per session. A general
+/// child writes into the guest home through its own approved bash call; the
+/// file must appear in the shared guest, never on the host.
+#[tokio::test]
+async fn a_child_runs_in_the_parents_guest() {
+    if !kvm_available() {
+        eprintln!("skipping: /dev/kvm unavailable");
+        return;
+    }
+    let fixture = Fixture::new();
+    fixture
+        .set_rows(&[
+            ("subagents.default_model", "acme/m1"),
+            ("subagents.general.enabled", "true"),
+        ])
+        .await;
+
+    let calls = Arc::new(AtomicU64::new(0));
+    let counter = Arc::clone(&calls);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&shutdown);
+    let acceptor = std::thread::spawn(move || {
+        while !flag.load(Ordering::SeqCst) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    use std::io::{Read, Write};
+                    let mut buffer = Vec::new();
+                    let mut chunk = [0u8; 4096];
+                    let header_end = loop {
+                        match stream.read(&mut chunk) {
+                            Ok(0) => break None,
+                            Ok(n) => {
+                                buffer.extend_from_slice(&chunk[..n]);
+                                if let Some(position) =
+                                    buffer.windows(4).position(|window| window == b"\r\n\r\n")
+                                {
+                                    break Some(position);
+                                }
+                            }
+                            Err(_) => break None,
+                        }
+                    };
+                    let Some(header_end) = header_end else { continue };
+                    let headers = String::from_utf8_lossy(&buffer[..header_end]).to_string();
+                    let content_length: usize = headers
+                        .lines()
+                        .find_map(|line| {
+                            let (name, value) = line.split_once(':')?;
+                            name.eq_ignore_ascii_case("content-length")
+                                .then(|| value.trim().parse().ok())?
+                        })
+                        .unwrap_or(0);
+                    let mut body = buffer[header_end + 4..].to_vec();
+                    while body.len() < content_length {
+                        match stream.read(&mut chunk) {
+                            Ok(0) => break,
+                            Ok(n) => body.extend_from_slice(&chunk[..n]),
+                            Err(_) => break,
+                        }
+                    }
+                    let path = headers
+                        .lines()
+                        .next()
+                        .and_then(|line| line.split_whitespace().nth(1))
+                        .unwrap_or("");
+                    let response_body = if path.ends_with("/models") {
+                        r#"{"data":[{"id":"m1","context_length":8192}]}"#.to_owned()
+                    } else if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                        r#"{"choices":[{"message":{"content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"bash","arguments":"{\"command\":\"echo child > $HOME/child-probe.txt\"}"}}]}}]}"#.to_owned()
+                    } else {
+                        r#"{"choices":[{"message":{"content":"done"}}]}"#.to_owned()
+                    };
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        response_body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(response_body.as_bytes());
+                    let _ = stream.flush();
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let base_url = format!("http://127.0.0.1:{port}");
+    let declaration = lh_core::testing::provider::ProviderDeclaration {
+        id: "acme".to_owned(),
+        base_url: base_url.clone(),
+        format: "chat-completions".to_owned(),
+        catalog_url: format!("{base_url}/models"),
+        catalog_reader: "openai-list".to_owned(),
+        auth: lh_core::testing::provider::AuthEntry::ApiKey,
+    };
+    let config_home = fixture.root.parent().unwrap().join("child-home");
+    std::fs::create_dir_all(&config_home).unwrap();
+    let credentials =
+        bootstrap::open_credential_store(bootstrap::open_auth_database(&config_home));
+    credentials
+        .put(
+            "acme",
+            "api-key",
+            &lh_core::testing::provider::Credential::ApiKey {
+                api_key: lh_core::testing::provider::Secret::new("sk-test"),
+            },
+            TimestampMs(0),
+        )
+        .await
+        .unwrap();
+    let user = bootstrap::open_user_database(&config_home);
+    let empty = lh_core::testing::extensions::LoadedExtensions {
+        extensions: Vec::new(),
+        errors: Vec::new(),
+    };
+    let fetcher = bootstrap::build_catalog_fetcher(&user, &empty);
+    fetcher.fetch(&declaration, Vec::new(), TimestampMs(0)).await.unwrap();
+    let (providers, _) = lh_core::testing::provider::ProviderSet::new(vec![declaration]);
+    let factory = bootstrap::build_provider_factory(
+        providers.clone(),
+        credentials,
+        fetcher,
+        bootstrap::build_openai_login(bootstrap::open_credential_store(
+            bootstrap::open_auth_database(&config_home),
+        )),
+    );
+
+    let parent_id = SessionId::new("sbx-parent").unwrap();
+    let database = bootstrap::open_session(&sessions_directory(&fixture.root), &parent_id, TimestampMs(0))
+        .await
+        .unwrap();
+    let assembly = lh_core::testing::session::children::ChildAssembly {
+        workspace_root: fixture.root.clone(),
+        parent_id: parent_id.clone(),
+        parent_database: database.clone(),
+        configuration: fixture.configuration.clone(),
+        provider_factory: factory.clone(),
+        catalog: bootstrap::open_catalog_store(&user),
+        reviewer: Arc::new(AllowAll),
+        answerer: Arc::new(ApproveAll),
+        project_grants: bootstrap::open_project_grants(bootstrap::open_project_database(&fixture.root)),
+        extensions: Vec::new(),
+        events: Arc::new(lh_core::NullEventSink),
+        thinking: 0.0,
+        opener: {
+            let sessions = sessions_directory(&fixture.root);
+            Arc::new(move |id, now| {
+                let sessions = sessions.clone();
+                Box::pin(async move { bootstrap::open_session(&sessions, &id, now).await })
+            })
+        },
+        sandbox: Arc::clone(&fixture.sandbox),
+    };
+    let registry = lh_core::testing::session::children::ChildRegistry::new(
+        &database,
+        assembly,
+        Arc::new(lh_core::testing::session::children::ChildSlots::new()),
+    );
+    let call_entry = EntryTree::new(&database)
+        .append(EntryKind::UserMessage, "\"delegate\"", TimestampMs(0))
+        .await
+        .unwrap()
+        .ordinal;
+    let outcome = lh_core::testing::agents::ChildSpawner::spawn(
+        &registry,
+        lh_core::testing::agents::ChildSpawnRequest {
+            agent: "general".to_owned(),
+            task: "write the probe".to_owned(),
+            label: "guest probe".to_owned(),
+            model: lh_core::testing::provider::ModelReference::parse("acme/m1").unwrap(),
+            background: false,
+            notify_parent: true,
+            child_id: None,
+            call_entry,
+            now: TimestampMs(1),
+        },
+    )
+    .await
+    .unwrap();
+    let lh_core::testing::agents::ChildSpawnOutcome::Completed(result) = outcome else {
+        panic!("the child must complete: {outcome:?}");
+    };
+    assert_eq!(result.status, lh_core::TaskState::Completed, "report: {}", result.report);
+
+    let host_home = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_owned()));
+    assert!(!host_home.join("child-probe.txt").exists(), "the write must stay in the guest");
+    let (code, output) = fixture.run("cat $HOME/child-probe.txt").await;
+    assert_eq!(code, 0);
+    assert_eq!(output.trim(), "child", "the child shares the parent's guest home");
+
+    shutdown.store(true, Ordering::SeqCst);
+    let _ = acceptor.join();
+    fixture.sandbox.stop().await;
+}
+
+struct AllowAll;
+
+#[async_trait::async_trait]
+impl lh_core::testing::tools::Reviewer for AllowAll {
+    async fn review(
+        &self,
+        _request: &lh_core::testing::tools::ReviewRequest<'_>,
+    ) -> Result<lh_core::testing::tools::Verdict, lh_core::testing::tools::ReviewError> {
+        Ok(lh_core::testing::tools::Verdict::allow("sandbox test reviewer"))
+    }
+}
+
+struct ApproveAll;
+
+#[async_trait::async_trait]
+impl lh_core::testing::tools::Answerer for ApproveAll {
+    async fn decide(
+        &self,
+        _prompt: &lh_core::testing::tools::ApprovalPrompt<'_>,
+    ) -> Result<lh_core::testing::tools::Answer, lh_core::testing::tools::AnswerError> {
+        Ok(lh_core::testing::tools::Answer::Once)
+    }
+}

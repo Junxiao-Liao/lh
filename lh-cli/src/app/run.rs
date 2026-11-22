@@ -81,7 +81,18 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
         }
         Effect::OpenSession { id } => {
             if let Err(error) = handles.open_session(&id).await {
-                state.status_message = Some(error);
+                // A session another runner owns (a running child, another
+                // process) opens read-only instead of failing.
+                match open_read_only(handles, &id).await {
+                    Ok((blocks, model)) => {
+                        let _ = handles.engine_tx.send(EngineMessage::ReadOnlyLoaded {
+                            session: id,
+                            blocks,
+                            model,
+                        });
+                    }
+                    Err(_) => state.status_message = Some(error),
+                }
                 return;
             }
             let blocks = load_history(handles, &id).await;
@@ -103,6 +114,7 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                     session_state.generation = GenerationStats::from_totals(totals);
                 }
                 session_state.tasks = bridge.runner().background_tasks().await.unwrap_or_default();
+                session_state.children = bridge.runner().children().await;
             }
             state.tabs.open(&id, "");
             state.overlay = None;
@@ -318,10 +330,12 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             let _ = handles.engine_tx.send(EngineMessage::FilesLoaded(files));
         }
         Effect::BackgroundCommand { session } => {
-            if let Some(bridge) = handles.bridges.get(&session)
-                && !bridge.runner().background_foreground_command()
-            {
-                state.status_message = Some(rust_i18n::t!("app.no_running_command").to_string());
+            if let Some(bridge) = handles.bridges.get(&session) {
+                let detached = bridge.runner().background_foreground_command()
+                    || bridge.runner().background_foreground_subtask();
+                if !detached {
+                    state.status_message = Some(rust_i18n::t!("app.no_running_command").to_string());
+                }
             }
         }
         Effect::LoadTaskOutput { session, task_id } => {
@@ -358,10 +372,159 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             let scope = state.scope_policy.remembered().unwrap_or(WriteScope::Global);
             let _ = handles.writer.set("theme", &name, scope, now_ms()).await;
         }
+        Effect::LoadAgents => {
+            let agents = lh_core::catalog_entries(&handles.shared_configuration.get());
+            let _ = handles.engine_tx.send(EngineMessage::AgentsLoaded(agents));
+        }
+        Effect::LoadWorkflows => {
+            let files = lh_core::discover_workflows(&handles.home, &handles.workspace_root);
+            let _ = handles.engine_tx.send(EngineMessage::WorkflowsLoaded(files));
+        }
+        Effect::RunSubtask { session, agent, task } => {
+            if let Err(error) = handles.open_session(&session).await {
+                state.status_message = Some(error);
+                return;
+            }
+            let Some(bridge) = handles.bridges.get(&session) else {
+                return;
+            };
+            let runner = std::sync::Arc::clone(bridge.runner());
+            let tx = handles.engine_tx.clone();
+            tokio::spawn(async move {
+                let result = runner
+                    .request_subtask(
+                        lh_core::SubtaskRequest {
+                            agent,
+                            task,
+                            label: None,
+                            model: None,
+                        },
+                        now_ms(),
+                    )
+                    .await
+                    .map(Box::new)
+                    .map_err(|error| error.to_string());
+                let _ = tx.send(EngineMessage::SubtaskFinished { session, result });
+            });
+        }
+        Effect::RunWorkflow { session, name, path, origin, arguments } => {
+            if let Err(error) = handles.open_session(&session).await {
+                state.status_message = Some(error);
+                return;
+            }
+            let Some(bridge) = handles.bridges.get(&session) else {
+                return;
+            };
+            let runner = std::sync::Arc::clone(bridge.runner());
+            let tx = handles.engine_tx.clone();
+            let file = lh_core::WorkflowFile { name: name.clone(), path, origin };
+            let source = match lh_core::read_workflow_source(&file) {
+                Ok(source) => source,
+                Err(error) => {
+                    let _ = tx.send(EngineMessage::WorkflowFinished {
+                        session,
+                        result: Err(error.to_string()),
+                    });
+                    return;
+                }
+            };
+            if origin == lh_core::WorkflowOrigin::Project {
+                let decider = crate::engine::InteractiveTrustDecider { engine_tx: tx.clone() };
+                let store = lh_core::bootstrap::open_trust_store(handles.project.clone());
+                match lh_core::ensure_workflow_trusted(&store, &decider, &name, &source, now_ms()).await {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        let _ = tx.send(EngineMessage::WorkflowFinished {
+                            session,
+                            result: Err(rust_i18n::t!("app.workflow_trust_refused", name = name.as_str()).to_string()),
+                        });
+                        return;
+                    }
+                    Err(error) => {
+                        let _ = tx.send(EngineMessage::WorkflowFinished {
+                            session,
+                            result: Err(error.to_string()),
+                        });
+                        return;
+                    }
+                }
+            }
+            let (arguments, budget_tokens) = parse_workflow_arguments(&arguments);
+            state.status_message = Some(rust_i18n::t!("app.workflow_progress", name = name.as_str(), phase = "").to_string());
+            tokio::spawn(async move {
+                let result = runner
+                    .run_workflow(&name, origin, &source, arguments, budget_tokens, None, now_ms())
+                    .await
+                    .map_err(|error| error.to_string());
+                let _ = tx.send(EngineMessage::WorkflowFinished { session, result });
+            });
+        }
+        Effect::OpenChildSession { id } => {
+            match open_read_only(handles, &id).await {
+                Ok((blocks, model)) => {
+                    let _ = handles.engine_tx.send(EngineMessage::ReadOnlyLoaded {
+                        session: id,
+                        blocks,
+                        model,
+                    });
+                }
+                Err(error) => state.status_message = Some(error),
+            }
+        }
         Effect::Quit => {
             state.running = false;
         }
     }
+}
+
+/// Free-form workflow arguments: a JSON object crosses as the args table
+/// (with an optional budget_tokens member); any other text becomes {text}.
+fn parse_workflow_arguments(text: &str) -> (serde_json::Value, Option<u64>) {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return (serde_json::Value::Null, None);
+    }
+    if let Ok(mut value) = serde_json::from_str::<serde_json::Value>(trimmed)
+        && value.is_object()
+    {
+        let budget = value
+            .get("budget_tokens")
+            .and_then(serde_json::Value::as_u64)
+            .filter(|budget| *budget > 0);
+        if budget.is_some() {
+            value.as_object_mut().map(|object| object.remove("budget_tokens"));
+        }
+        return (value, budget);
+    }
+    (serde_json::json!({ "text": trimmed }), None)
+}
+
+/// Opens a session without ownership: history and model for the read-only
+/// child view, also used when another runner owns the session.
+async fn open_read_only(handles: &Handles, id: &str) -> Result<(Vec<Block>, String), String> {
+    let session_id = lh_core::SessionId::new(id).map_err(|error| error.to_string())?;
+    let sessions = handles.workspace_root.join(".agents").join("sessions");
+    let view = lh_core::bootstrap::open_read_only_session(&sessions, &session_id)
+        .await
+        .map_err(|error| error.to_string())?;
+    let metadata = view.metadata().await.map_err(|error| error.to_string())?;
+    let mut entries = Vec::new();
+    let mut after = None;
+    loop {
+        let page = view
+            .history_page(after, PAGE_SIZE)
+            .await
+            .map_err(|error| error.to_string())?;
+        if page.is_empty() {
+            break;
+        }
+        after = Some(page[page.len() - 1].ordinal);
+        entries.extend(page);
+    }
+    let model = metadata
+        .model
+        .unwrap_or_else(|| handles.default_model.clone().unwrap_or_else(|| "no model".to_owned()));
+    Ok((entries_to_blocks(&entries), model))
 }
 
 fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
@@ -396,6 +559,12 @@ fn config_keys(handles: &Handles) -> Vec<KeyRow> {
         "theme",
         "notifications.enabled",
         "keymap.overrides",
+        "subagents.default_model",
+        "subagents.models.explore",
+        "subagents.models.general",
+        "subagents.general.enabled",
+        "subagents.max_concurrent",
+        "workflows.default_model",
     ];
     names
         .iter()
@@ -501,14 +670,32 @@ fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
                         .find(|block| block.tool_call_id() == Some(result.call_id.as_str()))
                     {
                         *status = reload_status(&result);
-                        *output = result.bounded_output;
+                        let text = result.bounded_output.clone();
+                        *output = text.map(|text| append_child_facts(text, &result));
                         *output_file = result.output_file.map(|file| file.path);
                     }
+            }
+            EntryKind::SubtaskReport => {
+                if let Ok(report) = lh_core::payload_subtask_report(&entry.payload) {
+                    blocks.push(Block::System { text: lh_core::render_subtask_report(&report) });
+                }
             }
             _ => {}
         }
     }
     blocks
+}
+
+fn append_child_facts(text: String, result: &ToolResult) -> String {
+    match &result.child {
+        Some(child) => format!(
+            "{text}\n[subagent {} {}: child {}]",
+            child.agent,
+            child.status.as_str(),
+            child.child_id.as_str()
+        ),
+        None => text,
+    }
 }
 
 fn reload_status(result: &ToolResult) -> ToolStatus {

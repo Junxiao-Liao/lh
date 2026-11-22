@@ -8,13 +8,14 @@ use std::{
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
+    agents::{ChildSpawner, catalog_entries},
     compaction::{MaskPlan, estimate_entries, plan_mask},
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, EntryTreeError, MessageEntry, text_payload},
     input_admission::{ClaimedInput, DurableInput},
     provider::{ModelRequest, ModelResponse, ModelStreamEvent},
     request_construction::{
-        ContextReport, UsageBaseline, assemble_context_report, build, render_memory_section,
-        render_plan_section,
+        ContextReport, PrefixSections, UsageBaseline, assemble_context_report, build,
+        render_catalog_section, render_memory_section, render_plan_section,
     },
     session::{SessionMetadata, UsageTotals, ensure_title, usage_totals},
     session_events::{RequestKind, SessionEvent, ToolOutcome, ToolProgress},
@@ -248,6 +249,41 @@ impl SessionRunner {
         self.engine.tasks.background_foreground_command()
     }
 
+    /// Ctrl+B: move the running foreground subtask to the background without
+    /// restarting it. Returns whether a foreground child was detached.
+    pub fn background_foreground_subtask(&self) -> bool {
+        self.engine
+            .children
+            .as_ref()
+            .is_some_and(|children| children.detach_foreground())
+    }
+
+    /// The active child runs for the footer, newest first.
+    pub async fn children(&self) -> Vec<crate::session_events::ChildSummary> {
+        match &self.engine.children {
+            Some(children) => children.active().await,
+            None => Vec::new(),
+        }
+    }
+
+    /// A fresh owner reconciles child records left active by a dead process.
+    pub(crate) async fn reconcile_children(&self, now: TimestampMs) -> Result<(), TurnLoopError> {
+        if let Some(children) = &self.engine.children {
+            children.reconcile(now).await.map_err(TurnLoopError::Agents)?;
+        }
+        Ok(())
+    }
+
+    /// A fresh owner reconciles workflow runs left active by a dead process;
+    /// an interrupted run stays resumable through replay.
+    pub(crate) async fn reconcile_workflows(&self, now: TimestampMs) -> Result<(), TurnLoopError> {
+        crate::workflows::WorkflowStore::new(&self.engine.database)
+            .reconcile_interrupted(now)
+            .await
+            .map_err(TurnLoopError::Workflows)?;
+        Ok(())
+    }
+
     /// Whether input or a task notification waits for a turn boundary. The
     /// frontend uses it to start a turn for an idle completion notification.
     pub async fn has_pending_input(&self) -> bool {
@@ -343,6 +379,21 @@ impl SessionRunner {
                 )
                 .await
                 .map_err(TurnLoopError::Session)?;
+            // A child request is auxiliary spend in the parent's totals, with
+            // its own cache identity; the child's own rows stay in its store.
+            if let Some(parent_usage) = &self.engine.parent_usage {
+                parent_usage
+                    .record(
+                        RequestKind::Child,
+                        &request.model,
+                        None,
+                        usage,
+                        duration_ms,
+                        now(),
+                    )
+                    .await
+                    .map_err(TurnLoopError::Session)?;
+            }
             self.engine.events.emit(SessionEvent::RequestCompleted {
                 kind: RequestKind::Turn,
                 usage,
@@ -375,6 +426,7 @@ impl SessionRunner {
                 });
                 self.compact_at_boundary(boundary_entry.ordinal, start, now)
                     .await?;
+                super::subtask::run_pending(&self.engine, now()).await?;
                 self.rebuild_memory().await;
                 return Ok(Some(CompletedTurn {
                     user_entries,
@@ -613,11 +665,18 @@ impl SessionRunner {
             Some(leaf) => assemble_request(&self.engine, leaf, start, &plan).await?,
             None => {
                 let mut system = Vec::new();
-                if !memory.is_empty() {
-                    system.push(render_memory_section(&memory));
-                }
-                if !plan.is_empty() {
-                    system.push(render_plan_section(&plan));
+                if let Some(prompt) = &self.engine.child_prompt {
+                    system.push(prompt.clone());
+                } else {
+                    if !memory.is_empty() {
+                        system.push(render_memory_section(&memory));
+                    }
+                    if !plan.is_empty() {
+                        system.push(render_plan_section(&plan));
+                    }
+                    system.push(render_catalog_section(&catalog_entries(
+                        &self.engine.configuration.get(),
+                    )));
                 }
                 ModelRequest {
                     model: self
@@ -661,8 +720,10 @@ impl SessionRunner {
         let (window, _) = compaction_pass::model_window(&self.engine).await;
         Ok(assemble_context_report(
             &request,
-            !memory.is_empty(),
-            !plan.is_empty(),
+            self.engine.child_prompt.is_none() && !memory.is_empty(),
+            self.engine.child_prompt.is_none() && !plan.is_empty(),
+            self.engine.child_prompt.is_none(),
+            self.engine.child_prompt.is_some(),
             baseline,
             window,
         ))
@@ -679,6 +740,90 @@ impl SessionRunner {
         now: &mut (dyn FnMut() -> TimestampMs + Send),
     ) -> Result<SideAnswer, TurnLoopError> {
         side_request::run(&self.engine, question, events, cancel, now).await
+    }
+
+    /// The user's `/subtask`: runs a child foreground and records its report
+    /// as parent history, or parks until the next completed boundary while a
+    /// turn runs.
+    pub async fn request_subtask(
+        &self,
+        request: super::subtask::SubtaskRequest,
+        now: TimestampMs,
+    ) -> Result<super::subtask::SubtaskOutcome, TurnLoopError> {
+        if self.engine.turn_active.load(Ordering::Relaxed) {
+            super::subtask::park(&self.engine, request);
+            return Ok(super::subtask::SubtaskOutcome::Pending);
+        }
+        super::subtask::run(&self.engine, &request, now).await
+    }
+
+    /// The user's `/workflow`: runs or resumes a workflow over the session's
+    /// child registry. User and project scripts are trusted at discovery; the
+    /// script approval belongs to the model-authored tool path.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn run_workflow(
+        &self,
+        name: &str,
+        origin: crate::workflows::WorkflowOrigin,
+        script: &str,
+        arguments: serde_json::Value,
+        budget_tokens: Option<u64>,
+        resume: Option<crate::session_events::WorkflowRunId>,
+        now: TimestampMs,
+    ) -> Result<crate::workflows::WorkflowOutcome, TurnLoopError> {
+        let unavailable = || {
+            TurnLoopError::Workflows(crate::workflows::WorkflowsError::Script {
+                detail: "delegation is unavailable in this session".to_owned(),
+            })
+        };
+        let Some(children) = &self.engine.children else {
+            return Err(unavailable());
+        };
+        let Some(factory) = &self.engine.provider_factory else {
+            return Err(unavailable());
+        };
+        let call_entry = match self
+            .engine
+            .entry_tree
+            .active_leaf()
+            .await
+            .map_err(TurnLoopError::EntryTree)?
+        {
+            Some(leaf) => leaf,
+            None => {
+                self.engine
+                    .entry_tree
+                    .append(
+                        EntryKind::UserMessage,
+                        &text_payload(&format!("/workflow {name}"))
+                            .map_err(TurnLoopError::EntryTree)?,
+                        now,
+                    )
+                    .await
+                    .map_err(TurnLoopError::EntryTree)?
+                    .ordinal
+            }
+        };
+        crate::workflows::run(crate::workflows::WorkflowRun {
+            run_id: resume,
+            name: name.to_owned(),
+            origin,
+            script: script.to_owned(),
+            arguments,
+            budget_tokens,
+            approver: self.engine.approval.approver(),
+            call_entry,
+            spawner: Arc::clone(children) as Arc<dyn crate::agents::ChildSpawner>,
+            configuration: self.engine.configuration.clone(),
+            catalog: self.engine.catalog.clone(),
+            providers: factory.providers().clone(),
+            database: self.engine.database.clone(),
+            events: Arc::clone(&self.engine.events),
+            interrupt: Arc::clone(&self.engine.interrupt_state),
+            now,
+        })
+        .await
+        .map_err(TurnLoopError::Workflows)
     }
 
     /// Manual compaction: applied at the next completed interaction boundary
@@ -757,14 +902,26 @@ pub(super) async fn assemble_request(
     // A failed scan degrades to an absent index; the boundary rebuild reports
     // the failure as a live event.
     let memory = engine.memory.index().await.unwrap_or_default();
+    let catalog = if engine.child_prompt.is_none() {
+        Some(render_catalog_section(&catalog_entries(
+            &engine.configuration.get(),
+        )))
+    } else {
+        None
+    };
+    let sections = PrefixSections {
+        memory: &memory,
+        plan,
+        catalog: catalog.as_deref(),
+        agent_prompt: engine.child_prompt.as_deref(),
+    };
     let mut request = build(
         &engine.entry_tree,
         &engine.output_files,
         &engine.workspace_root,
         leaf,
         start,
-        plan,
-        &memory,
+        &sections,
         &mask,
     )
     .await
@@ -819,6 +976,7 @@ fn hook_denied_result(call: &crate::provider::ToolCall, reason: &str) -> ToolRes
         edit_mode: None,
         image: None,
         task: None,
+        child: None,
     }
 }
 

@@ -93,6 +93,7 @@ impl Fixture {
                 catalog: self.catalog(),
                 apply_provider: None,
                 apply_model: None,
+                provider_factory: None,
             },
             TimestampMs(1),
         )

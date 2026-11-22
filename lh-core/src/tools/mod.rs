@@ -21,7 +21,8 @@ pub use approval::{
     MemoryWriteAction, ModelReviewer, NewApprovalDecision, PathReadAction, PathWriteAction,
     ProjectGrantError, ProjectGrantStore,
     ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants,
-    StoredGrantScope, UnavailableAnswerer, Verdict, VerdictKind, config_keys, resolve_path,
+    StoredGrantScope, SubagentSpawnAction, SubagentWriteAction, ToolPolicy, UnavailableAnswerer,
+    Verdict, VerdictKind, WorkflowFanoutAction, WorkflowScriptAction, config_keys, resolve_path,
 };
 pub use bash::{
     BashExecutor, BashRequest, BashTool, CaptureSnapshot, CommandEnvironment, CommandStart,
@@ -34,7 +35,7 @@ pub use memory::MemoryTool;
 pub use plan::PlanTool;
 pub use read::ReadTool;
 pub use results::{
-    BoundedOutput, ByteCount, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, FileWrite,
+    BoundedOutput, ByteCount, ChildReport, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, FileWrite,
     ImageRecord, Omission, OutputFile, OutputFileError, OutputFileId, OutputFileReference,
     OutputFiles, OutputLimits, OutputRecorder, OutputSpool, OutputTail, ReachedLimit, ServedFile,
     TaskReport, Termination, ToolResult, bound_head, bound_output, payload_tool_call,

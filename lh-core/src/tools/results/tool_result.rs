@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::Termination;
+use super::child_report::ChildReport;
 use super::file_results::{FileWrite, ImageRecord, ServedFile};
 use super::output_files::OutputFileId;
 use super::task_report::TaskReport;
@@ -81,6 +82,8 @@ pub struct ToolResult {
     pub image: Option<ImageRecord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<TaskReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub child: Option<ChildReport>,
 }
 
 fn is_false(value: &bool) -> bool {

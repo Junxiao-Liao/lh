@@ -16,3 +16,5 @@ pub(super) const COPY: &str = "command.copy";
 pub(super) const LEARN_AUTO: &str = "command.learn_auto";
 pub const UNKNOWN: &str = "command.unknown";
 pub const USAGE: &str = "command.usage";
+pub const SUBTASK: &str = "command.subtask";
+pub const WORKFLOW: &str = "command.workflow";
