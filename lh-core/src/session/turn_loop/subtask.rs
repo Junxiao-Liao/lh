@@ -5,8 +5,8 @@
 
 use crate::{
     agents::{
-        ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, SpawnApprover, SubtaskReport, builtin,
-        subtask_report_payload,
+        ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, DelegationBackend, SpawnApprover,
+        SubtaskReport, builtin, resolve_backend, subtask_report_payload,
     },
     entry_tree::{EntryKind, EntryOrdinal, text_payload},
     provider::ModelReference,
@@ -36,18 +36,19 @@ pub(super) async fn run(
     request: &SubtaskRequest,
     now: TimestampMs,
 ) -> Result<SubtaskOutcome, TurnLoopError> {
-    let Some(agent) = builtin(&request.agent) else {
+    let configuration = engine.configuration.get();
+    let backend = resolve_backend(&configuration);
+    let known = match &backend {
+        DelegationBackend::Lh => builtin(&request.agent).is_some(),
+        DelegationBackend::External(_) => backend.external_entry(&request.agent).is_some(),
+    };
+    if !known {
         return Ok(SubtaskOutcome::Refused(format!(
             "unknown agent {}",
             request.agent
         )));
-    };
+    }
     let Some(children) = &engine.children else {
-        return Ok(SubtaskOutcome::Refused(
-            "delegation is unavailable in this session".to_owned(),
-        ));
-    };
-    let Some(factory) = &engine.provider_factory else {
         return Ok(SubtaskOutcome::Refused(
             "delegation is unavailable in this session".to_owned(),
         ));
@@ -93,26 +94,56 @@ pub(super) async fn run(
         call_entry,
         now,
     };
-    let model = match approver
-        .authorize(
-            &engine.configuration.get(),
-            agent,
-            requested.as_ref(),
-            &label,
-            factory.providers(),
-            &engine.catalog,
-        )
-        .await
-    {
-        Ok(model) => model,
-        Err(failure) => return Ok(SubtaskOutcome::Refused(failure.to_string())),
+    let model = match &backend {
+        DelegationBackend::Lh => {
+            let Some(factory) = &engine.provider_factory else {
+                return Ok(SubtaskOutcome::Refused(
+                    "delegation is unavailable in this session".to_owned(),
+                ));
+            };
+            let Some(agent) = builtin(&request.agent) else {
+                return Ok(SubtaskOutcome::Refused(format!(
+                    "unknown agent {}",
+                    request.agent
+                )));
+            };
+            match approver
+                .authorize(
+                    &configuration,
+                    agent,
+                    requested.as_ref(),
+                    &label,
+                    factory.providers(),
+                    &engine.catalog,
+                )
+                .await
+            {
+                Ok(model) => Some(model),
+                Err(failure) => return Ok(SubtaskOutcome::Refused(failure.to_string())),
+            }
+        }
+        DelegationBackend::External(_) => {
+            let Some(entry) = backend.external_entry(&request.agent) else {
+                return Ok(SubtaskOutcome::Refused(format!(
+                    "unknown agent {}",
+                    request.agent
+                )));
+            };
+            match approver
+                .authorize_external(entry, requested.as_ref(), &label)
+                .await
+            {
+                Ok(()) => None,
+                Err(failure) => return Ok(SubtaskOutcome::Refused(failure.to_string())),
+            }
+        }
     };
     let spawn = children
         .spawn(ChildSpawnRequest {
             agent: request.agent.clone(),
             task: request.task.clone(),
             label: label.clone(),
-            model: model.clone(),
+            model,
             background: false,
             notify_parent: true,
             child_id: None,

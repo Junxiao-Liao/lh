@@ -43,7 +43,8 @@ pub(crate) fn denial(
         Action::SubagentSpawn(_)
         | Action::SubagentWrite(_)
         | Action::WorkflowScript(_)
-        | Action::WorkflowFanout(_) => Some(CHILD_POLICY_DELEGATION),
+        | Action::WorkflowFanout(_)
+        | Action::ExternalPermission(_) => Some(CHILD_POLICY_DELEGATION),
         Action::PathRead(_) | Action::Egress(_) => None,
     }
 }

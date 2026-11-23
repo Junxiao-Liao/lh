@@ -15,7 +15,19 @@ fn agent(name: &str, enabled: bool) -> CatalogEntry {
         description: format!("{name} description"),
         access: if name == "general" { ChildAccess::Write } else { ChildAccess::ReadOnly },
         model: Some("acme/m1".to_owned()),
+        harness: None,
         enabled,
+    }
+}
+
+fn external_agent(name: &str) -> CatalogEntry {
+    CatalogEntry {
+        name: name.to_owned(),
+        description: format!("{name} harness"),
+        access: ChildAccess::Write,
+        model: None,
+        harness: Some(format!("{name}-acp")),
+        enabled: true,
     }
 }
 
@@ -82,6 +94,29 @@ fn esc_closes_the_flow() {
     engine(&mut state, EngineMessage::AgentsLoaded(vec![agent("explore", true)]));
     key(&mut state, Key::Esc);
     assert!(state.overlay.is_none());
+}
+
+#[test]
+fn an_external_entry_shows_its_harness_and_launches() {
+    let mut state = common::test_state();
+    engine(&mut state, EngineMessage::AgentsLoaded(vec![external_agent("codex")]));
+    let Some(Overlay::Subtask(flow)) = &state.overlay else {
+        panic!("the selector opens");
+    };
+    let lh_cli::subtask::SubtaskStage::SelectAgent { selection, .. } = &flow.stage else {
+        panic!("the selector starts on the agent list");
+    };
+    assert!(selection.visible()[0].1.contains("harness codex-acp"));
+    key(&mut state, Key::Enter);
+    for character in "trace the bug".chars() {
+        key(&mut state, Key::Char(character));
+    }
+    let effects = key(&mut state, Key::Enter);
+    assert!(matches!(
+        effects[0],
+        Effect::RunSubtask { ref agent, ref task, .. }
+            if agent == "codex" && task == "trace the bug"
+    ));
 }
 
 #[test]

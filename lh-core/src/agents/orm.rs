@@ -16,6 +16,9 @@ pub(super) struct ChildRunRow {
     pub(super) disposition: String,
     pub(super) state: String,
     pub(super) model: String,
+    /// The external harness's own session id for reattach; built-in children
+    /// carry none.
+    pub(super) native_session_id: Option<String>,
     pub(super) created_at_ms: TimestampMs,
     pub(super) started_at_ms: Option<TimestampMs>,
     pub(super) ended_at_ms: Option<TimestampMs>,

@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+agent-client-protocol = { version = "=5.3.0", features = ["process", "stdio", "unstable_protocol_v2"] }
 async-trait = "0.1"
 base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
@@ -43,6 +44,11 @@ libc = "0.2"
 [[test]]
 name = "file_tools"
 path = "tests/file_tools/main.rs"
+
+[[test]]
+name = "external_agents"
+path = "tests/external_agents/main.rs"
+harness = false
 
 [[test]]
 name = "session_ownership"

@@ -352,6 +352,11 @@ impl RunContext {
             extensions: Vec::new(),
             events: Arc::clone(&self.events) as Arc<dyn lh_core::EventSink>,
             thinking: 0.0,
+            parent_gate: Arc::new(lh_core::testing::tools::ApprovalGate::new(
+                &self.root,
+                &database,
+                bootstrap::open_project_grants(bootstrap::open_project_database(&self.root)),
+            )),
             opener: {
                 let sessions = sessions_directory(&self.root);
                 Arc::new(move |id, now| {

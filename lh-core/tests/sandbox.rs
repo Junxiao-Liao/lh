@@ -635,6 +635,11 @@ async fn a_child_runs_in_the_parents_guest() {
                 Box::pin(async move { bootstrap::open_session(&sessions, &id, now).await })
             })
         },
+        parent_gate: Arc::new(lh_core::testing::tools::ApprovalGate::new(
+            &fixture.root,
+            &database,
+            bootstrap::open_project_grants(bootstrap::open_project_database(&fixture.root)),
+        )),
         sandbox: Arc::clone(&fixture.sandbox),
     };
     let registry = lh_core::testing::session::children::ChildRegistry::new(
@@ -653,7 +658,7 @@ async fn a_child_runs_in_the_parents_guest() {
             agent: "general".to_owned(),
             task: "write the probe".to_owned(),
             label: "guest probe".to_owned(),
-            model: lh_core::testing::provider::ModelReference::parse("acme/m1").unwrap(),
+            model: Some(lh_core::testing::provider::ModelReference::parse("acme/m1").unwrap()),
             background: false,
             notify_parent: true,
             child_id: None,

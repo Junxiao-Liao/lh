@@ -7,7 +7,7 @@ use super::types::WriteScope;
 /// default. Typed reads live with the owning key, not here.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Configuration {
-    resolved: BTreeMap<&'static str, Resolved>,
+    resolved: BTreeMap<String, Resolved>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub(crate) struct Resolved {
 }
 
 impl Configuration {
-    pub(crate) fn new(resolved: BTreeMap<&'static str, Resolved>) -> Self {
+    pub(crate) fn new(resolved: BTreeMap<String, Resolved>) -> Self {
         Self { resolved }
     }
 
@@ -27,5 +27,15 @@ impl Configuration {
 
     pub fn source(&self, name: &str) -> Option<WriteScope> {
         self.resolved.get(name).and_then(|value| value.source)
+    }
+
+    /// The resolved keys under a family prefix, in name order, each with its
+    /// text and source scope.
+    pub fn resolved_under(&self, prefix: &str) -> Vec<(&str, &str, Option<WriteScope>)> {
+        self.resolved
+            .iter()
+            .filter(|(name, _)| name.starts_with(prefix))
+            .map(|(name, value)| (name.as_str(), value.text.as_str(), value.source))
+            .collect()
     }
 }

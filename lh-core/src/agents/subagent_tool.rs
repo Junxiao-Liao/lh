@@ -12,6 +12,7 @@ use serde_json::{Value as Json, json};
 use crate::{
     configuration::SharedConfiguration,
     provider::{CatalogStore, ModelReference, ProviderSet, ToolCall},
+    session_events::ChildAccess,
     store::SessionId,
     tools::{
         ChildReport, EffectOutcome, ExecutionOutcome, Termination, Tool, ToolCallContext,
@@ -20,8 +21,9 @@ use crate::{
 };
 
 use super::{
-    ChildSpawnRequest, ChildSpawner, SpawnApprover,
-    catalog::{AgentDefinition, builtin},
+    ChildSpawnRequest, ChildSpawner, DelegationBackend, SpawnApprover,
+    catalog::builtin,
+    resolve_backend,
     strings::{INVALID_ARGUMENTS, SUBAGENT_STARTED},
 };
 
@@ -115,27 +117,34 @@ impl Tool for SubagentTool {
     }
 
     fn description(&self) -> &str {
-        "Delegate one task to a built-in subagent in an isolated child session. \
-         Choose the agent by its catalog description or because the user asked: explore \
-         for investigation whose intermediate searches and reads are not needed here, \
-         general for delegated implementation only after the user enables it. Brief the \
-         child like a colleague that sees none of this conversation: goal, relevant paths, \
-         what was tried, constraints, expected output. background runs concurrently and \
-         reports by notification; foreground blocks until the report arrives. Foreground \
-         calls in one message run in order; a brief that depends on a report waits for a \
-         later turn. Continue an idle child of this session with child_id; a running child \
-         rejects a second task. The child's bounded final report returns here; never invent \
-         its findings."
+        "Delegate one task to a subagent in an isolated child session. Choose the \
+         agent by its catalog description or because the user asked. Under the lh \
+         backend: explore for investigation whose intermediate searches and reads \
+         are not needed here, general for delegated implementation only after the \
+         user enables it. Under the external backend the agent is another harness \
+         that runs its own tools and approvals; it owns its model, so never pass a \
+         model override. Brief the child like a colleague that sees none of this \
+         conversation: goal, relevant paths, what was tried, constraints, expected \
+         output. background runs concurrently and reports by notification; \
+         foreground blocks until the report arrives. Foreground calls in one \
+         message run in order; a brief that depends on a report waits for a later \
+         turn. Continue an idle child of this session with child_id; a running \
+         child rejects a second task. The child's bounded final report returns \
+         here; never invent its findings."
     }
 
     fn input_schema(&self) -> Json {
+        let agents: Vec<String> = super::catalog_entries(&self.configuration.get())
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
         json!({
             "type": "object",
             "properties": {
                 "agent": {
                     "type": "string",
-                    "enum": ["explore", "general"],
-                    "description": "The built-in agent to run, chosen by its catalog description."
+                    "enum": agents,
+                    "description": "The agent to run, chosen by its catalog description."
                 },
                 "task": {
                     "type": "string",
@@ -170,33 +179,60 @@ impl Tool for SubagentTool {
                 return self.failed(call, t!(INVALID_ARGUMENTS, detail = detail.as_str()).to_string());
             }
         };
-        let Some(agent) = builtin(&arguments.agent) else {
-            return self.failed(call, format!("unknown agent {}", arguments.agent));
-        };
+        let configuration = self.configuration.get();
         let approver = SpawnApprover {
             approver: context.approval,
             call_entry: context.call_entry,
             now: context.now,
         };
-        let model = match approver
-            .authorize(
-                &self.configuration.get(),
-                agent,
-                arguments.model.as_ref(),
-                &arguments.label,
-                &self.providers,
-                &self.catalog,
-            )
-            .await
-        {
-            Ok(model) => model,
-            Err(failure) => return self.rejected(call, failure.to_string()),
+        let (access, model) = match resolve_backend(&configuration) {
+            DelegationBackend::Lh => {
+                let Some(agent) = builtin(&arguments.agent) else {
+                    return self.failed(call, format!("unknown agent {}", arguments.agent));
+                };
+                let model = match approver
+                    .authorize(
+                        &configuration,
+                        agent,
+                        arguments.model.as_ref(),
+                        &arguments.label,
+                        &self.providers,
+                        &self.catalog,
+                    )
+                    .await
+                {
+                    Ok(model) => model,
+                    Err(failure) => return self.rejected(call, failure.to_string()),
+                };
+                (agent.access, Some(model))
+            }
+            DelegationBackend::External(entries) => {
+                let Some(entry) = entries.iter().find(|entry| entry.name == arguments.agent) else {
+                    return self.failed(call, format!("unknown agent {}", arguments.agent));
+                };
+                if let Err(failure) = approver
+                    .authorize_external(entry, arguments.model.as_ref(), &arguments.label)
+                    .await
+                {
+                    return self.rejected(call, failure.to_string());
+                }
+                (ChildAccess::Write, None)
+            }
         };
+        let model_display = model
+            .as_ref()
+            .map(|model| model.as_str().to_owned())
+            .unwrap_or_else(|| {
+                resolve_backend(&configuration)
+                    .external_entry(&arguments.agent)
+                    .map(|entry| entry.command.clone())
+                    .unwrap_or_default()
+            });
         let request = ChildSpawnRequest {
             agent: arguments.agent.clone(),
             task: arguments.task,
             label: arguments.label,
-            model: model.clone(),
+            model,
             background: arguments.background,
             notify_parent: true,
             child_id: arguments.child_id,
@@ -205,7 +241,7 @@ impl Tool for SubagentTool {
         };
         match self.spawner.spawn(request).await {
             Ok(super::ChildSpawnOutcome::Completed(result)) => {
-                self.completed(call, agent, model.as_str(), result)
+                self.completed(call, access, &model_display, result)
             }
             Ok(super::ChildSpawnOutcome::Running { summary, .. }) => {
                 let notice = t!(
@@ -220,8 +256,8 @@ impl Tool for SubagentTool {
                 result.child = Some(ChildReport {
                     child_id: summary.child_id,
                     agent: summary.agent,
-                    access: agent.access,
-                    model: model.as_str().to_owned(),
+                    access,
+                    model: model_display,
                     status: summary.state,
                     usage: None,
                 });
@@ -244,7 +280,7 @@ impl SubagentTool {
     fn completed(
         &self,
         call: &ToolCall,
-        agent: &AgentDefinition,
+        access: ChildAccess,
         model: &str,
         result: super::ChildRunResult,
     ) -> ToolResult {
@@ -266,7 +302,7 @@ impl SubagentTool {
         tool_result.child = Some(ChildReport {
             child_id: result.summary.child_id,
             agent: result.summary.agent,
-            access: agent.access,
+            access,
             model: model.to_owned(),
             status: result.status,
             usage: result.usage,

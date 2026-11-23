@@ -44,28 +44,44 @@ pub fn builtin(name: &str) -> Option<&'static AgentDefinition> {
 }
 
 /// The parent-facing catalog view: metadata with effective model and state,
-/// resolved from configuration. No prompt text crosses here.
+/// resolved from configuration. No prompt text crosses here. An external
+/// entry shows its harness command instead of an lh model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogEntry {
     pub name: String,
     pub description: String,
     pub access: ChildAccess,
     pub model: Option<String>,
+    pub harness: Option<String>,
     pub enabled: bool,
 }
 
 pub fn catalog_entries(configuration: &Configuration) -> Vec<CatalogEntry> {
-    CATALOG
-        .iter()
-        .map(|agent| CatalogEntry {
-            name: agent.name.to_owned(),
-            description: agent.description.to_owned(),
-            access: agent.access,
-            model: configured_model(configuration, agent.name)
-                .map(|reference| reference.as_str().to_owned()),
-            enabled: enabled(configuration, agent.name),
-        })
-        .collect()
+    match crate::agents::resolve_backend(configuration) {
+        crate::agents::DelegationBackend::Lh => CATALOG
+            .iter()
+            .map(|agent| CatalogEntry {
+                name: agent.name.to_owned(),
+                description: agent.description.to_owned(),
+                access: agent.access,
+                model: configured_model(configuration, agent.name)
+                    .map(|reference| reference.as_str().to_owned()),
+                harness: None,
+                enabled: enabled(configuration, agent.name),
+            })
+            .collect(),
+        crate::agents::DelegationBackend::External(entries) => entries
+            .iter()
+            .map(|entry| CatalogEntry {
+                name: entry.name.clone(),
+                description: entry.description.clone(),
+                access: ChildAccess::Write,
+                model: None,
+                harness: Some(entry.command.clone()),
+                enabled: true,
+            })
+            .collect(),
+    }
 }
 
 #[cfg(test)]

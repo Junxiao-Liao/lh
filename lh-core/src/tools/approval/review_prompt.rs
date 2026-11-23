@@ -26,6 +26,15 @@ pub fn render_context(request: &ReviewRequest<'_>) -> String {
                 script.name, script.arguments, script.script
             )
         }
+        super::action::Action::ExternalPermission(permission) => {
+            format!(
+                "external-permission {} (child {})\n{}\n{}",
+                permission.agent,
+                permission.child_id.as_str(),
+                permission.title,
+                permission.description
+            )
+        }
         other => format!("{} {}", other.kind(), other.resource()),
     };
     let grants = request

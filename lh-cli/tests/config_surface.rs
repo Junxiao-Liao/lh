@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use lh_cli::config::{ConfigOutcome, ConfigSurface, KeyRow, ScopeChoice, ScopePolicy};
+use lh_cli::config::{ADD_KEY_ROW, ConfigOutcome, ConfigSurface, KeyRow, ScopeChoice, ScopePolicy};
 use lh_core::WriteScope;
 
 #[test]
@@ -51,4 +51,47 @@ fn cancel_closes_the_edit_then_the_surface() {
     assert!(matches!(surface.cancel(), ConfigOutcome::None));
     assert!(surface.edit.is_none());
     assert!(matches!(surface.cancel(), ConfigOutcome::Close));
+}
+#[test]
+fn the_add_key_row_opens_a_name_then_value_then_scope_flow() {
+    let mut surface = ConfigSurface::new(
+        vec![KeyRow {
+            name: ADD_KEY_ROW.to_owned(),
+            value: String::new(),
+            source: None,
+        }],
+        Vec::new(),
+        None,
+    );
+    surface.start_edit();
+    for character in "subagents.external.codex.command".chars() {
+        surface.edit_input(&character.to_string());
+    }
+    assert!(matches!(surface.confirm_value(None), ConfigOutcome::None));
+    for character in "codex-acp".chars() {
+        surface.edit_input(&character.to_string());
+    }
+    assert!(matches!(surface.confirm_value(None), ConfigOutcome::None));
+    let outcome = surface.confirm_scope();
+    assert!(matches!(
+        outcome,
+        ConfigOutcome::Write { ref key, ref value, scope: WriteScope::Project }
+            if key == "subagents.external.codex.command" && value == "codex-acp"
+    ));
+}
+
+#[test]
+fn an_empty_new_key_name_confirms_nothing() {
+    let mut surface = ConfigSurface::new(
+        vec![KeyRow {
+            name: ADD_KEY_ROW.to_owned(),
+            value: String::new(),
+            source: None,
+        }],
+        Vec::new(),
+        None,
+    );
+    surface.start_edit();
+    assert!(matches!(surface.confirm_value(None), ConfigOutcome::None));
+    assert!(surface.edit.is_none());
 }

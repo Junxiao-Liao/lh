@@ -1,18 +1,20 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{
-    registration::KeyEntry,
+    registration::{KeyEntry, KeyFamily},
     snapshot::{Configuration, Resolved},
     types::WriteScope,
 };
 
 /// Resolves each registered key from the project rows, then the global rows,
 /// then the key's built-in default. A project row hides the global row
-/// entirely; there is no per-field merge.
+/// entirely; there is no per-field merge. Family keys resolve per full key
+/// name from the stored rows, with no default.
 pub(crate) fn resolve(
     project: &[(String, String)],
     global: &[(String, String)],
     keys: &[KeyEntry],
+    families: &[KeyFamily],
 ) -> Configuration {
     let mut resolved = BTreeMap::new();
     for entry in keys {
@@ -22,12 +24,34 @@ pub(crate) fn resolve(
             .or_else(|| entry.default_text.map(|text| (text, None)));
         if let Some((text, source)) = value {
             resolved.insert(
-                entry.name(),
+                entry.name().to_owned(),
                 Resolved {
                     text: text.to_owned(),
                     source,
                 },
             );
+        }
+    }
+    for family in families {
+        let mut names = BTreeSet::new();
+        for (key, _) in project.iter().chain(global.iter()) {
+            if family.match_key(key).is_some() {
+                names.insert(key.as_str());
+            }
+        }
+        for name in names {
+            let value = find(project, name)
+                .map(|value| (value, Some(WriteScope::Project)))
+                .or_else(|| find(global, name).map(|value| (value, Some(WriteScope::Global))));
+            if let Some((text, source)) = value {
+                resolved.insert(
+                    name.to_owned(),
+                    Resolved {
+                        text: text.to_owned(),
+                        source,
+                    },
+                );
+            }
         }
     }
     Configuration::new(resolved)
@@ -62,6 +86,7 @@ mod tests {
             &[("approval.mode".into(), "allow_edits".into())],
             &[("approval.mode".into(), "auto".into())],
             &registered_keys(),
+            &[],
         );
         assert_eq!(
             ApprovalModeKey::resolve(&configuration),
@@ -79,6 +104,7 @@ mod tests {
             &[],
             &[("subagents.max_concurrent".into(), "5".into())],
             &registered_keys(),
+            &[],
         );
         assert_eq!(SubagentsMaxConcurrentKey::resolve(&configuration).get(), 5);
         assert_eq!(
@@ -89,7 +115,7 @@ mod tests {
 
     #[test]
     fn the_built_in_default_applies_without_rows() {
-        let configuration = resolve(&[], &[], &registered_keys());
+        let configuration = resolve(&[], &[], &registered_keys(), &[]);
         assert_eq!(
             ApprovalModeKey::resolve(&configuration),
             ApprovalMode::Manual
@@ -103,6 +129,7 @@ mod tests {
             &[],
             &[("subagents.default_model".into(), "openrouter/m".into())],
             &registered_keys(),
+            &[],
         );
         assert_eq!(
             SubagentsDefaultModelKey::resolve(&configuration)

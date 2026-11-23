@@ -12,8 +12,8 @@ use tokio::sync::mpsc;
 
 use crate::{
     agents::{
-        ChildRunResult, ChildSpawnOutcome, ChildSpawnRequest, SpawnApprover,
-        builtin, resolve_with_default,
+        ChildRunResult, ChildSpawnOutcome, ChildSpawnRequest, DelegationBackend, SpawnApprover,
+        builtin, resolve_backend, resolve_with_default,
     },
     entry_tree::EntryOrdinal,
     lua::from_lua,
@@ -288,9 +288,6 @@ async fn prepare_child(
     now: TimestampMs,
 ) -> Result<Prepared, WorkflowsError> {
     let agent_name = options["agent"].as_str().unwrap_or("explore");
-    let agent = builtin(agent_name).ok_or_else(|| WorkflowsError::Script {
-        detail: format!("unknown agent {agent_name}"),
-    })?;
     let prompt = options["prompt"]
         .as_str()
         .filter(|prompt| !prompt.is_empty())
@@ -322,26 +319,50 @@ async fn prepare_child(
         .map(str::to_owned)
         .or_else(|| state.lock().phase.clone());
     let configuration = state.configuration.get();
-    let resolved = resolve_with_default(
-        &configuration,
-        agent.name,
-        requested.as_ref(),
-        WorkflowsDefaultModelKey::resolve(&configuration),
-    );
-    let model = approver
-        .authorize_resolved(
-            &configuration,
-            agent,
-            resolved,
-            &label,
-            &state.providers,
-            &state.catalog,
-        )
-        .await
-        .map_err(|failure| WorkflowsError::Spawn {
-            detail: failure.to_string(),
-        })?;
-    let digest = replay::prompt_digest(agent.name, prompt, model.as_str(), schema.as_ref());
+    let backend = resolve_backend(&configuration);
+    let (model, digest_model) = match &backend {
+        DelegationBackend::Lh => {
+            let agent = builtin(agent_name).ok_or_else(|| WorkflowsError::Script {
+                detail: format!("unknown agent {agent_name}"),
+            })?;
+            let resolved = resolve_with_default(
+                &configuration,
+                agent.name,
+                requested.as_ref(),
+                WorkflowsDefaultModelKey::resolve(&configuration),
+            );
+            let model = approver
+                .authorize_resolved(
+                    &configuration,
+                    agent,
+                    resolved,
+                    &label,
+                    &state.providers,
+                    &state.catalog,
+                )
+                .await
+                .map_err(|failure| WorkflowsError::Spawn {
+                    detail: failure.to_string(),
+                })?;
+            let digest_model = model.as_str().to_owned();
+            (Some(model), digest_model)
+        }
+        DelegationBackend::External(_) => {
+            let entry = backend
+                .external_entry(agent_name)
+                .ok_or_else(|| WorkflowsError::Script {
+                    detail: format!("unknown agent {agent_name}"),
+                })?;
+            approver
+                .authorize_external(entry, requested.as_ref(), &label)
+                .await
+                .map_err(|failure| WorkflowsError::Spawn {
+                    detail: failure.to_string(),
+                })?;
+            (None, entry.command.clone())
+        }
+    };
+    let digest = replay::prompt_digest(agent_name, prompt, &digest_model, schema.as_ref());
     let fanout = {
         let mut inner = state.lock();
         if inner.replay_valid {
@@ -383,7 +404,7 @@ async fn prepare_child(
     };
     Ok(Prepared::Spawn(SpawnPrepared {
         request: ChildSpawnRequest {
-            agent: agent.name.to_owned(),
+            agent: agent_name.to_owned(),
             task: prompt.to_owned(),
             label: label.clone(),
             model,

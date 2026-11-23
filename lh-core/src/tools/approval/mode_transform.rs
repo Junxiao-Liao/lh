@@ -76,6 +76,7 @@ pub(super) fn verdict_effect(
             | Action::SubagentWrite(_)
             | Action::WorkflowScript(_)
             | Action::WorkflowFanout(_)
+            | Action::ExternalPermission(_)
     );
     match mode {
         ApprovalMode::Yolo => VerdictEffect::Run,
@@ -217,6 +218,12 @@ mod tests {
                 location: ExecutionLocation::Sandbox,
             }),
             memory_write(),
+            Action::ExternalPermission(super::super::action::ExternalPermissionAction {
+                agent: "codex".to_owned(),
+                child_id: crate::store::SessionId::new("c-1").unwrap(),
+                title: "run a command".to_owned(),
+                description: "fixture".to_owned(),
+            }),
         ];
         for action in actions {
             for harness_state_write in [false, true] {

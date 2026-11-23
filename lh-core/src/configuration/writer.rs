@@ -1,6 +1,6 @@
 use super::{
     error::ConfigurationError,
-    registration::KeyEntry,
+    registration::{KeyEntry, KeyFamily},
     resolution,
     snapshot::Configuration,
     store::ConfigurationStore,
@@ -20,6 +20,7 @@ pub struct ConfigurationWriter {
     project: ConfigurationStore,
     global: ConfigurationStore,
     keys: Vec<KeyEntry>,
+    families: Vec<KeyFamily>,
     configuration: Configuration,
 }
 
@@ -28,20 +29,26 @@ impl ConfigurationWriter {
         project: LazyDatabase,
         user: LazyDatabase,
         keys: Vec<KeyEntry>,
+        families: Vec<KeyFamily>,
     ) -> Result<Self, ConfigurationError> {
         let project = ConfigurationStore::new(WriteScope::Project, project);
         let global = ConfigurationStore::new(WriteScope::Global, user);
-        let configuration = load(&project, &global, &keys).await?;
+        let configuration = load(&project, &global, &keys, &families).await?;
         Ok(Self {
             project,
             global,
             keys,
+            families,
             configuration,
         })
     }
 
     pub fn configuration(&self) -> &Configuration {
         &self.configuration
+    }
+
+    pub fn families(&self) -> &[KeyFamily] {
+        &self.families
     }
 
     pub async fn set(
@@ -73,12 +80,17 @@ impl ConfigurationWriter {
     }
 
     fn entry(&self, key: &str) -> Result<(Validation, InvalidMessage), ConfigurationError> {
-        match self.keys.iter().find(|entry| entry.name() == key) {
-            Some(entry) => Ok((entry.validates, entry.invalid_message)),
-            None => Err(ConfigurationError::UnknownKey {
-                key: key.to_owned(),
-            }),
+        if let Some(entry) = self.keys.iter().find(|entry| entry.name() == key) {
+            return Ok((entry.validates, entry.invalid_message));
         }
+        for family in &self.families {
+            if let Some((_, field)) = family.match_key(key) {
+                return Ok((field.validates, field.invalid_message));
+            }
+        }
+        Err(ConfigurationError::UnknownKey {
+            key: key.to_owned(),
+        })
     }
 
     fn store(&self, scope: WriteScope) -> &ConfigurationStore {
@@ -89,7 +101,7 @@ impl ConfigurationWriter {
     }
 
     async fn reload(&mut self) -> Result<(), ConfigurationError> {
-        self.configuration = load(&self.project, &self.global, &self.keys).await?;
+        self.configuration = load(&self.project, &self.global, &self.keys, &self.families).await?;
         Ok(())
     }
 }
@@ -98,29 +110,41 @@ async fn load(
     project: &ConfigurationStore,
     global: &ConfigurationStore,
     keys: &[KeyEntry],
+    families: &[KeyFamily],
 ) -> Result<Configuration, ConfigurationError> {
     let project_rows = project.rows().await?;
-    validate(&project_rows, project.scope(), keys)?;
+    validate(&project_rows, project.scope(), keys, families)?;
     let global_rows = global.rows().await?;
-    validate(&global_rows, global.scope(), keys)?;
-    Ok(resolution::resolve(&project_rows, &global_rows, keys))
+    validate(&global_rows, global.scope(), keys, families)?;
+    Ok(resolution::resolve(&project_rows, &global_rows, keys, families))
 }
 
 fn validate(
     rows: &[(String, String)],
     scope: WriteScope,
     keys: &[KeyEntry],
+    families: &[KeyFamily],
 ) -> Result<(), ConfigurationError> {
     for (key, value) in rows {
-        match keys.iter().find(|entry| entry.name() == key) {
+        let field = keys
+            .iter()
+            .find(|entry| entry.name() == key)
+            .map(|entry| (entry.validates, entry.invalid_message))
+            .or_else(|| {
+                families
+                    .iter()
+                    .find_map(|family| family.match_key(key))
+                    .map(|(_, field)| (field.validates, field.invalid_message))
+            });
+        match field {
             None => {
                 return Err(ConfigurationError::UnknownStoredKey {
                     scope,
                     key: key.clone(),
                 });
             }
-            Some(entry) => {
-                if !(entry.validates)(value) {
+            Some((validates, _)) => {
+                if !validates(value) {
                     return Err(ConfigurationError::InvalidStoredValue {
                         scope,
                         key: key.clone(),

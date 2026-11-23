@@ -33,11 +33,12 @@ impl SubtaskFlow {
         let labels: Vec<String> = agents
             .iter()
             .map(|agent| {
-                let model = agent
-                    .model
-                    .as_deref()
-                    .unwrap_or("no model configured");
-                format!("{} ({}) — {model}", agent.name, agent.access.as_str())
+                let runner = match (&agent.harness, &agent.model) {
+                    (Some(harness), _) => format!("harness {harness}"),
+                    (None, Some(model)) => model.clone(),
+                    (None, None) => "no model configured".to_owned(),
+                };
+                format!("{} ({}) — {runner}", agent.name, agent.access.as_str())
             })
             .collect();
         Self {

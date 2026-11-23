@@ -173,7 +173,7 @@ pub async fn open_configuration_writer(
 ) -> Result<ConfigurationWriter, ConfigurationError> {
     let mut keys = configuration_keys();
     keys.extend(frontend_keys);
-    ConfigurationWriter::open(project.database, user.database, keys).await
+    ConfigurationWriter::open(project.database, user.database, keys, configuration_families()).await
 }
 
 /// The typed project-grant store over the shared project connection.
@@ -285,6 +285,7 @@ pub async fn open_runner(
 fn configuration_keys() -> Vec<KeyEntry> {
     let mut keys = configuration::config_keys();
     keys.extend(agents::keys::config_keys());
+    keys.extend(agents::external::keys::config_keys());
     keys.extend(workflows::config_keys());
     keys.extend(approval::config_keys());
     keys.extend(provider::keys::config_keys());
@@ -293,6 +294,12 @@ fn configuration_keys() -> Vec<KeyEntry> {
     #[cfg(feature = "sandbox")]
     keys.extend(crate::sandbox::keys::config_keys());
     keys
+}
+
+fn configuration_families() -> Vec<configuration::KeyFamily> {
+    let mut families = configuration::config_families();
+    families.extend(agents::external::keys::config_families());
+    families
 }
 
 fn session_models() -> toasty::ModelSet {

@@ -26,9 +26,9 @@ mod strings;
 mod verdict;
 
 pub use action::{
-    Action, CommandAction, EgressAction, ExecutionLocation, MemoryWriteAction, PathReadAction,
-    PathWriteAction, SubagentSpawnAction, SubagentWriteAction, WorkflowFanoutAction,
-    WorkflowScriptAction,
+    Action, CommandAction, EgressAction, ExecutionLocation, ExternalPermissionAction,
+    MemoryWriteAction, PathReadAction, PathWriteAction, SubagentSpawnAction, SubagentWriteAction,
+    WorkflowFanoutAction, WorkflowScriptAction,
 };
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub use approver::Approver;

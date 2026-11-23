@@ -18,7 +18,7 @@ pub use approval::{
     AutoStudy, AutoStudyKey, CommandAction, Decision, DecisionReviewer, EgressAction,
     ExecutionLocation, FailClosedReviewer,
     GrantColumns, GrantId, GrantKey, GrantKind, GrantRecord, GrantRow, GrantScope,
-    MemoryWriteAction, ModelReviewer, NewApprovalDecision, PathReadAction, PathWriteAction,
+    ExternalPermissionAction, MemoryWriteAction, ModelReviewer, NewApprovalDecision, PathReadAction, PathWriteAction,
     ProjectGrantError, ProjectGrantStore,
     ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants,
     StoredGrantScope, SubagentSpawnAction, SubagentWriteAction, ToolPolicy, UnavailableAnswerer,

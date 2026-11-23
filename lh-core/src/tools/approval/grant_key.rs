@@ -105,7 +105,9 @@ impl GrantKey {
                     host: egress.host.to_ascii_lowercase(),
                 })
             }
-            Action::MemoryWrite(_) => Err(GrantKeyError::InvalidResource),
+            Action::MemoryWrite(_) | Action::ExternalPermission(_) => {
+                Err(GrantKeyError::InvalidResource)
+            }
             Action::SubagentSpawn(spawn) => {
                 if spawn.agent.is_empty() || spawn.model.is_empty() {
                     return Err(GrantKeyError::InvalidResource);

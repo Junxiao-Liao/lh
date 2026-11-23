@@ -38,7 +38,16 @@ pub async fn finish(
                     ChildDisposition::Foreground
                 },
                 state: output.state,
-                model: request.model.as_str().to_owned(),
+                model: request
+                    .model
+                    .as_ref()
+                    .map(|model| model.as_str().to_owned())
+                    .unwrap_or_else(|| {
+                        crate::agents::resolve_backend(&inner.assembly.configuration.get())
+                            .external_entry(&request.agent)
+                            .map(|entry| entry.command.clone())
+                            .unwrap_or_default()
+                    }),
             },
             false,
         ),

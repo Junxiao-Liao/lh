@@ -92,7 +92,7 @@ pub struct SessionEngine {
     pub(super) thinking: f64,
     pub(super) tools: ToolRegistry,
     pub(super) tasks: Arc<TaskRegistry>,
-    pub(super) approval: ApprovalGate,
+    pub(super) approval: Arc<ApprovalGate>,
     pub(super) events: Arc<dyn EventSink>,
     pub(super) interrupt_state: Arc<AtomicBool>,
     pub(super) turn_active: Arc<AtomicBool>,
@@ -309,6 +309,18 @@ impl SessionEngine {
                 )));
             }
         }
+        // The parent gate is shared: an external child's harness permission
+        // requests route through it, so the registry receives the same Arc.
+        let approval = {
+            let gate = ApprovalGate::new(&workspace_root, &database, project_grants.clone())
+                .with_reviewer(Arc::clone(&reviewer))
+                .with_answerer(Arc::clone(&answerer))
+                .with_configuration(configuration.clone());
+            Arc::new(match &child {
+                Some(child) => gate.with_policy(child.policy),
+                None => gate,
+            })
+        };
         // The child registry is parent-only and needs the auxiliary-model
         // factory and the composition root's database opener; without them
         // the session simply cannot delegate.
@@ -328,6 +340,7 @@ impl SessionEngine {
                     events: Arc::clone(&events),
                     thinking,
                     opener,
+                    parent_gate: Arc::clone(&approval),
                     #[cfg(feature = "sandbox")]
                     sandbox: Arc::clone(&sandbox),
                 };
@@ -369,16 +382,7 @@ impl SessionEngine {
             plan,
             plan_writer,
             memory,
-            approval: {
-                let gate = ApprovalGate::new(&workspace_root, &database, project_grants)
-                    .with_reviewer(reviewer)
-                    .with_answerer(answerer)
-                    .with_configuration(configuration.clone());
-                match &child {
-                    Some(child) => gate.with_policy(child.policy),
-                    None => gate,
-                }
-            },
+            approval,
             ownership,
             provider,
             model: Arc::new(RwLock::new(model)),

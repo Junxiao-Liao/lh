@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 use crate::{
     agents::{
         ChildRunRecord, ChildRuns, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest,
-        ChildSpawner, builtin, keys::SubagentsMaxConcurrentKey,
+        ChildSpawner, DelegationBackend, builtin, keys::SubagentsMaxConcurrentKey, resolve_backend,
     },
     input_admission::InputAdmission,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
@@ -29,7 +29,7 @@ use crate::{
 
 use super::{
     child_runner::{self, ChildAssembly},
-    completion,
+    completion, external_runner,
 };
 
 const DETACH_POLL: Duration = Duration::from_millis(25);
@@ -179,6 +179,10 @@ impl ChildSpawner for ChildRegistry {
         let inner = Arc::clone(&self.inner);
         let (child_id, summary, interrupt, detach, completion) = prepare(&inner, &request).await?;
         let background = request.background;
+        let external = matches!(
+            resolve_backend(&inner.assembly.configuration.get()),
+            DelegationBackend::External(_)
+        );
         let detach_id = child_id.clone();
         let run = Box::pin({
             let inner = Arc::clone(&inner);
@@ -214,14 +218,25 @@ impl ChildSpawner for ChildRegistry {
                     inner.events.emit(SessionEvent::ChildUpdated {
                         child: summary.clone(),
                     });
-                    child_runner::run(
-                        &inner.assembly,
-                        &request,
-                        &child_id,
-                        Arc::clone(&interrupt),
-                        now,
-                    )
-                    .await
+                    if external {
+                        external_runner::run(
+                            &inner.assembly,
+                            &request,
+                            &child_id,
+                            Arc::clone(&interrupt),
+                            now,
+                        )
+                        .await
+                    } else {
+                        child_runner::run(
+                            &inner.assembly,
+                            &request,
+                            &child_id,
+                            Arc::clone(&interrupt),
+                            now,
+                        )
+                        .await
+                    }
                 };
                 completion::finish(&inner, &request, &child_id, output, now).await
             }
@@ -322,7 +337,12 @@ async fn prepare(
     ),
     ChildSpawnError,
 > {
-    if builtin(&request.agent).is_none() {
+    let backend = resolve_backend(&inner.assembly.configuration.get());
+    let known = match &backend {
+        DelegationBackend::Lh => builtin(&request.agent).is_some(),
+        DelegationBackend::External(_) => backend.external_entry(&request.agent).is_some(),
+    };
+    if !known {
         return Err(ChildSpawnError::Failed {
             reason: format!("unknown agent {}", request.agent),
         });
@@ -332,7 +352,13 @@ async fn prepare(
     } else {
         ChildDisposition::Foreground
     };
-    let model = request.model.as_str().to_owned();
+    let model = match &request.model {
+        Some(model) => model.as_str().to_owned(),
+        None => backend
+            .external_entry(&request.agent)
+            .map(|entry| entry.command.clone())
+            .unwrap_or_default(),
+    };
     let mut continuation = false;
     let child_id = match &request.child_id {
         Some(id) => {
@@ -376,6 +402,7 @@ async fn prepare(
                 disposition,
                 state: TaskState::Queued,
                 model: model.clone(),
+                native_session_id: None,
                 created_at: request.now,
                 started_at: None,
                 ended_at: None,

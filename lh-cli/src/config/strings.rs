@@ -2,6 +2,7 @@ pub(super) const SCOPE_REQUIRED: &str = "config.scope_required";
 pub(super) const TITLE: &str = "config.title";
 pub(super) const KEYS_VIEW: &str = "config.keys_view";
 pub(super) const GRANTS_VIEW: &str = "config.grants_view";
+pub(super) const NEW_KEY_PROMPT: &str = "config.new_key_prompt";
 pub(super) const EDIT_PROMPT: &str = "config.edit_prompt";
 pub(super) const SCOPE_PROMPT: &str = "config.scope_prompt";
 pub(super) const EMPTY: &str = "config.empty";

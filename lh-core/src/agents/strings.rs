@@ -15,6 +15,7 @@ pub const GENERAL_PROMPT: &str = "agents.prompt.general";
 pub const SPAWN_DISABLED: &str = "agents.spawn_disabled";
 pub const SPAWN_UNCONFIGURED: &str = "agents.spawn_unconfigured";
 pub const MODEL_UNAVAILABLE: &str = "agents.model_unavailable";
+pub const MODEL_OVERRIDE_REFUSED: &str = "agents.model_override_refused";
 
 pub const INVALID_ARGUMENTS: &str = "agents.invalid_arguments";
 pub const SUBAGENT_STARTED: &str = "agents.subagent_started";

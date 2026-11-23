@@ -60,6 +60,7 @@ mod tests {
             &[("test.key".to_owned(), value.to_owned())],
             &[],
             &[KeyEntry::of::<TestKey>()],
+            &[],
         )
     }
 

@@ -21,6 +21,8 @@ pub(super) enum ActionKindRow {
     WorkflowScript,
     #[column(variant = "workflow-fanout")]
     WorkflowFanout,
+    #[column(variant = "external-permission")]
+    ExternalPermission,
 }
 
 #[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +81,7 @@ impl ActionKindRow {
             "subagent-write" => Some(Self::SubagentWrite),
             "workflow-script" => Some(Self::WorkflowScript),
             "workflow-fanout" => Some(Self::WorkflowFanout),
+            "external-permission" => Some(Self::ExternalPermission),
             _ => None,
         }
     }
@@ -94,6 +97,7 @@ impl ActionKindRow {
             Self::SubagentWrite => "subagent-write",
             Self::WorkflowScript => "workflow-script",
             Self::WorkflowFanout => "workflow-fanout",
+            Self::ExternalPermission => "external-permission",
         }
     }
 }

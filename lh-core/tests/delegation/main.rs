@@ -203,6 +203,11 @@ impl Fixture {
             extensions: Vec::new(),
             events: Arc::clone(&self.events) as Arc<dyn lh_core::EventSink>,
             thinking: 0.0,
+            parent_gate: Arc::new(lh_core::testing::tools::ApprovalGate::new(
+                &self.root,
+                &database,
+                bootstrap::open_project_grants(bootstrap::open_project_database(&self.root)),
+            )),
             opener: {
                 let sessions = sessions_directory(&self.root);
                 Arc::new(move |id, now| {
@@ -229,7 +234,7 @@ impl Fixture {
             agent: agent.to_owned(),
             task: task.to_owned(),
             label: task.to_owned(),
-            model: ModelReference::parse("acme/m1").unwrap(),
+            model: Some(ModelReference::parse("acme/m1").unwrap()),
             background,
             notify_parent: true,
             child_id: None,
@@ -605,6 +610,7 @@ async fn dead_child_records_reconcile_when_the_parent_opens() {
         disposition: ChildDisposition::Background,
         state: TaskState::Running,
         model: "acme/m1".to_owned(),
+        native_session_id: None,
         created_at: TimestampMs(1),
         started_at: Some(TimestampMs(1)),
         ended_at: None,

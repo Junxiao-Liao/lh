@@ -38,6 +38,16 @@ pub fn render(surface: &ConfigSurface, width: usize, theme: &Theme) -> Vec<Line<
     }
 
     match &surface.edit {
+        Some(ConfigEdit::NewKey { editor }) => {
+            lines.push(Line::from(Span::styled(
+                t!(super::strings::NEW_KEY_PROMPT).to_string(),
+                Style::default().fg(theme.text_muted),
+            )));
+            lines.push(Line::from(Span::styled(
+                format!("> {}", editor.text()),
+                Style::default().fg(theme.text),
+            )));
+        }
         Some(ConfigEdit::Value { key, editor }) => {
             lines.push(Line::from(Span::styled(
                 t!(EDIT_PROMPT, key = key.as_str()).to_string(),

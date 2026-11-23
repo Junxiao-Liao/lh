@@ -33,3 +33,39 @@ impl KeyEntry {
         self.name
     }
 }
+
+/// A dynamic key family: every key shaped `<prefix><name>.<field>` with a
+/// registered field validates and resolves like a static key, per full key
+/// name. The name segment is non-empty and contains no dot.
+pub struct KeyFamily {
+    pub(crate) prefix: &'static str,
+    pub(crate) fields: &'static [FamilyField],
+}
+
+pub struct FamilyField {
+    pub(crate) suffix: &'static str,
+    pub(crate) validates: fn(&str) -> bool,
+    pub(crate) invalid_message: fn(&str) -> String,
+}
+
+impl KeyFamily {
+    pub const fn new(prefix: &'static str, fields: &'static [FamilyField]) -> Self {
+        Self { prefix, fields }
+    }
+
+    pub fn prefix(&self) -> &'static str {
+        self.prefix
+    }
+
+    /// Splits a full key into its name segment and registered field, or None
+    /// when the key does not belong to this family or is malformed.
+    pub(crate) fn match_key<'a>(&self, key: &'a str) -> Option<(&'a str, &'static FamilyField)> {
+        let rest = key.strip_prefix(self.prefix)?;
+        let (name, suffix) = rest.split_once('.')?;
+        if name.is_empty() || name.contains('.') {
+            return None;
+        }
+        let field = self.fields.iter().find(|field| field.suffix == suffix)?;
+        Some((name, field))
+    }
+}

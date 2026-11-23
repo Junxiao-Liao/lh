@@ -401,3 +401,122 @@ async fn the_project_database_holds_configuration_and_grants() {
         ApprovalMode::Auto
     );
 }
+#[tokio::test]
+async fn a_key_family_round_trips_per_field_with_scope_precedence() {
+    let fixture = Fixture::new();
+    let mut writer = fixture.writer().await;
+    writer
+        .set("subagents.backend", "external", WriteScope::Global, TimestampMs(1))
+        .await
+        .unwrap();
+    writer
+        .set(
+            "subagents.external.codex.command",
+            "global-codex",
+            WriteScope::Global,
+            TimestampMs(1),
+        )
+        .await
+        .unwrap();
+    writer
+        .set(
+            "subagents.external.codex.args",
+            r#"["--acp"]"#,
+            WriteScope::Global,
+            TimestampMs(1),
+        )
+        .await
+        .unwrap();
+    writer
+        .set(
+            "subagents.external.codex.command",
+            "project-codex",
+            WriteScope::Project,
+            TimestampMs(2),
+        )
+        .await
+        .unwrap();
+    let configuration = writer.configuration();
+    assert_eq!(
+        configuration.resolved_text("subagents.external.codex.command"),
+        Some("project-codex")
+    );
+    assert_eq!(
+        configuration.source("subagents.external.codex.command"),
+        Some(WriteScope::Project)
+    );
+    assert_eq!(
+        configuration.resolved_text("subagents.external.codex.args"),
+        Some(r#"["--acp"]"#)
+    );
+    assert_eq!(
+        configuration.source("subagents.external.codex.args"),
+        Some(WriteScope::Global)
+    );
+    let listed = configuration.resolved_under("subagents.external.");
+    assert_eq!(listed.len(), 2);
+    let entries = lh_core::testing::agents::external::external_entries(configuration);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].command, "project-codex");
+    assert_eq!(entries[0].args, vec!["--acp".to_owned()]);
+    writer
+        .reset("subagents.external.codex.command", WriteScope::Project)
+        .await
+        .unwrap();
+    assert_eq!(
+        writer
+            .configuration()
+            .resolved_text("subagents.external.codex.command"),
+        Some("global-codex"),
+        "a reset falls back to the outer scope per full key"
+    );
+}
+
+#[tokio::test]
+async fn malformed_or_invalid_family_keys_are_refused() {
+    let fixture = Fixture::new();
+    let mut writer = fixture.writer().await;
+    for key in [
+        "subagents.external.codex",
+        "subagents.external..command",
+        "subagents.external.a.b.command",
+        "subagents.external.codex.unknown",
+    ] {
+        let error = writer
+            .set(key, "x", WriteScope::Project, TimestampMs(1))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ConfigurationError::UnknownKey { .. }), "{key}");
+    }
+    let error = writer
+        .set(
+            "subagents.external.codex.args",
+            "--acp",
+            WriteScope::Project,
+            TimestampMs(1),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ConfigurationError::InvalidValue { .. }));
+    let error = writer
+        .set(
+            "subagents.external.codex.env",
+            r#"{"KEY":1}"#,
+            WriteScope::Project,
+            TimestampMs(1),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ConfigurationError::InvalidValue { .. }));
+    let error = writer
+        .set(
+            "subagents.external.codex.command",
+            "   ",
+            WriteScope::Project,
+            TimestampMs(1),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(error, ConfigurationError::InvalidValue { .. }));
+    assert!(!fixture.project_database_path().exists());
+}

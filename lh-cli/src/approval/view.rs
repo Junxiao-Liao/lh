@@ -15,9 +15,9 @@ pub struct ApprovalView {
     pub action_line: String,
     pub location_line: String,
     pub reason_line: String,
-    /// A model-authored workflow shows its script body for review before any
-    /// child starts; bounded so a long script cannot flood the modal.
-    pub script_body: Option<String>,
+    /// Review content shown as a bounded body: a model-authored workflow's
+    /// script, or an external harness permission's description.
+    pub review_body: Option<String>,
     pub selection: Selection,
     options: Vec<Answer>,
 }
@@ -59,8 +59,11 @@ impl ApprovalView {
         } else {
             request.reason.clone()
         };
-        let script_body = match &request.action {
+        let review_body = match &request.action {
             Action::WorkflowScript(script) => Some(bounded_script(&script.script)),
+            Action::ExternalPermission(permission) => {
+                Some(bounded_script(&permission.description))
+            }
             _ => None,
         };
         Self {
@@ -68,7 +71,7 @@ impl ApprovalView {
             action_line: action_line(&request.action),
             location_line,
             reason_line,
-            script_body,
+            review_body,
             selection,
             options,
         }
@@ -117,6 +120,14 @@ fn action_line(action: &Action) -> String {
         }
         Action::WorkflowFanout(fanout) => {
             format!("workflow {} starts child {}", fanout.name, fanout.child_count)
+        }
+        Action::ExternalPermission(permission) => {
+            format!(
+                "external agent {} (child {}) in this session: {}",
+                permission.agent,
+                permission.child_id.as_str(),
+                permission.title
+            )
         }
     }
 }

@@ -17,8 +17,9 @@ pub struct ChildSpawnRequest {
     pub agent: String,
     pub task: String,
     pub label: String,
-    /// The resolved, approved model the child runs.
-    pub model: ModelReference,
+    /// The resolved, approved model the child runs; an external harness
+    /// child carries none because the harness owns its model.
+    pub model: Option<ModelReference>,
     pub background: bool,
     /// Whether a natural background end admits its notification to the
     /// parent; workflow children report to their script, not the parent.

@@ -907,7 +907,8 @@ fn handle_config(state: &mut AppState, mut surface: crate::config::ConfigSurface
             }
             Key::Enter => {
                 let outcome = match &surface.edit {
-                    Some(crate::config::ConfigEdit::Value { .. }) => {
+                    Some(crate::config::ConfigEdit::NewKey { .. })
+                    | Some(crate::config::ConfigEdit::Value { .. }) => {
                         surface.confirm_value(state.scope_policy.remembered())
                     }
                     Some(crate::config::ConfigEdit::Scope { .. }) => surface.confirm_scope(),

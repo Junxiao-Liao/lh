@@ -43,6 +43,7 @@
 "config.title" = "config"
 "config.keys_view" = "keys"
 "config.grants_view" = "grants"
+"config.new_key_prompt" = "new key name (for example subagents.external.codex.command)"
 "config.edit_prompt" = "edit %{key} (Enter to save, Esc to cancel)"
 "config.scope_prompt" = "write %{key} to which scope?"
 "config.empty" = "nothing here yet"

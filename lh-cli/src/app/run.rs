@@ -559,6 +559,7 @@ fn config_keys(handles: &Handles) -> Vec<KeyRow> {
         "theme",
         "notifications.enabled",
         "keymap.overrides",
+        "subagents.backend",
         "subagents.default_model",
         "subagents.models.explore",
         "subagents.models.general",
@@ -566,14 +567,27 @@ fn config_keys(handles: &Handles) -> Vec<KeyRow> {
         "subagents.max_concurrent",
         "workflows.default_model",
     ];
-    names
+    let mut rows: Vec<KeyRow> = names
         .iter()
         .map(|name| KeyRow {
             name: name.to_string(),
             value: configuration.resolved_text(name).unwrap_or("").to_owned(),
             source: configuration.source(name),
         })
-        .collect()
+        .collect();
+    for (name, value, source) in configuration.resolved_under(lh_core::EXTERNAL_PREFIX) {
+        rows.push(KeyRow {
+            name: name.to_owned(),
+            value: value.to_owned(),
+            source,
+        });
+    }
+    rows.push(KeyRow {
+        name: crate::config::ADD_KEY_ROW.to_owned(),
+        value: String::new(),
+        source: None,
+    });
+    rows
 }
 
 fn active_session_grants(handles: &Handles, state: &AppState) -> Option<lh_core::SessionGrants> {

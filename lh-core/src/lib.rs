@@ -28,17 +28,18 @@ pub(crate) mod workflows;
 // minimal subset is fixed when the first frontend lands.
 pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notification};
 pub use agents::{
-    AgentsError, CatalogEntry, SubtaskReport, catalog_entries, payload_subtask_report,
-    render_subtask_report,
+    AgentsError, BackendKind, CatalogEntry, DelegationBackend, ExternalEntry, SubtaskReport,
+    catalog_entries, payload_subtask_report, render_subtask_report, resolve_backend,
 };
+pub use agents::external::{EXTERNAL_PREFIX, SubagentsBackendKey};
 pub use agents::keys::{
     SubagentsDefaultModelKey, SubagentsGeneralEnabledKey, SubagentsMaxConcurrentKey,
     SubagentsModelsExploreKey, SubagentsModelsGeneralKey,
 };
 pub use extensions::manifest::TrustStore;
 pub use configuration::{
-    Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, KeyEntry,
-    SharedConfiguration, WriteScope,
+    Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, FamilyField,
+    KeyEntry, KeyFamily, SharedConfiguration, WriteScope,
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::{
@@ -91,7 +92,7 @@ pub use tools::{
     DecisionReviewer, EditMode,
     EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
-    MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction, PathWriteAction,
+    ExternalPermissionAction, MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction, PathWriteAction,
     ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey,
     ReviewerModelKey, SessionGrants, StoredGrantScope, SubagentSpawnAction, SubagentWriteAction,
     TaskReport, Termination, Tool, ToolCallContext, ToolPolicy, ToolRegistry, ToolResult,

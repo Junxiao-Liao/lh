@@ -20,8 +20,12 @@ pub struct KeyRow {
     pub source: Option<WriteScope>,
 }
 
+/// The sentinel row that opens the new-key flow; never a writable key.
+pub const ADD_KEY_ROW: &str = "+ add key";
+
 #[derive(Clone, Debug)]
 pub enum ConfigEdit {
+    NewKey { editor: Editor },
     Value { key: String, editor: Editor },
     Scope { key: String, value: String, selection: Selection },
 }
@@ -98,28 +102,50 @@ impl ConfigSurface {
         if let Some(index) = self.key_selection.selected_index() {
             let key = self.keys[index].name.clone();
             let mut editor = Editor::new();
-            editor.set_text(&self.keys[index].value);
-            self.edit = Some(ConfigEdit::Value { key, editor });
+            if key == ADD_KEY_ROW {
+                self.edit = Some(ConfigEdit::NewKey { editor });
+            } else {
+                editor.set_text(&self.keys[index].value);
+                self.edit = Some(ConfigEdit::Value { key, editor });
+            }
         }
     }
 
     pub fn edit_input(&mut self, text: &str) {
-        if let Some(ConfigEdit::Value { editor, .. }) = &mut self.edit {
-            editor.insert(text);
+        match &mut self.edit {
+            Some(ConfigEdit::NewKey { editor }) | Some(ConfigEdit::Value { editor, .. }) => {
+                editor.insert(text);
+            }
+            _ => {}
         }
     }
 
     pub fn edit_backspace(&mut self) {
-        if let Some(ConfigEdit::Value { editor, .. }) = &mut self.edit {
-            editor.backspace();
+        match &mut self.edit {
+            Some(ConfigEdit::NewKey { editor }) | Some(ConfigEdit::Value { editor, .. }) => {
+                editor.backspace();
+            }
+            _ => {}
         }
     }
 
     /// Confirms the edited value. With a remembered scope it writes directly;
     /// otherwise it opens the project/global scope selection.
     pub fn confirm_value(&mut self, remembered: Option<WriteScope>) -> ConfigOutcome {
-        let Some(ConfigEdit::Value { key, editor }) = self.edit.take() else {
-            return ConfigOutcome::None;
+        let (key, editor) = match self.edit.take() {
+            Some(ConfigEdit::NewKey { editor }) => {
+                let key = editor.text().trim().to_owned();
+                if key.is_empty() {
+                    return ConfigOutcome::None;
+                }
+                self.edit = Some(ConfigEdit::Value {
+                    key,
+                    editor: Editor::new(),
+                });
+                return ConfigOutcome::None;
+            }
+            Some(ConfigEdit::Value { key, editor }) => (key, editor),
+            _ => return ConfigOutcome::None,
         };
         let value = editor.text();
         match remembered {

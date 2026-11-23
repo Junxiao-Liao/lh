@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::store::SessionId;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Command(CommandAction),
@@ -11,6 +13,7 @@ pub enum Action {
     SubagentWrite(SubagentWriteAction),
     WorkflowScript(WorkflowScriptAction),
     WorkflowFanout(WorkflowFanoutAction),
+    ExternalPermission(ExternalPermissionAction),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,6 +88,18 @@ pub struct WorkflowFanoutAction {
     pub child_count: u64,
 }
 
+/// A permission request an external harness adapter routes to the parent
+/// gate. The harness owns its grants and modes; lh stores no grant for a
+/// foreign option, so this kind is never grantable. It runs on the host and
+/// follows the mode transforms as a host-side mutation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExternalPermissionAction {
+    pub agent: String,
+    pub child_id: SessionId,
+    pub title: String,
+    pub description: String,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ExecutionLocation {
@@ -112,7 +127,8 @@ impl Action {
             | Self::SubagentSpawn(_)
             | Self::SubagentWrite(_)
             | Self::WorkflowScript(_)
-            | Self::WorkflowFanout(_) => ExecutionLocation::Host,
+            | Self::WorkflowFanout(_)
+            | Self::ExternalPermission(_) => ExecutionLocation::Host,
         }
     }
 
@@ -127,6 +143,7 @@ impl Action {
             Self::SubagentWrite(_) => "subagent-write",
             Self::WorkflowScript(_) => "workflow-script",
             Self::WorkflowFanout(_) => "workflow-fanout",
+            Self::ExternalPermission(_) => "external-permission",
         }
     }
 
@@ -141,6 +158,9 @@ impl Action {
             Self::SubagentWrite(write) => write.agent.clone(),
             Self::WorkflowScript(script) => format!("{} {}", script.name, script.digest),
             Self::WorkflowFanout(fanout) => fanout.name.clone(),
+            Self::ExternalPermission(permission) => {
+                format!("{} {}", permission.agent, permission.title)
+            }
         }
     }
 }

@@ -21,7 +21,13 @@ pub use error::ConfigurationError;
 pub fn config_keys() -> Vec<KeyEntry> {
     Vec::new()
 }
-pub use registration::{ConfigurationKey, KeyEntry};
+
+/// Dynamic key families follow the same rule: features register theirs and
+/// the composition root assembles the set.
+pub fn config_families() -> Vec<KeyFamily> {
+    Vec::new()
+}
+pub use registration::{ConfigurationKey, FamilyField, KeyEntry, KeyFamily};
 pub use shared::SharedConfiguration;
 pub use snapshot::Configuration;
 pub use types::WriteScope;

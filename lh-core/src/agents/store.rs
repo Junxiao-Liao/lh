@@ -24,6 +24,7 @@ pub struct ChildRunRecord {
     pub disposition: ChildDisposition,
     pub state: TaskState,
     pub model: String,
+    pub native_session_id: Option<String>,
     pub created_at: TimestampMs,
     pub started_at: Option<TimestampMs>,
     pub ended_at: Option<TimestampMs>,
@@ -63,6 +64,7 @@ impl ChildRuns {
             disposition: record.disposition.as_str(),
             state: record.state.as_str(),
             model: record.model.as_str(),
+            native_session_id: record.native_session_id.clone(),
             created_at_ms: record.created_at,
             started_at_ms: record.started_at,
             ended_at_ms: record.ended_at,
@@ -159,6 +161,26 @@ impl ChildRuns {
         Ok(())
     }
 
+    /// Records the external harness's native session id once its adapter
+    /// session opens, so a continuation can reattach.
+    pub async fn set_native_session_id(
+        &self,
+        child_id: &SessionId,
+        native_session_id: &str,
+    ) -> Result<(), AgentsError> {
+        let mut db = self.database.db();
+        ChildRunRow::filter_by_child_id(child_id.as_str())
+            .update()
+            .native_session_id(Some(native_session_id.to_owned()))
+            .exec(&mut db)
+            .await
+            .map_err(failure::<AgentsError>(
+                self.database.path(),
+                t!(OPERATION_UPDATE_CHILD).to_string(),
+            ))?;
+        Ok(())
+    }
+
     pub async fn set_disposition(
         &self,
         child_id: &SessionId,
@@ -238,6 +260,7 @@ impl TryFrom<ChildRunRow> for ChildRunRecord {
                     value: row.state.clone(),
                 })?,
             model: row.model,
+            native_session_id: row.native_session_id,
             created_at: row.created_at_ms,
             started_at: row.started_at_ms,
             ended_at: row.ended_at_ms,
