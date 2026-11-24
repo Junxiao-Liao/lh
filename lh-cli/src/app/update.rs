@@ -141,6 +141,30 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             }
             Vec::new()
         }
+        EngineMessage::ResearchFinished { session, result } => {
+            if let Some(session_state) = state.sessions.get_mut(&session) {
+                match result {
+                    Ok(outcome) => {
+                        let outcome = *outcome;
+                        session_state.transcript.push(Block::System {
+                            text: t!("app.research_result",
+                                run_id = outcome.run_id.as_str(),
+                                state = outcome.state.as_str(),
+                                stop_reason = outcome.stop_reason.as_str(),
+                                report = outcome.report_markdown.as_str()
+                            )
+                            .to_string(),
+                        });
+                        state.status_message = None;
+                    }
+                    Err(error) => {
+                        session_state.transcript.push(Block::System { text: error });
+                        state.status_message = None;
+                    }
+                }
+            }
+            Vec::new()
+        }
         EngineMessage::ReadOnlyLoaded { session, blocks, model } => {
             let session_state = state
                 .sessions
@@ -499,6 +523,25 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
             }
             let _ = workflow;
         }
+        SessionEvent::ResearchStarted { research } | SessionEvent::ResearchUpdated { research } => {
+            state.status_message = Some(
+                t!("app.research_progress",
+                    run_id = research.run_id.as_str(),
+                    depth = research.depth.as_str(),
+                    phase = research.phase.as_deref().unwrap_or(""),
+                    spent = research.tokens_spent,
+                    budget = research.token_budget
+                )
+                .to_string(),
+            );
+        }
+        SessionEvent::ResearchCompleted { research, notification } => {
+            state.status_message = None;
+            if !notification.is_empty() {
+                session_state.transcript.push(Block::System { text: notification });
+            }
+            let _ = research;
+        }
     }
     effects
 }
@@ -637,6 +680,48 @@ fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 _ => {}
             }
             state.overlay = Some(Overlay::Workflow(flow));
+            Vec::new()
+        }
+        Some(Overlay::Research(mut flow)) => {
+            match key {
+                Key::Esc => return Vec::new(),
+                Key::Up => flow.move_up(),
+                Key::Down => flow.move_down(),
+                Key::Backspace => flow.backspace(),
+                Key::Char(character) => flow.input(&character.to_string()),
+                Key::Enter => {
+                    return match flow.confirm() {
+                        crate::research::ResearchFlowOutcome::Launch { depth, question } => {
+                            let session = state.tabs.active_id().unwrap_or("").to_owned();
+                            let context_brief = state
+                                .active_session()
+                                .and_then(|s| s.transcript.last_assistant_text())
+                                .map(str::to_owned);
+                            vec![Effect::RunResearch {
+                                session,
+                                launch: Box::new(lh_core::ResearchLaunch {
+                                    resume: None,
+                                    question: Some(question),
+                                    depth: Some(depth),
+                                    context_brief,
+                                    parent_session_id: None,
+                                    parallel: None,
+                                    token_budget: None,
+                                    search_tools: None,
+                                    fetch_tools: None,
+                                }),
+                            }]
+                        }
+                        crate::research::ResearchFlowOutcome::Close => Vec::new(),
+                        crate::research::ResearchFlowOutcome::None => {
+                            state.overlay = Some(Overlay::Research(flow));
+                            Vec::new()
+                        }
+                    };
+                }
+                _ => {}
+            }
+            state.overlay = Some(Overlay::Research(flow));
             Vec::new()
         }
         Some(Overlay::Trust { name, summary, answer, mut selection }) => {
@@ -1329,6 +1414,62 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
         }
         "subtask" => vec![Effect::LoadAgents],
         "workflow" => vec![Effect::LoadWorkflows],
+        "research" => {
+            match crate::research::parse_direct_args(args) {
+                crate::research::DirectResearchArgs::OpenOverlay => {
+                    state.overlay = Some(Overlay::Research(crate::research::ResearchFlow::new()));
+                    Vec::new()
+                }
+                crate::research::DirectResearchArgs::Resume(raw_id) => {
+                    match lh_core::ResearchRunId::new(raw_id.clone()) {
+                        Ok(run_id) => {
+                            let session = state.tabs.active_id().unwrap_or("").to_owned();
+                            vec![Effect::RunResearch {
+                                session,
+                                launch: Box::new(lh_core::ResearchLaunch {
+                                    resume: Some(run_id),
+                                    question: None,
+                                    depth: None,
+                                    context_brief: None,
+                                    parent_session_id: None,
+                                    parallel: None,
+                                    token_budget: None,
+                                    search_tools: None,
+                                    fetch_tools: None,
+                                }),
+                            }]
+                        }
+                        Err(_) => {
+                            state.status_message = Some(
+                                t!("research.invalid_run_id", run_id = raw_id.as_str()).to_string(),
+                            );
+                            Vec::new()
+                        }
+                    }
+                }
+                crate::research::DirectResearchArgs::Launch { depth, question } => {
+                    let session = state.tabs.active_id().unwrap_or("").to_owned();
+                    let context_brief = state
+                        .active_session()
+                        .and_then(|s| s.transcript.last_assistant_text())
+                        .map(str::to_owned);
+                    vec![Effect::RunResearch {
+                        session,
+                        launch: Box::new(lh_core::ResearchLaunch {
+                            resume: None,
+                            question: Some(question),
+                            depth,
+                            context_brief,
+                            parent_session_id: None,
+                            parallel: None,
+                            token_budget: None,
+                            search_tools: None,
+                            fetch_tools: None,
+                        }),
+                    }]
+                }
+            }
+        }
         "session" => {
             if args.is_empty() {
                 state.status_message = Some(session_summary(state));

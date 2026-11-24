@@ -92,6 +92,7 @@ pub struct SessionEngine {
     pub(super) model: Arc<RwLock<String>>,
     pub(super) thinking: f64,
     pub(super) tools: ToolRegistry,
+    pub(super) research_tools: Arc<ToolRegistry>,
     pub(super) tasks: Arc<TaskRegistry>,
     pub(super) approval: Arc<ApprovalGate>,
     pub(super) events: Arc<dyn EventSink>,
@@ -388,6 +389,20 @@ impl SessionEngine {
                 Arc::clone(&events),
             )));
         }
+        let model_lock = Arc::new(RwLock::new(model));
+        let research_tools = Arc::new(tools.clone());
+        if child.is_none() {
+            tools.register(Arc::new(crate::research::ResearchTool::new(
+                workspace_root.clone(),
+                database.id().clone(),
+                Arc::clone(&provider),
+                Arc::clone(&model_lock),
+                provider_factory.clone(),
+                configuration.clone(),
+                Arc::clone(&research_tools),
+                Arc::clone(&events),
+            )));
+        }
         Self {
             session: Session::new(&database),
             database: database.clone(),
@@ -404,9 +419,10 @@ impl SessionEngine {
             approval,
             ownership,
             provider,
-            model: Arc::new(RwLock::new(model)),
+            model: model_lock,
             thinking,
             tools,
+            research_tools,
             tasks,
             events,
             interrupt_state,

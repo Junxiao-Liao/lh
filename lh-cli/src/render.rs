@@ -212,6 +212,7 @@ fn draw_overlay(frame: &mut Frame, state: &AppState, overlay: &Overlay, area: Re
         }
         Overlay::Subtask(flow) => (crate::subtask::overlay_lines(flow, 70, &state.theme), 70),
         Overlay::Workflow(flow) => (crate::workflows::overlay_lines(flow, 70, &state.theme), 70),
+        Overlay::Research(flow) => (crate::research::overlay_lines(flow, 70, &state.theme), 70),
         Overlay::Trust { name, summary, selection, .. } => {
             let mut lines = vec![Line::from(Span::styled(
                 rust_i18n::t!("app.trust_title", name = name.as_str()).to_string(),

@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{
     agents::AgentsError,
+    research::ResearchError,
     workflows::WorkflowsError,
     tools::tasks::BackgroundTaskError,
     compaction::CompactionError, entry_tree::EntryTreeError, input_admission::InputAdmissionError,
@@ -28,6 +29,7 @@ pub enum TurnLoopError {
     BackgroundTask(BackgroundTaskError),
     Agents(AgentsError),
     Workflows(WorkflowsError),
+    Research(ResearchError),
     Busy { lock_file: PathBuf },
     EmptyInput,
     Interrupted,
@@ -54,6 +56,7 @@ impl fmt::Display for TurnLoopError {
             Self::BackgroundTask(source) => write!(f, "{source}"),
             Self::Agents(source) => write!(f, "{source}"),
             Self::Workflows(source) => write!(f, "{source}"),
+            Self::Research(source) => write!(f, "{source}"),
             Self::Busy { lock_file } => {
                 write!(f, "{}", t!(BUSY, lock_file = lock_file.display()))
             }
@@ -80,6 +83,7 @@ impl Error for TurnLoopError {
             Self::BackgroundTask(source) => Some(source),
             Self::Agents(source) => Some(source),
             Self::Workflows(source) => Some(source),
+            Self::Research(source) => Some(source),
             Self::PayloadEncode { source } => Some(source),
             _ => None,
         }

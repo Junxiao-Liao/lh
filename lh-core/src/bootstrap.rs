@@ -16,6 +16,7 @@ use crate::{
         http::HttpClient,
         login::{Endpoints, OpenAiLogin},
     },
+    research,
     session::{self, ReadOnlySession, SessionError, SessionOwnership, initialize, turn_loop},
     session_debug_log, session_plan,
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
@@ -293,6 +294,18 @@ pub async fn list_sessions(workspace_root: &Path) -> Vec<session::SessionListing
     session::list_sessions(&sessions_directory(workspace_root)).await
 }
 
+pub async fn list_research_runs(workspace_root: &Path) -> Vec<research::ResearchListing> {
+    research::list_research_runs(workspace_root).await
+}
+
+pub async fn read_research_passage(
+    workspace_root: &Path,
+    run_id: &research::ResearchRunId,
+    passage_id: &research::PassageId,
+) -> Result<research::RetainedPassage, research::ResearchError> {
+    research::read_retained_passage(workspace_root, run_id, passage_id).await
+}
+
 /// Loads extensions over the shared project connection without opening a
 /// session. The composition root and the authoring checks use this entry.
 pub async fn load_extensions(
@@ -378,6 +391,7 @@ fn configuration_keys() -> Vec<KeyEntry> {
     keys.extend(agents::keys::config_keys());
     keys.extend(agents::external::keys::config_keys());
     keys.extend(workflows::config_keys());
+    keys.extend(research::config_keys());
     keys.extend(approval::config_keys());
     keys.extend(provider::keys::config_keys());
     keys.extend(edit::config_keys());

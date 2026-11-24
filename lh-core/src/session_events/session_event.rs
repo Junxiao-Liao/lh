@@ -1,8 +1,8 @@
 use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry, store::SessionId};
 
 use super::{
-    child::ChildSummary, request_kind::RequestKind, task::TaskState, task::TaskSummary,
-    workflow::WorkflowSummary,
+    child::ChildSummary, request_kind::RequestKind, research::ResearchSummary, task::TaskState,
+    task::TaskSummary, workflow::WorkflowSummary,
 };
 
 /// The live-view outcome of a tool call. It mirrors the storage vocabulary in
@@ -119,6 +119,16 @@ pub enum SessionEvent {
     },
     WorkflowCompleted {
         workflow: WorkflowSummary,
+        notification: String,
+    },
+    ResearchStarted {
+        research: ResearchSummary,
+    },
+    ResearchUpdated {
+        research: ResearchSummary,
+    },
+    ResearchCompleted {
+        research: ResearchSummary,
         notification: String,
     },
 }

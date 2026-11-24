@@ -44,6 +44,7 @@ pub fn registry() -> Vec<Command> {
         Command { name: "learn-auto", description_key: strings::LEARN_AUTO, args: ArgShape::None },
         Command { name: "subtask", description_key: strings::SUBTASK, args: ArgShape::ChoiceThenText },
         Command { name: "workflow", description_key: strings::WORKFLOW, args: ArgShape::ChoiceThenText },
+        Command { name: "research", description_key: strings::RESEARCH, args: ArgShape::ChoiceThenText },
     ]
 }
 

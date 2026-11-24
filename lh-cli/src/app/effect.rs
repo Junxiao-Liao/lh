@@ -51,6 +51,10 @@ pub enum Effect {
         origin: lh_core::WorkflowOrigin,
         arguments: String,
     },
+    RunResearch {
+        session: String,
+        launch: Box<lh_core::ResearchLaunch>,
+    },
     OpenChildSession { id: String },
     Quit,
 }

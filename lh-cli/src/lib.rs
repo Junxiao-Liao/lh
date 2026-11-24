@@ -29,6 +29,7 @@ pub mod notifications;
 pub mod paths;
 pub mod plans;
 pub mod render;
+pub mod research;
 pub mod selection;
 pub mod sessions;
 pub mod subtask;

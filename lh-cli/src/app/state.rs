@@ -115,6 +115,10 @@ pub enum EngineMessage {
         session: String,
         result: Result<lh_core::WorkflowOutcome, String>,
     },
+    ResearchFinished {
+        session: String,
+        result: Result<Box<lh_core::ResearchOutcome>, String>,
+    },
     ReadOnlyLoaded {
         session: String,
         blocks: Vec<crate::transcript::Block>,
@@ -154,6 +158,9 @@ pub enum PendingSessionAction {
         path: std::path::PathBuf,
         origin: lh_core::WorkflowOrigin,
         arguments: String,
+    },
+    RunResearch {
+        launch: Box<lh_core::ResearchLaunch>,
     },
 }
 
@@ -221,6 +228,7 @@ pub enum Overlay {
     TaskOutput { task_id: String, output: Option<String>, scroll: usize },
     Subtask(crate::subtask::SubtaskFlow),
     Workflow(crate::workflows::WorkflowFlow),
+    Research(crate::research::ResearchFlow),
     Trust {
         name: String,
         summary: String,

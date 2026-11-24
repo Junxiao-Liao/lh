@@ -7,10 +7,11 @@
 use lh_core::bootstrap::{
     AuthDatabase, ProjectDatabase, UserDatabase, build_catalog_fetcher, build_decision_provider,
     build_openai_login, build_provider, build_provider_set, install_extension, list_extensions,
-    list_sessions, open_auth_database, open_auto_study_store, open_catalog_store,
-    open_configuration_writer, open_credential_store, open_project_database,
+    list_research_runs, list_sessions, open_auth_database, open_auto_study_store,
+    open_catalog_store, open_configuration_writer, open_credential_store, open_project_database,
     open_project_grants, open_project_install_store, open_runner, open_session, open_trust_store,
-    open_user_database, open_user_install_store, remove_extension, scaffold_extension,
+    open_user_database, open_user_install_store, read_research_passage, remove_extension,
+    scaffold_extension,
 };
 #[allow(unused_imports)]
 use lh_core::{
@@ -35,8 +36,11 @@ use lh_core::{
     OpenAiLogin, OtherBackendSummary, OutputFileError, PathReadAction, PathWriteAction, PlanEntry,
     PlanEntryPriority, PlanEntryStatus, ProjectGrantError,
     ProjectGrantStore, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet,
-    ReaderRegistry, RequestConstructionError, RequestKind, Reviewer, ReviewerEffortKey,
-    ReviewerModelKey, Secret,
+    ReaderRegistry, RequestConstructionError, RequestKind, ResearchDefaultDepthKey, ResearchDepth,
+    ResearchError, ResearchFetchToolsKey, ResearchLaunch, ResearchListing, ResearchModelKey,
+    ResearchOutcome, ResearchParallelKey, ResearchRunId, ResearchRunRecord, ResearchRunState,
+    ResearchSearchToolsKey, ResearchSummary, RetainedPassage, Reviewer, ReviewerEffortKey,
+    ReviewerModelKey, Secret, StopReason,
     SessionCapabilities, SessionDatabase, SessionError, SessionEvent, SessionGrants, SessionId,
     SessionListing, SessionMetadata, SessionOwnership, SessionPlanError, SessionRunner,
     SharedConfiguration, SideAnswer, StateError, StoredGrantScope, SubagentsBackendKey,

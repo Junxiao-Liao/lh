@@ -14,6 +14,7 @@ pub(crate) mod project_memory;
 pub(crate) mod project_state;
 pub(crate) mod provider;
 pub(crate) mod request_construction;
+pub(crate) mod research;
 #[cfg(feature = "sandbox")]
 pub(crate) mod sandbox;
 pub(crate) mod session;
@@ -69,6 +70,14 @@ pub use provider::{
 pub use request_construction::{
     ContextReport, ContextSection, ContextSectionKind, RequestConstructionError, UsageBaseline,
 };
+pub use research::{
+    CitationRef, CitationVerdictKind, CitedClaim, ClaimVerification, DepthProfile, FetchResponse,
+    GapRecord, GapStatus, PassageId, PassageRecord, ReportSection, ResearchDefaultDepthKey,
+    ResearchError, ResearchFetchToolsKey, ResearchLaunch, ResearchListing, ResearchModelKey,
+    ResearchOutcome, ResearchParallelKey, ResearchRunRecord, ResearchSearchToolsKey,
+    RetainedPassage, SearchHit, SearchResponse, SourceKind, SourceRecord, SourceStatus,
+    StructuredReport, VerificationReport,
+};
 #[cfg(feature = "sandbox")]
 pub use sandbox::AccessRange;
 pub use session::{
@@ -82,8 +91,9 @@ pub use session::{
 pub use session_debug_log::{DebugLogMaxBytesKey, DebugLogMaxFilesKey};
 pub use session_events::{
     ChildAccess, ChildDisposition, ChildSummary, EventSink, NullEventSink, RequestKind,
-    SessionEvent, TaskDisposition, TaskId, TaskState, TaskSummary, ToolOutcome, ToolProgress,
-    WorkflowRunId, WorkflowRunState, WorkflowSummary,
+    ResearchDepth, ResearchRunId, ResearchRunState, ResearchSummary, SessionEvent, StopReason,
+    TaskDisposition, TaskId, TaskState, TaskSummary, ToolOutcome, ToolProgress, WorkflowRunId,
+    WorkflowRunState, WorkflowSummary,
 };
 pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
@@ -141,6 +151,9 @@ pub mod testing {
     }
     pub mod request_construction {
         pub use crate::request_construction::*;
+    }
+    pub mod research {
+        pub use crate::research::*;
     }
     #[cfg(feature = "sandbox")]
     pub mod sandbox {

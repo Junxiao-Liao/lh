@@ -17,3 +17,4 @@ pub const UNKNOWN: &str = "command.unknown";
 pub const USAGE: &str = "command.usage";
 pub const SUBTASK: &str = "command.subtask";
 pub const WORKFLOW: &str = "command.workflow";
+pub const RESEARCH: &str = "command.research";

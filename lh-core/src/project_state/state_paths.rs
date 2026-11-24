@@ -29,3 +29,19 @@ pub fn project_memory_directory(workspace_root: &Path) -> PathBuf {
 pub fn project_extensions_directory(workspace_root: &Path) -> PathBuf {
     workspace_root.join(AGENTS_DIR).join("extensions")
 }
+
+pub fn research_directory(workspace_root: &Path) -> PathBuf {
+    workspace_root.join(AGENTS_DIR).join("research")
+}
+
+pub fn research_run_database(workspace_root: &Path, run_id: &str) -> PathBuf {
+    research_directory(workspace_root).join(format!("{run_id}.db"))
+}
+
+pub fn research_run_passages_directory(workspace_root: &Path, run_id: &str) -> PathBuf {
+    research_directory(workspace_root).join(run_id).join("passages")
+}
+
+pub fn research_passage_recorded_path(run_id: &str, passage_id: &str) -> String {
+    format!("{AGENTS_DIR}/research/{run_id}/passages/{passage_id}.txt")
+}

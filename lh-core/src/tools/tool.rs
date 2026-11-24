@@ -43,6 +43,7 @@ pub struct ToolCallContext<'a> {
     pub progress: ToolProgress,
 }
 
+#[derive(Clone)]
 pub struct ToolRegistry {
     tools: HashMap<String, Arc<dyn Tool>>,
 }

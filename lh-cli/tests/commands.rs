@@ -11,7 +11,7 @@ fn the_registry_exposes_only_implemented_commands() {
     let names: Vec<&str> = registry().iter().map(|command| command.name).collect();
     for present in [
         "login", "logout", "model", "config", "session", "new", "resume", "tree", "plan", "btw",
-        "compact", "context", "help", "copy", "learn-auto", "subtask", "workflow",
+        "compact", "context", "help", "copy", "learn-auto", "subtask", "workflow", "research",
     ] {
         assert!(names.contains(&present), "{present} must be registered");
     }

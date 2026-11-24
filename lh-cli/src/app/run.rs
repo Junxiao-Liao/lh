@@ -100,6 +100,10 @@ async fn finish_session_open(
                     origin,
                     arguments,
                 },
+                PendingSessionAction::RunResearch { launch } => Effect::RunResearch {
+                    session: id,
+                    launch,
+                },
             };
             Box::pin(execute_one(follow_up, state, handles)).await;
         }
@@ -126,7 +130,8 @@ async fn finish_session_open(
             }
             PendingSessionAction::Submit { .. }
             | PendingSessionAction::RunSubtask { .. }
-            | PendingSessionAction::RunWorkflow { .. } => {
+            | PendingSessionAction::RunWorkflow { .. }
+            | PendingSessionAction::RunResearch { .. } => {
                 state.status_message = Some(error);
             }
         },
@@ -626,6 +631,31 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 let _ = tx.send(EngineMessage::WorkflowFinished { session, result });
             });
         }
+        Effect::RunResearch { session, launch } => {
+            if !handles.bridges.contains_key(&session) {
+                if let Err(error) = spawn_session_open(
+                    &session,
+                    PendingSessionAction::RunResearch { launch },
+                    handles,
+                ) {
+                    state.status_message = Some(error);
+                }
+                return;
+            }
+            let Some(bridge) = handles.bridges.get(&session) else {
+                return;
+            };
+            let runner = std::sync::Arc::clone(bridge.runner());
+            let tx = handles.engine_tx.clone();
+            tokio::spawn(async move {
+                let result = runner
+                    .run_research(*launch, now_ms())
+                    .await
+                    .map(Box::new)
+                    .map_err(|error| error.to_string());
+                let _ = tx.send(EngineMessage::ResearchFinished { session, result });
+            });
+        }
         Effect::OpenChildSession { id } => {
             match open_read_only(handles, &id).await {
                 Ok((blocks, model)) => {
@@ -770,6 +800,11 @@ fn config_keys(handles: &Handles) -> Vec<KeyRow> {
         "subagents.max_concurrent",
         "workflows.backend",
         "workflows.default_model",
+        "research.search_tools",
+        "research.fetch_tools",
+        "research.default_depth",
+        "research.parallel",
+        "research.model",
         "debug_log.max_bytes",
         "debug_log.max_files",
     ];

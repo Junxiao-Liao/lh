@@ -940,6 +940,85 @@ impl SessionRunner {
         .map_err(TurnLoopError::Workflows)
     }
 
+    pub async fn run_research(
+        &self,
+        mut launch: crate::research::ResearchLaunch,
+        now: TimestampMs,
+    ) -> Result<crate::research::ResearchOutcome, TurnLoopError> {
+        let call_entry = match self
+            .engine
+            .entry_tree
+            .active_leaf()
+            .await
+            .map_err(TurnLoopError::EntryTree)?
+        {
+            Some(leaf) => leaf,
+            None => {
+                let prompt_line = launch
+                    .question
+                    .as_deref()
+                    .map(|q| format!("/research {q}"))
+                    .or_else(|| {
+                        launch
+                            .resume
+                            .as_ref()
+                            .map(|id| format!("/research resume {}", id.as_str()))
+                    })
+                    .unwrap_or_else(|| "/research".to_owned());
+                self.engine
+                    .entry_tree
+                    .append(
+                        EntryKind::UserMessage,
+                        &text_payload(&prompt_line).map_err(TurnLoopError::EntryTree)?,
+                        now,
+                    )
+                    .await
+                    .map_err(TurnLoopError::EntryTree)?
+                    .ordinal
+            }
+        };
+        if launch.parent_session_id.is_none() {
+            launch.parent_session_id = Some(self.engine.database.id().clone());
+        }
+        let model = self
+            .engine
+            .model
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        crate::research::run(crate::research::ResearchRunRequest {
+            workspace_root: self.engine.workspace_root.clone(),
+            launch,
+            provider: Arc::clone(&self.engine.provider),
+            model,
+            provider_factory: self.engine.provider_factory.clone(),
+            configuration: self.engine.configuration.clone(),
+            tools: Arc::clone(&self.engine.research_tools),
+            approver: self.engine.approval.approver(),
+            call_entry,
+            output: &self.engine.output_recorder,
+            events: Arc::clone(&self.engine.events),
+            interrupt: Arc::clone(&self.engine.interrupt_state),
+            now,
+        })
+        .await
+        .map_err(TurnLoopError::Research)
+    }
+
+    pub async fn list_research_runs(&self) -> Vec<crate::research::ResearchListing> {
+        crate::research::list_research_runs(&self.engine.workspace_root).await
+    }
+
+    pub async fn read_research_passage(
+        &self,
+        run_id: &crate::session_events::ResearchRunId,
+        passage_id: &crate::research::PassageId,
+    ) -> Result<crate::research::RetainedPassage, TurnLoopError> {
+        crate::research::read_retained_passage(&self.engine.workspace_root, run_id, passage_id)
+            .await
+            .map_err(TurnLoopError::Research)
+    }
+
     /// Manual compaction: applied at the next completed interaction boundary
     /// while a turn runs, or immediately when the session is idle.
     pub async fn request_compaction(

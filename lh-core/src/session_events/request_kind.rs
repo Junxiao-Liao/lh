@@ -7,6 +7,7 @@ pub enum RequestKind {
     Side,
     Summary,
     Child,
+    Research,
 }
 
 impl RequestKind {
@@ -16,6 +17,7 @@ impl RequestKind {
             Self::Side => "side",
             Self::Summary => "summary",
             Self::Child => "child",
+            Self::Research => "research",
         }
     }
 }

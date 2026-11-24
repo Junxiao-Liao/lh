@@ -140,6 +140,15 @@
 
 "command.subtask" = "delegate a task to a built-in subagent"
 "command.workflow" = "run a deterministic workflow script over child sessions"
+"command.research" = "run or resume a standalone deep research run with retained evidence"
+
+"research.title" = "Research run"
+"research.select_depth" = "Choose a research depth (Enter), then write the question."
+"research.question_hint" = "Research question (depth: %{depth}). Enter launches."
+"research.empty_question" = "write a research question before launching"
+"research.invalid_run_id" = "invalid research run id %{run_id}"
+"app.research_progress" = "research %{run_id} (%{depth}) %{phase} [%{spent}/%{budget} tok]"
+"app.research_result" = "Research %{run_id} %{state} (%{stop_reason}):\n%{report}"
 
 "subtask.title" = "New subtask"
 "subtask.agent_hint" = "Choose an agent (Enter), then write the task brief."
