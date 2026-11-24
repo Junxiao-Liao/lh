@@ -152,7 +152,9 @@ async fn load_one(
         }
     }
 
-    let (runtime, registrations) = ExtensionRuntime::load(
+    let chunk_name = format!("@{}", entry_path.display());
+    let (runtime, registrations) = ExtensionRuntime::load_named(
+        &chunk_name,
         &entry,
         manifest.kinds.clone(),
         manifest.primitives.clone(),
@@ -189,7 +191,7 @@ async fn load_one(
     })
 }
 
-fn source_hash(manifest_text: &str, entry: &str) -> String {
+pub(crate) fn source_hash(manifest_text: &str, entry: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(manifest_text.as_bytes());
     hasher.update(entry.as_bytes());

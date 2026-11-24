@@ -16,7 +16,7 @@ use crate::{
         SessionOwnership,
     },
     session_debug_log::SessionDebugLog,
-    session_events::EventSink,
+    session_events::{EventSink, SessionEvent},
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
     tools::{
@@ -320,6 +320,11 @@ impl SessionEngine {
                     write_locks.clone(),
                 )));
             }
+        }
+        for error in &extensions.errors {
+            events.emit(SessionEvent::SystemNotice {
+                message: error.to_string(),
+            });
         }
         // The parent gate is shared: an external child's harness permission
         // requests route through it, so the registry receives the same Arc.

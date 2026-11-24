@@ -2,10 +2,18 @@ use rust_i18n::t;
 
 use super::orm::ExtensionTrustRow;
 use crate::{
-    extensions::strings::{TRUST_LIST, TRUST_RECORD},
+    extensions::strings::{TRUST_LIST, TRUST_RECORD, TRUST_REVOKE},
     store::{DatabaseError, LazyDatabase, TimestampMs, failure},
 };
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrustRecord {
+    pub name: String,
+    pub source_hash: String,
+    pub trusted_at_ms: TimestampMs,
+}
+
+#[derive(Clone)]
 pub struct TrustStore {
     database: LazyDatabase,
 }
@@ -99,5 +107,59 @@ impl TrustStore {
             t!(TRUST_RECORD),
         ))?;
         Ok(())
+    }
+
+    pub async fn list(&self) -> Result<Vec<TrustRecord>, TrustError> {
+        let Some(mut db) = self
+            .database
+            .existing()
+            .await
+            .map_err(TrustError::Database)?
+        else {
+            return Ok(Vec::new());
+        };
+        let rows = ExtensionTrustRow::all()
+            .order_by(ExtensionTrustRow::fields().extension_name().asc())
+            .exec(&mut db)
+            .await
+            .map_err(failure::<TrustError>(self.database.path(), t!(TRUST_LIST)))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| TrustRecord {
+                name: row.extension_name,
+                source_hash: row.source_hash,
+                trusted_at_ms: row.trusted_at_ms,
+            })
+            .collect())
+    }
+
+    pub async fn revoke(&self, name: &str) -> Result<bool, TrustError> {
+        let Some(mut db) = self
+            .database
+            .existing()
+            .await
+            .map_err(TrustError::Database)?
+        else {
+            return Ok(false);
+        };
+        let existing = ExtensionTrustRow::filter_by_extension_name(name.to_owned())
+            .exec(&mut db)
+            .await
+            .map_err(failure::<TrustError>(
+                self.database.path(),
+                t!(TRUST_REVOKE),
+            ))?;
+        if existing.is_empty() {
+            return Ok(false);
+        }
+        ExtensionTrustRow::filter_by_extension_name(name.to_owned())
+            .delete()
+            .exec(&mut db)
+            .await
+            .map_err(failure::<TrustError>(
+                self.database.path(),
+                t!(TRUST_REVOKE),
+            ))?;
+        Ok(true)
     }
 }

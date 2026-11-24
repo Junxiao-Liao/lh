@@ -157,17 +157,20 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             Vec::new()
         }
         EngineMessage::TrustPrompt { name, summary, answer } => {
+            let mut selection = crate::selection::Selection::new(vec![
+                t!("app.trust_allow").to_string(),
+                t!("app.trust_deny").to_string(),
+            ]);
+            selection.move_down();
             state.overlay = Some(Overlay::Trust {
                 name,
                 summary,
                 answer,
-                selection: crate::selection::Selection::new(vec![
-                    t!("app.trust_allow").to_string(),
-                    t!("app.trust_deny").to_string(),
-                ]),
+                selection,
             });
             notify(state, NoticeKind::ActionRequired, t!("notifications.action_required").to_string())
         }
+        EngineMessage::SessionOpened(_) => Vec::new(),
         EngineMessage::ModelsLoaded { provider, models } => {
             match models {
                 Ok(models) => {

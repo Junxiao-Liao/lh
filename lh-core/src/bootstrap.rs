@@ -71,6 +71,7 @@ pub fn open_user_database(home: &Path) -> UserDatabase {
     let mut models = toasty::ModelSet::new();
     configuration::register(&mut models);
     provider::catalog::register(&mut models);
+    extensions::register_user(&mut models);
     UserDatabase {
         database: LazyDatabase::new(user_config_database(home), models),
     }
@@ -185,9 +186,95 @@ pub fn open_auto_study_store(project: ProjectDatabase) -> approval::AutoStudySto
     approval::AutoStudyStore::new(project.database)
 }
 
-/// The extension and workflow trust store over the shared project connection.
 pub fn open_trust_store(project: ProjectDatabase) -> extensions::manifest::TrustStore {
     extensions::manifest::TrustStore::new(project.database)
+}
+
+pub fn open_user_install_store(user: &UserDatabase) -> extensions::InstallStore {
+    extensions::InstallStore::new(user.database.clone(), extensions::InstallScope::User)
+}
+
+pub fn open_project_install_store(project: &ProjectDatabase) -> extensions::InstallStore {
+    extensions::InstallStore::new(project.database.clone(), extensions::InstallScope::Project)
+}
+
+pub fn scaffold_extension(
+    directory: &Path,
+    explicit_name: Option<&str>,
+) -> Result<extensions::ScaffoldPlan, extensions::InstallError> {
+    let plan = extensions::install::plan_scaffold(directory, explicit_name)?;
+    extensions::install::write_scaffold(&plan)?;
+    Ok(plan)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn install_extension(
+    workspace_root: &Path,
+    home: &Path,
+    cwd: &Path,
+    scope: extensions::InstallScope,
+    raw_source: &str,
+    user: &UserDatabase,
+    project: &ProjectDatabase,
+    now: TimestampMs,
+) -> Result<extensions::InstallRecord, extensions::InstallError> {
+    let store = match scope {
+        extensions::InstallScope::User => open_user_install_store(user),
+        extensions::InstallScope::Project => open_project_install_store(project),
+    };
+    extensions::install::install_extension(
+        workspace_root,
+        home,
+        cwd,
+        scope,
+        raw_source,
+        &store,
+        now,
+    )
+    .await
+}
+
+pub async fn list_extensions(
+    workspace_root: &Path,
+    home: &Path,
+    user: &UserDatabase,
+    project: &ProjectDatabase,
+) -> Result<Vec<extensions::ListedExtension>, extensions::InstallError> {
+    let user_store = open_user_install_store(user);
+    let project_store = open_project_install_store(project);
+    let trust_store = open_trust_store(project.clone());
+    extensions::install::list_extensions(
+        workspace_root,
+        home,
+        &user_store,
+        &project_store,
+        &trust_store,
+    )
+    .await
+}
+
+pub async fn remove_extension(
+    workspace_root: &Path,
+    home: &Path,
+    scope: extensions::InstallScope,
+    target: &str,
+    user: &UserDatabase,
+    project: &ProjectDatabase,
+) -> Result<String, extensions::InstallError> {
+    let store = match scope {
+        extensions::InstallScope::User => open_user_install_store(user),
+        extensions::InstallScope::Project => open_project_install_store(project),
+    };
+    let trust_store = open_trust_store(project.clone());
+    extensions::install::remove_extension(
+        workspace_root,
+        home,
+        scope,
+        target,
+        &store,
+        &trust_store,
+    )
+    .await
 }
 
 /// Lists the workspace's sessions for the picker, newest first, without

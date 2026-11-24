@@ -80,9 +80,17 @@ pub struct ExtensionRuntime {
 }
 
 impl ExtensionRuntime {
-    /// Creates the state, binds the registration API and declared primitives,
-    /// and runs the entry once to collect its registrations.
     pub async fn load(
+        entry: &str,
+        kinds: Vec<Kind>,
+        declared: Vec<Primitive>,
+        interrupt: Arc<AtomicBool>,
+    ) -> Result<(Self, Vec<Registration>), RuntimeError> {
+        Self::load_named("@main.lua", entry, kinds, declared, interrupt).await
+    }
+
+    pub async fn load_named(
+        chunk_name: &str,
         entry: &str,
         kinds: Vec<Kind>,
         declared: Vec<Primitive>,
@@ -107,12 +115,13 @@ impl ExtensionRuntime {
             budget,
             effect_slot,
         };
-        let registrations = runtime.run_entry(entry, collector).await?;
+        let registrations = runtime.run_entry(chunk_name, entry, collector).await?;
         Ok((runtime, registrations))
     }
 
     async fn run_entry(
         &self,
+        chunk_name: &str,
         entry: &str,
         collector: Arc<RegistrationCollector>,
     ) -> Result<Vec<Registration>, RuntimeError> {
@@ -122,6 +131,7 @@ impl ExtensionRuntime {
         let function = inner
             .lua
             .load(entry)
+            .set_name(chunk_name)
             .into_function()
             .map_err(|error| self.classify(error))?;
         let result = function.call_async::<Value>(()).await;
@@ -255,6 +265,7 @@ impl ExtensionRuntime {
         match error {
             mlua::Error::MemoryError(_) => RuntimeError::Memory,
             mlua::Error::RuntimeError(message) => RuntimeError::Handler(message),
+            mlua::Error::SyntaxError { message, .. } => RuntimeError::Handler(message),
             _ => RuntimeError::Crashed,
         }
     }

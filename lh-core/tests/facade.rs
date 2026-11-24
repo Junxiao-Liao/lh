@@ -6,9 +6,11 @@
 #[allow(unused_imports)]
 use lh_core::bootstrap::{
     AuthDatabase, ProjectDatabase, UserDatabase, build_catalog_fetcher, build_decision_provider,
-    build_openai_login, build_provider, build_provider_set, list_sessions, open_auth_database,
-    open_auto_study_store, open_catalog_store, open_credential_store, open_configuration_writer,
-    open_project_database, open_project_grants, open_runner, open_session, open_user_database,
+    build_openai_login, build_provider, build_provider_set, install_extension, list_extensions,
+    list_sessions, open_auth_database, open_auto_study_store, open_catalog_store,
+    open_configuration_writer, open_credential_store, open_project_database,
+    open_project_grants, open_project_install_store, open_runner, open_session, open_trust_store,
+    open_user_database, open_user_install_store, remove_extension, scaffold_extension,
 };
 #[allow(unused_imports)]
 use lh_core::{
@@ -23,9 +25,11 @@ use lh_core::{
     DecisionResponse, DecisionReviewer, DeclaredProvider, DelegationBackend, DelegationCatalog,
     EditMode, EditModeKey, EgressAction, EffectOutcome, Endpoints,
     EntryKind, EntryOrdinal, EntryTreeError, EventSink, ExecutionLocation, ExecutionOutcome,
-    ExternalEntry,
+    ExternalEntry, GitSource,
     GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope, ImagePart,
-    InputAdmissionError, Interrupt, KeyEntry, KindTotals, LoginTokens, MessageEntry,
+    InputAdmissionError, InstallError, InstallRecord, InstallScope, InstallSource,
+    InstallSourceKind, InstallStore, Interrupt, KeyEntry, KindTotals, ListedExtension, LoginTokens,
+    MessageEntry,
     ModelCapabilities, ModelEntry, ModelKey, ModelMessage, ModelReference, ModelRequest,
     ModelResponse, ModelStreamEvent, NullEventSink,
     OpenAiLogin, OtherBackendSummary, OutputFileError, PathReadAction, PathWriteAction, PlanEntry,
@@ -38,7 +42,8 @@ use lh_core::{
     SharedConfiguration, SideAnswer, StateError, StoredGrantScope, SubagentsBackendKey,
     SubmitHandle, Termination, ThinkingKey, ThinkingStyle, ThinkingValue, TimestampMs, Tool,
     ToolCall, ToolCallContext, ToolDefinition, ToolOutcome, ToolProgress, ToolRegistry, ToolResult,
-    TurnLoopError, Usage, UsageBaseline, UsageTotals, Verdict, VerdictKind, WorkflowsBackendKey,
+    TrustDecider, TrustRecord, TrustStore, TurnLoopError, Usage, UsageBaseline, UsageTotals,
+    Verdict, VerdictKind, WorkflowsBackendKey,
     WriteScope, all_catalog_entries, default_backend_name, ensure_state_tree, parent_catalog,
     resolve_backend, resolve_named_backend, resolve_workspace_root, sessions_directory,
 };

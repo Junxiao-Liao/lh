@@ -43,12 +43,120 @@ pub async fn run<B: Backend>(
             Some(message) = engine_rx.recv() => Event::Engine(message),
             _ = tick.tick() => Event::Tick,
         };
+        if let Event::Engine(EngineMessage::SessionOpened(opened)) = event {
+            let SessionOpened { id, result, after } = *opened;
+            finish_session_open(id, result, after, &mut state, &mut handles).await;
+            continue;
+        }
         let effects = update(&mut state, event);
         execute(effects, &mut state, &mut handles).await;
     }
     for bridge in handles.bridges.values() {
         bridge.close().await;
     }
+    Ok(())
+}
+
+async fn finish_session_open(
+    id: String,
+    result: Result<crate::engine::SessionBridge, String>,
+    after: PendingSessionAction,
+    state: &mut AppState,
+    handles: &mut Handles,
+) {
+    match result {
+        Ok(bridge) => {
+            handles.bridges.insert(id.clone(), bridge);
+            let follow_up = match after {
+                PendingSessionAction::Submit { text } => Effect::Submit { session: id, text },
+                PendingSessionAction::OpenHistory => Effect::OpenSession { id },
+                PendingSessionAction::LoadMemoryPresence => {
+                    Effect::LoadMemoryPresence { session: id }
+                }
+                PendingSessionAction::SideRequest { question, cancel } => Effect::SideRequest {
+                    session: id,
+                    question,
+                    cancel,
+                },
+                PendingSessionAction::RunSubtask {
+                    backend,
+                    agent,
+                    task,
+                } => Effect::RunSubtask {
+                    session: id,
+                    backend,
+                    agent,
+                    task,
+                },
+                PendingSessionAction::RunWorkflow {
+                    name,
+                    path,
+                    origin,
+                    arguments,
+                } => Effect::RunWorkflow {
+                    session: id,
+                    name,
+                    path,
+                    origin,
+                    arguments,
+                },
+            };
+            Box::pin(execute_one(follow_up, state, handles)).await;
+        }
+        Err(error) => match after {
+            PendingSessionAction::OpenHistory => match open_read_only(handles, &id).await {
+                Ok((blocks, model)) => {
+                    let _ = handles.engine_tx.send(EngineMessage::ReadOnlyLoaded {
+                        session: id,
+                        blocks,
+                        model,
+                    });
+                }
+                Err(_) => state.status_message = Some(error),
+            },
+            PendingSessionAction::LoadMemoryPresence => {
+                state.status_message = Some(error);
+                state.study = crate::modes::StudyPhase::Idle;
+            }
+            PendingSessionAction::SideRequest { .. } => {
+                let _ = handles.engine_tx.send(EngineMessage::BtwFinished {
+                    session: id,
+                    result: Err(error),
+                });
+            }
+            PendingSessionAction::Submit { .. }
+            | PendingSessionAction::RunSubtask { .. }
+            | PendingSessionAction::RunWorkflow { .. } => {
+                state.status_message = Some(error);
+            }
+        },
+    }
+}
+
+fn spawn_session_open(
+    id: &str,
+    after: PendingSessionAction,
+    handles: &Handles,
+) -> Result<(), String> {
+    let pending = handles.prepare_open_session(id)?;
+    let open_id = id.to_owned();
+    tokio::spawn(async move {
+        let result = crate::engine::SessionBridge::open(
+            &pending.workspace_root,
+            pending.project,
+            &pending.session_id,
+            pending.capabilities,
+            pending.engine_tx.clone(),
+        )
+        .await;
+        let _ = pending.engine_tx.send(EngineMessage::SessionOpened(Box::new(
+            SessionOpened {
+                id: open_id,
+                result,
+                after,
+            },
+        )));
+    });
     Ok(())
 }
 
@@ -61,8 +169,12 @@ async fn execute(effects: Vec<Effect>, state: &mut AppState, handles: &mut Handl
 async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles) {
     match effect {
         Effect::Submit { session, text } => {
-            if let Err(error) = handles.open_session(&session).await {
-                state.status_message = Some(error);
+            if !handles.bridges.contains_key(&session) {
+                if let Err(error) =
+                    spawn_session_open(&session, PendingSessionAction::Submit { text }, handles)
+                {
+                    state.status_message = Some(error);
+                }
                 return;
             }
             if let Some(bridge) = handles.bridges.get(&session) {
@@ -80,18 +192,20 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             }
         }
         Effect::OpenSession { id } => {
-            if let Err(error) = handles.open_session(&id).await {
-                // A session another runner owns (a running child, another
-                // process) opens read-only instead of failing.
-                match open_read_only(handles, &id).await {
-                    Ok((blocks, model)) => {
-                        let _ = handles.engine_tx.send(EngineMessage::ReadOnlyLoaded {
-                            session: id,
-                            blocks,
-                            model,
-                        });
+            if !handles.bridges.contains_key(&id) {
+                if let Err(error) =
+                    spawn_session_open(&id, PendingSessionAction::OpenHistory, handles)
+                {
+                    match open_read_only(handles, &id).await {
+                        Ok((blocks, model)) => {
+                            let _ = handles.engine_tx.send(EngineMessage::ReadOnlyLoaded {
+                                session: id,
+                                blocks,
+                                model,
+                            });
+                        }
+                        Err(_) => state.status_message = Some(error),
                     }
-                    Err(_) => state.status_message = Some(error),
                 }
                 return;
             }
@@ -168,9 +282,15 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             }
         }
         Effect::LoadMemoryPresence { session } => {
-            if let Err(error) = handles.open_session(&session).await {
-                state.status_message = Some(error);
-                state.study = crate::modes::StudyPhase::Idle;
+            if !handles.bridges.contains_key(&session) {
+                if let Err(error) = spawn_session_open(
+                    &session,
+                    PendingSessionAction::LoadMemoryPresence,
+                    handles,
+                ) {
+                    state.status_message = Some(error);
+                    state.study = crate::modes::StudyPhase::Idle;
+                }
                 return;
             }
             let present = match handles.bridges.get(&session) {
@@ -191,12 +311,13 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
         }
         Effect::RevokeGrant(entry) => {
             let session_grants = active_session_grants(handles, state);
-            let result = match session_grants {
-                Some(session_grants) => {
-                    config::revoke_grant(&handles.project_grants, &session_grants, &entry).await
-                }
-                None => Err("no active session for session grants".to_owned()),
-            };
+            let result = config::revoke_grant(
+                &handles.project_grants,
+                &handles.project_trust,
+                session_grants.as_ref(),
+                &entry,
+            )
+            .await;
             let _ = handles.engine_tx.send(EngineMessage::GrantRevoked(result));
         }
         Effect::StoreApiKey { provider, key } => {
@@ -255,8 +376,18 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
         Effect::LoadConfig => {
             let keys = config_keys(handles);
             let grants = match active_session_grants(handles, state) {
-                Some(session_grants) => config::load_grants(&handles.project_grants, &session_grants).await,
-                None => config::load_project_grants(&handles.project_grants).await,
+                Some(session_grants) => {
+                    config::load_grants(
+                        &handles.project_grants,
+                        &handles.project_trust,
+                        &session_grants,
+                    )
+                    .await
+                }
+                None => {
+                    config::load_project_grants(&handles.project_grants, &handles.project_trust)
+                        .await
+                }
             };
             #[cfg(feature = "bundled")]
             let sandbox_range = match state.tabs.active_id().and_then(|id| handles.bridges.get(id)) {
@@ -293,8 +424,16 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             let _ = handles.engine_tx.send(EngineMessage::PlanWritten(result));
         }
         Effect::SideRequest { session, question, cancel } => {
-            if let Err(error) = handles.open_session(&session).await {
-                let _ = handles.engine_tx.send(EngineMessage::BtwFinished { session, result: Err(error) });
+            if !handles.bridges.contains_key(&session) {
+                if let Err(error) = spawn_session_open(
+                    &session,
+                    PendingSessionAction::SideRequest { question, cancel },
+                    handles,
+                ) {
+                    let _ = handles
+                        .engine_tx
+                        .send(EngineMessage::BtwFinished { session, result: Err(error) });
+                }
                 return;
             }
             let Some(bridge) = handles.bridges.get(&session) else {
@@ -387,8 +526,18 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             let _ = handles.engine_tx.send(EngineMessage::WorkflowsLoaded(files));
         }
         Effect::RunSubtask { session, backend, agent, task } => {
-            if let Err(error) = handles.open_session(&session).await {
-                state.status_message = Some(error);
+            if !handles.bridges.contains_key(&session) {
+                if let Err(error) = spawn_session_open(
+                    &session,
+                    PendingSessionAction::RunSubtask {
+                        backend,
+                        agent,
+                        task,
+                    },
+                    handles,
+                ) {
+                    state.status_message = Some(error);
+                }
                 return;
             }
             let Some(bridge) = handles.bridges.get(&session) else {
@@ -415,8 +564,19 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             });
         }
         Effect::RunWorkflow { session, name, path, origin, arguments } => {
-            if let Err(error) = handles.open_session(&session).await {
-                state.status_message = Some(error);
+            if !handles.bridges.contains_key(&session) {
+                if let Err(error) = spawn_session_open(
+                    &session,
+                    PendingSessionAction::RunWorkflow {
+                        name,
+                        path,
+                        origin,
+                        arguments,
+                    },
+                    handles,
+                ) {
+                    state.status_message = Some(error);
+                }
                 return;
             }
             let Some(bridge) = handles.bridges.get(&session) else {
@@ -435,30 +595,30 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                     return;
                 }
             };
-            if origin == lh_core::WorkflowOrigin::Project {
-                let decider = crate::engine::InteractiveTrustDecider { engine_tx: tx.clone() };
-                let store = lh_core::bootstrap::open_trust_store(handles.project.clone());
-                match lh_core::ensure_workflow_trusted(&store, &decider, &name, &source, now_ms()).await {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        let _ = tx.send(EngineMessage::WorkflowFinished {
-                            session,
-                            result: Err(rust_i18n::t!("app.workflow_trust_refused", name = name.as_str()).to_string()),
-                        });
-                        return;
-                    }
-                    Err(error) => {
-                        let _ = tx.send(EngineMessage::WorkflowFinished {
-                            session,
-                            result: Err(error.to_string()),
-                        });
-                        return;
-                    }
-                }
-            }
+            let trust_store = handles.project_trust.clone();
             let (arguments, budget_tokens) = parse_workflow_arguments(&arguments);
             state.status_message = Some(rust_i18n::t!("app.workflow_progress", name = name.as_str(), phase = "").to_string());
             tokio::spawn(async move {
+                if origin == lh_core::WorkflowOrigin::Project {
+                    let decider = crate::engine::InteractiveTrustDecider { engine_tx: tx.clone() };
+                    match lh_core::ensure_workflow_trusted(&trust_store, &decider, &name, &source, now_ms()).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            let _ = tx.send(EngineMessage::WorkflowFinished {
+                                session,
+                                result: Err(rust_i18n::t!("app.workflow_trust_refused", name = name.as_str()).to_string()),
+                            });
+                            return;
+                        }
+                        Err(error) => {
+                            let _ = tx.send(EngineMessage::WorkflowFinished {
+                                session,
+                                result: Err(error.to_string()),
+                            });
+                            return;
+                        }
+                    }
+                }
                 let result = runner
                     .run_workflow(&name, origin, &source, arguments, budget_tokens, None, now_ms())
                     .await

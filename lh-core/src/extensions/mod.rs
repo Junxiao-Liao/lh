@@ -1,4 +1,5 @@
 pub mod capability;
+pub mod install;
 pub mod lua;
 pub mod manifest;
 
@@ -7,10 +8,20 @@ mod loader;
 mod strings;
 
 pub use error::ExtensionError;
+pub use install::{
+    GitSource, InstallError, InstallRecord, InstallScope, InstallSource, InstallSourceKind,
+    InstallStore, ListedExtension, ScaffoldFile, ScaffoldPlan,
+};
 pub use loader::{FailClosedTrust, LoadedExtension, LoadedExtensions, TrustDecider};
+pub use manifest::TrustRecord;
 
 pub(crate) use loader::load;
 
 pub(crate) fn register_project(models: &mut toasty::ModelSet) {
     manifest::trust::register(models);
+    install::register(models);
+}
+
+pub(crate) fn register_user(models: &mut toasty::ModelSet) {
+    install::register(models);
 }

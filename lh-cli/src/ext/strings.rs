@@ -1,0 +1,11 @@
+pub const USAGE: &str = "ext.usage";
+pub const SCAFFOLDED: &str = "ext.scaffolded";
+pub const INSTALLED: &str = "ext.installed";
+pub const REMOVED: &str = "ext.removed";
+pub const NONE: &str = "ext.none";
+pub const USER_HEADING: &str = "ext.user_heading";
+pub const PROJECT_HEADING: &str = "ext.project_heading";
+pub const MISSING_VALUE: &str = "ext.missing_value";
+pub const UNKNOWN_OPTION: &str = "ext.unknown_option";
+pub const UNEXPECTED_ARG: &str = "ext.unexpected_arg";
+pub const UNKNOWN_SUBCOMMAND: &str = "ext.unknown_subcommand";

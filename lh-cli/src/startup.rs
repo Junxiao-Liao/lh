@@ -27,13 +27,23 @@ use crate::{
     theme::{ThemeKey, active_theme},
 };
 
+pub struct PendingSessionOpen {
+    pub workspace_root: PathBuf,
+    pub project: bootstrap::ProjectDatabase,
+    pub session_id: SessionId,
+    pub capabilities: lh_core::SessionCapabilities,
+    pub engine_tx: mpsc::UnboundedSender<EngineMessage>,
+}
+
 pub struct Handles {
     pub workspace_root: PathBuf,
     pub home: PathBuf,
+    pub explicit_extensions: Vec<PathBuf>,
     pub project: bootstrap::ProjectDatabase,
     pub writer: ConfigurationWriter,
     pub auto_study: AutoStudyStore,
     pub project_grants: lh_core::ProjectGrantStore,
+    pub project_trust: lh_core::TrustStore,
     pub credentials: CredentialStore,
     pub catalog: lh_core::CatalogFetcher,
     pub catalog_store: lh_core::CatalogStore,
@@ -47,24 +57,33 @@ pub struct Handles {
 }
 
 impl Handles {
-    /// Opens a session bridge on demand. The model must be configured; an
-    /// unset model is an actionable error rather than a silent failure.
-    pub async fn open_session(&mut self, id: &str) -> Result<(), String> {
-        if self.bridges.contains_key(id) {
-            return Ok(());
-        }
+    pub fn prepare_open_session(&self, id: &str) -> Result<PendingSessionOpen, String> {
         let session_id = SessionId::new(id).map_err(|error| error.to_string())?;
         let model = self
             .default_model
             .clone()
             .ok_or_else(|| "no model configured; use /login then /model".to_owned())?;
         let capabilities = self.capabilities(&session_id, &model)?;
-        let bridge = SessionBridge::open(
-            &self.workspace_root,
-            self.project.clone(),
-            &session_id,
+        Ok(PendingSessionOpen {
+            workspace_root: self.workspace_root.clone(),
+            project: self.project.clone(),
+            session_id,
             capabilities,
-            self.engine_tx.clone(),
+            engine_tx: self.engine_tx.clone(),
+        })
+    }
+
+    pub async fn open_session(&mut self, id: &str) -> Result<(), String> {
+        if self.bridges.contains_key(id) {
+            return Ok(());
+        }
+        let pending = self.prepare_open_session(id)?;
+        let bridge = SessionBridge::open(
+            &pending.workspace_root,
+            pending.project,
+            &pending.session_id,
+            pending.capabilities,
+            pending.engine_tx,
         )
         .await?;
         self.bridges.insert(id.to_owned(), bridge);
@@ -139,7 +158,13 @@ impl Handles {
             reviewer: Arc::new(reviewer),
             answerer: Arc::new(InteractiveAnswerer::new(self.engine_tx.clone())),
             tools,
-            extensions: None,
+            extensions: Some(lh_core::ExtensionRequest {
+                home: self.home.clone(),
+                explicit_paths: self.explicit_extensions.clone(),
+                trust: Arc::new(crate::engine::InteractiveTrustDecider {
+                    engine_tx: self.engine_tx.clone(),
+                }),
+            }),
             events: Arc::new(ChannelEventSink::new(id.as_str(), self.engine_tx.clone())),
             model: model.to_owned(),
             thinking: self.thinking,
@@ -159,6 +184,7 @@ impl Handles {
 
 pub async fn initialize(
     engine_tx: mpsc::UnboundedSender<EngineMessage>,
+    explicit_extensions: Vec<PathBuf>,
 ) -> Result<(AppState, Handles), String> {
     let start = std::env::current_dir().map_err(|error| error.to_string())?;
     let workspace_root = lh_core::resolve_workspace_root(&start).map_err(|error| error.to_string())?;
@@ -175,7 +201,7 @@ pub async fn initialize(
         &workspace_root,
         &home,
         &project,
-        &[],
+        &explicit_extensions,
         &FailClosedTrust,
         Arc::new(AtomicBool::new(false)),
         now_ms(),
@@ -257,13 +283,16 @@ pub async fn initialize(
     };
 
     let project_grants = bootstrap::open_project_grants(project.clone());
+    let project_trust = bootstrap::open_trust_store(project.clone());
     let handles = Handles {
         workspace_root,
         home,
+        explicit_extensions,
         project,
         writer,
         auto_study: auto_study_store,
         project_grants,
+        project_trust,
         credentials,
         catalog,
         catalog_store,

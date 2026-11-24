@@ -125,6 +125,36 @@ pub enum EngineMessage {
         summary: String,
         answer: oneshot::Sender<bool>,
     },
+    SessionOpened(Box<SessionOpened>),
+}
+
+pub struct SessionOpened {
+    pub id: String,
+    pub result: Result<crate::engine::SessionBridge, String>,
+    pub after: PendingSessionAction,
+}
+
+pub enum PendingSessionAction {
+    Submit {
+        text: String,
+    },
+    OpenHistory,
+    LoadMemoryPresence,
+    SideRequest {
+        question: String,
+        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    },
+    RunSubtask {
+        backend: String,
+        agent: String,
+        task: String,
+    },
+    RunWorkflow {
+        name: String,
+        path: std::path::PathBuf,
+        origin: lh_core::WorkflowOrigin,
+        arguments: String,
+    },
 }
 
 #[derive(Clone, Debug)]

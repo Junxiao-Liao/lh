@@ -39,14 +39,16 @@ pub use agents::keys::{
     SubagentsDefaultModelKey, SubagentsGeneralEnabledKey, SubagentsMaxConcurrentKey,
     SubagentsModelsExploreKey, SubagentsModelsGeneralKey,
 };
-pub use extensions::manifest::TrustStore;
+pub use extensions::manifest::{TrustRecord, TrustStore};
 pub use configuration::{
     Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, FamilyField,
     KeyEntry, KeyFamily, SharedConfiguration, WriteScope,
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::{
-    ExtensionError, FailClosedTrust, LoadedExtension, LoadedExtensions, TrustDecider,
+    ExtensionError, FailClosedTrust, GitSource, InstallError, InstallRecord, InstallScope,
+    InstallSource, InstallSourceKind, InstallStore, ListedExtension, LoadedExtension,
+    LoadedExtensions, ScaffoldFile, ScaffoldPlan, TrustDecider,
     capability::{CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration},
 };
 pub use input_admission::InputAdmissionError;

@@ -92,7 +92,7 @@ fn progress_events_update_the_status_and_the_result_lands_in_the_transcript() {
 }
 
 #[test]
-fn a_trust_prompt_opens_the_overlay_and_enter_answers() {
+fn a_trust_prompt_starts_on_deny_and_up_enter_allows() {
     let mut state = common::test_state();
     let (answer, mut response) = tokio::sync::oneshot::channel();
     engine(&mut state, EngineMessage::TrustPrompt {
@@ -101,6 +101,17 @@ fn a_trust_prompt_opens_the_overlay_and_enter_answers() {
         answer,
     });
     assert!(matches!(state.overlay, Some(Overlay::Trust { .. })));
+    key(&mut state, Key::Enter);
+    assert!(!response.try_recv().unwrap());
+    assert!(state.overlay.is_none());
+
+    let (answer, mut response) = tokio::sync::oneshot::channel();
+    engine(&mut state, EngineMessage::TrustPrompt {
+        name: "workflow:review".to_owned(),
+        summary: "workflow review".to_owned(),
+        answer,
+    });
+    key(&mut state, Key::Up);
     key(&mut state, Key::Enter);
     assert!(response.try_recv().unwrap());
     assert!(state.overlay.is_none());

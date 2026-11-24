@@ -18,6 +18,7 @@ pub mod config;
 pub mod context;
 pub mod diff;
 pub mod engine;
+pub mod ext;
 pub mod help;
 pub mod keymap;
 pub mod layout;

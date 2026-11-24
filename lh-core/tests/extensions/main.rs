@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod authoring;
+
 use std::{
     collections::VecDeque,
     fs,

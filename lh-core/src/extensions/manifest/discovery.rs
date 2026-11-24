@@ -52,7 +52,12 @@ fn extension_directories(root: &Path) -> Vec<PathBuf> {
     };
     let mut directories: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.is_dir())
+        .filter(|path| {
+            path.is_dir()
+                && !path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+        })
         .collect();
     directories.sort();
     directories
@@ -71,7 +76,7 @@ fn load_one(directory: PathBuf, source: SourceKind) -> Result<DiscoveredExtensio
         })?;
     let manifest = schema::parse(&text).map_err(|error| ExtensionError::Manifest {
         name: name.clone(),
-        detail: error.to_string(),
+        detail: format!("{}: {error}", manifest_path.display()),
     })?;
     Ok(DiscoveredExtension {
         directory,

@@ -1,12 +1,17 @@
-//! Grant listing and revocation over the core stores. The listing reads decoded
-//! grant records, not storage columns, so a command grant shows its argument
-//! prefix rather than an encoded key.
+use lh_core::{
+    GrantColumns, GrantId, GrantKind, ProjectGrantStore, SessionGrants, StoredGrantScope,
+    TrustRecord, TrustStore,
+};
 
-use lh_core::{GrantColumns, GrantId, GrantKind, ProjectGrantStore, SessionGrants, StoredGrantScope};
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GrantTarget {
+    Grant(GrantId),
+    Trust(String),
+}
 
 #[derive(Clone, Debug)]
 pub struct GrantEntry {
-    pub id: GrantId,
+    pub target: GrantTarget,
     pub scope: StoredGrantScope,
     pub label: String,
 }
@@ -18,11 +23,15 @@ pub fn scope_label(scope: StoredGrantScope) -> &'static str {
     }
 }
 
-pub async fn load_grants(project: &ProjectGrantStore, session: &SessionGrants) -> Vec<GrantEntry> {
-    let mut entries = load_project_grants(project).await;
+pub async fn load_grants(
+    project: &ProjectGrantStore,
+    trust: &TrustStore,
+    session: &SessionGrants,
+) -> Vec<GrantEntry> {
+    let mut entries = load_project_grants(project, trust).await;
     if let Ok(rows) = session.grants().await {
         entries.extend(rows.into_iter().map(|row| GrantEntry {
-            id: row.id,
+            target: GrantTarget::Grant(row.id),
             scope: StoredGrantScope::Session,
             label: grant_label(&row.columns),
         }));
@@ -30,13 +39,23 @@ pub async fn load_grants(project: &ProjectGrantStore, session: &SessionGrants) -
     entries
 }
 
-pub async fn load_project_grants(project: &ProjectGrantStore) -> Vec<GrantEntry> {
+pub async fn load_project_grants(
+    project: &ProjectGrantStore,
+    trust: &TrustStore,
+) -> Vec<GrantEntry> {
     let mut entries = Vec::new();
     if let Ok(rows) = project.grants().await {
         entries.extend(rows.into_iter().map(|row| GrantEntry {
-            id: row.id,
+            target: GrantTarget::Grant(row.id),
             scope: StoredGrantScope::Project,
             label: grant_label(&row.columns),
+        }));
+    }
+    if let Ok(records) = trust.list().await {
+        entries.extend(records.into_iter().map(|record| GrantEntry {
+            target: GrantTarget::Trust(record.name.clone()),
+            scope: StoredGrantScope::Project,
+            label: trust_label(&record),
         }));
     }
     entries
@@ -44,19 +63,33 @@ pub async fn load_project_grants(project: &ProjectGrantStore) -> Vec<GrantEntry>
 
 pub async fn revoke_grant(
     project: &ProjectGrantStore,
-    session: &SessionGrants,
+    trust: &TrustStore,
+    session: Option<&SessionGrants>,
     entry: &GrantEntry,
 ) -> Result<(), String> {
-    match entry.scope {
-        StoredGrantScope::Project => project
-            .revoke(entry.id)
+    match (&entry.target, entry.scope) {
+        (GrantTarget::Trust(name), _) => trust
+            .revoke(name)
+            .await
+            .map(|_| ())
+            .map_err(|error| error.to_string()),
+        (GrantTarget::Grant(id), StoredGrantScope::Project) => project
+            .revoke(*id)
             .await
             .map_err(|error| error.to_string()),
-        StoredGrantScope::Session => session
-            .revoke(entry.id)
-            .await
-            .map_err(|error| error.to_string()),
+        (GrantTarget::Grant(id), StoredGrantScope::Session) => match session {
+            Some(session) => session
+                .revoke(*id)
+                .await
+                .map_err(|error| error.to_string()),
+            None => Err("no active session for session grants".to_owned()),
+        },
     }
+}
+
+pub fn trust_label(record: &TrustRecord) -> String {
+    let short_len = record.source_hash.len().min(12);
+    format!("trust: {} ({})", record.name, &record.source_hash[..short_len])
 }
 
 pub fn grant_label(columns: &GrantColumns) -> String {
