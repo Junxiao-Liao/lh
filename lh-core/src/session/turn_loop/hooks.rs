@@ -14,6 +14,7 @@ use crate::{
         lua::RuntimeError,
     },
     session::turn_loop::engine::SessionEngine,
+    session_debug_log::{DebugEventKind, SessionDebugLog},
     tools::ToolResult,
 };
 
@@ -35,7 +36,7 @@ pub(super) async fn session_start(engine: &SessionEngine) {
             "session_id": engine.session_id,
             "workspace_root": engine.workspace_root.display().to_string(),
         });
-        dispatch(extension, "session-start", payload).await;
+        dispatch(extension, "session-start", payload, &engine.debug_log).await;
     }
 }
 
@@ -50,7 +51,7 @@ pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
             continue;
         }
         let payload = turn_payload(engine, turn_index);
-        dispatch(extension, "turn-start", payload).await;
+        dispatch(extension, "turn-start", payload, &engine.debug_log).await;
     }
 }
 
@@ -65,7 +66,7 @@ pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize) {
             continue;
         }
         let payload = turn_payload(engine, turn_index);
-        dispatch(extension, "turn-end", payload).await;
+        dispatch(extension, "turn-end", payload, &engine.debug_log).await;
     }
 }
 
@@ -90,7 +91,9 @@ pub(super) async fn before_tool_call(
             "arguments": arguments,
             "mode": engine.approval.mode().as_str(),
         });
-        if let Some(Json::String(reason)) = dispatch(extension, "before-tool-call", payload).await {
+        if let Some(Json::String(reason)) =
+            dispatch(extension, "before-tool-call", payload, &engine.debug_log).await
+        {
             return Some(reason);
         }
     }
@@ -113,7 +116,7 @@ pub(super) async fn after_tool_result(
             "tool_name": tool_name,
             "outcome": format!("{:?}", result.execution_outcome).to_lowercase(),
         });
-        dispatch(extension, "after-tool-result", payload).await;
+        dispatch(extension, "after-tool-result", payload, &engine.debug_log).await;
     }
 }
 
@@ -147,13 +150,18 @@ pub(super) async fn session_end(engine: &SessionEngine) {
     for extension in &engine.extensions.extensions {
         if extension.hooks.contains(&HookKind::SessionEnd) {
             let payload = json!({"session_id": engine.session_id});
-            dispatch(extension, "session-end", payload).await;
+            dispatch(extension, "session-end", payload, &engine.debug_log).await;
         }
         extension.runtime.close().await;
     }
 }
 
-async fn dispatch(extension: &LoadedExtension, event: &str, payload: Json) -> Option<Json> {
+async fn dispatch(
+    extension: &LoadedExtension,
+    event: &str,
+    payload: Json,
+    debug_log: &SessionDebugLog,
+) -> Option<Json> {
     let mut effects = EffectDispatcher::new(vec![], None);
     match extension
         .runtime
@@ -163,11 +171,28 @@ async fn dispatch(extension: &LoadedExtension, event: &str, payload: Json) -> Op
         Ok(value) => Some(value),
         Err(RuntimeError::Disabled) => None,
         Err(RuntimeError::Handler(message)) => {
+            debug_log.record(
+                crate::tools::tasks::current_timestamp(),
+                DebugEventKind::Error {
+                    operation: "extension_hook".to_owned(),
+                    context: Some(format!("{}:{event}", extension.name)),
+                    message: message.clone(),
+                },
+            );
             eprintln!("[extension] {} {event} failed: {message}", extension.name);
             None
         }
         Err(error) => {
-            eprintln!("[extension] {} {event} failed: {error}", extension.name);
+            let message = error.to_string();
+            debug_log.record(
+                crate::tools::tasks::current_timestamp(),
+                DebugEventKind::Error {
+                    operation: "extension_hook".to_owned(),
+                    context: Some(format!("{}:{event}", extension.name)),
+                    message: message.clone(),
+                },
+            );
+            eprintln!("[extension] {} {event} failed: {message}", extension.name);
             extension.runtime.close().await;
             None
         }

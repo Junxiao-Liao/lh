@@ -398,3 +398,7 @@ Return a bounded final report: what changed (paths), what was verified (checks a
 "workflows.invalid_arguments" = "invalid workflow arguments: %{detail}"
 "workflows.run_not_found" = "workflow run %{run_id} is not recorded in this session"
 "workflows.invalid_model" = "invalid model reference %{value}: expected provider/model"
+
+"debug_log.invalid_max_bytes" = "invalid debug_log.max_bytes %{value}: expected a positive whole number"
+"debug_log.invalid_max_files" = "invalid debug_log.max_files %{value}: expected a non-negative whole number"
+"debug_log.write_failed" = "warning: session debug log write failed for %{path}: %{error}"

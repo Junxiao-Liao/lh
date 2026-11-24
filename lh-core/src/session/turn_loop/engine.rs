@@ -15,6 +15,7 @@ use crate::{
         ChildAssembly, ChildDatabaseOpener, ChildRegistry, ChildSlots, RequestUsages, Session,
         SessionOwnership,
     },
+    session_debug_log::SessionDebugLog,
     session_events::EventSink,
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
@@ -110,6 +111,7 @@ pub struct SessionEngine {
     pub(super) parent_usage: Option<RequestUsages>,
     pub(super) workspace_root: PathBuf,
     pub(super) session_id: String,
+    pub(super) debug_log: Arc<SessionDebugLog>,
     pub(super) session_started: AtomicBool,
     #[cfg(feature = "sandbox")]
     pub(super) sandbox: Arc<crate::sandbox::SessionSandbox>,
@@ -192,6 +194,7 @@ impl SessionEngine {
             provider_factory,
         } = capabilities;
         let session_id = database.id().as_str().to_owned();
+        let debug_log = SessionDebugLog::new(&workspace_root, &session_id, configuration.clone());
         let plan = SessionPlan::new(&database);
         let plan_writer: Arc<dyn PlanWriter> =
             Arc::new(PlanUpdates::new(plan.clone(), Arc::clone(&events)));
@@ -233,13 +236,16 @@ impl SessionEngine {
                     let home = std::env::var_os("HOME")
                         .map(PathBuf::from)
                         .unwrap_or_else(|| workspace_root.clone());
-                    Arc::new(SessionSandbox::new(
-                        workspace_root.clone(),
-                        session_id.clone(),
-                        sandbox_cache_directory(&home),
-                        configuration.clone(),
-                        grants,
-                    ))
+                    Arc::new(
+                        SessionSandbox::new(
+                            workspace_root.clone(),
+                            session_id.clone(),
+                            sandbox_cache_directory(&home),
+                            configuration.clone(),
+                            grants,
+                        )
+                        .with_debug_log(Arc::clone(&debug_log)),
+                    )
                 }
             };
             (
@@ -253,14 +259,17 @@ impl SessionEngine {
             Arc::new(HostBashExecutor) as Arc<dyn BashExecutor>,
             Arc::new(HostFileAccess) as Arc<dyn FileAccess>,
         );
-        let tasks = Arc::new(TaskRegistry::new(
-            &database,
-            &workspace_root,
-            &session_id,
-            bash_executor,
-            Arc::clone(&events),
-            configuration.clone(),
-        ));
+        let tasks = Arc::new(
+            TaskRegistry::new(
+                &database,
+                &workspace_root,
+                &session_id,
+                bash_executor,
+                Arc::clone(&events),
+                configuration.clone(),
+            )
+            .with_debug_log(Arc::clone(&debug_log)),
+        );
         if allowed("bash") {
             tools.register(Arc::new(BashTool::new(&workspace_root, Arc::clone(&tasks))));
         }
@@ -275,17 +284,20 @@ impl SessionEngine {
             )));
         }
         if allowed("edit") {
-            tools.register(Arc::new(EditTool::new(
-                &workspace_root,
-                &session_id,
-                configuration.clone(),
-                full_reads.clone(),
-                write_locks.clone(),
-                snapshots.clone(),
-                apply_provider.unwrap_or_else(|| Arc::clone(&provider)),
-                apply_model.unwrap_or_else(|| model.clone()),
-                file_access.clone(),
-            )));
+            tools.register(Arc::new(
+                EditTool::new(
+                    &workspace_root,
+                    &session_id,
+                    configuration.clone(),
+                    full_reads.clone(),
+                    write_locks.clone(),
+                    snapshots.clone(),
+                    apply_provider.unwrap_or_else(|| Arc::clone(&provider)),
+                    apply_model.unwrap_or_else(|| model.clone()),
+                    file_access.clone(),
+                )
+                .with_debug_log(Arc::clone(&debug_log)),
+            ));
         }
         if allowed("write") {
             tools.register(Arc::new(WriteTool::new(
@@ -315,7 +327,8 @@ impl SessionEngine {
             let gate = ApprovalGate::new(&workspace_root, &database, project_grants.clone())
                 .with_reviewer(Arc::clone(&reviewer))
                 .with_answerer(Arc::clone(&answerer))
-                .with_configuration(configuration.clone());
+                .with_configuration(configuration.clone())
+                .with_debug_log(Arc::clone(&debug_log));
             Arc::new(match &child {
                 Some(child) => gate.with_policy(child.policy),
                 None => gate,
@@ -344,10 +357,11 @@ impl SessionEngine {
                     #[cfg(feature = "sandbox")]
                     sandbox: Arc::clone(&sandbox),
                 };
-                Some(Arc::new(ChildRegistry::new(
+                Some(Arc::new(ChildRegistry::with_debug_log(
                     &database,
                     assembly,
                     ChildSlots::process(),
+                    Arc::clone(&debug_log),
                 )))
             }
             _ => None,
@@ -402,6 +416,7 @@ impl SessionEngine {
             parent_usage: child.map(|child| child.parent_usage),
             workspace_root,
             session_id,
+            debug_log,
             session_started: AtomicBool::new(false),
             #[cfg(feature = "sandbox")]
             sandbox,

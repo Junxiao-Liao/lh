@@ -8,8 +8,9 @@ use std::sync::Arc;
 use tokio::sync::oneshot;
 
 use crate::{
+    session_debug_log::DebugEventKind,
     session_events::{SessionEvent, TaskDisposition, TaskId, TaskState},
-    tools::{RawExit, RawRun, results::{DEFAULT_OUTPUT_LIMITS, OutputTail}},
+    tools::{ExecutionLocation, RawExit, RawRun, results::{DEFAULT_OUTPUT_LIMITS, OutputTail}},
 };
 
 use super::{
@@ -88,6 +89,20 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
         task: summary,
         notification: text.clone(),
     });
+    let location = match registry.location() {
+        ExecutionLocation::Host => "host",
+        ExecutionLocation::Sandbox => "sandbox",
+    };
+    registry.debug_log().record(
+        now,
+        DebugEventKind::TaskLifecycle {
+            task_id: task_id.as_str().to_owned(),
+            disposition: disposition.as_str().to_owned(),
+            phase: state.as_str().to_owned(),
+            exit_code,
+            location: Some(location.to_owned()),
+        },
+    );
     if !terminating && state != TaskState::Interrupted {
         let _ = registry.admit_notification(&text, now).await;
     }

@@ -22,6 +22,7 @@ use crate::{
     configuration::{ConfigurationKey, SharedConfiguration},
     input_admission::InputAdmission,
     project_state::{session_output_directory, session_output_recorded_path},
+    session_debug_log::{DebugEventKind, SessionDebugLog},
     session_events::{EventSink, SessionEvent, TaskDisposition, TaskId, TaskState, TaskSummary},
     store::{SessionDatabase, TimestampMs},
     tools::{
@@ -139,6 +140,7 @@ pub struct TaskRegistry {
     queue: Mutex<VecDeque<TaskId>>,
     watchdog_running: AtomicBool,
     shutting_down: AtomicBool,
+    debug_log: Arc<SessionDebugLog>,
 }
 
 impl TaskRegistry {
@@ -164,7 +166,17 @@ impl TaskRegistry {
             queue: Mutex::new(VecDeque::new()),
             watchdog_running: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
+            debug_log: SessionDebugLog::noop(),
         }
+    }
+
+    pub fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
+        self.debug_log = debug_log;
+        self
+    }
+
+    pub(crate) fn debug_log(&self) -> &SessionDebugLog {
+        &self.debug_log
     }
 
     pub fn location(&self) -> ExecutionLocation {
@@ -178,7 +190,20 @@ impl TaskRegistry {
     }
 
     pub async fn reconcile_interrupted(&self, now: TimestampMs) -> Result<usize, BackgroundTaskError> {
-        self.store.reconcile_interrupted(now).await
+        let count = self.store.reconcile_interrupted(now).await?;
+        if count > 0 {
+            self.debug_log.record(
+                now,
+                DebugEventKind::TaskLifecycle {
+                    task_id: format!("reconciled:{count}"),
+                    disposition: "background".to_owned(),
+                    phase: "reconciled".to_owned(),
+                    exit_code: None,
+                    location: Some(location_name(self.location()).to_owned()),
+                },
+            );
+        }
+        Ok(count)
     }
 
     pub async fn active(&self) -> Result<Vec<TaskSummary>, BackgroundTaskError> {
@@ -334,6 +359,16 @@ impl TaskRegistry {
         self.events.emit(SessionEvent::BackgroundTaskStarted {
             task: record.summary(),
         });
+        self.debug_log.record(
+            now,
+            DebugEventKind::TaskLifecycle {
+                task_id: record.task_id.as_str().to_owned(),
+                disposition: record.disposition.as_str().to_owned(),
+                phase: "detached".to_owned(),
+                exit_code: None,
+                location: Some(location_name(self.location()).to_owned()),
+            },
+        );
         self.ensure_watchdog();
         let registry = Arc::clone(self);
         let task_id = task_id.clone();
@@ -399,6 +434,16 @@ impl TaskRegistry {
             task: record.summary(),
         });
         if queued {
+            self.debug_log.record(
+                start.now,
+                DebugEventKind::TaskLifecycle {
+                    task_id: start.task_id.as_str().to_owned(),
+                    disposition: start.disposition.as_str().to_owned(),
+                    phase: "queued".to_owned(),
+                    exit_code: None,
+                    location: Some(location_name(self.location()).to_owned()),
+                },
+            );
             if let Some(entry) = self
                 .live
                 .lock()
@@ -452,7 +497,17 @@ impl TaskRegistry {
                 self.store
                     .set_state(&task_id, TaskState::Running, None, Some(current_timestamp()), None)
                     .await?;
-                self.events.emit(SessionEvent::BackgroundTaskUpdated { task: summary });
+                self.events.emit(SessionEvent::BackgroundTaskUpdated { task: summary.clone() });
+                self.debug_log.record(
+                    current_timestamp(),
+                    DebugEventKind::TaskLifecycle {
+                        task_id: task_id.as_str().to_owned(),
+                        disposition: summary.disposition.as_str().to_owned(),
+                        phase: "running".to_owned(),
+                        exit_code: None,
+                        location: Some(location_name(self.location()).to_owned()),
+                    },
+                );
                 self.ensure_watchdog();
                 let registry = Arc::clone(self);
                 let watch_id = task_id.clone();
@@ -487,6 +542,26 @@ impl TaskRegistry {
                 task: record.summary(),
                 notification: String::new(),
             });
+            self.debug_log.record(
+                current_timestamp(),
+                DebugEventKind::TaskLifecycle {
+                    task_id: task_id.as_str().to_owned(),
+                    disposition: record.disposition.as_str().to_owned(),
+                    phase: state.as_str().to_owned(),
+                    exit_code: None,
+                    location: Some(location_name(self.location()).to_owned()),
+                },
+            );
+        }
+        if let RawExit::SpawnFailed { source } = exit {
+            self.debug_log.record(
+                current_timestamp(),
+                DebugEventKind::Error {
+                    operation: "task_spawn".to_owned(),
+                    context: Some(task_id.as_str().to_owned()),
+                    message: source.to_string(),
+                },
+            );
         }
         Ok(())
     }
@@ -747,6 +822,13 @@ impl TaskRegistry {
 
     pub(crate) async fn mark_stall_notified(&self, task_id: &TaskId) -> Result<(), BackgroundTaskError> {
         self.store.mark_stall_notified(task_id).await
+    }
+}
+
+fn location_name(location: ExecutionLocation) -> &'static str {
+    match location {
+        ExecutionLocation::Host => "host",
+        ExecutionLocation::Sandbox => "sandbox",
     }
 }
 

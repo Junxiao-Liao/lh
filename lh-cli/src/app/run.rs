@@ -532,6 +532,10 @@ fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
     handles
         .shared_configuration
         .replace(configuration.clone());
+    let now = now_ms();
+    for bridge in handles.bridges.values() {
+        bridge.runner().observe_mode(now);
+    }
     state.mode = lh_core::ApprovalModeKey::resolve(configuration)
         .resolved_for_variant(cfg!(feature = "bundled"))
         .as_str()
@@ -566,6 +570,8 @@ fn config_keys(handles: &Handles) -> Vec<KeyRow> {
         "subagents.general.enabled",
         "subagents.max_concurrent",
         "workflows.default_model",
+        "debug_log.max_bytes",
+        "debug_log.max_files",
     ];
     let mut rows: Vec<KeyRow> = names
         .iter()

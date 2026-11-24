@@ -9,6 +9,8 @@ use crate::{
     configuration::SharedConfiguration,
     project_state::{session_output_directory, session_output_recorded_path},
     provider::{Provider, ToolCall},
+    session_debug_log::{CacheOutcome, DebugEventKind, SessionDebugLog},
+    store::TimestampMs,
     tools::{
         Action, Decision, ExecutionLocation, PathWriteAction, Tool, ToolCallContext,
         edit::{
@@ -41,6 +43,7 @@ pub struct EditTool {
     apply_provider: Arc<dyn Provider>,
     apply_model: String,
     file_access: Arc<dyn FileAccess>,
+    debug_log: Arc<SessionDebugLog>,
 }
 
 impl EditTool {
@@ -66,7 +69,13 @@ impl EditTool {
             apply_provider,
             apply_model,
             file_access,
+            debug_log: SessionDebugLog::noop(),
         }
+    }
+
+    pub fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
+        self.debug_log = debug_log;
+        self
     }
 }
 
@@ -258,7 +267,7 @@ impl EditTool {
         }
         let mut prepared = Vec::new();
         for target in targets {
-            match self.prepare(call, target).await {
+            match self.prepare(call, target, context.now).await {
                 Ok(file) => prepared.push(file),
                 Err(result) => return *result,
             }
@@ -326,7 +335,12 @@ impl EditTool {
             .unwrap_or_else(|_| resolved.display().to_string())
     }
 
-    async fn prepare(&self, call: &ToolCall, target: Target) -> Result<Prepared, Box<ToolResult>> {
+    async fn prepare(
+        &self,
+        call: &ToolCall,
+        target: Target,
+        now: TimestampMs,
+    ) -> Result<Prepared, Box<ToolResult>> {
         let bytes = match self.read_existing(&target.resolved).await {
             Ok(bytes) => bytes,
             Err(message) => {
@@ -403,17 +417,63 @@ impl EditTool {
                     &original.text,
                     skeleton,
                 );
-                let response = self
-                    .apply_provider
-                    .complete(&request)
-                    .await
-                    .map_err(|error| {
-                        edit_result::failed(
+                let apply_start = std::time::Instant::now();
+                let response = match self.apply_provider.complete(&request).await {
+                    Ok(response) => {
+                        let usage = response.usage;
+                        self.debug_log.record(
+                            now,
+                            DebugEventKind::ProviderRequested {
+                                purpose: "apply".to_owned(),
+                                model: self.apply_model.clone(),
+                                duration_ms: apply_start.elapsed().as_millis() as u64,
+                                outcome: "completed".to_owned(),
+                                uncached_input_tokens: usage.map(|u| u.uncached_input),
+                                cache_read_tokens: usage.map(|u| u.cache_read),
+                                cache_write_tokens: usage.map(|u| u.cache_write),
+                                output_tokens: usage.map(|u| u.output),
+                                reasoning_tokens: usage.and_then(|u| u.reasoning),
+                                cache_outcome: CacheOutcome::from_counts(
+                                    usage.is_some(),
+                                    usage.map(|u| u.cache_read),
+                                ),
+                                error_kind: None,
+                            },
+                        );
+                        response
+                    }
+                    Err(error) => {
+                        self.debug_log.record(
+                            now,
+                            DebugEventKind::ProviderRequested {
+                                purpose: "apply".to_owned(),
+                                model: self.apply_model.clone(),
+                                duration_ms: apply_start.elapsed().as_millis() as u64,
+                                outcome: "failed".to_owned(),
+                                uncached_input_tokens: None,
+                                cache_read_tokens: None,
+                                cache_write_tokens: None,
+                                output_tokens: None,
+                                reasoning_tokens: None,
+                                cache_outcome: CacheOutcome::Unavailable,
+                                error_kind: Some(format!("{:?}", error.kind).to_lowercase()),
+                            },
+                        );
+                        self.debug_log.record(
+                            now,
+                            DebugEventKind::Error {
+                                operation: "edit_apply".to_owned(),
+                                context: Some(target.display.clone()),
+                                message: error.to_string(),
+                            },
+                        );
+                        return Err(Box::new(edit_result::failed(
                             call,
                             target.display.clone(),
                             t!(EDIT_APPLY_FAILED, detail = error.to_string()).to_string(),
-                        )
-                    })?;
+                        )));
+                    }
+                };
                 let merged = response.text.and_then(|text| lazy::merged_content(&text));
                 match merged {
                     Some(text) => text.replace("\r\n", "\n"),

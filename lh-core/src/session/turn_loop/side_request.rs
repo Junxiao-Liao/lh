@@ -13,6 +13,7 @@ use tokio::sync::mpsc::{self, UnboundedSender};
 use crate::{
     entry_tree::EntryOrdinal,
     provider::{ModelMessage, ModelStreamEvent, ProviderErrorKind, Usage},
+    session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::RequestKind,
     store::TimestampMs,
 };
@@ -103,16 +104,22 @@ pub async fn run(
     let streamed = *last_usage
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (outcome, usage) = match result {
-        Ok(response) => (
-            Ok(SideAnswer {
-                text: response.text,
-                usage: response.usage.or(streamed),
-                duration_ms,
-                cancelled: false,
-            }),
-            response.usage.or(streamed),
-        ),
+    let (outcome, usage, log_outcome, error_kind, error_message) = match result {
+        Ok(response) => {
+            let final_usage = response.usage.or(streamed);
+            (
+                Ok(SideAnswer {
+                    text: response.text,
+                    usage: final_usage,
+                    duration_ms,
+                    cancelled: false,
+                }),
+                final_usage,
+                "completed",
+                None,
+                None,
+            )
+        }
         Err(error) if error.kind == ProviderErrorKind::Cancelled => (
             Ok(SideAnswer {
                 text: None,
@@ -121,12 +128,52 @@ pub async fn run(
                 cancelled: true,
             }),
             streamed,
+            "cancelled",
+            Some("cancelled".to_owned()),
+            None,
         ),
-        Err(error) => (Err(TurnLoopError::Provider(error)), streamed),
+        Err(error) => {
+            let kind = Some(format!("{:?}", error.kind).to_lowercase());
+            let message = error.to_string();
+            (
+                Err(TurnLoopError::Provider(error)),
+                streamed,
+                "failed",
+                kind,
+                Some(message),
+            )
+        }
     };
+    let recorded_at = now();
+    engine.debug_log.record(
+        recorded_at,
+        DebugEventKind::ProviderRequested {
+            purpose: "side".to_owned(),
+            model: model.clone(),
+            duration_ms,
+            outcome: log_outcome.to_owned(),
+            uncached_input_tokens: usage.map(|u| u.uncached_input),
+            cache_read_tokens: usage.map(|u| u.cache_read),
+            cache_write_tokens: usage.map(|u| u.cache_write),
+            output_tokens: usage.map(|u| u.output),
+            reasoning_tokens: usage.and_then(|u| u.reasoning),
+            cache_outcome: CacheOutcome::from_counts(usage.is_some(), usage.map(|u| u.cache_read)),
+            error_kind,
+        },
+    );
+    if let Some(message) = error_message {
+        engine.debug_log.record(
+            recorded_at,
+            DebugEventKind::Error {
+                operation: "provider_side".to_owned(),
+                context: Some(model.clone()),
+                message,
+            },
+        );
+    }
     engine
         .usage
-        .record(RequestKind::Side, &model, None, usage, duration_ms, now())
+        .record(RequestKind::Side, &model, None, usage, duration_ms, recorded_at)
         .await
         .map_err(TurnLoopError::Session)?;
     outcome

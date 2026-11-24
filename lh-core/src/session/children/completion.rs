@@ -6,6 +6,7 @@
 use crate::{
     agents::{ChildRunResult, ChildSpawnRequest},
     project_state::session_output_recorded_path,
+    session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
     store::{SessionDatabase, SessionId, TimestampMs},
     tools::{
@@ -97,6 +98,20 @@ pub async fn finish(
         child: summary.clone(),
         notification: notification.clone(),
     });
+    inner.debug_log.record(
+        now,
+        DebugEventKind::ChildLifecycle {
+            child_id: child_id.as_str().to_owned(),
+            agent: summary.agent.clone(),
+            disposition: summary.disposition.as_str().to_owned(),
+            phase: state.as_str().to_owned(),
+            model: (!summary.model.is_empty()).then(|| summary.model.clone()),
+            external: matches!(
+                crate::agents::resolve_backend(&inner.assembly.configuration.get()),
+                crate::agents::DelegationBackend::External(_)
+            ),
+        },
+    );
     if !notification.is_empty()
         && let Ok(payload) = serde_json::to_string(&notification)
     {

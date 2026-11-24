@@ -17,6 +17,7 @@ pub(crate) mod request_construction;
 #[cfg(feature = "sandbox")]
 pub(crate) mod sandbox;
 pub(crate) mod session;
+pub(crate) mod session_debug_log;
 pub(crate) mod session_events;
 pub(crate) mod session_plan;
 pub(crate) mod store;
@@ -74,6 +75,7 @@ pub use session::{
         SessionRunner, SideAnswer, SubmitHandle, SubtaskOutcome, SubtaskRequest, TurnLoopError,
     },
 };
+pub use session_debug_log::{DebugLogMaxBytesKey, DebugLogMaxFilesKey};
 pub use session_events::{
     ChildAccess, ChildDisposition, ChildSummary, EventSink, NullEventSink, RequestKind,
     SessionEvent, TaskDisposition, TaskId, TaskState, TaskSummary, ToolOutcome, ToolProgress,
@@ -147,6 +149,9 @@ pub mod testing {
     }
     pub mod session_events {
         pub use crate::session_events::*;
+    }
+    pub mod session_debug_log {
+        pub use crate::session_debug_log::*;
     }
     pub mod session_plan {
         pub use crate::session_plan::*;

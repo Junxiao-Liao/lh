@@ -8,6 +8,7 @@ use rust_i18n::t;
 use crate::{
     configuration::{Configuration, SharedConfiguration},
     entry_tree::EntryOrdinal,
+    session_debug_log::{CacheOutcome, DebugEventKind, SessionDebugLog},
     store::{SessionDatabase, TimestampMs},
 };
 
@@ -28,6 +29,7 @@ use super::{
     policy::{self, GateOutcome, PolicyDecision},
     review_retry,
     reviewer::{FailClosedReviewer, ReviewRequest, Reviewer},
+    reviewer_keys::ReviewerModelKey,
     static_gate,
     strings::{
         ANSWER_UNAVAILABLE, AUDIT_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE,
@@ -49,6 +51,8 @@ pub struct ApprovalGate {
     configuration: SharedConfiguration,
     policy: ToolPolicy,
     notices: Mutex<Vec<String>>,
+    debug_log: Arc<SessionDebugLog>,
+    last_mode: Mutex<ApprovalMode>,
 }
 
 impl ApprovalGate {
@@ -68,6 +72,8 @@ impl ApprovalGate {
             configuration: SharedConfiguration::new(Configuration::default()),
             policy: ToolPolicy::Normal,
             notices: Mutex::new(Vec::new()),
+            debug_log: SessionDebugLog::noop(),
+            last_mode: Mutex::new(ApprovalMode::Manual),
         }
     }
 
@@ -85,6 +91,16 @@ impl ApprovalGate {
     /// every authorization, so a mode switch applies without reassembly.
     pub fn with_configuration(mut self, configuration: SharedConfiguration) -> Self {
         self.configuration = configuration;
+        let current = self.mode();
+        *self
+            .last_mode
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = current;
+        self
+    }
+
+    pub fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
+        self.debug_log = debug_log;
         self
     }
 
@@ -116,13 +132,37 @@ impl ApprovalGate {
             .resolved_for_variant(cfg!(feature = "sandbox"))
     }
 
+    pub fn observe_mode(&self, source: &str, now: TimestampMs) -> ApprovalMode {
+        let current = self.mode();
+        let previous = {
+            let mut last = self
+                .last_mode
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let prev = *last;
+            *last = current;
+            prev
+        };
+        if current != previous {
+            self.debug_log.record(
+                now,
+                DebugEventKind::ModeChanged {
+                    from: previous.as_str().to_owned(),
+                    to: current.as_str().to_owned(),
+                    source: source.to_owned(),
+                },
+            );
+        }
+        current
+    }
+
     pub async fn authorize(
         &self,
         action: &Action,
         call_entry: EntryOrdinal,
         now: TimestampMs,
     ) -> Decision {
-        let mode = self.mode();
+        let mode = self.observe_mode("approval_gate", now);
         let prepared = self.prepare(action);
         if let Some(reason_key) = child_policy::denial(self.policy, action, prepared.gate_outcome) {
             return self
@@ -207,7 +247,7 @@ impl ApprovalGate {
             recent_paths: &[],
             recent_hosts: &[],
         };
-        let Some(verdict) = self.review_with_retries(&request).await else {
+        let Some(verdict) = self.review_with_retries(&request, now).await else {
             return self
                 .deny(
                     call_entry,
@@ -250,16 +290,77 @@ impl ApprovalGate {
     /// A failed review is retried with exponential backoff; an exhausted
     /// schedule fails closed with a notice naming the broken reviewer model,
     /// never a silent rejection the user cannot see.
-    async fn review_with_retries(&self, request: &ReviewRequest<'_>) -> Option<Verdict> {
+    async fn review_with_retries(
+        &self,
+        request: &ReviewRequest<'_>,
+        now: TimestampMs,
+    ) -> Option<Verdict> {
+        let model = ReviewerModelKey::resolve(&self.configuration.get())
+            .map(|reference| reference.as_str().to_owned())
+            .unwrap_or_else(|| "unavailable".to_owned());
         let mut retry = 0;
         loop {
+            let started = std::time::Instant::now();
             match self.reviewer.review(request).await {
-                Ok(verdict) => return Some(verdict),
-                Err(_) if retry < review_retry::MAX_RETRIES => {
+                Ok(verdict) => {
+                    self.debug_log.record(
+                        now,
+                        DebugEventKind::ProviderRequested {
+                            purpose: "reviewer".to_owned(),
+                            model,
+                            duration_ms: started.elapsed().as_millis() as u64,
+                            outcome: "completed".to_owned(),
+                            uncached_input_tokens: None,
+                            cache_read_tokens: None,
+                            cache_write_tokens: None,
+                            output_tokens: None,
+                            reasoning_tokens: None,
+                            cache_outcome: CacheOutcome::Unavailable,
+                            error_kind: None,
+                        },
+                    );
+                    return Some(verdict);
+                }
+                Err(error) if retry < review_retry::MAX_RETRIES => {
+                    self.debug_log.record(
+                        now,
+                        DebugEventKind::Error {
+                            operation: "approval_reviewer_retry".to_owned(),
+                            context: Some(format!("{model} retry={retry}")),
+                            message: error.to_string(),
+                        },
+                    );
                     tokio::time::sleep(review_retry::retry_delay(retry)).await;
                     retry += 1;
                 }
-                Err(_) => return None,
+                Err(error) => {
+                    let duration_ms = started.elapsed().as_millis() as u64;
+                    self.debug_log.record(
+                        now,
+                        DebugEventKind::ProviderRequested {
+                            purpose: "reviewer".to_owned(),
+                            model: model.clone(),
+                            duration_ms,
+                            outcome: "failed".to_owned(),
+                            uncached_input_tokens: None,
+                            cache_read_tokens: None,
+                            cache_write_tokens: None,
+                            output_tokens: None,
+                            reasoning_tokens: None,
+                            cache_outcome: CacheOutcome::Unavailable,
+                            error_kind: Some("review_error".to_owned()),
+                        },
+                    );
+                    self.debug_log.record(
+                        now,
+                        DebugEventKind::Error {
+                            operation: "approval_reviewer".to_owned(),
+                            context: Some(model),
+                            message: error.to_string(),
+                        },
+                    );
+                    return None;
+                }
             }
         }
     }
@@ -537,6 +638,7 @@ impl ApprovalGate {
         reason: Option<&str>,
         now: TimestampMs,
     ) -> Decision {
+        let mode = self.mode();
         let record = NewApprovalDecision {
             call_entry,
             action_kind: action.kind().to_owned(),
@@ -546,9 +648,9 @@ impl ApprovalGate {
             outcome: AuditOutcome::Allowed.as_str().to_owned(),
             grant_scope: basis.grant_scope().map(|scope| scope.as_str().to_owned()),
         };
-        match self.decisions.record(&record, now).await {
+        let decision = match self.decisions.record(&record, now).await {
             Ok(_) => Decision::Allowed { basis },
-            Err(_) if self.mode() == ApprovalMode::Yolo => {
+            Err(_) if mode == ApprovalMode::Yolo => {
                 self.notices
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -558,7 +660,9 @@ impl ApprovalGate {
             Err(_) => Decision::Denied {
                 reason: t!(AUDIT_UNAVAILABLE).to_string(),
             },
-        }
+        };
+        self.log_decision(call_entry, action, mode, &record, &decision, now);
+        decision
     }
 
     async fn deny(
@@ -569,6 +673,7 @@ impl ApprovalGate {
         reason: String,
         now: TimestampMs,
     ) -> Decision {
+        let mode = self.mode();
         let record = NewApprovalDecision {
             call_entry,
             action_kind: action.kind().to_owned(),
@@ -578,12 +683,47 @@ impl ApprovalGate {
             outcome: AuditOutcome::Denied.as_str().to_owned(),
             grant_scope: None,
         };
-        match self.decisions.record(&record, now).await {
+        let decision = match self.decisions.record(&record, now).await {
             Ok(_) => Decision::Denied { reason },
             Err(_) => Decision::Denied {
                 reason: t!(AUDIT_UNAVAILABLE).to_string(),
             },
-        }
+        };
+        self.log_decision(call_entry, action, mode, &record, &decision, now);
+        decision
+    }
+
+    fn log_decision(
+        &self,
+        call_entry: EntryOrdinal,
+        action: &Action,
+        mode: ApprovalMode,
+        record: &NewApprovalDecision,
+        decision: &Decision,
+        now: TimestampMs,
+    ) {
+        let outcome = match decision {
+            Decision::Allowed { .. } => "allowed",
+            Decision::Denied { .. } => "denied",
+        };
+        let location = match action.location() {
+            ExecutionLocation::Host => "host",
+            ExecutionLocation::Sandbox => "sandbox",
+        };
+        self.debug_log.record(
+            now,
+            DebugEventKind::ApprovalDecided {
+                call_entry: call_entry.0,
+                action_kind: record.action_kind.clone(),
+                resource: record.resource.clone(),
+                location: location.to_owned(),
+                mode: mode.as_str().to_owned(),
+                verdict: record.verdict.clone(),
+                outcome: outcome.to_owned(),
+                grant_scope: record.grant_scope.clone(),
+                reason: record.reason.clone(),
+            },
+        );
     }
 }
 

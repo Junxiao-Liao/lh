@@ -18,6 +18,7 @@ use crate::{
         render_catalog_section, render_memory_section, render_plan_section,
     },
     session::{SessionMetadata, UsageTotals, ensure_title, usage_totals},
+    session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent, ToolOutcome, ToolProgress},
     session_plan::PlanEntry,
     store::TimestampMs,
@@ -177,7 +178,22 @@ impl SessionRunner {
                 return Ok(completed);
             }
             super::hooks::turn_start(&self.engine, turn_index).await;
-            match self.run_turn(claimed, now).await? {
+            self.engine.approval.observe_mode("turn_start", now());
+            let turn = match self.run_turn(claimed, now).await {
+                Ok(turn) => turn,
+                Err(error) => {
+                    self.engine.debug_log.record(
+                        now(),
+                        DebugEventKind::Error {
+                            operation: "run_turn".to_owned(),
+                            context: Some(format!("turn_index={turn_index}")),
+                            message: error.to_string(),
+                        },
+                    );
+                    return Err(error);
+                }
+            };
+            match turn {
                 Some(turn) => {
                     super::hooks::turn_end(&self.engine, turn_index).await;
                     turn_index += 1;
@@ -258,6 +274,12 @@ impl SessionRunner {
             .is_some_and(|children| children.detach_foreground())
     }
 
+    /// Checks whether configuration changed the permission mode and logs the
+    /// transition into the session debug log.
+    pub fn observe_mode(&self, now: TimestampMs) {
+        self.engine.approval.observe_mode("configuration", now);
+    }
+
     /// The active child runs for the footer, newest first.
     pub async fn children(&self) -> Vec<crate::session_events::ChildSummary> {
         match &self.engine.children {
@@ -312,9 +334,18 @@ impl SessionRunner {
     /// interaction boundaries; a failure is visible but never kills the turn.
     async fn rebuild_memory(&self) {
         if let Err(error) = self.engine.memory.rebuild().await {
-            self.engine.events.emit(SessionEvent::MemoryRebuildFailed {
-                message: error.to_string(),
-            });
+            let message = error.to_string();
+            self.engine.debug_log.record(
+                crate::tools::tasks::current_timestamp(),
+                DebugEventKind::Error {
+                    operation: "memory_rebuild".to_owned(),
+                    context: None,
+                    message: message.clone(),
+                },
+            );
+            self.engine
+                .events
+                .emit(SessionEvent::MemoryRebuildFailed { message });
         }
     }
 
@@ -366,7 +397,58 @@ impl SessionRunner {
                 text,
                 tool_calls,
                 usage,
-            } = response.map_err(TurnLoopError::Provider)?;
+            } = match response {
+                Ok(response) => {
+                    let usage = response.usage;
+                    self.engine.debug_log.record(
+                        now(),
+                        DebugEventKind::ProviderRequested {
+                            purpose: "turn".to_owned(),
+                            model: request.model.clone(),
+                            duration_ms,
+                            outcome: "completed".to_owned(),
+                            uncached_input_tokens: usage.map(|u| u.uncached_input),
+                            cache_read_tokens: usage.map(|u| u.cache_read),
+                            cache_write_tokens: usage.map(|u| u.cache_write),
+                            output_tokens: usage.map(|u| u.output),
+                            reasoning_tokens: usage.and_then(|u| u.reasoning),
+                            cache_outcome: CacheOutcome::from_counts(
+                                usage.is_some(),
+                                usage.map(|u| u.cache_read),
+                            ),
+                            error_kind: None,
+                        },
+                    );
+                    response
+                }
+                Err(error) => {
+                    self.engine.debug_log.record(
+                        now(),
+                        DebugEventKind::ProviderRequested {
+                            purpose: "turn".to_owned(),
+                            model: request.model.clone(),
+                            duration_ms,
+                            outcome: "failed".to_owned(),
+                            uncached_input_tokens: None,
+                            cache_read_tokens: None,
+                            cache_write_tokens: None,
+                            output_tokens: None,
+                            reasoning_tokens: None,
+                            cache_outcome: CacheOutcome::Unavailable,
+                            error_kind: Some(format!("{:?}", error.kind).to_lowercase()),
+                        },
+                    );
+                    self.engine.debug_log.record(
+                        now(),
+                        DebugEventKind::Error {
+                            operation: "provider_turn".to_owned(),
+                            context: Some(request.model.clone()),
+                            message: error.to_string(),
+                        },
+                    );
+                    return Err(TurnLoopError::Provider(error));
+                }
+            };
             self.engine
                 .usage
                 .record(
@@ -475,6 +557,14 @@ impl SessionRunner {
                     operation: call.arguments.clone(),
                 });
                 let tool_start = now();
+                self.engine.debug_log.record(
+                    tool_start,
+                    DebugEventKind::ToolDispatched {
+                        entry_ordinal: entry.ordinal.0,
+                        call_id: call.call_id.clone(),
+                        tool_name: call.tool_name.clone(),
+                    },
+                );
                 let mut result = if let Some(reason) =
                     super::hooks::before_tool_call(&self.engine, &call.tool_name, &call.arguments)
                         .await
@@ -512,6 +602,8 @@ impl SessionRunner {
                     )
                     .await
                     .map_err(TurnLoopError::EntryTree)?;
+                let result_ts = now();
+                let tool_duration_ms = result_ts.0.saturating_sub(tool_start.0).max(0) as u64;
                 self.engine.events.emit(SessionEvent::ToolResultStored {
                     ordinal: result_entry.ordinal,
                     call_id: result.call_id.clone(),
@@ -519,8 +611,29 @@ impl SessionRunner {
                     outcome: tool_outcome(&result),
                     bounded_output: result.bounded_output.clone(),
                     output_file: result.output_file.as_ref().map(|file| file.path.clone()),
-                    duration_ms: now().0.saturating_sub(tool_start.0).max(0) as u64,
+                    duration_ms: tool_duration_ms,
                 });
+                self.engine.debug_log.record(
+                    result_ts,
+                    DebugEventKind::ToolCompleted {
+                        entry_ordinal: result_entry.ordinal.0,
+                        call_id: result.call_id.clone(),
+                        tool_name: result.tool_name.clone(),
+                        location: match result.execution_location {
+                            ExecutionLocation::Host => "host".to_owned(),
+                            ExecutionLocation::Sandbox => "sandbox".to_owned(),
+                        },
+                        outcome: tool_outcome_name(&result).to_owned(),
+                        effect_outcome: effect_outcome_name(result.effect_outcome).to_owned(),
+                        exit_code: result.exit_code,
+                        termination: result.termination.map(termination_name).map(str::to_owned),
+                        output_file_id: result
+                            .output_file
+                            .as_ref()
+                            .map(|file| file.output_file_id.as_str().to_owned()),
+                        duration_ms: tool_duration_ms,
+                    },
+                );
                 leaf = result_entry.ordinal;
                 if matches!(result.termination, Some(Termination::Interrupted)) {
                     interrupted = true;
@@ -954,6 +1067,35 @@ fn tool_outcome(result: &ToolResult) -> ToolOutcome {
         ExecutionOutcome::Failed => ToolOutcome::Failed,
         ExecutionOutcome::Rejected => ToolOutcome::Rejected,
         ExecutionOutcome::Unknown => ToolOutcome::Unknown,
+    }
+}
+
+fn tool_outcome_name(result: &ToolResult) -> &'static str {
+    match tool_outcome(result) {
+        ToolOutcome::Completed => "completed",
+        ToolOutcome::Running => "running",
+        ToolOutcome::Failed => "failed",
+        ToolOutcome::Rejected => "rejected",
+        ToolOutcome::Interrupted => "interrupted",
+        ToolOutcome::Unknown => "unknown",
+    }
+}
+
+fn effect_outcome_name(outcome: EffectOutcome) -> &'static str {
+    match outcome {
+        EffectOutcome::None => "none",
+        EffectOutcome::Committed => "committed",
+        EffectOutcome::Partial => "partial",
+        EffectOutcome::Possible => "possible",
+        EffectOutcome::Unknown => "unknown",
+    }
+}
+
+fn termination_name(termination: Termination) -> &'static str {
+    match termination {
+        Termination::TimedOut { .. } => "timed_out",
+        Termination::Interrupted => "interrupted",
+        Termination::Signaled { .. } => "signaled",
     }
 }
 

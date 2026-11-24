@@ -15,7 +15,11 @@ use std::{
 use microsandbox::{NetworkPolicy, Sandbox};
 use tokio::sync::Mutex;
 
-use crate::configuration::SharedConfiguration;
+use crate::{
+    configuration::SharedConfiguration,
+    session_debug_log::{DebugEventKind, SessionDebugLog},
+    tools::tasks::current_timestamp,
+};
 
 use super::{
     access_grants::AccessGrants,
@@ -49,6 +53,7 @@ pub struct SessionSandbox {
     once: Mutex<OnceSet>,
     last_range: RwLock<Option<AccessRange>>,
     turn_settings: Mutex<Option<SandboxSettings>>,
+    debug_log: Arc<SessionDebugLog>,
 }
 
 impl SessionSandbox {
@@ -77,7 +82,13 @@ impl SessionSandbox {
             once: Mutex::new(OnceSet::default()),
             last_range: RwLock::new(None),
             turn_settings: Mutex::new(None),
+            debug_log: SessionDebugLog::noop(),
         }
+    }
+
+    pub fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
+        self.debug_log = debug_log;
+        self
     }
 
     /// Snapshot the configuration at a turn boundary so the whole turn uses a
@@ -155,12 +166,61 @@ impl SessionSandbox {
         } else {
             full.clone()
         };
+        let recreating = state.is_some();
         if let Some(old) = state.take() {
+            self.debug_log.record(
+                current_timestamp(),
+                DebugEventKind::SandboxLifecycle {
+                    phase: "recreating".to_owned(),
+                    cpus: Some(config.cpus),
+                    memory_mb: Some(config.memory_mb),
+                    disk_mb: Some(config.disk_mb),
+                    open_network: Some(config.open_network),
+                    detail: Some(config.image.clone()),
+                },
+            );
             let _ = old.sandbox.stop().await;
         }
-        super::runtime::ensure_backend(&self.cache_dir).await?;
-        let sandbox = build_sandbox(&sandbox_name(&self.session_id), &config).await?;
-        guest_boot::seed(&sandbox, &config.mounts.identity, &settings).await?;
+        if !recreating {
+            self.debug_log.record(
+                current_timestamp(),
+                DebugEventKind::SandboxLifecycle {
+                    phase: "starting".to_owned(),
+                    cpus: Some(config.cpus),
+                    memory_mb: Some(config.memory_mb),
+                    disk_mb: Some(config.disk_mb),
+                    open_network: Some(config.open_network),
+                    detail: Some(config.image.clone()),
+                },
+            );
+        }
+        let sandbox = match start_guest(&self.cache_dir, &self.session_id, &config, &settings).await
+        {
+            Ok(sandbox) => sandbox,
+            Err(error) => {
+                let detail = error.to_string();
+                self.debug_log.record(
+                    current_timestamp(),
+                    DebugEventKind::SandboxLifecycle {
+                        phase: "boot_failed".to_owned(),
+                        cpus: Some(config.cpus),
+                        memory_mb: Some(config.memory_mb),
+                        disk_mb: Some(config.disk_mb),
+                        open_network: Some(config.open_network),
+                        detail: Some(detail.clone()),
+                    },
+                );
+                self.debug_log.record(
+                    current_timestamp(),
+                    DebugEventKind::Error {
+                        operation: "sandbox_boot".to_owned(),
+                        context: Some(config.image.clone()),
+                        message: detail,
+                    },
+                );
+                return Err(error);
+            }
+        };
         let applied_full = if base_changed { base.clone() } else { full.clone() };
         *state = Some(GuestState {
             sandbox: sandbox.clone(),
@@ -168,6 +228,17 @@ impl SessionSandbox {
             full: applied_full,
         });
         self.set_range(&config);
+        self.debug_log.record(
+            current_timestamp(),
+            DebugEventKind::SandboxLifecycle {
+                phase: "started".to_owned(),
+                cpus: Some(config.cpus),
+                memory_mb: Some(config.memory_mb),
+                disk_mb: Some(config.disk_mb),
+                open_network: Some(config.open_network),
+                detail: Some(config.image.clone()),
+            },
+        );
         Ok(sandbox)
     }
 
@@ -204,7 +275,19 @@ impl SessionSandbox {
     /// Drop the handle after a detected VM death so the next call recreates.
     pub async fn invalidate(&self) {
         let mut state = self.state.lock().await;
-        *state = None;
+        if state.take().is_some() {
+            self.debug_log.record(
+                current_timestamp(),
+                DebugEventKind::SandboxLifecycle {
+                    phase: "invalidated".to_owned(),
+                    cpus: None,
+                    memory_mb: None,
+                    disk_mb: None,
+                    open_network: None,
+                    detail: None,
+                },
+            );
+        }
     }
 
     /// Stop the guest (session end or interrupt). No descendant survives.
@@ -212,6 +295,17 @@ impl SessionSandbox {
         let mut state = self.state.lock().await;
         if let Some(current) = state.take() {
             let _ = current.sandbox.stop().await;
+            self.debug_log.record(
+                current_timestamp(),
+                DebugEventKind::SandboxLifecycle {
+                    phase: "stopped".to_owned(),
+                    cpus: None,
+                    memory_mb: None,
+                    disk_mb: None,
+                    open_network: None,
+                    detail: None,
+                },
+            );
         }
         let mut once = self.once.lock().await;
         once.paths.clear();
@@ -253,6 +347,18 @@ impl SessionSandbox {
         let range = AccessRange::from_config(config, &self.workspace_root);
         *self.last_range.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(range);
     }
+}
+
+async fn start_guest(
+    cache_dir: &std::path::Path,
+    session_id: &str,
+    config: &GuestConfig,
+    settings: &SandboxSettings,
+) -> Result<Sandbox, SandboxError> {
+    super::runtime::ensure_backend(cache_dir).await?;
+    let sandbox = build_sandbox(&sandbox_name(session_id), config).await?;
+    guest_boot::seed(&sandbox, &config.mounts.identity, settings).await?;
+    Ok(sandbox)
 }
 
 fn sandbox_name(session_id: &str) -> String {

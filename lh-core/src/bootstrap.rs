@@ -17,7 +17,7 @@ use crate::{
         login::{Endpoints, OpenAiLogin},
     },
     session::{self, ReadOnlySession, SessionError, SessionOwnership, initialize, turn_loop},
-    session_plan,
+    session_debug_log, session_plan,
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
     tools::{approval, edit, results, tasks},
     workflows,
@@ -291,6 +291,7 @@ fn configuration_keys() -> Vec<KeyEntry> {
     keys.extend(provider::keys::config_keys());
     keys.extend(edit::config_keys());
     keys.extend(tasks::keys::config_keys());
+    keys.extend(session_debug_log::config_keys());
     #[cfg(feature = "sandbox")]
     keys.extend(crate::sandbox::keys::config_keys());
     keys

@@ -18,6 +18,7 @@ use lh_core::{
     Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, ContextReport,
     ContextSection, ContextSectionKind, Credential, CredentialStore,
     DatabaseError, DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest,
+    DebugLogMaxBytesKey, DebugLogMaxFilesKey,
     DecisionResponse, DecisionReviewer, DeclaredProvider, EditMode, EditModeKey, EgressAction,
     EffectOutcome, Endpoints,
     EntryKind, EntryOrdinal, EntryTreeError, EventSink, ExecutionLocation, ExecutionOutcome,

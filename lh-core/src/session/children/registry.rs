@@ -22,6 +22,7 @@ use crate::{
         ChildSpawner, DelegationBackend, builtin, keys::SubagentsMaxConcurrentKey, resolve_backend,
     },
     input_admission::InputAdmission,
+    session_debug_log::{DebugEventKind, SessionDebugLog},
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
     store::{SessionDatabase, SessionId, TimestampMs},
     tools::tasks::current_timestamp,
@@ -115,6 +116,7 @@ pub(super) struct Inner {
     pub events: Arc<dyn crate::session_events::EventSink>,
     pub assembly: ChildAssembly,
     pub slots: Arc<ChildSlots>,
+    pub debug_log: Arc<SessionDebugLog>,
     live: Mutex<HashMap<SessionId, LiveChild>>,
 }
 
@@ -145,6 +147,27 @@ impl ChildRegistry {
                 events,
                 assembly,
                 slots,
+                debug_log: SessionDebugLog::noop(),
+                live: Mutex::new(HashMap::new()),
+            }),
+        }
+    }
+
+    pub fn with_debug_log(
+        parent_database: &SessionDatabase,
+        assembly: ChildAssembly,
+        slots: Arc<ChildSlots>,
+        debug_log: Arc<SessionDebugLog>,
+    ) -> Self {
+        let events = Arc::clone(&assembly.events);
+        Self {
+            inner: Arc::new(Inner {
+                runs: ChildRuns::new(parent_database),
+                admission: InputAdmission::new(parent_database),
+                events,
+                assembly,
+                slots,
+                debug_log,
                 live: Mutex::new(HashMap::new()),
             }),
         }
@@ -169,7 +192,21 @@ impl ChildRegistry {
 
     /// A fresh owner reconciles records left active by a dead process.
     pub async fn reconcile(&self, now: TimestampMs) -> Result<usize, crate::agents::AgentsError> {
-        self.inner.runs.reconcile_interrupted(now).await
+        let count = self.inner.runs.reconcile_interrupted(now).await?;
+        if count > 0 {
+            self.inner.debug_log.record(
+                now,
+                DebugEventKind::ChildLifecycle {
+                    child_id: format!("reconciled:{count}"),
+                    agent: "all".to_owned(),
+                    disposition: "background".to_owned(),
+                    phase: "reconciled".to_owned(),
+                    model: None,
+                    external: false,
+                },
+            );
+        }
+        Ok(count)
     }
 }
 
@@ -218,6 +255,17 @@ impl ChildSpawner for ChildRegistry {
                     inner.events.emit(SessionEvent::ChildUpdated {
                         child: summary.clone(),
                     });
+                    inner.debug_log.record(
+                        now,
+                        DebugEventKind::ChildLifecycle {
+                            child_id: child_id.as_str().to_owned(),
+                            agent: summary.agent.clone(),
+                            disposition: summary.disposition.as_str().to_owned(),
+                            phase: "running".to_owned(),
+                            model: (!summary.model.is_empty()).then(|| summary.model.clone()),
+                            external,
+                        },
+                    );
                     if external {
                         external_runner::run(
                             &inner.assembly,
@@ -292,6 +340,17 @@ impl ChildSpawner for ChildRegistry {
                 self.inner.events.emit(SessionEvent::ChildUpdated {
                     child: entry.summary.clone(),
                 });
+                self.inner.debug_log.record(
+                    current_timestamp(),
+                    DebugEventKind::ChildLifecycle {
+                        child_id: entry.summary.child_id.as_str().to_owned(),
+                        agent: entry.summary.agent.clone(),
+                        disposition: entry.summary.disposition.as_str().to_owned(),
+                        phase: "detached".to_owned(),
+                        model: (!entry.summary.model.is_empty()).then(|| entry.summary.model.clone()),
+                        external: false,
+                    },
+                );
                 return true;
             }
         }
@@ -440,6 +499,17 @@ async fn prepare(
     inner.events.emit(SessionEvent::ChildStarted {
         child: summary.clone(),
     });
+    inner.debug_log.record(
+        request.now,
+        DebugEventKind::ChildLifecycle {
+            child_id: child_id.as_str().to_owned(),
+            agent: summary.agent.clone(),
+            disposition: summary.disposition.as_str().to_owned(),
+            phase: "queued".to_owned(),
+            model: (!summary.model.is_empty()).then(|| summary.model.clone()),
+            external: matches!(backend, DelegationBackend::External(_)),
+        },
+    );
     Ok((child_id, summary, interrupt, detach, completion_receiver))
 }
 
