@@ -181,6 +181,10 @@ pub fn open_project_grants(project: ProjectDatabase) -> approval::ProjectGrantSt
     approval::ProjectGrantStore::new(project.database)
 }
 
+pub fn open_auto_study_store(project: ProjectDatabase) -> approval::AutoStudyStore {
+    approval::AutoStudyStore::new(project.database)
+}
+
 /// The extension and workflow trust store over the shared project connection.
 pub fn open_trust_store(project: ProjectDatabase) -> extensions::manifest::TrustStore {
     extensions::manifest::TrustStore::new(project.database)

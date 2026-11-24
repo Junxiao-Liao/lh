@@ -184,7 +184,6 @@ pub enum Overlay {
     Help,
     Diff { diff: Diff, scroll: usize },
     Tree { entries: Vec<TreeEntry>, selection: crate::selection::Selection },
-    ThemePicker { selection: crate::selection::Selection },
     Plan(Box<crate::plans::PlanEditor>),
     Btw(Box<crate::btw::BtwOverlay>),
     Context { report: Box<lh_core::ContextReport>, scroll: usize },

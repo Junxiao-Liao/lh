@@ -18,15 +18,16 @@ pub struct KeyRow {
     pub name: String,
     pub value: String,
     pub source: Option<WriteScope>,
+    pub options: Option<Vec<String>>,
 }
 
-/// The sentinel row that opens the new-key flow; never a writable key.
 pub const ADD_KEY_ROW: &str = "+ add key";
 
 #[derive(Clone, Debug)]
 pub enum ConfigEdit {
     NewKey { editor: Editor },
     Value { key: String, editor: Editor },
+    Choice { key: String, selection: Selection },
     Scope { key: String, value: String, selection: Selection },
 }
 
@@ -77,7 +78,8 @@ impl ConfigSurface {
 
     pub fn move_up(&mut self) {
         match &mut self.edit {
-            Some(ConfigEdit::Scope { selection, .. }) => selection.move_up(),
+            Some(ConfigEdit::Choice { selection, .. })
+            | Some(ConfigEdit::Scope { selection, .. }) => selection.move_up(),
             _ => match self.view {
                 ConfigView::Keys => self.key_selection.move_up(),
                 ConfigView::Grants => self.grant_selection.move_up(),
@@ -87,7 +89,8 @@ impl ConfigSurface {
 
     pub fn move_down(&mut self) {
         match &mut self.edit {
-            Some(ConfigEdit::Scope { selection, .. }) => selection.move_down(),
+            Some(ConfigEdit::Choice { selection, .. })
+            | Some(ConfigEdit::Scope { selection, .. }) => selection.move_down(),
             _ => match self.view {
                 ConfigView::Keys => self.key_selection.move_down(),
                 ConfigView::Grants => self.grant_selection.move_down(),
@@ -101,10 +104,20 @@ impl ConfigSurface {
         }
         if let Some(index) = self.key_selection.selected_index() {
             let key = self.keys[index].name.clone();
-            let mut editor = Editor::new();
             if key == ADD_KEY_ROW {
-                self.edit = Some(ConfigEdit::NewKey { editor });
+                self.edit = Some(ConfigEdit::NewKey { editor: Editor::new() });
+            } else if let Some(options) = &self.keys[index].options
+                && !options.is_empty()
+            {
+                let mut selection = Selection::new(options.clone());
+                if let Some(position) = options.iter().position(|item| item == &self.keys[index].value) {
+                    for _ in 0..position {
+                        selection.move_down();
+                    }
+                }
+                self.edit = Some(ConfigEdit::Choice { key, selection });
             } else {
+                let mut editor = Editor::new();
                 editor.set_text(&self.keys[index].value);
                 self.edit = Some(ConfigEdit::Value { key, editor });
             }
@@ -116,6 +129,11 @@ impl ConfigSurface {
             Some(ConfigEdit::NewKey { editor }) | Some(ConfigEdit::Value { editor, .. }) => {
                 editor.insert(text);
             }
+            Some(ConfigEdit::Choice { selection, .. }) => {
+                let mut filter = selection.filter().to_owned();
+                filter.push_str(text);
+                selection.set_filter(&filter);
+            }
             _ => {}
         }
     }
@@ -125,14 +143,17 @@ impl ConfigSurface {
             Some(ConfigEdit::NewKey { editor }) | Some(ConfigEdit::Value { editor, .. }) => {
                 editor.backspace();
             }
+            Some(ConfigEdit::Choice { selection, .. }) => {
+                let mut filter = selection.filter().to_owned();
+                filter.pop();
+                selection.set_filter(&filter);
+            }
             _ => {}
         }
     }
 
-    /// Confirms the edited value. With a remembered scope it writes directly;
-    /// otherwise it opens the project/global scope selection.
     pub fn confirm_value(&mut self, remembered: Option<WriteScope>) -> ConfigOutcome {
-        let (key, editor) = match self.edit.take() {
+        let (key, value) = match self.edit.take() {
             Some(ConfigEdit::NewKey { editor }) => {
                 let key = editor.text().trim().to_owned();
                 if key.is_empty() {
@@ -144,10 +165,16 @@ impl ConfigSurface {
                 });
                 return ConfigOutcome::None;
             }
-            Some(ConfigEdit::Value { key, editor }) => (key, editor),
+            Some(ConfigEdit::Value { key, editor }) => (key, editor.text()),
+            Some(ConfigEdit::Choice { key, selection }) => {
+                let Some(value) = selection.selected_item().map(str::to_owned) else {
+                    self.edit = Some(ConfigEdit::Choice { key, selection });
+                    return ConfigOutcome::None;
+                };
+                (key, value)
+            }
             _ => return ConfigOutcome::None,
         };
-        let value = editor.text();
         match remembered {
             Some(scope) => ConfigOutcome::Write { key, value, scope },
             None => {

@@ -92,7 +92,8 @@ pub use workflows::{
 };
 pub use tools::{
     Action, Answer, AnswerError, Answerer, ApplyModelKey, ApprovalError, ApprovalMode,
-    ApprovalModeKey, ApprovalPrompt, AutoStudy, AutoStudyKey, BashTool, ChildReport, CommandAction,
+    ApprovalModeKey, ApprovalPrompt, AutoStudy, AutoStudyError, AutoStudyStore, BashTool,
+    ChildReport, CommandAction,
     DecisionReviewer, EditMode,
     EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,

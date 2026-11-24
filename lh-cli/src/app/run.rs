@@ -139,12 +139,15 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             }
         }
         Effect::WriteConfig { key, value, scope } => {
-            let result = handles
-                .writer
-                .set(&key, &value, scope, now_ms())
-                .await
-                .map(|_| rust_i18n::t!("config.saved", key = key.as_str(), scope = scope.as_str()).to_string())
-                .map_err(|error| error.to_string());
+            let result = write_config_key(
+                &mut handles.writer,
+                &handles.workspace_root,
+                &key,
+                &value,
+                scope,
+                now_ms(),
+            )
+            .await;
             refresh_config_state(state, handles);
             let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
         }
@@ -153,6 +156,16 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 state.status_message = Some(error.to_string());
             }
             refresh_config_state(state, handles);
+        }
+        Effect::DismissAutoStudy => {
+            match handles
+                .auto_study
+                .record(lh_core::AutoStudy::Never, now_ms())
+                .await
+            {
+                Ok(()) => state.auto_study = lh_core::AutoStudy::Never,
+                Err(error) => state.status_message = Some(error.to_string()),
+            }
         }
         Effect::LoadMemoryPresence { session } => {
             if let Err(error) = handles.open_session(&session).await {
@@ -365,13 +378,6 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
         Effect::Copy { text } => {
             let _ = copy_osc52(&text);
         }
-        Effect::RefreshTheme { name } => {
-            let (new_theme, diagnostic) = theme::active_theme(&handles.workspace_root, &name);
-            state.theme = new_theme;
-            state.status_message = diagnostic;
-            let scope = state.scope_policy.remembered().unwrap_or(WriteScope::Global);
-            let _ = handles.writer.set("theme", &name, scope, now_ms()).await;
-        }
         Effect::LoadAgents => {
             let agents = lh_core::all_catalog_entries(&handles.shared_configuration.get());
             let _ = handles.engine_tx.send(EngineMessage::AgentsLoaded(agents));
@@ -528,6 +534,39 @@ async fn open_read_only(handles: &Handles, id: &str) -> Result<(Vec<Block>, Stri
     Ok((entries_to_blocks(&entries), model))
 }
 
+pub async fn write_config_key(
+    writer: &mut lh_core::ConfigurationWriter,
+    workspace_root: &std::path::Path,
+    key: &str,
+    value: &str,
+    scope: WriteScope,
+    now: lh_core::TimestampMs,
+) -> Result<String, String> {
+    if key == "theme" {
+        theme::load_theme(workspace_root, value)?;
+    }
+    writer
+        .set(key, value, scope, now)
+        .await
+        .map(|_| {
+            rust_i18n::t!("config.saved", key = key, scope = scope.as_str()).to_string()
+        })
+        .map_err(|error| error.to_string())
+}
+
+pub fn refresh_theme_from_config(
+    state: &mut AppState,
+    workspace_root: &std::path::Path,
+    configuration: &lh_core::Configuration,
+) {
+    let configured = theme::ThemeKey::resolve(configuration);
+    let (new_theme, diagnostic) = theme::active_theme(workspace_root, &configured);
+    state.theme = new_theme;
+    if let Some(message) = diagnostic {
+        state.status_message = Some(message);
+    }
+}
+
 fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
     let configuration = handles.writer.configuration();
     handles
@@ -541,9 +580,9 @@ fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
         .resolved_for_variant(cfg!(feature = "bundled"))
         .as_str()
         .to_owned();
-    state.auto_study = lh_core::AutoStudyKey::resolve(configuration);
     state.reviewer_model_configured =
         lh_core::ReviewerModelKey::resolve(configuration).is_some();
+    refresh_theme_from_config(state, &handles.workspace_root, configuration);
     state.notifications_enabled = crate::notifications::NotificationsEnabledKey::resolve(configuration);
     state.keymap = crate::keymap::Keymap::defaults()
         .with_overrides(&crate::keymap::KeymapOverridesKey::resolve(configuration));
@@ -556,7 +595,6 @@ fn config_keys(handles: &Handles) -> Vec<KeyRow> {
     let configuration = handles.writer.configuration();
     let names = [
         "approval.mode",
-        "approval.auto_study",
         "approval.reviewer.model",
         "approval.reviewer.effort",
         "model",
@@ -581,6 +619,8 @@ fn config_keys(handles: &Handles) -> Vec<KeyRow> {
             name: name.to_string(),
             value: configuration.resolved_text(name).unwrap_or("").to_owned(),
             source: configuration.source(name),
+            options: (*name == "theme")
+                .then(|| theme::available_themes(&handles.workspace_root)),
         })
         .collect();
     for (name, value, source) in configuration.resolved_under(lh_core::EXTERNAL_PREFIX) {
@@ -588,12 +628,14 @@ fn config_keys(handles: &Handles) -> Vec<KeyRow> {
             name: name.to_owned(),
             value: value.to_owned(),
             source,
+            options: None,
         });
     }
     rows.push(KeyRow {
         name: crate::config::ADD_KEY_ROW.to_owned(),
         value: String::new(),
         source: None,
+        options: None,
     });
     rows
 }

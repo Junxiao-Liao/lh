@@ -8,7 +8,7 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
-    strings::{EDIT_PROMPT, EMPTY, GRANTS_VIEW, KEYS_VIEW, SCOPE_PROMPT, TITLE},
+    strings::{CHOICE_PROMPT, EDIT_PROMPT, EMPTY, GRANTS_VIEW, KEYS_VIEW, SCOPE_PROMPT, TITLE},
     surface::{ConfigEdit, ConfigSurface, ConfigView},
 };
 use crate::theme::Theme;
@@ -57,6 +57,22 @@ pub fn render(surface: &ConfigSurface, width: usize, theme: &Theme) -> Vec<Line<
                 format!("> {}", editor.text()),
                 Style::default().fg(theme.text),
             )));
+        }
+        Some(ConfigEdit::Choice { key, selection }) => {
+            lines.push(Line::from(Span::styled(
+                t!(CHOICE_PROMPT, key = key.as_str()).to_string(),
+                Style::default().fg(theme.text_muted),
+            )));
+            if !selection.filter().is_empty() {
+                lines.push(Line::from(Span::styled(
+                    format!("/ {}", selection.filter()),
+                    Style::default().fg(theme.text_faint),
+                )));
+            }
+            let focused = selection.selected_position();
+            for (position, (_, label)) in selection.visible().into_iter().enumerate() {
+                lines.push(selection_line(label, position == focused, theme));
+            }
         }
         Some(ConfigEdit::Scope { key, selection, .. }) => {
             lines.push(Line::from(Span::styled(

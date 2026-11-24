@@ -14,8 +14,6 @@ pub enum ArgShape {
     Selection,
     /// A selection first, then free-form text.
     ChoiceThenText,
-    /// A short name or the selector.
-    NameOrSelection,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -41,7 +39,6 @@ pub fn registry() -> Vec<Command> {
         Command { name: "btw", description_key: strings::BTW, args: ArgShape::Text },
         Command { name: "compact", description_key: strings::COMPACT, args: ArgShape::Text },
         Command { name: "context", description_key: strings::CONTEXT, args: ArgShape::None },
-        Command { name: "theme", description_key: strings::THEME, args: ArgShape::NameOrSelection },
         Command { name: "help", description_key: strings::HELP, args: ArgShape::None },
         Command { name: "copy", description_key: strings::COPY, args: ArgShape::None },
         Command { name: "learn-auto", description_key: strings::LEARN_AUTO, args: ArgShape::None },

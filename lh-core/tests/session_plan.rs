@@ -272,7 +272,14 @@ async fn the_plan_tool_round_trips_through_the_store_and_streams() {
     assert_eq!(updates[1], stored);
 
     let requests = provider.requests();
-    assert!(requests[0].tools.iter().any(|tool| tool.name == "plan"));
+    let plan_tool = requests[0]
+        .tools
+        .iter()
+        .find(|tool| tool.name == "plan")
+        .expect("plan tool must be registered");
+    assert!(plan_tool.description.contains("mark an entry in_progress when starting it"));
+    assert!(plan_tool.description.contains("at most one entry in_progress"));
+    assert!(plan_tool.description.contains("mark entries completed when done"));
     assert!(requests[0].system.iter().all(|section| !section.starts_with("Current session plan.")));
     assert!(requests[1].system[0].contains("- [pending] (high) survey"));
     assert!(requests[2].system[0].contains("- [completed] (high) survey"));

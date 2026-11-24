@@ -178,7 +178,13 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             Vec::new()
         }
         EngineMessage::ConfigLoaded { keys, grants, sandbox_range } => {
-            state.overlay = Some(Overlay::Config(Box::new(crate::config::ConfigSurface::new(keys, grants, sandbox_range))));
+            let previous_message = match &mut state.overlay {
+                Some(Overlay::Config(existing)) => existing.message.take(),
+                _ => None,
+            };
+            let mut surface = crate::config::ConfigSurface::new(keys, grants, sandbox_range);
+            surface.message = previous_message;
+            state.overlay = Some(Overlay::Config(Box::new(surface)));
             Vec::new()
         }
         EngineMessage::SubscriptionUrl { provider, url } => {
@@ -738,32 +744,6 @@ fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             state.overlay = Some(Overlay::Tree { entries, selection });
             Vec::new()
         }
-        Some(Overlay::ThemePicker { mut selection }) => {
-            match key {
-                Key::Esc => return Vec::new(),
-                Key::Up => selection.move_up(),
-                Key::Down => selection.move_down(),
-                Key::Enter => {
-                    if let Some(name) = selection.selected_item() {
-                        let name = name.to_owned();
-                        return vec![Effect::RefreshTheme { name }];
-                    }
-                }
-                Key::Char(character) => {
-                    let mut filter = selection.filter().to_owned();
-                    filter.push(character);
-                    selection.set_filter(&filter);
-                }
-                Key::Backspace => {
-                    let mut filter = selection.filter().to_owned();
-                    filter.pop();
-                    selection.set_filter(&filter);
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::ThemePicker { selection });
-            Vec::new()
-        }
         Some(Overlay::StudyOffer(mut offer)) => {
             match key {
                 Key::Esc => {
@@ -784,11 +764,7 @@ fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                         StudyChoice::Never => {
                             state.study = StudyPhase::Idle;
                             vec![
-                                Effect::WriteSetting {
-                                    key: "approval.auto_study".to_owned(),
-                                    value: AutoStudy::Never.as_str().to_owned(),
-                                    scope: WriteScope::Project,
-                                },
+                                Effect::DismissAutoStudy,
                                 write_mode(state, ApprovalMode::Auto),
                             ]
                         }
@@ -908,7 +884,8 @@ fn handle_config(state: &mut AppState, mut surface: crate::config::ConfigSurface
             Key::Enter => {
                 let outcome = match &surface.edit {
                     Some(crate::config::ConfigEdit::NewKey { .. })
-                    | Some(crate::config::ConfigEdit::Value { .. }) => {
+                    | Some(crate::config::ConfigEdit::Value { .. })
+                    | Some(crate::config::ConfigEdit::Choice { .. }) => {
                         surface.confirm_value(state.scope_policy.remembered())
                     }
                     Some(crate::config::ConfigEdit::Scope { .. }) => surface.confirm_scope(),
@@ -1336,15 +1313,6 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
         "logout" => {
             state.overlay = Some(Overlay::Login(crate::login::LoginFlow::new(state.providers.clone(), true)));
             Vec::new()
-        }
-        "theme" => {
-            if args.is_empty() {
-                let names = crate::theme::available_themes(&state.workspace_root);
-                state.overlay = Some(Overlay::ThemePicker { selection: Selection::new(names) });
-                Vec::new()
-            } else {
-                vec![Effect::RefreshTheme { name: args.to_owned() }]
-            }
         }
         "copy" => {
             let text = state.active_session().and_then(|session| session.transcript.last_assistant_text()).map(str::to_owned);

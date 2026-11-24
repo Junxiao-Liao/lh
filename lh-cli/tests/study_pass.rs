@@ -7,7 +7,6 @@ use lh_cli::app::state::{AppState, EngineMessage, Overlay, TurnOutcome};
 use lh_cli::app::update::{Event, update};
 use lh_cli::modes::StudyPhase;
 use lh_cli::terminal::{Input, Key};
-use lh_core::WriteScope;
 
 fn studied_entry(state: &mut AppState) {
     state.mode = "allow_edits".to_owned();
@@ -106,10 +105,10 @@ fn never_persists_and_suppresses_later_offers() {
     update(&mut state, Event::Input(Input::Key(Key::Down)));
     let effects = update(&mut state, Event::Input(Input::Key(Key::Enter)));
 
-    assert!(effects.iter().any(|effect| matches!(
+    assert!(effects.iter().any(|effect| matches!(effect, Effect::DismissAutoStudy)));
+    assert!(!effects.iter().any(|effect| matches!(
         effect,
-        Effect::WriteSetting { key, value, scope }
-            if key == "approval.auto_study" && value == "never" && *scope == WriteScope::Project
+        Effect::WriteSetting { key, .. } if key == "approval.auto_study"
     )));
     assert_eq!(mode_write(&effects).as_deref(), Some("auto"));
 

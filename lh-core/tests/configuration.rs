@@ -252,16 +252,18 @@ async fn an_unknown_key_is_refused() {
     let fixture = Fixture::new();
     let mut writer = fixture.writer().await;
 
-    let error = writer
-        .set("approval.timeout", "5", WriteScope::Project, TimestampMs(1))
-        .await
-        .unwrap_err();
-    assert!(matches!(error, ConfigurationError::UnknownKey { .. }));
-    let error = writer
-        .reset("approval.timeout", WriteScope::Project)
-        .await
-        .unwrap_err();
-    assert!(matches!(error, ConfigurationError::UnknownKey { .. }));
+    for key in ["approval.timeout", "approval.auto_study"] {
+        let error = writer
+            .set(key, "5", WriteScope::Project, TimestampMs(1))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ConfigurationError::UnknownKey { .. }), "{key}");
+        let error = writer
+            .reset(key, WriteScope::Project)
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ConfigurationError::UnknownKey { .. }), "{key}");
+    }
 }
 
 #[tokio::test]

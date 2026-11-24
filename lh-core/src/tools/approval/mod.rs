@@ -33,7 +33,7 @@ pub use action::{
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub use approver::Approver;
 pub use child_policy::ToolPolicy;
-pub use auto_study::{AutoStudy, AutoStudyKey};
+pub use auto_study::{AutoStudy, AutoStudyError, AutoStudyStore};
 pub use decision_reviewer::DecisionReviewer;
 pub use decisions::{ApprovalDecision, ApprovalDecisions, NewApprovalDecision};
 pub use error::{ApprovalError, ProjectGrantError};
@@ -48,13 +48,17 @@ pub use reviewer_keys::{ReviewerEffortKey, ReviewerModelKey};
 pub use verdict::{AllowBasis, Decision, GrantScope, StoredGrantScope, Verdict, VerdictKind};
 
 pub(crate) use decisions::register as register_decisions;
-pub(crate) use grants::{register_project, register_session};
+pub(crate) use grants::register_session;
+
+pub(crate) fn register_project(set: &mut toasty::ModelSet) {
+    grants::register_project(set);
+    auto_study::register(set);
+}
 
 use crate::configuration::KeyEntry;
 
 pub fn config_keys() -> Vec<KeyEntry> {
     let mut keys = mode::config_keys();
-    keys.extend(auto_study::config_keys());
     keys.extend(reviewer_keys::config_keys());
     keys
 }

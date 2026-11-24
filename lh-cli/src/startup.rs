@@ -9,7 +9,7 @@ use std::{
 };
 
 use lh_core::{
-    ApplyModelKey, ApprovalModeKey, AutoStudyKey, ConfigurationWriter, CredentialStore,
+    ApplyModelKey, ApprovalModeKey, AutoStudyStore, ConfigurationWriter, CredentialStore,
     FailClosedTrust, KeyEntry, ModelKey, ModelReference, ModelReviewer, OpenAiLogin, ProviderSet,
     ReviewerEffortKey, ReviewerModelKey, SessionId, SharedConfiguration, ThinkingKey, ToolRegistry,
     bootstrap,
@@ -32,6 +32,7 @@ pub struct Handles {
     pub home: PathBuf,
     pub project: bootstrap::ProjectDatabase,
     pub writer: ConfigurationWriter,
+    pub auto_study: AutoStudyStore,
     pub project_grants: lh_core::ProjectGrantStore,
     pub credentials: CredentialStore,
     pub catalog: lh_core::CatalogFetcher,
@@ -200,7 +201,11 @@ pub async fn initialize(
         .resolved_for_variant(cfg!(feature = "bundled"))
         .as_str()
         .to_owned();
-    let auto_study = AutoStudyKey::resolve(configuration);
+    let auto_study_store = bootstrap::open_auto_study_store(project.clone());
+    let auto_study = auto_study_store
+        .read()
+        .await
+        .map_err(|error| error.to_string())?;
     let reviewer_model_configured = ReviewerModelKey::resolve(configuration).is_some();
     let (theme, theme_diagnostic) = active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
@@ -257,6 +262,7 @@ pub async fn initialize(
         home,
         project,
         writer,
+        auto_study: auto_study_store,
         project_grants,
         credentials,
         catalog,

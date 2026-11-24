@@ -16,6 +16,7 @@ pub enum Effect {
     /// A keybinding or study-pass write: refreshes state without opening the
     /// configuration surface.
     WriteSetting { key: String, value: String, scope: WriteScope },
+    DismissAutoStudy,
     LoadMemoryPresence { session: String },
     ResetConfig { key: String, scope: WriteScope },
     RevokeGrant(GrantEntry),
@@ -40,7 +41,6 @@ pub enum Effect {
     LoadFiles { prefix: String },
     Notify { message: String },
     Copy { text: String },
-    RefreshTheme { name: String },
     LoadAgents,
     LoadWorkflows,
     RunSubtask { session: String, backend: String, agent: String, task: String },

@@ -39,9 +39,11 @@ pub fn available_themes(workspace_root: &Path) -> Vec<String> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.extension().and_then(|extension| extension.to_str()) == Some("toml")
-                && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) {
-                    names.push(stem.to_owned());
-                }
+                && let Some(stem) = path.file_stem().and_then(|stem| stem.to_str())
+                && load_theme(workspace_root, stem).is_ok()
+            {
+                names.push(stem.to_owned());
+            }
         }
     }
     names.sort();

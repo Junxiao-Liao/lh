@@ -191,7 +191,6 @@ fn draw_overlay(frame: &mut Frame, state: &AppState, overlay: &Overlay, area: Re
         Overlay::Help => (help::render(&state.keymap, &state.theme), 70),
         Overlay::SessionPicker(picker) => (selection_lines(&picker.selection, &state.theme), 70),
         Overlay::ModelPicker(picker) => (selection_lines(&picker.selection, &state.theme), 70),
-        Overlay::ThemePicker { selection } => (selection_lines(selection, &state.theme), 50),
         Overlay::Tree { selection, .. } => (selection_lines(selection, &state.theme), 70),
         Overlay::Plan(editor) => (crate::plans::render(editor, 70, &state.theme), 70),
         Overlay::Btw(overlay) => (crate::btw::render(overlay, 70, &state.theme), 70),

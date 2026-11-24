@@ -10,7 +10,6 @@ pub(super) const PLAN: &str = "command.plan";
 pub(super) const BTW: &str = "command.btw";
 pub(super) const COMPACT: &str = "command.compact";
 pub(super) const CONTEXT: &str = "command.context";
-pub(super) const THEME: &str = "command.theme";
 pub(super) const HELP: &str = "command.help";
 pub(super) const COPY: &str = "command.copy";
 pub(super) const LEARN_AUTO: &str = "command.learn_auto";

@@ -15,7 +15,8 @@ mod tool;
 pub use approval::{
     Action, AllowBasis, Answer, AnswerError, Answerer, ApprovalDecision, ApprovalDecisions,
     ApprovalError, ApprovalGate, ApprovalMode, ApprovalModeKey, ApprovalPrompt, Approver,
-    AutoStudy, AutoStudyKey, CommandAction, Decision, DecisionReviewer, EgressAction,
+    AutoStudy, AutoStudyError, AutoStudyStore, CommandAction, Decision, DecisionReviewer,
+    EgressAction,
     ExecutionLocation, FailClosedReviewer,
     GrantColumns, GrantId, GrantKey, GrantKind, GrantRecord, GrantRow, GrantScope,
     ExternalPermissionAction, MemoryWriteAction, ModelReviewer, NewApprovalDecision, PathReadAction, PathWriteAction,
