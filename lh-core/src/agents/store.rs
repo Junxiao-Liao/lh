@@ -19,6 +19,7 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChildRunRecord {
     pub child_id: SessionId,
+    pub backend: String,
     pub agent: String,
     pub label: String,
     pub disposition: ChildDisposition,
@@ -59,6 +60,7 @@ impl ChildRuns {
         let mut db = self.database.db();
         toasty::create!(ChildRunRow {
             child_id: record.child_id.as_str(),
+            backend: record.backend.as_str(),
             agent: record.agent.as_str(),
             label: record.label.as_str(),
             disposition: record.disposition.as_str(),
@@ -248,6 +250,7 @@ impl TryFrom<ChildRunRow> for ChildRunRecord {
     fn try_from(row: ChildRunRow) -> Result<Self, Self::Error> {
         Ok(Self {
             child_id: SessionId::new(row.child_id)?,
+            backend: row.backend,
             agent: row.agent,
             label: row.label,
             disposition: ChildDisposition::parse(&row.disposition).ok_or_else(|| {

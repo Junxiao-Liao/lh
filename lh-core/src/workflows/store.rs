@@ -23,6 +23,7 @@ pub struct WorkflowRunRecord {
     pub origin: WorkflowOrigin,
     pub script: String,
     pub arguments: String,
+    pub backend: Option<String>,
     pub budget_tokens: Option<u64>,
     pub state: WorkflowRunState,
     pub result: Option<String>,
@@ -64,6 +65,7 @@ impl WorkflowStore {
             origin: record.origin.as_str(),
             script: record.script.as_str(),
             arguments: record.arguments.as_str(),
+            backend: record.backend.clone(),
             budget_tokens: record.budget_tokens.map(|value| value as i64),
             state: record.state.as_str(),
             result: record.result.clone(),
@@ -264,6 +266,7 @@ impl TryFrom<WorkflowRunRow> for WorkflowRunRecord {
             })?,
             script: row.script,
             arguments: row.arguments,
+            backend: row.backend,
             budget_tokens: row.budget_tokens.map(|value| value as u64),
             state: WorkflowRunState::parse(&row.state).ok_or_else(|| {
                 WorkflowsError::InvalidState {

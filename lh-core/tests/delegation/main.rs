@@ -231,6 +231,7 @@ impl Fixture {
 
     fn request(&self, agent: &str, task: &str, background: bool) -> ChildSpawnRequest {
         ChildSpawnRequest {
+            backend: "lh".to_owned(),
             agent: agent.to_owned(),
             task: task.to_owned(),
             label: task.to_owned(),
@@ -605,6 +606,7 @@ async fn dead_child_records_reconcile_when_the_parent_opens() {
     let dead = SessionId::new("c-dead").unwrap();
     runs.record(&ChildRunRecord {
         child_id: dead.clone(),
+        backend: "lh".to_owned(),
         agent: "explore".to_owned(),
         label: "dead run".to_owned(),
         disposition: ChildDisposition::Background,

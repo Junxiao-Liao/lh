@@ -8,7 +8,7 @@ fn the_registry_exposes_only_implemented_commands() {
     for present in ["login", "logout", "model", "config", "session", "new", "resume", "tree", "plan", "btw", "compact", "context", "theme", "help", "copy", "subtask", "workflow"] {
         assert!(names.contains(&present), "{present} must be registered");
     }
-    for absent in ["fork", "clone", "export", "sandbox", "name", "quit"] {
+    for absent in ["fork", "clone", "export", "sandbox", "backend", "name", "quit"] {
         assert!(!names.contains(&absent), "{absent} must stay hidden until its mechanism exists");
         assert!(find(absent).is_none());
     }

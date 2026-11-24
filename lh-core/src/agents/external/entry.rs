@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 
 use crate::configuration::Configuration;
 
+use super::super::backend::BUILTIN_BACKEND;
 use super::keys::EXTERNAL_PREFIX;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,7 +41,7 @@ impl ExternalEntry {
 
 /// The declared entries under the external backend, in name order. An entry
 /// without a command cannot run and stays out of the catalog; its raw keys
-/// remain visible in `/config`.
+/// remain visible in `/config`. The reserved name `lh` is always ignored.
 pub fn external_entries(configuration: &Configuration) -> Vec<ExternalEntry> {
     let mut fields: BTreeMap<&str, BTreeMap<&str, &str>> = BTreeMap::new();
     for (key, text, _) in configuration.resolved_under(EXTERNAL_PREFIX) {
@@ -50,6 +51,9 @@ pub fn external_entries(configuration: &Configuration) -> Vec<ExternalEntry> {
         let Some((name, field)) = rest.split_once('.') else {
             continue;
         };
+        if name == BUILTIN_BACKEND {
+            continue;
+        }
         fields.entry(name).or_default().insert(field, text);
     }
     fields
@@ -78,6 +82,17 @@ pub fn external_entries(configuration: &Configuration) -> Vec<ExternalEntry> {
             })
         })
         .collect()
+}
+
+pub fn external_entry(configuration: &Configuration, name: &str) -> Option<ExternalEntry> {
+    external_entries(configuration)
+        .into_iter()
+        .find(|entry| entry.name == name)
+}
+
+pub fn has_external_keys(configuration: &Configuration, name: &str) -> bool {
+    let prefix = format!("{EXTERNAL_PREFIX}{name}.");
+    !configuration.resolved_under(&prefix).is_empty()
 }
 
 pub fn parse_args(text: &str) -> Option<Vec<String>> {

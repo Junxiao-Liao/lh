@@ -12,8 +12,8 @@ use tokio::sync::mpsc;
 
 use crate::{
     agents::{
-        ChildRunResult, ChildSpawnOutcome, ChildSpawnRequest, DelegationBackend, SpawnApprover,
-        builtin, resolve_backend, resolve_with_default,
+        ChildRunResult, ChildSpawnOutcome, ChildSpawnRequest, ResolvedTarget, SpawnApprover,
+        resolve_with_default,
     },
     entry_tree::EntryOrdinal,
     lua::from_lua,
@@ -26,6 +26,7 @@ use crate::{
 };
 
 use super::{
+    backend,
     error::WorkflowsError,
     keys::WorkflowsDefaultModelKey,
     primitives::{FANOUT_ASK_THRESHOLD, RunState, SCHEMA_RETRIES, report_value},
@@ -64,7 +65,7 @@ pub struct SpawnPrepared {
 
 enum Prepared {
     Replayed { report: String, value: Option<Json> },
-    Spawn(SpawnPrepared),
+    Spawn(Box<SpawnPrepared>),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -126,7 +127,7 @@ pub async fn drive_threads(
                                     let task_sender = sender.clone();
                                     tokio::spawn(async move {
                                         let outcome =
-                                            execute_child(task_state, prepared, call_entry, now)
+                                            execute_child(task_state, *prepared, call_entry, now)
                                                 .await;
                                         let _ = task_sender.send((index, outcome));
                                     });
@@ -287,7 +288,30 @@ async fn prepare_child(
     call_entry: EntryOrdinal,
     now: TimestampMs,
 ) -> Result<Prepared, WorkflowsError> {
-    let agent_name = options["agent"].as_str().unwrap_or("explore");
+    let requested_agent = options
+        .get("agent")
+        .filter(|value| !value.is_null())
+        .map(|value| {
+            value
+                .as_str()
+                .filter(|agent| !agent.is_empty())
+                .ok_or_else(|| WorkflowsError::Script {
+                    detail: "agent must be a non-empty string".to_owned(),
+                })
+        })
+        .transpose()?;
+    let call_backend = options
+        .get("backend")
+        .filter(|value| !value.is_null())
+        .map(|value| {
+            value
+                .as_str()
+                .filter(|backend| !backend.is_empty())
+                .ok_or_else(|| WorkflowsError::Script {
+                    detail: "backend must be a non-empty string".to_owned(),
+                })
+        })
+        .transpose()?;
     let prompt = options["prompt"]
         .as_str()
         .filter(|prompt| !prompt.is_empty())
@@ -319,12 +343,15 @@ async fn prepare_child(
         .map(str::to_owned)
         .or_else(|| state.lock().phase.clone());
     let configuration = state.configuration.get();
-    let backend = resolve_backend(&configuration);
-    let (model, digest_model) = match &backend {
-        DelegationBackend::Lh => {
-            let agent = builtin(agent_name).ok_or_else(|| WorkflowsError::Script {
-                detail: format!("unknown agent {agent_name}"),
-            })?;
+    let (backend_name, target) = backend::resolve_child_target(
+        &configuration,
+        state.backend.as_deref(),
+        call_backend,
+        requested_agent,
+    )
+    .map_err(|detail| WorkflowsError::Script { detail })?;
+    let (agent_name, model, digest_model) = match target {
+        ResolvedTarget::Lh(agent) => {
             let resolved = resolve_with_default(
                 &configuration,
                 agent.name,
@@ -345,24 +372,25 @@ async fn prepare_child(
                     detail: failure.to_string(),
                 })?;
             let digest_model = model.as_str().to_owned();
-            (Some(model), digest_model)
+            (agent.name.to_owned(), Some(model), digest_model)
         }
-        DelegationBackend::External(_) => {
-            let entry = backend
-                .external_entry(agent_name)
-                .ok_or_else(|| WorkflowsError::Script {
-                    detail: format!("unknown agent {agent_name}"),
-                })?;
+        ResolvedTarget::External(entry) => {
             approver
-                .authorize_external(entry, requested.as_ref(), &label)
+                .authorize_external(&entry, requested.as_ref(), &label)
                 .await
                 .map_err(|failure| WorkflowsError::Spawn {
                     detail: failure.to_string(),
                 })?;
-            (None, entry.command.clone())
+            (entry.name, None, entry.command)
         }
     };
-    let digest = replay::prompt_digest(agent_name, prompt, &digest_model, schema.as_ref());
+    let digest = replay::prompt_digest(
+        backend_name.as_str(),
+        &agent_name,
+        prompt,
+        &digest_model,
+        schema.as_ref(),
+    );
     let fanout = {
         let mut inner = state.lock();
         if inner.replay_valid {
@@ -402,9 +430,10 @@ async fn prepare_child(
         inner.spawned += 1;
         start_order
     };
-    Ok(Prepared::Spawn(SpawnPrepared {
+    Ok(Prepared::Spawn(Box::new(SpawnPrepared {
         request: ChildSpawnRequest {
-            agent: agent_name.to_owned(),
+            backend: backend_name.as_str().to_owned(),
+            agent: agent_name,
             task: prompt.to_owned(),
             label: label.clone(),
             model,
@@ -419,7 +448,7 @@ async fn prepare_child(
         label,
         schema,
         phase,
-    }))
+    })))
 }
 
 async fn execute_child(

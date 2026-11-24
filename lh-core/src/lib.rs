@@ -29,8 +29,10 @@ pub(crate) mod workflows;
 // minimal subset is fixed when the first frontend lands.
 pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notification};
 pub use agents::{
-    AgentsError, BackendKind, CatalogEntry, DelegationBackend, ExternalEntry, SubtaskReport,
-    catalog_entries, payload_subtask_report, render_subtask_report, resolve_backend,
+    AgentsError, BUILTIN_BACKEND, BackendName, BackendResolutionError, CatalogEntry,
+    DelegationBackend, DelegationCatalog, ExternalEntry, OtherBackendSummary, SubtaskReport,
+    all_catalog_entries, catalog_entries, default_backend_name, parent_catalog,
+    payload_subtask_report, render_subtask_report, resolve_backend, resolve_named_backend,
 };
 pub use agents::external::{EXTERNAL_PREFIX, SubagentsBackendKey};
 pub use agents::keys::{
@@ -84,9 +86,9 @@ pub use session_events::{
 pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use workflows::{
-    WorkflowFile, WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsDefaultModelKey,
-    WorkflowsError, discover as discover_workflows, ensure_trusted as ensure_workflow_trusted,
-    read_source as read_workflow_source,
+    WorkflowFile, WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsBackendKey,
+    WorkflowsDefaultModelKey, WorkflowsError, discover as discover_workflows,
+    ensure_trusted as ensure_workflow_trusted, read_source as read_workflow_source,
 };
 pub use tools::{
     Action, Answer, AnswerError, Answerer, ApplyModelKey, ApprovalError, ApprovalMode,

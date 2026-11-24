@@ -9,7 +9,7 @@ use rust_i18n::t;
 use serde_json::{Value as Json, json};
 
 use crate::{
-    agents::ChildSpawner,
+    agents::{BackendName, ChildSpawner},
     configuration::SharedConfiguration,
     provider::{CatalogStore, ProviderSet, ToolCall},
     session_events::WorkflowRunState,
@@ -60,6 +60,7 @@ struct Arguments {
     script: Option<String>,
     name: String,
     arguments: Json,
+    backend: Option<String>,
     budget_tokens: Option<u64>,
     resume: Option<String>,
 }
@@ -94,6 +95,16 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
         Some(_) => return Err("arguments must be an object".to_owned()),
         None => Json::Null,
     };
+    let backend = match value.get("backend").filter(|value| !value.is_null()) {
+        Some(value) => Some(
+            value
+                .as_str()
+                .and_then(BackendName::parse)
+                .map(|name| name.as_str().to_owned())
+                .ok_or_else(|| "backend must be \"lh\" or a valid external entry name".to_owned())?,
+        ),
+        None => None,
+    };
     let budget_tokens = match value.get("budget_tokens").filter(|value| !value.is_null()) {
         Some(value) => Some(
             value
@@ -111,6 +122,7 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
             .unwrap_or("model-workflow")
             .to_owned(),
         arguments,
+        backend,
         budget_tokens,
         resume,
     })
@@ -124,15 +136,17 @@ impl Tool for WorkflowTool {
 
     fn description(&self) -> &str {
         "Run a deterministic Lua workflow script that orchestrates child sessions. \
-         Primitives: agent{prompt, agent, label, phase, model, schema} returns the child's \
-         report (or a schema-validated object, or a failure table); parallel(thunks) runs \
-         thunks concurrently and waits for all; pipeline(items, stages) advances each item \
-         through stages without a barrier; phase(name) groups progress; log(line) is \
-         diagnostic only; budget() reads total/spent/remaining tokens. The script is a pure \
-         function of args and child reports: no clock, no randomness. Every run shows the \
-         script and arguments for approval before any child starts; children pass the same \
-         spawn approvals and tool policies as subagents. Use resume with a run id to replay \
-         an interrupted run from its stored children."
+         Primitives: agent{prompt, agent, backend, label, phase, model, schema} returns \
+         the child's report (or a schema-validated object, or a failure table); \
+         parallel(thunks) runs thunks concurrently and waits for all; pipeline(items, \
+         stages) advances each item through stages without a barrier; phase(name) groups \
+         progress; log(line) is diagnostic only; budget() reads total/spent/remaining \
+         tokens. Each child's backend resolves from agent().backend, then this tool's \
+         optional backend override, then workflows.backend, then subagents.backend. \
+         The script is a pure function of args and child reports: no clock, no randomness. \
+         Every run shows the script and arguments for approval before any child starts; \
+         children pass the same spawn approvals and tool policies as subagents. Use \
+         resume with a run id to replay an interrupted run from its stored children."
     }
 
     fn input_schema(&self) -> Json {
@@ -150,6 +164,10 @@ impl Tool for WorkflowTool {
                 "arguments": {
                     "type": "object",
                     "description": "The args table the script receives."
+                },
+                "backend": {
+                    "type": "string",
+                    "description": "Optional run-level delegation backend override (\"lh\" or a configured external entry name); defaults to workflows.backend or subagents.backend."
                 },
                 "budget_tokens": {
                     "type": "integer",
@@ -209,6 +227,7 @@ impl Tool for WorkflowTool {
             origin: WorkflowOrigin::Model,
             script: arguments.script.unwrap_or_default(),
             arguments: arguments.arguments,
+            backend: arguments.backend,
             budget_tokens: arguments.budget_tokens,
             approver: context.approval,
             call_entry: context.call_entry,

@@ -11,6 +11,7 @@ use lh_core::{CatalogEntry, ChildAccess, SessionEvent, SubtaskOutcome, TaskState
 
 fn agent(name: &str, enabled: bool) -> CatalogEntry {
     CatalogEntry {
+        backend: "lh".to_owned(),
         name: name.to_owned(),
         description: format!("{name} description"),
         access: if name == "general" { ChildAccess::Write } else { ChildAccess::ReadOnly },
@@ -22,6 +23,7 @@ fn agent(name: &str, enabled: bool) -> CatalogEntry {
 
 fn external_agent(name: &str) -> CatalogEntry {
     CatalogEntry {
+        backend: name.to_owned(),
         name: name.to_owned(),
         description: format!("{name} harness"),
         access: ChildAccess::Write,
@@ -60,8 +62,8 @@ fn the_flow_selects_an_agent_then_launches_the_task() {
     let effects = key(&mut state, Key::Enter);
     assert!(matches!(
         effects[0],
-        Effect::RunSubtask { ref session, ref agent, ref task }
-            if session == "test" && agent == "explore" && task == "find the gate"
+        Effect::RunSubtask { ref session, ref backend, ref agent, ref task }
+            if session == "test" && backend == "lh" && agent == "explore" && task == "find the gate"
     ));
     assert!(state.overlay.is_none());
 }
@@ -114,8 +116,44 @@ fn an_external_entry_shows_its_harness_and_launches() {
     let effects = key(&mut state, Key::Enter);
     assert!(matches!(
         effects[0],
-        Effect::RunSubtask { ref agent, ref task, .. }
-            if agent == "codex" && task == "trace the bug"
+        Effect::RunSubtask { ref backend, ref agent, ref task, .. }
+            if backend == "codex" && agent == "codex" && task == "trace the bug"
+    ));
+}
+
+#[test]
+fn coexisting_backends_list_default_first_and_launch_any_selected_backend() {
+    let mut state = common::test_state();
+    // External default first, then lh built-ins, then another external backend.
+    let agents = vec![
+        external_agent("codex"),
+        agent("explore", true),
+        agent("general", false),
+        external_agent("gemini"),
+    ];
+    engine(&mut state, EngineMessage::AgentsLoaded(agents));
+    let Some(Overlay::Subtask(flow)) = &state.overlay else {
+        panic!("the selector opens");
+    };
+    let lh_cli::subtask::SubtaskStage::SelectAgent { selection, .. } = &flow.stage else {
+        panic!("the selector starts on the agent list");
+    };
+    assert!(selection.visible()[0].1.starts_with("codex"));
+    assert!(selection.visible()[1].1.starts_with("explore [lh]"));
+    assert!(selection.visible()[3].1.starts_with("gemini"));
+    // Move to the non-default external backend (gemini) and launch it.
+    key(&mut state, Key::Down);
+    key(&mut state, Key::Down);
+    key(&mut state, Key::Down);
+    key(&mut state, Key::Enter);
+    for character in "audit api".chars() {
+        key(&mut state, Key::Char(character));
+    }
+    let effects = key(&mut state, Key::Enter);
+    assert!(matches!(
+        effects[0],
+        Effect::RunSubtask { ref backend, ref agent, ref task, .. }
+            if backend == "gemini" && agent == "gemini" && task == "audit api"
     ));
 }
 

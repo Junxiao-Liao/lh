@@ -43,7 +43,7 @@ pub enum Effect {
     RefreshTheme { name: String },
     LoadAgents,
     LoadWorkflows,
-    RunSubtask { session: String, agent: String, task: String },
+    RunSubtask { session: String, backend: String, agent: String, task: String },
     RunWorkflow {
         session: String,
         name: String,

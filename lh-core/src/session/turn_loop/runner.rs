@@ -8,7 +8,7 @@ use std::{
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
-    agents::{ChildSpawner, catalog_entries},
+    agents::{ChildSpawner, parent_catalog},
     compaction::{MaskPlan, estimate_entries, plan_mask},
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, EntryTreeError, MessageEntry, text_payload},
     input_admission::{ClaimedInput, DurableInput},
@@ -787,7 +787,7 @@ impl SessionRunner {
                     if !plan.is_empty() {
                         system.push(render_plan_section(&plan));
                     }
-                    system.push(render_catalog_section(&catalog_entries(
+                    system.push(render_catalog_section(&parent_catalog(
                         &self.engine.configuration.get(),
                     )));
                 }
@@ -923,6 +923,7 @@ impl SessionRunner {
             origin,
             script: script.to_owned(),
             arguments,
+            backend: None,
             budget_tokens,
             approver: self.engine.approval.approver(),
             call_entry,
@@ -1016,7 +1017,7 @@ pub(super) async fn assemble_request(
     // the failure as a live event.
     let memory = engine.memory.index().await.unwrap_or_default();
     let catalog = if engine.child_prompt.is_none() {
-        Some(render_catalog_section(&catalog_entries(
+        Some(render_catalog_section(&parent_catalog(
             &engine.configuration.get(),
         )))
     } else {

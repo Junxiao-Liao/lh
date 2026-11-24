@@ -197,36 +197,43 @@ impl Fixture {
         std::env::current_exe().unwrap().display().to_string()
     }
 
-    /// Configuration writes declaring the fixture entry under the external
-    /// backend. The pidfile and marker travel through the entry's env.
-    pub fn external_writes(&self, profile: &str) -> Vec<(String, String)> {
-        let pidfile = self.root.join(format!("agent-{profile}.pid"));
+    /// Configuration writes declaring one named external entry without changing
+    /// `subagents.backend`. The pidfile and marker travel through the entry's env.
+    pub fn entry_writes(&self, name: &str, profile: &str, marker: &str) -> Vec<(String, String)> {
+        let pidfile = self.root.join(format!("agent-{name}-{profile}.pid"));
         vec![
-            ("subagents.backend".to_owned(), "external".to_owned()),
             (
-                "subagents.external.fixture.command".to_owned(),
+                format!("subagents.external.{name}.command"),
                 self.agent_command(),
             ),
             (
-                "subagents.external.fixture.args".to_owned(),
+                format!("subagents.external.{name}.args"),
                 format!(r#"["agent","{profile}"]"#),
             ),
             (
-                "subagents.external.fixture.env".to_owned(),
+                format!("subagents.external.{name}.env"),
                 format!(
-                    r#"{{"LH_TEST_MARKER":"entry-env","LH_TEST_AGENT_PIDFILE":"{}"}}"#,
+                    r#"{{"LH_TEST_MARKER":"{marker}","LH_TEST_AGENT_PIDFILE":"{}"}}"#,
                     pidfile.display()
                 ),
             ),
             (
-                "subagents.external.fixture.description".to_owned(),
-                "the fixture harness".to_owned(),
+                format!("subagents.external.{name}.description"),
+                format!("the {name} harness"),
             ),
         ]
     }
 
+    /// Configuration writes declaring the fixture entry and selecting it as
+    /// `subagents.backend`.
+    pub fn external_writes(&self, profile: &str) -> Vec<(String, String)> {
+        let mut writes = vec![("subagents.backend".to_owned(), "fixture".to_owned())];
+        writes.extend(self.entry_writes("fixture", profile, "entry-env"));
+        writes
+    }
+
     pub fn pidfile(&self, profile: &str) -> PathBuf {
-        self.root.join(format!("agent-{profile}.pid"))
+        self.root.join(format!("agent-fixture-{profile}.pid"))
     }
 
     pub async fn gate(
@@ -303,6 +310,7 @@ impl Fixture {
 
     pub fn request(&self, task: &str, background: bool, call_entry: EntryOrdinal) -> ChildSpawnRequest {
         ChildSpawnRequest {
+            backend: "fixture".to_owned(),
             agent: "fixture".to_owned(),
             task: task.to_owned(),
             label: task.to_owned(),

@@ -47,6 +47,7 @@ pub struct RunState {
     pub providers: ProviderSet,
     pub events: Arc<dyn EventSink>,
     pub interrupt: Arc<AtomicBool>,
+    pub backend: Option<String>,
     pub budget_tokens: Option<u64>,
     pub inner: Mutex<RunInner>,
 }

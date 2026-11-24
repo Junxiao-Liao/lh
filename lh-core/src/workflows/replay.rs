@@ -24,11 +24,19 @@ pub fn decide(replay: &[WorkflowChildRecord], cursor: i64, digest: &str) -> Repl
     }
 }
 
-/// The digest covers everything that fixes the child's request: agent,
-/// prompt, resolved model and output schema. Labels and phase headings are
-/// presentation and do not invalidate a stored child.
-pub fn prompt_digest(agent: &str, prompt: &str, model: &str, schema: Option<&Json>) -> String {
+/// The digest covers everything that fixes the child's request: backend,
+/// agent, prompt, resolved model (or harness command) and output schema.
+/// Labels and phase headings are presentation and do not invalidate a stored
+/// child.
+pub fn prompt_digest(
+    backend: &str,
+    agent: &str,
+    prompt: &str,
+    model: &str,
+    schema: Option<&Json>,
+) -> String {
     let canonical = json!({
+        "backend": backend,
         "agent": agent,
         "prompt": prompt,
         "model": model,
@@ -62,7 +70,7 @@ mod tests {
 
     #[test]
     fn a_matching_stored_report_replays_and_a_mismatch_reruns() {
-        let digest = prompt_digest("explore", "task", "p/m", None);
+        let digest = prompt_digest("lh", "explore", "task", "p/m", None);
         let replay = vec![record(0, &digest, Some("stored"))];
         assert!(matches!(decide(&replay, 0, &digest), ReplayDecision::Stored { report } if report == "stored"));
         assert!(matches!(decide(&replay, 0, "other"), ReplayDecision::Rerun));
@@ -70,11 +78,13 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_report_reruns_and_the_digest_covers_the_schema() {
-        let digest = prompt_digest("explore", "task", "p/m", None);
+    fn a_lost_report_reruns_and_the_digest_covers_the_backend_and_schema() {
+        let digest = prompt_digest("lh", "explore", "task", "p/m", None);
         let replay = vec![record(0, &digest, None)];
         assert!(matches!(decide(&replay, 0, &digest), ReplayDecision::Rerun));
-        let with_schema = prompt_digest("explore", "task", "p/m", Some(&json!({"type":"object"})));
+        let with_schema = prompt_digest("lh", "explore", "task", "p/m", Some(&json!({"type":"object"})));
         assert_ne!(digest, with_schema);
+        let other_backend = prompt_digest("codex", "explore", "task", "p/m", None);
+        assert_ne!(digest, other_backend);
     }
 }

@@ -12,6 +12,7 @@ pub enum SubtaskStage {
         agents: Vec<CatalogEntry>,
     },
     EnterTask {
+        backend: String,
         agent: String,
         editor: Editor,
     },
@@ -24,7 +25,11 @@ pub struct SubtaskFlow {
 
 pub enum SubtaskOutcome {
     None,
-    Launch { agent: String, task: String },
+    Launch {
+        backend: String,
+        agent: String,
+        task: String,
+    },
     Close,
 }
 
@@ -38,7 +43,16 @@ impl SubtaskFlow {
                     (None, Some(model)) => model.clone(),
                     (None, None) => "no model configured".to_owned(),
                 };
-                format!("{} ({}) — {runner}", agent.name, agent.access.as_str())
+                if agent.harness.is_some() {
+                    format!("{} ({}) — {runner}", agent.name, agent.access.as_str())
+                } else {
+                    format!(
+                        "{} [{}] ({}) — {runner}",
+                        agent.name,
+                        agent.backend,
+                        agent.access.as_str()
+                    )
+                }
             })
             .collect();
         Self {
@@ -89,18 +103,24 @@ impl SubtaskFlow {
                     return SubtaskOutcome::None;
                 }
                 self.stage = SubtaskStage::EnterTask {
+                    backend: agent.backend.clone(),
                     agent: agent.name.clone(),
                     editor: Editor::new(),
                 };
                 SubtaskOutcome::None
             }
-            SubtaskStage::EnterTask { agent, editor } => {
+            SubtaskStage::EnterTask {
+                backend,
+                agent,
+                editor,
+            } => {
                 let task = editor.text();
                 if task.trim().is_empty() {
                     self.message = Some(crate::subtask::strings::empty_task_message());
                     return SubtaskOutcome::None;
                 }
                 SubtaskOutcome::Launch {
+                    backend: backend.clone(),
                     agent: agent.clone(),
                     task,
                 }

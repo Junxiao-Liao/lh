@@ -373,14 +373,14 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             let _ = handles.writer.set("theme", &name, scope, now_ms()).await;
         }
         Effect::LoadAgents => {
-            let agents = lh_core::catalog_entries(&handles.shared_configuration.get());
+            let agents = lh_core::all_catalog_entries(&handles.shared_configuration.get());
             let _ = handles.engine_tx.send(EngineMessage::AgentsLoaded(agents));
         }
         Effect::LoadWorkflows => {
             let files = lh_core::discover_workflows(&handles.home, &handles.workspace_root);
             let _ = handles.engine_tx.send(EngineMessage::WorkflowsLoaded(files));
         }
-        Effect::RunSubtask { session, agent, task } => {
+        Effect::RunSubtask { session, backend, agent, task } => {
             if let Err(error) = handles.open_session(&session).await {
                 state.status_message = Some(error);
                 return;
@@ -394,6 +394,7 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 let result = runner
                     .request_subtask(
                         lh_core::SubtaskRequest {
+                            backend: Some(backend),
                             agent,
                             task,
                             label: None,
@@ -569,6 +570,7 @@ fn config_keys(handles: &Handles) -> Vec<KeyRow> {
         "subagents.models.general",
         "subagents.general.enabled",
         "subagents.max_concurrent",
+        "workflows.backend",
         "workflows.default_model",
         "debug_log.max_bytes",
         "debug_log.max_files",

@@ -398,6 +398,7 @@ impl RunContext {
             origin: lh_core::testing::workflows::WorkflowOrigin::Model,
             script: script.to_owned(),
             arguments,
+            backend: None,
             budget_tokens,
             approver,
             call_entry,

@@ -18,8 +18,9 @@ use tokio::sync::oneshot;
 
 use crate::{
     agents::{
-        ChildRunRecord, ChildRuns, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest,
-        ChildSpawner, DelegationBackend, builtin, keys::SubagentsMaxConcurrentKey, resolve_backend,
+        BUILTIN_BACKEND, BackendName, ChildRunRecord, ChildRuns, ChildSpawnError,
+        ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, DelegationBackend,
+        keys::SubagentsMaxConcurrentKey, resolve_named_backend,
     },
     input_admission::InputAdmission,
     session_debug_log::{DebugEventKind, SessionDebugLog},
@@ -216,10 +217,7 @@ impl ChildSpawner for ChildRegistry {
         let inner = Arc::clone(&self.inner);
         let (child_id, summary, interrupt, detach, completion) = prepare(&inner, &request).await?;
         let background = request.background;
-        let external = matches!(
-            resolve_backend(&inner.assembly.configuration.get()),
-            DelegationBackend::External(_)
-        );
+        let external = request.backend != BUILTIN_BACKEND;
         let detach_id = child_id.clone();
         let run = Box::pin({
             let inner = Arc::clone(&inner);
@@ -381,6 +379,10 @@ impl ChildSpawner for ChildRegistry {
             .map(|records| records.iter().map(ChildRunRecord::summary).collect())
             .unwrap_or_default()
     }
+
+    async fn child_record(&self, child_id: &SessionId) -> Option<ChildRunRecord> {
+        self.inner.runs.child(child_id).await.ok().flatten()
+    }
 }
 
 async fn prepare(
@@ -396,10 +398,19 @@ async fn prepare(
     ),
     ChildSpawnError,
 > {
-    let backend = resolve_backend(&inner.assembly.configuration.get());
+    let configuration = inner.assembly.configuration.get();
+    let backend_name =
+        BackendName::parse(&request.backend).ok_or_else(|| ChildSpawnError::Failed {
+            reason: format!("invalid backend {}", request.backend),
+        })?;
+    let backend = resolve_named_backend(&configuration, &backend_name, None).map_err(|error| {
+        ChildSpawnError::Failed {
+            reason: error.to_string(),
+        }
+    })?;
     let known = match &backend {
-        DelegationBackend::Lh => builtin(&request.agent).is_some(),
-        DelegationBackend::External(_) => backend.external_entry(&request.agent).is_some(),
+        DelegationBackend::Lh => crate::agents::builtin(&request.agent).is_some(),
+        DelegationBackend::External(entry) => entry.name == request.agent,
     };
     if !known {
         return Err(ChildSpawnError::Failed {
@@ -414,7 +425,7 @@ async fn prepare(
     let model = match &request.model {
         Some(model) => model.as_str().to_owned(),
         None => backend
-            .external_entry(&request.agent)
+            .external_entry()
             .map(|entry| entry.command.clone())
             .unwrap_or_default(),
     };
@@ -431,7 +442,7 @@ async fn prepare(
                 .ok_or_else(|| ChildSpawnError::NotAChild {
                     child_id: id.clone(),
                 })?;
-            if record.agent != request.agent {
+            if record.backend != request.backend || record.agent != request.agent {
                 new_child_id()?
             } else if record.state.is_active() {
                 return Err(ChildSpawnError::Running {
@@ -456,6 +467,7 @@ async fn prepare(
             .runs
             .record(&ChildRunRecord {
                 child_id: child_id.clone(),
+                backend: request.backend.clone(),
                 agent: request.agent.clone(),
                 label: request.label.clone(),
                 disposition,
@@ -507,7 +519,7 @@ async fn prepare(
             disposition: summary.disposition.as_str().to_owned(),
             phase: "queued".to_owned(),
             model: (!summary.model.is_empty()).then(|| summary.model.clone()),
-            external: matches!(backend, DelegationBackend::External(_)),
+            external: backend.is_external(),
         },
     );
     Ok((child_id, summary, interrupt, detach, completion_receiver))

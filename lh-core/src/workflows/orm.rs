@@ -14,6 +14,7 @@ pub(super) struct WorkflowRunRow {
     pub(super) origin: String,
     pub(super) script: String,
     pub(super) arguments: String,
+    pub(super) backend: Option<String>,
     pub(super) budget_tokens: Option<i64>,
     pub(super) state: String,
     pub(super) result: Option<String>,

@@ -378,7 +378,11 @@ Return a bounded final report: what changed (paths), what was verified (checks a
 
 "agents.invalid_arguments" = "invalid subagent arguments: %{detail}"
 "agents.subagent_started" = "Subagent %{agent} started (%{disposition}): child %{child_id}. Its completion arrives as a notification; do not poll for it or invent its findings."
-"agents.external.invalid_backend" = "invalid delegation backend %{value}: expected lh or external"
+"agents.external.invalid_backend" = "invalid delegation backend %{value}: expected lh or a non-empty entry name without dots or whitespace"
+"agents.external.missing_backend" = "external backend %{name} is not configured; define subagents.external.%{name}.command with /config"
+"agents.external.missing_configured_backend" = "%{key} names external backend %{name}, which is not configured; define subagents.external.%{name}.command or change %{key} with /config"
+"agents.external.incomplete_backend" = "external backend %{name} has no command configured; set subagents.external.%{name}.command with /config"
+"agents.external.incomplete_configured_backend" = "%{key} names external backend %{name}, which has no command configured; set subagents.external.%{name}.command or change %{key} with /config"
 "agents.external.invalid_command" = "invalid external agent command %{value}: expected a non-empty program name"
 "agents.external.invalid_args" = "invalid external agent args %{value}: expected a JSON array of strings"
 "agents.external.invalid_env" = "invalid external agent env %{value}: expected a JSON object of string values"
@@ -398,6 +402,7 @@ Return a bounded final report: what changed (paths), what was verified (checks a
 "workflows.invalid_arguments" = "invalid workflow arguments: %{detail}"
 "workflows.run_not_found" = "workflow run %{run_id} is not recorded in this session"
 "workflows.invalid_model" = "invalid model reference %{value}: expected provider/model"
+"workflows.invalid_backend" = "invalid workflow backend %{value}: expected lh or a non-empty entry name without dots or whitespace"
 
 "debug_log.invalid_max_bytes" = "invalid debug_log.max_bytes %{value}: expected a positive whole number"
 "debug_log.invalid_max_files" = "invalid debug_log.max_files %{value}: expected a non-negative whole number"

@@ -12,8 +12,12 @@ use crate::{
     tools::OutputFileReference,
 };
 
+use super::store::ChildRunRecord;
+
 #[derive(Clone)]
 pub struct ChildSpawnRequest {
+    /// The resolved delegation backend (`"lh"` or a configured external entry name).
+    pub backend: String,
     pub agent: String,
     pub task: String,
     pub label: String,
@@ -116,4 +120,8 @@ pub trait ChildSpawner: Send + Sync {
     /// Cancels one running child of this session; returns whether it was
     /// live. A workflow cancels its own children when its run stops.
     fn interrupt_child(&self, child_id: &SessionId) -> bool;
+
+    /// Reads a recorded child of this session so continuation preserves the
+    /// child's original backend and agent.
+    async fn child_record(&self, child_id: &SessionId) -> Option<ChildRunRecord>;
 }

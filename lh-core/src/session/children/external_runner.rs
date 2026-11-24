@@ -8,7 +8,7 @@
 use std::sync::{Arc, atomic::AtomicBool};
 
 use crate::{
-    agents::{ChildRunRecord, ChildRuns, ChildSpawnRequest, external, resolve_backend},
+    agents::{ChildRunRecord, ChildRuns, ChildSpawnRequest, external},
     entry_tree::{EntryKind, EntryTree, text_payload},
     session::{Session, TITLE_LIMIT},
     session_events::TaskState,
@@ -25,11 +25,8 @@ pub async fn run(
     now: TimestampMs,
 ) -> ChildRunOutput {
     let configuration = assembly.configuration.get();
-    let Some(entry) = resolve_backend(&configuration)
-        .external_entry(&request.agent)
-        .cloned()
-    else {
-        return failed(format!("unknown external agent {}", request.agent), None);
+    let Some(entry) = external::external_entry(&configuration, &request.backend) else {
+        return failed(format!("unknown external agent {}", request.backend), None);
     };
     let sessions_directory = crate::project_state::sessions_directory(&assembly.workspace_root);
     let database = match (assembly.opener)(child_id.clone(), now).await {

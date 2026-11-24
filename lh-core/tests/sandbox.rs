@@ -655,6 +655,7 @@ async fn a_child_runs_in_the_parents_guest() {
     let outcome = lh_core::testing::agents::ChildSpawner::spawn(
         &registry,
         lh_core::testing::agents::ChildSpawnRequest {
+            backend: "lh".to_owned(),
             agent: "general".to_owned(),
             task: "write the probe".to_owned(),
             label: "guest probe".to_owned(),

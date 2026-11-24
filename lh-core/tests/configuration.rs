@@ -406,7 +406,11 @@ async fn a_key_family_round_trips_per_field_with_scope_precedence() {
     let fixture = Fixture::new();
     let mut writer = fixture.writer().await;
     writer
-        .set("subagents.backend", "external", WriteScope::Global, TimestampMs(1))
+        .set("subagents.backend", "codex", WriteScope::Global, TimestampMs(1))
+        .await
+        .unwrap();
+    writer
+        .set("workflows.backend", "claude", WriteScope::Project, TimestampMs(1))
         .await
         .unwrap();
     writer
@@ -437,6 +441,18 @@ async fn a_key_family_round_trips_per_field_with_scope_precedence() {
         .await
         .unwrap();
     let configuration = writer.configuration();
+    assert_eq!(
+        configuration.resolved_text("subagents.backend"),
+        Some("codex")
+    );
+    assert_eq!(
+        configuration.resolved_text("workflows.backend"),
+        Some("claude")
+    );
+    assert_eq!(
+        configuration.source("workflows.backend"),
+        Some(WriteScope::Project)
+    );
     assert_eq!(
         configuration.resolved_text("subagents.external.codex.command"),
         Some("project-codex")
@@ -477,9 +493,11 @@ async fn malformed_or_invalid_family_keys_are_refused() {
     let fixture = Fixture::new();
     let mut writer = fixture.writer().await;
     for key in [
+        "subagents.external.lh.command",
         "subagents.external.codex",
         "subagents.external..command",
         "subagents.external.a.b.command",
+        "subagents.external.a b.command",
         "subagents.external.codex.unknown",
     ] {
         let error = writer
@@ -518,5 +536,18 @@ async fn malformed_or_invalid_family_keys_are_refused() {
         .await
         .unwrap_err();
     assert!(matches!(error, ConfigurationError::InvalidValue { .. }));
+    for (key, value) in [
+        ("subagents.backend", ""),
+        ("subagents.backend", "bad.name"),
+        ("subagents.backend", "bad name"),
+        ("workflows.backend", ""),
+        ("workflows.backend", "bad.name"),
+    ] {
+        let error = writer
+            .set(key, value, WriteScope::Project, TimestampMs(1))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, ConfigurationError::InvalidValue { .. }), "{key}={value:?}");
+    }
     assert!(!fixture.project_database_path().exists());
 }

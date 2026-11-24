@@ -4,7 +4,7 @@
 //! interrupted child records its state but admits nothing.
 
 use crate::{
-    agents::{ChildRunResult, ChildSpawnRequest},
+    agents::{BUILTIN_BACKEND, ChildRunResult, ChildSpawnRequest, external},
     project_state::session_output_recorded_path,
     session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
@@ -44,10 +44,12 @@ pub async fn finish(
                     .as_ref()
                     .map(|model| model.as_str().to_owned())
                     .unwrap_or_else(|| {
-                        crate::agents::resolve_backend(&inner.assembly.configuration.get())
-                            .external_entry(&request.agent)
-                            .map(|entry| entry.command.clone())
-                            .unwrap_or_default()
+                        external::external_entry(
+                            &inner.assembly.configuration.get(),
+                            &request.backend,
+                        )
+                        .map(|entry| entry.command)
+                        .unwrap_or_default()
                     }),
             },
             false,
@@ -106,10 +108,7 @@ pub async fn finish(
             disposition: summary.disposition.as_str().to_owned(),
             phase: state.as_str().to_owned(),
             model: (!summary.model.is_empty()).then(|| summary.model.clone()),
-            external: matches!(
-                crate::agents::resolve_backend(&inner.assembly.configuration.get()),
-                crate::agents::DelegationBackend::External(_)
-            ),
+            external: request.backend != BUILTIN_BACKEND,
         },
     );
     if !notification.is_empty()

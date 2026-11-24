@@ -43,7 +43,7 @@ pub fn overlay_lines(flow: &SubtaskFlow, width: usize, theme: &Theme) -> Vec<Lin
                 }
             }
         }
-        SubtaskStage::EnterTask { agent, editor } => {
+        SubtaskStage::EnterTask { agent, editor, .. } => {
             lines.push(Line::from(Span::styled(
                 strings::task_hint(agent),
                 Style::default().fg(theme.text_muted),

@@ -11,6 +11,7 @@ use crate::store::TimestampMs;
 pub(super) struct ChildRunRow {
     #[key]
     pub(super) child_id: String,
+    pub(super) backend: String,
     pub(super) agent: String,
     pub(super) label: String,
     pub(super) disposition: String,

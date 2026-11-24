@@ -1,11 +1,15 @@
-//! The built-in agent catalog: code-owned definitions, no agent-definition
-//! files. Only this metadata enters the parent context; the agent prompt
-//! loads only in the child. A disabled agent stays listed so the caller can
-//! ask the user to enable it through `/config`.
+//! The built-in agent catalog and coexisting backend views: code-owned
+//! definitions, no agent-definition files. Only this metadata enters the
+//! parent context; the agent prompt loads only in the child. A disabled agent
+//! stays listed so the caller can ask the user to enable it through `/config`.
 
 use crate::{configuration::Configuration, session_events::ChildAccess};
 
-use super::spawn_resolution::{configured_model, enabled};
+use super::{
+    backend::{BUILTIN_BACKEND, DelegationBackend, default_backend_name, resolve_backend},
+    external::entry::{ExternalEntry, external_entries},
+    spawn_resolution::{configured_model, enabled},
+};
 
 pub struct AgentDefinition {
     pub name: &'static str,
@@ -43,11 +47,12 @@ pub fn builtin(name: &str) -> Option<&'static AgentDefinition> {
     CATALOG.iter().copied().find(|agent| agent.name == name)
 }
 
-/// The parent-facing catalog view: metadata with effective model and state,
-/// resolved from configuration. No prompt text crosses here. An external
-/// entry shows its harness command instead of an lh model.
+/// One agent entry in a delegation catalog: metadata with effective model or
+/// harness command and state, resolved from configuration. No prompt text
+/// crosses here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogEntry {
+    pub backend: String,
     pub name: String,
     pub description: String,
     pub access: ChildAccess,
@@ -56,31 +61,139 @@ pub struct CatalogEntry {
     pub enabled: bool,
 }
 
+/// Compact metadata for a non-default configured backend in the parent
+/// catalog, so the main agent knows what backends it can target in real time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OtherBackendSummary {
+    pub name: String,
+    pub summary: String,
+}
+
+/// The parent-facing delegation catalog: full entries for the active default
+/// backend (or an explicit error when the configured default is missing or
+/// incomplete) plus a compact list of every other configured backend.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DelegationCatalog {
+    pub default_backend: String,
+    pub default_error: Option<String>,
+    pub default_entries: Vec<CatalogEntry>,
+    pub other_backends: Vec<OtherBackendSummary>,
+}
+
+fn builtin_entries(configuration: &Configuration) -> Vec<CatalogEntry> {
+    CATALOG
+        .iter()
+        .map(|agent| CatalogEntry {
+            backend: BUILTIN_BACKEND.to_owned(),
+            name: agent.name.to_owned(),
+            description: agent.description.to_owned(),
+            access: agent.access,
+            model: configured_model(configuration, agent.name)
+                .map(|reference| reference.as_str().to_owned()),
+            harness: None,
+            enabled: enabled(configuration, agent.name),
+        })
+        .collect()
+}
+
+fn external_catalog_entry(entry: &ExternalEntry) -> CatalogEntry {
+    CatalogEntry {
+        backend: entry.name.clone(),
+        name: entry.name.clone(),
+        description: entry.description.clone(),
+        access: ChildAccess::Write,
+        model: None,
+        harness: Some(entry.command.clone()),
+        enabled: true,
+    }
+}
+
+fn external_summary(entry: &ExternalEntry) -> OtherBackendSummary {
+    let summary = if entry.description == entry.name {
+        format!("harness: {}", entry.command)
+    } else {
+        format!("harness: {}; {}", entry.command, entry.description)
+    };
+    OtherBackendSummary {
+        name: entry.name.clone(),
+        summary,
+    }
+}
+
+fn builtin_summary() -> OtherBackendSummary {
+    OtherBackendSummary {
+        name: BUILTIN_BACKEND.to_owned(),
+        summary: "built-in subagents: explore, general".to_owned(),
+    }
+}
+
+pub fn parent_catalog(configuration: &Configuration) -> DelegationCatalog {
+    let default_name = default_backend_name(configuration);
+    let externals = external_entries(configuration);
+    match resolve_backend(configuration) {
+        Ok(DelegationBackend::Lh) => DelegationCatalog {
+            default_backend: BUILTIN_BACKEND.to_owned(),
+            default_error: None,
+            default_entries: builtin_entries(configuration),
+            other_backends: externals.iter().map(external_summary).collect(),
+        },
+        Ok(DelegationBackend::External(active)) => {
+            let mut other_backends = vec![builtin_summary()];
+            other_backends.extend(
+                externals
+                    .iter()
+                    .filter(|entry| entry.name != active.name)
+                    .map(external_summary),
+            );
+            DelegationCatalog {
+                default_backend: active.name.clone(),
+                default_error: None,
+                default_entries: vec![external_catalog_entry(&active)],
+                other_backends,
+            }
+        }
+        Err(error) => {
+            let mut other_backends = vec![builtin_summary()];
+            other_backends.extend(externals.iter().map(external_summary));
+            DelegationCatalog {
+                default_backend: default_name.as_str().to_owned(),
+                default_error: Some(error.to_string()),
+                default_entries: Vec::new(),
+                other_backends,
+            }
+        }
+    }
+}
+
+/// The default backend's entries only.
 pub fn catalog_entries(configuration: &Configuration) -> Vec<CatalogEntry> {
-    match crate::agents::resolve_backend(configuration) {
-        crate::agents::DelegationBackend::Lh => CATALOG
-            .iter()
-            .map(|agent| CatalogEntry {
-                name: agent.name.to_owned(),
-                description: agent.description.to_owned(),
-                access: agent.access,
-                model: configured_model(configuration, agent.name)
-                    .map(|reference| reference.as_str().to_owned()),
-                harness: None,
-                enabled: enabled(configuration, agent.name),
-            })
-            .collect(),
-        crate::agents::DelegationBackend::External(entries) => entries
-            .iter()
-            .map(|entry| CatalogEntry {
-                name: entry.name.clone(),
-                description: entry.description.clone(),
-                access: ChildAccess::Write,
-                model: None,
-                harness: Some(entry.command.clone()),
-                enabled: true,
-            })
-            .collect(),
+    parent_catalog(configuration).default_entries
+}
+
+/// Every configured backend's entries with the active default backend first,
+/// for `/subtask` selection across coexisting backends.
+pub fn all_catalog_entries(configuration: &Configuration) -> Vec<CatalogEntry> {
+    let builtins = builtin_entries(configuration);
+    let externals: Vec<CatalogEntry> = external_entries(configuration)
+        .iter()
+        .map(external_catalog_entry)
+        .collect();
+    match resolve_backend(configuration) {
+        Ok(DelegationBackend::External(active)) => {
+            let mut entries = vec![external_catalog_entry(&active)];
+            entries.extend(builtins);
+            entries.extend(
+                externals
+                    .into_iter()
+                    .filter(|entry| entry.backend != active.name),
+            );
+            entries
+        }
+        Ok(DelegationBackend::Lh) | Err(_) => {
+            let mut entries = builtins;
+            entries.extend(externals);
+            entries
+        }
     }
 }
 
