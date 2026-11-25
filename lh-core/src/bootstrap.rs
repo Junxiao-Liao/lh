@@ -20,7 +20,7 @@ use crate::{
     session::{self, ReadOnlySession, SessionError, SessionOwnership, initialize, turn_loop},
     session_debug_log, session_plan, skills,
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
-    tools::{approval, edit, results, tasks},
+    tools::{ToolPolicy, approval, edit, results, tasks},
     workflows,
 };
 
@@ -382,6 +382,23 @@ pub fn load_skill(
 /// loading full histories or creating files.
 /// Opens a session for reading without ownership: the child view reads a
 /// running child's records while its runner keeps the ownership guard.
+pub fn session_exists(workspace_root: &Path, id: &SessionId) -> bool {
+    sessions_directory(workspace_root)
+        .join(format!("{}.db", id.as_str()))
+        .is_file()
+}
+
+pub async fn open_read_only_existing_session(
+    workspace_root: &Path,
+    id: &SessionId,
+) -> Result<Option<ReadOnlySession>, SessionError> {
+    if !session_exists(workspace_root, id) {
+        return Ok(None);
+    }
+    let session = open_read_only_session(&sessions_directory(workspace_root), id).await?;
+    Ok(Some(session))
+}
+
 pub async fn open_read_only_session(
     sessions_directory: &Path,
     id: &SessionId,
@@ -436,6 +453,36 @@ pub async fn open_runner(
     capabilities: turn_loop::SessionCapabilities,
     now: TimestampMs,
 ) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
+    open_runner_with_policy(workspace_root, project, id, capabilities, ToolPolicy::Normal, now).await
+}
+
+pub async fn open_headless_runner(
+    workspace_root: &Path,
+    project: ProjectDatabase,
+    id: &SessionId,
+    capabilities: turn_loop::SessionCapabilities,
+    allow_mutations: bool,
+    now: TimestampMs,
+) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
+    open_runner_with_policy(
+        workspace_root,
+        project,
+        id,
+        capabilities,
+        ToolPolicy::Headless { allow_mutations },
+        now,
+    )
+    .await
+}
+
+async fn open_runner_with_policy(
+    workspace_root: &Path,
+    project: ProjectDatabase,
+    id: &SessionId,
+    capabilities: turn_loop::SessionCapabilities,
+    policy: ToolPolicy,
+    now: TimestampMs,
+) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
     let sessions_directory = sessions_directory(workspace_root);
     let database_path = sessions_directory.join(format!("{}.db", id.as_str()));
     let ownership = SessionOwnership::acquire(database_path)
@@ -483,18 +530,33 @@ pub async fn open_runner(
             Box::pin(async move { open_session(&sessions_directory, &id, now).await })
         })
     };
-    let engine = turn_loop::SessionEngine::assemble(
-        workspace_root.to_path_buf(),
-        database,
-        ownership,
-        capabilities,
-        approval::ProjectGrantStore::new(project.database),
-        extensions,
-        extension_credentials,
-        extension_manager,
-        interrupt,
-        child_opener,
-    );
+    let engine = match policy {
+        ToolPolicy::Headless { allow_mutations } => turn_loop::SessionEngine::assemble_headless(
+            workspace_root.to_path_buf(),
+            database,
+            ownership,
+            capabilities,
+            approval::ProjectGrantStore::new(project.database),
+            extensions,
+            extension_credentials,
+            extension_manager,
+            interrupt,
+            child_opener,
+            allow_mutations,
+        ),
+        _ => turn_loop::SessionEngine::assemble(
+            workspace_root.to_path_buf(),
+            database,
+            ownership,
+            capabilities,
+            approval::ProjectGrantStore::new(project.database),
+            extensions,
+            extension_credentials,
+            extension_manager,
+            interrupt,
+            child_opener,
+        ),
+    };
     let runner = turn_loop::SessionRunner::new(engine);
     runner.reconcile_background_tasks(now).await?;
     runner.reconcile_children(now).await?;

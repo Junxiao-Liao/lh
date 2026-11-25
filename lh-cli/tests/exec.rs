@@ -1,0 +1,601 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::{
+    collections::VecDeque,
+    fs,
+    io::{Read, Write},
+    net::TcpListener,
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use serde_json::Value;
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone)]
+enum MockTurnReply {
+    Text { text: String, delay_ms: u64 },
+    ToolCall { call_id: String, name: String, args: Value },
+}
+
+struct MockLlmServer {
+    port: u16,
+    shutdown: Arc<AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl MockLlmServer {
+    fn start(turns: Vec<MockTurnReply>, review_reply: &str) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock llm");
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let queue = Arc::new(Mutex::new(VecDeque::from(turns)));
+        let review_text = Arc::new(review_reply.to_owned());
+        let flag = Arc::clone(&shutdown);
+        let handle = thread::spawn(move || {
+            while !flag.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let queue = Arc::clone(&queue);
+                        let review_text = Arc::clone(&review_text);
+                        thread::spawn(move || serve_http(stream, &queue, &review_text));
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            port,
+            shutdown,
+            handle: Some(handle),
+        }
+    }
+
+    fn base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+}
+
+impl Drop for MockLlmServer {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn serve_http(
+    mut stream: std::net::TcpStream,
+    queue: &Mutex<VecDeque<MockTurnReply>>,
+    review_text: &str,
+) {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let mut content_length = 0usize;
+    let mut header_end = None;
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if header_end.is_none()
+                    && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
+                {
+                    header_end = Some(pos + 4);
+                    let headers = String::from_utf8_lossy(&buf[..pos]);
+                    for line in headers.lines() {
+                        if let Some((name, val)) = line.split_once(':')
+                            && name.eq_ignore_ascii_case("content-length")
+                        {
+                            content_length = val.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                if let Some(end) = header_end
+                    && buf.len() >= end + content_length
+                {
+                    break;
+                }
+            }
+            Err(_) => return,
+        }
+    }
+    let body_bytes = header_end
+        .map(|end| &buf[end..buf.len().min(end + content_length)])
+        .unwrap_or(&[]);
+    let body: Value = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
+    let body_str = body.to_string();
+    let is_reviewer = body_str.contains("command approval reviewer");
+    if is_reviewer {
+        let payload = serde_json::json!({
+            "choices": [{
+                "message": { "content": review_text },
+                "finish_reason": "stop"
+            }]
+        })
+        .to_string();
+        write_http(&mut stream, "application/json", &payload);
+        return;
+    }
+
+    let reply = queue
+        .lock()
+        .unwrap()
+        .pop_front()
+        .unwrap_or(MockTurnReply::Text {
+            text: "fallback done".to_owned(),
+            delay_ms: 0,
+        });
+    match reply {
+        MockTurnReply::Text { text, delay_ms } => {
+            if delay_ms > 0 {
+                thread::sleep(Duration::from_millis(delay_ms));
+            }
+            let event1 = serde_json::json!({
+                "choices": [{ "delta": { "content": text }, "finish_reason": Value::Null }]
+            });
+            let event2 = serde_json::json!({
+                "choices": [{ "delta": {}, "finish_reason": "stop" }],
+                "usage": { "prompt_tokens": 12, "completion_tokens": 5 }
+            });
+            let sse = format!("data: {event1}\n\ndata: {event2}\n\ndata: [DONE]\n\n");
+            write_http(&mut stream, "text/event-stream", &sse);
+        }
+        MockTurnReply::ToolCall {
+            call_id,
+            name,
+            args,
+        } => {
+            let event1 = serde_json::json!({
+                "choices": [{
+                    "delta": {
+                        "tool_calls": [{
+                            "index": 0,
+                            "id": call_id,
+                            "function": {
+                                "name": name,
+                                "arguments": args.to_string(),
+                            }
+                        }]
+                    },
+                    "finish_reason": "tool_calls"
+                }],
+                "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
+            });
+            let sse = format!("data: {event1}\n\ndata: [DONE]\n\n");
+            write_http(&mut stream, "text/event-stream", &sse);
+        }
+    }
+}
+
+fn write_http(stream: &mut std::net::TcpStream, content_type: &str, body: &str) {
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(response.as_bytes());
+    let _ = stream.flush();
+}
+
+struct ExecFixture {
+    base: PathBuf,
+    root: PathBuf,
+    home: PathBuf,
+}
+
+impl ExecFixture {
+    fn new(tag: &str) -> Self {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let serial = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!(
+            "lh-exec-{tag}-{}-{time}-{serial}",
+            std::process::id()
+        ));
+        let root = base.join("project");
+        let home = base.join("home");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::write(root.join("AGENTS.md"), "# test project\n").unwrap();
+        Self { base, root, home }
+    }
+
+    fn install_mock_provider(&self, base_url: &str, auth_toml: &str) {
+        let ext_src = self.base.join("mock-provider-ext");
+        fs::create_dir_all(&ext_src).unwrap();
+        fs::write(
+            ext_src.join("extension.toml"),
+            format!(
+                "name = \"mockprov\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[provider]\nid = \"mock\"\nbase_url = \"{base_url}\"\nformat = \"chat-completions\"\n{auth_toml}\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n"
+            ),
+        )
+        .unwrap();
+        fs::write(ext_src.join("main.lua"), "").unwrap();
+        let _ = Command::new(env!("CARGO_BIN_EXE_lh"))
+            .args(["remove", "mockprov"])
+            .current_dir(&self.root)
+            .env("HOME", &self.home)
+            .output();
+        let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+            .args(["install", ext_src.to_str().unwrap()])
+            .current_dir(&self.root)
+            .env("HOME", &self.home)
+            .output()
+            .unwrap();
+        assert!(
+            install_out.status.success(),
+            "install mock extension failed: {}",
+            String::from_utf8_lossy(&install_out.stderr)
+        );
+    }
+
+    fn configure_model(&self, model: &str) {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            lh_core::ensure_state_tree(&self.root).unwrap();
+            let project = lh_core::bootstrap::open_project_database(&self.root);
+            let user = lh_core::bootstrap::open_user_database(&self.home);
+            let mut writer = lh_core::bootstrap::open_configuration_writer(
+                project,
+                user,
+                Vec::new(),
+            )
+            .await
+            .unwrap();
+            writer
+                .set(
+                    "model",
+                    model,
+                    lh_core::WriteScope::Project,
+                    lh_core::TimestampMs(1),
+                )
+                .await
+                .unwrap();
+        });
+    }
+
+    fn run_exec(&self, args: &[&str], stdin_data: Option<&str>, envs: &[(&str, &str)]) -> std::process::Output {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lh"));
+        cmd.arg("exec")
+            .args(args)
+            .current_dir(&self.root)
+            .env("HOME", &self.home);
+        for (k, v) in envs {
+            cmd.env(k, v);
+        }
+        if stdin_data.is_some() {
+            cmd.stdin(Stdio::piped());
+        } else {
+            cmd.stdin(Stdio::null());
+        }
+        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = cmd.spawn().unwrap();
+        if let Some(data) = stdin_data
+            && let Some(mut stdin) = child.stdin.take()
+        {
+            stdin.write_all(data.as_bytes()).unwrap();
+        }
+        child.wait_with_output().unwrap()
+    }
+}
+
+impl Drop for ExecFixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+fn has_ansi(text: &str) -> bool {
+    text.contains('\x1b')
+}
+
+fn expected_location() -> &'static str {
+    if cfg!(feature = "bundled") {
+        "sandbox"
+    } else {
+        "host"
+    }
+}
+
+#[test]
+fn exec_rejects_invalid_prompt_combinations_and_missing_credentials_before_turn() {
+    let fixture = ExecFixture::new("preflight");
+
+    let empty = fixture.run_exec(&["--json"], Some(""), &[]);
+    assert_eq!(empty.status.code(), Some(2));
+    let parsed: Value = serde_json::from_slice(&empty.stdout).unwrap();
+    assert_eq!(parsed["status"], "invalid");
+
+    let both = fixture.run_exec(&["--json", "arg prompt"], Some("stdin prompt"), &[]);
+    assert_eq!(both.status.code(), Some(2));
+
+    let conflict = fixture.run_exec(&["--json", "--jsonl", "hi"], None, &[]);
+    assert_eq!(conflict.status.code(), Some(2));
+
+    let server = MockLlmServer::start(vec![], "ALLOW");
+    fixture.install_mock_provider(
+        &server.base_url(),
+        "[provider.auth]\nkind = \"api-key\"\nenv_var = \"LH_TEST_MISSING_CRED\"\n",
+    );
+    fixture.configure_model("mock/m1");
+    let no_cred = fixture.run_exec(&["--json", "hello"], None, &[]);
+    assert_eq!(no_cred.status.code(), Some(2));
+    let parsed: Value = serde_json::from_slice(&no_cred.stdout).unwrap();
+    assert_eq!(parsed["status"], "invalid");
+
+    let missing_session = fixture.run_exec(
+        &["--json", "--session", "does-not-exist", "hello"],
+        None,
+        &[("LH_TEST_MISSING_CRED", "secret-key-val-123456")],
+    );
+    assert_eq!(missing_session.status.code(), Some(2));
+    assert!(!lh_core::bootstrap::session_exists(
+        &fixture.root,
+        &lh_core::SessionId::new("does-not-exist").unwrap()
+    ));
+}
+
+#[test]
+fn exec_runs_read_only_task_via_arg_and_stdin_with_text_json_and_jsonl() {
+    let fixture = ExecFixture::new("read-only");
+    fs::write(fixture.root.join("note.txt"), "alpha line\n").unwrap();
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "c1".to_owned(),
+                name: "read".to_owned(),
+                args: serde_json::json!({ "path": "note.txt" }),
+            },
+            MockTurnReply::Text {
+                text: "Read alpha line.".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "From stdin ok.".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "Jsonl complete.".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url(), "[provider.auth]\nkind = \"none\"\n");
+    fixture.configure_model("mock/m1");
+
+    let text_out = fixture.run_exec(&["Read note.txt"], None, &[]);
+    assert_eq!(text_out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&text_out.stdout);
+    assert_eq!(stdout.trim(), "Read alpha line.");
+    assert!(!has_ansi(&stdout));
+
+    let json_out = fixture.run_exec(&["--json"], Some("From stdin"), &[]);
+    assert_eq!(json_out.status.code(), Some(0));
+    let json_val: Value = serde_json::from_slice(&json_out.stdout).unwrap();
+    assert_eq!(json_val["status"], "completed");
+    assert_eq!(json_val["final_text"], "From stdin ok.");
+    assert_eq!(json_val["allow_mutations"], false);
+    assert_eq!(json_val["execution_location"], expected_location());
+    assert_eq!(json_val["model"], "mock/m1");
+    assert!(json_val["usage"]["reported_tokens"].as_u64().unwrap() > 0);
+
+    let jsonl_out = fixture.run_exec(&["--jsonl", "Run stream"], None, &[]);
+    assert_eq!(jsonl_out.status.code(), Some(0));
+    let lines: Vec<Value> = String::from_utf8_lossy(&jsonl_out.stdout)
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert!(lines.iter().any(|e| e["type"] == "start"));
+    assert!(lines.iter().any(|e| e["type"] == "turn" && e["phase"] == "started"));
+    assert!(lines.iter().any(|e| e["type"] == "usage"));
+    assert!(lines.iter().any(|e| e["type"] == "result" && e["status"] == "completed"));
+}
+
+#[test]
+fn exec_gates_mutations_allows_with_flag_and_still_respects_reviewer_escalation() {
+    let fixture = ExecFixture::new("mutations");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "w1".to_owned(),
+                name: "write".to_owned(),
+                args: serde_json::json!({ "path": "created.txt", "content": "hi\n" }),
+            },
+            MockTurnReply::Text {
+                text: "Could not write.".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::ToolCall {
+                call_id: "w2".to_owned(),
+                name: "write".to_owned(),
+                args: serde_json::json!({ "path": "created.txt", "content": "hi\n" }),
+            },
+            MockTurnReply::Text {
+                text: "Wrote created.txt.".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url(), "[provider.auth]\nkind = \"none\"\n");
+    fixture.configure_model("mock/m1");
+
+    let denied = fixture.run_exec(&["--json", "Create file"], None, &[]);
+    assert_eq!(denied.status.code(), Some(3));
+    let denied_json: Value = serde_json::from_slice(&denied.stdout).unwrap();
+    assert_eq!(denied_json["status"], "approval_required");
+    assert_eq!(denied_json["error"]["kind"], "approval_required");
+    assert!(!fixture.root.join("created.txt").exists());
+
+    let allowed = fixture.run_exec(&["--json", "--allow-mutations", "Create file"], None, &[]);
+    assert_eq!(allowed.status.code(), Some(0));
+    let allowed_json: Value = serde_json::from_slice(&allowed.stdout).unwrap();
+    assert_eq!(allowed_json["status"], "completed");
+    assert_eq!(allowed_json["allow_mutations"], true);
+    assert_eq!(fs::read_to_string(fixture.root.join("created.txt")).unwrap(), "hi\n");
+
+    let grant_check_rt = tokio::runtime::Runtime::new().unwrap();
+    let project_grants = grant_check_rt.block_on(async {
+        let project = lh_core::bootstrap::open_project_database(&fixture.root);
+        lh_core::bootstrap::open_project_grants(project).grants().await.unwrap()
+    });
+    assert!(project_grants.is_empty());
+
+    let escalate_server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "w3".to_owned(),
+                name: "write".to_owned(),
+                args: serde_json::json!({ "path": "escalated.txt", "content": "no\n" }),
+            },
+            MockTurnReply::Text {
+                text: "Escalated.".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "REVIEW\nrisky write",
+    );
+    fixture.install_mock_provider(&escalate_server.base_url(), "[provider.auth]\nkind = \"none\"\n");
+    let escalated = fixture.run_exec(&["--json", "--allow-mutations", "Escalate"], None, &[]);
+    assert_eq!(escalated.status.code(), Some(3));
+    let escalated_json: Value = serde_json::from_slice(&escalated.stdout).unwrap();
+    assert_eq!(escalated_json["status"], "approval_required");
+    assert!(!fixture.root.join("escalated.txt").exists());
+}
+
+#[test]
+fn exec_ask_returns_needs_input_resumes_parent_session_and_rejects_child_id() {
+    let fixture = ExecFixture::new("ask-resume");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "a1".to_owned(),
+                name: "ask".to_owned(),
+                args: serde_json::json!({
+                    "question": "Select environment",
+                    "options": ["staging", "prod"],
+                    "allow_freeform": false
+                }),
+            },
+            MockTurnReply::Text {
+                text: "Need input first.".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "Resumed with staging.".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url(), "[provider.auth]\nkind = \"none\"\n");
+    fixture.configure_model("mock/m1");
+
+    let asked = fixture.run_exec(&["--json", "Deploy app"], None, &[]);
+    assert_eq!(asked.status.code(), Some(3));
+    let asked_json: Value = serde_json::from_slice(&asked.stdout).unwrap();
+    assert_eq!(asked_json["status"], "needs_input");
+    assert_eq!(asked_json["pending_question"]["question"], "Select environment");
+    assert_eq!(asked_json["pending_question"]["allow_freeform"], false);
+    let session_id = asked_json["session_id"].as_str().unwrap();
+
+    let resumed = fixture.run_exec(&["--json", "--session", session_id, "staging"], None, &[]);
+    assert_eq!(resumed.status.code(), Some(0));
+    let resumed_json: Value = serde_json::from_slice(&resumed.stdout).unwrap();
+    assert_eq!(resumed_json["status"], "completed");
+    assert_eq!(resumed_json["final_text"], "Resumed with staging.");
+
+    let child_id = "child-only-1";
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let dir = lh_core::sessions_directory(&fixture.root);
+        let _db = lh_core::bootstrap::open_session(
+            &dir,
+            &lh_core::SessionId::new(child_id).unwrap(),
+            lh_core::TimestampMs(1),
+        )
+        .await
+        .unwrap();
+        let parent_col = lh_core::SessionId::new(session_id).unwrap();
+        let child_db_path = dir.join(format!("{child_id}.db"));
+        assert!(child_db_path.exists());
+        let ro = lh_core::bootstrap::open_read_only_existing_session(
+            &fixture.root,
+            &lh_core::SessionId::new(child_id).unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(ro.metadata().await.unwrap().parent, None);
+        drop(ro);
+        let sql_out = Command::new("python3")
+            .args([
+                "-c",
+                "import sqlite3, sys; c=sqlite3.connect(sys.argv[1]); c.execute('UPDATE session_metadata SET parent_session_id = ?', (sys.argv[2],)); c.commit()",
+                child_db_path.to_str().unwrap(),
+                parent_col.as_str(),
+            ])
+            .output()
+            .unwrap();
+        assert!(sql_out.status.success());
+    });
+
+    let rejected_child = fixture.run_exec(&["--json", "--session", child_id, "hi"], None, &[]);
+    assert_eq!(rejected_child.status.code(), Some(2));
+}
+
+#[test]
+fn exec_interrupt_and_secret_redaction_work_cleanly() {
+    let fixture = ExecFixture::new("interrupt-secret");
+    let server = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "slow done".to_owned(),
+            delay_ms: 4000,
+        }],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(
+        &server.base_url(),
+        "[provider.auth]\nkind = \"api-key\"\nenv_var = \"LH_TEST_SECRET_ENV\"\n",
+    );
+    fixture.configure_model("mock/m1");
+
+    let child = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "Wait and interrupt"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .env("LH_TEST_SECRET_ENV", "sk-secret-never-leak-98765")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    thread::sleep(Duration::from_millis(350));
+    unsafe {
+        libc::kill(child.id() as libc::pid_t, libc::SIGINT);
+    }
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(4));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stdout.contains("sk-secret-never-leak-98765"));
+    assert!(!stderr.contains("sk-secret-never-leak-98765"));
+    let parsed: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(parsed["status"], "interrupted");
+}

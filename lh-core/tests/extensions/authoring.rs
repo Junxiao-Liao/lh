@@ -196,6 +196,7 @@ async fn scaffold_creates_a_runnable_extension_and_refuses_to_overwrite() {
             provider: Arc::new(provider),
             reviewer: Arc::new(AllowReviewer),
             answerer: Arc::new(OnceAnswerer),
+            asker: Arc::new(lh_core::UnavailableAsker),
             tools: ToolRegistry::new(),
             extensions: Some(ExtensionRequest {
                 home: fixture.home.clone(),
@@ -533,6 +534,7 @@ async fn load_errors_report_file_and_line_and_surface_as_session_notices() {
             }),
             reviewer: Arc::new(AllowReviewer),
             answerer: Arc::new(OnceAnswerer),
+            asker: Arc::new(lh_core::UnavailableAsker),
             tools: ToolRegistry::new(),
             extensions: Some(ExtensionRequest {
                 home: fixture.home.clone(),

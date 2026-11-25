@@ -262,6 +262,7 @@ end, "web_search")
             answerer: Arc::new(RecordingAnswerer {
                 hosts: Arc::clone(&approved_hosts),
             }),
+            asker: Arc::new(lh_core::UnavailableAsker),
             tools: ToolRegistry::new(),
             extensions: Some(ExtensionRequest {
                 home: fixture.home.clone(),
@@ -421,6 +422,7 @@ end, { role = "web_fetch" })
             provider: Arc::new(provider),
             reviewer: Arc::new(AllowAllReviewer),
             answerer: Arc::new(OnceAnswerer),
+            asker: Arc::new(lh_core::UnavailableAsker),
             tools: ToolRegistry::new(),
             extensions: Some(ExtensionRequest {
                 home: fixture.home.clone(),

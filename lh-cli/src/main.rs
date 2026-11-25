@@ -1,12 +1,11 @@
 use std::{io::IsTerminal, path::PathBuf};
 
 use lh_cli::{
-    app,
+    acp, app, exec,
     ext::{CliCommand, HelpTopic, format_help, parse_args, run_cli_command},
     paths, startup, terminal,
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
-use rust_i18n::t;
 use tokio::sync::mpsc;
 
 rust_i18n::i18n!("locales");
@@ -24,9 +23,13 @@ fn main() {
     };
     match command {
         CliCommand::Help(topic) => println!("{}", format_help(topic)),
-        CliCommand::Exec => {
-            eprintln!("{}", t!(lh_cli::strings::EXEC_PENDING));
-            std::process::exit(2);
+        CliCommand::Exec(options) => {
+            let code = run_exec(options);
+            std::process::exit(code);
+        }
+        CliCommand::Acp => {
+            let code = run_acp();
+            std::process::exit(code);
         }
         CliCommand::Install { .. }
         | CliCommand::List
@@ -61,6 +64,7 @@ fn error_help_topic(args: &[String]) -> HelpTopic {
         Some("list") => HelpTopic::List,
         Some("remove") => HelpTopic::Remove,
         Some("exec") => HelpTopic::Exec,
+        Some("acp") => HelpTopic::Acp,
         Some("ext") => match args.get(1).map(String::as_str) {
             Some("copy") => HelpTopic::ExtCopy,
             Some("sync") => HelpTopic::ExtSync,
@@ -84,6 +88,34 @@ fn run_ext(command: CliCommand) -> Result<(), String> {
         println!("{output}");
     }
     Ok(())
+}
+
+fn run_exec(options: exec::ExecOptions) -> i32 {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("lh: {error}");
+            return exec::exit_code::FAILURE;
+        }
+    };
+    runtime.block_on(exec::run(options))
+}
+
+fn run_acp() -> i32 {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("lh: {error}");
+            return 1;
+        }
+    };
+    runtime.block_on(acp::run())
 }
 
 fn run_tui(explicit_extensions: Vec<PathBuf>) -> Result<(), String> {

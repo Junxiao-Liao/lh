@@ -11,6 +11,7 @@ compile_error!("the bundled release variant is supported on Linux only; build wi
 
 rust_i18n::i18n!("locales");
 
+pub mod acp;
 pub mod app;
 pub mod approval;
 pub mod btw;
@@ -20,6 +21,7 @@ pub mod config;
 pub mod context;
 pub mod diff;
 pub mod engine;
+pub mod exec;
 pub mod ext;
 pub mod help;
 pub mod keymap;

@@ -75,7 +75,7 @@ pub use provider::{
     ModelResponse, ModelStreamEvent, OpenAiLogin, Provider, ProviderDeclaration, ProviderError,
     ProviderErrorKind, ProviderFactory, ProviderSet, ReaderRegistry, ReasoningBlock,
     ResolvedProvider, ResponseFormat, Secret, ThinkingStyle, ThinkingValue, ToolCall,
-    ToolDefinition, Usage, auth_headers,
+    ToolDefinition, Usage, api_key_env_var, auth_headers, resolve_credential,
 };
 pub use request_construction::{
     ContextReport, ContextSection, ContextSectionKind, RequestConstructionError, UsageBaseline,
@@ -115,17 +115,18 @@ pub use workflows::{
 };
 pub use tools::{
     Action, Answer, AnswerError, Answerer, ApplyModelKey, ApprovalError, ApprovalMode,
-    ApprovalModeKey, ApprovalPrompt, AutoStudy, AutoStudyError, AutoStudyStore, BashTool,
+    ApprovalModeKey, ApprovalPrompt, AskTool, AutoStudy, AutoStudyError, AutoStudyStore, BashTool,
     ChildReport, CommandAction,
     DecisionReviewer, EditMode,
     EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
     ExternalPermissionAction, MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction,
-    PathWriteAction, PlatformShellError, ProjectGrantError, ProjectGrantStore, ReviewError,
+    PathWriteAction, PlatformShellError, ProjectGrantError, ProjectGrantStore, QuestionAnswer,
+    QuestionAsker, QuestionError, QuestionOption, QuestionPrompt, ReviewError,
     ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
     SubagentSpawnAction, SubagentWriteAction, TaskReport, Termination, Tool, ToolCallContext,
-    ToolPolicy, ToolRegistry, ToolResult, ToolRole, UnavailableAnswerer, Verdict, VerdictKind,
-    WorkflowFanoutAction, WorkflowScriptAction, verify_platform_shell,
+    ToolPolicy, ToolRegistry, ToolResult, ToolRole, UnavailableAnswerer, UnavailableAsker, Verdict,
+    VerdictKind, WorkflowFanoutAction, WorkflowScriptAction, verify_platform_shell,
 };
 
 // Test-only access to feature internals. Not part of the frontend vocabulary.

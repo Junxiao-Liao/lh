@@ -110,7 +110,9 @@ pub async fn run_cli_command(
                     .map_err(|error| error.to_string())?;
             Ok(format_reverted(&reverted, scope))
         }
-        CliCommand::Help(_) | CliCommand::Exec | CliCommand::Tui { .. } => Ok(String::new()),
+        CliCommand::Help(_) | CliCommand::Exec(_) | CliCommand::Acp | CliCommand::Tui { .. } => {
+            Ok(String::new())
+        }
     }
 }
 

@@ -891,6 +891,7 @@ async fn a_model_script_is_approved_before_any_child_and_recorded() {
             }),
             reviewer: Arc::new(AllowAllReviewer),
             answerer: Arc::clone(&answerer) as Arc<dyn lh_core::testing::tools::Answerer>,
+            asker: Arc::new(lh_core::UnavailableAsker),
             tools: lh_core::testing::tools::ToolRegistry::new(),
             extensions: None,
             events: Arc::clone(&fixture.context.events) as Arc<dyn lh_core::EventSink>,

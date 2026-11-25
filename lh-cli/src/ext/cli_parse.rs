@@ -5,6 +5,8 @@ use rust_i18n::t;
 
 use super::strings::{MISSING_VALUE, UNEXPECTED_ARG, UNKNOWN_OPTION, UNKNOWN_SUBCOMMAND};
 
+use crate::exec::{ExecOptions, ExecOutputMode};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HelpTopic {
     Main,
@@ -17,6 +19,7 @@ pub enum HelpTopic {
     ExtDiff,
     ExtRevert,
     Exec,
+    Acp,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,7 +28,8 @@ pub enum CliCommand {
         explicit_extensions: Vec<PathBuf>,
     },
     Help(HelpTopic),
-    Exec,
+    Exec(ExecOptions),
+    Acp,
     Install {
         source: String,
         scope: InstallScope,
@@ -94,6 +98,7 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, CliParseError> {
         "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::Main)),
         "help" => parse_help(&args[1..]),
         "exec" => parse_exec(&args[1..]),
+        "acp" => parse_acp(&args[1..]),
         "install" => parse_install(&args[1..]),
         "list" => parse_list(&args[1..]),
         "remove" => parse_remove(&args[1..]),
@@ -112,6 +117,7 @@ fn parse_help(args: &[String]) -> Result<CliCommand, CliParseError> {
         "list" => Ok(CliCommand::Help(HelpTopic::List)),
         "remove" => Ok(CliCommand::Help(HelpTopic::Remove)),
         "exec" => Ok(CliCommand::Help(HelpTopic::Exec)),
+        "acp" => Ok(CliCommand::Help(HelpTopic::Acp)),
         "ext" => match args.get(1).map(String::as_str) {
             None => Ok(CliCommand::Help(HelpTopic::Ext)),
             Some("copy") => Ok(CliCommand::Help(HelpTopic::ExtCopy)),
@@ -125,13 +131,89 @@ fn parse_help(args: &[String]) -> Result<CliCommand, CliParseError> {
 }
 
 fn parse_exec(args: &[String]) -> Result<CliCommand, CliParseError> {
-    if args
-        .iter()
-        .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
-    {
-        return Ok(CliCommand::Help(HelpTopic::Exec));
+    let mut output = ExecOutputMode::Text;
+    let mut saw_json = false;
+    let mut saw_jsonl = false;
+    let mut session: Option<String> = None;
+    let mut allow_mutations = false;
+    let mut prompt: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        match arg {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Exec)),
+            "--json" => {
+                if saw_jsonl {
+                    return Err(CliParseError::UnexpectedArgument("--json".to_owned()));
+                }
+                saw_json = true;
+                output = ExecOutputMode::Json;
+                index += 1;
+            }
+            "--jsonl" => {
+                if saw_json {
+                    return Err(CliParseError::UnexpectedArgument("--jsonl".to_owned()));
+                }
+                saw_jsonl = true;
+                output = ExecOutputMode::Jsonl;
+                index += 1;
+            }
+            "--allow-mutations" => {
+                allow_mutations = true;
+                index += 1;
+            }
+            "--session" => {
+                let Some(value) = args.get(index + 1) else {
+                    return Err(CliParseError::MissingValue("--session".to_owned()));
+                };
+                if value.starts_with('-') {
+                    return Err(CliParseError::MissingValue("--session".to_owned()));
+                }
+                session = Some(value.clone());
+                index += 2;
+            }
+            "--" => {
+                let rest = &args[index + 1..];
+                if rest.len() > 1 {
+                    return Err(CliParseError::UnexpectedArgument(rest[1].clone()));
+                }
+                if let Some(value) = rest.first() {
+                    if prompt.is_some() {
+                        return Err(CliParseError::UnexpectedArgument(value.clone()));
+                    }
+                    prompt = Some(value.clone());
+                }
+                break;
+            }
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if prompt.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                prompt = Some(other.to_owned());
+                index += 1;
+            }
+        }
     }
-    Ok(CliCommand::Exec)
+    Ok(CliCommand::Exec(ExecOptions {
+        output,
+        session,
+        allow_mutations,
+        prompt,
+    }))
+}
+
+fn parse_acp(args: &[String]) -> Result<CliCommand, CliParseError> {
+    if let Some(first) = args.first() {
+        return match first.as_str() {
+            "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::Acp)),
+            other if other.starts_with('-') => Err(CliParseError::UnknownOption(other.to_owned())),
+            other => Err(CliParseError::UnexpectedArgument(other.to_owned())),
+        };
+    }
+    Ok(CliCommand::Acp)
 }
 
 fn parse_tui_flags(args: &[String]) -> Result<CliCommand, CliParseError> {

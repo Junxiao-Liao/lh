@@ -141,6 +141,52 @@ impl SessionRunner {
 
     /// Persists the session model and applies it to the next request. The
     /// shared field lets a running session switch models without reassembly.
+    pub fn model(&self) -> String {
+        self.engine
+            .model
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub fn approval_mode(&self) -> crate::tools::ApprovalMode {
+        self.engine.approval.mode()
+    }
+
+    pub async fn active_branch_entries(&self) -> Result<Vec<MessageEntry>, TurnLoopError> {
+        let Some(mut current) = self.active_leaf().await? else {
+            return Ok(Vec::new());
+        };
+        let mut chain = Vec::new();
+        loop {
+            let entry = self
+                .engine
+                .entry_tree
+                .entry(current)
+                .await
+                .map_err(TurnLoopError::EntryTree)?
+                .ok_or(TurnLoopError::EntryTree(
+                    EntryTreeError::InvalidTranscript { ordinal: current },
+                ))?;
+            let parent = entry.parent;
+            chain.push(entry);
+            match parent {
+                Some(ordinal) => current = ordinal,
+                None => {
+                    chain.reverse();
+                    return Ok(chain);
+                }
+            }
+        }
+    }
+
+    pub async fn terminate_background(&self, now: TimestampMs) {
+        self.engine.tasks.terminate_all(now).await;
+        if let Some(children) = &self.engine.children {
+            children.terminate_all(now).await;
+        }
+    }
+
     pub async fn set_model(&self, model: &str, now: TimestampMs) -> Result<(), TurnLoopError> {
         self.engine
             .session

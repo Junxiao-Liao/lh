@@ -22,9 +22,9 @@ use crate::{
     skills::{SkillTool, discover as discover_skills},
     store::SessionDatabase,
     tools::{
-        Answerer, ApprovalGate, BashExecutor, BashTool, EditSnapshots, EditTool, FileAccess,
-        FullReads, MemoryTool, OutputFiles, OutputRecorder, PathWriteLocks, PlanTool,
-        ProjectGrantStore, ReadTool, Reviewer, ToolPolicy, ToolRegistry, WriteTool,
+        Answerer, ApprovalGate, AskTool, BashExecutor, BashTool, EditSnapshots, EditTool,
+        FileAccess, FullReads, MemoryTool, OutputFiles, OutputRecorder, PathWriteLocks, PlanTool,
+        ProjectGrantStore, QuestionAsker, ReadTool, Reviewer, ToolPolicy, ToolRegistry, WriteTool,
     },
 };
 #[cfg(not(feature = "sandbox"))]
@@ -45,6 +45,7 @@ pub struct SessionCapabilities {
     pub provider: Arc<dyn Provider>,
     pub reviewer: Arc<dyn Reviewer>,
     pub answerer: Arc<dyn Answerer>,
+    pub asker: Arc<dyn QuestionAsker>,
     pub tools: ToolRegistry,
     pub extensions: Option<ExtensionRequest>,
     pub events: Arc<dyn EventSink>,
@@ -147,6 +148,37 @@ impl SessionEngine {
             interrupt_state,
             None,
             Some(child_opener),
+            ToolPolicy::Normal,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn assemble_headless(
+        workspace_root: PathBuf,
+        database: SessionDatabase,
+        ownership: Arc<SessionOwnership>,
+        capabilities: SessionCapabilities,
+        project_grants: ProjectGrantStore,
+        extensions: LoadedExtensions,
+        extension_credentials: Option<CredentialStore>,
+        extension_manager: Option<Arc<ExtensionManagerTool>>,
+        interrupt_state: Arc<AtomicBool>,
+        child_opener: ChildDatabaseOpener,
+        allow_mutations: bool,
+    ) -> Self {
+        Self::assemble_inner(
+            workspace_root,
+            database,
+            ownership,
+            capabilities,
+            project_grants,
+            extensions,
+            extension_credentials,
+            extension_manager,
+            interrupt_state,
+            None,
+            Some(child_opener),
+            ToolPolicy::Headless { allow_mutations },
         )
     }
 
@@ -161,6 +193,7 @@ impl SessionEngine {
         interrupt_state: Arc<AtomicBool>,
         child: ChildContext,
     ) -> Self {
+        let policy = child.policy;
         Self::assemble_inner(
             workspace_root,
             database,
@@ -173,6 +206,7 @@ impl SessionEngine {
             interrupt_state,
             Some(child),
             None,
+            policy,
         )
     }
 
@@ -189,11 +223,13 @@ impl SessionEngine {
         interrupt_state: Arc<AtomicBool>,
         child: Option<ChildContext>,
         child_opener: Option<ChildDatabaseOpener>,
+        policy: ToolPolicy,
     ) -> Self {
         let SessionCapabilities {
             provider,
             reviewer,
             answerer,
+            asker,
             mut tools,
             extensions: extension_request,
             events,
@@ -214,6 +250,7 @@ impl SessionEngine {
         let memory = ProjectMemory::new(&workspace_root);
         if child.is_none() {
             tools.register(Arc::new(PlanTool::new(Arc::clone(&plan_writer))));
+            tools.register(Arc::new(AskTool::new(Arc::clone(&asker))));
             tools.register(Arc::new(MemoryTool::new(
                 memory.clone(),
                 &workspace_root,
@@ -361,11 +398,9 @@ impl SessionEngine {
                 .with_reviewer(Arc::clone(&reviewer))
                 .with_answerer(Arc::clone(&answerer))
                 .with_configuration(configuration.clone())
-                .with_debug_log(Arc::clone(&debug_log));
-            Arc::new(match &child {
-                Some(child) => gate.with_policy(child.policy),
-                None => gate,
-            })
+                .with_debug_log(Arc::clone(&debug_log))
+                .with_policy(policy);
+            Arc::new(gate)
         };
         // The child registry is parent-only and needs the auxiliary-model
         // factory and the composition root's database opener; without them

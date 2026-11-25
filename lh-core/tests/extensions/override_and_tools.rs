@@ -472,6 +472,7 @@ async fn agent_loads_builtin_skill_creates_verifies_and_catches_lua_errors() {
             provider: Arc::new(provider),
             reviewer: Arc::new(AllowReviewer),
             answerer: Arc::new(OnceAnswerer),
+            asker: Arc::new(lh_core::UnavailableAsker),
             tools: ToolRegistry::new(),
             extensions: Some(ExtensionRequest {
                 home: fixture.home.clone(),

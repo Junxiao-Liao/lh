@@ -1060,6 +1060,7 @@ async fn the_bash_tool_returns_a_denied_result_without_running() {
             ])),
             reviewer: Arc::new(reviewer),
             answerer: Arc::new(answerer),
+            asker: Arc::new(lh_core::UnavailableAsker),
             tools,
             extensions: None,
             events: Arc::new(NullEventSink),

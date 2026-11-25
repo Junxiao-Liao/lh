@@ -11,8 +11,8 @@ use std::{
 use lh_core::{
     ApplyModelKey, ApprovalModeKey, AutoStudyStore, ConfigurationWriter, CredentialStore,
     FailClosedTrust, KeyEntry, ModelKey, ModelReference, ModelReviewer, OpenAiLogin, ProviderSet,
-    ReviewerEffortKey, ReviewerModelKey, SessionId, SharedConfiguration, ThinkingKey, ToolRegistry,
-    bootstrap,
+    QuestionAsker, ReviewerEffortKey, ReviewerModelKey, SessionId, SharedConfiguration,
+    ThinkingKey, ToolRegistry, UnavailableAsker, bootstrap,
 };
 use tokio::sync::mpsc;
 
@@ -221,6 +221,7 @@ impl Handles {
             provider,
             reviewer: Arc::new(reviewer),
             answerer: Arc::new(InteractiveAnswerer::new(self.engine_tx.clone())),
+            asker: Arc::new(UnavailableAsker) as Arc<dyn QuestionAsker>,
             tools,
             extensions: Some(lh_core::ExtensionRequest {
                 home: self.home.clone(),

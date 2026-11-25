@@ -187,7 +187,10 @@ impl ApprovalGate {
             return self.allow(call_entry, action, basis, None, now).await;
         }
         let harness_state_write = self.is_harness_state_write(action);
-        let coverage = mode_transform::coverage(mode, action, harness_state_write);
+        let coverage = match self.policy {
+            ToolPolicy::Headless { .. } => Coverage::ConsultGrants,
+            _ => mode_transform::coverage(mode, action, harness_state_write),
+        };
         if coverage == Coverage::RunUnreviewed {
             return self
                 .allow(
@@ -268,7 +271,18 @@ impl ApprovalGate {
                 )
                 .await;
         };
-        match mode_transform::verdict_effect(mode, action, harness_state_write, verdict.kind()) {
+        let effect = match self.policy {
+            ToolPolicy::Headless { allow_mutations } => headless_verdict_effect(
+                action,
+                &prepared,
+                harness_state_write,
+                verdict.kind(),
+                allow_mutations,
+                &self.workspace_root,
+            ),
+            _ => mode_transform::verdict_effect(mode, action, harness_state_write, verdict.kind()),
+        };
+        match effect {
             VerdictEffect::Run => {
                 let basis = match verdict.kind() {
                     VerdictKind::Allow => AllowBasis::ReviewerAllow,
@@ -660,7 +674,7 @@ impl ApprovalGate {
         };
         let decision = match self.decisions.record(&record, now).await {
             Ok(_) => Decision::Allowed { basis },
-            Err(_) if mode == ApprovalMode::Yolo => {
+            Err(_) if mode == ApprovalMode::Yolo && !matches!(self.policy, ToolPolicy::Headless { .. }) => {
                 self.notices
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -756,6 +770,89 @@ fn audit_verdict(verdict: &Verdict) -> AuditVerdict {
     match verdict.kind() {
         VerdictKind::Allow => AuditVerdict::ReviewerAllow,
         VerdictKind::Ask => AuditVerdict::ReviewerAsk,
+    }
+}
+
+fn headless_verdict_effect(
+    action: &Action,
+    prepared: &PreparedAction,
+    harness_state_write: bool,
+    verdict: VerdictKind,
+    allow_mutations: bool,
+    workspace_root: &Path,
+) -> VerdictEffect {
+    if verdict == VerdictKind::Ask || is_credential_boundary(action, prepared) {
+        return VerdictEffect::AskUser;
+    }
+    if !allow_mutations {
+        return mode_transform::verdict_effect(
+            ApprovalMode::Manual,
+            action,
+            harness_state_write,
+            VerdictKind::Allow,
+        );
+    }
+    if matches!(action, Action::MemoryWrite(_)) || harness_state_write {
+        return VerdictEffect::DowngradeToAsk;
+    }
+    match action {
+        Action::PathWrite(write) => {
+            let path = path_resolution::canonicalize_or_keep(&write.path);
+            if is_within(workspace_root, &path) {
+                VerdictEffect::Run
+            } else {
+                VerdictEffect::DowngradeToAsk
+            }
+        }
+        Action::Command(_) => {
+            let in_workspace = is_within(workspace_root, &prepared.working_directory)
+                && match &prepared.grant_paths {
+                    GrantPaths::Resolved(paths) => {
+                        paths.iter().all(|path| is_within(workspace_root, path))
+                    }
+                    GrantPaths::NotApplicable => true,
+                    GrantPaths::Unresolved => false,
+                };
+            if in_workspace {
+                VerdictEffect::Run
+            } else {
+                VerdictEffect::DowngradeToAsk
+            }
+        }
+        _ => mode_transform::verdict_effect(
+            ApprovalMode::Manual,
+            action,
+            harness_state_write,
+            VerdictKind::Allow,
+        ),
+    }
+}
+
+fn is_credential_boundary(action: &Action, prepared: &PreparedAction) -> bool {
+    let touches_auth_db = |path: &Path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name == "auth.db")
+    };
+    match action {
+        Action::PathRead(read) => {
+            let path = path_resolution::canonicalize_or_keep(&read.path);
+            touches_auth_db(&path)
+        }
+        Action::PathWrite(write) => {
+            let path = path_resolution::canonicalize_or_keep(&write.path);
+            touches_auth_db(&path)
+        }
+        Action::Command(command) => {
+            let resolved_auth = match &prepared.grant_paths {
+                GrantPaths::Resolved(paths) => paths.iter().any(|path| touches_auth_db(path)),
+                GrantPaths::NotApplicable | GrantPaths::Unresolved => false,
+            };
+            resolved_auth
+                || command.command.contains("auth.db")
+                || command.command.contains(".lh/auth")
+        }
+        _ => false,
     }
 }
 

@@ -22,7 +22,10 @@ use crate::{
     },
     session_events::TaskState,
     store::{SessionDatabase, SessionId, TimestampMs},
-    tools::{Answerer, ProjectGrantStore, Reviewer, ToolRegistry, tasks::current_timestamp},
+    tools::{
+        Answerer, ProjectGrantStore, QuestionAsker, Reviewer, ToolRegistry,
+        UnavailableAsker, tasks::current_timestamp,
+    },
 };
 
 /// The composition root's child-database opener: the full session schema
@@ -125,6 +128,7 @@ pub async fn run(
         provider: resolved.provider,
         reviewer: Arc::clone(&assembly.reviewer),
         answerer: Arc::clone(&assembly.answerer),
+        asker: Arc::new(UnavailableAsker) as Arc<dyn QuestionAsker>,
         tools: ToolRegistry::new(),
         extensions: None,
         events: Arc::clone(&assembly.events),

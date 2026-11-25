@@ -24,6 +24,7 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::ExtDiff => DIFF_USAGE,
         HelpTopic::ExtRevert => REVERT_USAGE,
         HelpTopic::Exec => crate::strings::EXEC_USAGE,
+        HelpTopic::Acp => crate::strings::ACP_USAGE,
     };
     t!(key).to_string()
 }

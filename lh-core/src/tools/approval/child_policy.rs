@@ -16,18 +16,17 @@ pub enum ToolPolicy {
     #[default]
     Normal,
     ReadOnly,
+    Headless {
+        allow_mutations: bool,
+    },
 }
 
-/// The denial reason when the policy forbids the action outright. A read-only
-/// child's command must be proven read-only and workspace-confined by the
-/// static gate; everything else that mutates or delegates is denied. Reads
-/// and egress keep their ordinary approval path.
 pub(crate) fn denial(
     policy: ToolPolicy,
     action: &Action,
     gate_outcome: GateOutcome,
 ) -> Option<&'static str> {
-    if policy == ToolPolicy::Normal {
+    if !matches!(policy, ToolPolicy::ReadOnly) {
         return None;
     }
     match action {

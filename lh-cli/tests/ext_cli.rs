@@ -97,13 +97,14 @@ fn init_git_extension(dir: &Path, name: &str, version: &str) -> String {
 fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
     let fixture = CliFixture::new("help");
     let cases: &[(&[&str], &[&str])] = &[
-        (&["--help"], &["install", "list", "remove", "ext", "exec", "/reload"]),
+        (&["--help"], &["install", "list", "remove", "ext", "exec", "acp", "/reload"]),
         (&["-h"], &["Usage:", "Options:"]),
         (&["help"], &["Usage:", "install"]),
         (&["install", "--help"], &["lh install", "--local", "Examples:"]),
         (&["list", "-h"], &["lh list", "shadowed", "recorded install source"]),
         (&["remove", "--help"], &["lh remove", "--local", "revert"]),
-        (&["exec", "-h"], &["lh exec", "--help"]),
+        (&["exec", "-h"], &["lh exec", "--json", "--jsonl", "--allow-mutations", "--help"]),
+        (&["acp", "-h"], &["lh acp", "Agent Client Protocol", "--help"]),
         (&["ext", "--help"], &["copy", "sync", "diff", "revert", "Precedence"]),
         (&["ext", "copy", "-h"], &["lh ext copy", "--as", "extensions-overrides"]),
         (&["ext", "sync", "--help"], &["lh ext sync", "--local", "extensions-overrides"]),

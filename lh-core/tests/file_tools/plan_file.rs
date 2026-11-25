@@ -49,6 +49,7 @@ async fn a_named_plan_file_is_read_and_edited_without_touching_the_session_plan(
             provider: provider.clone(),
             reviewer: Arc::new(AllowReviewer),
             answerer: Arc::new(lh_core::UnavailableAnswerer),
+            asker: Arc::new(lh_core::UnavailableAsker),
             tools: ToolRegistry::new(),
             extensions: None,
             events: Arc::new(NullEventSink),

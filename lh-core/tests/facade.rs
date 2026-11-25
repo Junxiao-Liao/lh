@@ -11,14 +11,16 @@ use lh_core::bootstrap::{
     copy_extension, diff_extension, discover_skills, extension_config_keys, install_extension,
     list_extensions, list_research_runs, list_sessions, load_skill, open_auth_database,
     open_auto_study_store, open_catalog_store, open_configuration_writer, open_credential_store,
-    open_project_database, open_project_grants, open_project_install_store, open_runner,
-    open_session, open_trust_store, open_user_database, open_user_install_store,
-    read_research_passage, remove_extension, revert_extension, scaffold_extension, sync_extensions,
+    open_headless_runner, open_project_database, open_project_grants, open_project_install_store,
+    open_read_only_existing_session, open_runner, open_session, open_trust_store,
+    open_user_database, open_user_install_store, read_research_passage, remove_extension,
+    revert_extension, scaffold_extension, session_exists, sync_extensions,
     verify_extension_directory,
 };
 #[allow(unused_imports)]
 use lh_core::{
-    Action, Answer, AnswerError, Answerer, ApplyModelKey, ApprovalError, ApprovalPrompt, AuthEntry,
+    Action, Answer, AnswerError, Answerer, ApplyModelKey, ApprovalError, ApprovalPrompt, AskTool,
+    AuthEntry,
     AutoStudy, AutoStudyError, AutoStudyStore, BUILTIN_BACKEND, BackendName, BackendResolutionError,
     BashTool,
     CatalogEntry, CatalogFetcher, CatalogReader, CatalogStore, CommandAction, CompactionOutcome,
@@ -38,6 +40,7 @@ use lh_core::{
     OpenAiLogin, OtherBackendSummary, OutputFileError, PathReadAction, PathWriteAction, PlanEntry,
     PlanEntryPriority, PlanEntryStatus, ProjectGrantError,
     ProjectGrantStore, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderSet,
+    QuestionAnswer, QuestionAsker, QuestionError, QuestionOption, QuestionPrompt,
     ReaderRegistry, ReasoningBlock, RequestConstructionError, RequestKind, ResearchDefaultDepthKey,
     ResearchDepth, ResearchError, ResearchFetchToolsKey, ResearchLaunch, ResearchListing,
     ResearchModelKey, ResearchOutcome, ResearchParallelKey, ResearchRunId, ResearchRunRecord,
@@ -50,10 +53,11 @@ use lh_core::{
     SkillSummary, StateError, StoredGrantScope, SubagentsBackendKey,
     SubmitHandle, SyncEntry, Termination, ThinkingKey, ThinkingStyle, ThinkingValue, TimestampMs,
     Tool, ToolCall, ToolCallContext, ToolDefinition, ToolOutcome, ToolProgress, ToolRegistry,
-    ToolResult, ToolRole, TrustDecider, TrustRecord, TrustStore, TurnLoopError, Usage,
+    ToolResult, ToolRole, TrustDecider, TrustRecord, TrustStore, TurnLoopError, UnavailableAsker,
+    Usage,
     UsageBaseline, UsageTotals, Verdict, VerdictKind, VerifyReport, WorkflowsBackendKey, WriteScope, all_catalog_entries,
-    auth_headers, default_backend_name, ensure_state_tree, extension_config_key_name,
-    extension_secret_provider_id, parent_catalog, resolve_backend, resolve_named_backend,
+    api_key_env_var, auth_headers, default_backend_name, ensure_state_tree, extension_config_key_name,
+    extension_secret_provider_id, parent_catalog, resolve_backend, resolve_credential, resolve_named_backend,
     resolve_workspace_root, sessions_directory,
 };
 

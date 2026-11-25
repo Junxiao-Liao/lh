@@ -1,4 +1,11 @@
 pub const USAGE: &str = "cli.usage";
 pub const EXEC_USAGE: &str = "cli.exec_usage";
-pub const EXEC_PENDING: &str = "cli.exec_pending";
+pub const ACP_USAGE: &str = "cli.acp_usage";
 pub const UNKNOWN_SUBCOMMAND: &str = "cli.unknown_subcommand";
+pub const EXEC_PROMPT_BOTH: &str = "cli.exec.prompt_both";
+pub const EXEC_PROMPT_MISSING: &str = "cli.exec.prompt_missing";
+pub const EXEC_MISSING_MODEL: &str = "cli.exec.missing_model";
+pub const EXEC_INVALID_MODEL: &str = "cli.exec.invalid_model";
+pub const EXEC_MISSING_CREDENTIAL: &str = "cli.exec.missing_credential";
+pub const EXEC_SESSION_NOT_FOUND: &str = "cli.exec.session_not_found";
+pub const EXEC_CHILD_SESSION_REJECTED: &str = "cli.exec.child_session_rejected";

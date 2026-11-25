@@ -1,4 +1,5 @@
 pub mod approval;
+pub mod ask;
 pub mod bash;
 pub mod edit;
 pub mod files;
@@ -24,6 +25,10 @@ pub use approval::{
     ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants,
     StoredGrantScope, SubagentSpawnAction, SubagentWriteAction, ToolPolicy, UnavailableAnswerer,
     Verdict, VerdictKind, WorkflowFanoutAction, WorkflowScriptAction, config_keys, resolve_path,
+};
+pub use ask::{
+    AskTool, QuestionAnswer, QuestionAsker, QuestionError, QuestionOption, QuestionPrompt,
+    UnavailableAsker,
 };
 pub use bash::{
     BashExecutor, BashRequest, BashTool, CaptureSnapshot, CommandEnvironment, CommandStart,

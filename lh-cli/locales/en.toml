@@ -109,11 +109,12 @@ lh - a lightweight agent harness
 
 Usage:
   lh [-e <path>]...                    Start the full-screen interactive TUI (requires a terminal)
+  lh exec [options] [<prompt>]         Run one prompt headlessly without the TUI
+  lh acp                               Run the Agent Client Protocol server over stdio
   lh install <source> [-l|--local]     Install an extension from git or a local directory
   lh list                              List installed and overridden user/project extensions
   lh remove <name|source> [-l|--local] Remove an installed extension
   lh ext <subcommand> [options]        Copy/override, sync, diff, or revert extensions
-  lh exec                              Run one prompt without the TUI (arriving with headless)
   lh help [command]                    Show detailed help for any command
 
 Options:
@@ -125,18 +126,43 @@ Extension authoring:
 
 Run `lh <command> --help` for detailed usage, options and examples."""
 "cli.exec_usage" = """
-lh exec - run one prompt without the interactive TUI
+lh exec - run one prompt headlessly without the interactive TUI
 
 Usage:
-  lh exec [options]
+  lh exec [--json | --jsonl] [--session <id>] [--allow-mutations] [<prompt>]
 
-Status:
-  Headless execution arrives with the headless milestone and is not implemented yet.
+Input:
+  Provide the prompt as a positional argument or on piped stdin, never both.
+
+Options:
+  --json             Print one final JSON summary object to stdout
+  --jsonl            Stream newline-delimited JSON events followed by the final result
+  --session <id>     Resume an existing parent session (rejects child session IDs)
+  --allow-mutations  Permit workspace mutations for this run without persisting grants
+  -h, --help         Show this help message
+
+Exit codes:
+  0  Completed successfully
+  1  Provider, runtime or tool failure
+  2  Invalid invocation or configuration
+  3  Approval required or user input missing
+  4  Interrupted or cancelled"""
+"cli.acp_usage" = """
+lh acp - serve the Agent Client Protocol (v1 and v2) over stdio
+
+Usage:
+  lh acp
 
 Options:
   -h, --help  Show this help message"""
-"cli.exec_pending" = "lh exec arrives with the headless milestone; it is not implemented yet"
 "cli.unknown_subcommand" = "unknown subcommand %{name}"
+"cli.exec.prompt_both" = "provide the prompt as an argument or on standard input, never both"
+"cli.exec.prompt_missing" = "a prompt argument or piped standard input is required"
+"cli.exec.missing_model" = "no model configured; configure a model before running lh exec"
+"cli.exec.invalid_model" = "configured model reference is invalid"
+"cli.exec.missing_credential" = "no credential is configured for provider %{provider}"
+"cli.exec.session_not_found" = "session %{id} does not exist"
+"cli.exec.child_session_rejected" = "child session %{id} cannot be targeted directly; specify a parent session"
 "ext.usage" = """
 lh ext - copy/override, sync, diff, and revert extensions
 

@@ -98,6 +98,7 @@ impl Fixture {
                 provider: Arc::new(provider),
                 reviewer,
                 answerer,
+                asker: Arc::new(lh_core::UnavailableAsker),
                 tools: ToolRegistry::new(),
                 extensions: None,
                 events,
