@@ -3,9 +3,11 @@
 
 mod common;
 
-use std::time::Duration;
+use std::{sync::Mutex, time::Duration};
 
 use common::pty::{Pty, strip_ansi};
+
+static SERIAL: Mutex<()> = Mutex::new(());
 
 fn visible(text: &str) -> String {
     strip_ansi(text).chars().filter(|c| !c.is_whitespace()).collect()
@@ -57,6 +59,7 @@ impl Drop for Fixture {
 
 #[test]
 fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("start");
     let mut pty = fixture.spawn();
     let output = strip_ansi(&pty.read_for(Duration::from_millis(800)));
@@ -66,6 +69,7 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
 
 #[test]
 fn slash_help_opens_the_help_view_and_esc_closes_it() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("help");
     let mut pty = fixture.spawn();
     pty.read_for(Duration::from_millis(500));
@@ -82,6 +86,7 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
 
 #[test]
 fn typing_reaches_the_composer() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("typing");
     let mut pty = fixture.spawn();
     pty.read_for(Duration::from_millis(500));

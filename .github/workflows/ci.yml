@@ -18,6 +18,7 @@ jobs:
   slim-linux:
     name: Slim (Linux)
     if: ${{ !startsWith(github.ref, 'refs/heads/release') }}
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,6 +37,7 @@ jobs:
   bundled-linux:
     name: Bundled (Linux)
     if: ${{ !startsWith(github.ref, 'refs/heads/release') }}
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +59,7 @@ jobs:
   release-matrix:
     name: Release (${{ matrix.name }})
     if: ${{ startsWith(github.ref, 'refs/heads/release') }}
+    timeout-minutes: 60
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false

@@ -28,6 +28,7 @@ enum MockTurnReply {
 struct MockLlmServer {
     port: u16,
     shutdown: Arc<AtomicBool>,
+    #[cfg_attr(not(unix), allow(dead_code))]
     request_seen: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -71,6 +72,7 @@ impl MockLlmServer {
         format!("http://127.0.0.1:{}", self.port)
     }
 
+    #[cfg_attr(not(unix), allow(dead_code))]
     fn wait_for_request(&self, timeout: Duration) {
         let deadline = std::time::Instant::now() + timeout;
         while !self.request_seen.load(Ordering::SeqCst) {

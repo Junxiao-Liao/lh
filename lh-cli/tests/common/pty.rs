@@ -38,7 +38,16 @@ impl Pty {
         }
         unsafe {
             let flags = libc::fcntl(master, libc::F_GETFL);
-            libc::fcntl(master, libc::F_SETFL, flags | libc::O_NONBLOCK);
+            if flags < 0
+                || libc::fcntl(master, libc::F_SETFL, flags | libc::O_NONBLOCK) != 0
+                || libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC) != 0
+                || libc::fcntl(slave, libc::F_SETFD, libc::FD_CLOEXEC) != 0
+            {
+                let err = io::Error::last_os_error();
+                libc::close(master);
+                libc::close(slave);
+                return Err(err);
+            }
         }
         let stdin = unsafe { Stdio::from_raw_fd(libc::dup(slave)) };
         let stdout = unsafe { Stdio::from_raw_fd(libc::dup(slave)) };
@@ -57,15 +66,28 @@ impl Pty {
         let child = unsafe {
             command
                 .pre_exec(move || {
-                    libc::setsid();
-                    libc::ioctl(tty, libc::TIOCSCTTY as _, 0);
+                    if libc::setsid() == -1 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    if libc::ioctl(tty, libc::TIOCSCTTY as _, 0) == -1 {
+                        return Err(io::Error::last_os_error());
+                    }
                     Ok(())
                 })
-                .spawn()?
+                .spawn()
         };
         unsafe {
             libc::close(slave);
         }
+        let child = match child {
+            Ok(child) => child,
+            Err(err) => {
+                unsafe {
+                    libc::close(master);
+                }
+                return Err(err);
+            }
+        };
         Ok(Pty { master, child })
     }
 

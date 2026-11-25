@@ -215,8 +215,11 @@ async fn a_changed_file_rejects_the_stale_edit_with_a_fresh_span() {
     assert!(message.contains("after"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_multi_file_batch_reports_a_partial_commit() {
+    use std::os::unix::fs::PermissionsExt;
+
     let fixture = Fixture::new("edit-partial").await;
     fixture.write_file("a.txt", "one\n");
     fixture.write_file("b.txt", "two\n");
@@ -225,16 +228,12 @@ async fn a_multi_file_batch_reports_a_partial_commit() {
     let directory = fixture.root.join("blocked");
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(directory.join("child"), "x\ny\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o555)).unwrap();
-        if std::fs::write(directory.join("probe"), "p").is_ok() {
-            let _ = std::fs::remove_file(directory.join("probe"));
-            std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
-            eprintln!("skipping partial-commit check: directory writes are not blocked");
-            return;
-        }
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o555)).unwrap();
+    if std::fs::write(directory.join("probe"), "p").is_ok() {
+        let _ = std::fs::remove_file(directory.join("probe"));
+        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
+        eprintln!("skipping partial-commit check: directory writes are not blocked");
+        return;
     }
     let (reviewer, answerer) = permissive();
     let gate = fixture.gate(reviewer, answerer);
@@ -266,11 +265,7 @@ async fn a_multi_file_batch_reports_a_partial_commit() {
         std::fs::read_to_string(directory.join("child")).unwrap(),
         "x\ny\n"
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 #[tokio::test]
