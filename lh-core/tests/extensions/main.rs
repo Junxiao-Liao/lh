@@ -490,7 +490,11 @@ async fn an_undeclared_primitive_call_fails_closed() {
 async fn the_exec_primitive_runs_with_approval_and_a_minimal_environment() {
     let fixture = Fixture::new();
     let manifest = "name = \"runner\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\nprimitives = [\"exec\"]\n";
-    let entry = r#"register_tool("run", "runs", {}, function(args) local result = exec("echo $HOME") return result.output end)"#;
+    let entry = if cfg!(windows) {
+        r#"register_tool("run", "runs", {}, function(args) local result = exec("Write-Output $env:SYSTEMROOT") return result.output end)"#
+    } else {
+        r#"register_tool("run", "runs", {}, function(args) local result = exec("echo $HOME") return result.output end)"#
+    };
     fixture.write_extension(SourceKind::User, "runner", manifest, entry);
     let runner = fixture
         .runner(

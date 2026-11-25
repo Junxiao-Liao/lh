@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use super::path_normalize::canonicalize_clean;
 use super::state_error::StateError;
 use super::state_tree_plan::ROOT_MARKER;
 
@@ -11,12 +12,10 @@ use super::state_tree_plan::ROOT_MARKER;
 ///
 /// Returns [`StateError::ResolveStart`] when `start` cannot be canonicalized.
 pub fn resolve_workspace_root(start: &Path) -> Result<PathBuf, StateError> {
-    let canonical = start
-        .canonicalize()
-        .map_err(|source| StateError::ResolveStart {
-            path: start.to_path_buf(),
-            source,
-        })?;
+    let canonical = canonicalize_clean(start).map_err(|source| StateError::ResolveStart {
+        path: start.to_path_buf(),
+        source,
+    })?;
     let root = nearest_ancestor(&canonical, |directory| {
         directory.join(ROOT_MARKER).is_file()
     });

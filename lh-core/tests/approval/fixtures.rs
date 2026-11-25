@@ -51,6 +51,7 @@ impl Fixture {
             std::process::id()
         ));
         fs::create_dir(&root).unwrap();
+        let root = lh_core::resolve_workspace_root(&root).unwrap();
         ensure_state_tree(&root).unwrap();
         Self {
             root,

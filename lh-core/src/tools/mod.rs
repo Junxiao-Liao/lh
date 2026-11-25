@@ -28,7 +28,9 @@ pub use approval::{
 pub use bash::{
     BashExecutor, BashRequest, BashTool, CaptureSnapshot, CommandEnvironment, CommandStart,
     DEFAULT_TIMEOUT_SECONDS, HostBashExecutor, HostCommand, OwnedBashRequest, OutputCapture,
-    ProgressFn, RawExit, RawRun, TaskControl, run_command, spawn_command,
+    PlatformShellError, ProgressFn, PwshProbeResult, RawExit, RawRun, TaskControl,
+    check_process_alive, evaluate_pwsh_probe, parse_pwsh_major_output, run_command, spawn_command,
+    verify_platform_shell,
 };
 pub use edit::{ApplyModelKey, EditMode, EditModeKey, EditTool, hashline::EditSnapshots};
 pub use files::{FileAccess, FullReads, HostFileAccess, PathWriteLocks};

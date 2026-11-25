@@ -2,6 +2,7 @@
 //! data paths.
 
 mod atomic_write;
+mod path_normalize;
 mod state_error;
 mod state_paths;
 mod state_tree_creation;
@@ -11,6 +12,7 @@ mod user_paths;
 mod workspace_root;
 
 pub use atomic_write::write_atomic;
+pub(crate) use path_normalize::{canonicalize_clean, strip_windows_verbatim_prefix};
 pub use state_error::StateError;
 pub use state_paths::{
     project_agents_directory, project_config_database,

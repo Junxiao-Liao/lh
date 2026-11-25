@@ -201,9 +201,14 @@ async fn interrupt_stops_a_running_turn() {
     let id = SessionId::new("interrupt").unwrap();
     // A provider that never returns until interrupted would hang; instead use a
     // long-running bash command and interrupt it.
+    let sleep_cmd = if cfg!(windows) {
+        "Start-Sleep 30"
+    } else {
+        "sleep 30"
+    };
     let provider = ScriptedProvider {
         responses: Arc::new(Mutex::new(VecDeque::from(vec![
-            ModelResponse { text: None, tool_calls: vec![bash_call("sleep 30")], usage: None, ..ModelResponse::default() },
+            ModelResponse { text: None, tool_calls: vec![bash_call(sleep_cmd)], usage: None, ..ModelResponse::default() },
             ModelResponse { text: Some("after".to_owned()), tool_calls: Vec::new(), usage: None, ..ModelResponse::default() },
         ]))),
     };

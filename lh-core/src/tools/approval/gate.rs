@@ -30,6 +30,7 @@ use super::{
     review_retry,
     reviewer::{FailClosedReviewer, ReviewRequest, Reviewer},
     reviewer_keys::ReviewerModelKey,
+    shell_kind::ShellKind,
     static_gate,
     strings::{
         ANSWER_UNAVAILABLE, AUDIT_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE,
@@ -53,6 +54,7 @@ pub struct ApprovalGate {
     notices: Mutex<Vec<String>>,
     debug_log: Arc<SessionDebugLog>,
     last_mode: Mutex<ApprovalMode>,
+    shell: ShellKind,
 }
 
 impl ApprovalGate {
@@ -74,7 +76,13 @@ impl ApprovalGate {
             notices: Mutex::new(Vec::new()),
             debug_log: SessionDebugLog::noop(),
             last_mode: Mutex::new(ApprovalMode::Manual),
+            shell: ShellKind::current(),
         }
+    }
+
+    pub fn with_shell(mut self, shell: ShellKind) -> Self {
+        self.shell = shell;
+        self
     }
 
     pub fn with_reviewer(mut self, reviewer: Arc<dyn Reviewer>) -> Self {
@@ -216,7 +224,8 @@ impl ApprovalGate {
             let matching = match &prepared.grant_paths {
                 GrantPaths::Unresolved => None,
                 GrantPaths::Resolved(paths) => grants.iter().find(|grant| {
-                    grant_matching::matches(
+                    grant_matching::matches_for(
+                        self.shell,
                         &grant.key,
                         action,
                         prepared.tokens.as_ref(),
@@ -225,7 +234,8 @@ impl ApprovalGate {
                     )
                 }),
                 GrantPaths::NotApplicable => grants.iter().find(|grant| {
-                    grant_matching::matches(
+                    grant_matching::matches_for(
+                        self.shell,
                         &grant.key,
                         action,
                         prepared.tokens.as_ref(),
@@ -370,12 +380,12 @@ impl ApprovalGate {
             Action::Command(command) => {
                 let working_directory =
                     path_resolution::canonicalize_or_keep(&command.working_directory);
-                let tokens = command_tokens::parse(&command.command).ok();
+                let tokens = command_tokens::parse_for(self.shell, &command.command).ok();
                 let gate_outcome = self.static_gate_outcome(tokens.as_ref(), &working_directory);
                 let grant_paths = match tokens.as_ref() {
                     Some(tokens) => {
-                        let raw_paths = if static_gate::has_rule(tokens) {
-                            static_gate::path_arguments(tokens)
+                        let raw_paths = if static_gate::has_rule_for(self.shell, tokens) {
+                            static_gate::path_arguments_for(self.shell, tokens)
                         } else {
                             Some(grant_key::path_arguments(tokens))
                         };
@@ -431,7 +441,7 @@ impl ApprovalGate {
         let Some(tokens) = tokens else {
             return GateOutcome::NotAllowlisted;
         };
-        let Some(raw_paths) = static_gate::path_arguments(tokens) else {
+        let Some(raw_paths) = static_gate::path_arguments_for(self.shell, tokens) else {
             return GateOutcome::NotAllowlisted;
         };
         let resolved: Option<Vec<PathBuf>> = raw_paths
@@ -460,7 +470,7 @@ impl ApprovalGate {
         match action {
             Action::PathWrite(write) => {
                 let agents = crate::project_state::project_agents_directory(&self.workspace_root);
-                write.path.starts_with(agents)
+                is_within(&agents, &write.path)
             }
             _ => false,
         }

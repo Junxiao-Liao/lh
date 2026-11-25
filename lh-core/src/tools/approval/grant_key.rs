@@ -308,41 +308,49 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
-    use crate::tools::approval::command_tokens::parse;
+    use crate::tools::approval::{command_tokens::parse_for, shell_kind::ShellKind};
+
+    fn abs(suffix: &str) -> PathBuf {
+        if cfg!(windows) {
+            PathBuf::from(format!("C:\\{}", suffix.replace('/', "\\")))
+        } else {
+            PathBuf::from(format!("/{suffix}"))
+        }
+    }
 
     fn command(command: &str) -> Action {
         Action::Command(super::super::action::CommandAction {
             command: command.into(),
-            working_directory: PathBuf::from("/work"),
+            working_directory: abs("work"),
             location: super::super::action::ExecutionLocation::Host,
         })
     }
 
     #[test]
     fn a_command_key_uses_the_working_directory_when_there_are_no_paths() {
-        let tokens = parse("git status").unwrap();
+        let tokens = parse_for(ShellKind::Bash, "git status").unwrap();
         let key = GrantKey::for_action(&command("git status"), Some(&tokens), &[]).unwrap();
         assert_eq!(
             key,
             GrantKey::Command {
                 program: "git".into(),
                 arguments: vec!["status".into()],
-                path_scope: PathBuf::from("/work"),
+                path_scope: abs("work"),
             }
         );
     }
 
     #[test]
     fn a_command_key_uses_the_common_path_scope() {
-        let tokens = parse("cat a.txt b.txt").unwrap();
-        let paths = [PathBuf::from("/work/a.txt"), PathBuf::from("/work/b.txt")];
+        let tokens = parse_for(ShellKind::Bash, "cat a.txt b.txt").unwrap();
+        let paths = [abs("work/a.txt"), abs("work/b.txt")];
         let key = GrantKey::for_action(&command("cat a.txt b.txt"), Some(&tokens), &paths).unwrap();
         assert_eq!(
             key,
             GrantKey::Command {
                 program: "cat".into(),
                 arguments: vec!["a.txt".into(), "b.txt".into()],
-                path_scope: PathBuf::from("/work"),
+                path_scope: abs("work"),
             }
         );
     }
@@ -357,8 +365,8 @@ mod tests {
 
     #[test]
     fn a_key_round_trips_through_columns() {
-        let tokens = parse("cat a.txt").unwrap();
-        let paths = [PathBuf::from("/work/a.txt")];
+        let tokens = parse_for(ShellKind::Bash, "cat a.txt").unwrap();
+        let paths = [abs("work/a.txt")];
         let key = GrantKey::for_action(&command("cat a.txt"), Some(&tokens), &paths).unwrap();
         let row = GrantRow {
             id: GrantId(7),
@@ -374,9 +382,7 @@ mod tests {
 
     #[test]
     fn path_and_egress_keys_round_trip() {
-        let path = GrantKey::Path {
-            path: PathBuf::from("/work/a"),
-        };
+        let path = GrantKey::Path { path: abs("work/a") };
         let row = GrantRow {
             id: GrantId(1),
             columns: path.columns(),

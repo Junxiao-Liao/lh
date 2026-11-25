@@ -172,8 +172,13 @@ async fn tool_results(fixture: &Fixture) -> Vec<ToolResult> {
 #[tokio::test]
 async fn a_background_task_returns_running_and_notifies_on_completion() {
     let fixture = Fixture::new();
+    let command = if cfg!(windows) {
+        "Write-Output hello; Start-Sleep -Milliseconds 200"
+    } else {
+        "echo hello; sleep 0.2"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", serde_json::json!({"command": "echo hello; sleep 0.2", "disposition": "background"})),
+        bash_call("call-1", serde_json::json!({"command": command, "disposition": "background"})),
         Step::Text("done".into()),
         Step::Text("acknowledged".into()),
     ]);
@@ -216,8 +221,13 @@ async fn a_background_task_returns_running_and_notifies_on_completion() {
 #[tokio::test]
 async fn a_cursor_read_serves_incremental_output_and_the_spool_holds_everything() {
     let fixture = Fixture::new();
+    let command = if cfg!(windows) {
+        "1..100 | ForEach-Object { [Console]::Write(\"$_`n\") }; Start-Sleep -Milliseconds 300"
+    } else {
+        "seq 1 100; sleep 0.3"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", serde_json::json!({"command": "seq 1 100; sleep 0.3", "disposition": "background"})),
+        bash_call("call-1", serde_json::json!({"command": command, "disposition": "background"})),
         Step::Text("done".into()),
     ]);
     let runner = fixture.runner(stub, &[]).await;
@@ -250,8 +260,13 @@ async fn a_cursor_read_serves_incremental_output_and_the_spool_holds_everything(
 #[tokio::test]
 async fn a_monitor_is_shown_by_description_and_notifies_when_its_stream_ends() {
     let fixture = Fixture::new();
+    let command = if cfg!(windows) {
+        "Start-Sleep -Milliseconds 200; Write-Output bye"
+    } else {
+        "sleep 0.2; echo bye"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", serde_json::json!({"command": "sleep 0.2; echo bye", "disposition": "monitor", "description": "dev server"})),
+        bash_call("call-1", serde_json::json!({"command": command, "disposition": "monitor", "description": "dev server"})),
         Step::Text("done".into()),
         Step::Text("ack".into()),
     ]);
@@ -281,8 +296,13 @@ async fn a_monitor_is_shown_by_description_and_notifies_when_its_stream_ends() {
 #[tokio::test]
 async fn ctrl_b_detaches_the_running_foreground_command_without_restarting_it() {
     let fixture = Fixture::new();
+    let command = if cfg!(windows) {
+        "Start-Sleep -Milliseconds 900; Write-Output done"
+    } else {
+        "sleep 0.6; echo done"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", serde_json::json!({"command": "sleep 0.6; echo done"})),
+        bash_call("call-1", serde_json::json!({"command": command})),
         Step::Text("finished".into()),
         Step::Text("ack".into()),
     ]);
@@ -316,8 +336,13 @@ async fn ctrl_b_detaches_the_running_foreground_command_without_restarting_it() 
 #[tokio::test]
 async fn an_interrupt_terminates_background_tasks_and_leaves_readable_records() {
     let fixture = Fixture::new();
+    let command = if cfg!(windows) {
+        "$p = Start-Process pwsh -ArgumentList '-NoLogo','-NoProfile','-NonInteractive','-Command','Start-Sleep 30' -PassThru -WindowStyle Hidden; Write-Output $p.Id; Start-Sleep 30"
+    } else {
+        "sleep 30 & echo $!; sleep 30"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", serde_json::json!({"command": "sleep 30 & echo $!; sleep 30", "disposition": "background"})),
+        bash_call("call-1", serde_json::json!({"command": command, "disposition": "background"})),
         Step::Text("done".into()),
     ]);
     let runner = fixture.runner(stub, &[]).await;
@@ -326,7 +351,7 @@ async fn an_interrupt_terminates_background_tasks_and_leaves_readable_records() 
     let payload = tool_results(&fixture).await.remove(0);
     let task_id = payload.task.unwrap().task_id;
     let spool_path = payload.output_file.unwrap().path;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
     let spooled = fs::read_to_string(fixture.root.join(&spool_path)).unwrap_or_default();
     let grandchild: i32 = spooled.lines().next().unwrap_or("0").trim().parse().unwrap_or(0);
 
@@ -348,11 +373,10 @@ async fn an_interrupt_terminates_background_tasks_and_leaves_readable_records() 
     assert_eq!(record.state, TaskState::Interrupted, "the record stays readable after interrupt");
 }
 
-#[cfg(unix)]
 fn assert_dead(pid: i32) {
     let deadline = SystemTime::now() + Duration::from_secs(10);
     while SystemTime::now() < deadline {
-        if unsafe { libc::kill(pid, 0) } != 0 {
+        if !lh_core::testing::tools::check_process_alive(pid as u32) {
             return;
         }
         std::thread::sleep(Duration::from_millis(25));
@@ -360,17 +384,17 @@ fn assert_dead(pid: i32) {
     panic!("process {pid} is still alive");
 }
 
-#[cfg(not(unix))]
-fn assert_dead(pid: i32) {
-    let _ = pid;
-}
-
 #[tokio::test]
 async fn the_cap_queues_excess_starts_in_admission_order() {
     let fixture = Fixture::new();
+    let sleep_cmd = if cfg!(windows) {
+        "Start-Sleep -Milliseconds 600"
+    } else {
+        "sleep 0.4"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", serde_json::json!({"command": "sleep 0.4", "disposition": "background"})),
-        bash_call("call-2", serde_json::json!({"command": "sleep 0.4", "disposition": "background"})),
+        bash_call("call-1", serde_json::json!({"command": sleep_cmd, "disposition": "background"})),
+        bash_call("call-2", serde_json::json!({"command": sleep_cmd, "disposition": "background"})),
         Step::Text("done".into()),
     ]);
     let runner = fixture.runner(stub, &[("bash.background.max_concurrent", "1")]).await;
@@ -397,9 +421,19 @@ async fn the_cap_queues_excess_starts_in_admission_order() {
 #[tokio::test]
 async fn the_watchdog_notifies_on_a_prompt_like_stalled_tail_only() {
     let fixture = Fixture::new();
+    let prompt_cmd = if cfg!(windows) {
+        "[Console]::Write('Install? (y/n)'); Start-Sleep 4"
+    } else {
+        "printf 'Install? (y/n)'; sleep 3"
+    };
+    let slow_cmd = if cfg!(windows) {
+        "Start-Sleep 4"
+    } else {
+        "sleep 3"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", serde_json::json!({"command": "printf 'Install? (y/n)'; sleep 3", "disposition": "background"})),
-        bash_call("call-2", serde_json::json!({"command": "sleep 3", "disposition": "background"})),
+        bash_call("call-1", serde_json::json!({"command": prompt_cmd, "disposition": "background"})),
+        bash_call("call-2", serde_json::json!({"command": slow_cmd, "disposition": "background"})),
         Step::Text("done".into()),
     ]);
     let runner = fixture.runner(stub, &[("bash.background.stall_seconds", "1")]).await;
@@ -425,8 +459,13 @@ async fn the_watchdog_notifies_on_a_prompt_like_stalled_tail_only() {
 #[tokio::test]
 async fn a_monitor_is_exempt_from_stall_notices() {
     let fixture = Fixture::new();
+    let monitor_cmd = if cfg!(windows) {
+        "[Console]::Write('Continue? (y/n)'); Start-Sleep 4"
+    } else {
+        "printf 'Continue? (y/n)'; sleep 3"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", serde_json::json!({"command": "printf 'Continue? (y/n)'; sleep 3", "disposition": "monitor", "description": "watcher"})),
+        bash_call("call-1", serde_json::json!({"command": monitor_cmd, "disposition": "monitor", "description": "watcher"})),
         Step::Text("done".into()),
     ]);
     let runner = fixture.runner(stub, &[("bash.background.stall_seconds", "1")]).await;
@@ -442,8 +481,13 @@ async fn a_monitor_is_exempt_from_stall_notices() {
 #[tokio::test]
 async fn a_fresh_owner_reconciles_records_left_running_by_a_dead_process() {
     let fixture = Fixture::new();
+    let sleep_cmd = if cfg!(windows) {
+        "Start-Sleep 30"
+    } else {
+        "sleep 30"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", serde_json::json!({"command": "sleep 30", "disposition": "background"})),
+        bash_call("call-1", serde_json::json!({"command": sleep_cmd, "disposition": "background"})),
         Step::Text("done".into()),
     ]);
     let runner = fixture.runner(stub, &[]).await;

@@ -1,3 +1,5 @@
+use super::shell_kind::ShellKind;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CommandTokens {
     pub program: String,
@@ -13,7 +15,14 @@ pub enum TokenError {
     SeparatorInToken,
 }
 
-pub fn parse(command: &str) -> Result<CommandTokens, TokenError> {
+pub fn parse_for(shell: ShellKind, command: &str) -> Result<CommandTokens, TokenError> {
+    match shell {
+        ShellKind::Bash => parse_bash(command),
+        ShellKind::PowerShell => super::pwsh_tokens::parse(command),
+    }
+}
+
+fn parse_bash(command: &str) -> Result<CommandTokens, TokenError> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut token_started = false;
@@ -96,22 +105,26 @@ mod tests {
 
     use super::*;
 
+    fn parse_unix(command: &str) -> Result<CommandTokens, TokenError> {
+        parse_for(ShellKind::Bash, command)
+    }
+
     #[test]
     fn a_simple_command_splits_into_a_program_and_arguments() {
-        let tokens = parse("cat -n file.txt").unwrap();
+        let tokens = parse_unix("cat -n file.txt").unwrap();
         assert_eq!(tokens.program, "cat");
         assert_eq!(tokens.arguments, ["-n", "file.txt"]);
     }
 
     #[test]
     fn quotes_group_a_path_with_spaces() {
-        let tokens = parse("cat \"a file.txt\"").unwrap();
+        let tokens = parse_unix("cat \"a file.txt\"").unwrap();
         assert_eq!(tokens.arguments, ["a file.txt"]);
     }
 
     #[test]
     fn single_quotes_keep_dollar_text_literal() {
-        let tokens = parse("grep '$HOME' file.txt").unwrap();
+        let tokens = parse_unix("grep '$HOME' file.txt").unwrap();
         assert_eq!(tokens.arguments, ["$HOME", "file.txt"]);
     }
 
@@ -131,7 +144,7 @@ mod tests {
             "VALUE=1 cat a",
         ] {
             assert!(
-                matches!(parse(command), Err(TokenError::UnsupportedSyntax)),
+                matches!(parse_unix(command), Err(TokenError::UnsupportedSyntax)),
                 "{command} must be refused"
             );
         }
@@ -140,30 +153,30 @@ mod tests {
     #[test]
     fn double_quotes_refuse_expansion() {
         assert!(matches!(
-            parse("cat \"$HOME\""),
+            parse_unix("cat \"$HOME\""),
             Err(TokenError::UnsupportedSyntax)
         ));
         assert!(matches!(
-            parse("cat \"`pwd`\""),
+            parse_unix("cat \"`pwd`\""),
             Err(TokenError::UnsupportedSyntax)
         ));
     }
 
     #[test]
     fn empty_or_unterminated_input_is_refused() {
-        assert!(matches!(parse(""), Err(TokenError::Empty)));
-        assert!(matches!(parse("   "), Err(TokenError::Empty)));
+        assert!(matches!(parse_unix(""), Err(TokenError::Empty)));
+        assert!(matches!(parse_unix("   "), Err(TokenError::Empty)));
         assert!(matches!(
-            parse("cat 'unterminated"),
+            parse_unix("cat 'unterminated"),
             Err(TokenError::UnterminatedQuote)
         ));
-        assert!(matches!(parse("cat \"\""), Err(TokenError::EmptyToken)));
+        assert!(matches!(parse_unix("cat \"\""), Err(TokenError::EmptyToken)));
     }
 
     #[test]
     fn the_grant_separator_cannot_enter_a_token() {
         assert!(matches!(
-            parse("cat a\u{1f}b"),
+            parse_unix("cat a\u{1f}b"),
             Err(TokenError::SeparatorInToken)
         ));
     }

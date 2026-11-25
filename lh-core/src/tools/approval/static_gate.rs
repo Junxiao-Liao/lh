@@ -1,4 +1,4 @@
-use super::command_tokens::CommandTokens;
+use super::{command_tokens::CommandTokens, shell_kind::ShellKind};
 
 #[derive(Clone, Copy)]
 struct Rule {
@@ -13,8 +13,23 @@ struct Rule {
     pattern_flags: &'static [&'static str],
 }
 
-pub fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
-    let rule = rule_for(tokens)?;
+pub fn path_arguments_for(shell: ShellKind, tokens: &CommandTokens) -> Option<Vec<&str>> {
+    match shell {
+        ShellKind::Bash => bash_path_arguments(tokens, false),
+        ShellKind::PowerShell => super::pwsh_static_gate::path_arguments(tokens),
+    }
+}
+
+pub(super) fn native_search_path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
+    bash_path_arguments(tokens, true)
+}
+
+fn bash_path_arguments(tokens: &CommandTokens, search_only: bool) -> Option<Vec<&str>> {
+    let rule = if search_only {
+        native_search_rule(tokens)?
+    } else {
+        rule_for(tokens)?
+    };
     let arguments = &tokens.arguments;
     let mut paths = Vec::new();
     let mut index = 0;
@@ -108,8 +123,40 @@ fn is_short_bundle(argument: &str, short: &[char]) -> bool {
             .all(|character| short.contains(&character))
 }
 
-pub(super) fn has_rule(tokens: &CommandTokens) -> bool {
-    rule_for(tokens).is_some()
+pub(super) fn has_rule_for(shell: ShellKind, tokens: &CommandTokens) -> bool {
+    match shell {
+        ShellKind::Bash => rule_for(tokens).is_some(),
+        ShellKind::PowerShell => super::pwsh_static_gate::has_rule(tokens),
+    }
+}
+
+fn native_search_rule(tokens: &CommandTokens) -> Option<Rule> {
+    let rule = match tokens.program.as_str() {
+        "rg" => Rule {
+            paths_allowed: true,
+            bare: RG_BARE,
+            value: RG_VALUE,
+            inline: RG_INLINE,
+            path_value: &["-f", "--file"],
+            path_inline: &["--file"],
+            short: RG_SHORT,
+            pattern_first: true,
+            pattern_flags: &["-e", "--regexp", "-f", "--file"],
+        },
+        "fd" | "fdfind" => Rule {
+            paths_allowed: true,
+            bare: FD_BARE,
+            value: FD_VALUE,
+            inline: FD_INLINE,
+            path_value: FD_PATH_VALUE,
+            path_inline: FD_PATH_INLINE,
+            short: FD_SHORT,
+            pattern_first: true,
+            pattern_flags: &[],
+        },
+        _ => return None,
+    };
+    Some(rule)
 }
 
 fn rule_for(tokens: &CommandTokens) -> Option<Rule> {
@@ -575,11 +622,12 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
-    use crate::tools::approval::command_tokens::parse;
+    use crate::tools::approval::command_tokens::parse_for;
 
     fn paths(command: &str) -> Option<Vec<String>> {
-        let tokens = parse(command).unwrap();
-        path_arguments(&tokens).map(|paths| paths.into_iter().map(str::to_owned).collect())
+        let tokens = parse_for(ShellKind::Bash, command).unwrap();
+        path_arguments_for(ShellKind::Bash, &tokens)
+            .map(|paths| paths.into_iter().map(str::to_owned).collect())
     }
 
     #[test]

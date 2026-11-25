@@ -1,5 +1,8 @@
 //! Core mechanism for `lh`.
 
+#[cfg(all(feature = "sandbox", not(target_os = "linux")))]
+compile_error!("the sandbox feature is supported on Linux only (requires KVM)");
+
 rust_i18n::i18n!("locales");
 
 pub mod bootstrap;
@@ -117,11 +120,12 @@ pub use tools::{
     DecisionReviewer, EditMode,
     EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
-    ExternalPermissionAction, MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction, PathWriteAction,
-    ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey,
-    ReviewerModelKey, SessionGrants, StoredGrantScope, SubagentSpawnAction, SubagentWriteAction,
-    TaskReport, Termination, Tool, ToolCallContext, ToolPolicy, ToolRegistry, ToolResult, ToolRole,
-    UnavailableAnswerer, Verdict, VerdictKind, WorkflowFanoutAction, WorkflowScriptAction,
+    ExternalPermissionAction, MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction,
+    PathWriteAction, PlatformShellError, ProjectGrantError, ProjectGrantStore, ReviewError,
+    ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
+    SubagentSpawnAction, SubagentWriteAction, TaskReport, Termination, Tool, ToolCallContext,
+    ToolPolicy, ToolRegistry, ToolResult, ToolRole, UnavailableAnswerer, Verdict, VerdictKind,
+    WorkflowFanoutAction, WorkflowScriptAction, verify_platform_shell,
 };
 
 // Test-only access to feature internals. Not part of the frontend vocabulary.

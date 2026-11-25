@@ -159,6 +159,7 @@ async fn a_denied_outside_read_returns_rejected_without_content() {
     assert!(!result.bounded_output.as_deref().unwrap().contains("notes"));
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn a_symlink_out_of_the_workspace_still_prompts() {
     let fixture = Fixture::new("read-symlink").await;

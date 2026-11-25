@@ -352,7 +352,13 @@ async fn git_install_clones_pinned_ref_strips_git_dir_and_records_commit() {
     .unwrap();
     let _v2_sha = commit_git_repo(&repo, "v2");
 
-    let spec = format!("git:file://{}@v1", repo.display());
+    let repo_url = repo.to_string_lossy().replace('\\', "/");
+    let prefix = if repo_url.starts_with('/') {
+        "git:file://"
+    } else {
+        "git:file:///"
+    };
+    let spec = format!("{prefix}{repo_url}@v1");
     let user_db = fixture.user_db();
     let project_db = fixture.project_db();
     let record = bootstrap::install_extension(

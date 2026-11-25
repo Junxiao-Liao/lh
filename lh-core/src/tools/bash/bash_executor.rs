@@ -66,8 +66,16 @@ pub struct TaskControl {
 
 impl TaskControl {
     pub fn new(capture: Arc<Mutex<OutputCapture>>, spool_path: PathBuf) -> Self {
+        Self::with_terminate(capture, Arc::new(AtomicBool::new(false)), spool_path)
+    }
+
+    pub fn with_terminate(
+        capture: Arc<Mutex<OutputCapture>>,
+        terminate: Arc<AtomicBool>,
+        spool_path: PathBuf,
+    ) -> Self {
         Self {
-            terminate: Arc::new(AtomicBool::new(false)),
+            terminate,
             detach: Arc::new(AtomicBool::new(false)),
             capture,
             spool_path,
@@ -181,7 +189,7 @@ impl BashExecutor for HostBashExecutor {
                 });
             }
         };
-        let control = TaskControl::new(host.capture(), spool_path);
+        let control = TaskControl::with_terminate(host.capture(), host.terminate_flag(), spool_path);
         let (tx, rx) = oneshot::channel();
         tokio::task::spawn_blocking(move || {
             let run = host.wait(timeout, &interrupt);

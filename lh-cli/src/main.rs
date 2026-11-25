@@ -87,6 +87,7 @@ fn run_ext(command: CliCommand) -> Result<(), String> {
 }
 
 fn run_tui(explicit_extensions: Vec<PathBuf>) -> Result<(), String> {
+    lh_core::verify_platform_shell().map_err(|error| error.to_string())?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

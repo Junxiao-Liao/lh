@@ -199,7 +199,13 @@ fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
     let fixture = CliFixture::new("git-workflow");
     let repo = fixture.base.join("git-ext");
     let sha = init_git_extension(&repo, "git-tool", "1.4.0");
-    let spec = format!("git:file://{}", repo.display());
+    let repo_url = repo.to_string_lossy().replace('\\', "/");
+    let prefix = if repo_url.starts_with('/') {
+        "git:file://"
+    } else {
+        "git:file:///"
+    };
+    let spec = format!("{prefix}{repo_url}");
 
     let install = fixture.run_lh(&["install", &spec]);
     assert!(

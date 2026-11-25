@@ -22,6 +22,9 @@ pub(super) const BASH_TASK_QUEUED: &str = "tasks.queued";
 pub(super) const BASH_TASK_DETACHED: &str = "tasks.detached";
 pub(super) const BASH_QUERY_EMPTY: &str = "tasks.query_empty";
 pub(super) const BASH_QUERY_OPERATION: &str = "tools.bash.query_operation";
+pub(super) const PWSH_MISSING_GUIDANCE: &str = "tools.bash.pwsh_missing_guidance";
+pub(super) const PWSH_UNSUPPORTED_VERSION: &str = "tools.bash.pwsh_unsupported_version";
+pub(super) const PWSH_PROBE_FAILED: &str = "tools.bash.pwsh_probe_failed";
 
 pub(super) const PLAN_ARGUMENTS_OBJECT: &str = "tools.plan.arguments_object";
 pub(super) const PLAN_ENTRIES_ARRAY: &str = "tools.plan.entries_array";

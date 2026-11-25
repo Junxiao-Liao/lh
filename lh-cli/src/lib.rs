@@ -6,6 +6,8 @@
 compile_error!("select a release variant: --features bundled or --features slim");
 #[cfg(all(feature = "bundled", feature = "slim"))]
 compile_error!("the bundled and slim release variants are mutually exclusive");
+#[cfg(all(feature = "bundled", not(target_os = "linux")))]
+compile_error!("the bundled release variant is supported on Linux only; build with --features slim");
 
 rust_i18n::i18n!("locales");
 

@@ -11,18 +11,19 @@ use std::{
 };
 
 use super::super::results::{OutputLimits, OutputSpool, OutputTail};
-use super::bash_capture::OutputCapture;
+use super::{
+    bash_capture::OutputCapture,
+    platform_shell::{
+        PlatformShell, is_missing_pwsh_spawn, minimal_environment_keys, pwsh_missing_error_io,
+        shell_invocation,
+    },
+    process_tree::{ProcessTree, configure_command, signaled_exit},
+};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const OUTPUT_IDLE_GRACE: Duration = Duration::from_millis(100);
 const READ_CHUNK: usize = 8 * 1024;
 
-#[cfg(unix)]
-use std::os::unix::process::CommandExt;
-
-/// The environment a command runs with. Built-in bash inherits the harness's
-/// environment; an extension's `exec` primitive gets a minimal one so it does
-/// not accidentally expose the harness's secrets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommandEnvironment {
     Inherited,
@@ -30,10 +31,10 @@ pub enum CommandEnvironment {
 }
 
 impl CommandEnvironment {
-    fn apply(self, builder: &mut Command) {
+    fn apply(self, builder: &mut Command, shell: PlatformShell) {
         if self == Self::Minimal {
             builder.env_clear();
-            for key in ["PATH", "HOME", "LANG", "LC_ALL"] {
+            for key in minimal_environment_keys(shell) {
                 if let Ok(value) = std::env::var(key) {
                     builder.env(key, value);
                 }
@@ -50,8 +51,6 @@ pub enum RawExit {
     Signaled { signal: i32 },
     Unobserved,
     SpawnFailed { source: std::io::Error },
-    /// A pre-run access review (e.g. sandbox egress) denied a resource the
-    /// command needs; the command never ran. Reported as denied, not failed.
     Denied { reason: String },
 }
 
@@ -62,15 +61,11 @@ pub struct RawRun {
     pub spool_failed: bool,
 }
 
-/// A live output observer: called with the current tail window at most once per
-/// progress interval while the command runs. It must not block.
 pub type ProgressFn = Arc<dyn Fn(&str) + Send + Sync>;
 
-/// A spawned host command whose output readers already run. The wait is a
-/// separate step so a foreground call can detach into a background task
-/// without restarting the process.
 pub struct HostCommand {
     child: Child,
+    tree: ProcessTree,
     capture: Arc<Mutex<OutputCapture>>,
     terminate: Arc<AtomicBool>,
     limits: OutputLimits,
@@ -86,11 +81,14 @@ impl HostCommand {
         Arc::clone(&self.terminate)
     }
 
-    /// Wait for exit, timeout, interrupt or termination, then drain the
-    /// readers and take the accumulated output. `None` timeout waits without
-    /// a deadline (the monitor disposition).
     pub fn wait(mut self, timeout: Option<Duration>, interrupt: &AtomicBool) -> RawRun {
-        let exit = wait_for_exit(&mut self.child, timeout, interrupt, &self.terminate);
+        let exit = wait_for_exit(
+            &mut self.child,
+            &self.tree,
+            timeout,
+            interrupt,
+            &self.terminate,
+        );
         drain_readers(&self.capture, self.pipes);
         let mut capture = lock(&self.capture);
         let (tail, spool, spool_failed) = capture.finish(self.limits);
@@ -113,7 +111,7 @@ pub fn spawn_command(
     spool: Option<OutputSpool>,
     progress: ProgressFn,
 ) -> std::io::Result<HostCommand> {
-    let mut child = spawn(command, working_directory, environment)?;
+    let (mut child, tree) = spawn(command, working_directory, environment)?;
     let capture = Arc::new(Mutex::new(match spool {
         Some(spool) => OutputCapture::with_spool(limits, spool),
         None => OutputCapture::new(limits),
@@ -121,6 +119,7 @@ pub fn spawn_command(
     let pipes = spawn_readers(&mut child, Arc::clone(&capture), spool_path, progress);
     Ok(HostCommand {
         child,
+        tree,
         capture,
         terminate: Arc::new(AtomicBool::new(false)),
         limits,
@@ -128,8 +127,6 @@ pub fn spawn_command(
     })
 }
 
-/// The blocking foreground run: spawn, wait and drain in one call. Extension
-/// `exec` uses this; the bash tool goes through spawn/wait so it can detach.
 #[allow(clippy::too_many_arguments)]
 pub fn run_command(
     command: &str,
@@ -172,19 +169,32 @@ fn spawn(
     command: &str,
     working_directory: &Path,
     environment: CommandEnvironment,
-) -> std::io::Result<Child> {
-    let mut builder = Command::new("bash");
+) -> std::io::Result<(Child, ProcessTree)> {
+    let shell = PlatformShell::current();
+    let (program, args) = shell_invocation(shell, command);
+    let mut tree = ProcessTree::new()?;
+    let mut builder = Command::new(program);
     builder
-        .arg("-c")
-        .arg(command)
+        .args(args)
         .current_dir(working_directory)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    environment.apply(&mut builder);
-    #[cfg(unix)]
-    builder.process_group(0);
-    builder.spawn()
+    environment.apply(&mut builder, shell);
+    configure_command(&mut builder);
+    let mut child = builder.spawn().map_err(|error| {
+        if is_missing_pwsh_spawn(shell, &error) {
+            pwsh_missing_error_io()
+        } else {
+            error
+        }
+    })?;
+    if let Err(error) = tree.attach(&child) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
+    }
+    Ok((child, tree))
 }
 
 fn spawn_readers(
@@ -242,6 +252,7 @@ fn spawn_reader(
 
 fn wait_for_exit(
     child: &mut Child,
+    tree: &ProcessTree,
     timeout: Option<Duration>,
     interrupt: &AtomicBool,
     terminate: &AtomicBool,
@@ -252,18 +263,18 @@ fn wait_for_exit(
             Ok(Some(status)) => return exited(status),
             Ok(None) => {}
             Err(_) => {
-                kill_descendants(child);
+                tree.kill(child);
                 let _ = child.wait();
                 return RawExit::Unobserved;
             }
         }
         if interrupt.load(Ordering::Relaxed) || terminate.load(Ordering::Relaxed) {
-            kill_descendants(child);
+            tree.kill(child);
             let _ = child.wait();
             return RawExit::Interrupted { started: true };
         }
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            kill_descendants(child);
+            tree.kill(child);
             let _ = child.wait();
             return RawExit::TimedOut {
                 seconds: timeout.map(|timeout| timeout.as_secs()).unwrap_or(0),
@@ -276,32 +287,8 @@ fn wait_for_exit(
 fn exited(status: ExitStatus) -> RawExit {
     match status.code() {
         Some(code) => RawExit::Exited { code },
-        None => signaled(&status),
+        None => signaled_exit(&status),
     }
-}
-
-#[cfg(unix)]
-fn signaled(status: &ExitStatus) -> RawExit {
-    use std::os::unix::process::ExitStatusExt;
-
-    match status.signal() {
-        Some(signal) => RawExit::Signaled { signal },
-        None => RawExit::Unobserved,
-    }
-}
-
-#[cfg(not(unix))]
-fn signaled(_: &ExitStatus) -> RawExit {
-    RawExit::Unobserved
-}
-
-fn kill_descendants(child: &mut Child) {
-    #[cfg(unix)]
-    unsafe {
-        libc::killpg(child.id() as i32, libc::SIGKILL);
-    }
-    #[cfg(not(unix))]
-    let _ = child.kill();
 }
 
 fn drain_readers(capture: &Mutex<OutputCapture>, pipes: u8) {
@@ -354,14 +341,63 @@ mod tests {
         )
     }
 
+    fn platform_output_exit_command() -> &'static str {
+        if cfg!(windows) {
+            "[Console]::Write(\"hello`n\"); exit 3"
+        } else {
+            "echo hello; exit 3"
+        }
+    }
+
+    fn platform_stdout_stderr_command() -> &'static str {
+        if cfg!(windows) {
+            "[Console]::Write(\"out`n\"); [Console]::Error.Write(\"err`n\")"
+        } else {
+            "echo out; echo err 1>&2"
+        }
+    }
+
+    fn platform_stdin_eof_command() -> &'static str {
+        if cfg!(windows) {
+            "[Console]::In.ReadToEnd() | Out-Null"
+        } else {
+            "cat"
+        }
+    }
+
+    fn platform_grandchild_sleep_command() -> &'static str {
+        if cfg!(windows) {
+            "$p = Start-Process pwsh -ArgumentList '-NoLogo','-NoProfile','-NonInteractive','-Command','Start-Sleep 30' -PassThru -WindowStyle Hidden; Write-Output $p.Id; Start-Sleep 30"
+        } else {
+            "sleep 30 & echo $!; sleep 30"
+        }
+    }
+
+    fn platform_progress_command() -> &'static str {
+        if cfg!(windows) {
+            "Write-Output first; Start-Sleep -Milliseconds 400; Write-Output second"
+        } else {
+            "echo first; sleep 0.4; echo second"
+        }
+    }
+
+    fn platform_early_sleep_command() -> &'static str {
+        if cfg!(windows) {
+            "[Console]::Write(\"early`n\"); Start-Sleep 30"
+        } else {
+            "echo early; sleep 30"
+        }
+    }
+
     #[test]
     fn a_command_exits_with_its_code_and_output() {
         let interrupt = AtomicBool::new(false);
-        let run = run("echo hello; exit 3", Duration::from_secs(30), &interrupt);
-        assert!(
-            matches!(run.exit, RawExit::Exited { code: 3 }),
-            "echo must not flush after exit"
+        let run = run(
+            platform_output_exit_command(),
+            Duration::from_secs(30),
+            &interrupt,
         );
+        assert!(matches!(run.exit, RawExit::Exited { code: 3 }));
         assert_eq!(run.tail.window(), b"hello\n");
         assert_eq!(run.tail.total_bytes(), 6);
     }
@@ -370,7 +406,7 @@ mod tests {
     fn stdout_and_stderr_are_captured_together() {
         let interrupt = AtomicBool::new(false);
         let run = run(
-            "echo out; echo err 1>&2",
+            platform_stdout_stderr_command(),
             Duration::from_secs(30),
             &interrupt,
         );
@@ -383,7 +419,11 @@ mod tests {
     fn stdin_is_closed_so_a_reading_command_exits() {
         let interrupt = AtomicBool::new(false);
         let started = Instant::now();
-        let run = run("cat", Duration::from_secs(30), &interrupt);
+        let run = run(
+            platform_stdin_eof_command(),
+            Duration::from_secs(30),
+            &interrupt,
+        );
         assert!(started.elapsed() < Duration::from_secs(10));
         assert!(matches!(run.exit, RawExit::Exited { code: 0 }));
         assert_eq!(run.tail.total_bytes(), 0);
@@ -393,15 +433,15 @@ mod tests {
     fn a_timeout_kills_the_command_and_its_descendants() {
         let interrupt = AtomicBool::new(false);
         let run = run(
-            "sleep 30 & echo $!; sleep 30",
-            Duration::from_secs(1),
+            platform_grandchild_sleep_command(),
+            Duration::from_secs(2),
             &interrupt,
         );
-        assert!(matches!(run.exit, RawExit::TimedOut { seconds: 1 }));
+        assert!(matches!(run.exit, RawExit::TimedOut { seconds: 2 }));
         let text = String::from_utf8_lossy(run.tail.window());
-        let grandchild = text.trim().parse::<i32>().unwrap();
+        let grandchild = text.trim().parse::<u32>().unwrap();
         assert!(grandchild > 0);
-        wait_for_death(grandchild as u32);
+        wait_for_death(grandchild);
     }
 
     #[test]
@@ -410,20 +450,20 @@ mod tests {
         let watcher = {
             let interrupt = Arc::clone(&interrupt);
             thread::spawn(move || {
-                thread::sleep(Duration::from_millis(300));
+                thread::sleep(Duration::from_millis(600));
                 interrupt.store(true, Ordering::Relaxed);
             })
         };
         let run = run(
-            "sleep 30 & echo $!; sleep 30",
+            platform_grandchild_sleep_command(),
             Duration::from_secs(60),
             &interrupt,
         );
         watcher.join().unwrap();
         assert!(matches!(run.exit, RawExit::Interrupted { started: true }));
         let text = String::from_utf8_lossy(run.tail.window());
-        let grandchild = text.trim().parse::<i32>().unwrap();
-        wait_for_death(grandchild as u32);
+        let grandchild = text.trim().parse::<u32>().unwrap();
+        wait_for_death(grandchild);
     }
 
     #[test]
@@ -441,9 +481,10 @@ mod tests {
             max_bytes: 50 * 1024,
         };
         let interrupt = AtomicBool::new(false);
+        let missing = std::env::temp_dir().join("lh-no-such-directory-exists");
         let run = run_command(
             "echo hi",
-            Path::new("/no/such/directory/exists"),
+            &missing,
             Duration::from_secs(30),
             &interrupt,
             &std::env::temp_dir().join("unused-spool.log"),
@@ -464,7 +505,7 @@ mod tests {
             max_bytes: 50 * 1024,
         };
         let run = run_command(
-            "echo first; sleep 0.4; echo second",
+            platform_progress_command(),
             std::env::temp_dir().as_path(),
             Duration::from_secs(30),
             &interrupt,
@@ -493,7 +534,7 @@ mod tests {
         };
         let interrupt = AtomicBool::new(false);
         let host = spawn_command(
-            "echo early; sleep 30",
+            platform_early_sleep_command(),
             std::env::temp_dir().as_path(),
             CommandEnvironment::Inherited,
             &std::env::temp_dir().join("unused-detach-spool.log"),
@@ -518,21 +559,14 @@ mod tests {
         assert_eq!(run.tail.window(), b"early\n");
     }
 
-    #[cfg(unix)]
     fn wait_for_death(pid: u32) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
-            let alive = unsafe { libc::kill(pid as i32, 0) == 0 };
-            if !alive {
+            if !super::super::process_tree::is_process_alive(pid) {
                 return;
             }
             thread::sleep(Duration::from_millis(25));
         }
         panic!("process {pid} still alive");
-    }
-
-    #[cfg(not(unix))]
-    fn wait_for_death(pid: u32) {
-        let _ = pid;
     }
 }

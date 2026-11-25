@@ -168,8 +168,16 @@ pub(crate) async fn tool_crash(root: &str, id: &str, signals: &str) {
         .await
         .unwrap();
     let configuration = lh_core::SharedConfiguration::new(writer.configuration().clone());
+    let command = if cfg!(windows) {
+        format!(
+            "Start-Sleep 1; $null = New-Item -ItemType File -Force -Path '{}'",
+            signals.join("marker").display()
+        )
+    } else {
+        format!("sleep 1; touch {}", signals.join("marker").display())
+    };
     let stub = ToolCallStub {
-        command: format!("sleep 1; touch {}", signals.join("marker").display()),
+        command,
         called: signals.join("called"),
     };
     let tools = ToolRegistry::new();

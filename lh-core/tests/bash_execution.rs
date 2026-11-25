@@ -244,8 +244,13 @@ async fn tool_call_ordinals(fixture: &Fixture) -> Vec<EntryOrdinal> {
 #[tokio::test]
 async fn a_completed_command_claims_unknown_effects_and_exchanges_call_ids() {
     let fixture = Fixture::new();
+    let command = if cfg!(windows) {
+        "[Console]::Write(\"hello`n\")"
+    } else {
+        "echo hello"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", "echo hello"),
+        bash_call("call-1", command),
         Step::Text("done".into()),
     ]);
     let runner = fixture.runner(stub.clone()).await;
@@ -256,7 +261,7 @@ async fn a_completed_command_claims_unknown_effects_and_exchanges_call_ids() {
     assert_eq!(results.len(), 1);
     let (_, result) = &results[0];
     assert_eq!(result.call_id, "call-1");
-    assert_eq!(result.operation, "echo hello");
+    assert_eq!(result.operation, command);
     assert_eq!(result.execution_outcome, ExecutionOutcome::Completed);
     assert_eq!(result.effect_outcome, EffectOutcome::Unknown);
     assert_eq!(result.exit_code, Some(0));
@@ -274,7 +279,7 @@ async fn a_completed_command_claims_unknown_effects_and_exchanges_call_ids() {
                 call: ToolCall {
                     call_id: "call-1".into(),
                     tool_name: "bash".into(),
-                    arguments: "{\"command\":\"echo hello\"}".into(),
+                    arguments: serde_json::json!({ "command": command }).to_string(),
                 }
             },
             ModelMessage::ToolResult {
@@ -285,7 +290,7 @@ async fn a_completed_command_claims_unknown_effects_and_exchanges_call_ids() {
         ]
     );
     assert!(
-        render_tool_result(result).starts_with("echo hello: exit 0"),
+        render_tool_result(result).starts_with(&format!("{command}: exit 0")),
         "the rendered header must not carry the tool name"
     );
 }
@@ -293,8 +298,13 @@ async fn a_completed_command_claims_unknown_effects_and_exchanges_call_ids() {
 #[tokio::test]
 async fn line_overflow_spools_the_complete_output_retrievably() {
     let fixture = Fixture::new();
+    let command = if cfg!(windows) {
+        "1..3000 | ForEach-Object { [Console]::Write(\"$_`n\") }"
+    } else {
+        "seq 1 3000"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", "seq 1 3000"),
+        bash_call("call-1", command),
         Step::Text("done".into()),
     ]);
     let runner = fixture.runner(stub.clone()).await;
@@ -331,7 +341,11 @@ async fn line_overflow_spools_the_complete_output_retrievably() {
 #[tokio::test]
 async fn byte_overflow_with_a_giant_line_serves_an_explicit_partial_tail() {
     let fixture = Fixture::new();
-    let command = "head -c 200000 /dev/zero | tr '\\0' 'a'";
+    let command = if cfg!(windows) {
+        "[Console]::Write(('a' * 200000))"
+    } else {
+        "head -c 200000 /dev/zero | tr '\\0' 'a'"
+    };
     let stub = StubProvider::scripted(vec![
         bash_call("call-1", command),
         Step::Text("done".into()),
@@ -359,19 +373,26 @@ async fn byte_overflow_with_a_giant_line_serves_an_explicit_partial_tail() {
 #[tokio::test]
 async fn non_utf8_output_is_served_lossily_and_spooled_exactly() {
     let fixture = Fixture::new();
+    let small_cmd = if cfg!(windows) {
+        "[Console]::OpenStandardOutput().Write([byte[]]@(111,107,255,10), 0, 4)"
+    } else {
+        "printf 'ok\\377\\n'"
+    };
+    let large_cmd = if cfg!(windows) {
+        "$b = [byte[]]::new(100000); [array]::Fill($b, [byte]255); [Console]::OpenStandardOutput().Write($b, 0, $b.Length)"
+    } else {
+        "head -c 100000 /dev/zero | tr '\\0' '\\377'"
+    };
     let stub = StubProvider::scripted(vec![
         Step::Call {
             call_id: "call-1".into(),
             tool_name: "bash".into(),
-            arguments: serde_json::json!({ "command": "printf 'ok\\377\\n'" }).to_string(),
+            arguments: serde_json::json!({ "command": small_cmd }).to_string(),
         },
         Step::Call {
             call_id: "call-2".into(),
             tool_name: "bash".into(),
-            arguments: serde_json::json!({
-                "command": "head -c 100000 /dev/zero | tr '\\0' '\\377'"
-            })
-            .to_string(),
+            arguments: serde_json::json!({ "command": large_cmd }).to_string(),
         },
         Step::Text("done".into()),
     ]);
@@ -400,7 +421,12 @@ async fn non_utf8_output_is_served_lossily_and_spooled_exactly() {
 #[tokio::test]
 async fn stdin_is_closed_so_a_reading_command_exits() {
     let fixture = Fixture::new();
-    let stub = StubProvider::scripted(vec![bash_call("call-1", "cat"), Step::Text("done".into())]);
+    let command = if cfg!(windows) {
+        "[Console]::In.ReadToEnd() | Out-Null"
+    } else {
+        "cat"
+    };
+    let stub = StubProvider::scripted(vec![bash_call("call-1", command), Step::Text("done".into())]);
     let runner = fixture.runner(stub.clone()).await;
     runner.submit("run it", TimestampMs(10)).await.unwrap();
     let started = std::time::Instant::now();
@@ -415,12 +441,17 @@ async fn stdin_is_closed_so_a_reading_command_exits() {
 #[tokio::test]
 async fn a_timeout_kills_the_command_and_its_descendants() {
     let fixture = Fixture::new();
+    let command = if cfg!(windows) {
+        "$p = Start-Process pwsh -ArgumentList '-NoLogo','-NoProfile','-NonInteractive','-Command','Start-Sleep 30' -PassThru -WindowStyle Hidden; Write-Output $p.Id; Start-Sleep 30"
+    } else {
+        "sleep 30 & echo $!; sleep 30"
+    };
     let stub = StubProvider::scripted(vec![
         Step::Call {
             call_id: "call-1".into(),
             tool_name: "bash".into(),
             arguments: serde_json::json!({
-                "command": "sleep 30 & echo $!; sleep 30",
+                "command": command,
                 "timeout": 2
             })
             .to_string(),
@@ -447,12 +478,17 @@ async fn a_timeout_kills_the_command_and_its_descendants() {
 #[tokio::test]
 async fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incomplete_turn() {
     let fixture = Fixture::new();
-    let stub = StubProvider::scripted(vec![bash_call("call-1", "sleep 30 & echo $!; sleep 30")]);
+    let command = if cfg!(windows) {
+        "$p = Start-Process pwsh -ArgumentList '-NoLogo','-NoProfile','-NonInteractive','-Command','Start-Sleep 30' -PassThru -WindowStyle Hidden; Write-Output $p.Id; Start-Sleep 30"
+    } else {
+        "sleep 30 & echo $!; sleep 30"
+    };
+    let stub = StubProvider::scripted(vec![bash_call("call-1", command)]);
     let runner = fixture.runner(stub.clone()).await;
     let interrupt = runner.interrupt();
     runner.submit("run it", TimestampMs(10)).await.unwrap();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(400));
+        std::thread::sleep(Duration::from_millis(600));
         interrupt.request();
     });
     let error = runner.run_turns(&mut clock(20)).await.unwrap_err();
@@ -562,8 +598,13 @@ async fn unknown_tools_and_invalid_arguments_are_rejected_without_running() {
 #[tokio::test]
 async fn input_claimed_at_a_step_boundary_joins_the_running_turn() {
     let fixture = Fixture::new();
+    let command = if cfg!(windows) {
+        "Start-Sleep 1; Write-Output done"
+    } else {
+        "sleep 1; echo done"
+    };
     let stub = StubProvider::scripted(vec![
-        bash_call("call-1", "sleep 1; echo done"),
+        bash_call("call-1", command),
         Step::Text("finished".into()),
     ]);
     let runner = fixture.runner(stub.clone()).await;
@@ -585,7 +626,7 @@ async fn input_claimed_at_a_step_boundary_joins_the_running_turn() {
     assert!(matches!(
         &messages[messages.len() - 2],
         ModelMessage::ToolResult { call_id, text, .. }
-            if call_id == "call-1" && text.starts_with("sleep 1; echo done")
+            if call_id == "call-1" && text.starts_with(command)
     ));
     assert_eq!(
         messages[messages.len() - 1],
@@ -595,12 +636,10 @@ async fn input_claimed_at_a_step_boundary_joins_the_running_turn() {
     );
 }
 
-#[cfg(unix)]
 fn assert_dead(pid: i32) {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while std::time::Instant::now() < deadline {
-        let alive = unsafe { libc::kill(pid, 0) == 0 };
-        if !alive {
+        if !lh_core::testing::tools::check_process_alive(pid as u32) {
             return;
         }
         std::thread::sleep(Duration::from_millis(25));
@@ -608,7 +647,30 @@ fn assert_dead(pid: i32) {
     panic!("process {pid} is still alive");
 }
 
-#[cfg(not(unix))]
-fn assert_dead(pid: i32) {
-    let _ = pid;
+#[test]
+fn pwsh_startup_probe_requires_powershell_seven_with_install_guidance() {
+    use lh_core::testing::tools::{PwshProbeResult, evaluate_pwsh_probe, parse_pwsh_major_output};
+
+    assert!(evaluate_pwsh_probe(PwshProbeResult::Found { major_version: 7 }).is_ok());
+    assert_eq!(parse_pwsh_major_output("7\r\n"), Some(7));
+
+    let missing = evaluate_pwsh_probe(PwshProbeResult::Missing).unwrap_err();
+    assert!(missing.message().contains("PowerShell 7+ (pwsh)"));
+    assert!(missing.message().contains("https://aka.ms/powershell"));
+
+    let legacy = evaluate_pwsh_probe(PwshProbeResult::Found { major_version: 5 }).unwrap_err();
+    assert!(legacy.message().contains("PowerShell 5"));
+    assert!(legacy.message().contains("PowerShell 7+"));
+
+    let failed = evaluate_pwsh_probe(PwshProbeResult::Failed {
+        detail: "spawn error".to_owned(),
+    })
+    .unwrap_err();
+    assert!(failed.message().contains("spawn error"));
+
+    let unreadable = evaluate_pwsh_probe(PwshProbeResult::Unreadable {
+        output: "oops".to_owned(),
+    })
+    .unwrap_err();
+    assert!(unreadable.message().contains("oops"));
 }

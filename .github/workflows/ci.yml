@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  slim:
+    name: Slim (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            runner: ubuntu-latest
+            non_linux: false
+          - name: macOS
+            runner: macos-latest
+            non_linux: true
+          - name: Windows
+            runner: windows-latest
+            non_linux: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Check bundled refused on non-Linux
+        if: matrix.non_linux
+        shell: bash
+        run: |
+          if cargo check -p lh-cli --features bundled; then
+            echo "bundled variant must fail to compile on non-Linux" >&2
+            exit 1
+          fi
+      - name: Clippy core
+        run: cargo clippy -p lh-core --all-targets -- -D warnings
+      - name: Clippy slim CLI
+        run: cargo clippy -p lh-cli --features slim --all-targets -- -D warnings
+      - name: Test core
+        run: cargo test -p lh-core
+      - name: Test slim CLI
+        run: cargo test -p lh-cli --features slim
+
+  bundled-linux:
+    name: Bundled compile & logic (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Clippy sandbox core
+        run: cargo clippy -p lh-core --features sandbox --all-targets -- -D warnings
+      - name: Clippy bundled CLI
+        run: cargo clippy -p lh-cli --features bundled --all-targets -- -D warnings
+      - name: Test sandbox logic and approval modes
+        run: |
+          cargo test -p lh-core --features sandbox --lib sandbox::
+          cargo test -p lh-core --features sandbox --test approval
+          cargo test -p lh-cli --features bundled --test mode_cycle

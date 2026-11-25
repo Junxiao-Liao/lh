@@ -281,7 +281,7 @@ async fn an_unknown_flag_makes_a_known_command_once_only() {
         &fixture,
         &gate,
         &stores,
-        &fixture.command("grep --unknown foo src"),
+        &fixture.command("fd --unknown foo src"),
     )
     .await;
 
@@ -1132,14 +1132,19 @@ async fn a_tool_authorizes_through_the_approver_it_is_handed() {
         lh_core::SharedConfiguration::new(lh_core::Configuration::default()),
     ));
     let tool = BashTool::new(&fixture.root, registry);
-    let result = tool.execute(&bash_call("touch marker"), &context).await;
+    let create_marker = if cfg!(windows) {
+        "New-Item -ItemType File -Force marker"
+    } else {
+        "touch marker"
+    };
+    let result = tool.execute(&bash_call(create_marker), &context).await;
 
     assert_eq!(result.execution_outcome, ExecutionOutcome::Completed);
     assert!(fixture.root.join("marker").exists());
     assert_eq!(records.lock().unwrap().len(), 1);
     assert_eq!(
         records.lock().unwrap()[0].action,
-        fixture.command("touch marker")
+        fixture.command(create_marker)
     );
     let decisions = stores.decisions.decisions().await.unwrap();
     assert_eq!(decisions.len(), 1);
@@ -1233,4 +1238,117 @@ async fn a_memory_write_without_a_reviewer_fails_closed() {
     let decisions = stores.decisions.decisions().await.unwrap();
     assert_eq!(decisions[0].action_kind, "memory-write");
     assert_eq!(decisions[0].outcome, "denied");
+}
+
+#[tokio::test]
+async fn powershell_static_gate_allows_workspace_cmdlets_and_reviews_outside_paths() {
+    let fixture = Fixture::new();
+    fixture.write("src/main.rs", "fn main() {}\n");
+    let stores = fixture.stores().await;
+    let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::allow("outside read"))]);
+    let records = reviewer.records();
+    let gate = fixture
+        .configured_gate(&stores, ApprovalMode::AllowEdits)
+        .await
+        .with_shell(lh_core::testing::tools::approval::ShellKind::PowerShell)
+        .with_reviewer(Arc::new(reviewer));
+
+    let (inside, _) = authorize(
+        &fixture,
+        &gate,
+        &stores,
+        &fixture.command(r"Get-Content -LiteralPath src\main.rs -TotalCount 5"),
+    )
+    .await;
+    assert_eq!(
+        inside,
+        Decision::Allowed {
+            basis: AllowBasis::StaticGate
+        }
+    );
+    assert!(records.lock().unwrap().is_empty());
+
+    let outside = fixture.root.parent().unwrap().join("outside-pwsh.txt");
+    let outside_cmd = format!("Get-Content -LiteralPath {}", outside.display());
+    let (outside_decision, _) =
+        authorize(&fixture, &gate, &stores, &fixture.command(&outside_cmd)).await;
+    assert_eq!(
+        outside_decision,
+        Decision::Allowed {
+            basis: AllowBasis::ReviewerAllow
+        }
+    );
+    assert_eq!(records.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn powershell_command_grants_match_case_insensitively_and_refuse_pipes() {
+    let fixture = Fixture::new();
+    let stores = fixture.stores().await;
+    let first_gate = fixture
+        .configured_gate(&stores, ApprovalMode::AllowEdits)
+        .await
+        .with_shell(lh_core::testing::tools::approval::ShellKind::PowerShell)
+        .with_reviewer(Arc::new(ScriptedReviewer::new(vec![Ok(Verdict::ask(
+            "creates file",
+        ))])))
+        .with_answerer(Arc::new(ScriptedAnswerer::new(vec![Ok(
+            Answer::Forever(StoredGrantScope::Session),
+        )])));
+
+    let (first, _) = authorize(
+        &fixture,
+        &first_gate,
+        &stores,
+        &fixture.command("New-Item marker.txt"),
+    )
+    .await;
+    assert!(matches!(
+        first,
+        Decision::Allowed {
+            basis: AllowBasis::UserGrant { .. }
+        }
+    ));
+
+    let reviewer = ScriptedReviewer::new(vec![Ok(Verdict::ask("piped"))]);
+    let records = reviewer.records();
+    let second_gate = fixture
+        .configured_gate(&stores, ApprovalMode::AllowEdits)
+        .await
+        .with_shell(lh_core::testing::tools::approval::ShellKind::PowerShell)
+        .with_reviewer(Arc::new(reviewer))
+        .with_answerer(Arc::new(ScriptedAnswerer::new(vec![Ok(Answer::Once)])));
+
+    let (matched, _) = authorize(
+        &fixture,
+        &second_gate,
+        &stores,
+        &fixture.command("new-item marker.txt"),
+    )
+    .await;
+    assert_eq!(
+        matched,
+        Decision::Allowed {
+            basis: AllowBasis::StoredGrant(StoredGrantScope::Session)
+        }
+    );
+    assert!(records.lock().unwrap().is_empty());
+
+    let (piped, _) = authorize(
+        &fixture,
+        &second_gate,
+        &stores,
+        &fixture.command("Get-Content a.txt | Measure-Object"),
+    )
+    .await;
+    assert!(matches!(
+        piped,
+        Decision::Allowed {
+            basis: AllowBasis::UserGrant {
+                scope: GrantScope::Once,
+                ..
+            }
+        }
+    ));
+    assert_eq!(records.lock().unwrap().len(), 1);
 }
