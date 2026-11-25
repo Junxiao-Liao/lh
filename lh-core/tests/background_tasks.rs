@@ -298,7 +298,7 @@ async fn a_monitor_is_shown_by_description_and_notifies_when_its_stream_ends() {
 async fn ctrl_b_detaches_the_running_foreground_command_without_restarting_it() {
     let fixture = Fixture::new();
     let command = if cfg!(windows) {
-        "Start-Sleep -Milliseconds 900; Write-Output done"
+        "Start-Sleep -Milliseconds 1500; Write-Output done"
     } else {
         "sleep 0.6; echo done"
     };
@@ -313,8 +313,16 @@ async fn ctrl_b_detaches_the_running_foreground_command_without_restarting_it() 
     let turn = tokio::spawn(async move {
         turn_runner.run_turns(&mut clock(20)).await
     });
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(runner.background_foreground_command(), "a running foreground command detaches");
+    let detach_deadline = SystemTime::now() + Duration::from_secs(5);
+    let mut detached = false;
+    while SystemTime::now() < detach_deadline {
+        if runner.background_foreground_command() {
+            detached = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    assert!(detached, "a running foreground command detaches");
     turn.await.unwrap().unwrap();
 
     let results = tool_results(&fixture).await;
@@ -352,8 +360,16 @@ async fn an_interrupt_terminates_background_tasks_and_leaves_readable_records() 
     let payload = tool_results(&fixture).await.remove(0);
     let task_id = payload.task.unwrap().task_id;
     let spool_path = payload.output_file.unwrap().path;
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    let spooled = fs::read_to_string(fixture.root.join(&spool_path)).unwrap_or_default();
+    let spool_file = fixture.root.join(&spool_path);
+    let spool_deadline = SystemTime::now() + Duration::from_secs(5);
+    let mut spooled = String::new();
+    while SystemTime::now() < spool_deadline {
+        spooled = fs::read_to_string(&spool_file).unwrap_or_default();
+        if spooled.contains('\n') {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
     let grandchild: i32 = spooled.lines().next().unwrap_or("0").trim().parse().unwrap_or(0);
 
     runner.interrupt().request();

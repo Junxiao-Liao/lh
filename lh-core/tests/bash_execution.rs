@@ -380,7 +380,7 @@ async fn non_utf8_output_is_served_lossily_and_spooled_exactly() {
     let large_cmd = if cfg!(windows) {
         "$b = [byte[]]::new(100000); [array]::Fill($b, [byte]255); [Console]::OpenStandardOutput().Write($b, 0, $b.Length)"
     } else {
-        "head -c 100000 /dev/zero | tr '\\0' '\\377'"
+        "head -c 100000 /dev/zero | LC_ALL=C tr '\\0' '\\377'"
     };
     let stub = StubProvider::scripted(vec![
         Step::Call {
@@ -477,17 +477,30 @@ async fn a_timeout_kills_the_command_and_its_descendants() {
 #[tokio::test]
 async fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incomplete_turn() {
     let fixture = Fixture::new();
+    let ready = fixture.root.join("interrupt-grandchild-ready");
+    let ready_path = ready.display().to_string();
     let command = if cfg!(windows) {
-        "$p = Start-Process pwsh -ArgumentList '-NoLogo','-NoProfile','-NonInteractive','-Command','Start-Sleep 30' -PassThru -WindowStyle Hidden; Write-Output $p.Id; Start-Sleep 30"
+        format!(
+            "$p = Start-Process pwsh -ArgumentList '-NoLogo','-NoProfile','-NonInteractive','-Command','Start-Sleep 30' -PassThru -WindowStyle Hidden; Write-Output $p.Id; [System.IO.File]::WriteAllText('{}', '1'); Start-Sleep 30",
+            ready_path.replace('\'', "''")
+        )
     } else {
-        "sleep 30 & echo $!; sleep 30"
+        format!(
+            "sleep 30 & echo $!; printf '1' > '{}'; sleep 30",
+            ready_path.replace('\'', "'\\''")
+        )
     };
-    let stub = StubProvider::scripted(vec![bash_call("call-1", command)]);
+    let stub = StubProvider::scripted(vec![bash_call("call-1", &command)]);
     let runner = fixture.runner(stub.clone()).await;
     let interrupt = runner.interrupt();
     runner.submit("run it", TimestampMs(10)).await.unwrap();
+    let waiter_ready = ready.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(600));
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while std::time::Instant::now() < deadline && !waiter_ready.exists() {
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        std::thread::sleep(Duration::from_millis(100));
         interrupt.request();
     });
     let error = runner.run_turns(&mut clock(20)).await.unwrap_err();

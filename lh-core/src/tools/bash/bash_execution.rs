@@ -446,20 +446,36 @@ mod tests {
 
     #[test]
     fn an_interrupt_kills_the_command_and_its_descendants() {
-        let interrupt = Arc::new(AtomicBool::new(false));
-        let watcher = {
-            let interrupt = Arc::clone(&interrupt);
-            thread::spawn(move || {
-                thread::sleep(Duration::from_millis(600));
-                interrupt.store(true, Ordering::Relaxed);
-            })
+        let limits = OutputLimits {
+            max_lines: 2000,
+            max_bytes: 50 * 1024,
         };
-        let run = run(
+        let host = spawn_command(
             platform_grandchild_sleep_command(),
-            Duration::from_secs(60),
-            &interrupt,
-        );
-        watcher.join().unwrap();
+            std::env::temp_dir().as_path(),
+            CommandEnvironment::Inherited,
+            &std::env::temp_dir().join("unused-interrupt-spool.log"),
+            limits,
+            None,
+            Arc::new(|_| {}),
+        )
+        .unwrap();
+        let capture = host.capture();
+        let interrupt = Arc::new(AtomicBool::new(false));
+        let wait_interrupt = Arc::clone(&interrupt);
+        let waiter = thread::spawn(move || host.wait(Some(Duration::from_secs(60)), &wait_interrupt));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut ready = false;
+        while Instant::now() < deadline {
+            if lock(&capture).snapshot().window.contains(&b'\n') {
+                ready = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(ready, "grandchild pid was not printed before timeout");
+        interrupt.store(true, Ordering::Relaxed);
+        let run = waiter.join().unwrap();
         assert!(matches!(run.exit, RawExit::Interrupted { started: true }));
         let text = String::from_utf8_lossy(run.tail.window());
         let grandchild = text.trim().parse::<u32>().unwrap();

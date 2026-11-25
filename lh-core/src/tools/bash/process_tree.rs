@@ -106,11 +106,31 @@ mod unix_platform {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    fn is_zombie(pid: u32) -> bool {
+        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let Some(end) = stat.rfind(')') else {
+            return false;
+        };
+        stat[end + 1..]
+            .trim_start()
+            .chars()
+            .next()
+            .is_some_and(|state| matches!(state, 'Z' | 'X'))
+    }
+
     pub(crate) fn is_process_alive(pid: u32) -> bool {
         if pid == 0 {
             return false;
         }
-        unsafe { libc::kill(pid as i32, 0) == 0 }
+        let alive = unsafe { libc::kill(pid as i32, 0) == 0 };
+        #[cfg(target_os = "linux")]
+        if alive && is_zombie(pid) {
+            return false;
+        }
+        alive
     }
 }
 
