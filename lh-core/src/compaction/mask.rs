@@ -1,8 +1,3 @@
-//! The masking decision: which stored tool results render as bounded stubs.
-//! The rule is deterministic and age-based — results older than the kept
-//! turn boundaries — so consecutive requests keep stable prefixes and the
-//! original records are never touched.
-
 use std::collections::BTreeSet;
 
 use rust_i18n::t;
@@ -27,9 +22,6 @@ impl MaskPlan {
     }
 }
 
-/// `entries` is the active chain in ordinal order. A result is masked when it
-/// predates the last `KEEP_BOUNDARIES` turn boundaries and its rendered text
-/// is larger than the stub it would become.
 pub fn plan_mask(entries: &[MessageEntry]) -> MaskPlan {
     let cutoff = entries
         .iter()
@@ -55,8 +47,6 @@ pub fn plan_mask(entries: &[MessageEntry]) -> MaskPlan {
     MaskPlan { call_ids }
 }
 
-/// The stub: the result's outcome header and its retrievable locator, without
-/// the body. The full output stays in the record and its spool.
 pub fn masked_text(result: &crate::tools::results::ToolResult) -> String {
     let rendered = render_tool_result(result);
     let header = rendered.lines().next().unwrap_or_default();

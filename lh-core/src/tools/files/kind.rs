@@ -26,8 +26,6 @@ pub enum FileKind {
     Binary,
 }
 
-/// Magic bytes first, then UTF-8 validity: an image is recognized even with a
-/// wrong extension, and replacement-character text never passes as text.
 pub fn sniff(bytes: &[u8]) -> FileKind {
     if let Some(format) = image_format(bytes) {
         return FileKind::Image(format);

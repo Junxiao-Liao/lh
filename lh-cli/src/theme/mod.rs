@@ -1,6 +1,3 @@
-//! Themes: the semantic token vocabulary, built-ins, project theme files and
-//! the configuration key. Loading falls back visibly on a malformed theme.
-
 mod builtin;
 mod config_key;
 mod file;

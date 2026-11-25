@@ -1,8 +1,3 @@
-//! Pure notification text: the message a finished or stalled background task
-//! admits to the session. Model-facing and single-locale, so the request
-//! prefix stays stable. Every notice opens with a fixed marker the frontend
-//! recognizes to render it as harness narration rather than user speech.
-
 use rust_i18n::t;
 
 use super::strings::{
@@ -17,14 +12,10 @@ const MONITOR_MARKER: &str = "Monitor ";
 const TAIL_LINES: usize = 20;
 const TAIL_BYTES: usize = 2048;
 
-/// Whether a transcript message is a task notification the harness admitted,
-/// so the frontend renders it as a system notice on reload as well as live.
 pub fn is_task_notification(text: &str) -> bool {
     text.starts_with(BACKGROUND_MARKER) || text.starts_with(MONITOR_MARKER)
 }
 
-/// The bounded tail a notification carries: the last lines, lossily rendered,
-/// capped so a chatty task cannot flood the next request.
 pub fn bounded_tail(window: &[u8]) -> String {
     let text = String::from_utf8_lossy(window);
     let lines: Vec<&str> = text.lines().collect();
@@ -51,7 +42,6 @@ fn status_clause(exit: &RawExit) -> String {
     }
 }
 
-/// The completion notice for a task that ended on its own (or was stopped).
 pub fn completion_notification(
     task_id: &str,
     label: &str,
@@ -89,8 +79,6 @@ pub fn completion_notification(
     text
 }
 
-/// The advisory stall notice: the task keeps running; the model is told it
-/// appears to be waiting for input.
 pub fn stall_notification(task_id: &str, label: &str, window: &[u8]) -> String {
     let header = t!(NOTIFICATION_STALLED, task_id = task_id, label = label).to_string();
     let tail = bounded_tail(window);

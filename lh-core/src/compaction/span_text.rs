@@ -1,8 +1,3 @@
-//! The summarizer's input: the span's original records serialized in order.
-//! A previous compaction summary rides as one labeled record among them, so
-//! repeated compaction rebuilds from records instead of re-summarizing a
-//! summary alone.
-
 use super::summary::decode_summary;
 use crate::agents::payload_subtask_report;
 use crate::{

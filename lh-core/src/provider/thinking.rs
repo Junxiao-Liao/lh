@@ -1,11 +1,3 @@
-//! The canonical thinking contract: one float in `[0, 1]` edited through
-//! configuration, mapped onto a model's ordered level ladder. Zero means off;
-//! one means the model's maximum. The format translates the selected level to
-//! the provider's parameter using the catalog-declared style.
-
-/// How a format applies a thinking level: an effort string (`reasoning_effort`,
-/// `reasoning.effort`, `output_config.effort`) or a token budget
-/// (`thinking.budget_tokens`, legacy Anthropic).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThinkingStyle {
     Effort,
@@ -29,7 +21,6 @@ impl ThinkingStyle {
     }
 }
 
-/// A canonical thinking value in `[0, 1]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ThinkingValue(f64);
 
@@ -53,10 +44,6 @@ impl ThinkingValue {
     }
 }
 
-/// Selects the ladder index nearest the canonical value, breaking ties toward
-/// less thinking. Levels sit evenly across `[0, 1]`; zero selects nothing (off).
-/// An empty ladder accepts zero only, so any positive value returns `None` and
-/// the caller refuses it.
 pub fn select_level(value: ThinkingValue, levels: &[String]) -> Option<usize> {
     if value.is_off() || levels.is_empty() {
         return None;

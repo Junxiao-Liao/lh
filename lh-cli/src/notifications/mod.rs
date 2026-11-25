@@ -1,5 +1,3 @@
-//! Notifications: the opt-in policy, the bell/OSC emitter and the config key.
-
 mod config_key;
 mod notifier;
 mod policy;

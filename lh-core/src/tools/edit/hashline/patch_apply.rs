@@ -8,9 +8,6 @@ pub enum ApplyError {
     NoChange,
 }
 
-/// Applies one section's operations to the snapshot text. Anchors are line
-/// numbers in that text; spans must be disjoint and inserts may not land
-/// inside a replaced or deleted span.
 pub fn apply(text: &str, section: &Section) -> Result<String, ApplyError> {
     let lines = lines(text);
     let total = lines.len() as u64;

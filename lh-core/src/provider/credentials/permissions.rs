@@ -2,8 +2,6 @@ use std::path::Path;
 
 use super::store::CredentialError;
 
-/// Restricts the credential database to owner-only access (0600). The secret
-/// columns are plaintext, so the file permissions are the protection boundary.
 #[cfg(unix)]
 pub(crate) fn restrict_to_owner(path: &Path) -> Result<(), CredentialError> {
     use std::os::unix::fs::PermissionsExt;

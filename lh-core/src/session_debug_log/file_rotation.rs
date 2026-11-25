@@ -1,6 +1,3 @@
-//! Pure file-size limit calculation and rotated file path/rename planning
-//! for the per-session debug log (`debug.jsonl` and `debug.1..N.jsonl`).
-
 use std::path::{Path, PathBuf};
 
 pub const ACTIVE_LOG_NAME: &str = "debug.jsonl";
@@ -35,9 +32,6 @@ pub fn needs_rotation(current_bytes: u64, next_line_bytes: u64, bounds: Rotation
     current_bytes > 0 && current_bytes.saturating_add(next_line_bytes) > bounds.max_bytes
 }
 
-/// Plans the ordered file removals and renames to rotate `debug.jsonl` into
-/// `debug.1.jsonl`..`debug.<max_files>.jsonl`, pruning any indices at or above
-/// `bounds.max_files`.
 pub fn plan_rotation(
     session_output_dir: &Path,
     bounds: RotationBounds,

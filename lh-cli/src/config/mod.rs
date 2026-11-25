@@ -1,6 +1,3 @@
-//! Configuration surface: the moved scope policy, the `/config` state, grant
-//! listing/revocation and rendering.
-
 mod grants;
 mod render;
 mod scope;

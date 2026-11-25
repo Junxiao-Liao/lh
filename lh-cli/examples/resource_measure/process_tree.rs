@@ -1,6 +1,3 @@
-//! Whole-process-tree sampling through /proc: resident memory and process
-//! count for the lh process and its descendants.
-
 use std::path::Path;
 
 pub fn rss_kb(pid: u32) -> Option<u64> {
@@ -12,8 +9,6 @@ pub fn rss_kb(pid: u32) -> Option<u64> {
 }
 
 pub fn children(pid: u32) -> Vec<u32> {
-    // A child belongs to the thread that spawned it, so every task's children
-    // list must be read, not just the group leader's.
     let mut result: Vec<u32> = Vec::new();
     if let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) {
         for task in tasks.flatten() {
@@ -55,9 +50,6 @@ pub fn comm(pid: u32) -> Option<String> {
         .map(|text| text.trim().to_owned())
 }
 
-/// Resident memory of the microsandbox VMM child(ren); the guest RAM is mapped
-/// into the VMM process, so this captures VMM plus guest memory. The runtime
-/// starts as `msb` and renames itself to `libkrun VM` once the VM boots.
 pub fn vmm_rss_kb(pid: u32) -> u64 {
     descendants(pid)
         .iter()

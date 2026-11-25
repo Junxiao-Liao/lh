@@ -87,8 +87,6 @@ impl Fixture {
         )
     }
 
-    /// A gate whose live configuration resolves the given permission mode,
-    /// written through the real configuration writer at project scope.
     pub async fn configured_gate(&self, stores: &Stores, mode: ApprovalMode) -> ApprovalGate {
         let home = self.root.join("home");
         fs::create_dir_all(&home).unwrap();

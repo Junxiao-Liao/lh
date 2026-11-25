@@ -58,8 +58,6 @@ impl Fixture {
         let mut writer = bootstrap::open_configuration_writer(project.clone(), user, Vec::new())
             .await
             .unwrap();
-        // The mechanism checks run in auto so an allowing reviewer runs the
-        // mutation; the denial-path checks switch back to manual explicitly.
         writer
             .set("approval.mode", "auto", WriteScope::Project, TimestampMs(1))
             .await

@@ -1,6 +1,3 @@
-//! The composer: the multiline editor, the completion menu, bounded file
-//! completion and rendering.
-
 mod completion;
 mod editor;
 mod file_completion;

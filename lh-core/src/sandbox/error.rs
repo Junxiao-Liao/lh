@@ -4,9 +4,6 @@ use rust_i18n::t;
 
 use super::strings::{BOOT_FAILED, RUNTIME_UNAVAILABLE};
 
-/// What starting or reaching the sandbox guest can fail with. A running
-/// command's own failure or a VM death is reported through the tool result,
-/// not this error.
 #[derive(Debug)]
 pub enum SandboxError {
     RuntimeUnavailable { detail: String },

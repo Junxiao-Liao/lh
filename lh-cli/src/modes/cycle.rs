@@ -1,6 +1,3 @@
-//! The mode cycle order. The bundled release offers the sandbox-backed
-//! more-auto before yolo; the slim release cycles four modes ending in yolo.
-
 use lh_core::ApprovalMode;
 
 pub fn next(current: ApprovalMode, bundled: bool) -> ApprovalMode {

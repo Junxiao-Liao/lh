@@ -1,9 +1,3 @@
-//! Pure mapping from a guest execution's observed end to the shared `RawExit`
-//! vocabulary. The guest executor performs the I/O; this file decides what the
-//! outcome means. A VM death is always `Unobserved` (unknown effect), never a
-//! clean exit, and a kill we issued for timeout or interrupt is reported as
-//! such rather than as the signal the guest process happened to receive.
-
 use crate::tools::RawExit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,9 +6,6 @@ pub enum KillReason {
     Interrupt,
 }
 
-/// Map the observed end of a guest command. `exit_code` is the guest's reported
-/// code when it exited on its own; `killed` is the reason the harness killed it;
-/// `vm_died` means the guest VM stopped before an exit was observed.
 pub fn outcome(
     exit_code: Option<i32>,
     killed: Option<KillReason>,

@@ -1,6 +1,3 @@
-/// What one model request served: the main conversation, a display-only side
-/// question, or a compaction summary. Stored beside its usage so session
-/// totals attribute auxiliary spend separately.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, toasty::Embed)]
 pub enum RequestKind {
     Turn,

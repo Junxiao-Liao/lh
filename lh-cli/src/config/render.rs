@@ -1,6 +1,3 @@
-//! `/config` rendering: the key or grant list, the value editor and the scope
-//! selection, with a status message line.
-
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

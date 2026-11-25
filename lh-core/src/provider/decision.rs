@@ -1,9 +1,3 @@
-//! The decision contract: a fixed-option choice with calibrated probabilities,
-//! served by the decisions wire shape (`POST /decisions`). Unlike a turn format
-//! it returns no text and no tool calls — a choice and its confidence. The
-//! reviewer uses it as a cheap, fast backend that yields a verdict without a
-//! reason. Pure translation lives here; the HTTP exchange lives in the provider.
-
 use serde_json::{Value, json};
 
 use crate::provider::{ProviderError, formats::classify_status, http::HttpRequest};

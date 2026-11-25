@@ -14,8 +14,6 @@ use crate::{
     store::{SessionDatabase, SessionId, TimestampMs, failure},
 };
 
-/// The durable record of one workflow run: script, arguments, budget and
-/// outcome, kept for audit and replay resume.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkflowRunRecord {
     pub run_id: WorkflowRunId,
@@ -31,8 +29,6 @@ pub struct WorkflowRunRecord {
     pub ended_at: Option<TimestampMs>,
 }
 
-/// One child start in a run. The digest covers everything that fixes the
-/// child's request: agent, prompt, model and schema.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkflowChildRecord {
     pub run_id: WorkflowRunId,
@@ -120,8 +116,6 @@ impl WorkflowStore {
         Ok(())
     }
 
-    /// Records a child start, replacing any earlier row at the same start
-    /// order: a resume that re-runs a child keeps one canonical row per slot.
     pub async fn record_child(&self, record: &WorkflowChildRecord) -> Result<(), WorkflowsError> {
         let mut db = self.database.db();
         let rows = WorkflowChildRow::all()
@@ -223,8 +217,6 @@ impl WorkflowStore {
         Ok(records)
     }
 
-    /// A fresh owner reconciles runs left active by a dead process: the run
-    /// is interrupted and stays resumable through replay.
     pub async fn reconcile_interrupted(&self, now: TimestampMs) -> Result<usize, WorkflowsError> {
         let mut db = self.database.db();
         let rows = WorkflowRunRow::all()

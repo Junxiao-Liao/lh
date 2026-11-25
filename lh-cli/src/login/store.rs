@@ -1,7 +1,3 @@
-//! Credential I/O for `/login` and `/logout`: store an API key, remove a
-//! credential, check presence, and drive the subscription login flow. Secret
-//! values never appear in errors or logs.
-
 use lh_core::{
     Credential, CredentialStore, LoginAttempt, LoginTokens, OpenAiLogin, Secret, TimestampMs,
 };

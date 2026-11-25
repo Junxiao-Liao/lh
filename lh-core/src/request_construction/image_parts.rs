@@ -5,8 +5,6 @@ use crate::{
     tools::results::{OutputFiles, ToolResult},
 };
 
-/// Loads a stored image result's bytes from its spool file at request time;
-/// the database keeps only the reference. A missing spool serves no image.
 pub async fn load_images(
     result: &ToolResult,
     output_files: &OutputFiles,

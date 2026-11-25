@@ -1,7 +1,3 @@
-//! The spawn approval path: General's write-spawn approval on every spawn,
-//! then the model-override approval when the requested model differs from the
-//! configured one. A refused, unavailable or malformed model starts nothing.
-
 use rust_i18n::t;
 
 use crate::{
@@ -57,7 +53,6 @@ pub struct SpawnApprover<'a> {
 }
 
 impl SpawnApprover<'_> {
-    /// Resolves and authorizes one spawn, returning the model the child runs.
     pub async fn authorize(
         &self,
         configuration: &Configuration,
@@ -72,8 +67,6 @@ impl SpawnApprover<'_> {
             .await
     }
 
-    /// Authorizes a spawn whose model resolution the caller already computed,
-    /// so a workflow can resolve against its own default model.
     pub async fn authorize_resolved(
         &self,
         configuration: &Configuration,
@@ -117,10 +110,6 @@ impl SpawnApprover<'_> {
         Ok(model)
     }
 
-    /// Authorizes an external harness spawn: the same write-spawn approval
-    /// as General, keyed by the entry with its definition digest as the
-    /// policy revision. The harness owns its model, so a caller override is
-    /// refused with an actionable message.
     pub async fn authorize_external(
         &self,
         entry: &ExternalEntry,

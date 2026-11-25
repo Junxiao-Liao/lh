@@ -1,7 +1,3 @@
-//! The resolved keymap: default bindings plus user overrides. A conflicting
-//! override is diagnosed and refused, keeping the previous binding; the map
-//! always resolves every key to at most one action.
-
 use std::collections::HashMap;
 
 use rust_i18n::t;
@@ -30,8 +26,6 @@ impl Keymap {
         }
     }
 
-    /// Applies a `keymap.overrides` JSON object. Invalid entries and conflicts
-    /// produce diagnostics and leave the previous binding in place.
     pub fn with_overrides(mut self, overrides: &str) -> Self {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(overrides) else {
             return self;

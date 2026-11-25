@@ -3,9 +3,6 @@ use toasty::schema::Model as _;
 
 use crate::store::TimestampMs;
 
-/// One background task. The record is durable; the process is not. Disposition
-/// and state are stored as their protocol words; `output_path` is the
-/// project-relative spool the task writes from its first byte.
 #[derive(Debug, Model)]
 #[table = "background_task"]
 pub(super) struct BackgroundTaskRow {

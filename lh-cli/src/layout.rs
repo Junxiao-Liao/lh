@@ -1,8 +1,3 @@
-//! Screen region computation. The transcript owns the flexible middle; the
-//! status line and composer anchor the bottom; the tab strip appears only with
-//! more than one view. Below the minimum height the transcript collapses
-//! rather than clipping the composer.
-
 use ratatui::layout::Rect;
 
 pub const MIN_WIDTH: u16 = 40;
@@ -61,7 +56,6 @@ pub fn compute(
     }
 }
 
-/// Whether the terminal is below the usable minimum and needs the compact form.
 pub fn is_compact(width: u16, height: u16) -> bool {
     width < MIN_WIDTH || height < MIN_HEIGHT
 }

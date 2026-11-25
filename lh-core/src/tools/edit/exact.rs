@@ -53,8 +53,6 @@ impl ExactError {
     }
 }
 
-/// Resolves every replacement against one original text: unique matches only,
-/// disjoint spans, and a whole-file replacement only against a full read.
 pub fn resolve(
     text: &str,
     replacements: &[Replacement],
@@ -110,8 +108,6 @@ pub fn resolve(
     Ok(result)
 }
 
-/// A bounded fresh span of the current content, returned with a missing-target
-/// rejection so the model can repair without a full re-read.
 pub fn fresh_span(text: &str) -> String {
     let mut span = String::new();
     for line in lines(text).into_iter().take(SPAN_LINE_CAP) {

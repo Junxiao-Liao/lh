@@ -140,9 +140,6 @@ pub fn parse(diff: &str) -> Result<Vec<FilePatch>, PatchError> {
     Ok(files)
 }
 
-/// Applies hunks with a fuzzy seek: exact context first, then trim-end and
-/// trim-both passes. The stated line number disambiguates multiple exact
-/// matches; any other ambiguity is refused.
 pub fn apply(text: &str, hunks: &[Hunk]) -> Result<String, PatchError> {
     let mut current: Vec<String> = lines(text).into_iter().map(str::to_owned).collect();
     let mut offset: isize = 0;
@@ -185,8 +182,6 @@ pub fn apply(text: &str, hunks: &[Hunk]) -> Result<String, PatchError> {
     Ok(result)
 }
 
-/// Returns the chosen position and the total match count; a unique match wins,
-/// and the hint disambiguates several exact matches.
 fn seek(lines: &[String], target: &[String], hint: usize) -> Option<(usize, usize)> {
     for pass in [MatchPass::Exact, MatchPass::TrimEnd, MatchPass::TrimBoth] {
         let matches: Vec<usize> = (0..=lines.len().saturating_sub(target.len()))

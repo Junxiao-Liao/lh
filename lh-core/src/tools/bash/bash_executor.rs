@@ -1,11 +1,3 @@
-//! The command-execution seam. The bash tool hands its approved command to a
-//! `BashExecutor`: `review` runs the pre-dispatch access check while the call's
-//! approver is alive, and `spawn` starts the command and returns immediately
-//! with a live handle, so a foreground call can detach into a background task
-//! without restarting the process. The host implementation runs a local
-//! process group; the bundled sandbox implements the same trait over the
-//! session guest.
-
 use std::{
     path::PathBuf,
     sync::{
@@ -28,8 +20,6 @@ use super::bash_execution::{
     CommandEnvironment, ProgressFn, RawExit, RawRun, spawn_command,
 };
 
-/// The borrowed view a pre-dispatch review needs: the command and the call's
-/// approval capability. Nothing here outlives the tool call.
 pub struct BashRequest<'a> {
     pub command: String,
     pub working_directory: PathBuf,
@@ -38,24 +28,18 @@ pub struct BashRequest<'a> {
     pub now: TimestampMs,
 }
 
-/// Everything a spawn needs, owned so a queued start can dispatch later.
 pub struct OwnedBashRequest {
     pub command: String,
     pub working_directory: PathBuf,
-    /// `None` waits without a deadline: the monitor disposition.
     pub timeout: Option<Duration>,
     pub interrupt: Arc<AtomicBool>,
     pub spool_path: PathBuf,
     pub limits: OutputLimits,
     pub environment: CommandEnvironment,
     pub progress: ProgressFn,
-    /// A background task spools from its first byte; foreground spools only
-    /// on overflow.
     pub spool: Option<OutputSpool>,
 }
 
-/// The live handle of a running command: kill, detach and output snapshots
-/// without touching the wait loop.
 #[derive(Clone)]
 pub struct TaskControl {
     terminate: Arc<AtomicBool>,
@@ -114,8 +98,6 @@ impl TaskControl {
 }
 
 pub enum CommandStart {
-    /// The command never ran: denied, interrupted before spawn, or a spawn
-    /// failure. The run is already final.
     Failed(RawRun),
     Running {
         control: TaskControl,
@@ -127,17 +109,11 @@ pub enum CommandStart {
 pub trait BashExecutor: Send + Sync {
     fn location(&self) -> ExecutionLocation;
 
-    /// Pre-dispatch access review (the guest's egress check). A returned
-    /// reason denies the command; it never runs.
     async fn review(&self, request: &BashRequest<'_>) -> Option<String>;
 
-    /// Start the command and return immediately. The completion receiver
-    /// yields the final run once the process ends.
     async fn spawn(&self, request: OwnedBashRequest) -> CommandStart;
 }
 
-/// The slim-release executor: the command runs on the host with the harness's
-/// privileges, unchanged by the sandbox's absence.
 pub struct HostBashExecutor;
 
 #[async_trait::async_trait]

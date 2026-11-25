@@ -1,6 +1,3 @@
-//! The extensions feature error: one variant per failed operation, each
-//! rendering through the message catalog and naming the extension involved.
-
 use rust_i18n::t;
 
 use super::{

@@ -1,8 +1,3 @@
-//! Guest boot seeding: create a user matching the host user's name and numeric
-//! ids so `~` and the mounted project path agree, and seed the git identity. The
-//! identity is a configuration value (falling back to the host's git config),
-//! never a credential; the guest home is guest-local and holds no host dotfiles.
-
 use std::time::Duration;
 
 use microsandbox::Sandbox;
@@ -47,8 +42,6 @@ pub async fn seed(
     Ok(())
 }
 
-/// Create the guest user with the host's numeric ids so workspace ownership
-/// matches; `-o` tolerates an image account already holding the id.
 async fn create_user(sandbox: &Sandbox, identity: &GuestIdentity) -> Result<(), SandboxError> {
     let user = identity.user.as_str();
     let uid = identity.uid.to_string();
@@ -96,7 +89,6 @@ async fn run(
     }
 }
 
-/// The configured identity, falling back to the host's git config when unset.
 fn resolve_git_identity(settings: &SandboxSettings) -> (Option<String>, Option<String>) {
     let name = non_empty(&settings.git_name).or_else(|| host_git_value("user.name"));
     let email = non_empty(&settings.git_email).or_else(|| host_git_value("user.email"));

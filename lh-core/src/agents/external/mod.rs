@@ -1,6 +1,3 @@
-//! Config-declared external harness agents: the entry vocabulary and keys,
-//! the ACP client runner and the pure permission/report mappings.
-
 pub mod entry;
 pub mod keys;
 mod client;

@@ -1,7 +1,3 @@
-//! The `keymap.overrides` configuration key: a JSON map of action name to
-//! binding text. Validation refuses unknown actions and unparseable bindings;
-//! conflicts between bindings are diagnosed when the keymap resolves.
-
 use lh_core::{Configuration, ConfigurationKey};
 use rust_i18n::t;
 

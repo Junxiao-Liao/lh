@@ -1,22 +1,13 @@
-//! The per-mode transform over the gate's verdict path. Pure: the gate
-//! gathers the facts (action, location, harness-state) and applies the rules
-//! here at its decision points. The static read-only gate runs before any
-//! transform and is unchanged in every mode.
-
 use super::{
     action::{Action, ExecutionLocation},
     mode::ApprovalMode,
     verdict::VerdictKind,
 };
 
-/// What the mode does with the stored-grant and reviewer path for an action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Coverage {
-    /// The mode itself authorizes the action: no grant lookup, no reviewer.
     RunUnreviewed,
-    /// The ordinary path: stored grants, then the reviewer, then the user.
     ConsultGrants,
-    /// The ordinary path without stored grants (manual).
     IgnoreGrants,
 }
 
@@ -45,13 +36,10 @@ pub(super) fn coverage(
     }
 }
 
-/// What the mode does with a reviewer verdict. Memory writes and harness-state
-/// writes keep their escalation in every mode: a reviewer `ask` always prompts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum VerdictEffect {
     Run,
     AskUser,
-    /// Manual downgrades a reviewer `allow` on a mutation to a user prompt.
     DowngradeToAsk,
 }
 

@@ -1,8 +1,3 @@
-//! The user-initiated subtask: `/subtask` runs a child foreground and records
-//! its report as parent history before the next request. Mid-turn it parks
-//! until the next completed interaction boundary, exactly like a manual
-//! compaction; a detached run reports by notification instead.
-
 use crate::{
     agents::{
         BackendName, BackendResolutionError, ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner,
@@ -18,10 +13,7 @@ use crate::{
 
 use super::{engine::SessionEngine, error::TurnLoopError};
 
-/// A parked subtask waiting for the next completed interaction boundary.
 pub struct SubtaskRequest {
-    /// Optional target backend (`"lh"` or an external entry name); defaults to
-    /// `subagents.backend` when omitted.
     pub backend: Option<String>,
     pub agent: String,
     pub task: String,
@@ -179,8 +171,6 @@ pub(super) async fn run(
     }
 }
 
-/// Runs the parked subtask at a completed interaction boundary; the recorded
-/// report joins the next request. A refusal is reported as a live notice.
 pub(super) async fn run_pending(
     engine: &SessionEngine,
     now: TimestampMs,
@@ -223,7 +213,6 @@ async fn record(
     Ok(entry.ordinal)
 }
 
-/// Parks a subtask while a turn runs.
 pub(super) fn park(engine: &SessionEngine, request: SubtaskRequest) {
     *engine
         .pending_subtask

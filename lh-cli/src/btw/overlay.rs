@@ -1,7 +1,3 @@
-//! The side-question overlay state: a bounded, scrollable answer that never
-//! touches the transcript. The cancel flag is shared with the running side
-//! request, so closing the overlay stops the call and keeps its spent usage.
-
 use std::sync::{Arc, atomic::AtomicBool};
 
 pub struct BtwOverlay {

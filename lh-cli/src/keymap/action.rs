@@ -1,6 +1,3 @@
-//! The bindable action vocabulary. Names are the stable keys used in the
-//! `keymap.overrides` configuration value and in `/help`.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Submit,

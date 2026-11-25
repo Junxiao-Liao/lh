@@ -1,6 +1,3 @@
-//! The `/subtask` overlay: the agent selection with descriptions, then the
-//! task editor, plus a status message.
-
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

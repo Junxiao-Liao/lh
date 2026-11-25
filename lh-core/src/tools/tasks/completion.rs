@@ -1,8 +1,3 @@
-//! The completion path for a background task: once its process ends, finish
-//! the spool into the output-file record, set the durable state, emit the live
-//! event and admit the notification message. An interrupted task records its
-//! state but admits nothing, so an interrupt never starts a turn by itself.
-
 use std::sync::Arc;
 
 use tokio::sync::oneshot;
@@ -109,8 +104,6 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
     registry.admit_next_queued().await;
 }
 
-/// Map a run's end to the durable task state. A termination intent (interrupt
-/// or session end) overrides the observed end to interrupted.
 fn end_state(exit: &RawExit, terminating: bool) -> (TaskState, Option<i32>) {
     if terminating {
         return (TaskState::Interrupted, None);

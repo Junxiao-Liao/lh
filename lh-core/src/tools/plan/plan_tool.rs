@@ -11,9 +11,6 @@ use crate::{
 use super::{plan_arguments, plan_result};
 use super::super::strings::PLAN_WRITE_FAILED;
 
-/// The parent-only session plan tool. It writes session state, not the
-/// workspace, so it passes no approval gate; every update is recorded as the
-/// ordinary tool call and result entries.
 pub struct PlanTool {
     writer: Arc<dyn PlanWriter>,
 }

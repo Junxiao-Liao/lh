@@ -3,7 +3,6 @@ use serde_json::{Map, Number, Value as Json};
 
 use super::error::LuaError;
 
-// JSON null crosses as nil; a nil-valued object key is absent on the return trip.
 pub fn to_lua(lua: &Lua, value: &Json) -> Result<Value, LuaError> {
     Ok(match value {
         Json::Null => Value::Nil,

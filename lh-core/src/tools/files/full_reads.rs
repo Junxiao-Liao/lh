@@ -4,9 +4,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-/// The session's record of whole-file reads: the revision each path was last
-/// served at in full. A whole-file replacement is authorized only against a
-/// full read at the current revision.
 #[derive(Clone, Default)]
 pub struct FullReads {
     revisions: Arc<Mutex<HashMap<PathBuf, String>>>,

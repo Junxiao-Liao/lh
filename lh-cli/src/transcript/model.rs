@@ -1,7 +1,3 @@
-//! The bounded transcript model. Blocks append and tool blocks update in place;
-//! the oldest blocks are pruned past the retention limit so a long session
-//! stays bounded in memory. Scroll is a line offset from the bottom.
-
 use lh_core::PlanEntry;
 
 use super::block::{Block, ToolStatus};
@@ -134,8 +130,6 @@ impl Transcript {
         }
     }
 
-    /// The plan checklist is one live block: updates replace its entries in
-    /// place; a cleared plan keeps the block visible as empty.
     pub fn plan_updated(&mut self, entries: Vec<PlanEntry>) {
         if let Some(Block::Plan { entries: slot }) = self
             .blocks

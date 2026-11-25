@@ -1,6 +1,3 @@
-//! `/login` and `/logout` rendering: the provider selection, the credential
-//! prompt or the subscription URL, and a status message.
-
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

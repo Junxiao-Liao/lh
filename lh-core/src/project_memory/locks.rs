@@ -9,9 +9,6 @@ use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 static LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<AsyncMutex<()>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// One advisory lock per memory root, shared by every session in the process
-/// so concurrent writers serialize across sessions the way session ownership
-/// serializes across runners.
 pub(crate) async fn lock(memory_root: &Path) -> OwnedMutexGuard<()> {
     let lock = {
         let mut locks = match LOCKS.lock() {

@@ -1,11 +1,5 @@
-//! Predictable markdown degradation: prose wraps at the viewport width, code
-//! fences are preserved verbatim, headings and lists stay readable. No syntax
-//! highlighting — the transcript must read well at 80 columns without it.
-
 use unicode_width::UnicodeWidthChar;
 
-/// Greedy word wrap respecting display width (CJK and combining marks). A word
-/// longer than the width is hard-broken.
 pub fn wrap_line(text: &str, width: usize) -> Vec<String> {
     if width == 0 {
         return vec![String::new()];
@@ -50,8 +44,6 @@ pub fn display_width(text: &str) -> usize {
     text.chars().map(|character| character.width().unwrap_or(0)).sum()
 }
 
-/// Degrades markdown to plain wrapped lines. Code fence content is kept
-/// verbatim (wrapped only when overlong); other lines wrap as prose.
 pub fn markdown_lines(text: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     let mut in_fence = false;

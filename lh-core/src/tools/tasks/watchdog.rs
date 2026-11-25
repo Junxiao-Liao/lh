@@ -1,8 +1,3 @@
-//! The stall watchdog loop: it lives only while a non-monitor background task
-//! runs, so an idle session keeps no worker. Each tick it asks the registry
-//! which tasks earn a stall notice, admits those notices and emits the live
-//! events, then exits when no running background task remains.
-
 use std::sync::Weak;
 
 use crate::{session_debug_log::DebugEventKind, session_events::SessionEvent};

@@ -1,6 +1,3 @@
-//! The `/workflow` flow: pick a discovered workflow, then write its free-form
-//! arguments. Project workflows pass the one-time trust decision at launch.
-
 use lh_core::WorkflowFile;
 
 use crate::{composer::Editor, selection::Selection};

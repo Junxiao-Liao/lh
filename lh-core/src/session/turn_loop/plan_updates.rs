@@ -6,9 +6,6 @@ use crate::{
     store::TimestampMs,
 };
 
-/// The emitting plan writer: one write-and-notify path shared by the plan
-/// tool and the runner's user-edit capability. The durable write lands first;
-/// the live event follows only a committed replace.
 pub(super) struct PlanUpdates {
     plan: SessionPlan,
     events: Arc<dyn EventSink>,

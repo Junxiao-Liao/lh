@@ -11,11 +11,6 @@ use crate::store::{LazyDatabase, TimestampMs};
 type Validation = fn(&str) -> bool;
 type InvalidMessage = fn(&str) -> String;
 
-/// The configuration write capability. Every write takes an explicit scope;
-/// the project/global choice and any remembered scope are frontend policy and
-/// live in `lh-cli`. The constructor is crate-private so
-/// `bootstrap::open_configuration_writer` is the only public way to obtain a
-/// writer; the engine receives none.
 pub struct ConfigurationWriter {
     project: ConfigurationStore,
     global: ConfigurationStore,

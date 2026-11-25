@@ -41,8 +41,6 @@ use super::{
     submit::{SubmitHandle, admit_input},
 };
 
-/// The turn-loop orchestrator. It borrows the assembled [`SessionEngine`] and
-/// drives turns over it; assembly lives in the composition root, not here.
 pub struct SessionRunner {
     engine: SessionEngine,
 }
@@ -99,8 +97,6 @@ impl SessionRunner {
             .map_err(TurnLoopError::EntryTree)
     }
 
-    /// Moves the active leaf (conversation undo). Files and external effects
-    /// are untouched; this rewinds the conversation only.
     pub async fn set_active_leaf(
         &self,
         leaf: Option<EntryOrdinal>,
@@ -125,8 +121,6 @@ impl SessionRunner {
             .map_err(TurnLoopError::SessionPlan)
     }
 
-    /// The user's plan edit: applies immediately and steers the next request.
-    /// It writes session state only, so it passes no approval gate.
     pub async fn set_plan(
         &self,
         entries: Vec<PlanEntry>,
@@ -139,8 +133,6 @@ impl SessionRunner {
             .map_err(TurnLoopError::SessionPlan)
     }
 
-    /// Persists the session model and applies it to the next request. The
-    /// shared field lets a running session switch models without reassembly.
     pub fn model(&self) -> String {
         self.engine
             .model
@@ -258,33 +250,24 @@ impl SessionRunner {
         }
     }
 
-    /// Ends the session: fires `session_end` and releases every extension VM.
-    /// The frontend calls this at session close; dropping the runner is the
-    /// backstop that releases the VMs without the handler.
     pub async fn end_session(&self) {
         super::hooks::session_end(&self.engine).await;
     }
 
-    /// The current desired access range, for `/config`. Bundled release only.
     #[cfg(feature = "sandbox")]
     pub async fn sandbox_range(&self) -> crate::sandbox::AccessRange {
         self.engine.sandbox.access_range().await
     }
 
-    /// The last applied range, for the status line. `None` before first use.
     #[cfg(feature = "sandbox")]
     pub fn sandbox_cached_range(&self) -> Option<crate::sandbox::AccessRange> {
         self.engine.sandbox.cached_range()
     }
 
-    /// Whether the project holds valid memory entries: the frontend's
-    /// auto-mode study gate reads this before switching. A scan failure
-    /// reads as unstudied, so the gate offers the pass rather than skipping it.
     pub async fn has_memory_entries(&self) -> bool {
         self.engine.memory.has_entries().await.unwrap_or(false)
     }
 
-    /// The active background tasks for the footer, newest first.
     pub async fn background_tasks(&self) -> Result<Vec<crate::TaskSummary>, TurnLoopError> {
         self.engine
             .tasks
@@ -293,7 +276,6 @@ impl SessionRunner {
             .map_err(TurnLoopError::BackgroundTask)
     }
 
-    /// Read a background task's state and the output since a byte cursor.
     pub async fn task_output(
         &self,
         task_id: &crate::TaskId,
@@ -306,14 +288,10 @@ impl SessionRunner {
             .map_err(TurnLoopError::BackgroundTask)
     }
 
-    /// Ctrl+B: move the running foreground command of the active turn to the
-    /// background. Returns whether a running command was detached.
     pub fn background_foreground_command(&self) -> bool {
         self.engine.tasks.background_foreground_command()
     }
 
-    /// Ctrl+B: move the running foreground subtask to the background without
-    /// restarting it. Returns whether a foreground child was detached.
     pub fn background_foreground_subtask(&self) -> bool {
         self.engine
             .children
@@ -321,13 +299,10 @@ impl SessionRunner {
             .is_some_and(|children| children.detach_foreground())
     }
 
-    /// Checks whether configuration changed the permission mode and logs the
-    /// transition into the session debug log.
     pub fn observe_mode(&self, now: TimestampMs) {
         self.engine.approval.observe_mode("configuration", now);
     }
 
-    /// The active child runs for the footer, newest first.
     pub async fn children(&self) -> Vec<crate::session_events::ChildSummary> {
         match &self.engine.children {
             Some(children) => children.active().await,
@@ -335,7 +310,6 @@ impl SessionRunner {
         }
     }
 
-    /// A fresh owner reconciles child records left active by a dead process.
     pub(crate) async fn reconcile_children(&self, now: TimestampMs) -> Result<(), TurnLoopError> {
         if let Some(children) = &self.engine.children {
             children.reconcile(now).await.map_err(TurnLoopError::Agents)?;
@@ -343,8 +317,6 @@ impl SessionRunner {
         Ok(())
     }
 
-    /// A fresh owner reconciles workflow runs left active by a dead process;
-    /// an interrupted run stays resumable through replay.
     pub(crate) async fn reconcile_workflows(&self, now: TimestampMs) -> Result<(), TurnLoopError> {
         crate::workflows::WorkflowStore::new(&self.engine.database)
             .reconcile_interrupted(now)
@@ -353,8 +325,6 @@ impl SessionRunner {
         Ok(())
     }
 
-    /// Whether input or a task notification waits for a turn boundary. The
-    /// frontend uses it to start a turn for an idle completion notification.
     pub async fn has_pending_input(&self) -> bool {
         self.engine
             .input_admission
@@ -364,7 +334,6 @@ impl SessionRunner {
             .unwrap_or(false)
     }
 
-    /// A fresh owner reconciles task records left active by a dead process.
     pub(crate) async fn reconcile_background_tasks(
         &self,
         now: TimestampMs,
@@ -377,8 +346,6 @@ impl SessionRunner {
         Ok(())
     }
 
-    /// Regenerates the memory index file at session start and completed
-    /// interaction boundaries; a failure is visible but never kills the turn.
     async fn rebuild_memory(&self) {
         if let Err(error) = self.engine.memory.rebuild().await {
             let message = error.to_string();
@@ -772,8 +739,6 @@ impl SessionRunner {
             .find(|entry| entry.kind == EntryKind::CompactionSummary)
             .map(|entry| entry.ordinal);
         if let Some(open) = open {
-            // A summary appended before a crash mid-bracket: advance the
-            // context to it instead of rebuilding from the root.
             if let Some(summary) = latest_summary.filter(|summary| *summary > open.start_entry) {
                 self.engine
                     .live_contexts
@@ -832,16 +797,11 @@ impl SessionRunner {
         Ok(())
     }
 
-    /// Session usage totals derived from the stored request rows: token sums
-    /// per kind, the reported cached share and the average output rate.
     pub async fn usage_totals(&self) -> Result<UsageTotals, TurnLoopError> {
         let rows = self.engine.usage.all().await.map_err(TurnLoopError::Session)?;
         Ok(usage_totals(&rows))
     }
 
-    /// The read-only context view: the same request a turn would send, its
-    /// sections and free space. It makes no provider request and writes no
-    /// record.
     pub async fn context_report(&self) -> Result<ContextReport, TurnLoopError> {
         let leaf = self
             .engine
@@ -949,9 +909,6 @@ impl SessionRunner {
         ))
     }
 
-    /// A display-only side question over a copy of the current request view.
-    /// It runs concurrently with a turn, records auxiliary usage and creates
-    /// no session entry; `cancel` stops it and keeps the usage spent so far.
     pub async fn side_request(
         &self,
         question: &str,
@@ -962,9 +919,6 @@ impl SessionRunner {
         side_request::run(&self.engine, question, events, cancel, now).await
     }
 
-    /// The user's `/subtask`: runs a child foreground and records its report
-    /// as parent history, or parks until the next completed boundary while a
-    /// turn runs.
     pub async fn request_subtask(
         &self,
         request: super::subtask::SubtaskRequest,
@@ -977,9 +931,6 @@ impl SessionRunner {
         super::subtask::run(&self.engine, &request, now).await
     }
 
-    /// The user's `/workflow`: runs or resumes a workflow over the session's
-    /// child registry. User and project scripts are trusted at discovery; the
-    /// script approval belongs to the model-authored tool path.
     #[allow(clippy::too_many_arguments)]
     pub async fn run_workflow(
         &self,
@@ -1132,8 +1083,6 @@ impl SessionRunner {
             .map_err(TurnLoopError::Research)
     }
 
-    /// Manual compaction: applied at the next completed interaction boundary
-    /// while a turn runs, or immediately when the session is idle.
     pub async fn request_compaction(
         &self,
         instructions: Option<String>,
@@ -1169,7 +1118,6 @@ impl SessionRunner {
     }
 }
 
-/// The active chain from `start` to `leaf` in ordinal order.
 pub(super) async fn chain_entries(
     entry_tree: &EntryTree,
     leaf: EntryOrdinal,
@@ -1195,8 +1143,6 @@ pub(super) async fn chain_entries(
     Ok(walked)
 }
 
-/// The request view a turn sends: assembled from the records with the masking
-/// plan applied, bound to the session model, thinking and tool set.
 pub(super) async fn assemble_request(
     engine: &SessionEngine,
     leaf: EntryOrdinal,

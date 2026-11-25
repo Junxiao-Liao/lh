@@ -15,9 +15,6 @@ impl Verdict {
         Self::new(VerdictKind::Allow, reason)
     }
 
-    /// Escalates to the user. The reason is optional: a reviewer (for example a
-    /// decision model) may return a verdict without one, and the user is still
-    /// prompted. There is no silent deny.
     pub fn ask(reason: impl Into<String>) -> Self {
         Self::new(VerdictKind::Ask, reason)
     }
@@ -102,9 +99,6 @@ pub enum AllowBasis {
     StaticGate,
     StoredGrant(StoredGrantScope),
     ReviewerAllow,
-    /// The active permission mode authorized the action without a prompt:
-    /// either it covers the action outright (`reviewer` is `None`) or it ran
-    /// a reviewer `ask` as a mutation (`reviewer` is `Some(Ask)`).
     ModeAllow {
         mode: super::mode::ApprovalMode,
         reviewer: Option<VerdictKind>,

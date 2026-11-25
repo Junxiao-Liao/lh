@@ -7,8 +7,6 @@ use std::time::Duration;
 
 use common::pty::{Pty, strip_ansi};
 
-/// The visible characters without whitespace: ratatui writes only changed
-/// cells with cursor moves between them, so the raw stream interleaves gaps.
 fn visible(text: &str) -> String {
     strip_ansi(text).chars().filter(|c| !c.is_whitespace()).collect()
 }
@@ -77,7 +75,6 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     assert!(output.contains("keybindings"), "help shows keybindings: {output:?}");
     pty.write("\x1b").unwrap();
     pty.read_for(Duration::from_millis(200));
-    // The composer accepts input again once the overlay closes.
     pty.write("z").unwrap();
     let output = visible(&pty.read_for(Duration::from_millis(300)));
     assert!(output.contains('z'), "composer accepts input after Esc: {output:?}");

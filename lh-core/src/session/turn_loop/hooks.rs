@@ -1,10 +1,3 @@
-//! Fires extension lifecycle hooks over the loaded extensions. A hook observes
-//! or constrains; a throwing or over-budget handler is reported and its
-//! extension disabled for the session, and the turn survives. Hooks carry no
-//! effect context, so an effect request from a hook fails closed. Hooks and
-//! sandbox turn boundaries belong to the session that loaded the extensions
-//! and owns the guest: a child shares both and fires neither.
-
 use serde_json::{Value as Json, json};
 
 use crate::{
@@ -70,9 +63,6 @@ pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize) {
     }
 }
 
-/// Returns a denial reason when a `before_tool_call` hook restricts the call.
-/// A hook can only deny; it can never allow a mutation. A string return value
-/// is the denial reason; nil or true allows.
 pub(super) async fn before_tool_call(
     engine: &SessionEngine,
     tool_name: &str,
@@ -120,9 +110,6 @@ pub(super) async fn after_tool_result(
     }
 }
 
-/// An interrupt stops the guest and terminates background tasks and child
-/// runs; the next turn or resume starts a fresh VM and reconciles their
-/// records. A child interrupt stops its own tasks but never the shared guest.
 pub(super) async fn interrupted(engine: &SessionEngine) {
     let now = crate::tools::tasks::current_timestamp();
     engine.tasks.terminate_all(now).await;

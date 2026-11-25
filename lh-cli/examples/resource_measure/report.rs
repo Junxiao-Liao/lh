@@ -1,6 +1,3 @@
-//! Raw sample and report writing: machine-tagged JSONL samples plus a JSON
-//! report with per-metric medians and spread.
-
 use std::{collections::BTreeMap, io, path::Path};
 
 use super::sample::{MachineTag, Sample};

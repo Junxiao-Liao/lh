@@ -29,7 +29,6 @@ fn a_read_only_child_session_opens_with_history_and_gates_submission() {
     assert_eq!(session.transcript.blocks().len(), 2);
     assert_eq!(state.tabs.active_id(), Some("c-1"));
 
-    // Submission is gated: the composer clears without a Submit effect.
     let session = state.sessions.get_mut("c-1").unwrap();
     session.composer.insert("write something");
     let effects = update(&mut state, Event::Input(Input::Key(Key::Enter)));

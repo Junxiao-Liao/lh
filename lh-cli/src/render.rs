@@ -1,7 +1,3 @@
-//! Frame drawing: composes the layout regions and renders the transcript,
-//! status, composer, menus and overlays into a ratatui frame. The only I/O is
-//! the frame itself; all content is computed from the app state.
-
 use ratatui::{
     Frame,
     layout::{Alignment, Rect},

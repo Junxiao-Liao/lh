@@ -1,9 +1,3 @@
-//! The bundled-release microVM sandbox: agent commands and file operations run
-//! in a per-session guest while the engine, provider calls, approvals and
-//! records stay on the host. The slim release has no VM. The backend is the
-//! microsandbox SDK; this feature owns the settings, mount plan, egress review,
-//! supervisor and the guest implementations of the tools' execution seams.
-
 mod access_grants;
 mod egress_hosts;
 mod error;

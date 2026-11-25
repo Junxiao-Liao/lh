@@ -1,6 +1,3 @@
-//! `/plan` overlay rendering: the checklist with a focus marker, the content
-//! editor on the focused entry, a message line and the key hints.
-
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

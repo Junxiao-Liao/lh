@@ -1,6 +1,3 @@
-//! The interactive trust decider: a project workflow (or extension) load
-//! asks the user through the overlay and fails closed when the UI is gone.
-
 use tokio::sync::{mpsc, oneshot};
 
 use crate::app::state::EngineMessage;

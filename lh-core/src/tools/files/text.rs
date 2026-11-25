@@ -4,8 +4,6 @@ pub enum Newline {
     Crlf,
 }
 
-/// A text file's decoded content: LF-normalized, BOM-free, with the original
-/// encoding conventions kept beside it so a write restores them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileText {
     pub bom: bool,
@@ -44,8 +42,6 @@ pub fn encode(file: &FileText, text: &str) -> Vec<u8> {
     body.into_bytes()
 }
 
-/// The addressable lines of a normalized text: a trailing newline ends the
-/// last line rather than starting an empty one.
 pub fn lines(text: &str) -> Vec<&str> {
     if text.is_empty() {
         return Vec::new();

@@ -55,7 +55,6 @@ fn the_flow_selects_an_agent_then_launches_the_task() {
     engine(&mut state, EngineMessage::AgentsLoaded(vec![agent("explore", true), agent("general", false)]));
     assert!(matches!(state.overlay, Some(Overlay::Subtask(_))));
     key(&mut state, Key::Enter);
-    // The task editor stage: type the brief and launch.
     for character in "find the gate".chars() {
         key(&mut state, Key::Char(character));
     }
@@ -124,7 +123,6 @@ fn an_external_entry_shows_its_harness_and_launches() {
 #[test]
 fn coexisting_backends_list_default_first_and_launch_any_selected_backend() {
     let mut state = common::test_state();
-    // External default first, then lh built-ins, then another external backend.
     let agents = vec![
         external_agent("codex"),
         agent("explore", true),
@@ -141,7 +139,6 @@ fn coexisting_backends_list_default_first_and_launch_any_selected_backend() {
     assert!(selection.visible()[0].1.starts_with("codex"));
     assert!(selection.visible()[1].1.starts_with("explore [lh]"));
     assert!(selection.visible()[3].1.starts_with("gemini"));
-    // Move to the non-default external backend (gemini) and launch it.
     key(&mut state, Key::Down);
     key(&mut state, Key::Down);
     key(&mut state, Key::Down);

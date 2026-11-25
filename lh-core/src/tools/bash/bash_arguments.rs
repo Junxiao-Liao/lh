@@ -6,8 +6,6 @@ use super::super::strings::{
     BASH_DESCRIPTION_STRING, BASH_DISPOSITION_VALUE, BASH_TASK_ID_STRING, BASH_TIMEOUT_SECONDS,
 };
 
-/// How the model asks a command to run. `Foreground` blocks the tool call;
-/// `Background` and `Monitor` return a task immediately.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunDisposition {
     Foreground,

@@ -5,9 +5,6 @@ use super::{
     task::TaskSummary, workflow::WorkflowSummary,
 };
 
-/// The live-view outcome of a tool call. It mirrors the storage vocabulary in
-/// `tools` without importing it: the event feature sits below tools, so the
-/// turn loop maps the stored result onto this view when it emits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolOutcome {
     Completed,
@@ -18,9 +15,6 @@ pub enum ToolOutcome {
     Unknown,
 }
 
-/// A live session event for the frontend. Payloads are plain data so the event
-/// feature imports no capability feature; the durable record stays the entry
-/// tree and the frontend reconciles from it on resume.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SessionEvent {
     TurnStarted,
@@ -79,8 +73,6 @@ pub enum SessionEvent {
     MemoryRebuildFailed {
         message: String,
     },
-    /// A harness notice with no dedicated record: a refused parked subtask,
-    /// for example. The frontend renders it as a system block.
     SystemNotice {
         message: String,
     },
@@ -90,10 +82,6 @@ pub enum SessionEvent {
     BackgroundTaskUpdated {
         task: TaskSummary,
     },
-    /// A background task finished. `notification` is the message admitted to
-    /// the session for natural ends; an interrupted task carries the notice
-    /// text for display but admits nothing, so an interrupt never starts a
-    /// turn by itself.
     BackgroundTaskCompleted {
         task: TaskSummary,
         notification: String,
@@ -108,14 +96,10 @@ pub enum SessionEvent {
     ChildUpdated {
         child: ChildSummary,
     },
-    /// A background child finished. `notification` is the message admitted to
-    /// the parent for natural ends; an interrupted child carries the notice
-    /// text for display but admits nothing.
     ChildCompleted {
         child: ChildSummary,
         notification: String,
     },
-    /// A user-initiated subtask report was recorded as parent history.
     SubtaskReportStored {
         ordinal: EntryOrdinal,
         child_id: SessionId,

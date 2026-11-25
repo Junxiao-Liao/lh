@@ -7,10 +7,6 @@ use crate::{
     store::{SessionDatabase, SessionId, connect},
 };
 
-/// Lists the sessions in a sessions directory, newest first. Each database is
-/// opened briefly for its metadata and first-message preview, then closed; a
-/// file that is not a readable session database is skipped. No file is created
-/// and no full history is loaded.
 pub async fn list_sessions(sessions_directory: &Path) -> Vec<SessionListing> {
     let Ok(entries) = fs::read_dir(sessions_directory) else {
         return Vec::new();

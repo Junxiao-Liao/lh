@@ -1,8 +1,3 @@
-//! Provider resolution: the bundled declaration plus user declarations merged
-//! by id, format validation, and model-reference splitting. A malformed or
-//! unknown-format declaration is reported by name and skipped without disabling
-//! the others.
-
 use std::collections::HashMap;
 
 use super::{bundled, formats};
@@ -44,8 +39,6 @@ impl ProviderSet {
         self.declarations.values()
     }
 
-    /// Splits a provider/model reference into its declaration and model id. The
-    /// model id may contain further slashes.
     pub fn resolve_model(
         &self,
         reference: &ModelReference,

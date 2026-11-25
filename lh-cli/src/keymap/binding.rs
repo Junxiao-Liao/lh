@@ -1,6 +1,3 @@
-//! Binding text: a binding is modifiers plus a key name, like `ctrl+x` or
-//! `shift+tab`. Parsing and formatting are pure and round-trip.
-
 use crate::terminal::Key;
 
 pub fn parse(text: &str) -> Option<Key> {

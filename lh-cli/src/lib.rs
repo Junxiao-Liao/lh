@@ -1,7 +1,3 @@
-//! The `lh` terminal frontend. This crate owns the human-facing surfaces — the
-//! full-screen TUI and its input, rendering and command surfaces — and relies
-//! on `lh-core` for every engine mechanism.
-
 #[cfg(not(any(feature = "bundled", feature = "slim")))]
 compile_error!("select a release variant: --features bundled or --features slim");
 #[cfg(all(feature = "bundled", feature = "slim"))]

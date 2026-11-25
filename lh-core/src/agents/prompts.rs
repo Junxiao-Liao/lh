@@ -1,7 +1,3 @@
-//! The built-in agent prompts, loaded only into a child request. The prompt
-//! states the contract and report expectations; enforcement lives in the
-//! child's tool registry and gate policy, not here.
-
 use rust_i18n::t;
 
 use super::strings::{GENERAL_PROMPT, EXPLORE_PROMPT};

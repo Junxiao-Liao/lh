@@ -1,6 +1,3 @@
-//! Diff rendering: added/removed gutters carry the status (never color alone)
-//! and a changed line pair gets intra-line emphasis on the differing span.
-
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -76,8 +73,6 @@ fn render_line(
     Line::from(spans)
 }
 
-/// The differing char span between an old and new line, by common prefix and
-/// suffix. Returns (start, end) char offsets into each respective line.
 fn changed_spans(old: &str, new: &str) -> ((usize, usize), (usize, usize)) {
     let old_chars: Vec<char> = old.chars().collect();
     let new_chars: Vec<char> = new.chars().collect();

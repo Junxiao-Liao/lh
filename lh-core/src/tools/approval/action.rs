@@ -41,18 +41,12 @@ pub struct EgressAction {
     pub location: ExecutionLocation,
 }
 
-/// A project memory write. `entry_text` is the exact entry content the write
-/// would land (or remove), so the reviewer and the user judge the content,
-/// not just the path. This kind is never allowlisted or grantable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemoryWriteAction {
     pub path: PathBuf,
     pub entry_text: String,
 }
 
-/// A model-requested subagent model override (or a spawn with no configured
-/// model). The grant is keyed by agent and model; an equal configured model
-/// starts without a prompt.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubagentSpawnAction {
     pub agent: String,
@@ -60,8 +54,6 @@ pub struct SubagentSpawnAction {
     pub task_label: String,
 }
 
-/// A spawn of the write-capable General agent. The grant is keyed by agent
-/// and the code-owned tool-policy revision, so a policy change invalidates it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubagentWriteAction {
     pub agent: String,
@@ -69,9 +61,6 @@ pub struct SubagentWriteAction {
     pub policy_revision: String,
 }
 
-/// A model-authored workflow run. The grant is keyed by the script's content
-/// digest, so an edited script re-prompts. The reviewer and the user see the
-/// script and its arguments, not just a name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkflowScriptAction {
     pub name: String,
@@ -80,18 +69,12 @@ pub struct WorkflowScriptAction {
     pub arguments: String,
 }
 
-/// A workflow run about to exceed the fan-out threshold. The project grant
-/// lifts the prompt for every later run in the project; once covers this run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkflowFanoutAction {
     pub name: String,
     pub child_count: u64,
 }
 
-/// A permission request an external harness adapter routes to the parent
-/// gate. The harness owns its grants and modes; lh stores no grant for a
-/// foreign option, so this kind is never grantable. It runs on the host and
-/// follows the mode transforms as a host-side mutation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExternalPermissionAction {
     pub agent: String,
@@ -115,8 +98,6 @@ impl ExecutionLocation {
 }
 
 impl Action {
-    /// Where the action will run. A memory write is harness-owned host state
-    /// by definition, so it carries no location field.
     pub fn location(&self) -> ExecutionLocation {
         match self {
             Self::Command(action) => action.location,

@@ -4,13 +4,6 @@ use super::path_normalize::canonicalize_clean;
 use super::state_error::StateError;
 use super::state_tree_plan::ROOT_MARKER;
 
-/// Resolves the workspace root for `start`: the nearest ancestor containing
-/// `AGENTS.md`, or `start` itself. `.git` is not consulted, and a marker probe
-/// that fails counts as no marker.
-///
-/// # Errors
-///
-/// Returns [`StateError::ResolveStart`] when `start` cannot be canonicalized.
 pub fn resolve_workspace_root(start: &Path) -> Result<PathBuf, StateError> {
     let canonical = canonicalize_clean(start).map_err(|source| StateError::ResolveStart {
         path: start.to_path_buf(),

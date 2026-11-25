@@ -1,9 +1,3 @@
-//! The coroutine scheduler: drives script threads, prepares each requested
-//! child (replay, fan-out approval, spawn approval), runs new children
-//! concurrently under the shared cap, and resumes each thread with its
-//! result. A `parallel` or `pipeline` request drives its own threads the same
-//! way, so per-item stages advance without an inter-stage barrier.
-
 use std::sync::{Arc, atomic::Ordering};
 
 use mlua::{Function, Lua, Thread, Value, thread::ThreadStatus};
@@ -42,7 +36,6 @@ for _, stage in ipairs(stages) do
 end
 return result";
 
-/// What a finished child hands back to its thread.
 pub enum ChildOutcome {
     Report { report: String, value: Option<Json> },
     Failure { status: TaskState, report: String },
@@ -552,8 +545,6 @@ async fn finish_child(
 ) -> ChildOutcome {
     let bounded = bound_head(&result.report, &DEFAULT_OUTPUT_LIMITS);
     let report = bounded.text.unwrap_or_default();
-    // Only a completed child stores a report: a failed or interrupted child
-    // re-runs on resume, never replays a lost result.
     if result.status == TaskState::Completed {
         let _ = state
             .store

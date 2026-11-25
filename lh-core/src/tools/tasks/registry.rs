@@ -1,11 +1,3 @@
-//! The live background-task registry: one per session, owned by the engine.
-//! It starts commands through the executor seam, keeps a reachable handle for
-//! every running foreground call so Ctrl+B can detach it without a restart,
-//! records background tasks durably, queues excess starts under the configured
-//! cap, and hands finished tasks to the completion path. The process is not
-//! durable: dropping the registry kills its running commands, and a fresh
-//! owner reconciles the records they left active.
-
 use std::{
     collections::{HashMap, VecDeque},
     path::PathBuf,
@@ -53,8 +45,6 @@ pub fn current_timestamp() -> TimestampMs {
     )
 }
 
-/// A foreground call's registration: enough to detach it later, with no
-/// durable record until it actually backgrounds.
 pub struct ForegroundStart {
     pub task_id: TaskId,
     pub command: String,
@@ -62,12 +52,10 @@ pub struct ForegroundStart {
 }
 
 pub struct ForegroundHandle {
-    /// `None` when the spawn never ran; the completion still yields the run.
     pub control: Option<TaskControl>,
     pub completion: oneshot::Receiver<RawRun>,
 }
 
-/// A background or monitor start.
 pub struct TaskStart {
     pub task_id: TaskId,
     pub command: String,
@@ -81,8 +69,6 @@ pub struct BackgroundStart {
     pub task_id: TaskId,
     pub state: TaskState,
     pub output_file: Option<OutputFileReference>,
-    /// A spawn that never ran carries its end so the tool reports it directly
-    /// instead of admitting a notification for a task that never started.
     pub failure: Option<RawExit>,
 }
 
@@ -183,8 +169,6 @@ impl TaskRegistry {
         self.executor.location()
     }
 
-    /// The executor's pre-dispatch access review (guest egress), run while the
-    /// call's approver is alive and before a background start is queued.
     pub async fn review(&self, request: &crate::tools::BashRequest<'_>) -> Option<String> {
         self.executor.review(request).await
     }
@@ -241,8 +225,6 @@ impl TaskRegistry {
         (path, recorded, OutputFileId::trusted(stem))
     }
 
-    /// Start a foreground call and register its live handle. The caller waits
-    /// on the completion receiver or detaches through the control.
     pub async fn start_foreground(
         &self,
         start: ForegroundStart,
@@ -284,8 +266,6 @@ impl TaskRegistry {
         }
     }
 
-    /// Finish a foreground call that ran to completion: take its spool into an
-    /// output-file record and drop the live handle. No durable task record.
     pub async fn release_foreground(
         &self,
         task_id: &TaskId,
@@ -304,9 +284,6 @@ impl TaskRegistry {
         }
     }
 
-    /// Detach a running foreground call into a background task: the process
-    /// keeps running, a durable record appears, and the completion watcher
-    /// takes over the receiver.
     pub async fn detach_foreground(
         self: &Arc<Self>,
         task_id: &TaskId,
@@ -383,8 +360,6 @@ impl TaskRegistry {
         })
     }
 
-    /// Start a background or monitor task: record it, then spawn under the cap
-    /// or queue it in admission order.
     pub async fn start_background(
         self: &Arc<Self>,
         start: TaskStart,
@@ -463,7 +438,6 @@ impl TaskRegistry {
         self.dispatch(start.task_id, request).await
     }
 
-    /// Spawn a queued or freshly admitted task and attach its watcher.
     async fn dispatch(
         self: &Arc<Self>,
         task_id: TaskId,
@@ -612,7 +586,6 @@ impl TaskRegistry {
             .count() as u32
     }
 
-    /// Ctrl+B: detach the one running foreground command of the active turn.
     pub fn background_foreground_command(&self) -> bool {
         let live = self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         for entry in live.values() {
@@ -626,8 +599,6 @@ impl TaskRegistry {
         false
     }
 
-    /// Read a task by ID with the output since a byte cursor. Works after
-    /// resume because the record and spool are durable.
     pub async fn query(
         &self,
         task_id: &TaskId,
@@ -685,9 +656,6 @@ impl TaskRegistry {
         })
     }
 
-    /// Interrupt or session end: kill running tasks and queue, mark their
-    /// records interrupted, and suppress completion notifications so an
-    /// interrupt never starts a turn by itself.
     pub async fn terminate_all(&self, now: TimestampMs) {
         self.shutting_down.store(true, Ordering::Relaxed);
         let queued: Vec<TaskId> = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).drain(..).collect();
@@ -721,8 +689,6 @@ impl TaskRegistry {
         &self.events
     }
 
-    /// Admit a notification as a user-message payload, the same durable shape
-    /// as typed input, so the turn loop claims it at a boundary.
     pub(crate) async fn admit_notification(
         &self,
         text: &str,
@@ -756,9 +722,6 @@ impl TaskRegistry {
         }
     }
 
-    /// The queue drainer awaits dispatch through a boxed future: the watcher
-    /// it spawns drains the queue in turn, and boxing breaks the otherwise
-    /// cyclic `Send` bound between the two recursive async paths.
     fn dispatch_boxed(
         self: &Arc<Self>,
         task_id: TaskId,
@@ -790,8 +753,6 @@ impl TaskRegistry {
             .any(|entry| !entry.foreground && entry.control.is_some())
     }
 
-    /// One watchdog pass: collect the tasks that earn a stall notice, latch
-    /// their notified flag, and return the notices for admission.
     pub(crate) fn stall_notices(&self, threshold: Duration) -> Vec<(TaskSummary, String)> {
         let mut notices = Vec::new();
         let mut live = self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

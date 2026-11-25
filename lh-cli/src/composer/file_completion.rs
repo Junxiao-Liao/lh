@@ -1,7 +1,3 @@
-//! Bounded workspace file completion for the composer's `@` menu. The walk is
-//! capped in visited entries and results so a large tree never stalls input;
-//! harness and dependency directories are skipped.
-
 use std::path::Path;
 
 const MAX_VISITED: usize = 5000;

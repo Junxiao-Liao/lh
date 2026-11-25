@@ -1,7 +1,3 @@
-//! The decoded terminal input vocabulary. Pure data: the decoder maps
-//! crossterm events onto these keys and the keymap matches bindings against
-//! them, so neither depends on the terminal library's types.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Key {
     Char(char),
@@ -36,7 +32,6 @@ pub enum Key {
     Function(u8),
 }
 
-/// A decoded input event. Paste, resize and focus are not keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
     Key(Key),

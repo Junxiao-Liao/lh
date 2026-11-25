@@ -13,13 +13,9 @@ const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 pub struct Snapshot {
     pub text: String,
     pub tag: String,
-    /// The lines a read displayed; `None` means unrestricted (a write created
-    /// the snapshot, so the model authored the whole content).
     pub seen: Option<BTreeSet<u64>>,
 }
 
-/// The session's hashline snapshots: one head version per path, bounded by
-/// path count and retained bytes, oldest-touched evicted first.
 #[derive(Clone, Default)]
 pub struct EditSnapshots {
     inner: Arc<Mutex<State>>,

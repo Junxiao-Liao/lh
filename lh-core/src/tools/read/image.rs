@@ -14,8 +14,6 @@ pub struct PreparedImage {
     pub height: u32,
 }
 
-/// Decodes an image, shrinks it into the provider budget and re-encodes it:
-/// JPEG stays JPEG, every other supported format becomes PNG.
 pub fn prepare(bytes: &[u8], format: ImageFormat) -> Result<PreparedImage, String> {
     let wire_format = match format {
         ImageFormat::Png => WireImageFormat::Png,

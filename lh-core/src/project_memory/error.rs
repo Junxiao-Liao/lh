@@ -36,8 +36,6 @@ pub enum ProjectMemoryError {
     TooLarge {
         path: String,
     },
-    /// The entry file landed but the index rebuild failed: the write is
-    /// partial, and the next rebuild restores the index.
     IndexFailed {
         entry_path: String,
         source: Box<ProjectMemoryError>,

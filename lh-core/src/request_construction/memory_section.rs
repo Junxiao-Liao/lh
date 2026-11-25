@@ -3,9 +3,6 @@ use rust_i18n::t;
 use super::strings::MEMORY_SECTION;
 use crate::project_memory::MemoryIndex;
 
-/// The memory prefix section: the generated index labeled as project data
-/// from earlier sessions, never as instruction. Full bodies stay out; the
-/// model loads them with the memory tool.
 pub fn render_memory_section(index: &MemoryIndex) -> String {
     format!("{}\n{}", t!(MEMORY_SECTION), index.text)
 }

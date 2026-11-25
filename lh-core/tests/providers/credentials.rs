@@ -1,6 +1,3 @@
-//! Credentials store once per provider and auth method at 0600, never leak into
-//! Debug output, and resolve store-first with an environment fallback.
-
 use lh_core::{
     bootstrap::{open_auth_database, open_credential_store},
     testing::provider::{

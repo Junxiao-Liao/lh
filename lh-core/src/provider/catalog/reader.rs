@@ -1,8 +1,3 @@
-//! A catalog reader parses a body core fetched and returns model entries; it
-//! never performs the request, so extension code gets no network reach. The
-//! registry is open: core ships one shape-based reader and an extension may
-//! register another by name.
-
 use std::{collections::HashMap, sync::Arc};
 
 use crate::provider::ModelEntry;
@@ -15,8 +10,6 @@ pub struct CatalogRead {
 
 #[async_trait::async_trait]
 pub trait CatalogReader: Send + Sync {
-    /// Parses the whole body. A malformed entry is reported in `skipped` and
-    /// dropped; an unparseable body is an error.
     async fn read(&self, body: &str) -> Result<CatalogRead, String>;
 }
 

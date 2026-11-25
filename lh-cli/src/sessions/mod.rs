@@ -1,5 +1,3 @@
-//! Sessions: the picker listing, search and the tab strip.
-
 mod list;
 mod picker;
 mod strings;

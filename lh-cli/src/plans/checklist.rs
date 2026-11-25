@@ -1,7 +1,3 @@
-//! Pure checklist rendering shared by the transcript block and the `/plan`
-//! editor: one line per entry, a status glyph paired with the content so
-//! state never relies on color alone.
-
 use lh_core::{PlanEntry, PlanEntryPriority, PlanEntryStatus};
 use ratatui::style::Color;
 use rust_i18n::t;

@@ -29,8 +29,6 @@ impl MemoryEntryType {
     }
 }
 
-/// One project memory entry. `path` is relative to the memory root
-/// (`entries/<name>.md`); the dates are absolute `YYYY-MM-DD` values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemoryEntry {
     pub path: String,
@@ -43,7 +41,6 @@ pub struct MemoryEntry {
     pub body: String,
 }
 
-/// The fields a remember supplies; the store assigns the path and dates.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryDraft {
     pub title: String,
@@ -53,7 +50,6 @@ pub struct EntryDraft {
     pub source: String,
 }
 
-/// The fields an update may replace; `None` keeps the stored value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryUpdate {
     pub title: Option<String>,
@@ -140,8 +136,6 @@ pub enum EntryPathError {
     Separator,
 }
 
-/// Validates a tool-supplied entry path: exactly `entries/<name>.md` relative
-/// to the memory root, with no traversal, hidden name or embedded separator.
 pub fn validate_entry_path(path: &str) -> Result<(), EntryPathError> {
     let Some(name) = path.strip_prefix("entries/") else {
         return Err(EntryPathError::OutsideEntries);
@@ -166,8 +160,6 @@ pub fn validate_entry_path(path: &str) -> Result<(), EntryPathError> {
 
 const SLUG_MAX_CHARS: usize = 60;
 
-/// Derives a collision-free entry file name from the title: lowercase ASCII
-/// words joined by hyphens, with a numeric suffix when the name is taken.
 pub fn entry_file_name(title: &str, taken: &BTreeSet<String>) -> String {
     let mut slug = String::new();
     let mut pending_hyphen = false;

@@ -1,12 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Workflow checks: pipeline per-item progression and the parallel barrier,
-//! failure values reaching the script, schema retries and fail-closed, the
-//! fan-out approval before the eleventh child, interrupt and replay resume,
-//! a changed model re-running from the first mismatch, project trust, the
-//! model-authored script approval, disabled-agent refusal and budget spend.
-//! Children run against a prompt-keyed local stub through the real factory.
-
 mod stub;
 
 use std::{
@@ -498,7 +491,6 @@ return {pipeline = results, parallel = merged}
     }
     let children = fixture.children(&outcome.run_id).await;
     assert_eq!(children.len(), 6);
-    // Both first stages start before any second stage: no inter-stage barrier.
     assert_eq!(children[0].label, "s1");
     assert_eq!(children[1].label, "s1");
     assert!(children[2..].iter().all(|child| child.label != "s1"));

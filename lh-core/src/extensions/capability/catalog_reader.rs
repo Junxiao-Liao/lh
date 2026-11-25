@@ -1,8 +1,3 @@
-//! An extension-registered catalog reader: drives the state's `read-catalog`
-//! event and parses the returned entries. The reader receives the body core
-//! fetched; it gets no network, credential or effect reach — any primitive
-//! request fails closed.
-
 use std::sync::Arc;
 
 use serde_json::{Value as Json, json};

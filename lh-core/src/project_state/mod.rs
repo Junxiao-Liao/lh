@@ -1,6 +1,3 @@
-//! Workspace root resolution, the additive `.agents/` state tree and the user
-//! data paths.
-
 mod atomic_write;
 mod path_normalize;
 mod state_error;
@@ -29,8 +26,6 @@ pub use workspace_root::resolve_workspace_root;
 
 use std::path::{Path, PathBuf};
 
-/// Creates the state tree under `workspace_root` and returns its `.agents/`
-/// directory. Existing files and directories are never rewritten.
 pub fn ensure_state_tree(workspace_root: &Path) -> Result<PathBuf, StateError> {
     let plan = state_tree_plan::StatePlan::for_root(workspace_root);
     state_tree_creation::create(&plan)?;

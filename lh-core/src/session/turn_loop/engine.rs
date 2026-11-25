@@ -32,15 +32,12 @@ use crate::tools::{HostBashExecutor, HostFileAccess};
 
 use super::{context::LiveContexts, plan_updates::PlanUpdates};
 
-/// How the frontend asks the composition root to load extensions: the user
-/// home, explicit development paths and the one-time project trust decider.
 pub struct ExtensionRequest {
     pub home: PathBuf,
     pub explicit_paths: Vec<PathBuf>,
     pub trust: Arc<dyn TrustDecider>,
 }
 
-/// The model, deciders and tools the frontend hands the composition root.
 pub struct SessionCapabilities {
     pub provider: Arc<dyn Provider>,
     pub reviewer: Arc<dyn Reviewer>,
@@ -52,19 +49,12 @@ pub struct SessionCapabilities {
     pub model: String,
     pub thinking: f64,
     pub configuration: SharedConfiguration,
-    /// The cached model catalog the context budget reads windows from.
     pub catalog: CatalogStore,
-    /// The lazy-edit fast-apply provider and model; `None` uses the session
-    /// provider and model.
     pub apply_provider: Option<Arc<dyn Provider>>,
     pub apply_model: Option<String>,
-    /// Resolves auxiliary models (child sessions) to their own providers.
     pub provider_factory: Option<ProviderFactory>,
 }
 
-/// The child half of an assembly: the agent prompt replaces the parent prefix
-/// sections, the tool policy constrains the gate before any mode, the allowlist
-/// constrains the registry, and usage reconciles into the parent's totals.
 pub(crate) struct ChildContext {
     pub agent_prompt: String,
     pub policy: ToolPolicy,
@@ -74,9 +64,6 @@ pub(crate) struct ChildContext {
     pub sandbox: Arc<crate::sandbox::SessionSandbox>,
 }
 
-/// The per-session capability bundle. The composition root assembles it once;
-/// the turn-loop orchestrator borrows it and never constructs stores or
-/// installs deciders itself.
 pub struct SessionEngine {
     pub(super) session: Session,
     pub(super) database: SessionDatabase,
@@ -101,11 +88,7 @@ pub struct SessionEngine {
     pub(super) events: Arc<dyn EventSink>,
     pub(super) interrupt_state: Arc<AtomicBool>,
     pub(super) turn_active: Arc<AtomicBool>,
-    /// A manual compaction requested mid-turn: its optional instructions wait
-    /// for the next completed interaction boundary.
     pub(super) pending_compaction: Arc<Mutex<Option<Option<String>>>>,
-    /// A user subtask requested mid-turn: it runs at the next completed
-    /// interaction boundary and its report joins the next request.
     pub(super) pending_subtask: Arc<Mutex<Option<super::subtask::SubtaskRequest>>>,
     pub(super) provider_factory: Option<ProviderFactory>,
     pub(super) extensions: LoadedExtensions,
@@ -283,8 +266,6 @@ impl SessionEngine {
                 sandbox::{GuestBashExecutor, GuestFileAccess, SessionSandbox},
                 tools::SessionGrants,
             };
-            // A child shares the session's guest: one VM per session, and the
-            // child's tool policy still applies before dispatch.
             let supervisor = match &child {
                 Some(child) => Arc::clone(&child.sandbox),
                 None => {
@@ -391,8 +372,6 @@ impl SessionEngine {
                 message: error.to_string(),
             });
         }
-        // The parent gate is shared: an external child's harness permission
-        // requests route through it, so the registry receives the same Arc.
         let approval = {
             let gate = ApprovalGate::new(&workspace_root, &database, project_grants.clone())
                 .with_reviewer(Arc::clone(&reviewer))
@@ -402,9 +381,6 @@ impl SessionEngine {
                 .with_policy(policy);
             Arc::new(gate)
         };
-        // The child registry is parent-only and needs the auxiliary-model
-        // factory and the composition root's database opener; without them
-        // the session simply cannot delegate.
         let children = match (&child, &provider_factory, child_opener) {
             (None, Some(factory), Some(opener)) => {
                 let assembly = ChildAssembly {

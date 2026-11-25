@@ -1,6 +1,3 @@
-//! Keybindings: the action vocabulary, binding text, the resolved keymap with
-//! conflict diagnostics, and the configuration key that stores overrides.
-
 mod action;
 mod binding;
 mod config_key;

@@ -1,12 +1,3 @@
-//! The per-session sandbox supervisor. One guest VM serves the session; it
-//! starts lazily on the first tool call and is recreated when the desired
-//! config (image, mounts, allowlist, limits) changes. A base-config change
-//! drops once-scoped grants; a once-grant change recreates keeping them. The
-//! VM is stopped on session end or interrupt, and a detected death invalidates
-//! the handle so the next call starts fresh. Creation replaces any prior
-//! sandbox of the same name; TLS is intercepted so the strict egress policy
-//! can inspect HTTPS authorities (the guest agent trusts the gateway CA).
-
 use std::{
     path::PathBuf,
     sync::{Arc, RwLock},
@@ -91,14 +82,11 @@ impl SessionSandbox {
         self
     }
 
-    /// Snapshot the configuration at a turn boundary so the whole turn uses a
-    /// consistent guest config; a mid-turn `/config` write applies next turn.
     pub async fn begin_turn(&self) {
         *self.turn_settings.lock().await =
             Some(SandboxSettings::resolve(&self.configuration.get()));
     }
 
-    /// Release the turn snapshot so idle reads see live configuration.
     pub async fn end_turn(&self) {
         *self.turn_settings.lock().await = None;
     }
@@ -110,18 +98,14 @@ impl SessionSandbox {
         }
     }
 
-    /// The guest user name, matching the host user.
     pub fn host_user(&self) -> &str {
         &self.identity.user
     }
 
-    /// The host-matching guest identity, including the numeric ids.
     pub fn identity(&self) -> &GuestIdentity {
         &self.identity
     }
 
-    /// Ensure the guest is running with the current desired config and return
-    /// a handle to it.
     pub async fn guest(&self) -> Result<Sandbox, SandboxError> {
         let mut state = self.state.lock().await;
         let mut once = self.once.lock().await;
@@ -242,7 +226,6 @@ impl SessionSandbox {
         Ok(sandbox)
     }
 
-    /// Widen the range with once-scoped read paths until the next base change.
     pub async fn grant_once_paths(&self, paths: &[PathBuf]) {
         let mut once = self.once.lock().await;
         for path in paths {
@@ -252,7 +235,6 @@ impl SessionSandbox {
         }
     }
 
-    /// Widen the allowlist with once-scoped hosts until the next base change.
     pub async fn grant_once_hosts(&self, hosts: &[String]) {
         let mut once = self.once.lock().await;
         for host in hosts {
@@ -262,17 +244,14 @@ impl SessionSandbox {
         }
     }
 
-    /// Make `.agents/` writable for a once-scoped harness-state write.
     pub async fn grant_once_harness_write(&self) {
         self.once.lock().await.harness_write = true;
     }
 
-    /// The workspace root, for deciding whether a path is already mounted.
     pub fn workspace_root(&self) -> &std::path::Path {
         &self.workspace_root
     }
 
-    /// Drop the handle after a detected VM death so the next call recreates.
     pub async fn invalidate(&self) {
         let mut state = self.state.lock().await;
         if state.take().is_some() {
@@ -290,7 +269,6 @@ impl SessionSandbox {
         }
     }
 
-    /// Stop the guest (session end or interrupt). No descendant survives.
     pub async fn stop(&self) {
         let mut state = self.state.lock().await;
         if let Some(current) = state.take() {
@@ -313,7 +291,6 @@ impl SessionSandbox {
         once.harness_write = false;
     }
 
-    /// The last applied range, for the status line. `None` before first use.
     pub fn cached_range(&self) -> Option<AccessRange> {
         self.last_range
             .read()
@@ -321,7 +298,6 @@ impl SessionSandbox {
             .clone()
     }
 
-    /// The current desired range, for `/config`, whether or not the VM is up.
     pub async fn access_range(&self) -> AccessRange {
         let settings = self.settings().await;
         let stored_paths = self.grants.readable_paths().await;

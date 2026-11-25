@@ -1,12 +1,6 @@
 #![cfg(feature = "sandbox")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! The bundled sandbox's guest boundary, proven against a real microVM. These
-//! checks require `/dev/kvm` and the microsandbox runtime; without KVM they
-//! report a skip and pass trivially. Run with `--features sandbox`. The runtime
-//! and guest image cache in the user cache directory, shared across fixtures
-//! and runs; the first run downloads them.
-
 use std::{
     path::PathBuf,
     sync::{
@@ -87,8 +81,6 @@ impl Fixture {
         Self { root, configuration, sandbox }
     }
 
-    /// Write configuration rows through the real writer and replace the shared
-    /// snapshot, so the next guest start resolves them.
     async fn set_rows(&self, rows: &[(&str, &str)]) {
         let home = self.root.parent().unwrap().join("config-home");
         std::fs::create_dir_all(&home).unwrap();
@@ -108,7 +100,6 @@ impl Fixture {
         self.configuration.replace(writer.configuration().clone());
     }
 
-    /// Run as the guest user, the same way the bundled executor dispatches.
     async fn run(&self, command: &str) -> (i32, String) {
         let guest = self.sandbox.guest().await.unwrap();
         let workspace = self.root.display().to_string();
@@ -479,9 +470,6 @@ async fn a_vm_death_leaves_a_running_background_command_unknown() {
     let run = completion.await.unwrap();
     assert!(matches!(run.exit, RawExit::Unobserved), "a VM death is unknown, got {:?}", run.exit);
 }
-/// A child session shares the parent's guest: one VM per session. A general
-/// child writes into the guest home through its own approved bash call; the
-/// file must appear in the shared guest, never on the host.
 #[tokio::test]
 async fn a_child_runs_in_the_parents_guest() {
     if !kvm_available() {

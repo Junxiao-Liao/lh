@@ -1,6 +1,3 @@
-//! Structured-output validation: a child with an output schema must return a
-//! JSON object the schema accepts; prose or an invalid object fails closed.
-
 use serde_json::Value as Json;
 
 pub fn parse_object(report: &str) -> Result<Json, String> {

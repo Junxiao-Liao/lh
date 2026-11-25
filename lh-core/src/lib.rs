@@ -1,5 +1,3 @@
-//! Core mechanism for `lh`.
-
 #[cfg(all(feature = "sandbox", not(target_os = "linux")))]
 compile_error!("the sandbox feature is supported on Linux only (requires KVM)");
 
@@ -29,9 +27,6 @@ pub(crate) mod store;
 pub(crate) mod tools;
 pub(crate) mod workflows;
 
-// The curated crate edge: the vocabulary a frontend needs. Feature modules are
-// pub(crate), so this facade is the only public route to their types; the exact
-// minimal subset is fixed when the first frontend lands.
 pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notification};
 pub use agents::{
     AgentsError, BUILTIN_BACKEND, BackendName, BackendResolutionError, CatalogEntry,
@@ -129,7 +124,6 @@ pub use tools::{
     VerdictKind, WorkflowFanoutAction, WorkflowScriptAction, verify_platform_shell,
 };
 
-// Test-only access to feature internals. Not part of the frontend vocabulary.
 #[doc(hidden)]
 pub mod testing {
     pub mod agents {

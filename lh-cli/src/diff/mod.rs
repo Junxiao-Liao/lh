@@ -1,6 +1,3 @@
-//! Diff review: unified diff parsing and rendering with gutters and intra-line
-//! emphasis.
-
 mod parse;
 mod render;
 

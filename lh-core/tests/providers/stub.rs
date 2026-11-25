@@ -1,7 +1,3 @@
-//! A minimal local HTTP server for provider checks. It serves wire-format
-//! responses, catalog bodies and the OAuth endpoints so the real `ureq` client
-//! exercises the full request path without a network or credentials.
-
 use std::{
     io::{Read, Write},
     net::TcpListener,

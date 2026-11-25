@@ -1,8 +1,3 @@
-//! One workflow run: records the run, loads the sandboxed script state with
-//! the orchestration primitives, drives the script's main thread and records
-//! the outcome. A resume loads the stored script, arguments and child starts
-//! and replays them through the same driver.
-
 use std::sync::{Arc, atomic::AtomicBool};
 
 use serde_json::Value as Json;
@@ -27,8 +22,6 @@ use super::{
 };
 
 pub struct WorkflowRun<'a> {
-    /// `Some` resumes the stored run: its script, arguments, budget and child
-    /// starts come from the record, not the caller.
     pub run_id: Option<WorkflowRunId>,
     pub name: String,
     pub origin: WorkflowOrigin,

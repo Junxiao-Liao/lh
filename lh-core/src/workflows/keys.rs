@@ -1,9 +1,3 @@
-//! The workflow configuration keys: the shared default model and optional
-//! default backend override for workflow children. When `workflows.backend` is
-//! unset, workflows inherit `subagents.backend`. A per-agent
-//! `subagents.models.<agent>` override still wins under `lh`; the parent
-//! session model is never an implicit fallback.
-
 use rust_i18n::t;
 
 use crate::{

@@ -1,7 +1,3 @@
-//! The `/login` and `/logout` state machine: select a provider, then take the
-//! credential as text (API key) or start the subscription flow. A selection
-//! never takes a typed choice; the credential is free-form text.
-
 use crate::{composer::Editor, selection::Selection};
 
 #[derive(Clone, Debug)]

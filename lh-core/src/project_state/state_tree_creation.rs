@@ -1,5 +1,3 @@
-//! The write boundary: the only module that creates files and directories.
-
 use std::fs;
 use std::io;
 use std::io::Write;

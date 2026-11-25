@@ -1,8 +1,3 @@
-//! The 2.18 acceptance checks: backend union resolution, entry authority,
-//! catalog switching, entry-keyed spawn approval, full turns over both
-//! negotiated versions, permission routing, fail-closed transport loss,
-//! reattach, the no-idle-process rule and a workflow external child.
-
 use std::sync::{Arc, atomic::AtomicBool};
 
 use lh_core::{
@@ -109,7 +104,6 @@ async fn coexisting_backends_resolve_and_fail_closed_when_missing() -> Result<()
         ),
         "lh remains usable when an external entry is the default",
     )?;
-    // A missing external entry fails closed with an actionable /config message.
     let missing = fixture
         .configuration(&[("subagents.backend", "missing")])
         .await;
@@ -118,7 +112,6 @@ async fn coexisting_backends_resolve_and_fail_closed_when_missing() -> Result<()
         error.to_string().contains("missing") && error.to_string().contains("/config"),
         "a missing default backend fails closed with /config guidance",
     )?;
-    // An incomplete external entry (no command) also fails closed.
     let incomplete = fixture
         .configuration(&[
             ("subagents.backend", "partial"),
@@ -196,7 +189,6 @@ async fn the_catalog_lists_default_agents_and_other_backends() -> Result<(), Str
     let mut writes = fixture.entry_writes("fixture", "silent", "first-env");
     writes.extend(fixture.entry_writes("second", "silent", "second-env"));
     writes.push(("subagents.default_model".to_owned(), "acme/m1".to_owned()));
-    // Under lh default: built-ins in full, external backends compactly listed.
     let lh_config = fixture.configuration_owned(&writes).await;
     let lh_catalog = lh_core::parent_catalog(&lh_config.get());
     expect(
@@ -217,7 +209,6 @@ async fn the_catalog_lists_default_agents_and_other_backends() -> Result<(), Str
             && all_lh[3].backend == "second",
         "all_catalog_entries puts default lh first followed by external entries",
     )?;
-    // Under external default: that entry in full, lh and second compactly listed.
     writes.push(("subagents.backend".to_owned(), "fixture".to_owned()));
     let ext_config = fixture.configuration_owned(&writes).await;
     let ext_catalog = lh_core::parent_catalog(&ext_config.get());
@@ -244,7 +235,6 @@ async fn the_catalog_lists_default_agents_and_other_backends() -> Result<(), Str
             && all_ext[3].backend == "second",
         "all_catalog_entries puts the external default first",
     )?;
-    // Switching back to lh restores lh as default with its model keys.
     let restored = lh_core::parent_catalog(
         &fixture
             .configuration(&[("subagents.backend", "lh"), ("subagents.default_model", "acme/m1")])
@@ -259,7 +249,6 @@ async fn the_catalog_lists_default_agents_and_other_backends() -> Result<(), Str
     )
 }
 
-/// Drives the subagent tool against the fixture entry with a scripted gate.
 async fn tool_run(
     fixture: &Fixture,
     profile: &str,
@@ -380,7 +369,6 @@ async fn a_caller_model_override_is_refused() -> Result<(), String> {
     expect(answerer.prompt_count() == 0, "the refusal needs no prompt")
 }
 
-/// A foreground registry spawn against the fixture, with a scripted gate.
 async fn foreground_run(
     fixture: &Fixture,
     profile: &str,
@@ -747,7 +735,6 @@ async fn the_entry_digest_keys_the_project_grant() -> Result<(), String> {
         Answer::Once,
         Answer::Once,
     ]);
-    // First spawn: the write-spawn grant lands in the project store.
     let result = tool_run(
         &fixture,
         "silent",
@@ -758,7 +745,6 @@ async fn the_entry_digest_keys_the_project_grant() -> Result<(), String> {
     )
     .await?;
     expect(result.execution_outcome == ExecutionOutcome::Completed, "the first spawn completes")?;
-    // Second spawn, same definition: the stored grant lifts the spawn prompt.
     let result = tool_run(
         &fixture,
         "silent",
@@ -773,7 +759,6 @@ async fn the_entry_digest_keys_the_project_grant() -> Result<(), String> {
         answerer.prompt_count() == 1,
         "the project grant keyed by the entry digest lifts the second spawn prompt",
     )?;
-    // Editing the entry's args changes the digest and re-prompts.
     let mut edited = fixture.external_writes("silent");
     edited.retain(|(key, _)| key != "subagents.external.fixture.args");
     edited.push((
@@ -877,7 +862,6 @@ async fn real_time_backend_override_runs_on_subagent_tool() -> Result<(), String
         let tool = &tool;
         async move { tool.execute(&call, &context).await }
     };
-    // Target external entry in real time while default is lh, omitting agent.
     let result = run_call(
         "call-ext",
         json!({"backend": "second", "task": "real-time task"}),
@@ -892,7 +876,6 @@ async fn real_time_backend_override_runs_on_subagent_tool() -> Result<(), String
                 .contains("marker=second-env"),
         "real-time backend override runs the named external entry",
     )?;
-    // Mismatched agent under an external backend fails closed.
     let mismatch = run_call(
         "call-mismatch",
         json!({"backend": "second", "agent": "explore", "task": "wrong role"}),
@@ -902,7 +885,6 @@ async fn real_time_backend_override_runs_on_subagent_tool() -> Result<(), String
         mismatch.execution_outcome == ExecutionOutcome::Failed,
         "mismatched agent under an external backend fails closed",
     )?;
-    // Omitting backend while passing an external name fails closed with a hint.
     let missing_backend = run_call(
         "call-no-backend",
         json!({"agent": "second", "task": "forgot backend"}),
@@ -917,7 +899,6 @@ async fn real_time_backend_override_runs_on_subagent_tool() -> Result<(), String
                 .contains("backend"),
         "passing an external entry name without backend fails closed with a hint",
     )?;
-    // Unknown override backend fails closed.
     let unknown = run_call(
         "call-unknown",
         json!({"backend": "ghost", "task": "nope"}),
@@ -981,7 +962,6 @@ async fn continuation_preserves_original_backend_after_default_change() -> Resul
     )?;
     let child_id = first.child.as_ref().unwrap().child_id.clone();
 
-    // Switch subagents.backend back to lh, then continue child_id without backend.
     let mut switched_writes = vec![("subagents.backend".to_owned(), "lh".to_owned())];
     switched_writes.extend(fixture.entry_writes("fixture", "silent", "first-env"));
     switched_writes.extend(fixture.entry_writes("second", "silent", "second-env"));
@@ -1013,7 +993,6 @@ async fn continuation_preserves_original_backend_after_default_change() -> Resul
         "continuation keeps the child's original backend even after subagents.backend changes",
     )?;
 
-    // Explicitly passing a different backend alongside child_id starts a new child.
     let different = tool
         .execute(
             &ToolCall {
@@ -1062,7 +1041,6 @@ async fn workflow_backend_precedence_and_real_time_overrides() -> Result<(), Str
         .await;
     let registry = fixture.registry(&database, &configuration, Arc::clone(&gate)).await;
     let spawner = Arc::new(registry) as Arc<dyn ChildSpawner>;
-    // 1) workflows.backend overrides subagents.backend (lh), and per-call agent({ backend = "second" }) overrides workflows.backend.
     let outcome = lh_core::testing::workflows::run(lh_core::testing::workflows::WorkflowRun {
         run_id: None,
         name: "mixed-run".to_owned(),
@@ -1096,7 +1074,6 @@ async fn workflow_backend_precedence_and_real_time_overrides() -> Result<(), Str
             && body.contains("marker=second-env"),
         "workflows.backend and per-call agent() backend overrides both run in one workflow",
     )?;
-    // 2) Run-level backend override on WorkflowRun beats workflows.backend.
     let run_override = lh_core::testing::workflows::run(lh_core::testing::workflows::WorkflowRun {
         run_id: None,
         name: "run-override".to_owned(),

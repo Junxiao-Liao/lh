@@ -1,7 +1,3 @@
-//! The status line: mode, model, generation rate and queued input, composed
-//! with a fixed truncation order. At narrow widths the generation rate drops
-//! first, then the model; the mode and queued marker survive.
-
 use ratatui::{
     style::Style,
     text::{Line, Span},

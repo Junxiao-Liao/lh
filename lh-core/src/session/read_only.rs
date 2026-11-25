@@ -1,7 +1,3 @@
-//! Read-only session access: metadata, history pages and usage totals without
-//! taking ownership or driving turns. The child view opens a running child
-//! this way; the ownership guard stays with the runner that drives the turn.
-
 use std::num::NonZeroU16;
 
 use super::{

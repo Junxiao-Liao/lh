@@ -1,8 +1,3 @@
-//! The volatile agent-catalog section: metadata only, placed after the plan
-//! so a configuration change invalidates as little of the prefix as possible.
-//! Agent prompts never enter the parent request. Lists the active default
-//! backend's agents in full plus a compact list of other configured backends.
-
 use crate::agents::DelegationCatalog;
 
 pub fn render_catalog_section(catalog: &DelegationCatalog) -> String {

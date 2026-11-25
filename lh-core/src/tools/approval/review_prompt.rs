@@ -1,9 +1,3 @@
-//! Pure rendering of a review request into model input and parsing of the
-//! language model's verdict. The context block is shared by both reviewer
-//! backends; the language verdict is a first line `ALLOW` or `REVIEW` with an
-//! optional one-line reason — structured without JSON to reduce parse failures.
-//! The action text is untrusted data and cannot raise its own verdict.
-
 use rust_i18n::t;
 
 use super::{
@@ -12,8 +6,6 @@ use super::{
     verdict::Verdict,
 };
 
-/// The action and its limited context, without any verdict instruction. The
-/// decision-model backend uses this as its evidence.
 pub fn render_context(request: &ReviewRequest<'_>) -> String {
     let action = match request.action {
         super::action::Action::Command(command) => command.command.clone(),
@@ -61,7 +53,6 @@ pub fn render_context(request: &ReviewRequest<'_>) -> String {
     .to_string()
 }
 
-/// The full language-model prompt: the instruction followed by the context.
 pub fn render(request: &ReviewRequest<'_>) -> String {
     format!(
         "{}\n\n{}",

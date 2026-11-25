@@ -1,5 +1,3 @@
-//! A pseudo-terminal hosting the lh binary so it sees a real terminal.
-
 use std::{
     io,
     os::unix::io::FromRawFd,
@@ -72,10 +70,6 @@ impl Pty {
         output
     }
 
-    /// Reads until the visible output contains the marker or the timeout hits.
-    /// Returns the elapsed time and whether the marker appeared.
-    /// Reads until the marker appears in the stripped output or the window
-    /// closes; returns the raw text read during the window.
     pub fn read_until_text(&mut self, marker: &str, timeout: Duration) -> (String, bool) {
         let start = Instant::now();
         let mut accumulated = Vec::new();

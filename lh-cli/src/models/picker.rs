@@ -1,6 +1,3 @@
-//! The model selector: a filtered selection over a provider's catalog entries.
-//! The chosen reference is `provider/model`, the session-model contract.
-
 use lh_core::ModelEntry;
 
 use crate::selection::Selection;

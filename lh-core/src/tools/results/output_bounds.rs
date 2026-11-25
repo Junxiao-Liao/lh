@@ -74,8 +74,6 @@ fn text_of(bytes: &[u8]) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// Head bounding for content that reads from the start (diffs): the first
-/// complete lines within both limits, with the remainder counted.
 pub fn bound_head(text: &str, limits: &OutputLimits) -> BoundedOutput {
     let total_bytes = text.len() as u64;
     let total_lines = text.lines().count() as u64;

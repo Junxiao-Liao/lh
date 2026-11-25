@@ -1,8 +1,3 @@
-//! The `workflow` tool: a model-authored script runs only after the gate
-//! shows the script and its arguments; the run is recorded for audit and
-//! resume. A `resume` argument replays a stored run without a new script
-//! approval. User- and project-authored scripts launch through `/workflow`.
-
 use std::sync::Arc;
 
 use rust_i18n::t;

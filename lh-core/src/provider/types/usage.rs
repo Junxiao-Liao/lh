@@ -1,7 +1,3 @@
-/// Normalized request usage. Prompt volume is split into uncached input, cache
-/// read and cache write so a provider whose input field already includes cached
-/// tokens is not double-counted. Output includes reasoning tokens; the reasoning
-/// detail is optional because not every provider reports it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Usage {
     pub uncached_input: u64,

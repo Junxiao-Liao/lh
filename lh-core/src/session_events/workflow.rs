@@ -1,7 +1,3 @@
-//! The workflow-run vocabulary: the run identifier, lifecycle states and the
-//! live summary the frontend renders. Plain data below the capability
-//! features; the workflow store and engine mirror these values.
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as DeError};
 
 use crate::store::{DatabaseError, valid_id};
@@ -66,8 +62,6 @@ impl WorkflowRunState {
     }
 }
 
-/// The live view of one workflow run: its name, state and current phase
-/// heading, enough for the progress view without reading child records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkflowSummary {
     pub run_id: WorkflowRunId,

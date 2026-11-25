@@ -1,9 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Compaction: the reserve-aware watermark, masking, pair-balanced cuts,
-//! checkpoint validity, durable brackets, lineage across repeated passes and
-//! recovery from a crash halfway through a commit.
-
 use lh_core::ExecutionLocation;
 
 use std::{
@@ -382,8 +378,6 @@ async fn three_compactions_chain_lineage_and_keep_sources() {
     assert_eq!(second.previous_summary, Some(compacted[0].ordinal.0));
     assert_eq!(third.previous_summary, Some(compacted[1].ordinal.0));
 
-    // The original records remain retrievable: every early constraint and the
-    // covered spans resolve to stored entries.
     let page = entries
         .entries_after(None, std::num::NonZeroU16::new(200).unwrap())
         .await
@@ -396,8 +390,6 @@ async fn three_compactions_chain_lineage_and_keep_sources() {
     }
     assert!(page.iter().any(|entry| entry.ordinal.0 == first.covered_start));
     assert!(page.iter().any(|entry| entry.ordinal.0 == third.covered_end));
-    // The last summary request rebuilt from records, carrying the earlier
-    // summary as one labeled record among the originals.
     let summary_requests = provider.summary_requests();
     let last_summary_input = summary_requests[2].messages[0].text();
     assert!(last_summary_input.contains("[Earlier compaction summary"));
@@ -556,7 +548,6 @@ async fn masking_stubs_old_large_results_with_locators() {
     assert!(text.contains("masked"));
     assert!(text.contains("output/spool-1.txt"));
     assert!(!text.contains(&big_output));
-    // The original record keeps the full output.
     let stored = entries.entry(result_entry.ordinal).await.unwrap().unwrap();
     let stored_result = lh_core::testing::tools::payload_tool_result(&stored.payload).unwrap();
     assert_eq!(stored_result.bounded_output.as_deref(), Some(big_output.as_str()));
@@ -584,7 +575,6 @@ async fn recovery_advances_past_a_summary_appended_before_a_crash() {
     runner.end_session().await;
     drop(runner);
 
-    // A crash after the summary append but before the bracket commit.
     let entries = fixture.entries().await;
     let payload = CompactionSummaryPayload {
         summary: "recovered summary".to_owned(),
@@ -641,8 +631,6 @@ async fn a_tool_pair_in_the_kept_tail_stays_linked() {
     runner.submit("continue", TimestampMs(60)).await.unwrap();
     runner.run_turns(&mut clock(70)).await.unwrap();
 
-    // Every assembled request kept call/result linkage valid: build rejects
-    // dangling pairs, so a completed turn proves the cut never split them.
     let requests = provider.turn_requests();
     assert!(requests.len() >= 3);
     assert!(!summaries(&fixture.entries().await).await.is_empty());

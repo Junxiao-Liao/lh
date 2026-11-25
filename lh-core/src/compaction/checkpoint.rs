@@ -1,6 +1,3 @@
-//! Checkpoint validity: the rules a summary must pass before it may replace
-//! the request view. A failed check keeps the prior view untouched.
-
 use std::collections::BTreeSet;
 
 use crate::{

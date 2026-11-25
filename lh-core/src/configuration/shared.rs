@@ -2,9 +2,6 @@ use std::sync::{Arc, RwLock};
 
 use super::snapshot::Configuration;
 
-/// A live view of the effective configuration for engine consumers: the
-/// frontend replaces the snapshot after every write, and a tool resolves its
-/// keys per call rather than freezing them at assembly.
 #[derive(Clone)]
 pub struct SharedConfiguration {
     inner: Arc<RwLock<Configuration>>,

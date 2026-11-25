@@ -4,8 +4,6 @@ pub const MAX_COLUMN_BYTES: usize = 512;
 const CONTEXT_RADIUS: u64 = 3;
 const CONTEXT_CAP: usize = 40;
 
-/// The hashline read body: a `[path#TAG]` header and `N:line` rows. A row
-/// wider than the column limit is cut and marked, and a cut row is not seen.
 pub fn format_body(
     path: &str,
     tag: &str,
@@ -27,7 +25,6 @@ pub fn format_body(
     (text, seen)
 }
 
-/// Numbered live context around the given anchors, for a rejection diagnostic.
 pub fn format_context(lines: &[&str], anchors: &[u64]) -> String {
     let mut numbers: Vec<u64> = Vec::new();
     for anchor in anchors {

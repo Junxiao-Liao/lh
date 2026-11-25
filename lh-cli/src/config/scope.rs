@@ -1,7 +1,3 @@
-//! The frontend's configuration scope policy, moved out of core with 2.1: the
-//! project/global choice and the scope remembered for the session. Core's
-//! writer takes an explicit scope; this policy decides which scope that is.
-
 use lh_core::WriteScope;
 use rust_i18n::t;
 
@@ -39,8 +35,6 @@ impl ScopePolicy {
         self.remembered
     }
 
-    /// Resolves a choice to a concrete scope, remembering the first explicit
-    /// choice. `Remembered` before any choice is an error.
     pub fn resolve(&mut self, choice: ScopeChoice) -> Result<WriteScope, ScopeRequired> {
         let scope = match choice {
             ScopeChoice::Project => WriteScope::Project,

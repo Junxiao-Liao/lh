@@ -1,8 +1,3 @@
-//! Pure OAuth parameter building for the official Sign in with ChatGPT
-//! open-source flow: the authorize URL, the code-exchange, refresh and
-//! revocation form bodies. Endpoints default to production and are overridable
-//! so a local stub can exercise the flow.
-
 use url::form_urlencoded;
 
 pub const ISSUER: &str = "https://auth.openai.com";

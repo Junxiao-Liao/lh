@@ -1,6 +1,3 @@
-//! The transcript: block vocabulary, the bounded model, markdown degradation
-//! and cached viewport rendering.
-
 mod block;
 mod markdown;
 mod model;

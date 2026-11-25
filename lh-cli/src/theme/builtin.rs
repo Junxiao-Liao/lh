@@ -1,6 +1,3 @@
-//! The built-in themes. `dark` is the default; `16-color` uses only the basic
-//! ANSI palette for terminals without truecolor.
-
 use ratatui::style::Color;
 
 use super::tokens::Theme;
@@ -17,7 +14,6 @@ pub fn builtin(name: &str) -> Option<Theme> {
     }
 }
 
-/// The default theme, used when no theme is configured or a theme fails to load.
 pub fn default_theme() -> Theme {
     dark()
 }

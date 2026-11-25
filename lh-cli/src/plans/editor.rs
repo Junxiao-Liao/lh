@@ -1,8 +1,3 @@
-//! The `/plan` editor state: navigate the checklist, edit an entry's content,
-//! cycle status and priority, add and remove entries. Every mutation applies
-//! immediately as a whole-list write; Esc closes an edit first, then the
-//! surface. Pure state; the app executes the outcomes against the runner.
-
 use lh_core::{PlanEntry, PlanEntryPriority, PlanEntryStatus};
 use rust_i18n::t;
 
@@ -78,7 +73,6 @@ impl PlanEditor {
         self.write()
     }
 
-    /// Esc: close an edit first, then the surface.
     pub fn cancel(&mut self) -> PlanOutcome {
         if self.edit.take().is_some() {
             PlanOutcome::None

@@ -1,10 +1,3 @@
-//! The bundled command executor: egress review before dispatch, then the
-//! command runs in the session guest. Output, timeout, interrupt and spooling
-//! stay on the host; a timeout or interrupt kills the guest process group and
-//! the VM survives. A VM death leaves the result unknown and invalidates the
-//! handle so the next call starts fresh. Spawn returns immediately with a
-//! live handle, so background tasks run in the same guest as foreground calls.
-
 use std::{
     sync::{Arc, Mutex, atomic::Ordering},
     time::{Duration, Instant},
@@ -43,9 +36,6 @@ impl BashExecutor for GuestBashExecutor {
         ExecutionLocation::Sandbox
     }
 
-    /// Authorize each extracted destination not already in the allowlist. A
-    /// denial is returned as the reason; once/reviewer-allowed hosts widen the
-    /// current VM's allowlist, stored grants are picked up at the next ensure.
     async fn review(&self, request: &BashRequest<'_>) -> Option<String> {
         let range = self.sandbox.access_range().await;
         if range.open_network {

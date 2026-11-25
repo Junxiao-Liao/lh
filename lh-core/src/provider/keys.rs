@@ -1,7 +1,3 @@
-//! The provider-owned configuration keys: the default model reference and the
-//! canonical thinking value. Session state overrides the model key; thinking is
-//! edited through configuration rather than per-session controls.
-
 use rust_i18n::t;
 
 use crate::configuration::{Configuration, ConfigurationKey, KeyEntry};

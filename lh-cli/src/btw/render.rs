@@ -1,6 +1,3 @@
-//! Rendering for the side-question overlay: the question, the streaming or
-//! finished answer, and a close hint. Display only; nothing here is recorded.
-
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

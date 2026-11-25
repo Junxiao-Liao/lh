@@ -1,7 +1,3 @@
-//! The `/subtask` flow: pick a built-in agent, then write the task brief.
-//! A disabled agent stays listed with an actionable message; the launch
-//! hands agent and task to the runner, which parks mid-turn.
-
 use lh_core::CatalogEntry;
 
 use crate::{composer::Editor, selection::Selection};

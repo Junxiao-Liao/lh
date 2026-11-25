@@ -13,9 +13,6 @@ use crate::{
     store::{SessionDatabase, SessionId, TimestampMs, failure},
 };
 
-/// The durable record of one delegation run in the parent session. The child
-/// process is not durable: a record left active by a dead owner is reconciled
-/// to interrupted when the parent opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChildRunRecord {
     pub child_id: SessionId,
@@ -136,8 +133,6 @@ impl ChildRuns {
         Ok(())
     }
 
-    /// A continuation reuses the child's record: the new task's label,
-    /// disposition and model replace the old ones and the run queues again.
     pub async fn restart(
         &self,
         child_id: &SessionId,
@@ -163,8 +158,6 @@ impl ChildRuns {
         Ok(())
     }
 
-    /// Records the external harness's native session id once its adapter
-    /// session opens, so a continuation can reattach.
     pub async fn set_native_session_id(
         &self,
         child_id: &SessionId,
@@ -223,8 +216,6 @@ impl ChildRuns {
         Ok(())
     }
 
-    /// A fresh owner reconciles records left active by a dead process: the
-    /// child turn is gone, so the run is interrupted, never silently running.
     pub async fn reconcile_interrupted(&self, now: TimestampMs) -> Result<usize, AgentsError> {
         let active = self.active().await?;
         let mut db = self.database.db();

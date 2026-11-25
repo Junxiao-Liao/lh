@@ -34,8 +34,6 @@ impl OutputSpool {
         Ok(())
     }
 
-    /// The exact bytes spooled so far, for updating an already-registered
-    /// output-file record when a background task finishes.
     pub fn byte_count(&self) -> u64 {
         self.bytes_written
     }
@@ -61,8 +59,6 @@ impl OutputSpool {
     }
 }
 
-/// Writes complete bytes to a spool file and registers the output-file record
-/// before returning its reference.
 pub async fn save_spool(
     spool_path: &Path,
     bytes: &[u8],

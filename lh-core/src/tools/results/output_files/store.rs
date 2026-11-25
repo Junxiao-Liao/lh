@@ -51,8 +51,6 @@ impl OutputFiles {
         ))
     }
 
-    /// Update the recorded byte count of an already-registered spool, so a
-    /// background task's output-file record reflects its complete output.
     pub async fn update_byte_count(
         &self,
         id: &OutputFileId,

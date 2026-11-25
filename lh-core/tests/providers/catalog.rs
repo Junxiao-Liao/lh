@@ -1,9 +1,3 @@
-//! The catalog fetch populates the cache, the cache serves offline, an
-//! unreachable catalog with no cache fails naming the provider, a malformed
-//! entry is skipped, an unknown reader fails by name, and an extension reader
-//! parses a body it is handed without performing a request and serves its
-//! cached entries offline.
-
 use std::path::Path;
 use std::sync::{Arc, atomic::AtomicBool};
 
@@ -166,8 +160,6 @@ async fn an_extension_reader_parses_a_body_without_a_request() {
     let loaded = load_acme_reader_extension(&home, &root).await;
     let user = open_user_database(&home);
     let fetcher = build_catalog_fetcher(&user, &loaded);
-    // The reader never performs the request; core fetches from the live stub
-    // and hands the reader the body.
     let server = StubServer::start(|_| StubResponse::json("{\"anything\":true}"));
     let decl = declaration(format!("{}/models", server.base_url()), "acme-reader");
     let entries = fetcher

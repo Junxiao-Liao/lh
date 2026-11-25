@@ -1,6 +1,3 @@
-//! Cut selection: the tail kept verbatim and the span summarized. A cut never
-//! splits a tool call from its result and never lands on a tool result.
-
 use std::collections::BTreeSet;
 
 use super::summary::decode_summary;
@@ -48,9 +45,6 @@ fn entry_tokens(entry: &MessageEntry) -> u64 {
     }
 }
 
-/// `entries` is the active chain from the context start in ordinal order.
-/// Returns the earliest pair-balanced cut whose kept tail fits the budget,
-/// or `None` when nothing can be summarized.
 pub fn select_cut(entries: &[MessageEntry], tail_budget: u64) -> Option<Cut> {
     let tokens: Vec<u64> = entries.iter().map(entry_tokens).collect();
     let mut tail = 0u64;

@@ -1,8 +1,3 @@
-//! Where a workflow script comes from. User scripts load without an extra
-//! prompt; project scripts pass the one-time project trust decision; a
-//! model-authored script passes a per-run script approval and is never
-//! persisted as a reusable workflow without the user saving it.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkflowOrigin {
     User,

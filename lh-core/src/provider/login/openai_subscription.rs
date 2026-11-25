@@ -1,9 +1,3 @@
-//! The OpenAI subscription login: the official Sign in with ChatGPT open-source
-//! flow. Dynamic client registration on first sign-in, a loopback callback with
-//! state and PKCE, JWKS-validated ID token, rotating refresh and revocation.
-//! Core owns the flow because it writes the credential store; extensions stay
-//! credential-blind.
-
 use std::time::Duration;
 
 use serde_json::Value;
@@ -35,8 +29,6 @@ pub struct OpenAiLogin {
     store: CredentialStore,
 }
 
-/// A pending authorization: the URL the frontend opens and the state needed to
-/// complete the exchange. The callback listener is already bound.
 pub struct LoginAttempt {
     pub authorize_url: String,
     server: CallbackServer,
@@ -180,8 +172,6 @@ impl OpenAiLogin {
         Ok(tokens)
     }
 
-    /// Refreshes an expired token set once, rotating the refresh token. A
-    /// permanent refresh failure is distinguished from a transport failure.
     pub async fn refresh(
         &self,
         provider_id: &str,
@@ -224,8 +214,6 @@ impl OpenAiLogin {
         Ok(refreshed)
     }
 
-    /// Revokes the renewable session and clears the local credential. Remote
-    /// revocation is best-effort; the local clear always takes effect.
     pub async fn revoke(
         &self,
         provider_id: &str,

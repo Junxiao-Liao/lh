@@ -1,9 +1,3 @@
-//! The per-session child registry: process-wide concurrency slots in
-//! admission order, the live child handles, foreground detach without a
-//! restart, and interrupt propagation. A background child runs on its own
-//! task and admits its completion to the parent; a foreground child resolves
-//! the spawn call with its report.
-
 use std::{
     collections::{HashMap, VecDeque},
     sync::{
@@ -36,9 +30,6 @@ use super::{
 
 const DETACH_POLL: Duration = Duration::from_millis(25);
 
-/// The process-wide child-turn slots: at most `subagents.max_concurrent`
-/// children run at once across sessions; excess spawns queue in admission
-/// order and a released slot passes to the longest-waiting spawn.
 pub struct ChildSlots {
     state: Mutex<Slots>,
 }
@@ -174,8 +165,6 @@ impl ChildRegistry {
         }
     }
 
-    /// Interrupt or session end: stop every live child, mark active records
-    /// interrupted and suppress their completion notifications.
     pub async fn terminate_all(&self, now: TimestampMs) {
         {
             let mut live = self
@@ -191,7 +180,6 @@ impl ChildRegistry {
         let _ = self.inner.runs.reconcile_interrupted(now).await;
     }
 
-    /// A fresh owner reconciles records left active by a dead process.
     pub async fn reconcile(&self, now: TimestampMs) -> Result<usize, crate::agents::AgentsError> {
         let count = self.inner.runs.reconcile_interrupted(now).await?;
         if count > 0 {

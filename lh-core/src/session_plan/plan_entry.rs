@@ -58,8 +58,6 @@ impl PlanEntryStatus {
     }
 }
 
-/// One entry of the session plan. The vocabulary matches ACP's plan entries,
-/// so the wire mapping is a projection, not a translation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanEntry {
     pub content: String,

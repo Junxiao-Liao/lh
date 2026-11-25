@@ -1,7 +1,3 @@
-//! Workflow discovery: single-file Lua scripts under the user data directory
-//! (always loadable) and the project's `.agents/workflows/` (project trust).
-//! A user-owned script wins a name collision with a project script.
-
 use std::path::{Path, PathBuf};
 
 use super::{error::WorkflowsError, script::WorkflowOrigin};

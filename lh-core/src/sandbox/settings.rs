@@ -1,8 +1,3 @@
-//! Resolved sandbox settings and the pure guest-config assembly. The
-//! supervisor compares a desired `GuestConfig` against the applied one to
-//! decide whether a recreate is needed; the access range is what the status
-//! line summarizes and `/config` shows in full.
-
 use std::path::{Path, PathBuf};
 
 use crate::configuration::{Configuration, ConfigurationKey};
@@ -14,7 +9,6 @@ use super::keys::{
 };
 use super::mount_plan::{GuestIdentity, MountPlan, plan};
 
-/// The resolved sandbox settings the supervisor applies to a guest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SandboxSettings {
     pub image: String,
@@ -63,8 +57,6 @@ impl SandboxSettings {
     }
 }
 
-/// The full desired guest state. Equality is the recreate trigger: any change
-/// to the image, mounts, allowlist or limits produces a new config.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GuestConfig {
     pub image: String,
@@ -76,9 +68,6 @@ pub struct GuestConfig {
     pub open_network: bool,
 }
 
-/// Assemble the desired guest config from settings, the workspace, the granted
-/// read paths, the harness-write flag and the egress allowlist (configuration
-/// hosts plus stored and once-approved grants).
 pub fn guest_config(
     settings: &SandboxSettings,
     workspace_root: &Path,
@@ -108,7 +97,6 @@ pub fn guest_config(
     }
 }
 
-/// What the guest may reach, for the status line and `/config`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccessRange {
     pub workspace: PathBuf,
@@ -146,7 +134,6 @@ impl AccessRange {
         }
     }
 
-    /// A compact status-line summary of the range beyond the workspace.
     pub fn summary(&self) -> String {
         if self.open_network {
             return format!("ws+{}p net:open", self.host_paths.len());
@@ -158,7 +145,6 @@ impl AccessRange {
         )
     }
 
-    /// The full access range, one line per part, for `/config`.
     pub fn full_lines(&self) -> Vec<String> {
         let mut lines = vec![
             format!("workspace: {} (read-write)", self.workspace.display()),

@@ -1,7 +1,3 @@
-//! The `/config` surface state: browse configuration keys and grants, edit a
-//! value, choose the write scope on the first write, and revoke a grant. Pure
-//! state; the app executes the resulting outcomes against the core stores.
-
 use lh_core::WriteScope;
 
 use super::grants::GrantEntry;
@@ -206,7 +202,6 @@ impl ConfigSurface {
         }
     }
 
-    /// Esc: close an edit first, then the surface.
     pub fn cancel(&mut self) -> ConfigOutcome {
         if self.edit.take().is_some() {
             ConfigOutcome::None

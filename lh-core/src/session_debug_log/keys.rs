@@ -1,6 +1,3 @@
-//! The `debug_log.*` configuration keys, owned beside the session debug log
-//! feature that reads them.
-
 use rust_i18n::t;
 
 use crate::configuration::{Configuration, ConfigurationKey, KeyEntry};

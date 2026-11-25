@@ -1,6 +1,3 @@
-//! The semantic token vocabulary. A theme maps each token to a color; surfaces
-//! name tokens, never raw colors, so a theme swap restyles everything.
-
 use ratatui::style::Color;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,7 +19,6 @@ pub struct Theme {
     pub border_focus: Color,
 }
 
-/// The token names a theme file must define, in display order.
 pub const TOKEN_NAMES: &[&str] = &[
     "text",
     "text-strong",

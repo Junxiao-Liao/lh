@@ -1,7 +1,3 @@
-//! The fixture ACP agent: the test binary re-execs itself in this mode and
-//! speaks ACP over its own stdio. Profiles select the negotiated version,
-//! the reattach capabilities, the permission options and the failure shape.
-
 use std::sync::{Arc, Mutex};
 
 use agent_client_protocol::{Agent, Client, ConnectTo, Stdio, v1, v2};
@@ -133,9 +129,6 @@ fn v1_implementation(
         )
         .on_receive_request(
             async move |request: v1::schema::PromptRequest, responder, connection| {
-                // The SDK dispatches handlers inline in one actor loop, so a
-                // handler that awaits its own request's response deadlocks
-                // the connection; the turn runs as a spawned task instead.
                 let turn_state = Arc::clone(&cancel_state);
                 tokio::spawn(async move {
                 let prompt = prompt_text(&request.prompt);

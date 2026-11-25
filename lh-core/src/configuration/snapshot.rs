@@ -2,9 +2,6 @@ use std::collections::BTreeMap;
 
 use super::types::WriteScope;
 
-/// The effective configuration: every registered key resolved from the project
-/// rows, the global rows or the built-in default. A source of `None` means the
-/// default. Typed reads live with the owning key, not here.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Configuration {
     resolved: BTreeMap<String, Resolved>,
@@ -29,8 +26,6 @@ impl Configuration {
         self.resolved.get(name).and_then(|value| value.source)
     }
 
-    /// The resolved keys under a family prefix, in name order, each with its
-    /// text and source scope.
     pub fn resolved_under(&self, prefix: &str) -> Vec<(&str, &str, Option<WriteScope>)> {
         self.resolved
             .iter()

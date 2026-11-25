@@ -1,6 +1,3 @@
-//! Pure secret-pattern scrubbing and bounded single-line diagnostic text
-//! formatting. Diagnostics never emit raw credential values.
-
 const REDACTED: &str = "[REDACTED]";
 const PREFIXED_KEYS: &[&str] = &[
     "sk-ant-", "sk-", "pk-", "ghp_", "gho_", "AKIA", "AIza", "xoxb-", "xoxp-", "xoxa-", "xoxr-",
@@ -140,7 +137,6 @@ fn match_key_value(rest: &str) -> Option<(usize, usize)> {
         .iter()
         .find(|candidate| starts_with_ascii_ignore_case(rest, candidate))?;
     let mut cursor = key.len();
-    // Require exact key token end (allow closing quote around JSON keys).
     if rest[cursor..]
         .bytes()
         .next()
@@ -161,8 +157,6 @@ fn match_key_value(rest: &str) -> Option<(usize, usize)> {
     if sep != b'=' && sep != b':' {
         return None;
     }
-    // Only match bare `key=` in query strings (`?key=` / `&key=`) to avoid false
-    // positives on diagnostic messages like `key: debug_log.max_bytes`.
     if *key == "key" && sep != b'=' {
         return None;
     }

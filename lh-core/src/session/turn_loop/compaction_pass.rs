@@ -1,7 +1,3 @@
-//! The compaction pass at a completed interaction boundary: budget check,
-//! pair-balanced cut, auxiliary summary call, checkpoint validation and the
-//! durable context bracket. A rejected or failed pass keeps the prior view.
-
 use crate::{
     compaction::{
         CompactionSummaryPayload, CompactionError, encode_summary, estimate_entries,
@@ -35,8 +31,6 @@ pub enum Trigger {
     Manual(Option<String>),
 }
 
-/// The active model's window and output limit from the cached catalog; an
-/// unknown model or absent catalog leaves both unavailable.
 pub async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option<u64>) {
     let model = engine
         .model
@@ -55,9 +49,6 @@ pub async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option<u64>) 
     }
 }
 
-/// The context size the watermark reads: the last turn's reported usage plus
-/// the estimated trailing change, or a full local estimate when no valid
-/// baseline exists. Usage recorded before a compaction is never trusted.
 pub async fn context_tokens(
     engine: &SessionEngine,
     entries: &[crate::entry_tree::MessageEntry],
@@ -109,8 +100,6 @@ pub async fn run_pass(
     if matches!(trigger, Trigger::Auto) && !should_compact(tokens, window, output_limit) {
         return Ok(CompactionOutcome::NothingToCompact);
     }
-    // A manual pass keeps at most half the conversation, so an explicit
-    // /compact bounds the view even far below the automatic watermark.
     let budget = match trigger {
         Trigger::Auto => tail_budget(window.unwrap_or(tokens)),
         Trigger::Manual(_) => {

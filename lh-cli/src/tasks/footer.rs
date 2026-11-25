@@ -1,7 +1,3 @@
-//! The task footer's pure interaction state: whether the field below the
-//! composer holds focus and which active task is selected. The task list
-//! itself lives with the session; this file owns only navigation.
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FooterState {
     pub focused: bool,
@@ -13,7 +9,6 @@ impl FooterState {
         Self::default()
     }
 
-    /// Down from an empty composer enters the field when a task is active.
     pub fn enter(&mut self, task_count: usize) -> bool {
         if task_count == 0 {
             return false;
@@ -29,7 +24,6 @@ impl FooterState {
         }
     }
 
-    /// Up from the first task returns focus to the composer.
     pub fn move_up(&mut self) -> bool {
         if !self.focused {
             return false;
@@ -46,7 +40,6 @@ impl FooterState {
         self.focused = false;
     }
 
-    /// Keep the selection valid as tasks complete and leave the field.
     pub fn clamp(&mut self, task_count: usize) {
         if task_count == 0 {
             self.focused = false;

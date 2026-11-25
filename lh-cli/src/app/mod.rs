@@ -1,5 +1,3 @@
-//! The app: state vocabulary, effects, pure transitions and the runtime loop.
-
 pub mod effect;
 pub mod run;
 pub mod state;

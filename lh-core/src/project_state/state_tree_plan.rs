@@ -22,7 +22,6 @@ pub(crate) struct StatePlan {
 }
 
 impl StatePlan {
-    /// Describes the state tree for `workspace_root` without touching the filesystem.
     pub(crate) fn for_root(workspace_root: &Path) -> Self {
         let agents = workspace_root.join(AGENTS_DIR);
         let private: Vec<PathBuf> = PRIVATE_DIRECTORIES

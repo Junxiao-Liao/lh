@@ -1,6 +1,3 @@
-//! JWKS fetch and ID-token signature verification. The keys are fetched from the
-//! issuer's published JWKS URI; verification uses the ring-backed RS256 path.
-
 use jsonwebtoken::{DecodingKey, Validation, jwk::JwkSet};
 
 use super::id_token::IdClaims;
@@ -32,8 +29,6 @@ pub async fn fetch(http: &HttpClient, uri: &str) -> Result<Jwks, ProviderError> 
 }
 
 impl Jwks {
-    /// Verifies the signature and decodes the claims. Issuer, audience, expiry
-    /// and nonce are checked separately by the pure claims validation.
     pub fn verify(&self, token: &str) -> Result<IdClaims, String> {
         let header = jsonwebtoken::decode_header(token).map_err(|error| error.to_string())?;
         let kid = header

@@ -1,7 +1,3 @@
-//! A filtered selection list: arrows move, typing narrows, Enter confirms the
-//! highlighted item. The filter never names an option directly — it only
-//! narrows the list, per the terminal interaction principle.
-
 #[derive(Clone, Debug)]
 pub struct Selection {
     items: Vec<String>,
@@ -60,7 +56,6 @@ impl Selection {
         self.filtered.is_empty()
     }
 
-    /// The visible items with their original indices, in filter order.
     pub fn visible(&self) -> Vec<(usize, &str)> {
         self.filtered
             .iter()
@@ -72,7 +67,6 @@ impl Selection {
         self.selected
     }
 
-    /// The original index of the highlighted item, if any.
     pub fn selected_index(&self) -> Option<usize> {
         self.filtered.get(self.selected).copied()
     }

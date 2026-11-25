@@ -4,8 +4,6 @@ use crate::configuration::{Configuration, ConfigurationKey, KeyEntry};
 
 use super::strings::UNKNOWN_EDIT_MODE;
 
-/// The stored edit dialects. One mode is active per configuration; it selects
-/// the edit tool's schema and its name rides in every edit result.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EditMode {
     #[default]

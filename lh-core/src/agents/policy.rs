@@ -1,7 +1,3 @@
-//! The child tool policy derived from an agent's access. The revision is
-//! code-owned: changing a built-in's policy bumps it, invalidating stored
-//! write-spawn grants keyed by the old revision.
-
 use crate::{session_events::ChildAccess, tools::ToolPolicy};
 
 pub const POLICY_REVISION: &str = "1";

@@ -60,8 +60,6 @@ fn committed(call: &ToolCall, operation: String, message: String) -> ToolResult 
     }
 }
 
-/// The entry file landed but the index rebuild failed: the effect is partial
-/// and the next rebuild restores the index.
 pub fn partial(call: &ToolCall, operation: String, message: String) -> ToolResult {
     base(
         call,

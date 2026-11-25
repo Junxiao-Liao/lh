@@ -1,6 +1,3 @@
-//! The notification decision: opt-in, suppressed while the terminal is
-//! focused, and rate-limited so repeats do not spam. Pure; time is passed in.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeKind {
     ActionRequired,

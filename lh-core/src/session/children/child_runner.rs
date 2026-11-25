@@ -1,9 +1,3 @@
-//! Drives one child session: opens its database under its own ownership,
-//! assembles the child engine with the resolved auxiliary provider, submits
-//! the task and runs turns until the child's own background work drains.
-//! The child shares the parent's extension states and guest; its hooks and
-//! sandbox boundaries stay with the parent.
-
 use std::{
     num::NonZeroU16,
     path::PathBuf,
@@ -28,9 +22,6 @@ use crate::{
     },
 };
 
-/// The composition root's child-database opener: the full session schema
-/// lives with the composition root, so the registry receives this narrow
-/// capability instead of reaching it.
 pub type ChildDatabaseOpener = Arc<
     dyn Fn(
             SessionId,
@@ -44,8 +35,6 @@ pub type ChildDatabaseOpener = Arc<
         + Sync,
 >;
 
-/// The shared facts every child assembly needs, cloned from the parent's
-/// composition. The child never constructs stores or installs deciders itself.
 #[derive(Clone)]
 pub struct ChildAssembly {
     pub workspace_root: PathBuf,
@@ -61,15 +50,11 @@ pub struct ChildAssembly {
     pub events: Arc<dyn crate::session_events::EventSink>,
     pub thinking: f64,
     pub opener: ChildDatabaseOpener,
-    /// The parent gate: an external child's harness permission requests
-    /// route through its approval view.
     pub parent_gate: Arc<crate::tools::ApprovalGate>,
     #[cfg(feature = "sandbox")]
     pub sandbox: Arc<crate::sandbox::SessionSandbox>,
 }
 
-/// What one child run produced: the end state, the full final report text,
-/// the child's own spend and its database for spooling an oversized report.
 pub struct ChildRunOutput {
     pub state: TaskState,
     pub report: String,
@@ -197,9 +182,6 @@ pub async fn run(
     }
 }
 
-/// Runs turns until the child has no pending input and no live background
-/// task of its own: a child's background completions drive its next turn
-/// in-process, exactly as the parent's do.
 async fn drive_turns(
     runner: &SessionRunner,
     interrupt: &AtomicBool,

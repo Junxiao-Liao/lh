@@ -1,6 +1,3 @@
-//! The delegation backend key and the external entry key family. The engine
-//! stores validated text; the entry vocabulary lives in `entry.rs`.
-
 use rust_i18n::t;
 
 use crate::configuration::{Configuration, ConfigurationKey, FamilyField, KeyEntry, KeyFamily};

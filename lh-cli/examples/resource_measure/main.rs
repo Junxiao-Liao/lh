@@ -1,9 +1,3 @@
-//! The resource harness: drives the real lh binary in a pseudo-terminal with an
-//! isolated home, workspace and local stub provider, and records machine-tagged
-//! startup, active-turn and idle samples for the whole process tree.
-//!
-//! Run: cargo run -p lh-cli --release --example resource_measure -- --output <dir>
-
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod process_tree;
@@ -43,8 +37,6 @@ fn main() {
 
 fn binary_path() -> String {
     if let Some(path) = std::env::args().skip(1).find_map(|arg| arg.strip_prefix("--binary=").map(str::to_owned)) {
-        // Trials spawn with the workspace as cwd, so a relative path must be
-        // resolved against the invocation directory first.
         return std::fs::canonicalize(&path)
             .unwrap_or_else(|error| panic!("--binary={path}: {error}"))
             .display()
@@ -62,8 +54,6 @@ fn binary_path() -> String {
 }
 
 fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: &mut Vec<Sample>, sandbox: bool, output: &Path) {
-    // The SDK derives a Unix socket path under the home's sandbox cache; the
-    // name must stay short enough for the 108-byte socket limit.
     let base = std::env::temp_dir().join(format!("lhm-{}-{trial}", std::process::id()));
     let home = base.join("home");
     let workspace = base.join("project");
@@ -84,7 +74,6 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
     let mut pty = Pty::spawn(binary, &envs, &workspace).expect("spawn lh");
     let pid = pty.pid();
 
-    // Startup: time to the first composer prompt.
     let mut transcript = String::new();
     let startup_start = Instant::now();
     let (startup_text, ready) = pty.read_until_text(">", Duration::from_secs(30));
@@ -97,7 +86,6 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
     push(samples, "startup", trial, machine, "baseline_rss", process_tree::tree_rss_kb(pid) as f64, "kb");
     push(samples, "startup", trial, machine, "process_count", process_tree::tree_process_count(pid) as f64, "count");
 
-    // Active: submit a prompt that runs a bash tool turn; track peak RSS.
     pty.write("run ls\r");
     let start = Instant::now();
     let mut peak = process_tree::tree_rss_kb(pid);
@@ -122,8 +110,6 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
     push(samples, "active", trial, machine, "spool_bytes", process_tree::spool_bytes(&workspace) as f64, "bytes");
     push(samples, "active", trial, machine, "remaining_children", process_tree::descendants(pid).len() as f64, "count");
 
-    // Sandbox: with a bundled binary the active turn booted the guest. Record
-    // the boot-inclusive command wall and VMM/guest memory, then a warm command.
     if sandbox {
         push(samples, "sandbox", trial, machine, "guest_boot_command_ms", turn_wall.as_secs_f64() * 1000.0, "ms");
         push(samples, "sandbox", trial, machine, "vmm_guest_rss", process_tree::vmm_rss_kb(pid) as f64, "kb");
@@ -145,7 +131,6 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
         push(samples, "sandbox", trial, machine, "warm_command_ms", warm_start.elapsed().as_secs_f64() * 1000.0, "ms");
     }
 
-    // Idle: resident memory after the turn, with no dedicated session worker.
     pty.drain(Duration::from_millis(300));
     let idle_rss = process_tree::tree_rss_kb(pid);
     pty.drain(Duration::from_millis(500));
@@ -180,8 +165,6 @@ fn push(samples: &mut Vec<Sample>, scenario: &str, trial: usize, machine: &sampl
     });
 }
 
-/// The guest runtime and image are regenerable downloads; link the trial's
-/// cache to the user cache so trials do not re-fetch them into isolated homes.
 fn share_sandbox_cache(home: &Path) {
     let user_home = PathBuf::from(std::env::var("HOME").expect("HOME"));
     let shared = lh_core::sandbox_cache_directory(&user_home);

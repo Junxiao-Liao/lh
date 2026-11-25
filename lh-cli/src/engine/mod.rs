@@ -1,6 +1,3 @@
-//! The engine bridge: the channel event sink and the per-session runner
-//! lifecycle. The frontend owns its turn; core executes it.
-
 mod bridge;
 mod event_sink;
 mod trust;

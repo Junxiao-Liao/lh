@@ -1,9 +1,3 @@
-//! The persistent extension Lua state: one sandboxed state per loaded
-//! extension, created only when the extension loads. Declared primitives are
-//! bound as async capability functions; an undeclared primitive does not exist.
-//! The inner lock serializes dispatch across callers, and the instruction
-//! budget resets at each event.
-
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -33,9 +27,6 @@ use crate::{
 pub const EXTENSION_MEMORY_LIMIT: usize = 8 << 20;
 pub const EXTENSION_INSTRUCTION_BUDGET: u64 = 10_000_000;
 
-/// Performs a declared host effect for a primitive call. The tool context
-/// supplies an approval-backed handler; hook contexts supply one that fails
-/// closed.
 #[async_trait::async_trait]
 pub trait EffectHandler: Send {
     async fn handle(&mut self, primitive: &str, arguments: &Json) -> Result<Json, String>;
@@ -146,8 +137,6 @@ impl ExtensionRuntime {
         Ok(collector.take_registrations())
     }
 
-    /// Drives one event to its handler's result, performing declared effects
-    /// through the handler while the handler runs.
     pub async fn dispatch(
         &self,
         event: &str,
@@ -274,7 +263,6 @@ impl ExtensionRuntime {
         }
     }
 
-    /// Releases the state. The caller dispatches `session-end` first.
     pub async fn close(&self) {
         self.disabled.store(true, Ordering::SeqCst);
         *self.inner.lock().await = None;

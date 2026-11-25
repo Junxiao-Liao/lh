@@ -27,10 +27,6 @@ use super::{
 
 const SEARCH_LIMIT: usize = 20;
 
-/// The parent-only project memory tool. Writes are project mutations reviewed
-/// through the approval gate on every call; search and read are reads and pass
-/// no gate. The memory root resolves from the session workspace, never from
-/// tool input.
 pub struct MemoryTool {
     memory: ProjectMemory,
     workspace_root: PathBuf,

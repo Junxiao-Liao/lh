@@ -1,7 +1,3 @@
-//! Declaration resolution: a user declaration replaces the bundled OpenRouter
-//! by id, an unknown format fails by name without disabling others, and a model
-//! reference resolves to its declaration and model id.
-
 use lh_core::testing::provider::{AuthEntry, ModelReference, ProviderDeclaration, ProviderSet};
 
 fn declaration(id: &str, format: &str) -> ProviderDeclaration {

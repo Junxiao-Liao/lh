@@ -1,6 +1,3 @@
-//! The app state vocabulary: tabs, per-session state, overlays and the events
-//! the loop handles. Pure data; transitions live in `update` and I/O in `run`.
-
 use std::collections::HashMap;
 
 use lh_core::{Answer, SessionEvent};
@@ -25,7 +22,6 @@ pub enum Focus {
     Composer,
 }
 
-/// A live message from the engine or a command surface.
 pub enum EngineMessage {
     Session {
         session: String,
@@ -264,8 +260,6 @@ impl GenerationStats {
         self.total_duration_ms += duration_ms;
     }
 
-    /// Rebuilds the live figures from the stored session totals on open or
-    /// resume, so the rate survives a restart.
     pub fn from_totals(totals: lh_core::UsageTotals) -> Self {
         Self {
             total_output: totals.total_output(),

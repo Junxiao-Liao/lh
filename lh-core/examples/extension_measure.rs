@@ -1,9 +1,3 @@
-//! Records extension resource samples: first-load time, second-load time and
-//! per-hook dispatch latency. Run with
-//! `cargo run -p lh-core --example extension_measure --release`. Binary size is
-//! measured from the built example binary; these samples are machine-tagged and
-//! not a cross-machine baseline.
-
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::{

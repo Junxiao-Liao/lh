@@ -1,5 +1,3 @@
-//! Login and logout: the provider/credential flow, credential I/O and rendering.
-
 mod flow;
 mod render;
 pub mod strings;

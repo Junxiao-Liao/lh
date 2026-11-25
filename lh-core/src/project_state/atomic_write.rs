@@ -2,9 +2,6 @@ use std::{fs, io, path::Path};
 
 use rand::RngCore;
 
-/// Atomic replacement: a temp file in the target directory, the existing file
-/// mode preserved, then rename. Readers see the old or the new file, never a
-/// partial write.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let parent = path
         .parent()

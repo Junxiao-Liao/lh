@@ -3,8 +3,6 @@ use toasty::schema::Model as _;
 
 use crate::store::TimestampMs;
 
-/// One workflow run in the owning session: the script and arguments are
-/// recorded for audit and replay resume.
 #[derive(Debug, Model)]
 #[table = "workflow_run"]
 pub(super) struct WorkflowRunRow {
@@ -22,9 +20,6 @@ pub(super) struct WorkflowRunRow {
     pub(super) ended_at_ms: Option<TimestampMs>,
 }
 
-/// One child start in a run, in start order. The prompt digest and stored
-/// report are the replay cache: a resumed run reuses a child whose digest
-/// matches and re-runs from the first mismatch onward.
 #[derive(Debug, Model)]
 #[table = "workflow_child"]
 pub(super) struct WorkflowChildRow {

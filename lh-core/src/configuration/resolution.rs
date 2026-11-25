@@ -6,10 +6,6 @@ use super::{
     types::WriteScope,
 };
 
-/// Resolves each registered key from the project rows, then the global rows,
-/// then the key's built-in default. A project row hides the global row
-/// entirely; there is no per-field merge. Family keys resolve per full key
-/// name from the stored rows, with no default.
 pub(crate) fn resolve(
     project: &[(String, String)],
     global: &[(String, String)],

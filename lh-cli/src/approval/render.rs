@@ -1,6 +1,3 @@
-//! Approval modal rendering: a bordered box naming the exact action, where it
-//! runs and the reason, with the scope selection focused on deny.
-
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

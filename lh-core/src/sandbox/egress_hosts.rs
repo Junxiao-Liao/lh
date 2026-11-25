@@ -1,14 +1,5 @@
-//! Destination-host extraction from a command's text. The bundled sandbox
-//! reviews egress before dispatch: every host a command names is authorized
-//! through the gate and added to the guest's allowlist. Extraction is a pure
-//! scan for URL and git-remote forms; it is deliberately conservative, and a
-//! host it cannot see fails closed in the guest rather than being guessed.
-
 use std::collections::BTreeSet;
 
-/// Normalize a host for the allowlist and for egress grants: lowercase, no
-/// port, no trailing dot. Returns `None` for anything that is not a bare
-/// hostname or IPv4 literal.
 pub fn normalize_host(raw: &str) -> Option<String> {
     let host = raw.trim().trim_end_matches('.').to_ascii_lowercase();
     let host = host.rsplit_once(':').map_or(host.as_str(), |(name, port)| {
@@ -34,7 +25,6 @@ pub fn normalize_host(raw: &str) -> Option<String> {
     valid.then(|| host.to_owned())
 }
 
-/// The distinct destination hosts a command names, in stable order.
 pub fn extract_hosts(command: &str) -> Vec<String> {
     let mut hosts = BTreeSet::new();
     for token in command.split(|c: char| c.is_whitespace() || "\"'`<>|;(){}".contains(c)) {
@@ -61,7 +51,6 @@ fn url_host(token: &str) -> Option<String> {
     normalize_host(parsed.host_str()?)
 }
 
-/// The scp-style git remote `git@host:path` (no scheme).
 fn git_scp_host(token: &str) -> Option<String> {
     if token.contains("://") {
         return None;

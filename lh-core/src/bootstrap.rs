@@ -24,22 +24,16 @@ use crate::{
     workflows,
 };
 
-/// The project database opened once: configuration and project grants share
-/// this one connection. The token is opaque — only bootstrap functions accept
-/// it, so no caller holds a raw connection.
 #[derive(Clone)]
 pub struct ProjectDatabase {
     database: LazyDatabase,
 }
 
-/// The user-scoped configuration database under `home/.local/share/lh/`.
 #[derive(Clone)]
 pub struct UserDatabase {
     database: LazyDatabase,
 }
 
-/// The user credential database under `home/.local/share/lh/auth.db`, protected
-/// by owner-only permissions.
 #[derive(Clone)]
 pub struct AuthDatabase {
     database: LazyDatabase,
@@ -86,18 +80,14 @@ pub fn open_auth_database(home: &Path) -> AuthDatabase {
     }
 }
 
-/// The typed credential store over the user credential database.
 pub fn open_credential_store(auth: AuthDatabase) -> CredentialStore {
     CredentialStore::new(auth.database)
 }
 
-/// The typed catalog store over the shared user configuration connection.
 pub fn open_catalog_store(user: &UserDatabase) -> CatalogStore {
     CatalogStore::new(user.database.clone())
 }
 
-/// Assembles the catalog fetcher, registering each loaded extension's catalog
-/// readers into the open registry beside the core shape reader.
 pub fn build_catalog_fetcher(
     user: &UserDatabase,
     extensions: &extensions::LoadedExtensions,
@@ -117,8 +107,6 @@ pub fn build_catalog_fetcher(
     CatalogFetcher::new(HttpClient::new(), open_catalog_store(user), readers)
 }
 
-/// Collects the user provider declarations from loaded extensions and merges
-/// them with the bundled declaration by id.
 pub fn build_provider_set(
     extensions: &extensions::LoadedExtensions,
 ) -> (ProviderSet, Vec<ProviderError>) {
@@ -182,7 +170,6 @@ pub fn extension_config_keys(extensions: &extensions::LoadedExtensions) -> Vec<K
     extensions::config_keys(extensions)
 }
 
-/// Builds a decision provider for one declaration.
 pub fn build_decision_provider(
     declaration: provider::ProviderDeclaration,
     credentials: CredentialStore,
@@ -198,10 +185,6 @@ pub fn build_login_registry(credentials: CredentialStore) -> LoginRegistry {
     LoginRegistry::with_openai(build_openai_login(credentials))
 }
 
-/// The configuration write capability. It is the only public constructor of a
-/// write-capable configuration handle. The frontend supplies its own keys; the
-/// composition root assembles them with the engine's. Scope choice is frontend
-/// policy: every write through the returned writer takes an explicit scope.
 pub async fn open_configuration_writer(
     project: ProjectDatabase,
     user: UserDatabase,
@@ -212,7 +195,6 @@ pub async fn open_configuration_writer(
     ConfigurationWriter::open(project.database, user.database, keys, configuration_families()).await
 }
 
-/// The typed project-grant store over the shared project connection.
 pub fn open_project_grants(project: ProjectDatabase) -> approval::ProjectGrantStore {
     approval::ProjectGrantStore::new(project.database)
 }
@@ -378,10 +360,6 @@ pub fn load_skill(
     skills::load_skill(workspace_root, home, name)
 }
 
-/// Lists the workspace's sessions for the picker, newest first, without
-/// loading full histories or creating files.
-/// Opens a session for reading without ownership: the child view reads a
-/// running child's records while its runner keeps the ownership guard.
 pub fn session_exists(workspace_root: &Path, id: &SessionId) -> bool {
     sessions_directory(workspace_root)
         .join(format!("{}.db", id.as_str()))
@@ -423,8 +401,6 @@ pub async fn read_research_passage(
     research::read_retained_passage(workspace_root, run_id, passage_id).await
 }
 
-/// Loads extensions over the shared project connection without opening a
-/// session. The composition root and the authoring checks use this entry.
 pub async fn load_extensions(
     workspace_root: &Path,
     home: &Path,

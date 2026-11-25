@@ -1,6 +1,3 @@
-//! Unified diff parsing. The transcript opens a diff view when a tool result's
-//! output is a unified diff; parsing is pure and tolerates partial input.
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineKind {
     Context,
@@ -31,7 +28,6 @@ pub struct Diff {
     pub files: Vec<FileDiff>,
 }
 
-/// Whether the text looks like a unified diff worth opening in the diff view.
 pub fn is_unified_diff(text: &str) -> bool {
     let mut has_header = false;
     let mut has_hunk = false;

@@ -1,5 +1,3 @@
-//! Commands: the gated registry and slash parsing.
-
 mod parse;
 mod registry;
 pub mod strings;

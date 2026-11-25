@@ -1,8 +1,3 @@
-//! The built-in agent catalog and coexisting backend views: code-owned
-//! definitions, no agent-definition files. Only this metadata enters the
-//! parent context; the agent prompt loads only in the child. A disabled agent
-//! stays listed so the caller can ask the user to enable it through `/config`.
-
 use crate::{configuration::Configuration, session_events::ChildAccess};
 
 use super::{
@@ -16,8 +11,6 @@ pub struct AgentDefinition {
     pub description: &'static str,
     pub access: ChildAccess,
     pub enabled_by_default: bool,
-    /// The built-in tool allowlist. Extension tools join a child registry at
-    /// assembly; the child's gate policy still constrains their effects.
     pub tools: &'static [&'static str],
 }
 
@@ -47,9 +40,6 @@ pub fn builtin(name: &str) -> Option<&'static AgentDefinition> {
     CATALOG.iter().copied().find(|agent| agent.name == name)
 }
 
-/// One agent entry in a delegation catalog: metadata with effective model or
-/// harness command and state, resolved from configuration. No prompt text
-/// crosses here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogEntry {
     pub backend: String,
@@ -61,17 +51,12 @@ pub struct CatalogEntry {
     pub enabled: bool,
 }
 
-/// Compact metadata for a non-default configured backend in the parent
-/// catalog, so the main agent knows what backends it can target in real time.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OtherBackendSummary {
     pub name: String,
     pub summary: String,
 }
 
-/// The parent-facing delegation catalog: full entries for the active default
-/// backend (or an explicit error when the configured default is missing or
-/// incomplete) plus a compact list of every other configured backend.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DelegationCatalog {
     pub default_backend: String,
@@ -165,13 +150,10 @@ pub fn parent_catalog(configuration: &Configuration) -> DelegationCatalog {
     }
 }
 
-/// The default backend's entries only.
 pub fn catalog_entries(configuration: &Configuration) -> Vec<CatalogEntry> {
     parent_catalog(configuration).default_entries
 }
 
-/// Every configured backend's entries with the active default backend first,
-/// for `/subtask` selection across coexisting backends.
 pub fn all_catalog_entries(configuration: &Configuration) -> Vec<CatalogEntry> {
     let builtins = builtin_entries(configuration);
     let externals: Vec<CatalogEntry> = external_entries(configuration)

@@ -67,7 +67,6 @@ fn approval_arrows_move_to_an_allow_scope() {
         &mut state,
         Event::Engine(EngineMessage::Approval { request: approval_request(), answer: answer_tx }),
     );
-    // deny is last; three ups reach "allow once".
     update(&mut state, Event::Input(Input::Key(Key::Up)));
     update(&mut state, Event::Input(Input::Key(Key::Up)));
     update(&mut state, Event::Input(Input::Key(Key::Up)));

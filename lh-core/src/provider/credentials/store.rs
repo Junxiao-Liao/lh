@@ -52,8 +52,6 @@ impl std::error::Error for CredentialError {
     }
 }
 
-/// The user credential store over `auth.db`. Rows key by provider id and auth
-/// method; the file's owner-only permissions protect the secret columns.
 #[derive(Clone)]
 pub struct CredentialStore {
     database: LazyDatabase,

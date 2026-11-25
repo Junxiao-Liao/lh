@@ -1,8 +1,3 @@
-//! The `subagent` tool: delegates one task to a built-in or external harness
-//! child session. Backends coexist: omitting `backend` uses `subagents.backend`
-//! (or the child's stored backend on continuation), while passing `backend`
-//! targets any configured backend in real time under normal spawn approvals.
-
 use std::sync::Arc;
 
 use rust_i18n::t;

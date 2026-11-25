@@ -1,7 +1,3 @@
-//! Project workflow trust: the same one-time decision as project extensions,
-//! keyed by a workflow-prefixed name and the source hash so an edit re-prompts.
-//! User-owned scripts never pass through here.
-
 use sha2::{Digest, Sha256};
 
 use crate::{extensions::TrustDecider, store::TimestampMs};
@@ -18,9 +14,6 @@ pub fn source_hash(source: &str) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-/// Returns whether the project script may load: already trusted, or the
-/// decider approves and the trust row is recorded. A refused decision loads
-/// nothing and is not recorded.
 pub async fn ensure_trusted(
     store: &crate::extensions::manifest::TrustStore,
     decider: &dyn TrustDecider,

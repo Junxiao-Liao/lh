@@ -1,6 +1,3 @@
-//! Shared fixture state: a workspace with configuration, a parent session,
-//! a scripted gate and a child registry wired to the fixture ACP agent.
-
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -55,8 +52,6 @@ impl lh_core::EventSink for RecordingSink {
     }
 }
 
-/// A scripted answerer: pops the next answer and records every prompt it
-/// saw. An empty script fails the check instead of answering silently.
 pub struct ScriptedAnswerer {
     answers: Mutex<VecDeque<Answer>>,
     pub prompts: Mutex<Vec<(String, String)>>,
@@ -180,7 +175,6 @@ impl Fixture {
             .unwrap()
     }
 
-    /// The spawn call entry the gate audits against.
     pub async fn call_entry(&self, database: &SessionDatabase) -> EntryOrdinal {
         EntryTree::new(database)
             .append(
@@ -197,8 +191,6 @@ impl Fixture {
         std::env::current_exe().unwrap().display().to_string()
     }
 
-    /// Configuration writes declaring one named external entry without changing
-    /// `subagents.backend`. The pidfile and marker travel through the entry's env.
     pub fn entry_writes(&self, name: &str, profile: &str, marker: &str) -> Vec<(String, String)> {
         let pidfile = self.root.join(format!("agent-{name}-{profile}.pid"));
         vec![
@@ -224,8 +216,6 @@ impl Fixture {
         ]
     }
 
-    /// Configuration writes declaring the fixture entry and selecting it as
-    /// `subagents.backend`.
     pub fn external_writes(&self, profile: &str) -> Vec<(String, String)> {
         let mut writes = vec![("subagents.backend".to_owned(), "fixture".to_owned())];
         writes.extend(self.entry_writes("fixture", profile, "entry-env"));
@@ -341,8 +331,6 @@ impl lh_core::testing::sandbox::AccessGrants for NoGrants {
     }
 }
 
-/// Waits until the fixture adapter process is gone; the SDK kills the
-/// process group when the connection closes.
 pub async fn process_gone(pidfile: &PathBuf) -> bool {
     let Ok(text) = std::fs::read_to_string(pidfile) else {
         return false;

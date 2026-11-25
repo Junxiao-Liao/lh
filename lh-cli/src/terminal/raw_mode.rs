@@ -1,7 +1,3 @@
-//! The terminal mode boundary: raw mode, the alternate screen, bracketed
-//! paste and focus reporting. The guard restores every mode on drop, including
-//! on panic, so a crash never leaves the user's shell in raw mode.
-
 use std::io::{self, Stdout, Write};
 
 use crossterm::{

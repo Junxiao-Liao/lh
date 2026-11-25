@@ -1,7 +1,3 @@
-//! The pure app transitions: an event mutates in-memory state and returns the
-//! I/O effects to execute. Overlays capture input first; otherwise the keymap
-//! and composer handle it. Engine messages update the transcript and overlays.
-
 use lh_core::{Answer, ApprovalMode, AutoStudy, SessionEvent, ToolOutcome, WriteScope};
 use rust_i18n::t;
 
@@ -563,7 +559,6 @@ fn upsert_child(children: &mut Vec<lh_core::ChildSummary>, child: lh_core::Child
     }
 }
 
-/// The footer spans background tasks and child runs, tasks first.
 pub fn footer_count(session: &SessionState) -> usize {
     session.tasks.len() + session.children.len()
 }
@@ -1259,8 +1254,6 @@ fn handle_menu(state: &mut AppState, key: Key) -> Vec<Effect> {
                 (MenuKind::Commands, Some(name)) => {
                     let name = name.trim_start_matches('/').to_owned();
                     session.composer.clear();
-                    // A text-argument command takes free-form input: the menu
-                    // hands its name to the composer instead of executing.
                     if commands::find(&name)
                         .is_some_and(|command| command.args == commands::ArgShape::Text)
                     {
@@ -1498,9 +1491,6 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
     }
 }
 
-/// Shift+Tab: cycle the permission mode and write it to project configuration
-/// immediately. Entering auto is gated by the reviewer model and the study
-/// offer; a running study pass is canceled first.
 fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
     let mut effects = Vec::new();
     if let StudyPhase::Learning { session } = &state.study {
@@ -1530,8 +1520,6 @@ fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
     effects
 }
 
-/// Starts the guided study pass as a visible ordinary turn. The previous mode
-/// stays active until a turn ends with memory entries.
 fn start_study(state: &mut AppState, session: String) -> Vec<Effect> {
     if !state.reviewer_model_configured {
         state.status_message = Some(t!(mode_strings::NEEDS_REVIEWER_MODEL).to_string());
@@ -1551,8 +1539,6 @@ fn start_study(state: &mut AppState, session: String) -> Vec<Effect> {
     vec![Effect::Submit { session, text: prompt }]
 }
 
-/// The mode keybinding writes project scope directly, bypassing the /config
-/// scope choice; the status line and header pick the value up after the write.
 fn write_mode(state: &mut AppState, mode: ApprovalMode) -> Effect {
     state.status_message = Some(t!(mode_strings::SWITCHED, mode = mode.as_str()).to_string());
     Effect::WriteSetting {
@@ -1580,7 +1566,6 @@ fn notify(state: &mut AppState, kind: NoticeKind, message: String) -> Vec<Effect
     }
 }
 
-/// Builds the provider choices for the login flow from declarations.
 pub fn provider_choices(declarations: &[lh_core::ProviderDeclaration]) -> Vec<ProviderChoice> {
     let mut choices: Vec<ProviderChoice> = declarations
         .iter()

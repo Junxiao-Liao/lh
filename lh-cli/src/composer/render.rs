@@ -1,7 +1,3 @@
-//! Composer rendering: the prompt glyph, the editable buffer with a visible
-//! cursor, and a queued-input marker. The cursor is reverse video so focus is
-//! visible without relying on color alone.
-
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

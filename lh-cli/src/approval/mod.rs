@@ -1,6 +1,3 @@
-//! Approvals: the interactive answerer bridge, the deny-first modal state and
-//! its rendering.
-
 mod answerer;
 mod render;
 mod strings;

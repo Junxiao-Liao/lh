@@ -1,7 +1,5 @@
 use super::entry::MemoryEntry;
 
-/// The generated index: one line per entry plus a report line per omitted
-/// entry. Empty text means the session has no project memory to inject.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MemoryIndex {
     pub text: String,
@@ -13,17 +11,12 @@ impl MemoryIndex {
     }
 }
 
-/// An entry the scan could not use, reported by path so the user can correct
-/// the file without the index breaking.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OmittedEntry {
     pub path: String,
     pub reason: String,
 }
 
-/// Renders the index in path order: title link, type, absolute updated date
-/// and the one-line hook, then the omission report. ASCII separators keep the
-/// injected text terminal-stable.
 pub fn render_index(entries: &[MemoryEntry], omitted: &[OmittedEntry]) -> MemoryIndex {
     let mut ordered: Vec<&MemoryEntry> = entries.iter().collect();
     ordered.sort_by(|a, b| a.path.cmp(&b.path));

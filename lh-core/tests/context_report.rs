@@ -1,9 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! The /context view: sections and free space computed locally, the last
-//! reported usage as baseline with an estimated trailing change, unknown
-//! windows unavailable, and no network request or mutation.
-
 use std::{
     collections::VecDeque,
     fs,
@@ -171,7 +167,6 @@ async fn the_baseline_wins_and_the_trailing_change_is_estimated() {
     let report = runner.context_report().await.unwrap();
     let baseline = report.baseline.expect("a reported baseline");
     assert_eq!(baseline.reported, usage());
-    // The assistant answer and boundary landed after the measured request.
     assert!(baseline.trailing_estimate > 0);
     assert_eq!(
         report.total_estimated,
@@ -212,7 +207,6 @@ async fn absent_sections_are_shown_as_absent() {
     assert!(!section(ContextSectionKind::Guidance).present);
     assert!(!section(ContextSectionKind::MemoryIndex).present);
     assert!(!section(ContextSectionKind::Plan).present);
-    // The built-in tool set rides the first request even without conversation.
     assert!(section(ContextSectionKind::ToolSchemas).present);
     assert!(section(ContextSectionKind::ToolSchemas).estimated_tokens > 0);
     assert!(!section(ContextSectionKind::Conversation).present);
@@ -263,7 +257,6 @@ async fn the_view_makes_no_request_and_mutates_nothing() {
         .len();
     assert_eq!(entries_before, entries_after);
 
-    // A fresh session gains no context bracket from a read-only view.
     let other = Fixture::new();
     let runner = other.runner(StubProvider::new(vec![])).await;
     runner.context_report().await.unwrap();
@@ -285,7 +278,6 @@ async fn a_zero_report_is_still_a_baseline() {
         .unwrap();
     runner.run_turns(&mut clock(20)).await.unwrap();
     let report = runner.context_report().await.unwrap();
-    // A zero report is still a report: the baseline holds with zero tokens.
     assert!(report.baseline.is_some());
     assert!(report.total_estimated > 0);
 }

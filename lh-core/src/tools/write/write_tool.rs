@@ -21,9 +21,6 @@ use crate::{
     },
 };
 
-/// Whole-file writes: creation of a new file, or replacement of a file the
-/// model read in full at its current revision. Targeted changes belong to the
-/// edit tool.
 pub struct WriteTool {
     workspace_root: PathBuf,
     session_id: String,

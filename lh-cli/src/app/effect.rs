@@ -1,6 +1,3 @@
-//! The effect vocabulary: the I/O the pure transitions request. The loop
-//! executes each effect against the engine and the core stores.
-
 use lh_core::WriteScope;
 
 use crate::config::GrantEntry;
@@ -13,8 +10,6 @@ pub enum Effect {
     NewSession,
     CloseSession { id: String },
     WriteConfig { key: String, value: String, scope: WriteScope },
-    /// A keybinding or study-pass write: refreshes state without opening the
-    /// configuration surface.
     WriteSetting { key: String, value: String, scope: WriteScope },
     DismissAutoStudy,
     LoadMemoryPresence { session: String },
@@ -36,7 +31,6 @@ pub enum Effect {
     RequestCompaction { session: String, instructions: Option<String> },
     BackgroundCommand { session: String },
     LoadTaskOutput { session: String, task_id: lh_core::TaskId },
-    /// Start a turn for an idle session when a notification or input waits.
     EnsureTurn { session: String },
     LoadFiles { prefix: String },
     Notify { message: String },

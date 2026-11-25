@@ -1,7 +1,3 @@
-//! Maps crossterm events onto the input vocabulary. Key releases are ignored
-//! so terminals that report press and release (Kitty protocol) do not double
-//! every keystroke.
-
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use super::key::{Input, Key};

@@ -1,8 +1,3 @@
-//! The ACP client runner: one adapter host process per active external
-//! child, spawned and supervised by the SDK, negotiated v2-preferred with
-//! v1 fallback by response shape. The adapter never runs inside the session
-//! guest; its credentials come from the entry's env, never lh's store.
-
 use std::{
     path::PathBuf,
     sync::{Arc, atomic::AtomicBool},
@@ -35,14 +30,11 @@ pub struct ExternalTurnRequest {
     pub entry: ExternalEntry,
     pub workspace_root: PathBuf,
     pub task: String,
-    /// The harness's native session id from a previous run; a continuation
-    /// reattaches through the negotiated version's load/resume path.
     pub native_session_id: Option<String>,
     pub child_id: SessionId,
     pub call_entry: EntryOrdinal,
     pub gate: Arc<ApprovalGate>,
     pub interrupt: Arc<AtomicBool>,
-    /// Receives the native session id as soon as the harness session opens.
     pub native_id: tokio::sync::watch::Sender<Option<String>>,
 }
 
@@ -69,9 +61,6 @@ struct TurnContext {
     outcome: tokio::sync::watch::Sender<Option<ExternalTurnOutput>>,
 }
 
-/// Runs one external child turn. The adapter process lives only for this
-/// call: an idle child holds no process. Every failure fails closed with the
-/// partial report, never an invented completion.
 pub async fn run_turn(request: ExternalTurnRequest) -> ExternalTurnOutput {
     let (outcome, mut outcome_receiver) = tokio::sync::watch::channel(None);
     let context = Arc::new(TurnContext {
@@ -238,8 +227,6 @@ impl ConnectTo<Agent> for ExternalClientV2 {
 }
 
 impl TurnContext {
-    /// Routes one harness permission request through the parent gate. The
-    /// gate's mode transforms apply; no grant is stored for foreign options.
     async fn authorize(&self, title: String, description: String) -> bool {
         let action = Action::ExternalPermission(ExternalPermissionAction {
             agent: self.entry_name.clone(),

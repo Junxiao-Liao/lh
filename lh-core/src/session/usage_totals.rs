@@ -1,7 +1,3 @@
-//! Pure session usage aggregation: totals per request kind, the cached share
-//! and the session-average output rate. Missing telemetry stays unavailable:
-//! rows without reported usage join no token sum and no rate.
-
 use super::usage_store::RequestUsage;
 use crate::session_events::RequestKind;
 

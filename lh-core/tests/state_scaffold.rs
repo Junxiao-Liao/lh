@@ -1,9 +1,3 @@
-//! Acceptance tests for roadmap step 1.1: the project state scaffold.
-//!
-//! Run with `cargo test -p lh-core --test state_scaffold -- --nocapture
-//! --test-threads=1` to see the tree listing and `git status` output each test
-//! prints.
-
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;

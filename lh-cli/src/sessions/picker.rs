@@ -1,7 +1,3 @@
-//! The session picker: search titles, ids and first-message previews without
-//! loading full histories. A child session opens only by explicit id, so the
-//! picker lists parents (all sessions are parents until 2.7 adds children).
-
 use lh_core::SessionListing;
 
 use crate::selection::Selection;

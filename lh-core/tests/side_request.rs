@@ -1,9 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Side requests: a display-only answer mid-turn, no session entries or
-//! request changes, auxiliary usage attribution, and cancellation that keeps
-//! the usage spent so far.
-
 use std::{
     collections::VecDeque,
     fs,

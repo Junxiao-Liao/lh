@@ -1,7 +1,3 @@
-//! The session bridge: owns a runner, admits input, runs turns on a task and
-//! forwards live events and turn outcomes to the app loop. An idle session has
-//! no turn task; interruption requests the shared flag.
-
 use std::{
     path::Path,
     sync::{
@@ -76,9 +72,6 @@ impl SessionBridge {
         self.interrupt.request();
     }
 
-    /// Start a turn when none runs and input or a task notification waits.
-    /// Background completion admits its notification durably; this drains it
-    /// without the user typing, closing the race with a turn just ending.
     pub async fn ensure_turn(&self) {
         if self.turn_running.load(Ordering::SeqCst) {
             return;
@@ -95,8 +88,6 @@ impl SessionBridge {
         }
     }
 
-    /// Admits input durably and starts a turn task when none is running. Input
-    /// admitted mid-turn is claimed by the running loop at its next boundary.
     pub async fn submit(&self, text: &str) -> Result<(), String> {
         self.submit
             .submit(text, now_ms())

@@ -1,7 +1,3 @@
-//! The OpenAI subscription login against a local OAuth stub: dynamic
-//! registration, state and PKCE, a JWKS-validated ID token, transparent refresh
-//! with rotation, revocation, and no leftover callback listener.
-
 use std::{
     net::TcpStream,
     sync::{Arc, Mutex},

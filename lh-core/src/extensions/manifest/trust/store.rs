@@ -50,8 +50,6 @@ impl TrustStore {
         Self { database }
     }
 
-    /// A project extension is trusted only for the exact source it was approved
-    /// with; a changed hash is untrusted.
     pub async fn is_trusted(&self, name: &str, source_hash: &str) -> Result<bool, TrustError> {
         let Some(mut db) = self
             .database

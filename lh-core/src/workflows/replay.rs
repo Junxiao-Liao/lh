@@ -1,7 +1,3 @@
-//! Pure replay decisions: resume walks the stored child starts in order, a
-//! matching digest returns the stored report, and the first mismatch re-runs
-//! that child and every child after it.
-
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 
@@ -24,10 +20,6 @@ pub fn decide(replay: &[WorkflowChildRecord], cursor: i64, digest: &str) -> Repl
     }
 }
 
-/// The digest covers everything that fixes the child's request: backend,
-/// agent, prompt, resolved model (or harness command) and output schema.
-/// Labels and phase headings are presentation and do not invalidate a stored
-/// child.
 pub fn prompt_digest(
     backend: &str,
     agent: &str,

@@ -1,7 +1,3 @@
-//! The subtask report entry payload: a user-initiated delegation's result as
-//! parent history. It renders into the next request as a user-role message
-//! carrying the task and the report; the child transcript never crosses.
-
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -33,8 +29,6 @@ pub fn payload_subtask_report(payload: &str) -> Result<SubtaskReport, serde_json
     serde_json::from_str(payload)
 }
 
-/// The user-role message a recorded subtask report renders into: the task and
-/// the bounded report, never the child transcript.
 pub fn render_subtask_report(report: &SubtaskReport) -> String {
     let mut text = format!(
         "Subtask {} ({}) - {}\nTask: {}\nReport: {}",

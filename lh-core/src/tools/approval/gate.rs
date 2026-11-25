@@ -95,8 +95,6 @@ impl ApprovalGate {
         self
     }
 
-    /// The live configuration the gate resolves the permission mode from on
-    /// every authorization, so a mode switch applies without reassembly.
     pub fn with_configuration(mut self, configuration: SharedConfiguration) -> Self {
         self.configuration = configuration;
         let current = self.mode();
@@ -112,8 +110,6 @@ impl ApprovalGate {
         self
     }
 
-    /// The child tool policy, checked before any mode transform: yolo removes
-    /// review, not policy. A child gate is assembled with its explicit policy.
     pub fn with_policy(mut self, policy: ToolPolicy) -> Self {
         self.policy = policy;
         self
@@ -123,9 +119,6 @@ impl ApprovalGate {
         Approver::new(self)
     }
 
-    /// Take the pending non-blocking notices a yolo run produced (a lost audit
-    /// record). The turn loop drains them onto the tool result so the user sees
-    /// them; no other mode produces notices here.
     pub fn drain_notices(&self) -> Vec<String> {
         std::mem::take(
             &mut *self
@@ -311,9 +304,6 @@ impl ApprovalGate {
         }
     }
 
-    /// A failed review is retried with exponential backoff; an exhausted
-    /// schedule fails closed with a notice naming the broken reviewer model,
-    /// never a silent rejection the user cannot see.
     async fn review_with_retries(
         &self,
         request: &ReviewRequest<'_>,
@@ -474,9 +464,6 @@ impl ApprovalGate {
         }
     }
 
-    /// A write under the workspace's `.agents/` in the bundled release. The
-    /// guest mounts that tree read-only, so a write needs a reviewed grant and
-    /// only once/session scopes are offered.
     fn is_harness_state_write(&self, action: &Action) -> bool {
         if action.location() != ExecutionLocation::Sandbox {
             return false;
@@ -535,8 +522,6 @@ impl ApprovalGate {
         let scopes: &[GrantScope] = if !grant_key.is_ok() {
             &[GrantScope::Once]
         } else if self.is_harness_state_write(action) {
-            // A project-scope row would persist in the very database the guest
-            // is asking to write and outlive the review.
             &[GrantScope::Once, GrantScope::Session]
         } else if matches!(action, Action::WorkflowFanout(_)) {
             &[GrantScope::Once, GrantScope::Project]

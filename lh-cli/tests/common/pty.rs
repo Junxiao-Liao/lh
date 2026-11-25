@@ -9,8 +9,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// A pseudo-terminal hosting a child process, so the TUI sees a real terminal
-/// on stdin and stdout. Unix-only measurement machinery.
 pub struct Pty {
     master: i32,
     child: Child,
@@ -80,7 +78,6 @@ impl Pty {
         Ok(())
     }
 
-    /// Reads whatever output is available within the window.
     pub fn read_for(&mut self, window: Duration) -> String {
         let deadline = Instant::now() + window;
         let mut output = Vec::new();
@@ -117,7 +114,6 @@ impl Drop for Pty {
     }
 }
 
-/// Strips ANSI escape sequences so assertions can match visible text.
 pub fn strip_ansi(text: &str) -> String {
     let mut result = String::new();
     let mut chars = text.chars().peekable();

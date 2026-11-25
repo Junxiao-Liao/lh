@@ -1,7 +1,3 @@
-//! The language-model reviewer: renders the limited review context, asks the
-//! configured model for an ALLOW/REVIEW verdict and parses it. Any provider
-//! failure or unparseable output fails closed.
-
 use std::sync::Arc;
 
 use crate::provider::{ModelMessage, ModelRequest, Provider};

@@ -1,7 +1,3 @@
-//! The composer's completion menu: a filtered selection over either the
-//! command registry or workspace files. Opening and closing live in the app;
-//! this module holds the menu value and its filtering.
-
 use crate::selection::Selection;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

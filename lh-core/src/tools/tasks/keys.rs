@@ -1,8 +1,3 @@
-//! The `bash.background.*` configuration keys, owned beside the registry that
-//! reads them. The cap bounds concurrent background tasks in the owning
-//! process; excess starts queue in admission order. The stall threshold is the
-//! output-idle time after which a prompt-like tail earns an advisory notice.
-
 use rust_i18n::t;
 
 use crate::configuration::{ConfigurationKey, KeyEntry};

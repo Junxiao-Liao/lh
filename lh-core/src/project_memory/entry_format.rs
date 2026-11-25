@@ -33,9 +33,6 @@ impl std::fmt::Display for FormatError {
     }
 }
 
-/// Parses the fixed frontmatter-and-body entry format. Values are single
-/// `key: value` lines; anything else is a format error reported by the caller
-/// with the entry's path.
 pub fn parse(path: &str, text: &str) -> Result<MemoryEntry, FormatError> {
     let normalized = text.strip_prefix('\u{feff}').unwrap_or(text).replace("\r\n", "\n");
     let mut lines = normalized.lines();
@@ -115,8 +112,6 @@ pub fn parse(path: &str, text: &str) -> Result<MemoryEntry, FormatError> {
     })
 }
 
-/// Renders the canonical entry file: fixed field order, one blank line before
-/// the body, one trailing newline.
 pub fn render(entry: &MemoryEntry) -> String {
     format!(
         "---\ntitle: {}\ntype: {}\nhook: {}\ncreated: {}\nupdated: {}\nsource: {}\n---\n\n{}\n",

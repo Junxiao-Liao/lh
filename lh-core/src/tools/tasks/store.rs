@@ -13,8 +13,6 @@ use crate::{
     store::{SessionDatabase, TimestampMs, failure},
 };
 
-/// The durable record of one background task. The process is not durable: a
-/// record left active by a dead owner is reconciled to interrupted on resume.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaskRecord {
     pub task_id: TaskId,
@@ -31,8 +29,6 @@ pub struct TaskRecord {
 }
 
 impl TaskRecord {
-    /// The footer label: a monitor is shown by description, a background
-    /// command by its command line.
     pub fn label(&self) -> String {
         self.description
             .clone()
@@ -100,7 +96,6 @@ impl TaskStore {
         row.map(TryInto::try_into).transpose()
     }
 
-    /// Active tasks newest first, for the footer and the queue.
     pub async fn active(&self) -> Result<Vec<TaskRecord>, BackgroundTaskError> {
         let mut db = self.database.db();
         let rows = BackgroundTaskRow::all()
@@ -177,8 +172,6 @@ impl TaskStore {
         Ok(())
     }
 
-    /// A fresh owner reconciles records left active by a dead process: the
-    /// process is gone, so the tasks are interrupted, never silently running.
     pub async fn reconcile_interrupted(
         &self,
         now: TimestampMs,

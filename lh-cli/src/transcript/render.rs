@@ -1,7 +1,3 @@
-//! Transcript rendering: each block becomes styled lines, cached by content
-//! signature and width so completed blocks are not re-laid-out on every token.
-//! Only the blocks intersecting the viewport are rendered.
-
 use std::collections::HashMap;
 
 use ratatui::{
@@ -37,7 +33,6 @@ impl RenderCache {
     }
 }
 
-/// The visible transcript lines for a viewport, honoring the scroll offset.
 pub fn render_viewport(
     transcript: &super::model::Transcript,
     width: usize,

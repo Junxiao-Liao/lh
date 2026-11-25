@@ -1,7 +1,3 @@
-//! The compaction summary record: its stored payload, lineage and the
-//! model-facing rendering. The payload names the covered span so the original
-//! records stay retrievable and a later pass can chain lineage.
-
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 

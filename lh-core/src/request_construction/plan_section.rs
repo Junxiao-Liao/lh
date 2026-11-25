@@ -3,8 +3,6 @@ use rust_i18n::t;
 use super::strings::PLAN_SECTION;
 use crate::session_plan::PlanEntry;
 
-/// The plan prefix section: the stored checklist rendered exactly, so the
-/// model sees the same list the user edits.
 pub fn render_plan_section(entries: &[PlanEntry]) -> String {
     let mut section = t!(PLAN_SECTION).to_string();
     for entry in entries {

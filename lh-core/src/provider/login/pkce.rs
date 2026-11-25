@@ -1,5 +1,3 @@
-//! PKCE (S256) and the random state/nonce values for one authorization attempt.
-
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::RngCore;
 use sha2::{Digest, Sha256};
@@ -20,7 +18,6 @@ pub fn generate() -> Pkce {
     }
 }
 
-/// A fresh random base64url token of `bytes` random bytes.
 pub fn random_token(bytes: usize) -> String {
     let mut buffer = vec![0u8; bytes];
     rand::thread_rng().fill_bytes(&mut buffer);

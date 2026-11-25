@@ -42,7 +42,6 @@ pub struct CachedCatalog {
     pub entries: Vec<ModelEntry>,
 }
 
-/// The cached model catalogs in the user configuration database.
 #[derive(Clone)]
 pub struct CatalogStore {
     database: LazyDatabase,

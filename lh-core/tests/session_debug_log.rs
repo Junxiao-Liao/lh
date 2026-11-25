@@ -434,7 +434,6 @@ async fn log_survives_resume_and_records_mode_changes_without_idle_worker() {
                 configuration.clone(),
             )
             .await;
-        // Idle runner before any event creates no log file and spawns no worker.
         assert!(!active_log_path(&fixture.output_dir()).exists());
 
         runner.submit("hello", now()).await.unwrap();
@@ -481,8 +480,6 @@ async fn log_survives_resume_and_records_mode_changes_without_idle_worker() {
 #[tokio::test]
 async fn write_failure_never_fails_a_turn() {
     let fixture = Fixture::new("failure");
-    // Place a regular file where the session output directory should be created,
-    // forcing all log writes to fail with an I/O error.
     fs::write(fixture.output_dir(), b"not a directory").unwrap();
 
     let writer = fixture.open_writer().await;

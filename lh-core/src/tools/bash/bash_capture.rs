@@ -1,8 +1,3 @@
-//! The shared output accumulator behind a running command: a bounded tail,
-//! the complete-output spool and the growth clock the stall watchdog reads.
-//! Host reader threads and the guest exec loop append through the same type
-//! so a task handle can snapshot either execution location uniformly.
-
 use std::{
     path::Path,
     time::{Duration, Instant},
@@ -21,8 +16,6 @@ pub struct OutputCapture {
     last_emit: Instant,
 }
 
-/// A point-in-time view of a running command's output, taken under the
-/// capture lock without blocking the readers.
 #[derive(Clone, Debug)]
 pub struct CaptureSnapshot {
     pub window: Vec<u8>,
@@ -45,8 +38,6 @@ impl OutputCapture {
         }
     }
 
-    /// A background task spools from its first byte, so its output file is
-    /// complete and cursor-readable even while the command runs.
     pub fn with_spool(limits: OutputLimits, spool: OutputSpool) -> Self {
         Self {
             spool: Some(spool),
@@ -68,9 +59,6 @@ impl OutputCapture {
         self.last_write = Instant::now();
     }
 
-    /// Complete the spool from the retained window when overflow has not
-    /// already opened one: detaching a foreground command must leave a
-    /// cursor-readable file holding every byte produced so far.
     pub fn ensure_spool(&mut self, spool_path: &Path) {
         if self.spool.is_none() && !self.spool_failed {
             self.open_spool(spool_path);
@@ -87,7 +75,6 @@ impl OutputCapture {
         }
     }
 
-    /// The live tail window when a progress interval has elapsed.
     pub fn progress_window(&mut self) -> Option<String> {
         if self.last_emit.elapsed() < PROGRESS_INTERVAL {
             return None;
@@ -119,7 +106,6 @@ impl OutputCapture {
         }
     }
 
-    /// Take the accumulated output for the final run record.
     pub fn finish(&mut self, limits: OutputLimits) -> (OutputTail, Option<OutputSpool>, bool) {
         (
             std::mem::replace(&mut self.tail, OutputTail::new(limits)),

@@ -1,8 +1,3 @@
-//! Centralized retry/backoff policy. The delay is deterministic capped
-//! exponential backoff; the caller adds jitter and decides whether an error is
-//! retryable. A second authentication failure is never retried blindly — the
-//! request layer refreshes once and then surfaces the failure.
-
 #[derive(Clone, Copy, Debug)]
 pub struct RetryPolicy {
     pub max_attempts: u32,
@@ -21,8 +16,6 @@ impl Default for RetryPolicy {
 }
 
 impl RetryPolicy {
-    /// The backoff delay before retry `attempt` (1-based): base * 2^(attempt-1),
-    /// capped.
     pub fn delay_ms(self, attempt: u32) -> u64 {
         let exponent = attempt.saturating_sub(1).min(20);
         let scaled = self.base_ms.saturating_mul(1u64 << exponent);

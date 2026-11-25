@@ -1,13 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Delegation checks: a foreground child completes with its report and usage,
-//! a background child admits its completion to the parent, continuation reuses
-//! the child, the concurrency cap queues in admission order, Ctrl+B detaches
-//! without a restart, an interrupt admits nothing, dead records reconcile, a
-//! read-only child cannot write, an oversized report spools, and a child's own
-//! background task drives its next turn. Children run against a local stub
-//! provider through the real auxiliary-model factory.
-
 mod stub;
 
 use std::{
@@ -699,13 +691,11 @@ async fn a_read_only_child_cannot_write() {
         .map(|entry| serde_json::from_str(&entry.payload).unwrap())
         .collect();
     assert_eq!(results.len(), 2);
-    // The allowlist keeps `write` out of the child registry entirely.
     assert_eq!(
         results[0].execution_outcome,
         lh_core::testing::tools::ExecutionOutcome::Rejected
     );
     assert_eq!(results[0].bounded_output.as_deref(), Some("unknown tool write"));
-    // The gate policy denies a mutating command before any review.
     assert_eq!(
         results[1].execution_outcome,
         lh_core::testing::tools::ExecutionOutcome::Rejected
@@ -768,8 +758,6 @@ async fn a_childs_background_task_drives_its_next_turn() {
         bash_result.execution_outcome,
         lh_core::testing::tools::ExecutionOutcome::Running
     );
-    // The completion notification is child history, and a request after it
-    // produced the next assistant message: the child drove its own next turn.
     let notification = entries
         .iter()
         .find(|entry| {
@@ -798,7 +786,6 @@ async fn an_unknown_child_id_is_not_a_child_and_an_unknown_agent_fails() {
         .unwrap_err();
     assert!(matches!(error, ChildSpawnError::Failed { .. }));
 }
-// ---- The subagent tool through the real engine and gate ----
 
 struct AllowAllReviewer;
 
@@ -996,7 +983,6 @@ async fn the_subagent_tool_runs_a_foreground_child_and_returns_its_report() {
     assert_eq!(child.status, TaskState::Completed);
     assert_eq!(child.model, "acme/m1");
     assert!(child.usage.is_some());
-    // The configured read-only model needs no spawn prompt.
     assert!(answerer.prompts.lock().unwrap().is_empty());
     assert!(entries.iter().any(|entry| {
         entry.kind == EntryKind::AssistantMessage

@@ -9,8 +9,6 @@ use super::{
 };
 use crate::store::{SessionDatabase, TimestampMs, failure};
 
-/// The session plan store: one ordered checklist per session, replaced as a
-/// whole list on each update. An empty list means the session has no plan.
 #[derive(Clone)]
 pub struct SessionPlan {
     database: SessionDatabase,
@@ -72,8 +70,6 @@ impl SessionPlan {
         Ok(())
     }
 
-    /// Copies this session's plan into another session's store. Fork and clone
-    /// call this when they copy session state; the source is left unchanged.
     pub async fn copy_to(
         &self,
         target: &SessionPlan,

@@ -1,8 +1,3 @@
-//! The `sandbox.*` configuration keys, owned beside the values they parse.
-//! The release variant decides whether the sandbox runs at all; these keys
-//! shape the guest when it does. Image, egress and limit changes apply at the
-//! next turn boundary; an image change recreates the VM.
-
 use rust_i18n::t;
 
 use crate::configuration::{ConfigurationKey, KeyEntry};
@@ -12,8 +7,6 @@ use super::strings::{
     INVALID_SANDBOX_COUNT, INVALID_SANDBOX_CPUS, INVALID_SANDBOX_EGRESS, INVALID_SANDBOX_IMAGE,
 };
 
-/// The built-in development image: coreutils, python, bash, git and friends.
-/// `sandbox.image` selects any user image in its place.
 pub const DEFAULT_IMAGE: &str = "mcr.microsoft.com/devcontainers/python:3.12-bookworm";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,8 +126,6 @@ impl ConfigurationKey for SandboxGitEmailKey {
     }
 }
 
-/// The resolved sandbox settings live in `settings.rs`; this file owns only
-/// the key definitions the composition root registers.
 pub fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<SandboxImageKey>(),

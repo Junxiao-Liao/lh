@@ -1,6 +1,5 @@
 use super::entry::{MemoryEntry, MemoryEntryType};
 
-/// One search hit: the index-line metadata, never a body.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchMatch {
     pub path: String,
@@ -10,8 +9,6 @@ pub struct SearchMatch {
     pub hook: String,
 }
 
-/// Case-insensitive lexical matching over title, hook, source and body, in
-/// path order, bounded to `limit` hits.
 pub fn search(entries: &[MemoryEntry], query: &str, limit: usize) -> Vec<SearchMatch> {
     let needle = query.to_lowercase();
     let mut ordered: Vec<&MemoryEntry> = entries.iter().collect();

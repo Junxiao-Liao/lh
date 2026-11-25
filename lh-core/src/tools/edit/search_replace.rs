@@ -23,8 +23,6 @@ impl BlockError {
     }
 }
 
-/// Parses aider-style delimiter blocks into exact replacements. The markers
-/// are whole lines; content between them is verbatim.
 pub fn parse_blocks(blocks: &str) -> Result<Vec<Replacement>, BlockError> {
     let mut replacements = Vec::new();
     let mut lines = blocks.lines().enumerate().peekable();

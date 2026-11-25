@@ -1,7 +1,3 @@
-//! Task footer and expanded-output rendering. The footer lists active tasks
-//! one line each, dropping the label before the status on narrow terminals;
-//! the expanded view shows a task's recent output read-only.
-
 use lh_core::{TaskState, TaskSummary};
 use ratatui::{
     style::{Modifier, Style},
@@ -53,8 +49,6 @@ fn status_glyph(state: TaskState) -> &'static str {
     }
 }
 
-/// The footer field below the composer: one line per active task, then one
-/// per child run; the selection spans both groups, tasks first.
 pub fn footer_lines(
     tasks: &[TaskSummary],
     children: &[lh_core::ChildSummary],
@@ -119,7 +113,6 @@ pub fn footer_lines(
     lines
 }
 
-/// The expanded read-only output view for one task.
 pub fn output_lines(
     task_id: &str,
     output: Option<&str>,

@@ -1,6 +1,3 @@
-//! The approval modal state. Focus starts on deny; arrows move between the
-//! grant scopes and Enter confirms the focused one. Nothing is typed to answer.
-
 use lh_core::{Action, Answer, ExecutionLocation, GrantScope, StoredGrantScope};
 use rust_i18n::t;
 
@@ -15,8 +12,6 @@ pub struct ApprovalView {
     pub action_line: String,
     pub location_line: String,
     pub reason_line: String,
-    /// Review content shown as a bounded body: a model-authored workflow's
-    /// script, or an external harness permission's description.
     pub review_body: Option<String>,
     pub selection: Selection,
     options: Vec<Answer>,
@@ -45,7 +40,6 @@ impl ApprovalView {
         options.push(Answer::Reject);
 
         let mut selection = Selection::new(labels);
-        // Focus starts on deny, the last option.
         for _ in 0..selection.len().saturating_sub(1) {
             selection.move_down();
         }

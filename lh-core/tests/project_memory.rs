@@ -21,7 +21,6 @@ use lh_core::{
     testing::tools::{ApprovalPrompt, FailClosedReviewer, UnavailableAnswerer},
 };
 
-// 2026-11-18T00:00:00Z; a fixed base keeps entry dates deterministic.
 const DAY_MS: i64 = 86_400_000;
 const BASE_MS: i64 = 1_794_960_000_000;
 
@@ -455,8 +454,6 @@ async fn direct_entry_edits_reach_the_next_request_and_rebuild() {
     runner.run_turns(&mut clock(BASE_MS + 110)).await.unwrap();
     let requests = provider.requests();
     assert!(requests[2].system.iter().any(|s| s.contains("hand-corrected hook")));
-    // The memory change invalidates the prefix from the memory section onward;
-    // the conversation before the new user message stays byte-identical.
     assert_eq!(
         requests[2].messages[..requests[1].messages.len()],
         requests[1].messages

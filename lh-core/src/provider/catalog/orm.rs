@@ -3,8 +3,6 @@ use toasty::schema::Model as _;
 
 use crate::store::TimestampMs;
 
-/// The cached catalog for one provider: when it was fetched and from where.
-/// Regenerable — a schema mismatch drops and refetches rather than migrating.
 #[derive(Debug, Model)]
 #[table = "model_catalog"]
 pub(super) struct ModelCatalogRow {
@@ -14,8 +12,6 @@ pub(super) struct ModelCatalogRow {
     pub(super) source_url: String,
 }
 
-/// One cached model entry. Thinking levels are an ordered opaque list stored as
-/// JSON; the style names how a format applies them.
 #[derive(Debug, Model)]
 #[table = "model_entry"]
 pub(super) struct ModelEntryRow {

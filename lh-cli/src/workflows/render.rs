@@ -1,6 +1,3 @@
-//! The `/workflow` overlay: the discovered-workflow selection, then the
-//! free-form arguments editor.
-
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

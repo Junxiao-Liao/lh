@@ -1,14 +1,3 @@
-//! The feature-boundary matrix. A feature reaches another feature only
-//! through a capability the composition root hands it, the owner's store API,
-//! or a published contract type — never through internals. Each feature owns
-//! its data types and error; a type imported by two features stays with its
-//! owner and is listed in `CONTRACTS`, not centralized into `store`. `store`
-//! and `project_state` are the shared foundation; `bootstrap` is the only
-//! module allowed to import every feature. `ALLOWED` lists capabilities and
-//! store APIs, `CONTRACTS` lists published contract types; any import not
-//! listed fails this check. Unit-test modules are exempt: they are not
-//! production edges.
-
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;

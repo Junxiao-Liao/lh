@@ -1,7 +1,3 @@
-//! Theme file parsing and validation. A project theme is a TOML table naming
-//! every semantic token; a missing token or unparseable color is an error the
-//! caller turns into a visible fallback, never a crash.
-
 use std::str::FromStr;
 
 use ratatui::style::Color;

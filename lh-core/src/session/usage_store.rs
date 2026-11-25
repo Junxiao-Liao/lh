@@ -1,6 +1,3 @@
-//! The request-usage store: one row per completed model request, queried for
-//! session totals and the last turn baseline. Computation stays in Rust.
-
 use rust_i18n::t;
 
 use super::{

@@ -1,6 +1,3 @@
-//! The event sink over a channel: non-blocking, so a slow frontend drops live
-//! events rather than stalling a turn. The durable record is unaffected.
-
 use lh_core::{EventSink, SessionEvent};
 use tokio::sync::mpsc;
 

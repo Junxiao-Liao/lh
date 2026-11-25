@@ -1,7 +1,3 @@
-//! The reviewer retry schedule: a failed review is retried with exponential
-//! backoff before the gate fails closed with a user-visible notice. Pure; the
-//! gate performs the sleeps.
-
 use std::time::Duration;
 
 pub(super) const MAX_RETRIES: usize = 3;

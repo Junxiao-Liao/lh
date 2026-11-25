@@ -1,8 +1,3 @@
-//! The child tool policy: read-only enforcement lives in the gate, before any
-//! mode transform, so neither the reviewer, a stored grant nor yolo can widen
-//! a read-only child. Missing policy fails closed at assembly: a child gate
-//! is always built with an explicit policy.
-
 use super::{
     action::Action,
     policy::GateOutcome,

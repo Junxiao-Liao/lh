@@ -95,8 +95,6 @@ pub fn from_run(
     }
 }
 
-/// A background, monitor or detached start: the command keeps running and the
-/// result carries the task facts instead of an exit.
 #[allow(clippy::too_many_arguments)]
 pub fn running(
     call: &ToolCall,
@@ -136,7 +134,6 @@ pub fn running(
     }
 }
 
-/// A background spawn that never ran: report its end directly.
 pub fn failed_start(
     call: &ToolCall,
     command: &str,
@@ -171,7 +168,6 @@ pub fn failed_start(
     result
 }
 
-/// A task query: the state plus the output served since the cursor.
 #[allow(clippy::too_many_arguments)]
 pub fn query(
     call: &ToolCall,

@@ -1,7 +1,3 @@
-//! The multiline composer editor: a char-addressed text buffer with cursor
-//! movement, history, undo and paste. Pure state; the app maps keys onto these
-//! operations and the renderer draws the buffer.
-
 #[derive(Clone, Debug)]
 struct Snapshot {
     lines: Vec<String>,
@@ -70,7 +66,6 @@ impl Editor {
         self.draft = None;
     }
 
-    /// Submits the current text into history and clears the buffer.
     pub fn submit(&mut self) -> String {
         let text = self.text();
         if !text.is_empty() {

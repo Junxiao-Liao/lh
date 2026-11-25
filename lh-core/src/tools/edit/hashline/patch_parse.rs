@@ -23,7 +23,6 @@ pub enum Op {
         line: u64,
         body: Vec<String>,
     },
-    /// `None` anchors at end of file (`PUT >$:`).
     InsertAfter {
         line: Option<u64>,
         body: Vec<String>,

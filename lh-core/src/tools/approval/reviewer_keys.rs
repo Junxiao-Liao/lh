@@ -1,7 +1,3 @@
-//! The reviewer configuration keys: the model the reviewer uses and its
-//! thinking effort. Auto mode requires the model to be configured; in manual
-//! mode an unset model defaults to the session model at assembly.
-
 use rust_i18n::t;
 
 use crate::{

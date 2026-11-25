@@ -1,8 +1,3 @@
-//! The child completion path: bound the final report, spool an oversized one
-//! into the child output directory, set the durable end state, emit the live
-//! event and admit the parent notification for a natural background end. An
-//! interrupted child records its state but admits nothing.
-
 use crate::{
     agents::{BUILTIN_BACKEND, ChildRunResult, ChildSpawnRequest, external},
     project_state::session_output_recorded_path,
@@ -161,8 +156,6 @@ async fn spool_report(
     })
 }
 
-/// The model-facing message a finished background child admits to the parent:
-/// the run facts and the bounded report, never the child transcript.
 pub fn child_notification(
     agent: &str,
     label: &str,

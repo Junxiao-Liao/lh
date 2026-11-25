@@ -63,8 +63,6 @@ impl Fixture {
         EntryTree::new(&database)
     }
 
-    /// The execution-mechanics checks run in allow_edits so commands follow
-    /// the ordinary reviewer path instead of manual's prompt-every-mutation.
     async fn allow_edits_configuration(&self) -> lh_core::SharedConfiguration {
         let home = self.root.join("home");
         fs::create_dir_all(&home).unwrap();

@@ -6,9 +6,6 @@ use std::{
 
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
-/// Serialization for the harness's file writers: one lock per resolved path,
-/// held until the in-flight write settles. It does not promise atomicity
-/// against unrelated writers.
 #[derive(Clone, Default)]
 pub struct PathWriteLocks {
     locks: Arc<Mutex<HashMap<PathBuf, Arc<AsyncMutex<()>>>>>,

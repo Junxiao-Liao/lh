@@ -1,9 +1,3 @@
-//! The decision-model reviewer: presents the review context as a fixed-option
-//! choice (allow / review) and maps the calibrated answer to a verdict. A
-//! decision model returns no reason; a refusal or a low-confidence allow
-//! escalates to the user. This is the cheap, fast backend the Decision Index
-//! benchmarks.
-
 use std::sync::Arc;
 
 use crate::provider::{DecisionChoice, DecisionModel, DecisionRequest, DecisionResponse};

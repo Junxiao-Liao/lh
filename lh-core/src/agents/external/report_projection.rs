@@ -1,9 +1,3 @@
-//! Pure projection of harness updates into the child's final report text.
-//! v1 chunks append; v2 chunks append per message id and whole-message
-//! upserts patch, clear or preserve the accumulated content. Thought chunks,
-//! tool output and replayed history never enter the report: the collector
-//! only applies updates once the prompt is sent.
-
 use std::collections::HashMap;
 
 use agent_client_protocol::{v1, v2};
@@ -29,7 +23,6 @@ fn v1_content_text(content: &v1::schema::ContentBlock) -> String {
     }
 }
 
-/// v2 agent-message text in first-seen message order, with snapshot patches.
 #[derive(Default)]
 pub struct V2TextProjection {
     order: Vec<v2::schema::MessageId>,
@@ -85,7 +78,6 @@ fn v2_content_text(content: &v2::schema::ContentBlock) -> String {
     }
 }
 
-/// The idle stop reason when the update reports foreground work idle.
 pub fn v2_idle_stop(update: &v2::schema::SessionUpdate) -> Option<Option<v2::schema::StopReason>> {
     match update {
         v2::schema::SessionUpdate::StateUpdate(v2::schema::StateUpdate::Idle(idle)) => {
@@ -95,8 +87,6 @@ pub fn v2_idle_stop(update: &v2::schema::SessionUpdate) -> Option<Option<v2::sch
     }
 }
 
-/// Whether the update reports foreground work active (running, blocked on
-/// action, or a state this client does not recognize).
 pub fn v2_active_state(update: &v2::schema::SessionUpdate) -> bool {
     matches!(
         update,

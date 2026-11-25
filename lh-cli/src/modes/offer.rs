@@ -1,6 +1,3 @@
-//! The study offer: a three-option selection shown when entering auto in an
-//! unstudied project. Selection only, no typed answer.
-
 use ratatui::{style::Style, text::Line};
 use rust_i18n::t;
 

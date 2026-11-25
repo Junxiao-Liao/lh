@@ -1,18 +1,10 @@
-//! The command registry. Only commands whose mechanisms exist are registered;
-//! the rest arrive with their subsystems and stay hidden until then. Each
-//! command names its argument shape so the surface asks in the right order.
-
 use super::strings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArgShape {
-    /// Opens a surface; no typed argument.
     None,
-    /// Free-form text.
     Text,
-    /// A filtered selection; no typed choice.
     Selection,
-    /// A selection first, then free-form text.
     ChoiceThenText,
 }
 
@@ -23,8 +15,6 @@ pub struct Command {
     pub args: ArgShape,
 }
 
-/// The commands available in this build. `/fork` and `/clone` arrive once
-/// branch storage exists; `/export` once its mechanism is built.
 pub fn registry() -> Vec<Command> {
     vec![
         Command { name: "login", description_key: strings::LOGIN, args: ArgShape::ChoiceThenText },

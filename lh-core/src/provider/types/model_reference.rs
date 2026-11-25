@@ -1,6 +1,3 @@
-/// A provider/model reference. The model part may contain further slashes, so
-/// `openrouter/anthropic/claude-sonnet-4` names the OpenRouter provider and its
-/// model. Availability is checked against the model catalog by the consumer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelReference(String);
 

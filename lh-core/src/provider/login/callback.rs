@@ -1,6 +1,3 @@
-//! The loopback OAuth callback. Binds `127.0.0.1` on an ephemeral port, accepts
-//! one request, parses the query and shuts down — no listener is left behind.
-
 use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
@@ -37,7 +34,6 @@ impl CallbackServer {
         self.port
     }
 
-    /// Waits for the single callback request, responds, and drops the listener.
     pub fn wait(self, timeout: Duration) -> Result<Callback, String> {
         self.listener
             .set_nonblocking(true)

@@ -9,7 +9,6 @@ use super::strings::{
     CREATE_DIRECTORY, INSPECT_PATH, NOT_A_DIRECTORY, RESOLVE_START, WRITE_IGNORE_FILE,
 };
 
-/// What resolving a workspace root or creating its state tree can fail with.
 #[derive(Debug)]
 pub enum StateError {
     ResolveStart { path: PathBuf, source: io::Error },

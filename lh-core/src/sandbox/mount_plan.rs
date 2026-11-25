@@ -1,10 +1,3 @@
-//! The guest mount plan: a pure description of what the guest may reach. The
-//! workspace is mounted read-write at its host path so paths agree with the
-//! host; `.agents/` is the one read-only subtree (writable only while a
-//! harness-state write grant is active); approved host paths are read-only
-//! binds at their host paths. Scratch is guest-local tmpfs. The supervisor
-//! turns this plan into SDK mounts and recreates the VM when it changes.
-
 use std::path::{Path, PathBuf};
 
 use crate::project_state::project_agents_directory;
@@ -37,11 +30,6 @@ pub struct MountPlan {
     pub identity: GuestIdentity,
 }
 
-/// Assemble the plan. `granted_paths` are resolved host paths the gate has
-/// approved for reading; `harness_write` is true while a once/session
-/// harness-state write grant is active. The guest user matches the host user
-/// so `~` and the mounted project path agree; binds are pinned to the host
-/// numeric ids because the SDK surfaces unpinned host files as root-owned.
 pub fn plan(
     workspace_root: &Path,
     granted_paths: &[PathBuf],

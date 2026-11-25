@@ -4,9 +4,6 @@ use crate::configuration::{Configuration, ConfigurationKey, KeyEntry};
 
 use super::strings::INVALID_MODE;
 
-/// The stored permission-mode values. `more_auto` is offered only by the
-/// bundled release; the slim release resolves a stored `more_auto` to `auto`.
-/// `yolo` exists in both releases and checks nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ApprovalMode {
     #[default]
@@ -39,8 +36,6 @@ impl ApprovalMode {
         }
     }
 
-    /// The mode a release variant actually runs: without a sandbox there is
-    /// no guest boundary to trust, so `more_auto` resolves to `auto`.
     pub fn resolved_for_variant(self, sandbox_available: bool) -> Self {
         match self {
             Self::MoreAuto if !sandbox_available => Self::Auto,
@@ -49,8 +44,6 @@ impl ApprovalMode {
     }
 }
 
-/// The `approval.mode` configuration key, defined beside the mode values it
-/// parses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ApprovalModeKey;
 

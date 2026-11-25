@@ -1,8 +1,3 @@
-//! The background-task vocabulary: identifiers, dispositions, states and the
-//! live summary the frontend renders. Plain data, so the event feature stays
-//! below the capability features; the task store and the bash tool mirror
-//! these values rather than defining their own.
-
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as DeError};
 
 use crate::store::{DatabaseError, valid_id};
@@ -41,9 +36,6 @@ impl<'de> Deserialize<'de> for TaskId {
     }
 }
 
-/// How a recorded task runs. A foreground call that the user backgrounds
-/// becomes a `Background` task; `Monitor` is the never-expected-to-exit
-/// variant, displayed by description and exempt from stall notices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TaskDisposition {
@@ -91,7 +83,6 @@ impl TaskState {
         }
     }
 
-    /// Whether a task in this state still owns a process or a queue slot.
     pub fn is_active(self) -> bool {
         matches!(self, Self::Queued | Self::Running)
     }
@@ -109,8 +100,6 @@ impl TaskState {
     }
 }
 
-/// The live footer view of one task: enough to label and select it without
-/// reading its output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaskSummary {
     pub task_id: TaskId,

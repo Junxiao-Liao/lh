@@ -1,8 +1,3 @@
-//! Pure spawn-time model resolution: a per-agent model over the shared
-//! default, never the parent session model. A requested model equal to the
-//! configured one starts without a prompt; a differing or absent configured
-//! model needs the spawn approval.
-
 use crate::{configuration::Configuration, provider::ModelReference};
 
 use super::keys::{
@@ -37,8 +32,6 @@ pub fn resolve_model(
     )
 }
 
-/// Resolution with an explicit shared default: workflows resolve against
-/// `workflows.default_model`, never the parent session model.
 pub fn resolve_with_default(
     configuration: &Configuration,
     agent: &str,

@@ -1,7 +1,3 @@
-//! The child-run facts a subagent tool result carries beside the bounded
-//! report: which child ran, with what access and model, and its spend. The
-//! child transcript never crosses into the parent result.
-
 use serde::{Deserialize, Serialize};
 
 use crate::{provider::Usage, session_events::{ChildAccess, TaskState}, store::SessionId};

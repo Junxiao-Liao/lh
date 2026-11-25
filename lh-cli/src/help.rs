@@ -1,5 +1,3 @@
-//! The `/help` view: the gated command registry and the active keymap.
-
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

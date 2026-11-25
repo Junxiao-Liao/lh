@@ -1,7 +1,3 @@
-//! Both reviewer backends implement the same Reviewer trait: the language model
-//! parses an ALLOW/REVIEW verdict and fails closed on error or garbage; the
-//! decision model maps a calibrated choice to a verdict without a reason.
-
 use std::{path::Path, sync::Arc};
 
 use lh_core::testing::{
@@ -50,8 +46,6 @@ impl DecisionModel for StubDecision {
 }
 
 fn review_request() -> ReviewRequest<'static> {
-    // The action is leaked for the static lifetime of the test helper; the
-    // reviewer only reads it.
     let action = Box::leak(Box::new(Action::Command(CommandAction {
         command: "rm -rf /tmp/x".to_owned(),
         working_directory: "/work".into(),

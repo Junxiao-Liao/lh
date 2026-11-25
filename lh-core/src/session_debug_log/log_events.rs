@@ -1,7 +1,3 @@
-//! Pure diagnostic event structures and JSONL line serialization.
-//! Events reference entry, call, task and child IDs rather than duplicating
-//! transcript content, prompt bodies or response text.
-
 use serde::{Deserialize, Serialize};
 
 use super::secret_scrubbing::bound_diagnostic;
@@ -116,8 +112,6 @@ pub enum DebugEventKind {
 }
 
 impl DebugEventKind {
-    /// Scrubs and bounds free-form diagnostic strings so no credential or
-    /// unbounded text lands in the log.
     pub fn sanitized(self) -> Self {
         match self {
             Self::ApprovalDecided {

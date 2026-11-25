@@ -1,8 +1,3 @@
-//! Pure mapping of a parent-gate decision onto the harness's offered
-//! permission options, by kind and never by position or name. Allow prefers
-//! the narrower allow_once; deny prefers reject_once; no matching option
-//! answers cancelled, never an invented grant.
-
 use agent_client_protocol::{v1, v2};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,8 +45,6 @@ pub fn v2_option_kind(kind: &v2::schema::PermissionOptionKind) -> OptionKind {
 
 const DESCRIPTION_LIMIT: usize = 4000;
 
-/// The v1 prompt subject: the tool call's title and its textual content, so
-/// the reviewer and the user judge the operation, not just a name.
 pub fn v1_subject(request: &v1::schema::RequestPermissionRequest) -> (String, String) {
     let fields = &request.tool_call.fields;
     let title = fields
@@ -86,7 +79,6 @@ pub fn v1_subject(request: &v1::schema::RequestPermissionRequest) -> (String, St
     (title, truncate_description(description))
 }
 
-/// The v2 prompt subject carries its own title and description.
 pub fn v2_subject(request: &v2::schema::RequestPermissionRequest) -> (String, String) {
     let description = request
         .description

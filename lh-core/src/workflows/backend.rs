@@ -1,9 +1,3 @@
-//! Pure workflow backend resolution: resolves a workflow child's backend in
-//! order from the `agent()` call's `backend` option, an optional run-level
-//! `backend` override on the `workflow` tool, `workflows.backend`, and
-//! `subagents.backend`, failing closed on missing or incomplete external
-//! entries.
-
 use crate::{
     agents::{
         BackendName, BackendResolutionError, ResolvedTarget, default_backend_name,

@@ -54,8 +54,6 @@ impl Workspace {
 }
 
 impl Workspace {
-    /// The interrupt check runs a non-allowlisted command under an allow-all
-    /// reviewer, so it needs a mode whose reviewer path runs allows silently.
     async fn allow_edits_configuration(&self) -> lh_core::SharedConfiguration {
         let home = self.root.join("home");
         std::fs::create_dir_all(&home).unwrap();
@@ -179,7 +177,6 @@ async fn a_session_resumes_with_its_history() {
     bridge.close().await;
     drop(bridge);
 
-    // Reopen the same session: history is durable.
     let provider = ScriptedProvider { responses: Arc::new(Mutex::new(VecDeque::new())) };
     let bridge = SessionBridge::open(
         &workspace.root,
@@ -200,8 +197,6 @@ async fn a_session_resumes_with_its_history() {
 async fn interrupt_stops_a_running_turn() {
     let workspace = Workspace::new();
     let id = SessionId::new("interrupt").unwrap();
-    // A provider that never returns until interrupted would hang; instead use a
-    // long-running bash command and interrupt it.
     let sleep_cmd = if cfg!(windows) {
         "Start-Sleep 30"
     } else {
@@ -242,7 +237,6 @@ async fn interrupt_stops_a_running_turn() {
     .await
     .unwrap();
     bridge.submit("run a long command").await.unwrap();
-    // Wait for the tool to start, then interrupt.
     loop {
         if let EngineMessage::Session { event: lh_core::SessionEvent::ToolCallStarted { .. }, .. } = engine_rx.recv().await.unwrap() {
             break;

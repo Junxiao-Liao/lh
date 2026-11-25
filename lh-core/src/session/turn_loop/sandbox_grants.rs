@@ -1,8 +1,3 @@
-//! The grant-reader adapter: the sandbox supervisor reads stored access grants
-//! through the narrow `AccessGrants` capability, implemented here over the
-//! approval stores. The session feature owns the adapter so the sandbox never
-//! reaches into the approval stores directly.
-
 use std::path::PathBuf;
 
 use crate::{

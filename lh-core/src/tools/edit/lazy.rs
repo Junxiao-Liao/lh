@@ -7,8 +7,6 @@ use crate::{
 
 use super::strings::EDIT_APPLY_MODEL_INVALID;
 
-/// The `edit.apply_model` configuration key: the fast-apply model for lazy
-/// edits, a provider/model reference defaulting to the session model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ApplyModelKey;
 
@@ -38,8 +36,6 @@ pub fn config_keys() -> Vec<KeyEntry> {
     vec![KeyEntry::of::<ApplyModelKey>()]
 }
 
-/// The apply model's answer is the whole merged file; a single code fence
-/// around it is stripped, anything else is taken verbatim.
 pub fn merged_content(response: &str) -> Option<String> {
     let trimmed = response.trim();
     if trimmed.is_empty() {

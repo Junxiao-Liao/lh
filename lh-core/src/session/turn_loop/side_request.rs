@@ -1,7 +1,3 @@
-//! The side-request mechanics: a display-only question over a copy of the
-//! current request view. It streams through the provider, records auxiliary
-//! usage and never touches the entry tree, the plan or pending input.
-
 use std::sync::{
     Arc, Mutex,
     atomic::AtomicBool,

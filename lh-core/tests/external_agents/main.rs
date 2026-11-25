@@ -1,9 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! External harness agent checks: the test binary re-execs itself as the
-//! fixture ACP agent (`agent <profile>` mode) so every turn runs against a
-//! real adapter subprocess over stdio, in both negotiated versions.
-
 mod agent;
 mod checks;
 mod harness;

@@ -1,10 +1,3 @@
-//! The bundled file access: reads and writes cross into the guest filesystem
-//! so a mutation lands inside the guest's access range. The pure dialect and
-//! diff machinery stays on the host. An approved outside-workspace read is
-//! exposed as a once-scoped mount; an approved `.agents/` write makes that
-//! tree writable for the grant's lifetime. Writes elsewhere outside the
-//! workspace are not possible from the guest.
-
 use std::{
     io,
     path::{Path, PathBuf},
@@ -102,8 +95,6 @@ impl FileAccess for GuestFileAccess {
             let _ = fs.remove(&temp_str).await;
             return Err(error.to_string());
         }
-        // The agent writes as guest root; hand the file to the guest user so
-        // later guest commands can modify what the file tools created.
         let identity = self.sandbox.identity();
         fs.set_stat(
             &path_str,
@@ -137,8 +128,6 @@ fn temp_path(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{file_name}.lh-tmp-{}", uuid::Uuid::new_v4()))
 }
 
-/// Preserve a not-found classification so callers can distinguish a missing
-/// file from a failed read; the SDK surfaces guest errno through the message.
 fn io_error(error: MicrosandboxError) -> io::Error {
     match error {
         MicrosandboxError::Io(source) => source,

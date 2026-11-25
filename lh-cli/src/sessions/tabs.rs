@@ -1,6 +1,3 @@
-//! The tab strip: one session has at most one tab, opening an existing session
-//! focuses its tab, and the strip appears only with more than one view.
-
 #[derive(Clone, Debug)]
 pub struct TabEntry {
     pub id: String,
@@ -38,7 +35,6 @@ impl Tabs {
         self.entries.get(self.active).map(|entry| entry.id.as_str())
     }
 
-    /// Opens a session tab, focusing an existing one. Returns its index.
     pub fn open(&mut self, id: &str, title: &str) -> usize {
         if let Some(index) = self.entries.iter().position(|entry| entry.id == id) {
             self.active = index;

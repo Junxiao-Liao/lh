@@ -1,7 +1,3 @@
-//! Pure server-sent-event parsing. Events are separated by a blank line; each
-//! carries an optional `event:` name and one or more `data:` lines joined by
-//! newlines. The parser is incremental so a streaming reader can feed chunks.
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SseEvent {
     pub event: Option<String>,

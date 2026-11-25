@@ -1,7 +1,3 @@
-//! The frontend composition root: resolves the workspace and home, opens the
-//! databases once, builds the provider set and capabilities, and assembles the
-//! initial app state. Core mechanisms are reached only through `bootstrap`.
-
 use std::{
     collections::HashMap,
     path::PathBuf,

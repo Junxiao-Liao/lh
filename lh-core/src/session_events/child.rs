@@ -1,16 +1,9 @@
-//! The child-session vocabulary: how a delegation runs and the live summary
-//! the frontend renders. Plain data below the capability features; the child
-//! registry and the subagent tool mirror these values. Run states reuse
-//! `TaskState`: a child run and a background task share one lifecycle.
-
 use serde::{Deserialize, Serialize};
 
 use crate::store::SessionId;
 
 use super::task::TaskState;
 
-/// How a child run was started. A foreground run the user detaches becomes a
-/// `Background` run without restarting the child.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ChildDisposition {
@@ -35,7 +28,6 @@ impl ChildDisposition {
     }
 }
 
-/// What a child may do: the read-only built-in or the write-capable one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChildAccess {
     #[serde(rename = "read-only")]
@@ -53,8 +45,6 @@ impl ChildAccess {
     }
 }
 
-/// The live footer view of one child run: enough to label and select it
-/// without opening the child session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChildSummary {
     pub child_id: SessionId,

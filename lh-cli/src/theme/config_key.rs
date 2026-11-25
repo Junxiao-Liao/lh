@@ -1,6 +1,3 @@
-//! The `theme` configuration key: a theme name. Any non-empty name is accepted
-//! at write time; an unknown or malformed theme falls back visibly at load.
-
 use lh_core::{Configuration, ConfigurationKey};
 use rust_i18n::t;
 

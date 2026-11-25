@@ -1,9 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-//! Request usage accounting: rows persist per completed request, totals and
-//! the average output rate derive from them, missing telemetry stays
-//! unavailable, and resume rebuilds the same figures.
-
 use std::{
     collections::VecDeque,
     fs,
@@ -151,7 +147,6 @@ async fn totals_and_rate_derive_from_stored_rows() {
     assert_eq!(totals.total_input(), 320);
     let share = totals.cache_share().unwrap();
     assert!((share - 100.0 / 320.0).abs() < 1e-9);
-    // Each request spans two clock ticks: one millisecond of generation.
     let rate = totals.output_rate().unwrap();
     assert!((rate - 50.0 / 0.002).abs() < 1e-6);
     assert_eq!(totals.side.requests, 0);

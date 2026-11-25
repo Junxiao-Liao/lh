@@ -1,7 +1,3 @@
-//! The external harness entry: a config-declared agent that delegates to
-//! another harness over ACP. Pure vocabulary and parsing; the client runner
-//! lives beside it.
-
 use std::collections::BTreeMap;
 
 use sha2::{Digest, Sha256};
@@ -21,8 +17,6 @@ pub struct ExternalEntry {
 }
 
 impl ExternalEntry {
-    /// The spawn-grant revision: everything that fixes what the adapter
-    /// process runs. Editing the definition invalidates project grants.
     pub fn definition_digest(&self) -> String {
         let canonical = serde_json::json!({
             "command": self.command,
@@ -39,9 +33,6 @@ impl ExternalEntry {
     }
 }
 
-/// The declared entries under the external backend, in name order. An entry
-/// without a command cannot run and stays out of the catalog; its raw keys
-/// remain visible in `/config`. The reserved name `lh` is always ignored.
 pub fn external_entries(configuration: &Configuration) -> Vec<ExternalEntry> {
     let mut fields: BTreeMap<&str, BTreeMap<&str, &str>> = BTreeMap::new();
     for (key, text, _) in configuration.resolved_under(EXTERNAL_PREFIX) {

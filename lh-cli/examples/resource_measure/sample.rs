@@ -1,5 +1,3 @@
-//! The sample vocabulary: one machine-tagged measurement per scenario trial.
-
 use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize)]

@@ -1,7 +1,3 @@
-//! Pure ID-token claims validation. Signature verification lives in the JWKS
-//! module; this checks the issuer, audience, expiry, nonce and subject once the
-//! token has been decoded.
-
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]

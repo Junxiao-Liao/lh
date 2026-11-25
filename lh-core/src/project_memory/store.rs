@@ -27,10 +27,6 @@ const MAX_ENTRY_BYTES: u64 = 1024 * 1024;
 const ENTRIES_DIRECTORY: &str = "entries";
 const INDEX_FILE: &str = "MEMORY.md";
 
-/// The project memory store: Markdown entries under `.agents/memory/entries/`
-/// with a generated `MEMORY.md` index. Entries are the source of truth; every
-/// write serializes on the memory root, lands atomically and rebuilds the
-/// index before reporting success.
 #[derive(Clone)]
 pub struct ProjectMemory {
     memory_root: PathBuf,
@@ -43,22 +39,16 @@ impl ProjectMemory {
         }
     }
 
-    /// The current index view for request injection: a fresh scan, so direct
-    /// entry edits and omission reports are visible at the next request.
     pub async fn index(&self) -> Result<MemoryIndex, ProjectMemoryError> {
         let (entries, omitted) = self.scan()?;
         Ok(render_index(&entries, &omitted))
     }
 
-    /// Whether the project holds at least one valid entry: the auto-mode
-    /// study gate reads this to decide whether the guided pass is needed.
     pub async fn has_entries(&self) -> Result<bool, ProjectMemoryError> {
         let (entries, _) = self.scan()?;
         Ok(!entries.is_empty())
     }
 
-    /// Regenerates `MEMORY.md` from the entries; a missing memory root stays
-    /// missing so an unused project keeps a clean scaffold.
     pub async fn rebuild(&self) -> Result<(), ProjectMemoryError> {
         let _guard = locks::lock(&self.memory_root).await;
         self.rebuild_locked()

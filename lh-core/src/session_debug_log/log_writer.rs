@@ -1,7 +1,3 @@
-//! Event-driven synchronous JSONL debug log writer for a single session.
-//! No background thread or task runs when the session is idle. Any I/O failure
-//! reports once to stderr and never fails the session turn.
-
 use std::{
     fs::{self, OpenOptions},
     io::{self, Write},

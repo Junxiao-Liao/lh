@@ -18,8 +18,6 @@ pub enum RangeError {
     OffsetBeyondEof { offset: u64, total: u64 },
 }
 
-/// Serves a 1-indexed line range within both output limits, keeping whole
-/// lines; a single oversized first line serves as an explicit partial cut.
 pub fn serve(
     text: &str,
     offset: Option<u64>,

@@ -1,7 +1,3 @@
-//! Each wire format serves a turn against a local stub: tool calls and call-ID
-//! linkage round-trip, usage is normalized without double-counting, and
-//! 401/quota/outage/network stay distinguishable.
-
 use std::sync::{Arc, Mutex};
 
 use lh_core::testing::provider::{

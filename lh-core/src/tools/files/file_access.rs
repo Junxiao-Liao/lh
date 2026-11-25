@@ -1,9 +1,3 @@
-//! The file-I/O seam for the read, edit and write tools. The pure dialect,
-//! diff and revision machinery stays on the host; only the byte reads and
-//! writes cross this trait. The host implementation uses the local filesystem,
-//! and the bundled sandbox implements it over the guest's filesystem so a
-//! mutation lands inside the guest's access range.
-
 use std::path::Path;
 
 use crate::{
@@ -20,7 +14,6 @@ pub trait FileAccess: Send + Sync {
     async fn remove(&self, path: &Path) -> Result<(), String>;
 }
 
-/// The slim-release file access: ordinary host filesystem operations.
 pub struct HostFileAccess;
 
 #[async_trait::async_trait]

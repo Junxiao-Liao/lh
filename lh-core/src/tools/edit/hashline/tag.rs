@@ -1,8 +1,5 @@
 use sha2::{Digest, Sha256};
 
-/// The whole-file snapshot tag: SHA-256 of the text with trailing spaces,
-/// tabs and carriage returns stripped per line, as the first four uppercase
-/// hex characters. Collisions are resolved by full-text comparison.
 pub fn tag(text: &str) -> String {
     let mut normalized = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {

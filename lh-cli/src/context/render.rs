@@ -1,7 +1,3 @@
-//! Rendering for the read-only context view: sections with their local
-//! estimates, the reported baseline plus estimated trailing change, and free
-//! space. Absent sections read as absent; unknown figures read as unavailable.
-
 use lh_core::{ContextReport, ContextSectionKind};
 use ratatui::{
     style::{Modifier, Style},

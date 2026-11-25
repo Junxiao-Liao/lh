@@ -2,8 +2,6 @@ use crate::store::TimestampMs;
 
 const MS_PER_DAY: i64 = 86_400_000;
 
-/// The absolute UTC calendar date of a timestamp as `YYYY-MM-DD`, so an index
-/// line stays byte-stable between edits instead of aging every day.
 pub fn calendar_date(now: TimestampMs) -> String {
     let days = now.0.div_euclid(MS_PER_DAY);
     let (year, month, day) = civil_from_days(days);
@@ -39,8 +37,6 @@ fn days_in_month(year: i64, month: u32) -> u32 {
     }
 }
 
-/// Days since 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's
-/// civil-from-days algorithm).
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);

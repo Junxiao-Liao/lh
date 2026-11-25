@@ -1,9 +1,3 @@
-//! The core shape-based catalog reader. It detects the common `data[].id` list
-//! (OpenAI, OpenRouter and compatible services) and the subscription
-//! `models[].slug` list, extracting the id and best-effort metadata. A provider
-//! that publishes no limits leaves them unknown; thinking levels are left empty
-//! unless a richer reader supplies them.
-
 use serde_json::Value;
 
 use super::reader::{CatalogRead, CatalogReader};

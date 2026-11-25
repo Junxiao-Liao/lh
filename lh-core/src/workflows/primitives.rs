@@ -1,8 +1,3 @@
-//! The shared run state and the host primitives bound over it: `phase` sets
-//! the progress heading, `log` writes one diagnostic line, `budget` reads the
-//! run-wide token budget. `agent`, `parallel` and `pipeline` are prelude
-//! functions that yield requests to the scheduler.
-
 use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool};
 
 use mlua::{Lua, Value};
@@ -19,12 +14,9 @@ use crate::{
 pub const PRELUDE: &str = include_str!("prelude.lua");
 pub const WORKFLOW_MEMORY_LIMIT: usize = 8 << 20;
 pub const WORKFLOW_INSTRUCTION_BUDGET: u64 = 10_000_000;
-/// Before the eleventh new child of a run, the gate asks the user.
 pub const FANOUT_ASK_THRESHOLD: u64 = 10;
 pub const SCHEMA_RETRIES: usize = 5;
 
-/// The mutable facts of one run: child-start order for replay, the fan-out
-/// count and approval, spent tokens and the current phase heading.
 #[derive(Default)]
 pub struct RunInner {
     pub children: Vec<crate::store::SessionId>,
@@ -104,8 +96,6 @@ pub fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
     Ok(())
 }
 
-/// Converts a child report to the Lua value the script receives: a validated
-/// object when a schema was given, otherwise the report string.
 pub fn report_value(lua: &Lua, report: &str, value: Option<&serde_json::Value>) -> Result<Value, LuaError> {
     match value {
         Some(value) => to_lua(lua, value),

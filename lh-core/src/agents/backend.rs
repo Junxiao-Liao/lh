@@ -1,9 +1,3 @@
-//! Coexisting delegation backends: built-in `lh` and every complete
-//! `subagents.external.<name>` entry remain usable concurrently. Configuration
-//! selects a default backend (`subagents.backend`, optionally overridden for
-//! workflows by `workflows.backend`), and naming a missing or incomplete
-//! external entry fails closed with an actionable `/config` error.
-
 use rust_i18n::t;
 
 use crate::configuration::{Configuration, ConfigurationKey};
@@ -165,10 +159,6 @@ pub fn resolve_backend(
     resolve_named_backend(configuration, &name, Some(SubagentsBackendKey::NAME))
 }
 
-/// Resolves a backend + agent pair under strict separation: under `lh`,
-/// `agent` selects a built-in role (`default_lh_agent` when omitted); under an
-/// external backend, `agent` is optional and defaults to the entry name, while
-/// a mismatched agent fails closed.
 pub fn resolve_target(
     configuration: &Configuration,
     backend_name: &BackendName,

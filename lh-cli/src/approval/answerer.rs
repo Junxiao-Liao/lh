@@ -1,14 +1,8 @@
-//! The interactive answerer: bridges the engine's `Answerer` trait to the TUI
-//! modal over the app's engine channel. An unavailable UI fails closed rather
-//! than hanging.
-
 use lh_core::{Action, Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::app::state::EngineMessage;
 
-/// An owned approval request sent to the UI. The engine's prompt borrows its
-/// action and verdict, so the bridge copies what the modal needs.
 #[derive(Clone, Debug)]
 pub struct ApprovalRequest {
     pub action: Action,

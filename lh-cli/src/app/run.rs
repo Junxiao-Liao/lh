@@ -1,7 +1,3 @@
-//! The runtime loop: draws frames, multiplexes terminal input, engine messages
-//! and a tick, runs the pure transitions and executes the resulting effects
-//! against the engine and the core stores.
-
 use std::time::Duration;
 
 use lh_core::{EntryKind, MessageEntry, ToolCall, ToolResult, WriteScope};
@@ -717,8 +713,6 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
     }
 }
 
-/// Free-form workflow arguments: a JSON object crosses as the args table
-/// (with an optional budget_tokens member); any other text becomes {text}.
 fn parse_workflow_arguments(text: &str) -> (serde_json::Value, Option<u64>) {
     let trimmed = text.trim();
     if trimmed.is_empty() {
@@ -739,8 +733,6 @@ fn parse_workflow_arguments(text: &str) -> (serde_json::Value, Option<u64>) {
     (serde_json::json!({ "text": trimmed }), None)
 }
 
-/// Opens a session without ownership: history and model for the read-only
-/// child view, also used when another runner owns the session.
 async fn open_read_only(handles: &Handles, id: &str) -> Result<(Vec<Block>, String), String> {
     let session_id = lh_core::SessionId::new(id).map_err(|error| error.to_string())?;
     let sessions = handles.workspace_root.join(".agents").join("sessions");

@@ -25,8 +25,6 @@ pub enum GuardFailure {
     },
 }
 
-/// The tag and seen-line guards: a patch binds to a retained snapshot, and
-/// every anchored line must have been displayed by a read.
 pub fn check(
     path: &str,
     snapshot: Option<&Snapshot>,

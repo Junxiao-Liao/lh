@@ -1,8 +1,3 @@
-//! Drives one prompt turn over a negotiated adapter connection: opens or
-//! reattaches the harness session, sends the brief, waits for completion and
-//! honors interruption. v1 keeps the prompt request pending for the whole
-//! turn; v2 accepts the prompt and completes on the idle state update.
-
 use std::{
     sync::{
         Arc, Mutex,
@@ -24,9 +19,6 @@ use super::{
 
 const INTERRUPT_POLL: Duration = Duration::from_millis(50);
 
-/// Shared update collection for one turn. The notification handlers apply
-/// updates here; report text accumulates only after the prompt is sent, so
-/// replayed history from a v1 load never enters the report.
 pub(super) struct TurnCollector {
     collecting: AtomicBool,
     observed_active: AtomicBool,
@@ -48,8 +40,6 @@ impl TurnCollector {
 
     pub(super) fn start_collecting(&self) {
         self.observed_active.store(false, Ordering::Relaxed);
-        // send_replace stores even before a receiver subscribes: the idle
-        // update can arrive before the wait loop creates its receiver.
         self.idle.send_replace(None);
         self.collecting.store(true, Ordering::Relaxed);
     }
@@ -83,7 +73,6 @@ impl TurnCollector {
         self.lock(&self.v2_projection).text()
     }
 
-    /// The report of whichever protocol version ran this turn.
     pub(super) fn report(&self) -> String {
         let v1 = self.report_v1();
         if v1.is_empty() { self.report_v2() } else { v1 }
@@ -278,8 +267,6 @@ async fn open_v2_session(
     }
 }
 
-/// v2 completion: the idle state after foreground work was observed active.
-/// Transport loss while waiting fails closed instead of hanging.
 async fn wait_for_idle(
     connection: &v2::ConnectionTo<Agent>,
     facts: &TurnFacts,
@@ -289,8 +276,6 @@ async fn wait_for_idle(
     let mut tick = tokio::time::interval(INTERRUPT_POLL);
     let mut cancelled = false;
     loop {
-        // The idle update may arrive before this loop starts; a watch
-        // receiver only signals later changes, so check the current value.
         let value = idle.borrow_and_update().clone();
         if let Some(stop) = value
             && facts.collector.observed_active()
@@ -318,9 +303,6 @@ async fn wait_for_idle(
     }
 }
 
-/// Awaits a pending request while polling the interrupt flag; the first
-/// observed interrupt sends the cancellation once and keeps awaiting the
-/// request's own resolution.
 async fn wait_with_interrupt<F, T>(
     future: F,
     interrupt: &AtomicBool,

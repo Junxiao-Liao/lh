@@ -1,10 +1,3 @@
-//! Drives one external harness child: opens its database under its own
-//! ownership, records the brief, runs the ACP client turn against the host
-//! adapter and records the report and native session id. The harness owns
-//! its transcript and model; the lh child session keeps the brief, report,
-//! status and native id, and usage stays unavailable when the harness
-//! reports no token telemetry.
-
 use std::sync::{Arc, atomic::AtomicBool};
 
 use crate::{

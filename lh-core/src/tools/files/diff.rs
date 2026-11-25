@@ -1,7 +1,5 @@
 use similar::TextDiff;
 
-/// One equal run of a line diff: old lines [old_start, old_start+len) equal
-/// new lines [new_start, new_start+len).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LineRun {
     pub old_start: usize,

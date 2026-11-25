@@ -1,5 +1,3 @@
-//! The `notifications.enabled` configuration key: opt-in, default false.
-
 use lh_core::{Configuration, ConfigurationKey};
 use rust_i18n::t;
 

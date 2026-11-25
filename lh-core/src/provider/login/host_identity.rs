@@ -1,6 +1,3 @@
-//! The host's stable opaque identifier, generated once and persisted for reuse
-//! across sign-ins. A UUIDv4 URN is the supported format.
-
 use crate::provider::{ProviderError, credentials::CredentialStore};
 
 pub async fn ensure_host_id(store: &CredentialStore) -> Result<String, ProviderError> {

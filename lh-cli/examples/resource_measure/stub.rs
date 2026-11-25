@@ -1,7 +1,3 @@
-//! A local stub provider: an HTTP server speaking chat-completions, a user
-//! extension declaring it, and pre-seeded configuration and credentials so the
-//! binary runs a turn without interactive login.
-
 use std::{
     io::{Read, Write},
     net::TcpListener,
@@ -91,7 +87,6 @@ fn serve(mut stream: std::net::TcpStream) {
     let _ = stream.flush();
 }
 
-/// Writes the stub provider extension and pre-seeds the model and credential.
 pub async fn setup(home: &Path, workspace: &Path, port: u16) {
     let extension_dir = home.join(".local/share/lh/extensions/aaa-stub");
     std::fs::create_dir_all(&extension_dir).unwrap();
