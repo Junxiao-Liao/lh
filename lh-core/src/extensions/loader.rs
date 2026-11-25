@@ -1,8 +1,3 @@
-//! Loads extensions end to end: discover, enforce the project provider rule and
-//! one-time trust, create the Lua state and run the entry, collecting the
-//! registrations the code declares against the manifest's kinds. A failing
-//! extension is reported and skipped; the rest still load.
-
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
@@ -28,8 +23,6 @@ use crate::{
     store::{LazyDatabase, TimestampMs},
 };
 
-/// The frontend's one-time project trust decision. The default fails closed;
-/// the interactive prompt arrives with the frontend.
 #[async_trait::async_trait]
 pub trait TrustDecider: Send + Sync {
     async fn decide(&self, extension_name: &str, manifest_summary: &str) -> bool;
@@ -47,6 +40,8 @@ impl TrustDecider for FailClosedTrust {
 #[derive(Clone)]
 pub struct LoadedExtension {
     pub name: String,
+    pub directory: PathBuf,
+    pub source: SourceKind,
     pub runtime: Arc<ExtensionRuntime>,
     pub declared: Vec<Primitive>,
     pub tools: Vec<ToolRegistration>,
@@ -114,7 +109,7 @@ async fn load_one(
 ) -> Result<LoadedExtension, ExtensionError> {
     let manifest = &discovered.manifest;
     let name = manifest.name.clone();
-    if discovered.source == SourceKind::Project && manifest.provider.is_some() {
+    if discovered.source.is_project() && manifest.provider.is_some() {
         return Err(ExtensionError::ProjectProvider { name });
     }
 
@@ -129,13 +124,14 @@ async fn load_one(
         path: entry_path.display().to_string(),
     })?;
 
-    if discovered.source == SourceKind::Project {
+    if discovered.source.is_project() {
         let hash = source_hash(&manifest_text, &entry);
         if !trust_store.is_trusted(&name, &hash).await? {
             let summary = format!(
-                "{} {}\nprimitives: {:?}\nkinds: {:?}",
+                "{} {} ({})\nprimitives: {:?}\nkinds: {:?}",
                 name,
                 manifest.version,
+                discovered.source.label(),
                 manifest
                     .primitives
                     .iter()
@@ -184,6 +180,8 @@ async fn load_one(
 
     Ok(LoadedExtension {
         name,
+        directory: discovered.directory.clone(),
+        source: discovered.source,
         runtime: Arc::new(runtime),
         declared: manifest.primitives.clone(),
         tools,

@@ -18,7 +18,7 @@ use crate::{
     },
     research,
     session::{self, ReadOnlySession, SessionError, SessionOwnership, initialize, turn_loop},
-    session_debug_log, session_plan,
+    session_debug_log, session_plan, skills,
     store::{LazyDatabase, SessionDatabase, SessionId, TimestampMs, connect},
     tools::{approval, edit, results, tasks},
     workflows,
@@ -312,6 +312,72 @@ pub async fn remove_extension(
     .await
 }
 
+pub fn copy_extension(
+    workspace_root: &Path,
+    home: &Path,
+    scope: extensions::InstallScope,
+    source_name: &str,
+    as_name: Option<&str>,
+) -> Result<extensions::CopyResult, extensions::InstallError> {
+    extensions::install::copy_extension(workspace_root, home, scope, source_name, as_name)
+}
+
+pub async fn sync_extensions(
+    workspace_root: &Path,
+    home: &Path,
+    scope: extensions::InstallScope,
+    target_name: Option<&str>,
+    user: &UserDatabase,
+    project: &ProjectDatabase,
+    now: TimestampMs,
+) -> Result<Vec<extensions::SyncEntry>, extensions::InstallError> {
+    let store = match scope {
+        extensions::InstallScope::User => open_user_install_store(user),
+        extensions::InstallScope::Project => open_project_install_store(project),
+    };
+    extensions::install::sync_extensions(workspace_root, home, scope, target_name, &store, now)
+        .await
+}
+
+pub fn diff_extension(
+    workspace_root: &Path,
+    home: &Path,
+    scope: extensions::InstallScope,
+    name: &str,
+) -> Result<String, extensions::InstallError> {
+    extensions::install::diff_extension(workspace_root, home, scope, name)
+}
+
+pub async fn revert_extension(
+    workspace_root: &Path,
+    home: &Path,
+    scope: extensions::InstallScope,
+    name: &str,
+    project: &ProjectDatabase,
+) -> Result<String, extensions::InstallError> {
+    let trust_store = open_trust_store(project.clone());
+    extensions::install::revert_extension(workspace_root, home, scope, name, &trust_store).await
+}
+
+pub async fn verify_extension_directory(
+    directory: &Path,
+    is_project: bool,
+) -> Result<extensions::VerifyReport, extensions::InstallError> {
+    extensions::install::verify_extension_directory(directory, is_project).await
+}
+
+pub fn discover_skills(workspace_root: &Path, home: Option<&Path>) -> skills::SkillCatalog {
+    skills::discover(workspace_root, home)
+}
+
+pub fn load_skill(
+    workspace_root: &Path,
+    home: Option<&Path>,
+    name: &str,
+) -> Option<skills::SkillDocument> {
+    skills::load_skill(workspace_root, home, name)
+}
+
 /// Lists the workspace's sessions for the picker, newest first, without
 /// loading full histories or creating files.
 /// Opens a session for reading without ownership: the child view reads a
@@ -378,7 +444,7 @@ pub async fn open_runner(
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
     let interrupt = Arc::new(AtomicBool::new(false));
-    let (extensions, extension_credentials) = match &capabilities.extensions {
+    let (extensions, extension_credentials, extension_manager) = match &capabilities.extensions {
         Some(request) => {
             let loaded = extensions::load(
                 workspace_root,
@@ -391,13 +457,22 @@ pub async fn open_runner(
             )
             .await;
             let credentials = open_credential_store(open_auth_database(&request.home));
-            (loaded, Some(credentials))
+            let user_db = open_user_database(&request.home);
+            let manager = Arc::new(extensions::ExtensionManagerTool::new(
+                workspace_root.to_path_buf(),
+                request.home.clone(),
+                open_user_install_store(&user_db),
+                open_project_install_store(&project),
+                open_trust_store(project.clone()),
+            ));
+            (loaded, Some(credentials), Some(manager))
         }
         None => (
             extensions::LoadedExtensions {
                 extensions: Vec::new(),
                 errors: Vec::new(),
             },
+            None,
             None,
         ),
     };
@@ -416,6 +491,7 @@ pub async fn open_runner(
         approval::ProjectGrantStore::new(project.database),
         extensions,
         extension_credentials,
+        extension_manager,
         interrupt,
         child_opener,
     );

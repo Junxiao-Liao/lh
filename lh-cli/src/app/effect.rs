@@ -56,5 +56,6 @@ pub enum Effect {
         launch: Box<lh_core::ResearchLaunch>,
     },
     OpenChildSession { id: String },
+    ReloadExtensions,
     Quit,
 }

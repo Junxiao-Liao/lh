@@ -15,8 +15,9 @@ use crate::{
     provider::{ModelRequest, ModelResponse, ModelStreamEvent, ProviderErrorKind},
     request_construction::{
         ContextReport, PrefixSections, UsageBaseline, assemble_context_report, build,
-        render_catalog_section, render_memory_section, render_plan_section,
+        render_catalog_section, render_memory_section, render_plan_section, render_skills_section,
     },
+    skills,
     session::{SessionMetadata, UsageTotals, ensure_title, usage_totals},
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent, ToolOutcome, ToolProgress},
@@ -809,6 +810,15 @@ impl SessionRunner {
             .await
             .map_err(TurnLoopError::SessionPlan)?;
         let memory = self.engine.memory.index().await.unwrap_or_default();
+        let skills_catalog = if self.engine.child_prompt.is_none() {
+            skills::discover(
+                &self.engine.workspace_root,
+                self.engine.extension_home.as_deref(),
+            )
+        } else {
+            skills::SkillCatalog::default()
+        };
+        let skills_present = self.engine.child_prompt.is_none() && !skills_catalog.is_empty();
         let start = self
             .engine
             .live_contexts
@@ -828,6 +838,9 @@ impl SessionRunner {
                 if let Some(prompt) = &self.engine.child_prompt {
                     system.push(prompt.clone());
                 } else {
+                    if skills_present {
+                        system.push(render_skills_section(&skills_catalog));
+                    }
                     if !memory.is_empty() {
                         system.push(render_memory_section(&memory));
                     }
@@ -880,6 +893,7 @@ impl SessionRunner {
         let (window, _) = compaction_pass::model_window(&self.engine).await;
         Ok(assemble_context_report(
             &request,
+            skills_present,
             self.engine.child_prompt.is_none() && !memory.is_empty(),
             self.engine.child_prompt.is_none() && !plan.is_empty(),
             self.engine.child_prompt.is_none(),
@@ -1145,9 +1159,13 @@ pub(super) async fn assemble_request(
 ) -> Result<ModelRequest, TurnLoopError> {
     let entries = chain_entries(&engine.entry_tree, leaf, start).await?;
     let mask: MaskPlan = plan_mask(&entries);
-    // A failed scan degrades to an absent index; the boundary rebuild reports
-    // the failure as a live event.
     let memory = engine.memory.index().await.unwrap_or_default();
+    let skills_section = if engine.child_prompt.is_none() {
+        let catalog = skills::discover(&engine.workspace_root, engine.extension_home.as_deref());
+        (!catalog.is_empty()).then(|| render_skills_section(&catalog))
+    } else {
+        None
+    };
     let catalog = if engine.child_prompt.is_none() {
         Some(render_catalog_section(&parent_catalog(
             &engine.configuration.get(),
@@ -1156,6 +1174,7 @@ pub(super) async fn assemble_request(
         None
     };
     let sections = PrefixSections {
+        skills: skills_section.as_deref(),
         memory: &memory,
         plan,
         catalog: catalog.as_deref(),

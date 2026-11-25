@@ -1,0 +1,148 @@
+---
+name: extension-authoring
+description: Create, copy/override, edit, verify, and troubleshoot lh Lua extensions, manifests, providers, secrets, config keys, and web tools.
+---
+
+# Extension Authoring for lh
+
+Use this guide whenever creating, modifying, troubleshooting, or explaining an `lh` extension.
+
+## Where extensions live and precedence
+
+Extensions are directories containing `extension.toml` and a Lua entry file (typically `main.lua`).
+Discovery loads the highest-precedence valid copy per extension `name` (lower-priority copies with the same name are shadowed, never double-loaded):
+
+1. Explicit development paths (`lh -e <path>`)
+2. Project overrides (`.agents/extensions-overrides/<name>/`)
+3. Project installed (`.agents/extensions/<name>/`)
+4. User overrides (`~/.local/share/lh/extensions-overrides/<name>/`)
+5. User installed (`~/.local/share/lh/extensions/<name>/`)
+
+## Modifying an existing extension (copy-and-edit workflow)
+
+Never edit an upstream/online-installed extension directly inside `extensions/<name>/` if it has install provenance — doing so would be overwritten by `lh ext sync`.
+
+Instead:
+- Call the `extension` tool with `action: "copy"` and `name: "<existing>"` (plus `scope: "user"` or `"project"`). This copies the extension into `extensions-overrides/<name>/`, which shadows the original while leaving `extensions/<name>/` untouched and cleanly syncable via `lh ext sync`.
+- Pass `as_name: "<new-name>"` to `copy` if the user wants an independent fork under a new name rather than an override.
+- Use `action: "diff"` to compare an override against its upstream original, and `action: "revert"` to drop the override and return to the synced original.
+
+## Creating a new extension
+
+- Call the `extension` tool with `action: "create"`, specifying `name`, `scope` (`"user"` default or `"project"`), `manifest` (contents of `extension.toml`), `entry_content` (contents of the Lua entry file), and optional `files` map for extra files.
+- To edit files in an existing extension:
+  - In host/slim builds, use the ordinary `read`, `edit`, and `write` tools on the extension directory path returned by `extension` (`list`/`inspect`/`copy`).
+  - In sandboxed VM builds where `~/.local/share/lh/` is outside the guest VM, use the `extension` tool's `read_file` and `write_file` actions (when present in the tool schema).
+
+## Manifest schema (`extension.toml`)
+
+```toml
+name = "my-ext"
+version = "0.1.0"
+description = "Short description of what the extension does"
+entry = "main.lua"
+primitives = ["fetch"]
+kinds = ["tool"]
+
+[[config]]
+name = "endpoint"
+type = "string" # string | bool | integer | float
+default = "https://api.example.com"
+description = "Optional custom endpoint"
+
+[[secrets]]
+name = "api_key"
+hosts = ["api.example.com"] # required non-empty exact host or "*.domain" allowlist
+env_var = "MY_EXT_API_KEY"  # optional override; default is LH_SECRET_<EXT>_<NAME>
+description = "API key for Example service"
+```
+
+### Valid `primitives`
+- `"exec"`: run one host command behind command approval
+- `"fetch"`: host-mediated HTTP(S) request with per-hop egress approval, secret substitution, and oversized body spooling
+- `"read-file"`, `"write-file"`: host file access behind path approval
+- `"log"`: append one diagnostic line to stderr (never enters model context)
+- `"time"`: read current epoch milliseconds
+
+### Valid `kinds`
+- `"tool"`: `register_tool(name, description, json_schema, handler[, role])`
+- `"command"`: `register_command(name, description, handler)`
+- `"hook"`: `register_hook(event_name, handler)`
+- `"catalog-reader"`: `register_catalog_reader(name, handler)`
+
+### Optional `[provider]` declaration (USER SCOPE ONLY)
+
+Project extensions (`.agents/extensions/` and `.agents/extensions-overrides/`) are forbidden from declaring `[provider]`.
+
+```toml
+[provider]
+id = "ollama"
+base_url = "http://127.0.0.1:11434/v1"
+format = "chat-completions" # chat-completions | responses | messages | gemini
+# Optional remote catalog:
+# catalog_url = "https://api.example.com/v1/models"
+# catalog_reader = "openai-list"
+
+[provider.auth]
+kind = "none" # none | api-key | login
+# For kind = "api-key": optional header, prefix, env_var
+# For kind = "login": required flow = "openai-subscription"
+
+[provider.extra_headers]
+X-Title = "lh"
+
+[[provider.models]]
+id = "qwen3:32b"
+display_name = "Qwen 3 32B"
+context_window = 32768
+output_limit = 8192
+thinking_levels = ["low", "medium", "high"]
+thinking_style = "effort" # effort | budget
+input_image = false
+```
+
+## Lua 5.4 runtime and bound API
+
+- Sandboxed Lua 5.4: only `base`, `coroutine`, `table`, `string`, `math`, `utf8`.
+- `os`, `io`, `package`, `debug`, `print`, `dofile`, `loadfile`, `math.random`, `math.randomseed` are absent.
+- Limits: 10 million instructions per dispatch, 8 MiB RAM cap per extension state.
+- Persistent globals/closures keep in-memory state across events (`session_start` initializes, `session_end` cleans up).
+- Declared primitives are bound in snake_case (`read_file`, `write_file`, `exec`, `fetch`, `log`, `time`). Undeclared primitives do not exist.
+- If `[[config]]` is declared, `get_config(local_key_name)` is bound (the harness namespaces keys as `ext.<extension_name>.<key>`).
+- Effects only work inside active tool handlers (hooks and catalog readers fail closed if they call effects).
+
+### Registration calls (run once at load)
+- `register_tool(name, description, schema_table, function(args) ... end[, role])`
+  - Optional `role`: `"general"` (default), `"web_search"`, `"web_fetch"` (or `{ role = "web_search" }`).
+  - Return string -> completed tool output; `nil` -> empty output; table/number/bool -> JSON serialized; `error("msg")` -> failed tool result (extension stays enabled).
+- `register_command(name, description, function(args) ... end)`
+- `register_hook(name, function(payload) ... end)`
+  - Events: `"session_start"`, `"session_end"`, `"turn_start"`, `"turn_end"`, `"before_tool_call"` (return string to deny, `nil`/`true` to allow), `"after_tool_result"`.
+- `register_catalog_reader(name, function(body) ... end)`
+  - Return array of `{ id, display_name, context_window, output_limit, thinking_levels, thinking_style, input_image }`.
+
+### `fetch(options)` primitive
+- Call with `fetch({ url = "...", method = "GET"|"POST"|..., headers = { ... }, body = "...", max_bytes = 524288, timeout_seconds = 30, max_redirects = 5 })` (or `fetch("https://...")`).
+- Secret substitution: put `{{secret:NAME}}` in `url` or `headers` values. The host resolves it from `auth.db` (`ext:<extension_name>`) or env var ONLY when the target host matches the secret's `hosts` allowlist. Lua never sees raw secrets, and cross-host redirects strip sensitive headers.
+- Returns `{ status, final_url, content_type, headers, body, truncated, bytes_read, output_file }` (`output_file` is present when an oversized body was streamed to disk spool).
+
+## Research web-tool JSON contracts
+
+Tools tagged with role `"web_search"` or `"web_fetch"` are auto-discovered by `research` when `research.search_tools` / `research.fetch_tools` are unset.
+
+### `"web_search"` contract
+- Input schema properties: `query` (string, required), `limit` (integer, optional).
+- Return JSON string (or Lua table) with:
+  `{ query = "...", results = { { title = "...", url = "https://...", snippet = "...", published_at = "..." } } }`
+
+### `"web_fetch"` contract
+- Input schema properties: `url` (string, required), `max_bytes` (integer, optional).
+- Return JSON string (or Lua table) with:
+  `{ url = "https://...", final_url = "https://...", title = "...", content = "...", content_type = "text/plain", truncated = false }`
+
+## Mandatory verification and activation checklist
+
+1. After creating or editing ANY extension, ALWAYS call the `extension` tool with `action: "verify"` (passing `name` or `path`).
+2. `verify` parses `extension.toml`, checks entry paths and project-provider rules, and dry-loads the Lua entry in a zero-effect sandbox, reporting exact `file:line` errors and discovered registrations.
+3. If `verify` fails, fix the issue and re-run `verify` until it succeeds.
+4. Once verified, tell the user the extension path, what was registered, any required config keys (`ext.<name>.<key>`) or secrets (`ext:<name>` / env var), and remind them to run `/reload` in the TUI (or start a new session) for changes to take effect.

@@ -1,8 +1,3 @@
-//! The read-only context view: the next request's sections and free space,
-//! computed locally. A reported baseline wins over the estimate; the trailing
-//! change is labeled estimated, and an unknown window or missing telemetry is
-//! unavailable rather than zero.
-
 use crate::provider::{
     Usage, estimate_message_tokens, estimate_request_tokens, estimate_text_tokens,
     estimate_tool_tokens,
@@ -11,6 +6,7 @@ use crate::provider::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextSectionKind {
     Guidance,
+    Skills,
     MemoryIndex,
     Plan,
     AgentCatalog,
@@ -47,8 +43,10 @@ pub struct ContextReport {
     pub free_space: Option<u64>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn assemble_context_report(
     request: &crate::provider::ModelRequest,
+    skills_present: bool,
     memory_present: bool,
     plan_present: bool,
     catalog_present: bool,
@@ -56,9 +54,6 @@ pub fn assemble_context_report(
     baseline: Option<UsageBaseline>,
     window: Option<u64>,
 ) -> ContextReport {
-    // The prefix sections ride `system` in a fixed order: memory, plan, then
-    // the volatile agent catalog. A child request carries only its agent
-    // prompt.
     let mut system = request.system.iter();
     let mut next_tokens = |present: bool| -> u64 {
         if present {
@@ -71,6 +66,7 @@ pub fn assemble_context_report(
         }
     };
     let agent_prompt_tokens = next_tokens(agent_prompt_present);
+    let skills_tokens = next_tokens(skills_present);
     let memory_tokens = next_tokens(memory_present);
     let plan_tokens = next_tokens(plan_present);
     let catalog_tokens = next_tokens(catalog_present);
@@ -85,6 +81,11 @@ pub fn assemble_context_report(
             kind: ContextSectionKind::Guidance,
             present: false,
             estimated_tokens: 0,
+        },
+        ContextSection {
+            kind: ContextSectionKind::Skills,
+            present: skills_present,
+            estimated_tokens: skills_tokens,
         },
         ContextSection {
             kind: ContextSectionKind::MemoryIndex,

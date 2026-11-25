@@ -15,9 +15,8 @@ use crate::{
     tools::results::{OutputFiles, payload_tool_call, payload_tool_result, render_tool_result},
 };
 
-/// The prefix sections of one request. A child request carries only its agent
-/// prompt: no parent memory index, plan or catalog crosses into it.
 pub struct PrefixSections<'a> {
+    pub skills: Option<&'a str>,
     pub memory: &'a MemoryIndex,
     pub plan: &'a [PlanEntry],
     pub catalog: Option<&'a str>,
@@ -117,6 +116,9 @@ pub async fn build(
     if let Some(prompt) = sections.agent_prompt {
         system.push(prompt.to_owned());
     } else {
+        if let Some(skills) = sections.skills {
+            system.push(skills.to_owned());
+        }
         if !sections.memory.is_empty() {
             system.push(render_memory_section(sections.memory));
         }

@@ -5,18 +5,27 @@ use rust_i18n::t;
 
 use super::strings::{MISSING_VALUE, UNEXPECTED_ARG, UNKNOWN_OPTION, UNKNOWN_SUBCOMMAND};
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpTopic {
+    Main,
+    Install,
+    List,
+    Remove,
+    Ext,
+    ExtCopy,
+    ExtSync,
+    ExtDiff,
+    ExtRevert,
+    Exec,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CliCommand {
     Tui {
         explicit_extensions: Vec<PathBuf>,
     },
-    Help,
-    ExtHelp,
+    Help(HelpTopic),
     Exec,
-    ExtNew {
-        directory: PathBuf,
-        name: Option<String>,
-    },
     Install {
         source: String,
         scope: InstallScope,
@@ -24,6 +33,23 @@ pub enum CliCommand {
     List,
     Remove {
         target: String,
+        scope: InstallScope,
+    },
+    ExtCopy {
+        name: String,
+        scope: InstallScope,
+        as_name: Option<String>,
+    },
+    ExtSync {
+        name: Option<String>,
+        scope: InstallScope,
+    },
+    ExtDiff {
+        name: String,
+        scope: InstallScope,
+    },
+    ExtRevert {
+        name: String,
         scope: InstallScope,
     },
 }
@@ -65,8 +91,9 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, CliParseError> {
         });
     };
     match first {
-        "-h" | "--help" | "help" => Ok(CliCommand::Help),
-        "exec" => Ok(CliCommand::Exec),
+        "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::Main)),
+        "help" => parse_help(&args[1..]),
+        "exec" => parse_exec(&args[1..]),
         "install" => parse_install(&args[1..]),
         "list" => parse_list(&args[1..]),
         "remove" => parse_remove(&args[1..]),
@@ -76,13 +103,44 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, CliParseError> {
     }
 }
 
+fn parse_help(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let Some(topic) = args.first().map(String::as_str) else {
+        return Ok(CliCommand::Help(HelpTopic::Main));
+    };
+    match topic {
+        "install" => Ok(CliCommand::Help(HelpTopic::Install)),
+        "list" => Ok(CliCommand::Help(HelpTopic::List)),
+        "remove" => Ok(CliCommand::Help(HelpTopic::Remove)),
+        "exec" => Ok(CliCommand::Help(HelpTopic::Exec)),
+        "ext" => match args.get(1).map(String::as_str) {
+            None => Ok(CliCommand::Help(HelpTopic::Ext)),
+            Some("copy") => Ok(CliCommand::Help(HelpTopic::ExtCopy)),
+            Some("sync") => Ok(CliCommand::Help(HelpTopic::ExtSync)),
+            Some("diff") => Ok(CliCommand::Help(HelpTopic::ExtDiff)),
+            Some("revert") => Ok(CliCommand::Help(HelpTopic::ExtRevert)),
+            Some(other) => Err(CliParseError::UnknownExtSubcommand(other.to_owned())),
+        },
+        other => Err(CliParseError::UnknownSubcommand(other.to_owned())),
+    }
+}
+
+fn parse_exec(args: &[String]) -> Result<CliCommand, CliParseError> {
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
+    {
+        return Ok(CliCommand::Help(HelpTopic::Exec));
+    }
+    Ok(CliCommand::Exec)
+}
+
 fn parse_tui_flags(args: &[String]) -> Result<CliCommand, CliParseError> {
     let mut explicit_extensions = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_str();
         match arg {
-            "-h" | "--help" => return Ok(CliCommand::Help),
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Main)),
             "-e" | "--ext" | "--extension" => {
                 let Some(value) = args.get(index + 1) else {
                     return Err(CliParseError::MissingValue(arg.to_owned()));
@@ -109,7 +167,7 @@ fn parse_install(args: &[String]) -> Result<CliCommand, CliParseError> {
     let mut source: Option<String> = None;
     for arg in args {
         match arg.as_str() {
-            "-h" | "--help" => return Ok(CliCommand::ExtHelp),
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Install)),
             "-l" | "--local" => scope = InstallScope::Project,
             other if other.starts_with('-') => {
                 return Err(CliParseError::UnknownOption(other.to_owned()));
@@ -131,7 +189,7 @@ fn parse_install(args: &[String]) -> Result<CliCommand, CliParseError> {
 fn parse_list(args: &[String]) -> Result<CliCommand, CliParseError> {
     if let Some(arg) = args.first() {
         return match arg.as_str() {
-            "-h" | "--help" => Ok(CliCommand::ExtHelp),
+            "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::List)),
             other if other.starts_with('-') => Err(CliParseError::UnknownOption(other.to_owned())),
             other => Err(CliParseError::UnexpectedArgument(other.to_owned())),
         };
@@ -144,7 +202,7 @@ fn parse_remove(args: &[String]) -> Result<CliCommand, CliParseError> {
     let mut target: Option<String> = None;
     for arg in args {
         match arg.as_str() {
-            "-h" | "--help" => return Ok(CliCommand::ExtHelp),
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Remove)),
             "-l" | "--local" => scope = InstallScope::Project,
             other if other.starts_with('-') => {
                 return Err(CliParseError::UnknownOption(other.to_owned()));
@@ -167,49 +225,138 @@ fn parse_remove(args: &[String]) -> Result<CliCommand, CliParseError> {
 
 fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
     let Some(sub) = args.first().map(String::as_str) else {
-        return Ok(CliCommand::ExtHelp);
+        return Ok(CliCommand::Help(HelpTopic::Ext));
     };
     match sub {
-        "-h" | "--help" | "help" => Ok(CliCommand::ExtHelp),
-        "new" => parse_ext_new(&args[1..]),
+        "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::Ext)),
+        "help" => match args.get(1).map(String::as_str) {
+            None => Ok(CliCommand::Help(HelpTopic::Ext)),
+            Some("copy") => Ok(CliCommand::Help(HelpTopic::ExtCopy)),
+            Some("sync") => Ok(CliCommand::Help(HelpTopic::ExtSync)),
+            Some("diff") => Ok(CliCommand::Help(HelpTopic::ExtDiff)),
+            Some("revert") => Ok(CliCommand::Help(HelpTopic::ExtRevert)),
+            Some(other) => Err(CliParseError::UnknownExtSubcommand(other.to_owned())),
+        },
+        "copy" => parse_ext_copy(&args[1..]),
+        "sync" => parse_ext_sync(&args[1..]),
+        "diff" => parse_ext_diff(&args[1..]),
+        "revert" => parse_ext_revert(&args[1..]),
         other => Err(CliParseError::UnknownExtSubcommand(other.to_owned())),
     }
 }
 
-fn parse_ext_new(args: &[String]) -> Result<CliCommand, CliParseError> {
-    let mut directory: Option<PathBuf> = None;
+fn parse_ext_copy(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let mut scope = InstallScope::User;
     let mut name: Option<String> = None;
+    let mut as_name: Option<String> = None;
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_str();
         match arg {
-            "-h" | "--help" => return Ok(CliCommand::ExtHelp),
-            "--name" => {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtCopy)),
+            "-l" | "--local" => {
+                scope = InstallScope::Project;
+                index += 1;
+            }
+            "--as" => {
                 let Some(value) = args.get(index + 1) else {
-                    return Err(CliParseError::MissingValue("--name".to_owned()));
+                    return Err(CliParseError::MissingValue("--as".to_owned()));
                 };
                 if value.starts_with('-') {
-                    return Err(CliParseError::MissingValue("--name".to_owned()));
+                    return Err(CliParseError::MissingValue("--as".to_owned()));
                 }
-                name = Some(value.clone());
+                as_name = Some(value.clone());
                 index += 2;
             }
             other if other.starts_with('-') => {
                 return Err(CliParseError::UnknownOption(other.to_owned()));
             }
             other => {
-                if directory.is_some() {
+                if name.is_some() {
                     return Err(CliParseError::UnexpectedArgument(other.to_owned()));
                 }
-                directory = Some(PathBuf::from(other));
+                name = Some(other.to_owned());
                 index += 1;
             }
         }
     }
-    let Some(directory) = directory else {
-        return Err(CliParseError::MissingValue("ext new <path>".to_owned()));
+    let Some(name) = name else {
+        return Err(CliParseError::MissingValue("ext copy <name>".to_owned()));
     };
-    Ok(CliCommand::ExtNew { directory, name })
+    Ok(CliCommand::ExtCopy {
+        name,
+        scope,
+        as_name,
+    })
+}
+
+fn parse_ext_sync(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let mut scope = InstallScope::User;
+    let mut name: Option<String> = None;
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtSync)),
+            "-l" | "--local" => scope = InstallScope::Project,
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if name.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                name = Some(other.to_owned());
+            }
+        }
+    }
+    Ok(CliCommand::ExtSync { name, scope })
+}
+
+fn parse_ext_diff(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let mut scope = InstallScope::User;
+    let mut name: Option<String> = None;
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtDiff)),
+            "-l" | "--local" => scope = InstallScope::Project,
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if name.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                name = Some(other.to_owned());
+            }
+        }
+    }
+    let Some(name) = name else {
+        return Err(CliParseError::MissingValue("ext diff <name>".to_owned()));
+    };
+    Ok(CliCommand::ExtDiff { name, scope })
+}
+
+fn parse_ext_revert(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let mut scope = InstallScope::User;
+    let mut name: Option<String> = None;
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtRevert)),
+            "-l" | "--local" => scope = InstallScope::Project,
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if name.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                name = Some(other.to_owned());
+            }
+        }
+    }
+    let Some(name) = name else {
+        return Err(CliParseError::MissingValue("ext revert <name>".to_owned()));
+    };
+    Ok(CliCommand::ExtRevert { name, scope })
 }
 
 #[cfg(test)]
@@ -223,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_top_level_pi_verbs_and_ext_new() {
+    fn parses_top_level_verbs_and_ext_management_commands() {
         assert_eq!(
             parse_args(&vec_str(&["install", "git:github.com/user/repo@v1"])).unwrap(),
             CliCommand::Install {
@@ -247,11 +394,92 @@ mod tests {
             }
         );
         assert_eq!(
-            parse_args(&vec_str(&["ext", "new", "./hello", "--name", "greeter"])).unwrap(),
-            CliCommand::ExtNew {
-                directory: PathBuf::from("./hello"),
-                name: Some("greeter".to_owned()),
+            parse_args(&vec_str(&["ext", "copy", "tavily"])).unwrap(),
+            CliCommand::ExtCopy {
+                name: "tavily".to_owned(),
+                scope: InstallScope::User,
+                as_name: None,
             }
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["ext", "copy", "tavily", "--as", "my-tavily", "-l"])).unwrap(),
+            CliCommand::ExtCopy {
+                name: "tavily".to_owned(),
+                scope: InstallScope::Project,
+                as_name: Some("my-tavily".to_owned()),
+            }
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["ext", "sync"])).unwrap(),
+            CliCommand::ExtSync {
+                name: None,
+                scope: InstallScope::User,
+            }
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["ext", "sync", "tavily", "-l"])).unwrap(),
+            CliCommand::ExtSync {
+                name: Some("tavily".to_owned()),
+                scope: InstallScope::Project,
+            }
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["ext", "diff", "tavily"])).unwrap(),
+            CliCommand::ExtDiff {
+                name: "tavily".to_owned(),
+                scope: InstallScope::User,
+            }
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["ext", "revert", "tavily", "-l"])).unwrap(),
+            CliCommand::ExtRevert {
+                name: "tavily".to_owned(),
+                scope: InstallScope::Project,
+            }
+        );
+    }
+
+    #[test]
+    fn parses_per_command_help_flags() {
+        assert_eq!(
+            parse_args(&vec_str(&["--help"])).unwrap(),
+            CliCommand::Help(HelpTopic::Main)
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["install", "-h"])).unwrap(),
+            CliCommand::Help(HelpTopic::Install)
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["list", "--help"])).unwrap(),
+            CliCommand::Help(HelpTopic::List)
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["remove", "-h"])).unwrap(),
+            CliCommand::Help(HelpTopic::Remove)
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["exec", "--help"])).unwrap(),
+            CliCommand::Help(HelpTopic::Exec)
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["ext", "-h"])).unwrap(),
+            CliCommand::Help(HelpTopic::Ext)
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["ext", "copy", "-h"])).unwrap(),
+            CliCommand::Help(HelpTopic::ExtCopy)
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["ext", "sync", "--help"])).unwrap(),
+            CliCommand::Help(HelpTopic::ExtSync)
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["ext", "diff", "-h"])).unwrap(),
+            CliCommand::Help(HelpTopic::ExtDiff)
+        );
+        assert_eq!(
+            parse_args(&vec_str(&["ext", "revert", "-h"])).unwrap(),
+            CliCommand::Help(HelpTopic::ExtRevert)
         );
     }
 
@@ -266,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_missing_values_and_unknown_options() {
+    fn rejects_missing_values_unknown_options_and_removed_subcommands() {
         assert!(matches!(
             parse_args(&vec_str(&["install"])),
             Err(CliParseError::MissingValue(_))
@@ -274,6 +502,10 @@ mod tests {
         assert!(matches!(
             parse_args(&vec_str(&["remove", "--bogus", "x"])),
             Err(CliParseError::UnknownOption(_))
+        ));
+        assert!(matches!(
+            parse_args(&vec_str(&["ext", "new", "./x"])),
+            Err(CliParseError::UnknownExtSubcommand(_))
         ));
         assert!(matches!(
             parse_args(&vec_str(&["ext", "check", "./x"])),

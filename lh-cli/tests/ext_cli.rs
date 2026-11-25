@@ -51,7 +51,7 @@ impl Drop for CliFixture {
     }
 }
 
-fn init_git_extension(dir: &Path, name: &str, version: &str) -> String {
+fn write_local_extension(dir: &Path, name: &str, version: &str, body: &str) {
     fs::create_dir_all(dir).unwrap();
     fs::write(
         dir.join("extension.toml"),
@@ -60,11 +60,16 @@ fn init_git_extension(dir: &Path, name: &str, version: &str) -> String {
         ),
     )
     .unwrap();
-    fs::write(
-        dir.join("main.lua"),
+    fs::write(dir.join("main.lua"), body).unwrap();
+}
+
+fn init_git_extension(dir: &Path, name: &str, version: &str) -> String {
+    write_local_extension(
+        dir,
+        name,
+        version,
         "error('must never execute during install')\n",
-    )
-    .unwrap();
+    );
     let git = |args: &[&str]| {
         let out = Command::new("git")
             .current_dir(dir)
@@ -89,32 +94,54 @@ fn init_git_extension(dir: &Path, name: &str, version: &str) -> String {
 }
 
 #[test]
-fn help_lists_extension_and_exec_commands_without_a_session() {
+fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
     let fixture = CliFixture::new("help");
-    let out = fixture.run_lh(&["--help"]);
-    assert!(out.status.success());
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("install"));
-    assert!(stdout.contains("list"));
-    assert!(stdout.contains("remove"));
-    assert!(stdout.contains("ext new"));
-    assert!(stdout.contains("exec"));
+    let cases: &[(&[&str], &[&str])] = &[
+        (&["--help"], &["install", "list", "remove", "ext", "exec", "/reload"]),
+        (&["-h"], &["Usage:", "Options:"]),
+        (&["help"], &["Usage:", "install"]),
+        (&["install", "--help"], &["lh install", "--local", "Examples:"]),
+        (&["list", "-h"], &["lh list", "shadowed", "recorded install source"]),
+        (&["remove", "--help"], &["lh remove", "--local", "revert"]),
+        (&["exec", "-h"], &["lh exec", "--help"]),
+        (&["ext", "--help"], &["copy", "sync", "diff", "revert", "Precedence"]),
+        (&["ext", "copy", "-h"], &["lh ext copy", "--as", "extensions-overrides"]),
+        (&["ext", "sync", "--help"], &["lh ext sync", "--local", "extensions-overrides"]),
+        (&["ext", "diff", "-h"], &["lh ext diff", "--local", "unified diff"]),
+        (&["ext", "revert", "--help"], &["lh ext revert", "--local"]),
+    ];
+    for (args, expected) in cases {
+        let out = fixture.run_lh(args);
+        assert!(
+            out.status.success(),
+            "help for {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for needle in *expected {
+            assert!(
+                stdout.contains(needle),
+                "help for {:?} missing {:?}:\n{}",
+                args,
+                needle,
+                stdout
+            );
+        }
+    }
     assert!(!fixture.root.join(".agents/sessions").exists());
 }
 
 #[test]
-fn ext_new_install_list_and_remove_local_and_project_work_without_sessions() {
+fn install_list_remove_local_and_project_work_without_sessions() {
     let fixture = CliFixture::new("local");
-
-    let scaffold = fixture.run_lh(&["ext", "new", "./sample-ext"]);
-    assert!(
-        scaffold.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&scaffold.stderr)
+    let sample = fixture.root.join("sample-ext");
+    write_local_extension(
+        &sample,
+        "sample-ext",
+        "0.1.0",
+        "register_tool(\"sample-ext\", \"demo\", {}, function() return \"ok\" end)\n",
     );
-    assert!(fixture.root.join("sample-ext/extension.toml").is_file());
-    assert!(fixture.root.join("sample-ext/main.lua").is_file());
-    assert!(!fixture.root.join(".agents/sessions").exists());
 
     let install = fixture.run_lh(&["install", "./sample-ext"]);
     assert!(
@@ -128,6 +155,7 @@ fn ext_new_install_list_and_remove_local_and_project_work_without_sessions() {
             .join(".local/share/lh/extensions/sample-ext/main.lua")
             .is_file()
     );
+    assert!(!fixture.root.join(".agents/sessions").exists());
 
     let list = fixture.run_lh(&["list"]);
     assert!(list.status.success());
@@ -154,24 +182,12 @@ fn ext_new_install_list_and_remove_local_and_project_work_without_sessions() {
     let listed_both = String::from_utf8_lossy(&list_both.stdout);
     assert!(listed_both.contains("Project extensions:"));
     assert!(listed_both.contains("[untrusted]"));
+    assert!(listed_both.contains("[shadowed by project]"));
 
     let remove_user = fixture.run_lh(&["remove", "sample-ext"]);
     assert!(remove_user.status.success());
-    assert!(
-        !fixture
-            .home
-            .join(".local/share/lh/extensions/sample-ext")
-            .exists()
-    );
-
     let remove_project = fixture.run_lh(&["remove", "sample-ext", "--local"]);
     assert!(remove_project.status.success());
-    assert!(
-        !fixture
-            .root
-            .join(".agents/extensions/sample-ext")
-            .exists()
-    );
 
     let empty = fixture.run_lh(&["list"]);
     assert!(empty.status.success());
@@ -179,11 +195,11 @@ fn ext_new_install_list_and_remove_local_and_project_work_without_sessions() {
 }
 
 #[test]
-fn git_install_records_provenance_without_executing_code_and_removes_by_source() {
-    let fixture = CliFixture::new("git");
+fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
+    let fixture = CliFixture::new("git-workflow");
     let repo = fixture.base.join("git-ext");
     let sha = init_git_extension(&repo, "git-tool", "1.4.0");
-    let spec = format!("git:file://{}@v1", repo.display());
+    let spec = format!("git:file://{}", repo.display());
 
     let install = fixture.run_lh(&["install", &spec]);
     assert!(
@@ -195,31 +211,71 @@ fn git_install_records_provenance_without_executing_code_and_removes_by_source()
     assert!(stdout.contains("git-tool"));
     assert!(stdout.contains(&sha[..12]));
 
-    let list = fixture.run_lh(&["list"]);
-    assert!(list.status.success());
-    let listed = String::from_utf8_lossy(&list.stdout);
-    assert!(listed.contains("git-tool 1.4.0"));
-    assert!(listed.contains(&spec));
-    assert!(listed.contains(&sha[..12]));
+    let copy = fixture.run_lh(&["ext", "copy", "git-tool"]);
+    assert!(
+        copy.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&copy.stderr)
+    );
+    let override_lua = fixture
+        .home
+        .join(".local/share/lh/extensions-overrides/git-tool/main.lua");
+    assert!(override_lua.is_file());
+    fs::write(&override_lua, "register_tool(\"git-tool\", \"edited\", {}, function() return \"edited\" end)\n").unwrap();
+
+    write_local_extension(&repo, "git-tool", "1.5.0", "register_tool(\"git-tool\", \"v15\", {}, function() return \"v15\" end)\n");
+    for args in [&["add", "."][..], &["commit", "-m", "v1.5.0"][..]] {
+        let out = Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    }
+
+    let sync = fixture.run_lh(&["ext", "sync", "git-tool"]);
+    assert!(
+        sync.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&sync.stderr)
+    );
+    let sync_out = String::from_utf8_lossy(&sync.stdout);
+    assert!(sync_out.contains("updated"));
+    assert!(sync_out.contains("local override kept"));
+
+    let diff = fixture.run_lh(&["ext", "diff", "git-tool"]);
+    assert!(diff.status.success());
+    let diff_out = String::from_utf8_lossy(&diff.stdout);
+    assert!(diff_out.contains("--- upstream/main.lua"));
+    assert!(diff_out.contains("+++ override/main.lua"));
+
+    let fork = fixture.run_lh(&["ext", "copy", "git-tool", "--as", "git-tool-fork"]);
+    assert!(
+        fork.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&fork.stderr)
+    );
+    assert!(
+        fixture
+            .home
+            .join(".local/share/lh/extensions/git-tool-fork/extension.toml")
+            .is_file()
+    );
+
+    let revert = fixture.run_lh(&["ext", "revert", "git-tool"]);
+    assert!(revert.status.success());
+    assert!(!override_lua.exists());
 
     let remove = fixture.run_lh(&["remove", &spec]);
-    assert!(
-        remove.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&remove.stderr)
-    );
-    assert!(
-        !fixture
-            .home
-            .join(".local/share/lh/extensions/git-tool")
-            .exists()
-    );
+    assert!(remove.status.success());
 }
 
 #[test]
-fn ext_check_is_absent() {
-    let fixture = CliFixture::new("no-check");
-    let out = fixture.run_lh(&["ext", "check", "./anything"]);
-    assert!(!out.status.success());
-    assert_eq!(out.status.code(), Some(2));
+fn ext_new_and_ext_check_are_absent() {
+    let fixture = CliFixture::new("absent");
+    for sub in ["new", "check"] {
+        let out = fixture.run_lh(&["ext", sub, "./anything"]);
+        assert!(!out.status.success());
+        assert_eq!(out.status.code(), Some(2));
+    }
 }

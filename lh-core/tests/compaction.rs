@@ -321,7 +321,12 @@ async fn auto_compaction_replaces_the_head_and_keeps_the_plan() {
     runner.run_turns(&mut clock(70)).await.unwrap();
     let requests = provider.turn_requests();
     let second = &requests[1];
-    assert!(second.system[0].contains("persist the plan"));
+    assert!(
+        second
+            .system
+            .iter()
+            .any(|section| section.contains("persist the plan"))
+    );
     let first_message = second.messages[0].text();
     assert!(first_message.contains("the kept summary"));
     assert!(first_message.contains("Earlier conversation compacted"));

@@ -30,6 +30,14 @@ pub fn project_extensions_directory(workspace_root: &Path) -> PathBuf {
     workspace_root.join(AGENTS_DIR).join("extensions")
 }
 
+pub fn project_extensions_overrides_directory(workspace_root: &Path) -> PathBuf {
+    workspace_root.join(AGENTS_DIR).join("extensions-overrides")
+}
+
+pub fn project_skills_directory(workspace_root: &Path) -> PathBuf {
+    workspace_root.join(AGENTS_DIR).join("skills")
+}
+
 pub fn research_directory(workspace_root: &Path) -> PathBuf {
     workspace_root.join(AGENTS_DIR).join("research")
 }

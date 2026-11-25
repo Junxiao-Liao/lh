@@ -283,9 +283,17 @@ async fn the_plan_tool_round_trips_through_the_store_and_streams() {
     assert!(plan_tool.description.contains("at most one entry in_progress"));
     assert!(plan_tool.description.contains("mark entries completed when done"));
     assert!(requests[0].system.iter().all(|section| !section.starts_with("Current session plan.")));
-    assert!(requests[1].system[0].contains("- [pending] (high) survey"));
-    assert!(requests[2].system[0].contains("- [completed] (high) survey"));
-    assert!(requests[2].system[0].contains("- [in_progress] (medium) implement"));
+    fn plan_section(request: &lh_core::ModelRequest) -> &str {
+        request
+            .system
+            .iter()
+            .find(|section| section.starts_with("Current session plan."))
+            .map(String::as_str)
+            .expect("plan section must be present")
+    }
+    assert!(plan_section(&requests[1]).contains("- [pending] (high) survey"));
+    assert!(plan_section(&requests[2]).contains("- [completed] (high) survey"));
+    assert!(plan_section(&requests[2]).contains("- [in_progress] (medium) implement"));
 
     let outcomes: Vec<ToolOutcome> = sink
         .events()
@@ -324,13 +332,13 @@ async fn a_user_edit_mid_turn_steers_the_next_request_and_is_not_lost() {
 
     assert_eq!(runner.plan().await.unwrap(), user_list);
     let requests = provider.requests();
-    assert!(requests[1].system[0].contains("model step"));
+    assert!(requests[1].system.iter().any(|s| s.contains("model step")));
 
     runner.submit("continue", TimestampMs(600)).await.unwrap();
     runner.run_turns(&mut clock(700)).await.unwrap();
     let requests = provider.requests();
-    assert!(requests[2].system[0].contains("- [pending] (high) user direction"));
-    assert!(!requests[2].system[0].contains("model step"));
+    assert!(requests[2].system.iter().any(|s| s.contains("- [pending] (high) user direction")));
+    assert!(requests[2].system.iter().all(|s| !s.contains("model step")));
 
     let updates = sink.plan_updates();
     assert_eq!(updates.len(), 2);
@@ -355,7 +363,7 @@ async fn the_plan_survives_resume() {
     assert_eq!(runner.plan().await.unwrap().len(), 1);
     runner.submit("continue", TimestampMs(100)).await.unwrap();
     runner.run_turns(&mut clock(110)).await.unwrap();
-    assert!(provider.requests()[0].system[0].contains("persist"));
+    assert!(provider.requests()[0].system.iter().any(|s| s.contains("persist")));
 }
 
 #[tokio::test]
@@ -399,7 +407,7 @@ async fn the_plan_survives_a_compaction_context_start() {
     runner.submit("continue", TimestampMs(100)).await.unwrap();
     runner.run_turns(&mut clock(110)).await.unwrap();
     let request = &provider.requests()[0];
-    assert!(request.system[0].contains("survive compaction"));
+    assert!(request.system.iter().any(|s| s.contains("survive compaction")));
     assert!(!request
         .messages
         .iter()
@@ -434,7 +442,7 @@ async fn a_tree_rewind_leaves_the_plan_unchanged() {
 
     runner.submit("continue", TimestampMs(100)).await.unwrap();
     runner.run_turns(&mut clock(110)).await.unwrap();
-    assert!(provider.requests()[2].system[0].contains("keep me"));
+    assert!(provider.requests()[2].system.iter().any(|s| s.contains("keep me")));
     assert_eq!(runner.plan().await.unwrap(), plan);
 }
 
@@ -479,7 +487,7 @@ async fn the_plan_copies_to_another_session_and_stays_per_session() {
     let runner = target.runner(provider.clone(), Arc::new(lh_core::NullEventSink)).await;
     runner.submit("continue", TimestampMs(100)).await.unwrap();
     runner.run_turns(&mut clock(110)).await.unwrap();
-    assert!(provider.requests()[0].system[0].contains("- [pending] (high) copy me"));
+    assert!(provider.requests()[0].system.iter().any(|s| s.contains("- [pending] (high) copy me")));
 }
 
 #[tokio::test]

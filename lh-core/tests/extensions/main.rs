@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod authoring;
+mod override_and_tools;
 mod web_and_plumbing;
 
 use std::{

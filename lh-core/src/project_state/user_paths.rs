@@ -20,7 +20,14 @@ pub fn user_extensions_directory(home: &Path) -> PathBuf {
     user_data_directory(home).join("extensions")
 }
 
-/// The bundled sandbox's runtime bundle and guest-image cache. Regenerable.
+pub fn user_extensions_overrides_directory(home: &Path) -> PathBuf {
+    user_data_directory(home).join("extensions-overrides")
+}
+
+pub fn user_skills_directory(home: &Path) -> PathBuf {
+    user_data_directory(home).join("skills")
+}
+
 pub fn sandbox_cache_directory(home: &Path) -> PathBuf {
     user_data_directory(home).join("cache").join("sandbox")
 }

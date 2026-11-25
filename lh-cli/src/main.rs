@@ -2,7 +2,7 @@ use std::{io::IsTerminal, path::PathBuf};
 
 use lh_cli::{
     app,
-    ext::{CliCommand, parse_args, run_cli_command},
+    ext::{CliCommand, HelpTopic, format_help, parse_args, run_cli_command},
     paths, startup, terminal,
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
@@ -17,28 +17,24 @@ fn main() {
         Ok(command) => command,
         Err(error) => {
             eprintln!("{error}");
-            if matches!(
-                args.first().map(String::as_str),
-                Some("ext" | "install" | "list" | "remove")
-            ) {
-                print_ext_usage();
-            } else {
-                print_usage();
-            }
+            let topic = error_help_topic(&args);
+            println!("{}", format_help(topic));
             std::process::exit(2);
         }
     };
     match command {
-        CliCommand::Help => print_usage(),
-        CliCommand::ExtHelp => print_ext_usage(),
+        CliCommand::Help(topic) => println!("{}", format_help(topic)),
         CliCommand::Exec => {
             eprintln!("{}", t!(lh_cli::strings::EXEC_PENDING));
             std::process::exit(2);
         }
-        CliCommand::ExtNew { .. }
-        | CliCommand::Install { .. }
+        CliCommand::Install { .. }
         | CliCommand::List
-        | CliCommand::Remove { .. } => {
+        | CliCommand::Remove { .. }
+        | CliCommand::ExtCopy { .. }
+        | CliCommand::ExtSync { .. }
+        | CliCommand::ExtDiff { .. }
+        | CliCommand::ExtRevert { .. } => {
             if let Err(error) = run_ext(command) {
                 eprintln!("lh: {error}");
                 std::process::exit(1);
@@ -48,7 +44,7 @@ fn main() {
             explicit_extensions,
         } => {
             if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-                print_usage();
+                println!("{}", format_help(HelpTopic::Main));
                 return;
             }
             if let Err(error) = run_tui(explicit_extensions) {
@@ -59,12 +55,21 @@ fn main() {
     }
 }
 
-fn print_usage() {
-    println!("{}", t!(lh_cli::strings::USAGE));
-}
-
-fn print_ext_usage() {
-    println!("{}", t!(lh_cli::ext::strings::USAGE));
+fn error_help_topic(args: &[String]) -> HelpTopic {
+    match args.first().map(String::as_str) {
+        Some("install") => HelpTopic::Install,
+        Some("list") => HelpTopic::List,
+        Some("remove") => HelpTopic::Remove,
+        Some("exec") => HelpTopic::Exec,
+        Some("ext") => match args.get(1).map(String::as_str) {
+            Some("copy") => HelpTopic::ExtCopy,
+            Some("sync") => HelpTopic::ExtSync,
+            Some("diff") => HelpTopic::ExtDiff,
+            Some("revert") => HelpTopic::ExtRevert,
+            _ => HelpTopic::Ext,
+        },
+        _ => HelpTopic::Main,
+    }
 }
 
 fn run_ext(command: CliCommand) -> Result<(), String> {

@@ -3,24 +3,33 @@ use std::{
     fs,
     path::{Component, Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
 
 use crate::{
     extensions::{
+        capability::registration::Registration,
         loader::source_hash,
+        lua::ExtensionRuntime,
         manifest::{self, Manifest, TrustStore},
     },
-    project_state::{project_extensions_directory, user_extensions_directory},
+    project_state::{
+        project_extensions_directory, project_extensions_overrides_directory,
+        user_extensions_directory, user_extensions_overrides_directory,
+    },
     store::TimestampMs,
 };
 
 use super::{
+    diff::diff_directories,
     source::{parse_install_source, validate_extension_name},
     store::InstallStore,
     types::{
-        GitSource, InstallError, InstallRecord, InstallScope, InstallSource, InstallSourceKind,
-        ListedExtension,
+        CopyResult, GitSource, InstallError, InstallRecord, InstallScope, InstallSource,
+        InstallSourceKind, ListedExtension, SyncEntry, VerifyReport,
     },
 };
 
@@ -66,51 +75,11 @@ pub async fn install_extension(
         detail: error.to_string(),
     })?;
 
-    let serial = NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed);
-    let staging_path = target_root.join(format!(".staging-{}-{serial}", std::process::id()));
+    let staging_path = next_staging_path(&target_root);
     let mut staging = StagingGuard::new(staging_path.clone());
 
-    let (source_kind, source_spec, git_repo, git_ref, git_commit) = match parsed {
-        InstallSource::Local(path) => {
-            let resolved = if path.is_absolute() {
-                path
-            } else {
-                cwd.join(path)
-            };
-            if !resolved.exists() {
-                return Err(InstallError::SourceNotFound(resolved));
-            }
-            if !resolved.is_dir() {
-                return Err(InstallError::NotADirectory(resolved));
-            }
-            let canonical = fs::canonicalize(&resolved).unwrap_or(resolved);
-            copy_directory_snapshot(&canonical, &staging_path)?;
-            (
-                InstallSourceKind::Local,
-                canonical.display().to_string(),
-                None,
-                None,
-                None,
-            )
-        }
-        InstallSource::Git(git) => {
-            let staging_clone = staging_path.clone();
-            let git_clone = git.clone();
-            let commit = tokio::task::spawn_blocking(move || clone_git_snapshot(&git_clone, &staging_clone))
-                .await
-                .map_err(|error| InstallError::GitFailed {
-                    command: "git clone".to_owned(),
-                    detail: error.to_string(),
-                })??;
-            (
-                InstallSourceKind::Git,
-                raw_source.trim().to_owned(),
-                Some(git.repo),
-                git.git_ref,
-                Some(commit),
-            )
-        }
-    };
+    let (source_kind, source_spec, git_repo, git_ref, git_commit) =
+        stage_source(parsed, raw_source, cwd, &staging_path).await?;
 
     let manifest = validate_staged_extension(&staging_path, scope)?;
     let name = validate_extension_name(&manifest.name)?;
@@ -169,15 +138,40 @@ pub async fn list_extensions(
         .map(|record| (record.name, record.source_hash))
         .collect();
 
-    let mut listed = Vec::new();
-    for (scope, root, records) in [
-        (InstallScope::User, user_extensions_directory(home), &user_records),
+    let layers = [
         (
             InstallScope::Project,
-            project_extensions_directory(workspace_root),
-            &project_records,
+            true,
+            "project override",
+            project_extensions_overrides_directory(workspace_root),
+            None,
         ),
-    ] {
+        (
+            InstallScope::Project,
+            false,
+            "project",
+            project_extensions_directory(workspace_root),
+            Some(&project_records),
+        ),
+        (
+            InstallScope::User,
+            true,
+            "user override",
+            user_extensions_overrides_directory(home),
+            None,
+        ),
+        (
+            InstallScope::User,
+            false,
+            "user",
+            user_extensions_directory(home),
+            Some(&user_records),
+        ),
+    ];
+
+    let mut active_owner: HashMap<String, &'static str> = HashMap::new();
+    let mut listed = Vec::new();
+    for (scope, is_override, layer_label, root, records) in layers {
         for directory in extension_subdirectories(&root) {
             let fallback_name = directory
                 .file_name()
@@ -218,14 +212,27 @@ pub async fn list_extensions(
                     (scope == InstallScope::Project).then_some(false),
                 ),
             };
-            let provenance = records
-                .get(&name)
-                .or_else(|| records.get(&fallback_name))
-                .cloned();
+            let shadowed_by = if manifest_error.is_none() {
+                if let Some(winner) = active_owner.get(&name) {
+                    Some((*winner).to_owned())
+                } else {
+                    active_owner.insert(name.clone(), layer_label);
+                    None
+                }
+            } else {
+                None
+            };
+            let provenance = records.and_then(|map| {
+                map.get(&name)
+                    .or_else(|| map.get(&fallback_name))
+                    .cloned()
+            });
             listed.push(ListedExtension {
                 name,
                 version,
                 scope,
+                is_override,
+                shadowed_by,
                 directory,
                 provenance,
                 trusted,
@@ -233,7 +240,12 @@ pub async fn list_extensions(
             });
         }
     }
-    listed.sort_by(|left, right| left.scope.cmp(&right.scope).then(left.name.cmp(&right.name)));
+    listed.sort_by(|left, right| {
+        left.scope
+            .cmp(&right.scope)
+            .then(left.is_override.cmp(&right.is_override).reverse())
+            .then(left.name.cmp(&right.name))
+    });
     Ok(listed)
 }
 
@@ -281,10 +293,521 @@ pub async fn remove_extension(
     Ok(name)
 }
 
-fn scope_directory(workspace_root: &Path, home: &Path, scope: InstallScope) -> PathBuf {
+pub fn copy_extension(
+    workspace_root: &Path,
+    home: &Path,
+    scope: InstallScope,
+    source_name: &str,
+    as_name: Option<&str>,
+) -> Result<CopyResult, InstallError> {
+    let validated_source = validate_extension_name(source_name.trim())?;
+    let source_dir = find_source_extension(workspace_root, home, scope, &validated_source)
+        .ok_or_else(|| InstallError::ExtensionNotFound(validated_source.clone()))?;
+
+    let is_override = as_name.is_none();
+    let target_root = if is_override {
+        scope_overrides_directory(workspace_root, home, scope)
+    } else {
+        scope_directory(workspace_root, home, scope)
+    };
+    fs::create_dir_all(&target_root).map_err(|error| InstallError::Io {
+        operation: "create target extensions directory",
+        path: target_root.clone(),
+        detail: error.to_string(),
+    })?;
+
+    let staging_path = next_staging_path(&target_root);
+    let mut staging = StagingGuard::new(staging_path.clone());
+    copy_directory_snapshot(&source_dir, &staging_path)?;
+
+    let final_name = if let Some(raw_new_name) = as_name {
+        let new_name = validate_extension_name(raw_new_name.trim())?;
+        rewrite_manifest_name(&staging_path, &new_name)?;
+        let manifest = validate_staged_extension(&staging_path, scope)?;
+        validate_extension_name(&manifest.name)?
+    } else {
+        let manifest = validate_staged_extension(&staging_path, scope)?;
+        validate_extension_name(&manifest.name)?
+    };
+
+    let target_directory = target_root.join(&final_name);
+    if target_directory.exists() {
+        return Err(if is_override {
+            InstallError::OverrideAlreadyExists {
+                name: final_name,
+                scope,
+            }
+        } else {
+            InstallError::AlreadyInstalled {
+                name: final_name,
+                scope,
+            }
+        });
+    }
+
+    fs::rename(&staging_path, &target_directory).map_err(|error| InstallError::Io {
+        operation: "create copied extension directory",
+        path: target_directory.clone(),
+        detail: error.to_string(),
+    })?;
+    staging.disarm();
+
+    Ok(CopyResult {
+        name: final_name,
+        source_name: validated_source,
+        scope,
+        directory: target_directory,
+        is_override,
+    })
+}
+
+pub async fn sync_extensions(
+    workspace_root: &Path,
+    home: &Path,
+    scope: InstallScope,
+    target_name: Option<&str>,
+    store: &InstallStore,
+    now: TimestampMs,
+) -> Result<Vec<SyncEntry>, InstallError> {
+    let records = match target_name {
+        Some(target) => {
+            let Some(record) = store.find_by_name_or_source(target).await? else {
+                return Err(InstallError::NoProvenance {
+                    name: target.trim().to_owned(),
+                    scope,
+                });
+            };
+            vec![record]
+        }
+        None => store.list().await?,
+    };
+
+    let target_root = scope_directory(workspace_root, home, scope);
+    let overrides_root = scope_overrides_directory(workspace_root, home, scope);
+    fs::create_dir_all(&target_root).map_err(|error| InstallError::Io {
+        operation: "create extensions directory",
+        path: target_root.clone(),
+        detail: error.to_string(),
+    })?;
+
+    let mut results = Vec::with_capacity(records.len());
+    for record in records {
+        let parsed = parse_install_source(&record.source_spec)?;
+        let staging_path = next_staging_path(&target_root);
+        let mut staging = StagingGuard::new(staging_path.clone());
+
+        let (source_kind, source_spec, git_repo, git_ref, git_commit) =
+            stage_source(parsed, &record.source_spec, workspace_root, &staging_path).await?;
+        let manifest = validate_staged_extension(&staging_path, scope)?;
+        let name = validate_extension_name(&manifest.name)?;
+        let target_directory = target_root.join(&record.extension_name);
+
+        let changed = match (&record.git_commit, &git_commit) {
+            (Some(old), Some(new)) => old != new,
+            _ => !target_directory.exists()
+                || !diff_directories(&target_directory, &staging_path)?.is_empty(),
+        };
+
+        let backup_path = next_staging_path(&target_root);
+        let had_existing = target_directory.exists();
+        if had_existing {
+            fs::rename(&target_directory, &backup_path).map_err(|error| InstallError::Io {
+                operation: "backup existing extension before sync",
+                path: target_directory.clone(),
+                detail: error.to_string(),
+            })?;
+        }
+        if let Err(error) = fs::rename(&staging_path, &target_directory) {
+            if had_existing {
+                let _ = fs::rename(&backup_path, &target_directory);
+            }
+            return Err(InstallError::Io {
+                operation: "swap synced extension directory",
+                path: target_directory,
+                detail: error.to_string(),
+            });
+        }
+        staging.disarm();
+        if had_existing {
+            let _ = fs::remove_dir_all(&backup_path);
+        }
+
+        let updated = InstallRecord {
+            extension_name: record.extension_name.clone(),
+            scope,
+            source_kind,
+            source_spec: source_spec.clone(),
+            git_repo,
+            git_ref,
+            git_commit: git_commit.clone(),
+            installed_at_ms: now,
+        };
+        store.record(&updated).await?;
+
+        let has_override = overrides_root.join(&record.extension_name).is_dir()
+            || overrides_root.join(&name).is_dir();
+        results.push(SyncEntry {
+            name: record.extension_name,
+            scope,
+            source_spec,
+            previous_commit: record.git_commit,
+            current_commit: git_commit,
+            has_override,
+            changed,
+        });
+    }
+    Ok(results)
+}
+
+pub fn diff_extension(
+    workspace_root: &Path,
+    home: &Path,
+    scope: InstallScope,
+    name: &str,
+) -> Result<String, InstallError> {
+    let validated = validate_extension_name(name.trim())?;
+    let override_dir = scope_overrides_directory(workspace_root, home, scope).join(&validated);
+    if !override_dir.is_dir() {
+        return Err(InstallError::OverrideNotFound {
+            name: validated,
+            scope,
+        });
+    }
+    let base_dir = find_base_for_override(workspace_root, home, scope, &validated)
+        .ok_or_else(|| InstallError::ExtensionNotFound(validated.clone()))?;
+    diff_directories(&base_dir, &override_dir)
+}
+
+pub async fn revert_extension(
+    workspace_root: &Path,
+    home: &Path,
+    scope: InstallScope,
+    name: &str,
+    trust_store: &TrustStore,
+) -> Result<String, InstallError> {
+    let validated = validate_extension_name(name.trim())?;
+    let override_dir = scope_overrides_directory(workspace_root, home, scope).join(&validated);
+    if !override_dir.is_dir() {
+        return Err(InstallError::OverrideNotFound {
+            name: validated,
+            scope,
+        });
+    }
+    fs::remove_dir_all(&override_dir).map_err(|error| InstallError::Io {
+        operation: "remove extension override directory",
+        path: override_dir,
+        detail: error.to_string(),
+    })?;
+    if scope == InstallScope::Project {
+        trust_store.revoke(&validated).await?;
+    }
+    Ok(validated)
+}
+
+pub fn locate_extension(
+    workspace_root: &Path,
+    home: &Path,
+    name: &str,
+    scope: Option<InstallScope>,
+) -> Option<(PathBuf, InstallScope, bool)> {
+    let validated = validate_extension_name(name.trim()).ok()?;
+    let candidates: Vec<(PathBuf, InstallScope, bool)> = match scope {
+        Some(InstallScope::Project) => vec![
+            (
+                project_extensions_overrides_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                true,
+            ),
+            (
+                project_extensions_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                false,
+            ),
+        ],
+        Some(InstallScope::User) => vec![
+            (
+                user_extensions_overrides_directory(home).join(&validated),
+                InstallScope::User,
+                true,
+            ),
+            (
+                user_extensions_directory(home).join(&validated),
+                InstallScope::User,
+                false,
+            ),
+        ],
+        None => vec![
+            (
+                project_extensions_overrides_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                true,
+            ),
+            (
+                project_extensions_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                false,
+            ),
+            (
+                user_extensions_overrides_directory(home).join(&validated),
+                InstallScope::User,
+                true,
+            ),
+            (
+                user_extensions_directory(home).join(&validated),
+                InstallScope::User,
+                false,
+            ),
+        ],
+    };
+    candidates
+        .into_iter()
+        .find(|(path, _, _)| path.join("extension.toml").is_file())
+}
+
+pub async fn verify_extension_directory(
+    directory: &Path,
+    is_project: bool,
+) -> Result<VerifyReport, InstallError> {
+    if !directory.exists() {
+        return Err(InstallError::SourceNotFound(directory.to_path_buf()));
+    }
+    if !directory.is_dir() {
+        return Err(InstallError::NotADirectory(directory.to_path_buf()));
+    }
+    let scope = if is_project {
+        InstallScope::Project
+    } else {
+        InstallScope::User
+    };
+    let manifest = validate_staged_extension(directory, scope)?;
+    let entry_path = directory.join(&manifest.entry);
+    let entry_source = fs::read_to_string(&entry_path).map_err(|error| InstallError::Io {
+        operation: "read extension entry for verification",
+        path: entry_path.clone(),
+        detail: error.to_string(),
+    })?;
+    let chunk_name = format!("@{}", entry_path.display());
+    let (_runtime, registrations) = ExtensionRuntime::load_named(
+        &chunk_name,
+        &entry_source,
+        manifest.kinds.clone(),
+        manifest.primitives.clone(),
+        !manifest.config_keys.is_empty(),
+        Arc::new(AtomicBool::new(false)),
+    )
+    .await
+    .map_err(|error| InstallError::VerifyFailed {
+        name: manifest.name.clone(),
+        detail: error.to_string(),
+    })?;
+
+    let mut tools = Vec::new();
+    let mut commands = Vec::new();
+    let mut hooks = Vec::new();
+    let mut catalog_readers = Vec::new();
+    for registration in registrations {
+        match registration {
+            Registration::Tool(tool) => {
+                tools.push(format!("{} (role={})", tool.name, tool.role.as_str()));
+            }
+            Registration::Command(command) => commands.push(command.name),
+            Registration::Hook(hook) => hooks.push(hook.hook.as_str().to_owned()),
+            Registration::CatalogReader(reader) => catalog_readers.push(reader.name),
+        }
+    }
+
+    Ok(VerifyReport {
+        name: manifest.name,
+        version: manifest.version,
+        directory: directory.to_path_buf(),
+        primitives: manifest
+            .primitives
+            .iter()
+            .map(|p| p.as_str().to_owned())
+            .collect(),
+        kinds: manifest
+            .kinds
+            .iter()
+            .map(|k| k.as_str().to_owned())
+            .collect(),
+        tools,
+        commands,
+        hooks,
+        catalog_readers,
+        provider_id: manifest.provider.map(|p| p.id),
+        config_keys: manifest.config_keys.into_iter().map(|k| k.name).collect(),
+        secrets: manifest.secrets.into_iter().map(|s| s.name).collect(),
+    })
+}
+
+fn find_source_extension(
+    workspace_root: &Path,
+    home: &Path,
+    scope: InstallScope,
+    name: &str,
+) -> Option<PathBuf> {
+    let candidates = match scope {
+        InstallScope::User => vec![
+            user_extensions_directory(home).join(name),
+            user_extensions_overrides_directory(home).join(name),
+        ],
+        InstallScope::Project => vec![
+            project_extensions_directory(workspace_root).join(name),
+            project_extensions_overrides_directory(workspace_root).join(name),
+            user_extensions_overrides_directory(home).join(name),
+            user_extensions_directory(home).join(name),
+        ],
+    };
+    candidates
+        .into_iter()
+        .find(|path| path.join("extension.toml").is_file())
+}
+
+fn find_base_for_override(
+    workspace_root: &Path,
+    home: &Path,
+    scope: InstallScope,
+    name: &str,
+) -> Option<PathBuf> {
+    let candidates = match scope {
+        InstallScope::User => vec![user_extensions_directory(home).join(name)],
+        InstallScope::Project => vec![
+            project_extensions_directory(workspace_root).join(name),
+            user_extensions_directory(home).join(name),
+        ],
+    };
+    candidates.into_iter().find(|path| path.is_dir())
+}
+
+fn rewrite_manifest_name(directory: &Path, new_name: &str) -> Result<(), InstallError> {
+    let manifest_path = directory.join("extension.toml");
+    let text = fs::read_to_string(&manifest_path).map_err(|error| InstallError::InvalidManifest {
+        path: manifest_path.clone(),
+        detail: error.to_string(),
+    })?;
+    let mut in_header = true;
+    let mut replaced = false;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_header = false;
+        }
+        if in_header
+            && !replaced
+            && let Some(rest) = trimmed.strip_prefix("name")
+            && rest.trim_start().starts_with('=')
+        {
+            lines.push(format!("name = \"{new_name}\""));
+            replaced = true;
+            continue;
+        }
+        lines.push(line.to_owned());
+    }
+    let updated = if replaced {
+        let mut joined = lines.join("\n");
+        if text.ends_with('\n') {
+            joined.push('\n');
+        }
+        joined
+    } else {
+        let mut table: toml::Table =
+            toml::from_str(&text).map_err(|error| InstallError::InvalidManifest {
+                path: manifest_path.clone(),
+                detail: error.to_string(),
+            })?;
+        table.insert("name".to_owned(), toml::Value::String(new_name.to_owned()));
+        toml::to_string_pretty(&table).map_err(|error| InstallError::InvalidManifest {
+            path: manifest_path.clone(),
+            detail: error.to_string(),
+        })?
+    };
+    fs::write(&manifest_path, updated).map_err(|error| InstallError::Io {
+        operation: "update copied extension manifest name",
+        path: manifest_path,
+        detail: error.to_string(),
+    })
+}
+
+async fn stage_source(
+    parsed: InstallSource,
+    raw_source: &str,
+    cwd: &Path,
+    staging_path: &Path,
+) -> Result<
+    (
+        InstallSourceKind,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ),
+    InstallError,
+> {
+    match parsed {
+        InstallSource::Local(path) => {
+            let resolved = if path.is_absolute() {
+                path
+            } else {
+                cwd.join(path)
+            };
+            if !resolved.exists() {
+                return Err(InstallError::SourceNotFound(resolved));
+            }
+            if !resolved.is_dir() {
+                return Err(InstallError::NotADirectory(resolved));
+            }
+            let canonical = fs::canonicalize(&resolved).unwrap_or(resolved);
+            copy_directory_snapshot(&canonical, staging_path)?;
+            Ok((
+                InstallSourceKind::Local,
+                canonical.display().to_string(),
+                None,
+                None,
+                None,
+            ))
+        }
+        InstallSource::Git(git) => {
+            let staging_clone = staging_path.to_path_buf();
+            let git_clone = git.clone();
+            let commit =
+                tokio::task::spawn_blocking(move || clone_git_snapshot(&git_clone, &staging_clone))
+                    .await
+                    .map_err(|error| InstallError::GitFailed {
+                        command: "git clone".to_owned(),
+                        detail: error.to_string(),
+                    })??;
+            Ok((
+                InstallSourceKind::Git,
+                raw_source.trim().to_owned(),
+                Some(git.repo),
+                git.git_ref,
+                Some(commit),
+            ))
+        }
+    }
+}
+
+fn next_staging_path(root: &Path) -> PathBuf {
+    let serial = NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed);
+    root.join(format!(".staging-{}-{serial}", std::process::id()))
+}
+
+pub fn scope_directory(workspace_root: &Path, home: &Path, scope: InstallScope) -> PathBuf {
     match scope {
         InstallScope::User => user_extensions_directory(home),
         InstallScope::Project => project_extensions_directory(workspace_root),
+    }
+}
+
+pub fn scope_overrides_directory(
+    workspace_root: &Path,
+    home: &Path,
+    scope: InstallScope,
+) -> PathBuf {
+    match scope {
+        InstallScope::User => user_extensions_overrides_directory(home),
+        InstallScope::Project => project_extensions_overrides_directory(workspace_root),
     }
 }
 
@@ -332,7 +855,12 @@ fn validate_entry_path(root: &Path, name: &str, entry: &str) -> Result<(), Insta
     if relative.is_absolute()
         || relative
             .components()
-            .any(|component| matches!(component, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
+            .any(|component| {
+                matches!(
+                    component,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            })
     {
         return Err(InstallError::EntryEscapesDirectory {
             name: name.to_owned(),

@@ -67,6 +67,7 @@ pub fn render(report: &ContextReport, width: usize, theme: &Theme) -> Vec<Line<'
 fn section_label(kind: ContextSectionKind) -> String {
     let key = match kind {
         ContextSectionKind::Guidance => strings::SECTION_GUIDANCE,
+        ContextSectionKind::Skills => strings::SECTION_SKILLS,
         ContextSectionKind::MemoryIndex => strings::SECTION_MEMORY,
         ContextSectionKind::Plan => strings::SECTION_PLAN,
         ContextSectionKind::AgentCatalog => strings::SECTION_AGENT_CATALOG,

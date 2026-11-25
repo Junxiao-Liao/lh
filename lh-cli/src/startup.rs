@@ -35,11 +35,19 @@ pub struct PendingSessionOpen {
     pub engine_tx: mpsc::UnboundedSender<EngineMessage>,
 }
 
+pub struct ReloadReport {
+    pub extension_count: usize,
+    pub provider_count: usize,
+    pub errors: Vec<String>,
+    pub provider_choices: Vec<crate::login::ProviderChoice>,
+}
+
 pub struct Handles {
     pub workspace_root: PathBuf,
     pub home: PathBuf,
     pub explicit_extensions: Vec<PathBuf>,
     pub project: bootstrap::ProjectDatabase,
+    pub user: bootstrap::UserDatabase,
     pub writer: ConfigurationWriter,
     pub auto_study: AutoStudyStore,
     pub project_grants: lh_core::ProjectGrantStore,
@@ -88,6 +96,62 @@ impl Handles {
         .await?;
         self.bridges.insert(id.to_owned(), bridge);
         Ok(())
+    }
+
+    pub async fn reload_extensions(&mut self) -> Result<ReloadReport, String> {
+        let extensions = bootstrap::load_extensions(
+            &self.workspace_root,
+            &self.home,
+            &self.project,
+            &self.explicit_extensions,
+            &FailClosedTrust,
+            Arc::new(AtomicBool::new(false)),
+            now_ms(),
+        )
+        .await;
+        let extension_count = extensions.extensions.len();
+        let mut errors: Vec<String> = extensions
+            .errors
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let (providers, provider_errors) = bootstrap::build_provider_set(&extensions);
+        errors.extend(provider_errors.into_iter().map(|error| error.to_string()));
+        let catalog = bootstrap::build_catalog_fetcher(&self.user, &extensions);
+
+        let mut frontend_keys = vec![
+            KeyEntry::of::<KeymapOverridesKey>(),
+            KeyEntry::of::<ThemeKey>(),
+            KeyEntry::of::<NotificationsEnabledKey>(),
+        ];
+        frontend_keys.extend(bootstrap::extension_config_keys(&extensions));
+        let writer = bootstrap::open_configuration_writer(
+            self.project.clone(),
+            self.user.clone(),
+            frontend_keys,
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+        self.shared_configuration
+            .replace(writer.configuration().clone());
+        self.writer = writer;
+        self.providers = providers;
+        self.catalog = catalog;
+
+        for (_, bridge) in self.bridges.drain() {
+            bridge.close().await;
+        }
+
+        let declarations: Vec<lh_core::ProviderDeclaration> =
+            self.providers.declarations().cloned().collect();
+        let provider_count = declarations.len();
+        let provider_choices = crate::app::provider_choices(&declarations);
+        Ok(ReloadReport {
+            extension_count,
+            provider_count,
+            errors,
+            provider_choices,
+        })
     }
 
     fn capabilities(
@@ -217,7 +281,7 @@ pub async fn initialize(
         KeyEntry::of::<NotificationsEnabledKey>(),
     ];
     frontend_keys.extend(bootstrap::extension_config_keys(&extensions));
-    let writer = bootstrap::open_configuration_writer(project.clone(), user, frontend_keys)
+    let writer = bootstrap::open_configuration_writer(project.clone(), user.clone(), frontend_keys)
         .await
         .map_err(|error| error.to_string())?;
     let shared_configuration = SharedConfiguration::new(writer.configuration().clone());
@@ -290,6 +354,7 @@ pub async fn initialize(
         home,
         explicit_extensions,
         project,
+        user,
         writer,
         auto_study: auto_study_store,
         project_grants,

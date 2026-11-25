@@ -7,7 +7,7 @@ use crate::{
     tools::tasks::TaskRegistry,
     configuration::SharedConfiguration,
     entry_tree::EntryTree,
-    extensions::{LoadedExtensions, TrustDecider, capability::ExtensionTool},
+    extensions::{ExtensionManagerTool, LoadedExtensions, TrustDecider, capability::ExtensionTool},
     input_admission::InputAdmission,
     project_memory::ProjectMemory,
     provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, Usage},
@@ -19,6 +19,7 @@ use crate::{
     session_debug_log::SessionDebugLog,
     session_events::{EventSink, SessionEvent},
     session_plan::{PlanWriter, SessionPlan},
+    skills::{SkillTool, discover as discover_skills},
     store::SessionDatabase,
     tools::{
         Answerer, ApprovalGate, BashExecutor, BashTool, EditSnapshots, EditTool, FileAccess,
@@ -112,6 +113,7 @@ pub struct SessionEngine {
     pub(super) child_prompt: Option<String>,
     pub(super) parent_usage: Option<RequestUsages>,
     pub(super) workspace_root: PathBuf,
+    pub(super) extension_home: Option<PathBuf>,
     pub(super) session_id: String,
     pub(super) debug_log: Arc<SessionDebugLog>,
     pub(super) session_started: AtomicBool,
@@ -129,6 +131,7 @@ impl SessionEngine {
         project_grants: ProjectGrantStore,
         extensions: LoadedExtensions,
         extension_credentials: Option<CredentialStore>,
+        extension_manager: Option<Arc<ExtensionManagerTool>>,
         interrupt_state: Arc<AtomicBool>,
         child_opener: ChildDatabaseOpener,
     ) -> Self {
@@ -140,6 +143,7 @@ impl SessionEngine {
             project_grants,
             extensions,
             extension_credentials,
+            extension_manager,
             interrupt_state,
             None,
             Some(child_opener),
@@ -165,6 +169,7 @@ impl SessionEngine {
             project_grants,
             extensions,
             None,
+            None,
             interrupt_state,
             Some(child),
             None,
@@ -180,6 +185,7 @@ impl SessionEngine {
         project_grants: ProjectGrantStore,
         extensions: LoadedExtensions,
         extension_credentials: Option<CredentialStore>,
+        extension_manager: Option<Arc<ExtensionManagerTool>>,
         interrupt_state: Arc<AtomicBool>,
         child: Option<ChildContext>,
         child_opener: Option<ChildDatabaseOpener>,
@@ -189,7 +195,7 @@ impl SessionEngine {
             reviewer,
             answerer,
             mut tools,
-            extensions: _,
+            extensions: extension_request,
             events,
             model,
             thinking,
@@ -199,6 +205,7 @@ impl SessionEngine {
             apply_model,
             provider_factory,
         } = capabilities;
+        let extension_home = extension_request.as_ref().map(|request| request.home.clone());
         let session_id = database.id().as_str().to_owned();
         let debug_log = SessionDebugLog::new(&workspace_root, &session_id, configuration.clone());
         let plan = SessionPlan::new(&database);
@@ -206,14 +213,24 @@ impl SessionEngine {
             Arc::new(PlanUpdates::new(plan.clone(), Arc::clone(&events)));
         let memory = ProjectMemory::new(&workspace_root);
         if child.is_none() {
-            // The plan and memory tools are parent-only: a child assembly
-            // omits them and injects no parent plan or memory index.
             tools.register(Arc::new(PlanTool::new(Arc::clone(&plan_writer))));
             tools.register(Arc::new(MemoryTool::new(
                 memory.clone(),
                 &workspace_root,
                 &session_id,
             )));
+            tools.register(Arc::new(SkillTool::new(
+                workspace_root.clone(),
+                extension_home.clone(),
+            )));
+            if let Some(manager) = extension_manager {
+                tools.register(manager);
+            }
+            for diagnostic in discover_skills(&workspace_root, extension_home.as_deref()).diagnostics {
+                events.emit(SessionEvent::SystemNotice {
+                    message: format!("{}: {}", diagnostic.path.display(), diagnostic.detail),
+                });
+            }
         }
         let allowed = |name: &str| match &child {
             Some(child) => child.allowed_tools.contains(&name),
@@ -451,6 +468,7 @@ impl SessionEngine {
             child_prompt: child.as_ref().map(|child| child.agent_prompt.clone()),
             parent_usage: child.map(|child| child.parent_usage),
             workspace_root,
+            extension_home,
             session_id,
             debug_log,
             session_started: AtomicBool::new(false),

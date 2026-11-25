@@ -1,15 +1,15 @@
-//! Extension discovery: enumerate the user directory, the project directory and
-//! explicit development paths, reading each manifest as data. A missing or
-//! malformed extension is reported by name and never blocks the others.
-
 use std::{
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
 };
 
 use crate::{
     extensions::{error::ExtensionError, manifest::Manifest},
-    project_state::{project_extensions_directory, user_extensions_directory},
+    project_state::{
+        project_extensions_directory, project_extensions_overrides_directory,
+        user_extensions_directory, user_extensions_overrides_directory,
+    },
 };
 
 use super::schema;
@@ -17,8 +17,30 @@ use super::schema;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceKind {
     User,
+    UserOverride,
     Project,
+    ProjectOverride,
     Explicit,
+}
+
+impl SourceKind {
+    pub fn is_project(self) -> bool {
+        matches!(self, Self::Project | Self::ProjectOverride)
+    }
+
+    pub fn is_override(self) -> bool {
+        matches!(self, Self::UserOverride | Self::ProjectOverride)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::UserOverride => "user override",
+            Self::Project => "project",
+            Self::ProjectOverride => "project override",
+            Self::Explicit => "explicit",
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -34,14 +56,32 @@ pub fn discover(
     explicit: &[PathBuf],
 ) -> Vec<Result<DiscoveredExtension, ExtensionError>> {
     let mut results = Vec::new();
-    for directory in extension_directories(&user_extensions_directory(home)) {
-        results.push(load_one(directory, SourceKind::User));
+    let mut seen_names = HashSet::new();
+
+    let mut push_one = |directory: PathBuf, source: SourceKind| match load_one(directory, source) {
+        Ok(discovered) => {
+            if seen_names.insert(discovered.manifest.name.clone()) {
+                results.push(Ok(discovered));
+            }
+        }
+        Err(error) => results.push(Err(error)),
+    };
+
+    for path in explicit {
+        push_one(path.clone(), SourceKind::Explicit);
+    }
+    for directory in extension_directories(&project_extensions_overrides_directory(workspace_root))
+    {
+        push_one(directory, SourceKind::ProjectOverride);
     }
     for directory in extension_directories(&project_extensions_directory(workspace_root)) {
-        results.push(load_one(directory, SourceKind::Project));
+        push_one(directory, SourceKind::Project);
     }
-    for path in explicit {
-        results.push(load_one(path.clone(), SourceKind::Explicit));
+    for directory in extension_directories(&user_extensions_overrides_directory(home)) {
+        push_one(directory, SourceKind::UserOverride);
+    }
+    for directory in extension_directories(&user_extensions_directory(home)) {
+        push_one(directory, SourceKind::User);
     }
     results
 }

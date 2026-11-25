@@ -162,6 +162,7 @@ pub enum PendingSessionAction {
     RunResearch {
         launch: Box<lh_core::ResearchLaunch>,
     },
+    Reloaded,
 }
 
 #[derive(Clone, Debug)]

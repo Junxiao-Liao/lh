@@ -7,10 +7,12 @@ use crate::{
         manifest::TrustError,
         strings::{
             INSTALL_ALREADY_INSTALLED, INSTALL_DATABASE, INSTALL_ENTRY_ESCAPES,
-            INSTALL_ENTRY_MISSING, INSTALL_GIT_FAILED, INSTALL_INVALID_MANIFEST,
-            INSTALL_INVALID_NAME, INSTALL_INVALID_SOURCE, INSTALL_IO, INSTALL_NOT_A_DIRECTORY,
-            INSTALL_NOT_INSTALLED, INSTALL_PROJECT_PROVIDER, INSTALL_SOURCE_NOT_FOUND,
-            INSTALL_SYMLINK_FORBIDDEN, INSTALL_TARGET_EXISTS, INSTALL_TRUST,
+            INSTALL_ENTRY_MISSING, INSTALL_EXTENSION_NOT_FOUND, INSTALL_GIT_FAILED,
+            INSTALL_INVALID_MANIFEST, INSTALL_INVALID_NAME, INSTALL_INVALID_SOURCE, INSTALL_IO,
+            INSTALL_NOT_A_DIRECTORY, INSTALL_NOT_INSTALLED, INSTALL_NO_PROVENANCE,
+            INSTALL_OVERRIDE_EXISTS, INSTALL_OVERRIDE_NOT_FOUND, INSTALL_PROJECT_PROVIDER,
+            INSTALL_SOURCE_NOT_FOUND, INSTALL_SYMLINK_FORBIDDEN, INSTALL_TARGET_EXISTS,
+            INSTALL_TRUST, INSTALL_VERIFY_FAILED,
         },
     },
     store::{DatabaseError, TimestampMs},
@@ -85,10 +87,48 @@ pub struct ListedExtension {
     pub name: String,
     pub version: Option<String>,
     pub scope: InstallScope,
+    pub is_override: bool,
+    pub shadowed_by: Option<String>,
     pub directory: PathBuf,
     pub provenance: Option<InstallRecord>,
     pub trusted: Option<bool>,
     pub manifest_error: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopyResult {
+    pub name: String,
+    pub source_name: String,
+    pub scope: InstallScope,
+    pub directory: PathBuf,
+    pub is_override: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncEntry {
+    pub name: String,
+    pub scope: InstallScope,
+    pub source_spec: String,
+    pub previous_commit: Option<String>,
+    pub current_commit: Option<String>,
+    pub has_override: bool,
+    pub changed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifyReport {
+    pub name: String,
+    pub version: String,
+    pub directory: PathBuf,
+    pub primitives: Vec<String>,
+    pub kinds: Vec<String>,
+    pub tools: Vec<String>,
+    pub commands: Vec<String>,
+    pub hooks: Vec<String>,
+    pub catalog_readers: Vec<String>,
+    pub provider_id: Option<String>,
+    pub config_keys: Vec<String>,
+    pub secrets: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,6 +150,11 @@ pub enum InstallError {
     InvalidSource(String),
     TargetExists(PathBuf),
     AlreadyInstalled { name: String, scope: InstallScope },
+    OverrideAlreadyExists { name: String, scope: InstallScope },
+    OverrideNotFound { name: String, scope: InstallScope },
+    NoProvenance { name: String, scope: InstallScope },
+    ExtensionNotFound(String),
+    VerifyFailed { name: String, detail: String },
     SourceNotFound(PathBuf),
     NotADirectory(PathBuf),
     SymlinkForbidden(PathBuf),
@@ -150,6 +195,33 @@ impl std::fmt::Display for InstallError {
                 INSTALL_ALREADY_INSTALLED,
                 name = name.as_str(),
                 scope = scope.as_str()
+            )
+            .to_string(),
+            Self::OverrideAlreadyExists { name, scope } => t!(
+                INSTALL_OVERRIDE_EXISTS,
+                name = name.as_str(),
+                scope = scope.as_str()
+            )
+            .to_string(),
+            Self::OverrideNotFound { name, scope } => t!(
+                INSTALL_OVERRIDE_NOT_FOUND,
+                name = name.as_str(),
+                scope = scope.as_str()
+            )
+            .to_string(),
+            Self::NoProvenance { name, scope } => t!(
+                INSTALL_NO_PROVENANCE,
+                name = name.as_str(),
+                scope = scope.as_str()
+            )
+            .to_string(),
+            Self::ExtensionNotFound(name) => {
+                t!(INSTALL_EXTENSION_NOT_FOUND, name = name.as_str()).to_string()
+            }
+            Self::VerifyFailed { name, detail } => t!(
+                INSTALL_VERIFY_FAILED,
+                name = name.as_str(),
+                detail = detail.as_str()
             )
             .to_string(),
             Self::SourceNotFound(path) => {

@@ -21,6 +21,7 @@ pub(crate) mod session;
 pub(crate) mod session_debug_log;
 pub(crate) mod session_events;
 pub(crate) mod session_plan;
+pub(crate) mod skills;
 pub(crate) mod store;
 pub(crate) mod tools;
 pub(crate) mod workflows;
@@ -47,9 +48,10 @@ pub use configuration::{
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::{
-    ConfigKeyDecl, ExtensionError, FailClosedTrust, GitSource, InstallError, InstallRecord,
-    InstallScope, InstallSource, InstallSourceKind, InstallStore, ListedExtension, LoadedExtension,
-    LoadedExtensions, ScaffoldFile, ScaffoldPlan, SecretDecl, TrustDecider,
+    ConfigKeyDecl, CopyResult, ExtensionError, FailClosedTrust, GitSource, InstallError,
+    InstallRecord, InstallScope, InstallSource, InstallSourceKind, InstallStore, ListedExtension,
+    LoadedExtension, LoadedExtensions, ScaffoldFile, ScaffoldPlan, SecretDecl, SyncEntry,
+    TrustDecider, VerifyReport,
     capability::{
         CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration,
         extension_secret_provider_id,
@@ -101,6 +103,7 @@ pub use session_events::{
     WorkflowRunState, WorkflowSummary,
 };
 pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError};
+pub use skills::{SkillCatalog, SkillDiagnostic, SkillDocument, SkillSource, SkillSummary};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use workflows::{
     WorkflowFile, WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsBackendKey,
@@ -178,6 +181,9 @@ pub mod testing {
     }
     pub mod session_plan {
         pub use crate::session_plan::*;
+    }
+    pub mod skills {
+        pub use crate::skills::*;
     }
     pub mod store {
         pub use crate::store::*;

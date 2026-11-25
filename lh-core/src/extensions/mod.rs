@@ -3,6 +3,7 @@ pub mod config_keys;
 pub mod install;
 pub mod lua;
 pub mod manifest;
+pub mod tool;
 
 mod error;
 mod loader;
@@ -11,11 +12,13 @@ mod strings;
 pub use config_keys::{config_keys, extension_config_key_name};
 pub use error::ExtensionError;
 pub use install::{
-    GitSource, InstallError, InstallRecord, InstallScope, InstallSource, InstallSourceKind,
-    InstallStore, ListedExtension, ScaffoldFile, ScaffoldPlan,
+    CopyResult, GitSource, InstallError, InstallRecord, InstallScope, InstallSource,
+    InstallSourceKind, InstallStore, ListedExtension, ScaffoldFile, ScaffoldPlan, SyncEntry,
+    VerifyReport,
 };
 pub use loader::{FailClosedTrust, LoadedExtension, LoadedExtensions, TrustDecider};
 pub use manifest::{ConfigKeyDecl, SecretDecl, TrustRecord};
+pub use tool::ExtensionManagerTool;
 
 pub(crate) use loader::load;
 

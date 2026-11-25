@@ -6,7 +6,10 @@ use crate::engine::now_ms;
 
 use super::{
     cli_parse::CliCommand,
-    format::{format_installed, format_listed, format_removed, format_scaffolded},
+    format::{
+        format_copied, format_diff, format_installed, format_listed, format_removed,
+        format_reverted, format_synced,
+    },
 };
 
 pub async fn run_cli_command(
@@ -15,16 +18,6 @@ pub async fn run_cli_command(
     home: &Path,
 ) -> Result<String, String> {
     match command {
-        CliCommand::ExtNew { directory, name } => {
-            let target = if directory.is_absolute() {
-                directory
-            } else {
-                cwd.join(directory)
-            };
-            let plan = bootstrap::scaffold_extension(&target, name.as_deref())
-                .map_err(|error| error.to_string())?;
-            Ok(format_scaffolded(&plan))
-        }
         CliCommand::Install { source, scope } => {
             let workspace_root = workspace_for_scope(cwd, scope)?;
             let user = bootstrap::open_user_database(home);
@@ -69,9 +62,55 @@ pub async fn run_cli_command(
             .map_err(|error| error.to_string())?;
             Ok(format_removed(&name, scope))
         }
-        CliCommand::Help | CliCommand::ExtHelp | CliCommand::Exec | CliCommand::Tui { .. } => {
-            Ok(String::new())
+        CliCommand::ExtCopy {
+            name,
+            scope,
+            as_name,
+        } => {
+            let workspace_root = workspace_for_scope(cwd, scope)?;
+            let result = bootstrap::copy_extension(
+                &workspace_root,
+                home,
+                scope,
+                &name,
+                as_name.as_deref(),
+            )
+            .map_err(|error| error.to_string())?;
+            Ok(format_copied(&result))
         }
+        CliCommand::ExtSync { name, scope } => {
+            let workspace_root = workspace_for_scope(cwd, scope)?;
+            let user = bootstrap::open_user_database(home);
+            let project = bootstrap::open_project_database(&workspace_root);
+            let entries = bootstrap::sync_extensions(
+                &workspace_root,
+                home,
+                scope,
+                name.as_deref(),
+                &user,
+                &project,
+                now_ms(),
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+            Ok(format_synced(&entries, scope))
+        }
+        CliCommand::ExtDiff { name, scope } => {
+            let workspace_root = workspace_for_scope(cwd, scope)?;
+            let diff = bootstrap::diff_extension(&workspace_root, home, scope, &name)
+                .map_err(|error| error.to_string())?;
+            Ok(format_diff(&diff))
+        }
+        CliCommand::ExtRevert { name, scope } => {
+            let workspace_root = workspace_for_scope(cwd, scope)?;
+            let project = bootstrap::open_project_database(&workspace_root);
+            let reverted =
+                bootstrap::revert_extension(&workspace_root, home, scope, &name, &project)
+                    .await
+                    .map_err(|error| error.to_string())?;
+            Ok(format_reverted(&reverted, scope))
+        }
+        CliCommand::Help(_) | CliCommand::Exec | CliCommand::Tui { .. } => Ok(String::new()),
     }
 }
 

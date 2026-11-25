@@ -1423,6 +1423,13 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
         }
         "subtask" => vec![Effect::LoadAgents],
         "workflow" => vec![Effect::LoadWorkflows],
+        "reload" => {
+            if state.sessions.values().any(|session| session.running_turn) {
+                state.status_message = Some(t!("app.reload_busy").to_string());
+                return Vec::new();
+            }
+            vec![Effect::ReloadExtensions]
+        }
         "research" => {
             match crate::research::parse_direct_args(args) {
                 crate::research::DirectResearchArgs::OpenOverlay => {

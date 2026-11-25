@@ -104,6 +104,7 @@ async fn finish_session_open(
                     session: id,
                     launch,
                 },
+                PendingSessionAction::Reloaded => return,
             };
             Box::pin(execute_one(follow_up, state, handles)).await;
         }
@@ -131,7 +132,8 @@ async fn finish_session_open(
             PendingSessionAction::Submit { .. }
             | PendingSessionAction::RunSubtask { .. }
             | PendingSessionAction::RunWorkflow { .. }
-            | PendingSessionAction::RunResearch { .. } => {
+            | PendingSessionAction::RunResearch { .. }
+            | PendingSessionAction::Reloaded => {
                 state.status_message = Some(error);
             }
         },
@@ -666,6 +668,47 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                     });
                 }
                 Err(error) => state.status_message = Some(error),
+            }
+        }
+        Effect::ReloadExtensions => {
+            let active_id = state
+                .tabs
+                .active_id()
+                .filter(|id| {
+                    state
+                        .sessions
+                        .get(*id)
+                        .is_some_and(|session| !session.read_only)
+                })
+                .map(str::to_owned);
+            let had_active_bridge = active_id
+                .as_deref()
+                .is_some_and(|id| handles.bridges.contains_key(id));
+            match handles.reload_extensions().await {
+                Ok(report) => {
+                    state.providers = report.provider_choices;
+                    if let Some(session) = state.active_session_mut() {
+                        for error in report.errors {
+                            session.transcript.push(Block::System { text: error });
+                        }
+                    }
+                    state.status_message = Some(
+                        rust_i18n::t!("app.reloaded", extensions = report.extension_count, providers = report.provider_count)
+                            .to_string(),
+                    );
+                    if had_active_bridge
+                        && let Some(id) = active_id
+                        && let Err(error) =
+                            spawn_session_open(&id, PendingSessionAction::Reloaded, handles)
+                    {
+                        state.status_message = Some(error);
+                    }
+                }
+                Err(error) => {
+                    state.status_message = Some(
+                        rust_i18n::t!("app.reload_failed", detail = error.as_str()).to_string(),
+                    );
+                }
             }
         }
         Effect::Quit => {

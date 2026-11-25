@@ -61,6 +61,7 @@ async fn an_image_read_spools_the_served_image_and_the_request_carries_its_bytes
     let output_files = OutputFiles::new(&fixture.database);
     let memory = lh_core::testing::project_memory::MemoryIndex::default();
     let sections = lh_core::testing::request_construction::PrefixSections {
+        skills: None,
         memory: &memory,
         plan: &[],
         catalog: None,
