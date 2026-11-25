@@ -4,6 +4,7 @@
 //! subscription login and the reviewer backends, all against local stubs.
 
 mod catalog;
+mod contracts;
 mod credentials;
 mod declarations;
 mod formats;

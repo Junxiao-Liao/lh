@@ -1,5 +1,4 @@
-//! The auxiliary summary call: one provider request over the serialized span,
-//! attributed as its own request usage. Time passes explicitly.
+use std::sync::{Arc, atomic::AtomicBool};
 
 use crate::{
     provider::{ModelMessage, ModelRequest, Provider, Usage},
@@ -20,6 +19,7 @@ pub async fn summarize(
     thinking: f64,
     input: &str,
     instructions: Option<&str>,
+    cancel: Arc<AtomicBool>,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<SummaryCall, CompactionError> {
     let request = ModelRequest {
@@ -30,9 +30,10 @@ pub async fn summarize(
         }],
         tools: Vec::new(),
         thinking,
+        ..Default::default()
     };
     let start = now();
-    let response = provider.complete(&request).await?;
+    let response = provider.complete_cancellable(&request, cancel).await?;
     let duration_ms = now().0.saturating_sub(start.0).max(0) as u64;
     Ok(SummaryCall {
         text: response.text.unwrap_or_default(),

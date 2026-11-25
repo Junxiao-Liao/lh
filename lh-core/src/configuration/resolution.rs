@@ -21,7 +21,7 @@ pub(crate) fn resolve(
         let value = find(project, entry.name())
             .map(|value| (value, Some(WriteScope::Project)))
             .or_else(|| find(global, entry.name()).map(|value| (value, Some(WriteScope::Global))))
-            .or_else(|| entry.default_text.map(|text| (text, None)));
+            .or_else(|| entry.default_text.as_deref().map(|text| (text, None)));
         if let Some((text, source)) = value {
             resolved.insert(
                 entry.name().to_owned(),

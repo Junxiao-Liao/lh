@@ -230,6 +230,7 @@ fn row_from_credential(
         updated_at_ms: now,
     };
     match credential {
+        Credential::None => {}
         Credential::ApiKey { api_key } => row.api_key = Some(api_key.expose().to_owned()),
         Credential::Login(tokens) => {
             row.access_token = Some(tokens.access_token.expose().to_owned());

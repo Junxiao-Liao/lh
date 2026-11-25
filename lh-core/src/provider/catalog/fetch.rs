@@ -1,12 +1,7 @@
-//! Catalog fetch and cache. The declared catalog URL is fetched with the
-//! blocking client on a blocking thread, parsed by the named reader and cached
-//! as tables. When the network is unavailable the cache serves; an unreachable
-//! catalog with no cache is an actionable error naming the provider.
-
 use crate::{
     provider::{
         ModelEntry, ProviderDeclaration, ProviderError,
-        catalog::{reader::ReaderRegistry, store::CatalogStore},
+        catalog::{CORE_READER_NAME, reader::ReaderRegistry, store::CatalogStore},
         formats::classify_status,
         http::{HttpClient, HttpRequest},
     },
@@ -37,29 +32,28 @@ impl CatalogFetcher {
         &mut self.readers
     }
 
-    /// Fetches and caches the catalog, falling back to the cache on a transport
-    /// failure. A non-2xx response is a catalog failure, not a cache fallback.
     pub async fn fetch(
         &self,
         declaration: &ProviderDeclaration,
         auth_headers: Vec<(String, String)>,
         now: TimestampMs,
     ) -> Result<Vec<ModelEntry>, ProviderError> {
+        let Some(url) = declaration.catalog_url.clone() else {
+            return Ok(declaration.models.clone());
+        };
         let provider = declaration.id.clone();
-        let reader = self
-            .readers
-            .resolve(&declaration.catalog_reader)
-            .ok_or_else(|| {
-                ProviderError::catalog(
-                    &provider,
-                    format!("unknown catalog reader {}", declaration.catalog_reader),
-                )
-            })?;
+        let reader_name = declaration
+            .catalog_reader
+            .as_deref()
+            .unwrap_or(CORE_READER_NAME);
+        let reader = self.readers.resolve(reader_name).ok_or_else(|| {
+            ProviderError::catalog(&provider, format!("unknown catalog reader {reader_name}"))
+        })?;
 
-        let url = declaration.catalog_url.clone();
         let http = self.http.clone();
+        let request_url = url.clone();
         let outcome = tokio::task::spawn_blocking(move || {
-            let mut request = HttpRequest::get(url);
+            let mut request = HttpRequest::get(request_url);
             for (name, value) in auth_headers {
                 request = request.with_header(&name, &value);
             }
@@ -75,7 +69,7 @@ impl CatalogFetcher {
                     .await
                     .map_err(|detail| ProviderError::catalog(&provider, detail))?;
                 self.store
-                    .write(&provider, &read.entries, &declaration.catalog_url, now)
+                    .write(&provider, &read.entries, &url, now)
                     .await
                     .map_err(|error| ProviderError::catalog(&provider, error.to_string()))?;
                 Ok(read.entries)

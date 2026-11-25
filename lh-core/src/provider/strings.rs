@@ -4,6 +4,7 @@ pub(super) const PROVIDER_QUOTA: &str = "provider.quota";
 pub(super) const PROVIDER_OUTAGE: &str = "provider.outage";
 pub(super) const PROVIDER_NETWORK: &str = "provider.network";
 pub(super) const PROVIDER_INVALID_REQUEST: &str = "provider.invalid_request";
+pub(super) const PROVIDER_CONTEXT_LENGTH_EXCEEDED: &str = "provider.context_length_exceeded";
 pub(super) const PROVIDER_REFRESH_FAILED: &str = "provider.refresh_failed";
 pub(super) const PROVIDER_CATALOG: &str = "provider.catalog";
 pub(super) const PROVIDER_LOGIN: &str = "provider.login";

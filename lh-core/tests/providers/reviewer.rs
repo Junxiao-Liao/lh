@@ -24,6 +24,7 @@ impl Provider for TextProvider {
             text: Some(self.0.clone()),
             tool_calls: Vec::new(),
             usage: None,
+            ..ModelResponse::default()
         })
     }
 }

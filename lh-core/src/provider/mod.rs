@@ -7,8 +7,8 @@ mod decision_provider;
 mod declaration;
 mod declared_provider;
 mod error;
-mod factory;
 mod estimate;
+mod factory;
 pub mod formats;
 pub mod http;
 pub(crate) mod keys;
@@ -29,16 +29,18 @@ pub use decision::{
 };
 pub use decision_provider::DecisionProvider;
 pub use declaration::{AuthEntry, ProviderDeclaration};
-pub use declared_provider::DeclaredProvider;
+pub use declared_provider::{DeclaredProvider, auth_headers};
 pub use error::{ProviderError, ProviderErrorKind};
-pub use factory::{ProviderFactory, ResolvedProvider};
 pub use estimate::{
     estimate_message_tokens, estimate_request_tokens, estimate_text_tokens, estimate_tool_tokens,
 };
-pub use login::{Endpoints, FLOW_NAME, LoginAttempt, OpenAiLogin};
+pub use factory::{ProviderFactory, ResolvedProvider};
+pub use keys::{ModelKey, ThinkingKey};
+pub use login::{Endpoints, FLOW_NAME, LoginAttempt, LoginFlow, LoginRegistry, OpenAiLogin};
 pub use resolution::{DECISIONS_FORMAT, ProviderSet};
 pub use thinking::{ThinkingStyle, ThinkingValue, select_level};
 pub use types::{
-    ImagePart, ModelCapabilities, ModelEntry, ModelMessage, ModelReference, ModelRequest,
-    ModelResponse, ModelStreamEvent, ToolCall, ToolDefinition, Usage,
+    FinishReason, ImagePart, ModelCapabilities, ModelEntry, ModelMessage, ModelReference,
+    ModelRequest, ModelResponse, ModelStreamEvent, ReasoningBlock, ResponseFormat, ToolCall,
+    ToolDefinition, Usage,
 };

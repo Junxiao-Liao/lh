@@ -112,6 +112,7 @@ pub fn response_with_tokens(text: &str, input: u64, output: u64) -> ModelRespons
             output,
             reasoning: None,
         }),
+        ..ModelResponse::default()
     }
 }
 
@@ -120,6 +121,7 @@ pub fn response_without_usage(text: &str) -> ModelResponse {
         text: Some(text.to_owned()),
         tool_calls: Vec::new(),
         usage: None,
+        ..ModelResponse::default()
     }
 }
 
@@ -483,6 +485,7 @@ impl ResearchFixture {
             launch,
             provider,
             model: "test/model".to_owned(),
+            thinking: 0.0,
             provider_factory: None,
             configuration: self.configuration.clone(),
             tools: Arc::new(self.tools.clone()),
@@ -490,6 +493,7 @@ impl ResearchFixture {
             call_entry: self.call_entry,
             output: &output,
             events: Arc::clone(&self.events) as Arc<dyn EventSink>,
+            usage_recorder: None,
             interrupt,
             now: now_ts(),
         })

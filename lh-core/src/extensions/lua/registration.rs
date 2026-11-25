@@ -1,8 +1,3 @@
-//! The registration API bound into an extension state: `register_tool`,
-//! `register_command`, `register_hook` and `register_catalog_reader`. Handler
-//! functions stay in the state as registry values; only their data crosses to
-//! the host, which checks each kind against the manifest.
-
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -21,6 +16,7 @@ use crate::{
         strings::REGISTRATION_UNDECLARED,
     },
     lua::{LuaError, from_lua},
+    tools::ToolRole,
 };
 
 #[derive(Default)]
@@ -48,7 +44,10 @@ impl RegistrationCollector {
 
     pub fn take_registrations(&self) -> Vec<Registration> {
         std::mem::take(
-            &mut *self.registrations.lock().unwrap_or_else(|poisoned| poisoned.into_inner()),
+            &mut *self
+                .registrations
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
         )
     }
 
@@ -57,7 +56,12 @@ impl RegistrationCollector {
             return Ok(());
         }
         Err(mlua::Error::RuntimeError(
-            t!(REGISTRATION_UNDECLARED, name = "extension", kind = kind.as_str()).to_string(),
+            t!(
+                REGISTRATION_UNDECLARED,
+                name = "extension",
+                kind = kind.as_str()
+            )
+            .to_string(),
         ))
     }
 
@@ -72,9 +76,17 @@ impl RegistrationCollector {
 pub fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(), LuaError> {
     let register_tool = lua.create_function({
         let collector = Arc::clone(&collector);
-        move |lua, (name, description, schema, handler): (String, String, Value, Function)| {
+        move |lua,
+              (name, description, schema, handler, options): (
+            String,
+            String,
+            Value,
+            Function,
+            Option<Value>,
+        )| {
             collector.check_kind(Kind::Tool)?;
             let input_schema = from_lua(schema).map_err(lua_error)?;
+            let role = parse_tool_role(options)?;
             let key = Arc::new(lua.create_registry_value(handler)?);
             collector
                 .handlers
@@ -86,6 +98,7 @@ pub fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(), LuaE
                 name,
                 description,
                 input_schema,
+                role,
             }));
             Ok(true)
         }
@@ -103,7 +116,10 @@ pub fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(), LuaE
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .commands
                 .insert(name.clone(), key);
-            collector.push(Registration::Command(CommandRegistration { name, description }));
+            collector.push(Registration::Command(CommandRegistration {
+                name,
+                description,
+            }));
             Ok(true)
         }
     })?;
@@ -139,12 +155,42 @@ pub fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(), LuaE
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .readers
                 .insert(name.clone(), key);
-            collector.push(Registration::CatalogReader(CatalogReaderRegistration { name }));
+            collector.push(Registration::CatalogReader(CatalogReaderRegistration {
+                name,
+            }));
             Ok(true)
         }
     })?;
-    lua.globals().set("register_catalog_reader", register_catalog_reader)?;
+    lua.globals()
+        .set("register_catalog_reader", register_catalog_reader)?;
     Ok(())
+}
+
+fn parse_tool_role(options: Option<Value>) -> mlua::Result<ToolRole> {
+    let Some(options) = options else {
+        return Ok(ToolRole::General);
+    };
+    if matches!(options, Value::Nil) {
+        return Ok(ToolRole::General);
+    }
+    let json = from_lua(options).map_err(lua_error)?;
+    let role_str = match &json {
+        serde_json::Value::String(text) => Some(text.as_str()),
+        serde_json::Value::Object(map) => map.get("role").and_then(serde_json::Value::as_str),
+        _ => {
+            return Err(mlua::Error::RuntimeError(
+                "register_tool options must be a role string or table with a role field".to_owned(),
+            ));
+        }
+    };
+    match role_str {
+        None => Ok(ToolRole::General),
+        Some(text) => ToolRole::parse(text).ok_or_else(|| {
+            mlua::Error::RuntimeError(format!(
+                "unknown tool role {text}: expected general, web_search or web_fetch"
+            ))
+        }),
+    }
 }
 
 fn lua_error(error: LuaError) -> mlua::Error {

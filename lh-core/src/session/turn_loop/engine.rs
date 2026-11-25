@@ -10,7 +10,8 @@ use crate::{
     extensions::{LoadedExtensions, TrustDecider, capability::ExtensionTool},
     input_admission::InputAdmission,
     project_memory::ProjectMemory,
-    provider::{CatalogStore, Provider, ProviderFactory},
+    provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, Usage},
+    research::ResearchUsageRecorder,
     session::{
         ChildAssembly, ChildDatabaseOpener, ChildRegistry, ChildSlots, RequestUsages, Session,
         SessionOwnership,
@@ -127,6 +128,7 @@ impl SessionEngine {
         capabilities: SessionCapabilities,
         project_grants: ProjectGrantStore,
         extensions: LoadedExtensions,
+        extension_credentials: Option<CredentialStore>,
         interrupt_state: Arc<AtomicBool>,
         child_opener: ChildDatabaseOpener,
     ) -> Self {
@@ -137,6 +139,7 @@ impl SessionEngine {
             capabilities,
             project_grants,
             extensions,
+            extension_credentials,
             interrupt_state,
             None,
             Some(child_opener),
@@ -161,6 +164,7 @@ impl SessionEngine {
             capabilities,
             project_grants,
             extensions,
+            None,
             interrupt_state,
             Some(child),
             None,
@@ -175,6 +179,7 @@ impl SessionEngine {
         capabilities: SessionCapabilities,
         project_grants: ProjectGrantStore,
         extensions: LoadedExtensions,
+        extension_credentials: Option<CredentialStore>,
         interrupt_state: Arc<AtomicBool>,
         child: Option<ChildContext>,
         child_opener: Option<ChildDatabaseOpener>,
@@ -313,12 +318,17 @@ impl SessionEngine {
         for extension in &extensions.extensions {
             for tool in &extension.tools {
                 tools.register(Arc::new(ExtensionTool::new(
+                    extension.name.clone(),
                     Arc::clone(&extension.runtime),
                     tool.clone(),
                     extension.declared.clone(),
+                    extension.config_keys.clone(),
+                    extension.secrets.clone(),
                     workspace_root.clone(),
                     session_id.clone(),
                     write_locks.clone(),
+                    Some(configuration.clone()),
+                    extension_credentials.clone(),
                 )));
             }
         }
@@ -391,16 +401,21 @@ impl SessionEngine {
         }
         let model_lock = Arc::new(RwLock::new(model));
         let research_tools = Arc::new(tools.clone());
+        let usage_store = RequestUsages::new(&database);
         if child.is_none() {
+            let usage_recorder: Arc<dyn ResearchUsageRecorder> =
+                Arc::new(SessionResearchUsageRecorder::new(usage_store.clone()));
             tools.register(Arc::new(crate::research::ResearchTool::new(
                 workspace_root.clone(),
                 database.id().clone(),
                 Arc::clone(&provider),
                 Arc::clone(&model_lock),
+                thinking,
                 provider_factory.clone(),
                 configuration.clone(),
                 Arc::clone(&research_tools),
                 Arc::clone(&events),
+                Some(usage_recorder),
             )));
         }
         Self {
@@ -411,7 +426,7 @@ impl SessionEngine {
             live_contexts: LiveContexts::new(&database),
             output_recorder: OutputRecorder::new(&database),
             output_files: OutputFiles::new(&database),
-            usage: RequestUsages::new(&database),
+            usage: usage_store,
             catalog,
             plan,
             plan_writer,
@@ -442,5 +457,38 @@ impl SessionEngine {
             #[cfg(feature = "sandbox")]
             sandbox,
         }
+    }
+}
+
+pub(super) struct SessionResearchUsageRecorder {
+    usage: RequestUsages,
+}
+
+impl SessionResearchUsageRecorder {
+    pub(super) fn new(usage: RequestUsages) -> Self {
+        Self { usage }
+    }
+}
+
+#[async_trait::async_trait]
+impl ResearchUsageRecorder for SessionResearchUsageRecorder {
+    async fn record(
+        &self,
+        model: &str,
+        usage: Option<Usage>,
+        duration_ms: u64,
+        now: crate::store::TimestampMs,
+    ) {
+        let _ = self
+            .usage
+            .record(
+                crate::session_events::RequestKind::Research,
+                model,
+                None,
+                usage,
+                duration_ms,
+                now,
+            )
+            .await;
     }
 }

@@ -1,11 +1,7 @@
-//! Provider resolution for auxiliary models: a child session may run a
-//! different provider/model than its parent, so the engine builds a turn
-//! provider for any declared reference instead of inheriting the parent's.
-
 use std::sync::Arc;
 
 use super::{
-    CatalogFetcher, CredentialStore, DeclaredProvider, ModelReference, OpenAiLogin, Provider,
+    CatalogFetcher, CredentialStore, DeclaredProvider, LoginRegistry, ModelReference, Provider,
     ProviderError, ProviderSet, http::HttpClient,
 };
 
@@ -14,7 +10,8 @@ pub struct ProviderFactory {
     providers: ProviderSet,
     credentials: CredentialStore,
     catalog: CatalogFetcher,
-    login: OpenAiLogin,
+    login_flows: LoginRegistry,
+    http: HttpClient,
 }
 
 pub struct ResolvedProvider {
@@ -27,13 +24,15 @@ impl ProviderFactory {
         providers: ProviderSet,
         credentials: CredentialStore,
         catalog: CatalogFetcher,
-        login: OpenAiLogin,
+        login_flows: LoginRegistry,
+        http: HttpClient,
     ) -> Self {
         Self {
             providers,
             credentials,
             catalog,
-            login,
+            login_flows,
+            http,
         }
     }
 
@@ -47,8 +46,8 @@ impl ProviderFactory {
             declaration.clone(),
             self.credentials.clone(),
             self.catalog.clone(),
-            HttpClient::new(),
-            self.login.clone(),
+            self.http.clone(),
+            self.login_flows.clone(),
         )?;
         Ok(ResolvedProvider {
             provider: Arc::new(provider),

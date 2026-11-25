@@ -1,7 +1,3 @@
-//! The host effect dispatcher: performs a declared primitive for a bound
-//! function call, passing mutations through the approval gate. Effects need a
-//! tool-call audit entry, so a hook context (no entry) fails closed.
-
 use std::{
     fs,
     io::Read,
@@ -13,17 +9,17 @@ use std::{
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
 
-use crate::session_events::ToolProgress;
 use crate::{
+    configuration::SharedConfiguration,
     entry_tree::EntryOrdinal,
     extensions::{
+        config_keys::{extension_config_key_name, parse_config_json},
         lua::EffectHandler,
-        manifest::Primitive,
-        strings::{
-            EFFECT_DENIED, EFFECT_FAILED, EFFECT_UNAVAILABLE, EFFECT_UNDECLARED,
-            FETCH_UNIMPLEMENTED,
-        },
+        manifest::{ConfigKeyDecl, Primitive, SecretDecl},
+        strings::{EFFECT_DENIED, EFFECT_FAILED, EFFECT_UNAVAILABLE, EFFECT_UNDECLARED},
     },
+    provider::CredentialStore,
+    session_events::ToolProgress,
     store::TimestampMs,
     tools::{
         Action, Approver, CommandAction, CommandEnvironment, DEFAULT_OUTPUT_LIMITS,
@@ -32,8 +28,8 @@ use crate::{
     },
 };
 
-/// The approval and IO capabilities an extension tool call carries. A hook
-/// dispatch supplies none, so its effect requests fail closed.
+use super::fetch::execute_fetch;
+
 pub struct EffectContext<'a> {
     pub approver: Approver<'a>,
     pub call_entry: EntryOrdinal,
@@ -44,16 +40,39 @@ pub struct EffectContext<'a> {
     pub now: TimestampMs,
     pub progress: ToolProgress,
     pub write_locks: PathWriteLocks,
+    pub configuration: Option<SharedConfiguration>,
+    pub credentials: Option<CredentialStore>,
 }
 
 pub struct EffectDispatcher<'a> {
+    extension_name: String,
     declared: Vec<Primitive>,
+    config_keys: Vec<ConfigKeyDecl>,
+    secrets: Vec<SecretDecl>,
     context: Option<EffectContext<'a>>,
 }
 
 impl<'a> EffectDispatcher<'a> {
     pub fn new(declared: Vec<Primitive>, context: Option<EffectContext<'a>>) -> Self {
-        Self { declared, context }
+        Self {
+            extension_name: String::new(),
+            declared,
+            config_keys: Vec::new(),
+            secrets: Vec::new(),
+            context,
+        }
+    }
+
+    pub fn with_metadata(
+        mut self,
+        extension_name: String,
+        config_keys: Vec<ConfigKeyDecl>,
+        secrets: Vec<SecretDecl>,
+    ) -> Self {
+        self.extension_name = extension_name;
+        self.config_keys = config_keys;
+        self.secrets = secrets;
+        self
     }
 
     async fn authorize(&self, context: &EffectContext<'_>, action: &Action) -> Result<(), String> {
@@ -73,13 +92,13 @@ impl<'a> EffectDispatcher<'a> {
 #[async_trait::async_trait]
 impl EffectHandler for EffectDispatcher<'_> {
     async fn handle(&mut self, primitive: &str, arguments: &Json) -> Result<Json, String> {
+        if primitive == "get-config" {
+            return self.get_config(arguments);
+        }
         let parsed = Primitive::from_name(primitive)
             .ok_or_else(|| t!(EFFECT_UNDECLARED, name = primitive).to_string())?;
         if !self.declared.contains(&parsed) {
             return Err(t!(EFFECT_UNDECLARED, name = primitive).to_string());
-        }
-        if parsed == Primitive::Fetch {
-            return Err(t!(FETCH_UNIMPLEMENTED).to_string());
         }
         let context = self
             .context
@@ -92,12 +111,55 @@ impl EffectHandler for EffectDispatcher<'_> {
             Primitive::WriteFile => self.write_file(context, items).await,
             Primitive::Log => log(items),
             Primitive::Time => Ok(json!(context.now.0)),
-            Primitive::Fetch => Err(t!(FETCH_UNIMPLEMENTED).to_string()),
+            Primitive::Fetch => {
+                execute_fetch(
+                    &self.extension_name,
+                    &self.secrets,
+                    context.credentials.as_ref(),
+                    context,
+                    items,
+                )
+                .await
+            }
         }
     }
 }
 
 impl EffectDispatcher<'_> {
+    fn get_config(&self, arguments: &Json) -> Result<Json, String> {
+        let key_name = arguments
+            .as_array()
+            .and_then(|items| items.first())
+            .and_then(Json::as_str)
+            .ok_or_else(|| "get_config requires a key name string".to_owned())?;
+        let decl = self
+            .config_keys
+            .iter()
+            .find(|decl| decl.name == key_name)
+            .ok_or_else(|| {
+                format!(
+                    "extension {} requested undeclared config key {key_name}",
+                    self.extension_name
+                )
+            })?;
+        let full_name = extension_config_key_name(&self.extension_name, &decl.name);
+        let value_text = self
+            .context
+            .as_ref()
+            .and_then(|ctx| ctx.configuration.as_ref())
+            .and_then(|shared| {
+                shared
+                    .get()
+                    .resolved_text(&full_name)
+                    .map(str::to_owned)
+            })
+            .or_else(|| decl.default.clone());
+        Ok(match value_text {
+            Some(text) => parse_config_json(&decl.value_type, &text),
+            None => Json::Null,
+        })
+    }
+
     async fn exec(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
         let command = items
             .first()

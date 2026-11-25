@@ -1,9 +1,6 @@
-//! Catalog loading for the model selector: fetch with the stored credential,
-//! falling back to the cache when the network is unavailable (core owns that
-//! fallback). An unreachable catalog with no cache is an actionable error.
-
 use lh_core::{
     CatalogFetcher, Credential, CredentialStore, ModelEntry, ProviderDeclaration, TimestampMs,
+    auth_headers,
 };
 
 pub async fn load_models(
@@ -12,17 +9,25 @@ pub async fn load_models(
     credentials: &CredentialStore,
     now: TimestampMs,
 ) -> Result<Vec<ModelEntry>, String> {
-    let headers = auth_headers(credentials, &declaration.id).await;
+    let headers = resolve_catalog_headers(declaration, credentials).await;
     fetcher
         .fetch(declaration, headers, now)
         .await
         .map_err(|error| error.to_string())
 }
 
-async fn auth_headers(credentials: &CredentialStore, provider_id: &str) -> Vec<(String, String)> {
-    if let Ok(Some(Credential::ApiKey { api_key })) = credentials.get(provider_id, "api-key").await {
-        vec![("Authorization".to_owned(), format!("Bearer {}", api_key.expose()))]
-    } else {
-        Vec::new()
+async fn resolve_catalog_headers(
+    declaration: &ProviderDeclaration,
+    credentials: &CredentialStore,
+) -> Vec<(String, String)> {
+    if declaration.auth.is_none() {
+        return auth_headers(declaration, &Credential::None);
     }
+    if let Ok(Some(credential)) = credentials
+        .get(&declaration.id, declaration.auth.method_name())
+        .await
+    {
+        return auth_headers(declaration, &credential);
+    }
+    declaration.extra_headers.clone()
 }

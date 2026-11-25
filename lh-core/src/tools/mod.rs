@@ -42,5 +42,5 @@ pub use results::{
     TaskReport, Termination, ToolResult, bound_head, bound_output, payload_tool_call,
     payload_tool_result, render_tool_result, save_spool, tool_call_payload, tool_result_payload,
 };
-pub use tool::{Tool, ToolCallContext, ToolRegistry, lost_tool_result};
+pub use tool::{Tool, ToolCallContext, ToolRegistry, ToolRole, lost_tool_result};
 pub use write::WriteTool;

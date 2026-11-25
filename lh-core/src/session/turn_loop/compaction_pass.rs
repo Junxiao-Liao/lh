@@ -148,6 +148,7 @@ pub async fn run_pass(
         engine.thinking,
         &input,
         instructions.as_deref(),
+        std::sync::Arc::clone(&engine.interrupt_state),
         now,
     )
     .await;

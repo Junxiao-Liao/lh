@@ -38,6 +38,7 @@ impl Reviewer for ModelReviewer {
             messages: vec![ModelMessage::User { text: prompt }],
             tools: Vec::new(),
             thinking: self.thinking,
+            ..Default::default()
         };
         let response = self
             .provider

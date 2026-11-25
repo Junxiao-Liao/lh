@@ -52,6 +52,12 @@ pub async fn build(
             EntryKind::AssistantMessage => ModelMessage::Assistant {
                 text: entry_text(&entry)?,
             },
+            EntryKind::AssistantReasoning => {
+                let blocks: Vec<crate::provider::ReasoningBlock> =
+                    serde_json::from_str(&entry.payload)
+                        .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                ModelMessage::AssistantReasoning { blocks }
+            }
             EntryKind::ToolCall => {
                 let call = payload_tool_call(&entry.payload)
                     .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;

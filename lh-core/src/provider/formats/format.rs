@@ -1,8 +1,3 @@
-//! The wire-format contract: pure request translation, response and tool-call
-//! translation, usage normalization and error classification. A format names no
-//! vendor; it receives the model's capability set and translates the canonical
-//! request. The credential and the HTTP exchange live outside the format.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -25,8 +20,6 @@ pub(crate) fn cancelled(cancel: &AtomicBool, provider: &str) -> Result<(), Provi
     }
 }
 
-/// Images ride only to models whose catalog declares image input; anything
-/// else (including unknown) gets a text note instead of a provider error.
 pub(crate) fn vision_enabled(capabilities: &ModelCapabilities) -> bool {
     capabilities.input_image == Some(true)
 }
@@ -51,9 +44,6 @@ pub trait WireFormat: Send + Sync {
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError>;
 
-    /// The streaming translation of one request. Formats already streamed on
-    /// the one-shot path reuse it; a non-streamed format opts into its wire's
-    /// streaming variant here.
     fn build_stream_request(
         &self,
         base_url: &str,
@@ -67,9 +57,6 @@ pub trait WireFormat: Send + Sync {
 
     fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError>;
 
-    /// Parses one streamed response, emitting live increments into `events`
-    /// and stopping with `ProviderErrorKind::Cancelled` when `cancel` is set
-    /// between wire events.
     fn parse_stream(
         &self,
         provider: &str,
@@ -83,8 +70,6 @@ pub trait WireFormat: Send + Sync {
     }
 }
 
-/// Selects the thinking level token for a request, or `None` for off. A
-/// non-zero value against a model that declares no levels is refused by name.
 pub(crate) fn selected_level(
     provider: &str,
     request: &ModelRequest,
@@ -102,10 +87,11 @@ pub(crate) fn selected_level(
     }
 }
 
-/// Maps an HTTP status to a failure class and extracts a diagnostic message from
-/// the body. The body is server error text, never a credential.
 pub(crate) fn classify_status(provider: &str, status: u16, body: &str) -> ProviderError {
     let detail = error_detail(body);
+    if matches!(status, 400 | 413 | 422) && is_context_length_exceeded(body, &detail) {
+        return ProviderError::context_length_exceeded(provider, detail);
+    }
     match status {
         401 | 403 => ProviderError::authentication(provider, detail),
         429 => ProviderError::quota(provider, detail),
@@ -113,6 +99,35 @@ pub(crate) fn classify_status(provider: &str, status: u16, body: &str) -> Provid
         500 | 502 | 503 | 529 => ProviderError::outage(provider, detail),
         _ => ProviderError::outage(provider, detail),
     }
+}
+
+pub(crate) fn is_context_length_exceeded(body: &str, detail: &str) -> bool {
+    if let Ok(value) = serde_json::from_str::<Value>(body)
+        && let Some(code) = value
+            .pointer("/error/code")
+            .and_then(Value::as_str)
+            .or_else(|| value.pointer("/error/type").and_then(Value::as_str))
+            .or_else(|| value.get("code").and_then(Value::as_str))
+        && matches!(
+            code.to_ascii_lowercase().as_str(),
+            "context_length_exceeded" | "max_tokens_exceeded" | "string_above_max_length"
+        )
+    {
+        return true;
+    }
+    let lowered = detail.to_ascii_lowercase();
+    lowered.contains("context_length_exceeded")
+        || lowered.contains("prompt is too long")
+        || lowered.contains("maximum context length")
+        || lowered.contains("exceeds the maximum number of tokens")
+        || lowered.contains("input token count exceeds")
+        || lowered.contains("too many tokens")
+        || lowered.contains("request too large")
+        || (lowered.contains("context window")
+            && (lowered.contains("exceed")
+                || lowered.contains("limit")
+                || lowered.contains("overflow")))
+        || (lowered.contains("token limit") && lowered.contains("exceed"))
 }
 
 pub(crate) fn error_detail(body: &str) -> String {

@@ -144,6 +144,7 @@ impl Provider for StubProvider {
             text: Some("done".to_owned()),
             tool_calls: Vec::new(),
             usage: Some(usage),
+            ..Default::default()
         })
     }
 }

@@ -278,9 +278,11 @@ impl RunContext {
             id: "acme".to_owned(),
             base_url: self.server_url.clone(),
             format: "chat-completions".to_owned(),
-            catalog_url: format!("{}/models", self.server_url),
-            catalog_reader: "openai-list".to_owned(),
-            auth: AuthEntry::ApiKey,
+            catalog_url: Some(format!("{}/models", self.server_url)),
+            catalog_reader: Some("openai-list".to_owned()),
+            auth: AuthEntry::api_key(),
+            extra_headers: Vec::new(),
+            models: Vec::new(),
         }
     }
 
@@ -846,12 +848,14 @@ impl lh_core::testing::provider::Provider for WorkflowCallProvider {
                     .to_string(),
                 }],
                 usage: None,
+                ..Default::default()
             })
         } else {
             Ok(lh_core::testing::provider::ModelResponse {
                 text: Some("parent done".to_owned()),
                 tool_calls: Vec::new(),
                 usage: None,
+                ..Default::default()
             })
         }
     }

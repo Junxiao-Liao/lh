@@ -33,10 +33,14 @@ use super::{
     },
 };
 
+const TRANSIENT_DISABLE_THRESHOLD: u32 = 3;
+
 pub struct SharedGatherState {
     in_flight: Mutex<HashMap<String, Arc<Notify>>>,
     unavailable_search: Mutex<HashSet<String>>,
     unavailable_fetch: Mutex<HashSet<String>>,
+    search_failures: Mutex<HashMap<String, u32>>,
+    fetch_failures: Mutex<HashMap<String, u32>>,
     tool_calls_used: AtomicU32,
     max_tool_calls: u32,
     fetches_this_round: AtomicUsize,
@@ -50,6 +54,8 @@ impl SharedGatherState {
             in_flight: Mutex::new(HashMap::new()),
             unavailable_search: Mutex::new(HashSet::new()),
             unavailable_fetch: Mutex::new(HashSet::new()),
+            search_failures: Mutex::new(HashMap::new()),
+            fetch_failures: Mutex::new(HashMap::new()),
             tool_calls_used: AtomicU32::new(initial_tool_calls),
             max_tool_calls,
             fetches_this_round: AtomicUsize::new(0),
@@ -93,11 +99,51 @@ impl SharedGatherState {
             .insert(name.to_owned());
     }
 
+    fn record_search_transient_failure(&self, name: &str) {
+        let mut failures = self
+            .search_failures
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let count = failures.entry(name.to_owned()).or_insert(0);
+        *count += 1;
+        if *count >= TRANSIENT_DISABLE_THRESHOLD {
+            drop(failures);
+            self.disable_search_tool(name);
+        }
+    }
+
+    fn reset_search_failures(&self, name: &str) {
+        self.search_failures
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(name);
+    }
+
     fn disable_fetch_tool(&self, name: &str) {
         self.unavailable_fetch
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(name.to_owned());
+    }
+
+    fn record_fetch_transient_failure(&self, name: &str) {
+        let mut failures = self
+            .fetch_failures
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let count = failures.entry(name.to_owned()).or_insert(0);
+        *count += 1;
+        if *count >= TRANSIENT_DISABLE_THRESHOLD {
+            drop(failures);
+            self.disable_fetch_tool(name);
+        }
+    }
+
+    fn reset_fetch_failures(&self, name: &str) {
+        self.fetch_failures
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(name);
     }
 
     fn try_reserve_tool_call(&self) -> bool {
@@ -218,7 +264,14 @@ pub async fn execute_gather_actions(
             outcome.interrupted = true;
             return Ok(outcome);
         }
-        if has_fetch_backends {
+        if let Some(hit) = &maybe_hit
+            && hit
+                .content
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty())
+        {
+            retain_hit_content(ctx, hit, &mut outcome).await?;
+        } else if has_fetch_backends {
             run_fetch(ctx, round, &url, &mut outcome).await?;
         } else if let Some(hit) = maybe_hit {
             retain_snippet(ctx, &hit, &mut outcome).await?;
@@ -297,7 +350,7 @@ async fn run_search(
             return Ok(merged);
         }
         if result.execution_outcome != ExecutionOutcome::Completed {
-            ctx.shared.disable_search_tool(&tool_name);
+            ctx.shared.record_search_transient_failure(&tool_name);
             ctx.store
                 .record_step(&StepRecord {
                     step_key,
@@ -316,6 +369,7 @@ async fn run_search(
         let body = read_tool_body(ctx.workspace_root, &result);
         match parse_search_response(&tool_name, &body) {
             Ok(parsed) => {
+                ctx.shared.reset_search_failures(&tool_name);
                 any_success = true;
                 outcome.succeeded_actions += 1;
                 let payload = serde_json::to_string(&parsed.results).ok();
@@ -441,6 +495,7 @@ async fn run_fetch_locked(
             return Ok(());
         }
         if result.execution_outcome != ExecutionOutcome::Completed {
+            ctx.shared.record_fetch_transient_failure(&tool_name);
             last_error = Some(
                 result
                     .bounded_output
@@ -452,6 +507,7 @@ async fn run_fetch_locked(
         let body = read_tool_body(ctx.workspace_root, &result);
         match parse_fetch_response(&tool_name, &body) {
             Ok(parsed) => {
+                ctx.shared.reset_fetch_failures(&tool_name);
                 if !(200..300).contains(&parsed.status) || parsed.text.trim().is_empty() {
                     last_status = Some(parsed.status);
                     last_error = Some(format!("HTTP {} or empty body", parsed.status));
@@ -554,6 +610,61 @@ async fn run_fetch_locked(
         })
         .await?;
     outcome.failed_actions += 1;
+    Ok(())
+}
+
+async fn retain_hit_content(
+    ctx: &GatherContext<'_>,
+    hit: &SearchHit,
+    outcome: &mut GatherBatchOutcome,
+) -> Result<(), ResearchError> {
+    let Some(content) = hit.content.as_deref().filter(|text| !text.trim().is_empty()) else {
+        return Ok(());
+    };
+    let canonical = canonicalize_url(&hit.url);
+    if ctx.store.source(&canonical).await?.is_some() {
+        return Ok(());
+    }
+    ctx.store
+        .upsert_source(&SourceRecord {
+            canonical_locator: canonical.clone(),
+            raw_locator: hit.url.clone(),
+            source_kind: SourceKind::WebFetch,
+            tool_name: "search".to_owned(),
+            title: Some(hit.title.clone()),
+            status: SourceStatus::Fetched,
+            http_status: None,
+            revision: None,
+            error_detail: None,
+            fetched_at: ctx.now,
+        })
+        .await?;
+    let planned = plan_passages(ctx.run_id.as_str(), &canonical, content, None);
+    for passage in planned {
+        write_passage_file(
+            ctx.workspace_root,
+            ctx.run_id,
+            &passage.passage_id,
+            &passage.text,
+        )?;
+        let inserted = ctx
+            .store
+            .record_passage(&PassageRecord {
+                passage_id: passage.passage_id,
+                canonical_locator: canonical.clone(),
+                source_kind: SourceKind::WebFetch,
+                title: Some(hit.title.clone()),
+                excerpt_span: passage.excerpt_span,
+                byte_len: passage.byte_len,
+                file_rel_path: passage.file_rel_path,
+                created_at: ctx.now,
+            })
+            .await?;
+        if inserted {
+            outcome.new_passages += 1;
+        }
+    }
+    outcome.succeeded_actions += 1;
     Ok(())
 }
 

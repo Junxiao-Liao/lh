@@ -113,6 +113,26 @@ fn render_block(block: &Block, width: usize, theme: &Theme) -> Vec<Line<'static>
             lines.push(Line::default());
             lines
         }
+        Block::Streaming { thinking, text } => {
+            let mut lines: Vec<Line<'static>> = Vec::new();
+            if !thinking.is_empty() {
+                for line in wrap_line(thinking, width) {
+                    lines.push(Line::from(Span::styled(
+                        line,
+                        Style::default()
+                            .fg(theme.text_muted)
+                            .add_modifier(Modifier::ITALIC),
+                    )));
+                }
+            }
+            if !text.is_empty() {
+                for line in markdown_lines(text, width) {
+                    lines.push(Line::from(Span::styled(line, Style::default().fg(theme.text))));
+                }
+            }
+            lines.push(Line::default());
+            lines
+        }
         Block::System { text } => wrap_line(text, width)
             .into_iter()
             .map(|line| {

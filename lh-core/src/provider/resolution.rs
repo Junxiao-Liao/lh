@@ -73,9 +73,11 @@ mod tests {
             id: id.to_owned(),
             base_url: "https://api.example/v1".to_owned(),
             format: format.to_owned(),
-            catalog_url: "https://api.example/v1/models".to_owned(),
-            catalog_reader: "openai-list".to_owned(),
-            auth: AuthEntry::ApiKey,
+            catalog_url: Some("https://api.example/v1/models".to_owned()),
+            catalog_reader: Some("openai-list".to_owned()),
+            models: Vec::new(),
+            auth: AuthEntry::api_key(),
+            extra_headers: Vec::new(),
         }
     }
 

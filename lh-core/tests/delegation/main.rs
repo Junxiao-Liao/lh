@@ -150,9 +150,11 @@ impl Fixture {
             id: "acme".to_owned(),
             base_url: self.server.base_url(),
             format: "chat-completions".to_owned(),
-            catalog_url: format!("{}/models", self.server.base_url()),
-            catalog_reader: "openai-list".to_owned(),
-            auth: AuthEntry::ApiKey,
+            catalog_url: Some(format!("{}/models", self.server.base_url())),
+            catalog_reader: Some("openai-list".to_owned()),
+            auth: AuthEntry::api_key(),
+            extra_headers: Vec::new(),
+            models: Vec::new(),
         };
         let (providers, errors) = ProviderSet::new(vec![declaration]);
         assert!(errors.is_empty());
@@ -664,6 +666,7 @@ impl lh_core::testing::provider::Provider for StubParentProvider {
             text: Some("parent done".to_owned()),
             tool_calls: Vec::new(),
             usage: None,
+            ..Default::default()
         })
     }
 }
@@ -854,6 +857,7 @@ impl lh_core::testing::provider::Provider for ParentProvider {
                 text: Some(text),
                 tool_calls: Vec::new(),
                 usage: None,
+                ..Default::default()
             },
             Some(ParentStep::SubagentCall(arguments)) => {
                 let n = self.calls.fetch_add(1, Ordering::Relaxed);
@@ -865,12 +869,14 @@ impl lh_core::testing::provider::Provider for ParentProvider {
                         arguments,
                     }],
                     usage: None,
+                    ..Default::default()
                 }
             }
             None => lh_core::testing::provider::ModelResponse {
                 text: Some("parent idle".to_owned()),
                 tool_calls: Vec::new(),
                 usage: None,
+                ..Default::default()
             },
         };
         Ok(response)
@@ -888,9 +894,11 @@ impl Fixture {
             id: "acme".to_owned(),
             base_url: self.server.base_url(),
             format: "chat-completions".to_owned(),
-            catalog_url: format!("{}/models", self.server.base_url()),
-            catalog_reader: "openai-list".to_owned(),
-            auth: AuthEntry::ApiKey,
+            catalog_url: Some(format!("{}/models", self.server.base_url())),
+            catalog_reader: Some("openai-list".to_owned()),
+            auth: AuthEntry::api_key(),
+            extra_headers: Vec::new(),
+            models: Vec::new(),
         };
         let user = bootstrap::open_user_database(&self.home);
         let empty = lh_core::testing::extensions::LoadedExtensions {
@@ -1120,9 +1128,11 @@ async fn the_tool_continues_an_idle_child_by_id() {
             id: "acme".to_owned(),
             base_url: fixture.server.base_url(),
             format: "chat-completions".to_owned(),
-            catalog_url: format!("{}/models", fixture.server.base_url()),
-            catalog_reader: "openai-list".to_owned(),
-            auth: AuthEntry::ApiKey,
+            catalog_url: Some(format!("{}/models", fixture.server.base_url())),
+            catalog_reader: Some("openai-list".to_owned()),
+            auth: AuthEntry::api_key(),
+            extra_headers: Vec::new(),
+            models: Vec::new(),
         };
         let user = bootstrap::open_user_database(&fixture.home);
         let empty = lh_core::testing::extensions::LoadedExtensions {

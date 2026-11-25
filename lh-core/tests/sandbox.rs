@@ -575,9 +575,11 @@ async fn a_child_runs_in_the_parents_guest() {
         id: "acme".to_owned(),
         base_url: base_url.clone(),
         format: "chat-completions".to_owned(),
-        catalog_url: format!("{base_url}/models"),
-        catalog_reader: "openai-list".to_owned(),
-        auth: lh_core::testing::provider::AuthEntry::ApiKey,
+        catalog_url: Some(format!("{base_url}/models")),
+        catalog_reader: Some("openai-list".to_owned()),
+        auth: lh_core::testing::provider::AuthEntry::api_key(),
+        extra_headers: Vec::new(),
+        models: Vec::new(),
     };
     let config_home = fixture.root.parent().unwrap().join("child-home");
     std::fs::create_dir_all(&config_home).unwrap();

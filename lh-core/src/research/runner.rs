@@ -13,15 +13,18 @@ use std::{
 use tokio::sync::Semaphore;
 
 use crate::{
-    configuration::SharedConfiguration,
+    configuration::{ConfigurationKey, SharedConfiguration},
     entry_tree::EntryOrdinal,
-    provider::{Provider, ProviderFactory, Usage},
+    provider::{
+        ModelMessage, ModelRequest, Provider, ProviderErrorKind, ProviderFactory, ThinkingKey,
+        Usage,
+    },
     session_events::{
         EventSink, RequestKind, ResearchRunState, ResearchSummary, SessionEvent, StopReason,
         ToolProgress,
     },
     store::TimestampMs,
-    tools::{Approver, OutputRecorder, ToolRegistry},
+    tools::{Approver, OutputRecorder, ToolRegistry, ToolRole},
 };
 
 use super::{
@@ -52,11 +55,20 @@ use super::{
     },
 };
 
+const MAX_NEW_GAPS_PER_ROUND: usize = 2;
+const MAX_JSON_RETRIES: usize = 2;
+
+#[async_trait::async_trait]
+pub trait ResearchUsageRecorder: Send + Sync {
+    async fn record(&self, model: &str, usage: Option<Usage>, duration_ms: u64, now: TimestampMs);
+}
+
 pub struct ResearchRunRequest<'a> {
     pub workspace_root: PathBuf,
     pub launch: ResearchLaunch,
     pub provider: Arc<dyn Provider>,
     pub model: String,
+    pub thinking: f64,
     pub provider_factory: Option<ProviderFactory>,
     pub configuration: SharedConfiguration,
     pub tools: Arc<ToolRegistry>,
@@ -64,25 +76,114 @@ pub struct ResearchRunRequest<'a> {
     pub call_entry: EntryOrdinal,
     pub output: &'a OutputRecorder,
     pub events: Arc<dyn EventSink>,
+    pub usage_recorder: Option<Arc<dyn ResearchUsageRecorder>>,
     pub interrupt: Arc<AtomicBool>,
     pub now: TimestampMs,
 }
 
-const MAX_NEW_GAPS_PER_ROUND: usize = 2;
+pub(super) struct JsonCallResult<T> {
+    pub parsed: T,
+    pub raw_text: String,
+    pub tokens_spent: u64,
+    pub tokens_estimated: bool,
+}
+
+pub(super) async fn complete_json_with_retry<T, F>(
+    provider: &dyn Provider,
+    mut request: ModelRequest,
+    events: &Arc<dyn EventSink>,
+    usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
+    interrupt: &Arc<AtomicBool>,
+    now: TimestampMs,
+    parse: F,
+) -> Result<JsonCallResult<T>, ResearchError>
+where
+    F: Fn(&str) -> Result<T, ResearchError>,
+{
+    let mut total_tokens_spent = 0u64;
+    let mut any_estimated = false;
+    for attempt in 0..=MAX_JSON_RETRIES {
+        if interrupt.load(Ordering::Relaxed) {
+            return Err(ResearchError::Interrupted);
+        }
+        let started = std::time::Instant::now();
+        let response = match provider
+            .complete_cancellable(&request, Arc::clone(interrupt))
+            .await
+        {
+            Ok(response) => response,
+            Err(error) if error.kind == ProviderErrorKind::Cancelled => {
+                return Err(ResearchError::Interrupted);
+            }
+            Err(error) => return Err(ResearchError::from(error)),
+        };
+        let duration_ms = started.elapsed().as_millis() as u64;
+        emit_and_record_usage(
+            events,
+            usage_recorder,
+            &request.model,
+            response.usage,
+            duration_ms,
+            now,
+        )
+        .await;
+        let raw_text = response.text.as_deref().unwrap_or_default().to_owned();
+        let (tokens_spent, tokens_estimated) =
+            charge_tokens(&request, response.text.as_deref(), response.usage);
+        total_tokens_spent = total_tokens_spent.saturating_add(tokens_spent);
+        any_estimated |= tokens_estimated;
+        match parse(&raw_text) {
+            Ok(parsed) => {
+                return Ok(JsonCallResult {
+                    parsed,
+                    raw_text,
+                    tokens_spent: total_tokens_spent,
+                    tokens_estimated: any_estimated,
+                });
+            }
+            Err(ResearchError::ModelResponse { stage, detail }) if attempt < MAX_JSON_RETRIES => {
+                request.messages.push(ModelMessage::Assistant {
+                    text: raw_text,
+                });
+                request.messages.push(ModelMessage::User {
+                    text: format!(
+                        "Your previous {stage} response was not valid JSON matching the required schema ({detail}). Reply with one valid JSON object only and no extra prose."
+                    ),
+                });
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(ResearchError::ModelResponse {
+        stage: "json_retry".to_owned(),
+        detail: "exhausted JSON format retries".to_owned(),
+    })
+}
 
 pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, ResearchError> {
     let config = request.configuration.get();
     let (provider, model) = resolve_provider_and_model(&request, &config)?;
-    let search_tools = request
-        .launch
-        .search_tools
-        .clone()
-        .unwrap_or_else(|| ResearchSearchToolsKey::resolve(&config));
-    let fetch_tools = request
-        .launch
-        .fetch_tools
-        .clone()
-        .unwrap_or_else(|| ResearchFetchToolsKey::resolve(&config));
+    let thinking = if config.source(ThinkingKey::NAME).is_some() {
+        ThinkingKey::resolve(&config).as_f64()
+    } else {
+        request.thinking
+    };
+    let search_tools = request.launch.search_tools.clone().unwrap_or_else(|| {
+        let configured = ResearchSearchToolsKey::resolve(&config);
+        if configured.is_empty() {
+            request.tools.tools_with_role(ToolRole::WebSearch)
+        } else {
+            configured
+        }
+    });
+    let fetch_tools = request.launch.fetch_tools.clone().unwrap_or_else(|| {
+        let configured = ResearchFetchToolsKey::resolve(&config);
+        if configured.is_empty() {
+            request.tools.tools_with_role(ToolRole::WebFetch)
+        } else {
+            configured
+        }
+    });
 
     let (database, mut run_record) = match &request.launch.resume {
         Some(run_id) => {
@@ -186,18 +287,28 @@ pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, Res
         return finish_interrupted(&request.events, &store, &mut run_record, request.now).await;
     }
 
-    ensure_initial_plan(
+    match ensure_initial_plan(
         &store,
         &mut run_record,
         provider.as_ref(),
         &model,
+        thinking,
         profile,
         &search_tools,
         &fetch_tools,
         &request.events,
+        request.usage_recorder.as_ref(),
+        &request.interrupt,
         request.now,
     )
-    .await?;
+    .await
+    {
+        Ok(()) => {}
+        Err(ResearchError::Interrupted) => {
+            return finish_interrupted(&request.events, &store, &mut run_record, request.now).await;
+        }
+        Err(error) => return Err(error),
+    }
 
     let initial_budget = current_budget(&store, &run_record).await?;
     let shared_gather = SharedGatherState::new(
@@ -271,16 +382,27 @@ pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, Res
             now: request.now,
         };
 
-        let outcomes = run_scout_batch(
+        let outcomes = match run_scout_batch(
             &gather_ctx,
             &run_record,
             provider.as_ref(),
             &model,
+            thinking,
             &request.events,
+            request.usage_recorder.as_ref(),
+            &request.interrupt,
             round,
             &batch_gaps,
         )
-        .await?;
+        .await
+        {
+            Ok(outcomes) => outcomes,
+            Err(ResearchError::Interrupted) => {
+                return finish_interrupted(&request.events, &store, &mut run_record, request.now)
+                    .await;
+            }
+            Err(error) => return Err(error),
+        };
 
         let mut round_new_passages = 0usize;
         let mut round_succeeded = 0usize;
@@ -323,18 +445,29 @@ pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, Res
         )
         .await?;
 
-        let reflect_result = run_reflect_step(
+        let reflect_result = match run_reflect_step(
             &request.workspace_root,
             &store,
             &run_record,
             provider.as_ref(),
             &model,
+            thinking,
             &request.events,
+            request.usage_recorder.as_ref(),
+            &request.interrupt,
             round,
             after_gather_budget,
             request.now,
         )
-        .await?;
+        .await
+        {
+            Ok(result) => result,
+            Err(ResearchError::Interrupted) => {
+                return finish_interrupted(&request.events, &store, &mut run_record, request.now)
+                    .await;
+            }
+            Err(error) => return Err(error),
+        };
 
         if request.interrupt.load(Ordering::Relaxed) {
             return finish_interrupted(&request.events, &store, &mut run_record, request.now).await;
@@ -435,18 +568,28 @@ pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, Res
         passages.iter().map(|entry| entry.record.clone()).collect();
     let sources = store.sources().await?;
 
-    let mut report = run_synthesize_step(
+    let mut report = match run_synthesize_step(
         &store,
         &run_record,
         provider.as_ref(),
         &model,
+        thinking,
         profile,
         &passages,
         stop_reason,
         &request.events,
+        request.usage_recorder.as_ref(),
+        &request.interrupt,
         request.now,
     )
-    .await?;
+    .await
+    {
+        Ok(report) => report,
+        Err(ResearchError::Interrupted) => {
+            return finish_interrupted(&request.events, &store, &mut run_record, request.now).await;
+        }
+        Err(error) => return Err(error),
+    };
 
     if request.interrupt.load(Ordering::Relaxed) {
         return finish_interrupted(&request.events, &store, &mut run_record, request.now).await;
@@ -454,60 +597,94 @@ pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, Res
 
     emit_event(&request.events, &store, &run_record, Some("verify"), false).await?;
 
-    let first_judge = verify_report(
+    let first_judge = match verify_report(
         &request.workspace_root,
         &store,
         provider.as_ref(),
         &model,
+        thinking,
         1,
         &report,
         &passage_records,
         &sources,
+        &request.events,
+        request.usage_recorder.as_ref(),
+        &request.interrupt,
         request.now,
     )
-    .await?;
-    if first_judge.executed_model_call {
-        emit_request_usage(&request.events, first_judge.usage, first_judge.duration_ms);
-    }
+    .await
+    {
+        Ok(outcome) => outcome,
+        Err(ResearchError::Interrupted) => {
+            return finish_interrupted(&request.events, &store, &mut run_record, request.now).await;
+        }
+        Err(error) => return Err(error),
+    };
     let mut verification = first_judge.report;
 
     if !verification.all_supported() {
         let budget = current_budget(&store, &run_record).await?;
         if budget.reserve_available() && !request.interrupt.load(Ordering::Relaxed) {
             emit_event(&request.events, &store, &run_record, Some("repair"), false).await?;
-            if let Some(repaired) = run_repair_step(
+            let repaired = match run_repair_step(
                 &store,
                 &run_record,
                 provider.as_ref(),
                 &model,
+                thinking,
                 &report,
                 &verification,
                 &passages,
                 &request.events,
+                request.usage_recorder.as_ref(),
+                &request.interrupt,
                 request.now,
             )
-            .await?
+            .await
             {
+                Ok(repaired) => repaired,
+                Err(ResearchError::Interrupted) => {
+                    return finish_interrupted(
+                        &request.events,
+                        &store,
+                        &mut run_record,
+                        request.now,
+                    )
+                    .await;
+                }
+                Err(error) => return Err(error),
+            };
+            if let Some(repaired) = repaired {
                 report = repaired;
-                let second_judge = verify_report(
+                let second_judge = match verify_report(
                     &request.workspace_root,
                     &store,
                     provider.as_ref(),
                     &model,
+                    thinking,
                     2,
                     &report,
                     &passage_records,
                     &sources,
+                    &request.events,
+                    request.usage_recorder.as_ref(),
+                    &request.interrupt,
                     request.now,
                 )
-                .await?;
-                if second_judge.executed_model_call {
-                    emit_request_usage(
-                        &request.events,
-                        second_judge.usage,
-                        second_judge.duration_ms,
-                    );
-                }
+                .await
+                {
+                    Ok(outcome) => outcome,
+                    Err(ResearchError::Interrupted) => {
+                        return finish_interrupted(
+                            &request.events,
+                            &store,
+                            &mut run_record,
+                            request.now,
+                        )
+                        .await;
+                    }
+                    Err(error) => return Err(error),
+                };
                 verification = second_judge.report;
             }
         }
@@ -571,14 +748,19 @@ pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, Res
     })
 }
 
-type ScoutFuture<'a> = Pin<Box<dyn Future<Output = Result<GatherBatchOutcome, ResearchError>> + Send + 'a>>;
+type ScoutFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<GatherBatchOutcome, ResearchError>> + Send + 'a>>;
 
+#[allow(clippy::too_many_arguments)]
 async fn run_scout_batch(
     gather_ctx: &GatherContext<'_>,
     run_record: &ResearchRunRecord,
     provider: &dyn Provider,
     model: &str,
+    thinking: f64,
     events: &Arc<dyn EventSink>,
+    usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
+    interrupt: &Arc<AtomicBool>,
     round: u32,
     gaps: &[GapRecord],
 ) -> Result<Vec<GatherBatchOutcome>, ResearchError> {
@@ -586,7 +768,16 @@ async fn run_scout_batch(
         let mut outcomes = Vec::with_capacity(gaps.len());
         for gap in gaps {
             let outcome = run_single_scout(
-                gather_ctx, run_record, provider, model, events, round, gap,
+                gather_ctx,
+                run_record,
+                provider,
+                model,
+                thinking,
+                events,
+                usage_recorder,
+                interrupt,
+                round,
+                gap,
             )
             .await?;
             let stop_early = outcome.interrupted || outcome.budget_capped;
@@ -611,7 +802,16 @@ async fn run_scout_batch(
                     }
                 })?;
                 run_single_scout(
-                    gather_ctx, run_record, provider, model, events, round, gap,
+                    gather_ctx,
+                    run_record,
+                    provider,
+                    model,
+                    thinking,
+                    events,
+                    usage_recorder,
+                    interrupt,
+                    round,
+                    gap,
                 )
                 .await
             });
@@ -627,12 +827,16 @@ async fn run_scout_batch(
     Ok(outcomes)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_single_scout(
     gather_ctx: &GatherContext<'_>,
     run_record: &ResearchRunRecord,
     provider: &dyn Provider,
     model: &str,
+    thinking: f64,
     events: &Arc<dyn EventSink>,
+    usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
+    interrupt: &Arc<AtomicBool>,
     round: u32,
     gap: &GapRecord,
 ) -> Result<GatherBatchOutcome, ResearchError> {
@@ -670,6 +874,7 @@ async fn run_single_scout(
         let active_fetch = gather_ctx.shared.active_fetch_tools(gather_ctx.fetch_tools);
         let model_req = build_gather_request(
             model,
+            thinking,
             &run_record.question,
             gap,
             run_record.context_brief.as_deref(),
@@ -680,14 +885,16 @@ async fn run_single_scout(
             budget,
             run_record.max_fetches_per_round,
         );
-        let started = std::time::Instant::now();
-        let response = provider.complete(&model_req).await?;
-        let duration_ms = started.elapsed().as_millis() as u64;
-        emit_request_usage(events, response.usage, duration_ms);
-        let raw_text = response.text.as_deref().unwrap_or_default();
-        let (tokens_spent, tokens_estimated) =
-            charge_tokens(&model_req, response.text.as_deref(), response.usage);
-        let parsed = parse_gather_reply(raw_text)?;
+        let call = complete_json_with_retry(
+            provider,
+            model_req,
+            events,
+            usage_recorder,
+            interrupt,
+            gather_ctx.now,
+            parse_gather_reply,
+        )
+        .await?;
         gather_ctx
             .store
             .record_step(&StepRecord {
@@ -695,14 +902,14 @@ async fn run_single_scout(
                 phase: "gather".to_owned(),
                 round_index: round,
                 state: StepState::Completed,
-                tokens_spent,
-                tokens_estimated,
+                tokens_spent: call.tokens_spent,
+                tokens_estimated: call.tokens_estimated,
                 tool_calls: 0,
-                result_payload: Some(raw_text.to_owned()),
+                result_payload: Some(call.raw_text),
                 created_at: gather_ctx.now,
             })
             .await?;
-        parsed
+        call.parsed
     };
 
     execute_gather_actions(gather_ctx, round, &gap.gap_id, &gather_reply).await
@@ -714,10 +921,13 @@ async fn ensure_initial_plan(
     run_record: &mut ResearchRunRecord,
     provider: &dyn Provider,
     model: &str,
+    thinking: f64,
     profile: DepthProfile,
     search_tools: &[String],
     fetch_tools: &[String],
     events: &Arc<dyn EventSink>,
+    usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
+    interrupt: &Arc<AtomicBool>,
     now: TimestampMs,
 ) -> Result<(), ResearchError> {
     let step_key = "plan:init";
@@ -728,20 +938,24 @@ async fn ensure_initial_plan(
     }
     let model_req = build_plan_request(
         model,
+        thinking,
         &run_record.question,
         run_record.context_brief.as_deref(),
         profile,
         search_tools,
         fetch_tools,
     );
-    let started = std::time::Instant::now();
-    let response = provider.complete(&model_req).await?;
-    let duration_ms = started.elapsed().as_millis() as u64;
-    emit_request_usage(events, response.usage, duration_ms);
-    let raw_text = response.text.as_deref().unwrap_or_default();
-    let (tokens_spent, tokens_estimated) =
-        charge_tokens(&model_req, response.text.as_deref(), response.usage);
-    let plan = parse_plan_reply(raw_text)?;
+    let call = complete_json_with_retry(
+        provider,
+        model_req,
+        events,
+        usage_recorder,
+        interrupt,
+        now,
+        parse_plan_reply,
+    )
+    .await?;
+    let plan = call.parsed;
     run_record.outline = plan.outline;
     run_record.updated_at = now;
     store.update_run(run_record).await?;
@@ -764,10 +978,10 @@ async fn ensure_initial_plan(
             phase: "plan".to_owned(),
             round_index: 0,
             state: StepState::Completed,
-            tokens_spent,
-            tokens_estimated,
+            tokens_spent: call.tokens_spent,
+            tokens_estimated: call.tokens_estimated,
             tool_calls: 0,
-            result_payload: Some(raw_text.to_owned()),
+            result_payload: Some(call.raw_text),
             created_at: now,
         })
         .await?;
@@ -781,7 +995,10 @@ async fn run_reflect_step(
     run_record: &ResearchRunRecord,
     provider: &dyn Provider,
     model: &str,
+    thinking: f64,
     events: &Arc<dyn EventSink>,
+    usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
+    interrupt: &Arc<AtomicBool>,
     round: u32,
     budget: BudgetSnapshot,
     now: TimestampMs,
@@ -797,34 +1014,37 @@ async fn run_reflect_step(
     let passages = load_retained_passages(workspace_root, store).await?;
     let model_req = build_reflect_request(
         model,
+        thinking,
         &run_record.question,
         round,
         &gaps,
         &passages,
         budget,
     );
-    let started = std::time::Instant::now();
-    let response = provider.complete(&model_req).await?;
-    let duration_ms = started.elapsed().as_millis() as u64;
-    emit_request_usage(events, response.usage, duration_ms);
-    let raw_text = response.text.as_deref().unwrap_or_default();
-    let (tokens_spent, tokens_estimated) =
-        charge_tokens(&model_req, response.text.as_deref(), response.usage);
-    let parsed = parse_reflect_reply(raw_text)?;
+    let call = complete_json_with_retry(
+        provider,
+        model_req,
+        events,
+        usage_recorder,
+        interrupt,
+        now,
+        parse_reflect_reply,
+    )
+    .await?;
     store
         .record_step(&StepRecord {
             step_key,
             phase: "reflect".to_owned(),
             round_index: round,
             state: StepState::Completed,
-            tokens_spent,
-            tokens_estimated,
+            tokens_spent: call.tokens_spent,
+            tokens_estimated: call.tokens_estimated,
             tool_calls: 0,
-            result_payload: Some(raw_text.to_owned()),
+            result_payload: Some(call.raw_text),
             created_at: now,
         })
         .await?;
-    Ok(parsed)
+    Ok(call.parsed)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -833,10 +1053,13 @@ async fn run_synthesize_step(
     run_record: &ResearchRunRecord,
     provider: &dyn Provider,
     model: &str,
+    thinking: f64,
     profile: DepthProfile,
     passages: &[RetainedPassage],
     stop_reason: StopReason,
     events: &Arc<dyn EventSink>,
+    usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
+    interrupt: &Arc<AtomicBool>,
     now: TimestampMs,
 ) -> Result<StructuredReport, ResearchError> {
     let step_key = "synth:draft";
@@ -848,6 +1071,7 @@ async fn run_synthesize_step(
     }
     let model_req = build_synthesize_request(
         model,
+        thinking,
         &run_record.question,
         run_record.context_brief.as_deref(),
         profile,
@@ -855,28 +1079,30 @@ async fn run_synthesize_step(
         passages,
         stop_reason.as_str(),
     );
-    let started = std::time::Instant::now();
-    let response = provider.complete(&model_req).await?;
-    let duration_ms = started.elapsed().as_millis() as u64;
-    emit_request_usage(events, response.usage, duration_ms);
-    let raw_text = response.text.as_deref().unwrap_or_default();
-    let (tokens_spent, tokens_estimated) =
-        charge_tokens(&model_req, response.text.as_deref(), response.usage);
-    let report = parse_report_reply(raw_text, "synthesize")?;
+    let call = complete_json_with_retry(
+        provider,
+        model_req,
+        events,
+        usage_recorder,
+        interrupt,
+        now,
+        |raw| parse_report_reply(raw, "synthesize"),
+    )
+    .await?;
     store
         .record_step(&StepRecord {
             step_key: step_key.to_owned(),
             phase: "synthesize".to_owned(),
             round_index: run_record.current_round,
             state: StepState::Completed,
-            tokens_spent,
-            tokens_estimated,
+            tokens_spent: call.tokens_spent,
+            tokens_estimated: call.tokens_estimated,
             tool_calls: 0,
-            result_payload: Some(raw_text.to_owned()),
+            result_payload: Some(call.raw_text),
             created_at: now,
         })
         .await?;
-    Ok(report)
+    Ok(call.parsed)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -885,10 +1111,13 @@ async fn run_repair_step(
     run_record: &ResearchRunRecord,
     provider: &dyn Provider,
     model: &str,
+    thinking: f64,
     previous: &StructuredReport,
     verification: &VerificationReport,
     passages: &[RetainedPassage],
     events: &Arc<dyn EventSink>,
+    usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
+    interrupt: &Arc<AtomicBool>,
     now: TimestampMs,
 ) -> Result<Option<StructuredReport>, ResearchError> {
     let step_key = "synth:repair:1";
@@ -902,29 +1131,38 @@ async fn run_repair_step(
     if rejected.is_empty() {
         return Ok(None);
     }
-    let model_req = build_repair_request(model, &run_record.question, previous, &rejected, passages);
-    let started = std::time::Instant::now();
-    let response = provider.complete(&model_req).await?;
-    let duration_ms = started.elapsed().as_millis() as u64;
-    emit_request_usage(events, response.usage, duration_ms);
-    let raw_text = response.text.as_deref().unwrap_or_default();
-    let (tokens_spent, tokens_estimated) =
-        charge_tokens(&model_req, response.text.as_deref(), response.usage);
-    let repaired = parse_report_reply(raw_text, "repair")?;
+    let model_req = build_repair_request(
+        model,
+        thinking,
+        &run_record.question,
+        previous,
+        &rejected,
+        passages,
+    );
+    let call = complete_json_with_retry(
+        provider,
+        model_req,
+        events,
+        usage_recorder,
+        interrupt,
+        now,
+        |raw| parse_report_reply(raw, "repair"),
+    )
+    .await?;
     store
         .record_step(&StepRecord {
             step_key: step_key.to_owned(),
             phase: "repair".to_owned(),
             round_index: run_record.current_round,
             state: StepState::Completed,
-            tokens_spent,
-            tokens_estimated,
+            tokens_spent: call.tokens_spent,
+            tokens_estimated: call.tokens_estimated,
             tool_calls: 0,
-            result_payload: Some(raw_text.to_owned()),
+            result_payload: Some(call.raw_text),
             created_at: now,
         })
         .await?;
-    Ok(Some(repaired))
+    Ok(Some(call.parsed))
 }
 
 async fn finish_interrupted(
@@ -1047,7 +1285,17 @@ fn resolve_provider_and_model(
     Ok((Arc::clone(&request.provider), request.model.clone()))
 }
 
-fn emit_request_usage(events: &Arc<dyn EventSink>, usage: Option<Usage>, duration_ms: u64) {
+async fn emit_and_record_usage(
+    events: &Arc<dyn EventSink>,
+    usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
+    model: &str,
+    usage: Option<Usage>,
+    duration_ms: u64,
+    now: TimestampMs,
+) {
+    if let Some(recorder) = usage_recorder {
+        recorder.record(model, usage, duration_ms, now).await;
+    }
     events.emit(SessionEvent::RequestCompleted {
         kind: RequestKind::Research,
         usage,

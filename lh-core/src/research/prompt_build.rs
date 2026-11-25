@@ -1,4 +1,4 @@
-use crate::provider::{ModelMessage, ModelRequest};
+use crate::provider::{ModelMessage, ModelRequest, ResponseFormat};
 
 use super::{
     budget::BudgetSnapshot,
@@ -9,6 +9,7 @@ use super::{
 
 pub fn build_plan_request(
     model: &str,
+    thinking: f64,
     question: &str,
     context_brief: Option<&str>,
     profile: DepthProfile,
@@ -43,13 +44,16 @@ Keep gaps concrete, orthogonal, and sized to the requested depth."
         system: vec![system],
         messages: vec![ModelMessage::User { text: user }],
         tools: Vec::new(),
-        thinking: 0.0,
+        thinking,
+        response_format: Some(ResponseFormat::JsonObject),
+        ..Default::default()
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn build_gather_request(
     model: &str,
+    thinking: f64,
     question: &str,
     gap: &GapRecord,
     context_brief: Option<&str>,
@@ -114,12 +118,15 @@ Never repeat URLs already listed in known_sources. Only emit searches if search 
         system: vec![system],
         messages: vec![ModelMessage::User { text: user }],
         tools: Vec::new(),
-        thinking: 0.0,
+        thinking,
+        response_format: Some(ResponseFormat::JsonObject),
+        ..Default::default()
     }
 }
 
 pub fn build_reflect_request(
     model: &str,
+    thinking: f64,
     question: &str,
     round: u32,
     gaps: &[GapRecord],
@@ -175,12 +182,16 @@ Cap new_gaps to at most 2 genuinely necessary follow-ups. Set unanswerable=true 
         system: vec![system],
         messages: vec![ModelMessage::User { text: user }],
         tools: Vec::new(),
-        thinking: 0.0,
+        thinking,
+        response_format: Some(ResponseFormat::JsonObject),
+        ..Default::default()
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn build_synthesize_request(
     model: &str,
+    thinking: f64,
     question: &str,
     context_brief: Option<&str>,
     profile: DepthProfile,
@@ -227,12 +238,15 @@ Schema: {\"summary\": \"...\", \"sections\": [{\"heading\": \"...\", \"claims\":
         system: vec![system],
         messages: vec![ModelMessage::User { text: user }],
         tools: Vec::new(),
-        thinking: 0.0,
+        thinking,
+        response_format: Some(ResponseFormat::JsonObject),
+        ..Default::default()
     }
 }
 
 pub fn build_judge_request(
     model: &str,
+    thinking: f64,
     checks: &[PendingAttributionCheck],
 ) -> ModelRequest {
     let system = "You are a strict offline citation attribution judge. For each claim, decide whether the provided cited passage text(s) actually support the claim. \
@@ -260,12 +274,15 @@ Schema: {\"verdicts\": [{\"claim_index\": 0, \"verdict\": \"supported\" | \"unsu
             text: blocks.join("\n"),
         }],
         tools: Vec::new(),
-        thinking: 0.0,
+        thinking,
+        response_format: Some(ResponseFormat::JsonObject),
+        ..Default::default()
     }
 }
 
 pub fn build_repair_request(
     model: &str,
+    thinking: f64,
     question: &str,
     previous_report: &StructuredReport,
     rejected: &[&ClaimVerification],
@@ -309,6 +326,8 @@ Never invent passage IDs. Reply with one valid JSON object matching the exact sa
         system: vec![system],
         messages: vec![ModelMessage::User { text: user }],
         tools: Vec::new(),
-        thinking: 0.0,
+        thinking,
+        response_format: Some(ResponseFormat::JsonObject),
+        ..Default::default()
     }
 }

@@ -92,7 +92,8 @@ mod tests {
         );
         assert!(WorkflowsBackendKey::parse("bad.name").is_none());
         assert_eq!(WorkflowsBackendKey::resolve(&Configuration::default()), None);
-        let names: Vec<&str> = config_keys().iter().map(|entry| entry.name()).collect();
+        let keys = config_keys();
+        let names: Vec<&str> = keys.iter().map(|entry| entry.name()).collect();
         assert_eq!(names, ["workflows.backend", "workflows.default_model"]);
     }
 }

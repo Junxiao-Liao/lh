@@ -1,6 +1,5 @@
-/// A configuration key defined by the feature that owns its values. The key
-/// struct lives beside the value type it parses; the engine stores validated
-/// text and never names a feature's types.
+use std::borrow::Cow;
+
 pub trait ConfigurationKey: Copy {
     const NAME: &'static str;
     type Value;
@@ -9,34 +8,43 @@ pub trait ConfigurationKey: Copy {
     fn invalid_message(value: &str) -> String;
 }
 
-/// The registered shape of a key: everything the engine needs to refuse
-/// unknown keys, validate input and resolve precedence, with the value types
-/// erased. The composition root assembles the key set from the features.
+#[derive(Clone)]
 pub struct KeyEntry {
-    pub(crate) name: &'static str,
+    pub(crate) name: Cow<'static, str>,
     pub(crate) validates: fn(&str) -> bool,
-    pub(crate) default_text: Option<&'static str>,
+    pub(crate) default_text: Option<Cow<'static, str>>,
     pub(crate) invalid_message: fn(&str) -> String,
 }
 
 impl KeyEntry {
     pub fn of<K: ConfigurationKey>() -> Self {
         Self {
-            name: K::NAME,
+            name: Cow::Borrowed(K::NAME),
             validates: |text| K::parse(text).is_some(),
-            default_text: K::default_text(),
+            default_text: K::default_text().map(Cow::Borrowed),
             invalid_message: K::invalid_message,
         }
     }
 
-    pub(crate) fn name(&self) -> &'static str {
-        self.name
+    pub fn dynamic(
+        name: String,
+        default_text: Option<String>,
+        validates: fn(&str) -> bool,
+        invalid_message: fn(&str) -> String,
+    ) -> Self {
+        Self {
+            name: Cow::Owned(name),
+            validates,
+            default_text: default_text.map(Cow::Owned),
+            invalid_message,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        self.name.as_ref()
     }
 }
 
-/// A dynamic key family: every key shaped `<prefix><name>.<field>` with a
-/// registered field validates and resolves like a static key, per full key
-/// name. The name segment is non-empty and contains no dot.
 pub struct KeyFamily {
     pub(crate) prefix: &'static str,
     pub(crate) fields: &'static [FamilyField],
@@ -74,8 +82,6 @@ impl KeyFamily {
         self.prefix
     }
 
-    /// Splits a full key into its name segment and registered field, or None
-    /// when the key does not belong to this family or is malformed.
     pub(crate) fn match_key<'a>(&self, key: &'a str) -> Option<(&'a str, &'static FamilyField)> {
         let rest = key.strip_prefix(self.prefix)?;
         let (name, suffix) = rest.split_once('.')?;

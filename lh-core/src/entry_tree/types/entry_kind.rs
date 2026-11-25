@@ -2,6 +2,7 @@
 pub enum EntryKind {
     UserMessage,
     AssistantMessage,
+    AssistantReasoning,
     ToolCall,
     ToolResult,
     TurnBoundary,

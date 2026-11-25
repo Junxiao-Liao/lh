@@ -1,37 +1,64 @@
-/// A provider declared as manifest data: an endpoint, a wire format name, a
-/// catalog source and one auth method. Core reads it and performs every request
-/// itself; the declaration grants the declaring extension no network,
-/// credential or request access. API-key and subscription access to the same
-/// service are separate declarations (for example `openai-key` and
-/// `openai-login`); a provider carries exactly one auth method.
+use super::ModelEntry;
+use super::credentials::api_key_env_var;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderDeclaration {
     pub id: String,
     pub base_url: String,
     pub format: String,
-    pub catalog_url: String,
-    pub catalog_reader: String,
+    pub catalog_url: Option<String>,
+    pub catalog_reader: Option<String>,
+    pub models: Vec<ModelEntry>,
     pub auth: AuthEntry,
+    pub extra_headers: Vec<(String, String)>,
 }
 
-/// The authentication method a provider supports, tagged by kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AuthEntry {
-    ApiKey,
-    Login { flow: String },
+    None,
+    ApiKey {
+        header: Option<String>,
+        prefix: Option<String>,
+        env_var: Option<String>,
+    },
+    Login {
+        flow: String,
+    },
 }
 
 impl AuthEntry {
-    /// The credential-store method name: `api-key` for an API key, the flow name
-    /// for a subscription login. Keys a credential row by provider id and this.
+    pub fn api_key() -> Self {
+        Self::ApiKey {
+            header: None,
+            prefix: None,
+            env_var: None,
+        }
+    }
+
     pub fn method_name(&self) -> &str {
         match self {
-            Self::ApiKey => "api-key",
+            Self::None => "none",
+            Self::ApiKey { .. } => "api-key",
             Self::Login { flow } => flow,
         }
     }
 
     pub fn is_login(&self) -> bool {
         matches!(self, Self::Login { .. })
+    }
+
+    pub fn is_none(&self) -> bool {
+        matches!(self, Self::None)
+    }
+
+    pub fn env_var_name(&self, provider_id: &str) -> Option<String> {
+        match self {
+            Self::ApiKey {
+                env_var: Some(name),
+                ..
+            } => Some(name.clone()),
+            Self::ApiKey { env_var: None, .. } => Some(api_key_env_var(provider_id)),
+            Self::None | Self::Login { .. } => None,
+        }
     }
 }

@@ -86,7 +86,7 @@ impl ExtensionRuntime {
         declared: Vec<Primitive>,
         interrupt: Arc<AtomicBool>,
     ) -> Result<(Self, Vec<Registration>), RuntimeError> {
-        Self::load_named("@main.lua", entry, kinds, declared, interrupt).await
+        Self::load_named("@main.lua", entry, kinds, declared, false, interrupt).await
     }
 
     pub async fn load_named(
@@ -94,6 +94,7 @@ impl ExtensionRuntime {
         entry: &str,
         kinds: Vec<Kind>,
         declared: Vec<Primitive>,
+        has_config: bool,
         interrupt: Arc<AtomicBool>,
     ) -> Result<(Self, Vec<Registration>), RuntimeError> {
         let budget = InstructionBudget::new(EXTENSION_INSTRUCTION_BUDGET, interrupt);
@@ -106,7 +107,7 @@ impl ExtensionRuntime {
             Self::classify_static(&budget, error)
         })?;
         let effect_slot: EffectSlot = Arc::new(std::sync::Mutex::new(None));
-        primitives::bind(&lua, &declared, Arc::clone(&effect_slot)).map_err(|error| {
+        primitives::bind(&lua, &declared, has_config, Arc::clone(&effect_slot)).map_err(|error| {
             Self::classify_static(&budget, error)
         })?;
         let runtime = Self {
@@ -263,6 +264,9 @@ impl ExtensionRuntime {
             };
         }
         match error {
+            mlua::Error::CallbackError { cause, .. } => {
+                Self::classify_with(budget, (*cause).clone())
+            }
             mlua::Error::MemoryError(_) => RuntimeError::Memory,
             mlua::Error::RuntimeError(message) => RuntimeError::Handler(message),
             mlua::Error::SyntaxError { message, .. } => RuntimeError::Handler(message),

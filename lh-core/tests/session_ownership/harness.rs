@@ -138,6 +138,7 @@ impl Provider for ResponseStub {
             text: Some(self.text.into()),
             tool_calls: Vec::new(),
             usage: None,
+            ..Default::default()
         })
     }
 }

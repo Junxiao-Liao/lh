@@ -374,10 +374,12 @@ async fn research_tool_runs_lists_and_reads_passages_offline_via_ordinary_tool_i
         SessionId::new("parent-session").unwrap(),
         provider,
         Arc::new(RwLock::new("test/model".to_owned())),
+        0.0,
         None,
         fixture.configuration.clone(),
         Arc::new(fixture.tools.clone()),
         Arc::clone(&fixture.events) as Arc<dyn lh_core::EventSink>,
+        None,
     );
 
     let gate = ApprovalGate::new(

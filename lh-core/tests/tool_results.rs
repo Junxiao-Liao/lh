@@ -122,6 +122,7 @@ impl Provider for RecordedProvider {
             text: Some("acknowledged".into()),
             tool_calls: Vec::new(),
             usage: None,
+            ..Default::default()
         })
     }
 }

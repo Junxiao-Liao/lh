@@ -1,8 +1,6 @@
-//! The capabilities an extension registers at load: tools, commands, hooks and
-//! catalog readers. Handlers stay in the Lua state; only this data crosses to
-//! the host, which checks each kind against the manifest.
-
 use serde_json::Value as Json;
+
+use crate::tools::ToolRole;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Registration {
@@ -17,6 +15,7 @@ pub struct ToolRegistration {
     pub name: String,
     pub description: String,
     pub input_schema: Json,
+    pub role: ToolRole,
 }
 
 #[derive(Clone, Debug, PartialEq)]

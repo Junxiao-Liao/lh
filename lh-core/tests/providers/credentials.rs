@@ -121,17 +121,17 @@ fn a_stored_key_wins_and_env_only_fills_a_gap() {
         api_key: Secret::new("stored"),
     };
     let resolved =
-        resolve_credential(&AuthEntry::ApiKey, Some(stored), Some("env".to_owned())).unwrap();
+        resolve_credential(&AuthEntry::api_key(), Some(stored), Some("env".to_owned())).unwrap();
     match resolved {
         Credential::ApiKey { api_key } => assert_eq!(api_key.expose(), "stored"),
         _ => panic!("expected an api key"),
     }
-    let resolved = resolve_credential(&AuthEntry::ApiKey, None, Some("env".to_owned())).unwrap();
+    let resolved = resolve_credential(&AuthEntry::api_key(), None, Some("env".to_owned())).unwrap();
     match resolved {
         Credential::ApiKey { api_key } => assert_eq!(api_key.expose(), "env"),
         _ => panic!("expected an api key"),
     }
-    assert!(resolve_credential(&AuthEntry::ApiKey, None, None).is_none());
+    assert!(resolve_credential(&AuthEntry::api_key(), None, None).is_none());
     assert_eq!(api_key_env_var("openai-key"), "LH_API_KEY_OPENAI_KEY");
 }
 

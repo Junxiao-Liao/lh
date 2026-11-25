@@ -35,6 +35,18 @@ pub enum SessionEvent {
     CompactionFailed {
         message: String,
     },
+    AssistantTextDelta {
+        delta: String,
+    },
+    AssistantThinkingDelta {
+        delta: String,
+    },
+    ToolCallDelta {
+        index: usize,
+        call_id: Option<String>,
+        tool_name: Option<String>,
+        arguments_delta: String,
+    },
     AssistantMessage {
         ordinal: EntryOrdinal,
         text: String,

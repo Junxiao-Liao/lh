@@ -12,10 +12,11 @@ pub struct SearchHit {
     pub snippet: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub published_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct SearchResponse {
     pub scope: String,
     pub exhaustive: bool,
@@ -23,7 +24,6 @@ pub struct SearchResponse {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct FetchResponse {
     pub final_url: String,
     pub status: u16,
@@ -149,18 +149,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn search_and_fetch_contracts_parse_valid_and_reject_malformed() {
+    fn search_and_fetch_contracts_parse_valid_with_extra_metadata_and_reject_malformed() {
         let search = parse_search_response(
             "web_search",
-            r#"{"scope":"web","exhaustive":false,"results":[{"url":"https://a.test","title":"A","snippet":"S"}]}"#,
+            r#"{"scope":"web","exhaustive":false,"provider":"tavily","query_time_ms":42,"results":[{"url":"https://a.test","title":"A","snippet":"S","content":"Full body"}]}"#,
         )
         .unwrap();
         assert_eq!(search.results.len(), 1);
+        assert_eq!(search.results[0].content.as_deref(), Some("Full body"));
         assert!(parse_search_response("web_search", r#"{"bad":true}"#).is_err());
 
         let fetch = parse_fetch_response(
             "web_fetch",
-            r#"{"final_url":"https://a.test","status":200,"content_type":"text/plain","complete":true,"text":"body"}"#,
+            r#"{"final_url":"https://a.test","status":200,"content_type":"text/plain","complete":true,"text":"body","usage":{"credits":1}}"#,
         )
         .unwrap();
         assert_eq!(fetch.status, 200);

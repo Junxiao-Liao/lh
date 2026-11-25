@@ -1,4 +1,7 @@
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -8,21 +11,41 @@ use super::{ModelRequest, ModelResponse, ModelStreamEvent, ProviderError};
 pub trait Provider: Send + Sync {
     async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError>;
 
-    /// Streams one request's increments into `events` and returns the final
-    /// response. `cancel` is checked between wire events; a cancelled call
-    /// fails with `ProviderErrorKind::Cancelled` after the usage received so
-    /// far was emitted. The default serves providers without a streaming
-    /// route: one whole-answer increment after the one-shot call.
+    async fn complete_cancellable(
+        &self,
+        request: &ModelRequest,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<ModelResponse, ProviderError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(ProviderError::cancelled("provider"));
+        }
+        self.complete(request).await
+    }
+
     async fn complete_stream(
         &self,
         request: &ModelRequest,
         events: UnboundedSender<ModelStreamEvent>,
         cancel: Arc<AtomicBool>,
     ) -> Result<ModelResponse, ProviderError> {
-        let _ = cancel;
-        let response = self.complete(request).await?;
+        let response = self.complete_cancellable(request, cancel).await?;
+        for block in &response.reasoning {
+            if let Some(text) = &block.text
+                && !text.is_empty()
+            {
+                let _ = events.send(ModelStreamEvent::ThinkingDelta(text.clone()));
+            }
+        }
         if let Some(text) = &response.text {
             let _ = events.send(ModelStreamEvent::TextDelta(text.clone()));
+        }
+        for (index, call) in response.tool_calls.iter().enumerate() {
+            let _ = events.send(ModelStreamEvent::ToolCallDelta {
+                index,
+                call_id: Some(call.call_id.clone()),
+                tool_name: Some(call.tool_name.clone()),
+                arguments_delta: call.arguments.clone(),
+            });
         }
         if let Some(usage) = response.usage {
             let _ = events.send(ModelStreamEvent::Usage(usage));

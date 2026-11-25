@@ -1,49 +1,73 @@
-//! An extension-registered tool: a `Tool` whose execution dispatches a tool-call
-//! event to the extension state and maps the handler's result to the ordinary
-//! tool result shape. Its effects pass the approval gate through the dispatcher.
-
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use serde_json::{Value as Json, json};
 
 use crate::{
+    configuration::SharedConfiguration,
     extensions::{
         capability::{
             effect::{EffectContext, EffectDispatcher},
             registration::ToolRegistration,
         },
         lua::ExtensionRuntime,
-        manifest::Primitive,
+        manifest::{ConfigKeyDecl, Primitive, SecretDecl},
     },
-    provider::ToolCall,
-    tools::{EffectOutcome, ExecutionLocation, ExecutionOutcome, PathWriteLocks, Tool, ToolCallContext, ToolResult},
+    provider::{CredentialStore, ToolCall},
+    tools::{
+        DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionLocation, ExecutionOutcome, OutputFileId,
+        PathWriteLocks, Tool, ToolCallContext, ToolResult, ToolRole, bound_head, save_spool,
+    },
 };
 
+static TOOL_SPOOL_SEQ: AtomicU64 = AtomicU64::new(1);
+
 pub struct ExtensionTool {
+    extension_name: String,
     runtime: Arc<ExtensionRuntime>,
     registration: ToolRegistration,
     declared: Vec<Primitive>,
+    config_keys: Vec<ConfigKeyDecl>,
+    secrets: Vec<SecretDecl>,
     workspace_root: PathBuf,
     session_id: String,
     write_locks: PathWriteLocks,
+    configuration: Option<SharedConfiguration>,
+    credentials: Option<CredentialStore>,
 }
 
 impl ExtensionTool {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
+        extension_name: String,
         runtime: Arc<ExtensionRuntime>,
         registration: ToolRegistration,
         declared: Vec<Primitive>,
+        config_keys: Vec<ConfigKeyDecl>,
+        secrets: Vec<SecretDecl>,
         workspace_root: PathBuf,
         session_id: String,
         write_locks: PathWriteLocks,
+        configuration: Option<SharedConfiguration>,
+        credentials: Option<CredentialStore>,
     ) -> Self {
         Self {
+            extension_name,
             runtime,
             registration,
             declared,
+            config_keys,
+            secrets,
             workspace_root,
             session_id,
             write_locks,
+            configuration,
+            credentials,
         }
     }
 }
@@ -62,6 +86,10 @@ impl Tool for ExtensionTool {
         self.registration.input_schema.clone()
     }
 
+    fn role(&self) -> ToolRole {
+        self.registration.role
+    }
+
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
         let arguments = serde_json::from_str(&call.arguments).unwrap_or(Json::Null);
         let payload = json!({
@@ -78,24 +106,85 @@ impl Tool for ExtensionTool {
             now: context.now,
             progress: context.progress.clone(),
             write_locks: self.write_locks.clone(),
+            configuration: self.configuration.clone(),
+            credentials: self.credentials.clone(),
         };
-        let mut dispatcher = EffectDispatcher::new(self.declared.clone(), Some(effect_context));
+        let mut dispatcher = EffectDispatcher::new(self.declared.clone(), Some(effect_context))
+            .with_metadata(
+                self.extension_name.clone(),
+                self.config_keys.clone(),
+                self.secrets.clone(),
+            );
         match self
             .runtime
             .dispatch("tool-call", payload, &mut dispatcher)
             .await
         {
-            Ok(value) => result_from_value(call, &self.registration.name, &value),
+            Ok(value) => {
+                result_from_value(
+                    call,
+                    &self.registration.name,
+                    &value,
+                    &self.workspace_root,
+                    &self.session_id,
+                    context,
+                )
+                .await
+            }
             Err(error) => failed_result(call, &self.registration.name, &error.to_string()),
         }
     }
 }
 
-fn result_from_value(call: &ToolCall, name: &str, value: &Json) -> ToolResult {
-    let output = match value {
+async fn result_from_value(
+    call: &ToolCall,
+    name: &str,
+    value: &Json,
+    workspace_root: &std::path::Path,
+    session_id: &str,
+    context: &ToolCallContext<'_>,
+) -> ToolResult {
+    let raw_output = match value {
         Json::String(text) => text.clone(),
         Json::Null => String::new(),
         other => other.to_string(),
+    };
+    let bounded = bound_head(&raw_output, &DEFAULT_OUTPUT_LIMITS);
+    let (bounded_output, omission, output_file, output_unavailable) = if bounded.omission.is_some()
+    {
+        let seq = TOOL_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
+        let rel_path = format!(
+            ".agents/sessions/{session_id}/output/ext-tool-{}-{seq}.out",
+            context.call_entry.0
+        );
+        let abs_path = workspace_root.join(&rel_path);
+        let spool_result = match OutputFileId::new(format!(
+            "ext-tool-{}-{seq}",
+            context.call_entry.0
+        )) {
+            Ok(id) => {
+                save_spool(
+                    &abs_path,
+                    raw_output.as_bytes(),
+                    context.output,
+                    &id,
+                    &rel_path,
+                    context.now,
+                )
+                .await
+                .ok()
+            }
+            Err(_) => None,
+        };
+        let unavailable = spool_result.is_none();
+        (
+            bounded.text.or_else(|| Some(String::new())),
+            bounded.omission,
+            spool_result,
+            unavailable,
+        )
+    } else {
+        (Some(raw_output), None, None, false)
     };
     ToolResult {
         execution_location: ExecutionLocation::Host,
@@ -106,10 +195,10 @@ fn result_from_value(call: &ToolCall, name: &str, value: &Json) -> ToolResult {
         effect_outcome: EffectOutcome::None,
         termination: None,
         exit_code: None,
-        bounded_output: Some(output),
-        omission: None,
-        output_file: None,
-        output_unavailable: false,
+        bounded_output,
+        omission,
+        output_file,
+        output_unavailable,
         served: None,
         files: None,
         edit_mode: None,

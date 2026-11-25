@@ -211,11 +211,12 @@ pub async fn initialize(
     let catalog = bootstrap::build_catalog_fetcher(&user, &extensions);
     let login = bootstrap::build_openai_login(credentials.clone());
 
-    let frontend_keys = vec![
+    let mut frontend_keys = vec![
         KeyEntry::of::<KeymapOverridesKey>(),
         KeyEntry::of::<ThemeKey>(),
         KeyEntry::of::<NotificationsEnabledKey>(),
     ];
+    frontend_keys.extend(bootstrap::extension_config_keys(&extensions));
     let writer = bootstrap::open_configuration_writer(project.clone(), user, frontend_keys)
         .await
         .map_err(|error| error.to_string())?;

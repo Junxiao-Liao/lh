@@ -69,7 +69,8 @@ mod tests {
 
     #[test]
     fn the_registered_names_match_the_key_constants() {
-        let names: Vec<&str> = config_keys().iter().map(|entry| entry.name()).collect();
+        let keys = config_keys();
+        let names: Vec<&str> = keys.iter().map(|entry| entry.name()).collect();
         assert_eq!(
             names,
             [

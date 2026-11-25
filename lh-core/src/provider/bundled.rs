@@ -1,6 +1,3 @@
-//! The one bundled read-only provider declaration. A user declaration replaces
-//! it by id; a project manifest cannot carry a declaration at all.
-
 use super::declaration::{AuthEntry, ProviderDeclaration};
 
 pub fn openrouter() -> ProviderDeclaration {
@@ -8,8 +5,10 @@ pub fn openrouter() -> ProviderDeclaration {
         id: "openrouter".to_owned(),
         base_url: "https://openrouter.ai/api/v1".to_owned(),
         format: "chat-completions".to_owned(),
-        catalog_url: "https://openrouter.ai/api/v1/models".to_owned(),
-        catalog_reader: super::catalog::CORE_READER_NAME.to_owned(),
-        auth: AuthEntry::ApiKey,
+        catalog_url: Some("https://openrouter.ai/api/v1/models".to_owned()),
+        catalog_reader: Some(super::catalog::CORE_READER_NAME.to_owned()),
+        models: Vec::new(),
+        auth: AuthEntry::api_key(),
+        extra_headers: Vec::new(),
     }
 }

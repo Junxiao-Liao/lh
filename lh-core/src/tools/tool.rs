@@ -1,6 +1,7 @@
-use crate::tools::ExecutionLocation;
-
-use std::{collections::HashMap, sync::Arc, sync::atomic::AtomicBool};
+use std::{
+    collections::HashMap,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use rust_i18n::t;
 
@@ -9,6 +10,7 @@ use crate::{
     provider::{ToolCall, ToolDefinition},
     session_events::ToolProgress,
     store::TimestampMs,
+    tools::ExecutionLocation,
 };
 
 use super::{
@@ -16,6 +18,33 @@ use super::{
     results::{EffectOutcome, ExecutionOutcome, OutputRecorder, ToolResult},
     strings::{LOST_RESULT, UNKNOWN_TOOL},
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ToolRole {
+    #[default]
+    General,
+    WebSearch,
+    WebFetch,
+}
+
+impl ToolRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::WebSearch => "web_search",
+            Self::WebFetch => "web_fetch",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "general" => Some(Self::General),
+            "web_search" | "web-search" => Some(Self::WebSearch),
+            "web_fetch" | "web-fetch" => Some(Self::WebFetch),
+            _ => None,
+        }
+    }
+}
 
 #[async_trait::async_trait]
 pub trait Tool: Send + Sync {
@@ -25,8 +54,10 @@ pub trait Tool: Send + Sync {
 
     fn input_schema(&self) -> serde_json::Value;
 
-    /// Where this tool's actions run. Host-side tools keep the default; the
-    /// executing tools report their executor's or file-access's location.
+    fn role(&self) -> ToolRole {
+        ToolRole::General
+    }
+
     fn execution_location(&self) -> ExecutionLocation {
         ExecutionLocation::Host
     }
@@ -65,8 +96,17 @@ impl ToolRegistry {
         self.tools.insert(tool.name().to_owned(), tool);
     }
 
-    /// The offered tool definitions in a stable name order, so the request
-    /// prefix stays deterministic for cache accounting.
+    pub fn tools_with_role(&self, role: ToolRole) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .tools
+            .values()
+            .filter(|tool| tool.role() == role)
+            .map(|tool| tool.name().to_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
     pub fn definitions(&self) -> Vec<ToolDefinition> {
         let mut tools: Vec<&Arc<dyn Tool>> = self.tools.values().collect();
         tools.sort_by(|a, b| a.name().cmp(b.name()));

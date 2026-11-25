@@ -212,6 +212,7 @@ impl Provider for CompactStub {
                     output: 11,
                     ..Default::default()
                 }),
+                ..Default::default()
             });
         }
         self.requests.lock().unwrap().push(request.clone());
@@ -224,11 +225,13 @@ impl Provider for CompactStub {
                     output: 3,
                     ..Default::default()
                 }),
+                ..Default::default()
             }),
             Some(TurnStep::ToolCall(call)) => Ok(ModelResponse {
                 text: None,
                 tool_calls: vec![call],
                 usage: None,
+                ..Default::default()
             }),
             Some(TurnStep::Gated {
                 notify,
@@ -241,6 +244,7 @@ impl Provider for CompactStub {
                     text: Some(respond),
                     tool_calls: Vec::new(),
                     usage: None,
+                    ..Default::default()
                 })
             }
             None => Err(ProviderError::new("turn script exhausted")),
@@ -338,6 +342,7 @@ impl MessageText for lh_core::ModelMessage {
             | lh_core::ModelMessage::Assistant { text } => text,
             lh_core::ModelMessage::ToolResult { text, .. } => text,
             lh_core::ModelMessage::AssistantToolCall { call } => &call.arguments,
+            lh_core::ModelMessage::AssistantReasoning { .. } => "",
         }
     }
 }

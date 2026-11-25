@@ -1,8 +1,3 @@
-//! Local token estimation over the wire types: the structured chars/4
-//! heuristic Pi uses between provider reports. Every figure is an estimate;
-//! reported usage always wins as the baseline. Images count a fixed cost
-//! because their bytes never reach a tokenizer.
-
 use super::{ModelMessage, ModelRequest, ToolDefinition};
 
 const IMAGE_CHARS: u64 = 4800;
@@ -21,6 +16,16 @@ pub fn estimate_message_tokens(message: &ModelMessage) -> u64 {
         ModelMessage::User { text } | ModelMessage::Assistant { text } => {
             estimate_text_tokens(text)
         }
+        ModelMessage::AssistantReasoning { blocks } => blocks
+            .iter()
+            .map(|block| {
+                block
+                    .text
+                    .as_deref()
+                    .map(estimate_text_tokens)
+                    .unwrap_or(0)
+            })
+            .sum(),
         ModelMessage::AssistantToolCall { call } => {
             estimate_text_tokens(&call.tool_name) + estimate_text_tokens(&call.arguments)
         }

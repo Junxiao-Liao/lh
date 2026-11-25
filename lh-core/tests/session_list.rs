@@ -92,6 +92,7 @@ impl Provider for StubProvider {
             text: Some("reply".to_owned()),
             tool_calls: Vec::new(),
             usage: None,
+            ..Default::default()
         })
     }
 }

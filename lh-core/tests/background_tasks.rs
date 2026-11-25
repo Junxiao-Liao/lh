@@ -141,11 +141,12 @@ impl Provider for StubProvider {
             state.script.pop_front()
         };
         match step {
-            Some(Step::Text(text)) => Ok(ModelResponse { text: Some(text), tool_calls: Vec::new(), usage: None }),
+            Some(Step::Text(text)) => Ok(ModelResponse { text: Some(text), tool_calls: Vec::new(), usage: None, ..Default::default() }),
             Some(Step::Call { call_id, arguments }) => Ok(ModelResponse {
                 text: None,
                 tool_calls: vec![ToolCall { call_id, tool_name: "bash".into(), arguments }],
                 usage: None,
+                ..Default::default()
             }),
             None => Err(ProviderError::new("script exhausted")),
         }

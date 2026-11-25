@@ -1049,11 +1049,13 @@ async fn the_bash_tool_returns_a_denied_result_without_running() {
                     text: None,
                     tool_calls: vec![bash_call("touch marker")],
                     usage: None,
+                    ..Default::default()
                 },
                 ModelResponse {
                     text: Some("done".into()),
                     tool_calls: Vec::new(),
                     usage: None,
+                    ..Default::default()
                 },
             ])),
             reviewer: Arc::new(reviewer),

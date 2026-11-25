@@ -20,7 +20,7 @@ use crate::{
 use super::{
     listing::list_research_runs,
     passage_io::read_retained_passage,
-    runner::{self, ResearchRunRequest},
+    runner::{self, ResearchRunRequest, ResearchUsageRecorder},
     strings::INVALID_ARGUMENTS,
     types::{PassageId, ResearchLaunch},
 };
@@ -30,10 +30,12 @@ pub struct ResearchTool {
     parent_session_id: SessionId,
     provider: Arc<dyn Provider>,
     model: Arc<RwLock<String>>,
+    thinking: f64,
     provider_factory: Option<ProviderFactory>,
     configuration: SharedConfiguration,
     tools: Arc<ToolRegistry>,
     events: Arc<dyn EventSink>,
+    usage_recorder: Option<Arc<dyn ResearchUsageRecorder>>,
 }
 
 impl ResearchTool {
@@ -43,20 +45,24 @@ impl ResearchTool {
         parent_session_id: SessionId,
         provider: Arc<dyn Provider>,
         model: Arc<RwLock<String>>,
+        thinking: f64,
         provider_factory: Option<ProviderFactory>,
         configuration: SharedConfiguration,
         tools: Arc<ToolRegistry>,
         events: Arc<dyn EventSink>,
+        usage_recorder: Option<Arc<dyn ResearchUsageRecorder>>,
     ) -> Self {
         Self {
             workspace_root,
             parent_session_id,
             provider,
             model,
+            thinking,
             provider_factory,
             configuration,
             tools,
             events,
+            usage_recorder,
         }
     }
 
@@ -349,6 +355,7 @@ impl Tool for ResearchTool {
                     launch,
                     provider: Arc::clone(&self.provider),
                     model,
+                    thinking: self.thinking,
                     provider_factory: self.provider_factory.clone(),
                     configuration: self.configuration.clone(),
                     tools: Arc::clone(&self.tools),
@@ -356,6 +363,7 @@ impl Tool for ResearchTool {
                     call_entry: context.call_entry,
                     output: context.output,
                     events: Arc::clone(&self.events),
+                    usage_recorder: self.usage_recorder.clone(),
                     interrupt: Arc::clone(&context.interrupt),
                     now: context.now,
                 })

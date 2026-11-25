@@ -19,7 +19,7 @@ use crate::{
         error::ExtensionError,
         lua::ExtensionRuntime,
         manifest::{
-            Primitive,
+            ConfigKeyDecl, Primitive, SecretDecl,
             discovery::{self, DiscoveredExtension, SourceKind},
             trust::TrustStore,
         },
@@ -54,6 +54,8 @@ pub struct LoadedExtension {
     pub hooks: Vec<HookKind>,
     pub readers: Vec<CatalogReaderRegistration>,
     pub provider: Option<ProviderDeclaration>,
+    pub config_keys: Vec<ConfigKeyDecl>,
+    pub secrets: Vec<SecretDecl>,
 }
 
 pub struct LoadedExtensions {
@@ -158,6 +160,7 @@ async fn load_one(
         &entry,
         manifest.kinds.clone(),
         manifest.primitives.clone(),
+        !manifest.config_keys.is_empty(),
         interrupt,
     )
     .await
@@ -188,6 +191,8 @@ async fn load_one(
         hooks,
         readers,
         provider: manifest.provider.clone(),
+        config_keys: manifest.config_keys.clone(),
+        secrets: manifest.secrets.clone(),
     })
 }
 

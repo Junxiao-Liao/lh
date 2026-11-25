@@ -19,5 +19,6 @@ pub fn request(model: &str, path: &str, original: &str, skeleton: &str) -> Model
         }],
         tools: Vec::new(),
         thinking: 0.0,
+        ..Default::default()
     }
 }

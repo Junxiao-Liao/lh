@@ -43,7 +43,7 @@ pub use passage_plan::{
 };
 pub use report_render::{ReportRenderContext, render_markdown};
 pub use research_tool::ResearchTool;
-pub use runner::{ResearchRunRequest, run};
+pub use runner::{ResearchRunRequest, ResearchUsageRecorder, run};
 pub use store::ResearchStore;
 pub use types::{
     DepthProfile, GapRecord, GapStatus, PassageId, PassageRecord, ResearchDepth, ResearchLaunch,

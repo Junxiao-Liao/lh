@@ -3,15 +3,12 @@ use std::{error::Error, fmt};
 use rust_i18n::t;
 
 use super::strings::{
-    PROVIDER_AUTHENTICATION, PROVIDER_CANCELLED, PROVIDER_CATALOG, PROVIDER_FAILED,
-    PROVIDER_INVALID_REQUEST, PROVIDER_LOGIN, PROVIDER_NETWORK, PROVIDER_OUTAGE, PROVIDER_QUOTA,
-    PROVIDER_REFRESH_FAILED, PROVIDER_RESOLUTION,
+    PROVIDER_AUTHENTICATION, PROVIDER_CANCELLED, PROVIDER_CATALOG,
+    PROVIDER_CONTEXT_LENGTH_EXCEEDED, PROVIDER_FAILED, PROVIDER_INVALID_REQUEST, PROVIDER_LOGIN,
+    PROVIDER_NETWORK, PROVIDER_OUTAGE, PROVIDER_QUOTA, PROVIDER_REFRESH_FAILED,
+    PROVIDER_RESOLUTION,
 };
 
-/// The distinguishable failure classes a provider request can produce. Keeping
-/// them separate lets the request layer refresh once on authentication failure,
-/// back off on quota/outage/network, and refuse an invalid request without
-/// retrying.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProviderErrorKind {
     Authentication,
@@ -19,6 +16,7 @@ pub enum ProviderErrorKind {
     Outage,
     Network,
     InvalidRequest,
+    ContextLengthExceeded,
     RefreshFailed,
     Catalog,
     Login,
@@ -27,8 +25,6 @@ pub enum ProviderErrorKind {
     Failed,
 }
 
-/// A provider failure. `provider` names the declaration and `message` is
-/// diagnostic text; neither may carry a secret value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProviderError {
     pub kind: ProviderErrorKind,
@@ -77,6 +73,10 @@ impl ProviderError {
         Self::classified(ProviderErrorKind::InvalidRequest, provider, detail)
     }
 
+    pub fn context_length_exceeded(provider: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self::classified(ProviderErrorKind::ContextLengthExceeded, provider, detail)
+    }
+
     pub fn refresh_failed(provider: impl Into<String>, detail: impl Into<String>) -> Self {
         Self::classified(ProviderErrorKind::RefreshFailed, provider, detail)
     }
@@ -101,8 +101,6 @@ impl ProviderError {
         Self::classified(ProviderErrorKind::Cancelled, provider, "")
     }
 
-    /// Whether the request layer may retry this failure with backoff. An
-    /// authentication failure is handled by a single refresh, not a blind retry.
     pub fn is_retryable(&self) -> bool {
         matches!(
             self.kind,
@@ -131,6 +129,13 @@ impl fmt::Display for ProviderError {
             ProviderErrorKind::InvalidRequest => {
                 t!(
                     PROVIDER_INVALID_REQUEST,
+                    provider = provider,
+                    detail = detail
+                )
+            }
+            ProviderErrorKind::ContextLengthExceeded => {
+                t!(
+                    PROVIDER_CONTEXT_LENGTH_EXCEEDED,
                     provider = provider,
                     detail = detail
                 )

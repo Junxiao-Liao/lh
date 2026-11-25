@@ -270,7 +270,9 @@ impl GenerationStats {
             total_output: totals.total_output(),
             total_duration_ms: totals.turn.generation_ms
                 + totals.side.generation_ms
-                + totals.summary.generation_ms,
+                + totals.summary.generation_ms
+                + totals.child.generation_ms
+                + totals.research.generation_ms,
         }
     }
 }

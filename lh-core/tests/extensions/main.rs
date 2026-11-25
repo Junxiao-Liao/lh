@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod authoring;
+mod web_and_plumbing;
 
 use std::{
     collections::VecDeque,
@@ -161,11 +162,13 @@ impl StubProvider {
                     arguments: arguments.into(),
                 }],
                 usage: None,
+                ..Default::default()
             },
             ModelResponse {
                 text: Some(text.into()),
                 tool_calls: Vec::new(),
                 usage: None,
+                ..Default::default()
             },
         ])
     }
@@ -254,6 +257,7 @@ async fn a_project_extension_is_refused_until_trusted() {
                 text: Some("done".into()),
                 tool_calls: vec![],
                 usage: None,
+                ..Default::default()
             }]),
             Arc::new(AllowAllReviewer),
             Arc::new(OnceAnswerer),

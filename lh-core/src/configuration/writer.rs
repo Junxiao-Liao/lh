@@ -51,6 +51,15 @@ impl ConfigurationWriter {
         &self.families
     }
 
+    pub async fn register_keys(&mut self, extra_keys: Vec<KeyEntry>) -> Result<(), ConfigurationError> {
+        for key in extra_keys {
+            if !self.keys.iter().any(|existing| existing.name() == key.name()) {
+                self.keys.push(key);
+            }
+        }
+        self.reload().await
+    }
+
     pub async fn set(
         &mut self,
         key: &str,

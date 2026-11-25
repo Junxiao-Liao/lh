@@ -12,7 +12,7 @@ use crate::{
     compaction::{MaskPlan, estimate_entries, plan_mask},
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, EntryTreeError, MessageEntry, text_payload},
     input_admission::{ClaimedInput, DurableInput},
-    provider::{ModelRequest, ModelResponse, ModelStreamEvent},
+    provider::{ModelRequest, ModelResponse, ModelStreamEvent, ProviderErrorKind},
     request_construction::{
         ContextReport, PrefixSections, UsageBaseline, assemble_context_report, build,
         render_catalog_section, render_memory_section, render_plan_section,
@@ -391,12 +391,47 @@ impl SessionRunner {
                 .map_err(TurnLoopError::SessionPlan)?;
             let request = assemble_request(&self.engine, leaf, start, &plan).await?;
             let request_start = now();
-            let response = self.engine.provider.complete(&request).await;
+            let (stream_tx, mut stream_rx) = tokio::sync::mpsc::unbounded_channel();
+            let sink = Arc::clone(&self.engine.events);
+            let relay = tokio::spawn(async move {
+                while let Some(event) = stream_rx.recv().await {
+                    match event {
+                        ModelStreamEvent::TextDelta(delta) => {
+                            sink.emit(SessionEvent::AssistantTextDelta { delta });
+                        }
+                        ModelStreamEvent::ThinkingDelta(delta) => {
+                            sink.emit(SessionEvent::AssistantThinkingDelta { delta });
+                        }
+                        ModelStreamEvent::ToolCallDelta {
+                            index,
+                            call_id,
+                            tool_name,
+                            arguments_delta,
+                        } => {
+                            sink.emit(SessionEvent::ToolCallDelta {
+                                index,
+                                call_id,
+                                tool_name,
+                                arguments_delta,
+                            });
+                        }
+                        ModelStreamEvent::Usage(_) => {}
+                    }
+                }
+            });
+            let response = self
+                .engine
+                .provider
+                .complete_stream(&request, stream_tx, Arc::clone(&self.engine.interrupt_state))
+                .await;
+            let _ = relay.await;
             let duration_ms = now().0.saturating_sub(request_start.0).max(0) as u64;
             let ModelResponse {
                 text,
                 tool_calls,
                 usage,
+                finish_reason: _,
+                reasoning,
             } = match response {
                 Ok(response) => {
                     let usage = response.usage;
@@ -420,6 +455,9 @@ impl SessionRunner {
                         },
                     );
                     response
+                }
+                Err(error) if error.kind == ProviderErrorKind::Cancelled => {
+                    return Ok(None);
                 }
                 Err(error) => {
                     self.engine.debug_log.record(
@@ -461,8 +499,6 @@ impl SessionRunner {
                 )
                 .await
                 .map_err(TurnLoopError::Session)?;
-            // A child request is auxiliary spend in the parent's totals, with
-            // its own cache identity; the child's own rows stay in its store.
             if let Some(parent_usage) = &self.engine.parent_usage {
                 parent_usage
                     .record(
@@ -481,6 +517,17 @@ impl SessionRunner {
                 usage,
                 duration_ms,
             });
+            if !reasoning.is_empty() {
+                let reasoning_payload = serde_json::to_string(&reasoning)
+                    .map_err(|source| TurnLoopError::PayloadEncode { source })?;
+                let reasoning_entry = self
+                    .engine
+                    .entry_tree
+                    .append(EntryKind::AssistantReasoning, &reasoning_payload, now())
+                    .await
+                    .map_err(TurnLoopError::EntryTree)?;
+                leaf = reasoning_entry.ordinal;
+            }
             if tool_calls.is_empty() {
                 let text = text.unwrap_or_default();
                 let assistant_entry = self
@@ -986,11 +1033,16 @@ impl SessionRunner {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
+        let usage_recorder: Arc<dyn crate::research::ResearchUsageRecorder> =
+            Arc::new(super::engine::SessionResearchUsageRecorder::new(
+                self.engine.usage.clone(),
+            ));
         crate::research::run(crate::research::ResearchRunRequest {
             workspace_root: self.engine.workspace_root.clone(),
             launch,
             provider: Arc::clone(&self.engine.provider),
             model,
+            thinking: self.engine.thinking,
             provider_factory: self.engine.provider_factory.clone(),
             configuration: self.engine.configuration.clone(),
             tools: Arc::clone(&self.engine.research_tools),
@@ -998,6 +1050,7 @@ impl SessionRunner {
             call_entry,
             output: &self.engine.output_recorder,
             events: Arc::clone(&self.engine.events),
+            usage_recorder: Some(usage_recorder),
             interrupt: Arc::clone(&self.engine.interrupt_state),
             now,
         })

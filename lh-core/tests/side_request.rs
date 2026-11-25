@@ -131,6 +131,7 @@ impl Provider for SideStub {
                     output: 9,
                     ..Default::default()
                 }),
+                ..Default::default()
             }),
             Some(TurnStep::Gated {
                 notify,
@@ -143,6 +144,7 @@ impl Provider for SideStub {
                     text: Some(respond),
                     tool_calls: Vec::new(),
                     usage: None,
+                    ..Default::default()
                 })
             }
             None => Err(ProviderError::new("turn script exhausted")),
@@ -155,6 +157,9 @@ impl Provider for SideStub {
         events: tokio::sync::mpsc::UnboundedSender<ModelStreamEvent>,
         cancel: Arc<AtomicBool>,
     ) -> Result<ModelResponse, ProviderError> {
+        if !request.tools.is_empty() {
+            return self.complete(request).await;
+        }
         self.side_requests.lock().unwrap().push(request.clone());
         let _ = events.send(ModelStreamEvent::TextDelta("side ".to_owned()));
         let _ = events.send(ModelStreamEvent::Usage(Usage {
@@ -175,6 +180,7 @@ impl Provider for SideStub {
                 output: 7,
                 ..Default::default()
             }),
+            ..Default::default()
         })
     }
 }

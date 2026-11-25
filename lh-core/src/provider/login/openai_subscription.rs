@@ -285,6 +285,22 @@ impl OpenAiLogin {
     }
 }
 
+#[async_trait::async_trait]
+impl super::LoginFlow for OpenAiLogin {
+    fn flow_name(&self) -> &str {
+        FLOW_NAME
+    }
+
+    async fn refresh(
+        &self,
+        provider_id: &str,
+        tokens: &LoginTokens,
+        now: TimestampMs,
+    ) -> Result<LoginTokens, ProviderError> {
+        OpenAiLogin::refresh(self, provider_id, tokens, now).await
+    }
+}
+
 fn parse_tokens(
     body: &str,
     client_id: &str,

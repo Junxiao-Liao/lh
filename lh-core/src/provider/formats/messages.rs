@@ -1,16 +1,11 @@
-//! The messages wire shape: Anthropic's messages API. Streamed; assistant tool
-//! calls are `tool_use` content blocks and results are `tool_result` blocks in a
-//! user message, linked by tool use id. Thinking is adaptive effort on current
-//! models or a legacy token budget, per the catalog-declared style.
-
 use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
 use super::format::{WireFormat, cancelled, join_base, selected_level};
 use crate::provider::{
-    ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
-    ThinkingStyle, ToolCall, Usage,
+    FinishReason, ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent,
+    ProviderError, ReasoningBlock, ResponseFormat, ThinkingStyle, ToolCall, Usage,
     http::{HttpRequest, SseStream},
 };
 
@@ -34,17 +29,14 @@ impl WireFormat for Messages {
         request: &ModelRequest,
         capabilities: &ModelCapabilities,
     ) -> Result<HttpRequest, ProviderError> {
-        let messages: Vec<Value> = request
-            .messages
-            .iter()
-            .map(|message| message_json(message, capabilities))
-            .collect();
+        let messages = build_messages(&request.messages, capabilities);
         let level = selected_level(self.name(), request, capabilities)?;
-        let mut max_tokens = DEFAULT_MAX_TOKENS;
+        let mut max_tokens = request.max_output_tokens.unwrap_or(DEFAULT_MAX_TOKENS);
         let mut body = json!({ "model": request.model, "messages": messages });
         if !request.system.is_empty() {
             body["system"] = json!(request.system.join("\n\n"));
         }
+        let mut output_config = serde_json::Map::new();
         if let Some(level) = &level {
             match capabilities.thinking_style {
                 Some(ThinkingStyle::Budget) => {
@@ -59,9 +51,30 @@ impl WireFormat for Messages {
                 }
                 _ => {
                     body["thinking"] = json!({ "type": "adaptive" });
-                    body["output_config"] = json!({ "effort": level });
+                    output_config.insert("effort".to_owned(), json!(level));
                 }
             }
+        }
+        if let Some(temperature) = request.temperature
+            && level.is_none()
+        {
+            body["temperature"] = json!(temperature);
+        }
+        if let Some(response_format) = &request.response_format {
+            let format = match response_format {
+                ResponseFormat::JsonObject => json!({
+                    "type": "json_schema",
+                    "schema": { "type": "object" },
+                }),
+                ResponseFormat::JsonSchema { schema, .. } => json!({
+                    "type": "json_schema",
+                    "schema": schema,
+                }),
+            };
+            output_config.insert("format".to_owned(), format);
+        }
+        if !output_config.is_empty() {
+            body["output_config"] = Value::Object(output_config);
         }
         body["max_tokens"] = json!(max_tokens);
         if !request.tools.is_empty() {
@@ -108,6 +121,8 @@ impl WireFormat for Messages {
         let mut blocks: Vec<Block> = Vec::new();
         let mut input_usage = Usage::default();
         let mut output_tokens = 0u64;
+        let mut finish_reason = None;
+        let mut tool_call_count = 0usize;
         while let Some(event) = stream.next_event() {
             cancelled(cancel, provider)?;
             let event =
@@ -128,18 +143,50 @@ impl WireFormat for Messages {
                 Some("content_block_start") => {
                     let block = &data["content_block"];
                     blocks.push(match block.get("type").and_then(Value::as_str) {
-                        Some("tool_use") => Block::ToolUse {
-                            id: block
+                        Some("tool_use") => {
+                            let id = block
                                 .get("id")
                                 .and_then(Value::as_str)
                                 .unwrap_or("")
-                                .to_owned(),
-                            name: block
+                                .to_owned();
+                            let name = block
                                 .get("name")
                                 .and_then(Value::as_str)
                                 .unwrap_or("")
+                                .to_owned();
+                            let tool_index = tool_call_count;
+                            tool_call_count += 1;
+                            events(ModelStreamEvent::ToolCallDelta {
+                                index: tool_index,
+                                call_id: Some(id.clone()),
+                                tool_name: Some(name.clone()),
+                                arguments_delta: String::new(),
+                            });
+                            Block::ToolUse {
+                                tool_index,
+                                id,
+                                name,
+                                json: String::new(),
+                            }
+                        }
+                        Some("thinking") => Block::Thinking {
+                            text: block
+                                .get("thinking")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
                                 .to_owned(),
-                            json: String::new(),
+                            signature: block
+                                .get("signature")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        },
+                        Some("redacted_thinking") => Block::RedactedThinking {
+                            data: block
+                                .get("data")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
                         },
                         _ => Block::Text(String::new()),
                     });
@@ -155,17 +202,39 @@ impl WireFormat for Messages {
                                     events(ModelStreamEvent::TextDelta(part.to_owned()));
                                 }
                             }
-                            Block::ToolUse { json, .. } => {
+                            Block::Thinking { text, signature } => {
+                                if let Some(part) = delta.get("thinking").and_then(Value::as_str) {
+                                    text.push_str(part);
+                                    events(ModelStreamEvent::ThinkingDelta(part.to_owned()));
+                                }
+                                if let Some(sig) = delta.get("signature").and_then(Value::as_str) {
+                                    signature.push_str(sig);
+                                }
+                            }
+                            Block::RedactedThinking { .. } => {}
+                            Block::ToolUse {
+                                tool_index, json, ..
+                            } => {
                                 if let Some(part) =
                                     delta.get("partial_json").and_then(Value::as_str)
                                 {
                                     json.push_str(part);
+                                    events(ModelStreamEvent::ToolCallDelta {
+                                        index: *tool_index,
+                                        call_id: None,
+                                        tool_name: None,
+                                        arguments_delta: part.to_owned(),
+                                    });
                                 }
                             }
                         }
                     }
                 }
                 Some("message_delta") => {
+                    if let Some(reason) = data.pointer("/delta/stop_reason").and_then(Value::as_str)
+                    {
+                        finish_reason = Some(parse_stop_reason(reason));
+                    }
                     if let Some(output) =
                         data.pointer("/usage/output_tokens").and_then(Value::as_u64)
                     {
@@ -189,10 +258,39 @@ impl WireFormat for Messages {
         }
         let mut text_parts = Vec::new();
         let mut tool_calls = Vec::new();
+        let mut reasoning = Vec::new();
         for block in blocks {
             match block {
                 Block::Text(text) if !text.is_empty() => text_parts.push(text),
-                Block::ToolUse { id, name, json } => tool_calls.push(ToolCall {
+                Block::Thinking { text, signature } => {
+                    if !text.is_empty() || !signature.is_empty() {
+                        reasoning.push(ReasoningBlock {
+                            format: self.name().to_owned(),
+                            kind: "thinking".to_owned(),
+                            text: Some(text),
+                            signature: if signature.is_empty() {
+                                None
+                            } else {
+                                Some(signature)
+                            },
+                            data: None,
+                            id: None,
+                        });
+                    }
+                }
+                Block::RedactedThinking { data } => {
+                    if !data.is_empty() {
+                        reasoning.push(ReasoningBlock {
+                            format: self.name().to_owned(),
+                            kind: "redacted_thinking".to_owned(),
+                            text: None,
+                            signature: None,
+                            data: Some(data),
+                            id: None,
+                        });
+                    }
+                }
+                Block::ToolUse { id, name, json, .. } => tool_calls.push(ToolCall {
                     call_id: id,
                     tool_name: name,
                     arguments: if json.is_empty() {
@@ -216,60 +314,130 @@ impl WireFormat for Messages {
             },
             tool_calls,
             usage: Some(usage),
+            finish_reason,
+            reasoning,
         })
+    }
+}
+
+fn parse_stop_reason(reason: &str) -> FinishReason {
+    match reason {
+        "end_turn" | "stop_sequence" => FinishReason::Stop,
+        "max_tokens" => FinishReason::Length,
+        "tool_use" => FinishReason::ToolCalls,
+        "refusal" => FinishReason::ContentFilter,
+        other => FinishReason::Other(other.to_owned()),
     }
 }
 
 enum Block {
     Text(String),
+    Thinking {
+        text: String,
+        signature: String,
+    },
+    RedactedThinking {
+        data: String,
+    },
     ToolUse {
+        tool_index: usize,
         id: String,
         name: String,
         json: String,
     },
 }
 
-fn message_json(message: &ModelMessage, capabilities: &ModelCapabilities) -> Value {
-    match message {
-        ModelMessage::User { text } => {
-            json!({ "role": "user", "content": [{ "type": "text", "text": text }] })
+fn build_messages(messages: &[ModelMessage], capabilities: &ModelCapabilities) -> Vec<Value> {
+    let mut output: Vec<Value> = Vec::new();
+    let mut assistant_content: Vec<Value> = Vec::new();
+    let flush_assistant = |output: &mut Vec<Value>, assistant_content: &mut Vec<Value>| {
+        if !assistant_content.is_empty() {
+            let content = std::mem::take(assistant_content);
+            output.push(json!({ "role": "assistant", "content": content }));
         }
-        ModelMessage::Assistant { text } => {
-            json!({ "role": "assistant", "content": [{ "type": "text", "text": text }] })
-        }
-        ModelMessage::AssistantToolCall { call } => {
-            let input: Value = serde_json::from_str(&call.arguments).unwrap_or(json!({}));
-            json!({ "role": "assistant", "content": [{ "type": "tool_use", "id": call.call_id, "name": call.tool_name, "input": input }] })
-        }
-        ModelMessage::ToolResult {
-            call_id,
-            text,
-            images,
-        } => {
-            let content = if images.is_empty() {
-                json!(text)
-            } else if !super::format::vision_enabled(capabilities) {
-                json!(format!("{text}\n\n{}", super::format::image_note()))
-            } else {
-                let mut parts = vec![json!({ "type": "text", "text": text })];
-                for image in images {
-                    parts.push(json!({
-                        "type": "image",
-                        "source": {
-                            "type": "base64",
-                            "media_type": image.mime,
-                            "data": base64::Engine::encode(
-                                &base64::engine::general_purpose::STANDARD,
-                                &image.bytes,
-                            ),
-                        },
-                    }));
+    };
+    for message in messages {
+        match message {
+            ModelMessage::AssistantReasoning { blocks } => {
+                for block in blocks {
+                    if block.format != "messages" {
+                        continue;
+                    }
+                    match block.kind.as_str() {
+                        "thinking" => {
+                            let mut entry = json!({
+                                "type": "thinking",
+                                "thinking": block.text.as_deref().unwrap_or(""),
+                            });
+                            if let Some(signature) = &block.signature {
+                                entry["signature"] = json!(signature);
+                            }
+                            assistant_content.push(entry);
+                        }
+                        "redacted_thinking" => {
+                            if let Some(data) = &block.data {
+                                assistant_content.push(json!({
+                                    "type": "redacted_thinking",
+                                    "data": data,
+                                }));
+                            }
+                        }
+                        _ => {}
+                    }
                 }
-                Value::Array(parts)
-            };
-            json!({ "role": "user", "content": [{ "type": "tool_result", "tool_use_id": call_id, "content": content }] })
+            }
+            ModelMessage::Assistant { text } => {
+                assistant_content.push(json!({ "type": "text", "text": text }));
+            }
+            ModelMessage::AssistantToolCall { call } => {
+                let input: Value = serde_json::from_str(&call.arguments).unwrap_or(json!({}));
+                assistant_content.push(json!({
+                    "type": "tool_use",
+                    "id": call.call_id,
+                    "name": call.tool_name,
+                    "input": input,
+                }));
+            }
+            ModelMessage::User { text } => {
+                flush_assistant(&mut output, &mut assistant_content);
+                output.push(json!({ "role": "user", "content": [{ "type": "text", "text": text }] }));
+            }
+            ModelMessage::ToolResult {
+                call_id,
+                text,
+                images,
+            } => {
+                flush_assistant(&mut output, &mut assistant_content);
+                let content = if images.is_empty() {
+                    json!(text)
+                } else if !super::format::vision_enabled(capabilities) {
+                    json!(format!("{text}\n\n{}", super::format::image_note()))
+                } else {
+                    let mut parts = vec![json!({ "type": "text", "text": text })];
+                    for image in images {
+                        parts.push(json!({
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": image.mime,
+                                "data": base64::Engine::encode(
+                                    &base64::engine::general_purpose::STANDARD,
+                                    &image.bytes,
+                                ),
+                            },
+                        }));
+                    }
+                    Value::Array(parts)
+                };
+                output.push(json!({
+                    "role": "user",
+                    "content": [{ "type": "tool_result", "tool_use_id": call_id, "content": content }],
+                }));
+            }
         }
     }
+    flush_assistant(&mut output, &mut assistant_content);
+    output
 }
 
 fn parse_input_usage(usage: &Value) -> Usage {

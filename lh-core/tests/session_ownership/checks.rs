@@ -355,6 +355,7 @@ async fn a_crashed_tool_turn_resumes_with_a_durable_lost_result() -> Result<(), 
         .map(|message| match message {
             ModelMessage::User { text } => format!("user: {text}"),
             ModelMessage::Assistant { text } => format!("assistant: {text}"),
+            ModelMessage::AssistantReasoning { .. } => "reasoning".to_owned(),
             ModelMessage::AssistantToolCall { call } => {
                 format!("call: {} {}", call.tool_name, call.call_id)
             }

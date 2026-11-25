@@ -296,6 +296,7 @@ pub fn text_response(text: &str) -> lh_core::ModelResponse {
         text: Some(text.to_owned()),
         tool_calls: Vec::new(),
         usage: None,
+        ..Default::default()
     }
 }
 pub struct AllowReviewer;

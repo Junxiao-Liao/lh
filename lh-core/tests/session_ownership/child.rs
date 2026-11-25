@@ -114,6 +114,7 @@ impl Provider for BlockStub {
             text: Some("blocked reply".into()),
             tool_calls: Vec::new(),
             usage: None,
+            ..Default::default()
         })
     }
 }
@@ -144,6 +145,7 @@ impl Provider for ToolCallStub {
                 arguments: serde_json::json!({ "command": self.command }).to_string(),
             }],
             usage: None,
+            ..Default::default()
         })
     }
 }

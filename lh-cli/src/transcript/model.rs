@@ -41,6 +41,47 @@ impl Transcript {
         self.scroll_offset = 0;
     }
 
+    pub fn assistant_text_delta(&mut self, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
+        if let Some(Block::Streaming { text, .. }) = self.blocks.last_mut() {
+            text.push_str(delta);
+        } else {
+            self.push(Block::Streaming {
+                thinking: String::new(),
+                text: delta.to_owned(),
+            });
+        }
+        self.scroll_offset = 0;
+    }
+
+    pub fn assistant_thinking_delta(&mut self, delta: &str) {
+        if delta.is_empty() {
+            return;
+        }
+        if let Some(Block::Streaming { thinking, .. }) = self.blocks.last_mut() {
+            thinking.push_str(delta);
+        } else {
+            self.push(Block::Streaming {
+                thinking: delta.to_owned(),
+                text: String::new(),
+            });
+        }
+        self.scroll_offset = 0;
+    }
+
+    pub fn clear_streaming(&mut self) {
+        if matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
+            self.blocks.pop();
+        }
+    }
+
+    pub fn commit_assistant_message(&mut self, text: String) {
+        self.clear_streaming();
+        self.push(Block::Assistant { text });
+    }
+
     pub fn tool_started(&mut self, call_id: &str, tool_name: &str, operation: &str) {
         self.push(Block::Tool {
             call_id: call_id.to_owned(),

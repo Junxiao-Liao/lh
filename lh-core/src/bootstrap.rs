@@ -12,7 +12,7 @@ use crate::{
     },
     provider::{
         self, CatalogFetcher, CatalogStore, CredentialStore, DecisionProvider, DeclaredProvider,
-        ProviderError, ProviderSet, ReaderRegistry,
+        LoginRegistry, ProviderError, ProviderSet, ReaderRegistry,
         http::HttpClient,
         login::{Endpoints, OpenAiLogin},
     },
@@ -130,25 +130,56 @@ pub fn build_provider_set(
     ProviderSet::new(declarations)
 }
 
-/// Builds a turn provider for one declaration.
 pub fn build_provider(
     declaration: provider::ProviderDeclaration,
     credentials: CredentialStore,
     catalog: CatalogFetcher,
     login: OpenAiLogin,
 ) -> Result<DeclaredProvider, ProviderError> {
-    DeclaredProvider::new(declaration, credentials, catalog, HttpClient::new(), login)
+    DeclaredProvider::new(
+        declaration,
+        credentials,
+        catalog,
+        HttpClient::new(),
+        LoginRegistry::with_openai(login),
+    )
 }
 
-/// Builds the auxiliary-model provider factory: child sessions resolve their
-/// own provider/model through it, never the parent session model.
+pub fn build_provider_with_flows(
+    declaration: provider::ProviderDeclaration,
+    credentials: CredentialStore,
+    catalog: CatalogFetcher,
+    login_flows: LoginRegistry,
+) -> Result<DeclaredProvider, ProviderError> {
+    DeclaredProvider::new(declaration, credentials, catalog, HttpClient::new(), login_flows)
+}
+
 pub fn build_provider_factory(
     providers: ProviderSet,
     credentials: CredentialStore,
     catalog: CatalogFetcher,
     login: OpenAiLogin,
 ) -> provider::ProviderFactory {
-    provider::ProviderFactory::new(providers, credentials, catalog, login)
+    provider::ProviderFactory::new(
+        providers,
+        credentials,
+        catalog,
+        LoginRegistry::with_openai(login),
+        HttpClient::new(),
+    )
+}
+
+pub fn build_provider_factory_with_flows(
+    providers: ProviderSet,
+    credentials: CredentialStore,
+    catalog: CatalogFetcher,
+    login_flows: LoginRegistry,
+) -> provider::ProviderFactory {
+    provider::ProviderFactory::new(providers, credentials, catalog, login_flows, HttpClient::new())
+}
+
+pub fn extension_config_keys(extensions: &extensions::LoadedExtensions) -> Vec<KeyEntry> {
+    extensions::config_keys(extensions)
 }
 
 /// Builds a decision provider for one declaration.
@@ -159,9 +190,12 @@ pub fn build_decision_provider(
     DecisionProvider::new(declaration, credentials, HttpClient::new())
 }
 
-/// Builds the OpenAI subscription login flow over the credential store.
 pub fn build_openai_login(credentials: CredentialStore) -> OpenAiLogin {
     OpenAiLogin::new(Endpoints::default(), HttpClient::new(), credentials)
+}
+
+pub fn build_login_registry(credentials: CredentialStore) -> LoginRegistry {
+    LoginRegistry::with_openai(build_openai_login(credentials))
 }
 
 /// The configuration write capability. It is the only public constructor of a
@@ -344,9 +378,9 @@ pub async fn open_runner(
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
     let interrupt = Arc::new(AtomicBool::new(false));
-    let extensions = match &capabilities.extensions {
+    let (extensions, extension_credentials) = match &capabilities.extensions {
         Some(request) => {
-            extensions::load(
+            let loaded = extensions::load(
                 workspace_root,
                 &request.home,
                 &request.explicit_paths,
@@ -355,12 +389,17 @@ pub async fn open_runner(
                 Arc::clone(&interrupt),
                 now,
             )
-            .await
+            .await;
+            let credentials = open_credential_store(open_auth_database(&request.home));
+            (loaded, Some(credentials))
         }
-        None => extensions::LoadedExtensions {
-            extensions: Vec::new(),
-            errors: Vec::new(),
-        },
+        None => (
+            extensions::LoadedExtensions {
+                extensions: Vec::new(),
+                errors: Vec::new(),
+            },
+            None,
+        ),
     };
     let child_opener: turn_loop::ChildDatabaseOpener = {
         let sessions_directory = sessions_directory.clone();
@@ -376,6 +415,7 @@ pub async fn open_runner(
         capabilities,
         approval::ProjectGrantStore::new(project.database),
         extensions,
+        extension_credentials,
         interrupt,
         child_opener,
     );

@@ -1,27 +1,29 @@
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use crate::{
-    provider::{Provider, Usage},
+    provider::Provider,
+    session_events::EventSink,
     store::TimestampMs,
 };
 
 use super::{
-    budget::charge_tokens,
     citation_check::{ATTRIBUTION_NOTE, check_structure},
     citation_types::{CitationVerdictKind, StructuredReport, VerificationReport},
     error::ResearchError,
     passage_io::read_passage_text,
     prompt_build::build_judge_request,
     response_parse::parse_judge_reply,
+    runner::{ResearchUsageRecorder, complete_json_with_retry},
     store::ResearchStore,
     types::{PassageRecord, SourceRecord, StepRecord, StepState},
 };
 
 pub struct JudgeOutcome {
     pub report: VerificationReport,
-    pub usage: Option<Usage>,
-    pub duration_ms: u64,
-    pub executed_model_call: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -30,10 +32,14 @@ pub async fn verify_report(
     store: &ResearchStore,
     provider: &dyn Provider,
     model: &str,
+    thinking: f64,
     pass_number: u32,
     structured: &StructuredReport,
     passages: &[PassageRecord],
     sources: &[SourceRecord],
+    events: &Arc<dyn EventSink>,
+    usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
+    interrupt: &Arc<AtomicBool>,
     now: TimestampMs,
 ) -> Result<JudgeOutcome, ResearchError> {
     let passage_map: HashMap<String, PassageRecord> = passages
@@ -61,12 +67,7 @@ pub async fn verify_report(
             attribution_note: ATTRIBUTION_NOTE.to_owned(),
         };
         store.record_verifications(&report).await?;
-        return Ok(JudgeOutcome {
-            report,
-            usage: None,
-            duration_ms: 0,
-            executed_model_call: false,
-        });
+        return Ok(JudgeOutcome { report });
     }
 
     let step_key = format!("verify:pass:{pass_number}");
@@ -75,22 +76,21 @@ pub async fn verify_report(
         && let Some(payload) = existing.result_payload.as_deref()
         && let Ok(cached) = serde_json::from_str::<VerificationReport>(payload)
     {
-        return Ok(JudgeOutcome {
-            report: cached,
-            usage: None,
-            duration_ms: 0,
-            executed_model_call: false,
-        });
+        return Ok(JudgeOutcome { report: cached });
     }
 
-    let request = build_judge_request(model, &structural.pending_judge);
-    let started = std::time::Instant::now();
-    let response = provider.complete(&request).await?;
-    let duration_ms = started.elapsed().as_millis() as u64;
-    let raw_text = response.text.as_deref().unwrap_or_default();
-    let (tokens_spent, tokens_estimated) =
-        charge_tokens(&request, response.text.as_deref(), response.usage);
-    let verdicts = parse_judge_reply(raw_text)?;
+    let request = build_judge_request(model, thinking, &structural.pending_judge);
+    let call = complete_json_with_retry(
+        provider,
+        request,
+        events,
+        usage_recorder,
+        interrupt,
+        now,
+        parse_judge_reply,
+    )
+    .await?;
+    let verdicts = call.parsed;
     let verdict_map: HashMap<usize, (CitationVerdictKind, String)> = verdicts
         .into_iter()
         .map(|(idx, verdict, rationale)| (idx, (verdict, rationale)))
@@ -135,18 +135,13 @@ pub async fn verify_report(
             phase: "verify".to_owned(),
             round_index: 0,
             state: StepState::Completed,
-            tokens_spent,
-            tokens_estimated,
+            tokens_spent: call.tokens_spent,
+            tokens_estimated: call.tokens_estimated,
             tool_calls: 0,
             result_payload: payload,
             created_at: now,
         })
         .await?;
 
-    Ok(JudgeOutcome {
-        report,
-        usage: response.usage,
-        duration_ms,
-        executed_model_call: true,
-    })
+    Ok(JudgeOutcome { report })
 }

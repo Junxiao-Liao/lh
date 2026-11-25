@@ -15,12 +15,23 @@ use std::{
 
 pub struct StubRequest {
     pub path: String,
+    pub headers: Vec<(String, String)>,
     pub body: String,
+}
+
+impl StubRequest {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
 }
 
 pub struct StubResponse {
     pub status: u16,
     pub content_type: String,
+    pub headers: Vec<(String, String)>,
     pub body: String,
 }
 
@@ -29,6 +40,7 @@ impl StubResponse {
         Self {
             status: 200,
             content_type: "application/json".to_owned(),
+            headers: Vec::new(),
             body: body.into(),
         }
     }
@@ -37,6 +49,7 @@ impl StubResponse {
         Self {
             status: 200,
             content_type: "text/event-stream".to_owned(),
+            headers: Vec::new(),
             body: body.into(),
         }
     }
@@ -45,8 +58,14 @@ impl StubResponse {
         Self {
             status,
             content_type: "application/json".to_owned(),
+            headers: Vec::new(),
             body: body.into(),
         }
+    }
+
+    pub fn with_header(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
     }
 }
 
@@ -131,13 +150,17 @@ where
     let mut parts = request_line.split_whitespace();
     let _method = parts.next().unwrap_or("GET");
     let path = parts.next().unwrap_or("/").to_owned();
-    let content_length = lines
-        .find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            name.eq_ignore_ascii_case("content-length")
-                .then(|| value.trim().parse::<usize>().ok())?
-        })
-        .unwrap_or(0);
+    let mut headers = Vec::new();
+    let mut content_length = 0usize;
+    for line in lines {
+        if let Some((name, value)) = line.split_once(':') {
+            let trimmed = value.trim().to_owned();
+            if name.eq_ignore_ascii_case("content-length") {
+                content_length = trimmed.parse::<usize>().unwrap_or(0);
+            }
+            headers.push((name.trim().to_owned(), trimmed));
+        }
+    }
     let mut body = buffer[header_end + 4..].to_vec();
     while body.len() < content_length {
         match stream.read(&mut chunk) {
@@ -148,6 +171,7 @@ where
     }
     let request = StubRequest {
         path,
+        headers,
         body: String::from_utf8_lossy(&body[..content_length.min(body.len())]).to_string(),
     };
     let response = handler(&request);
@@ -161,8 +185,12 @@ where
         503 => "Service Unavailable",
         _ => "Status",
     };
+    let mut extra = String::new();
+    for (name, value) in &response.headers {
+        extra.push_str(&format!("{name}: {value}\r\n"));
+    }
     let head = format!(
-        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n",
         response.status,
         response.content_type,
         response.body.len()

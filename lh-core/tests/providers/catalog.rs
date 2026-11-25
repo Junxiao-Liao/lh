@@ -26,9 +26,11 @@ fn declaration(catalog_url: String, reader: &str) -> ProviderDeclaration {
         id: "acme".to_owned(),
         base_url: "https://api.example/v1".to_owned(),
         format: "chat-completions".to_owned(),
-        catalog_url,
-        catalog_reader: reader.to_owned(),
-        auth: AuthEntry::ApiKey,
+        catalog_url: Some(catalog_url),
+        catalog_reader: Some(reader.to_owned()),
+        models: Vec::new(),
+        auth: AuthEntry::api_key(),
+        extra_headers: Vec::new(),
     }
 }
 

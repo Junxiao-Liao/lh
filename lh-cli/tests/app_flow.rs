@@ -125,8 +125,8 @@ async fn a_session_runs_a_tool_turn_and_streams_events() {
     let id = SessionId::new("flow").unwrap();
     let provider = ScriptedProvider {
         responses: Arc::new(Mutex::new(VecDeque::from(vec![
-            ModelResponse { text: None, tool_calls: vec![bash_call("ls")], usage: Some(Usage { output: 5, ..Usage::default() }) },
-            ModelResponse { text: Some("done".to_owned()), tool_calls: Vec::new(), usage: Some(Usage { output: 7, ..Usage::default() }) },
+            ModelResponse { text: None, tool_calls: vec![bash_call("ls")], usage: Some(Usage { output: 5, ..Usage::default() }), ..ModelResponse::default() },
+            ModelResponse { text: Some("done".to_owned()), tool_calls: Vec::new(), usage: Some(Usage { output: 7, ..Usage::default() }), ..ModelResponse::default() },
         ]))),
     };
     let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
@@ -159,6 +159,7 @@ async fn a_session_resumes_with_its_history() {
             text: Some("first reply".to_owned()),
             tool_calls: Vec::new(),
             usage: None,
+            ..ModelResponse::default()
         }]))),
     };
     let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
@@ -202,8 +203,8 @@ async fn interrupt_stops_a_running_turn() {
     // long-running bash command and interrupt it.
     let provider = ScriptedProvider {
         responses: Arc::new(Mutex::new(VecDeque::from(vec![
-            ModelResponse { text: None, tool_calls: vec![bash_call("sleep 30")], usage: None },
-            ModelResponse { text: Some("after".to_owned()), tool_calls: Vec::new(), usage: None },
+            ModelResponse { text: None, tool_calls: vec![bash_call("sleep 30")], usage: None, ..ModelResponse::default() },
+            ModelResponse { text: Some("after".to_owned()), tool_calls: Vec::new(), usage: None, ..ModelResponse::default() },
         ]))),
     };
     let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
@@ -255,6 +256,7 @@ impl Provider for TimedProvider {
             text: Some("one".to_owned()),
             tool_calls: Vec::new(),
             usage: Some(Usage { output: 5, ..Usage::default() }),
+            ..ModelResponse::default()
         })
     }
 }
@@ -302,4 +304,85 @@ async fn usage_totals_and_the_rate_survive_resume() {
     let resumed = bridge.runner().usage_totals().await.unwrap();
     assert_eq!(resumed, totals);
     assert!(resumed.output_rate().is_some());
+}
+
+struct StreamingDeltaProvider;
+
+#[async_trait::async_trait]
+impl Provider for StreamingDeltaProvider {
+    async fn complete(&self, _request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
+        Ok(ModelResponse {
+            text: Some("fallback".to_owned()),
+            ..ModelResponse::default()
+        })
+    }
+
+    async fn complete_stream(
+        &self,
+        _request: &ModelRequest,
+        events: mpsc::UnboundedSender<lh_core::ModelStreamEvent>,
+        _cancel: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<ModelResponse, ProviderError> {
+        let _ = events.send(lh_core::ModelStreamEvent::ThinkingDelta("plan ".to_owned()));
+        let _ = events.send(lh_core::ModelStreamEvent::ThinkingDelta("step".to_owned()));
+        let _ = events.send(lh_core::ModelStreamEvent::TextDelta("hello ".to_owned()));
+        let _ = events.send(lh_core::ModelStreamEvent::TextDelta("stream".to_owned()));
+        let response = ModelResponse {
+            text: Some("hello stream".to_owned()),
+            ..ModelResponse::default()
+        };
+        Ok(response)
+    }
+}
+
+#[tokio::test]
+async fn live_streaming_deltas_flow_through_bridge_and_transcript() {
+    let workspace = Workspace::new();
+    let id = SessionId::new("stream-ui").unwrap();
+    let (engine_tx, mut engine_rx) = mpsc::unbounded_channel();
+    let events = Arc::new(ChannelEventSink::new("stream-ui", engine_tx.clone()));
+    let bridge = SessionBridge::open(
+        &workspace.root,
+        bootstrap::open_project_database(&workspace.root),
+        &id,
+        workspace.capabilities("stream-ui", Arc::new(StreamingDeltaProvider), events),
+        engine_tx,
+    )
+    .await
+    .unwrap();
+    bridge.submit("say hi").await.unwrap();
+    let (events, outcome) = drain_turn(&mut engine_rx).await;
+    assert!(matches!(outcome, TurnOutcome::Completed(1)));
+
+    let mut transcript = lh_cli::transcript::Transcript::new(100);
+    let mut saw_streaming_block = false;
+    for event in events {
+        match event {
+            lh_core::SessionEvent::AssistantThinkingDelta { delta } => {
+                transcript.assistant_thinking_delta(&delta);
+                saw_streaming_block = matches!(
+                    transcript.blocks().last(),
+                    Some(lh_cli::transcript::Block::Streaming { .. })
+                );
+            }
+            lh_core::SessionEvent::AssistantTextDelta { delta } => {
+                transcript.assistant_text_delta(&delta);
+                saw_streaming_block = matches!(
+                    transcript.blocks().last(),
+                    Some(lh_cli::transcript::Block::Streaming { .. })
+                );
+            }
+            lh_core::SessionEvent::AssistantMessage { text, .. } => {
+                transcript.commit_assistant_message(text);
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_streaming_block);
+    assert_eq!(transcript.blocks().len(), 1);
+    assert!(matches!(
+        &transcript.blocks()[0],
+        lh_cli::transcript::Block::Assistant { text } if text == "hello stream"
+    ));
+    bridge.close().await;
 }

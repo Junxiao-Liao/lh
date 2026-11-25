@@ -178,11 +178,13 @@ async fn scaffold_creates_a_runnable_extension_and_refuses_to_overwrite() {
                     arguments: "{\"message\":\"hi from scaffold\"}".into(),
                 }],
                 usage: None,
+                ..Default::default()
             },
             ModelResponse {
                 text: Some("done".into()),
                 tool_calls: Vec::new(),
                 usage: None,
+                ..Default::default()
             },
         ])),
     };

@@ -2,9 +2,6 @@ use std::fmt;
 
 use crate::store::TimestampMs;
 
-/// A secret value whose Debug rendering is redacted, so a credential cannot leak
-/// into a log, error or tool result through accidental formatting. Access is
-/// explicit through `expose`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
 
@@ -24,8 +21,6 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// The tokens a subscription login stores. The refresh token rotates on each
-/// refresh; the ID token is retained for reauthorization hints.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoginTokens {
     pub access_token: Secret,
@@ -36,9 +31,9 @@ pub struct LoginTokens {
     pub scopes: Vec<String>,
 }
 
-/// One stored credential, keyed by provider id and auth method.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Credential {
+    None,
     ApiKey { api_key: Secret },
     Login(LoginTokens),
 }

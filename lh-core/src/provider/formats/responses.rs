@@ -1,15 +1,11 @@
-//! The responses wire shape: OpenAI's responses API. Streamed; assistant tool
-//! calls are `function_call` items and results are `function_call_output` items
-//! linked by call id. The subscription route requires `store:false, stream:true`.
-
 use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
 use super::format::{WireFormat, cancelled, join_base, selected_level};
 use crate::provider::{
-    ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
-    ThinkingStyle, ToolCall, Usage,
+    FinishReason, ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent,
+    ProviderError, ReasoningBlock, ResponseFormat, ThinkingStyle, ToolCall, Usage,
     http::{HttpRequest, SseStream},
 };
 
@@ -44,6 +40,29 @@ impl WireFormat for Responses {
         if !request.system.is_empty() {
             body["instructions"] = json!(request.system.join("\n\n"));
         }
+        if let Some(max_output_tokens) = request.max_output_tokens {
+            body["max_output_tokens"] = json!(max_output_tokens);
+        }
+        if let Some(temperature) = request.temperature {
+            body["temperature"] = json!(temperature);
+        }
+        if let Some(response_format) = &request.response_format {
+            body["text"] = match response_format {
+                ResponseFormat::JsonObject => json!({ "format": { "type": "json_object" } }),
+                ResponseFormat::JsonSchema {
+                    name,
+                    schema,
+                    strict,
+                } => json!({
+                    "format": {
+                        "type": "json_schema",
+                        "name": name,
+                        "schema": schema,
+                        "strict": strict,
+                    }
+                }),
+            };
+        }
         if !request.tools.is_empty() {
             let tools: Vec<Value> = request
                 .tools
@@ -67,7 +86,10 @@ impl WireFormat for Responses {
                         "responses does not express a thinking token budget",
                     ));
                 }
-                _ => body["reasoning"] = json!({ "effort": level }),
+                _ => {
+                    body["reasoning"] = json!({ "effort": level });
+                    body["include"] = json!(["reasoning.encrypted_content"]);
+                }
             }
         }
         Ok(HttpRequest::post(
@@ -97,7 +119,12 @@ impl WireFormat for Responses {
     ) -> Result<ModelResponse, ProviderError> {
         let mut text_parts: Vec<String> = Vec::new();
         let mut tool_calls: Vec<ToolCall> = Vec::new();
+        let mut reasoning: Vec<ReasoningBlock> = Vec::new();
         let mut usage = None;
+        let mut finish_reason = None;
+        let mut next_call_index = 0usize;
+        let mut item_call_indices: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
         while let Some(event) = stream.next_event() {
             cancelled(cancel, provider)?;
             let event =
@@ -112,6 +139,47 @@ impl WireFormat for Responses {
                 Some("response.output_text.delta") => {
                     if let Some(delta) = data.get("delta").and_then(Value::as_str) {
                         events(ModelStreamEvent::TextDelta(delta.to_owned()));
+                    }
+                }
+                Some("response.reasoning_summary_text.delta") => {
+                    if let Some(delta) = data.get("delta").and_then(Value::as_str) {
+                        events(ModelStreamEvent::ThinkingDelta(delta.to_owned()));
+                    }
+                }
+                Some("response.output_item.added") => {
+                    let item = &data["item"];
+                    if item.get("type").and_then(Value::as_str) == Some("function_call") {
+                        let index = next_call_index;
+                        next_call_index += 1;
+                        if let Some(item_id) = item.get("id").and_then(Value::as_str) {
+                            item_call_indices.insert(item_id.to_owned(), index);
+                        }
+                        events(ModelStreamEvent::ToolCallDelta {
+                            index,
+                            call_id: item.get("call_id").and_then(Value::as_str).map(str::to_owned),
+                            tool_name: item.get("name").and_then(Value::as_str).map(str::to_owned),
+                            arguments_delta: String::new(),
+                        });
+                    }
+                }
+                Some("response.function_call_arguments.delta") => {
+                    if let Some(delta) = data.get("delta").and_then(Value::as_str) {
+                        let index = data
+                            .get("item_id")
+                            .and_then(Value::as_str)
+                            .and_then(|id| item_call_indices.get(id).copied())
+                            .or_else(|| {
+                                data.get("output_index")
+                                    .and_then(Value::as_u64)
+                                    .map(|idx| idx as usize)
+                            })
+                            .unwrap_or(0);
+                        events(ModelStreamEvent::ToolCallDelta {
+                            index,
+                            call_id: None,
+                            tool_name: None,
+                            arguments_delta: delta.to_owned(),
+                        });
                     }
                 }
                 Some("response.output_item.done") => {
@@ -134,14 +202,65 @@ impl WireFormat for Responses {
                                 tool_calls.push(call);
                             }
                         }
+                        Some("reasoning") => {
+                            let summary = item
+                                .get("summary")
+                                .and_then(Value::as_array)
+                                .map(|entries| {
+                                    entries
+                                        .iter()
+                                        .filter_map(|entry| entry.get("text").and_then(Value::as_str))
+                                        .collect::<Vec<_>>()
+                                        .join("\n")
+                                })
+                                .filter(|text| !text.is_empty());
+                            let encrypted = item
+                                .get("encrypted_content")
+                                .and_then(Value::as_str)
+                                .map(str::to_owned);
+                            let id = item.get("id").and_then(Value::as_str).map(str::to_owned);
+                            if summary.is_some() || encrypted.is_some() {
+                                reasoning.push(ReasoningBlock {
+                                    format: self.name().to_owned(),
+                                    kind: "reasoning".to_owned(),
+                                    text: summary,
+                                    signature: None,
+                                    data: encrypted,
+                                    id,
+                                });
+                            }
+                        }
                         _ => {}
                     }
                 }
-                Some("response.completed") | Some("response.incomplete") => {
+                Some("response.completed") => {
                     usage = data.pointer("/response/usage").map(parse_usage);
                     if let Some(usage) = usage {
                         events(ModelStreamEvent::Usage(usage));
                     }
+                    finish_reason = Some(if tool_calls.is_empty() {
+                        FinishReason::Stop
+                    } else {
+                        FinishReason::ToolCalls
+                    });
+                    break;
+                }
+                Some("response.incomplete") => {
+                    usage = data.pointer("/response/usage").map(parse_usage);
+                    if let Some(usage) = usage {
+                        events(ModelStreamEvent::Usage(usage));
+                    }
+                    finish_reason = Some(
+                        match data
+                            .pointer("/response/incomplete_details/reason")
+                            .and_then(Value::as_str)
+                        {
+                            Some("max_output_tokens") => FinishReason::Length,
+                            Some("content_filter") => FinishReason::ContentFilter,
+                            Some(other) => FinishReason::Other(other.to_owned()),
+                            None => FinishReason::Length,
+                        },
+                    );
                     break;
                 }
                 Some("response.failed") => {
@@ -163,6 +282,8 @@ impl WireFormat for Responses {
             text,
             tool_calls,
             usage,
+            finish_reason,
+            reasoning,
         })
     }
 }
@@ -179,6 +300,26 @@ fn item_json(message: &ModelMessage, capabilities: &ModelCapabilities) -> Vec<Va
                 json!({ "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": text }] }),
             ]
         }
+        ModelMessage::AssistantReasoning { blocks } => blocks
+            .iter()
+            .filter(|block| block.format == "responses" && block.kind == "reasoning")
+            .filter_map(|block| {
+                let encrypted = block.data.as_deref()?;
+                let mut item = json!({
+                    "type": "reasoning",
+                    "encrypted_content": encrypted,
+                    "summary": block
+                        .text
+                        .as_deref()
+                        .map(|text| vec![json!({ "type": "summary_text", "text": text })])
+                        .unwrap_or_default(),
+                });
+                if let Some(id) = &block.id {
+                    item["id"] = json!(id);
+                }
+                Some(item)
+            })
+            .collect(),
         ModelMessage::AssistantToolCall { call } => vec![json!({
             "type": "function_call",
             "call_id": call.call_id,

@@ -4,6 +4,7 @@ pub const MANIFEST_UNKNOWN_PRIMITIVE: &str = "extensions.manifest_unknown_primit
 pub const MANIFEST_UNKNOWN_KIND: &str = "extensions.manifest_unknown_kind";
 pub const MANIFEST_INVALID_PROVIDER: &str = "extensions.manifest_invalid_provider";
 pub const MANIFEST_INVALID_CONFIG_KEY: &str = "extensions.manifest_invalid_config_key";
+pub const MANIFEST_INVALID_SECRET: &str = "extensions.manifest_invalid_secret";
 
 pub const ENTRY_MISSING: &str = "extensions.entry_missing";
 pub const PROJECT_PROVIDER: &str = "extensions.project_provider";
@@ -40,7 +41,6 @@ pub const EFFECT_UNDECLARED: &str = "extensions.effect_undeclared";
 pub const EFFECT_UNAVAILABLE: &str = "extensions.effect_unavailable";
 pub const EFFECT_DENIED: &str = "extensions.effect_denied";
 pub const EFFECT_FAILED: &str = "extensions.effect_failed";
-pub const FETCH_UNIMPLEMENTED: &str = "extensions.fetch_unimplemented";
 
 pub const RUNTIME_DISABLED: &str = "extensions.runtime_disabled";
 pub const RUNTIME_BUDGET: &str = "extensions.runtime_budget";

@@ -177,6 +177,7 @@ impl Provider for StubProvider {
                 text: Some(text),
                 tool_calls: Vec::new(),
                 usage: None,
+                ..Default::default()
             }),
             Some(Step::Call {
                 call_id,
@@ -190,6 +191,7 @@ impl Provider for StubProvider {
                     arguments,
                 }],
                 usage: None,
+                ..Default::default()
             }),
             None => Err(ProviderError::new("script exhausted")),
         }
@@ -496,6 +498,7 @@ async fn an_interrupt_through_the_runner_kills_descendants_and_leaves_an_incompl
         .map(|message| match message {
             ModelMessage::User { text } => format!("user: {text}"),
             ModelMessage::Assistant { text } => format!("assistant: {text}"),
+            ModelMessage::AssistantReasoning { .. } => "reasoning".to_owned(),
             ModelMessage::AssistantToolCall { call } => {
                 format!("call: {} {}", call.tool_name, call.call_id)
             }

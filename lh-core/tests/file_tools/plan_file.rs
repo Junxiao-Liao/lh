@@ -25,6 +25,7 @@ async fn a_named_plan_file_is_read_and_edited_without_touching_the_session_plan(
                 serde_json::json!({"path": "PLAN.md"}),
             )],
             usage: None,
+            ..Default::default()
         },
         lh_core::ModelResponse {
             text: None,
@@ -36,6 +37,7 @@ async fn a_named_plan_file_is_read_and_edited_without_touching_the_session_plan(
                 ]}]}),
             )],
             usage: None,
+            ..Default::default()
         },
         text_response("done"),
     ]);

@@ -72,7 +72,7 @@ pub fn summarize_input(entries: &[MessageEntry]) -> String {
                     ));
                 }
             }
-            EntryKind::TurnBoundary => {}
+            EntryKind::TurnBoundary | EntryKind::AssistantReasoning => {}
         }
     }
     lines.join("\n\n")

@@ -47,10 +47,14 @@ pub use configuration::{
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::{
-    ExtensionError, FailClosedTrust, GitSource, InstallError, InstallRecord, InstallScope,
-    InstallSource, InstallSourceKind, InstallStore, ListedExtension, LoadedExtension,
-    LoadedExtensions, ScaffoldFile, ScaffoldPlan, TrustDecider,
-    capability::{CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration},
+    ConfigKeyDecl, ExtensionError, FailClosedTrust, GitSource, InstallError, InstallRecord,
+    InstallScope, InstallSource, InstallSourceKind, InstallStore, ListedExtension, LoadedExtension,
+    LoadedExtensions, ScaffoldFile, ScaffoldPlan, SecretDecl, TrustDecider,
+    capability::{
+        CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration,
+        extension_secret_provider_id,
+    },
+    extension_config_key_name,
 };
 pub use input_admission::InputAdmissionError;
 pub use project_state::{
@@ -61,11 +65,12 @@ pub use provider::keys::{ModelKey, ThinkingKey};
 pub use provider::{
     AuthEntry, CatalogFetcher, CatalogReader, CatalogStore, Credential, CredentialStore,
     DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest, DecisionResponse,
-    DeclaredProvider, Endpoints, ImagePart, LoginAttempt, LoginTokens, ModelCapabilities,
-    ModelEntry, ModelMessage, ModelReference, ModelRequest, ModelResponse, ModelStreamEvent,
-    OpenAiLogin, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind, ProviderFactory,
-    ProviderSet, ResolvedProvider,
-    ReaderRegistry, Secret, ThinkingStyle, ThinkingValue, ToolCall, ToolDefinition, Usage,
+    DeclaredProvider, Endpoints, FinishReason, ImagePart, LoginAttempt, LoginFlow, LoginRegistry,
+    LoginTokens, ModelCapabilities, ModelEntry, ModelMessage, ModelReference, ModelRequest,
+    ModelResponse, ModelStreamEvent, OpenAiLogin, Provider, ProviderDeclaration, ProviderError,
+    ProviderErrorKind, ProviderFactory, ProviderSet, ReaderRegistry, ReasoningBlock,
+    ResolvedProvider, ResponseFormat, Secret, ThinkingStyle, ThinkingValue, ToolCall,
+    ToolDefinition, Usage, auth_headers,
 };
 pub use request_construction::{
     ContextReport, ContextSection, ContextSectionKind, RequestConstructionError, UsageBaseline,
@@ -75,8 +80,8 @@ pub use research::{
     GapRecord, GapStatus, PassageId, PassageRecord, ReportSection, ResearchDefaultDepthKey,
     ResearchError, ResearchFetchToolsKey, ResearchLaunch, ResearchListing, ResearchModelKey,
     ResearchOutcome, ResearchParallelKey, ResearchRunRecord, ResearchSearchToolsKey,
-    RetainedPassage, SearchHit, SearchResponse, SourceKind, SourceRecord, SourceStatus,
-    StructuredReport, VerificationReport,
+    ResearchUsageRecorder, RetainedPassage, SearchHit, SearchResponse, SourceKind, SourceRecord,
+    SourceStatus, StructuredReport, VerificationReport,
 };
 #[cfg(feature = "sandbox")]
 pub use sandbox::AccessRange;
@@ -112,7 +117,7 @@ pub use tools::{
     ExternalPermissionAction, MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction, PathWriteAction,
     ProjectGrantError, ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey,
     ReviewerModelKey, SessionGrants, StoredGrantScope, SubagentSpawnAction, SubagentWriteAction,
-    TaskReport, Termination, Tool, ToolCallContext, ToolPolicy, ToolRegistry, ToolResult,
+    TaskReport, Termination, Tool, ToolCallContext, ToolPolicy, ToolRegistry, ToolResult, ToolRole,
     UnavailableAnswerer, Verdict, VerdictKind, WorkflowFanoutAction, WorkflowScriptAction,
 };
 

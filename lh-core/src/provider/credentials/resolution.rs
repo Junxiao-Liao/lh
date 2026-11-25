@@ -1,8 +1,6 @@
 use super::types::{Credential, Secret};
 use crate::provider::declaration::AuthEntry;
 
-/// The environment variable that supplies an API key when the store has no row:
-/// `LH_API_KEY_<PROVIDER_ID_UPPER>`, with hyphens normalized to underscores.
 pub fn api_key_env_var(provider_id: &str) -> String {
     format!(
         "LH_API_KEY_{}",
@@ -10,17 +8,14 @@ pub fn api_key_env_var(provider_id: &str) -> String {
     )
 }
 
-/// Resolves one credential for a declaration. The stored credential wins; an
-/// environment API key supplies a secret only when no stored row exists. A
-/// subscription login comes only from the store — an environment variable cannot
-/// supply login tokens. Project configuration is never a source.
 pub fn resolve_credential(
     auth: &AuthEntry,
     stored: Option<Credential>,
     env_api_key: Option<String>,
 ) -> Option<Credential> {
     match auth {
-        AuthEntry::ApiKey => match stored {
+        AuthEntry::None => Some(Credential::None),
+        AuthEntry::ApiKey { .. } => match stored {
             Some(Credential::ApiKey { api_key }) => Some(Credential::ApiKey { api_key }),
             _ => env_api_key.map(|key| Credential::ApiKey {
                 api_key: Secret::new(key),
@@ -67,7 +62,7 @@ mod tests {
     #[test]
     fn a_stored_api_key_wins_over_the_environment() {
         let resolved = resolve_credential(
-            &AuthEntry::ApiKey,
+            &AuthEntry::api_key(),
             Some(stored_key()),
             Some("env".to_owned()),
         )
@@ -81,12 +76,20 @@ mod tests {
     #[test]
     fn the_environment_supplies_a_key_only_without_a_stored_row() {
         let resolved =
-            resolve_credential(&AuthEntry::ApiKey, None, Some("env".to_owned())).unwrap();
+            resolve_credential(&AuthEntry::api_key(), None, Some("env".to_owned())).unwrap();
         match resolved {
             Credential::ApiKey { api_key } => assert_eq!(api_key.expose(), "env"),
             _ => panic!("expected an api key"),
         }
-        assert!(resolve_credential(&AuthEntry::ApiKey, None, None).is_none());
+        assert!(resolve_credential(&AuthEntry::api_key(), None, None).is_none());
+    }
+
+    #[test]
+    fn none_auth_resolves_without_any_credential() {
+        assert_eq!(
+            resolve_credential(&AuthEntry::None, None, None),
+            Some(Credential::None)
+        );
     }
 
     #[test]

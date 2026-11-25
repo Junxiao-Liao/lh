@@ -147,6 +147,7 @@ impl Provider for ScriptedProvider {
                     text: Some("done".to_owned()),
                     tool_calls: Vec::new(),
                     usage: None,
+                    ..Default::default()
                 })
             })
     }
@@ -198,6 +199,7 @@ async fn turn_records_ordered_provider_dispatch_approval_and_result_events() {
                 output: 25,
                 reasoning: None,
             }),
+            ..Default::default()
         }),
         Ok(ModelResponse {
             text: Some("all finished".to_owned()),
@@ -209,6 +211,7 @@ async fn turn_records_ordered_provider_dispatch_approval_and_result_events() {
                 output: 12,
                 reasoning: Some(3),
             }),
+            ..Default::default()
         }),
     ]));
     let runner = fixture
@@ -308,6 +311,7 @@ async fn secrets_prompt_bodies_and_response_text_never_appear_in_log() {
                 arguments: r#"{"command":"echo sk-1234567890abcdef token=cmd_secret_99"}"#.to_owned(),
             }],
             usage: None,
+            ..Default::default()
         }),
         Err(ProviderError::authentication(
             "stub",
@@ -419,6 +423,7 @@ async fn log_survives_resume_and_records_mode_changes_without_idle_worker() {
             text: Some("first".to_owned()),
             tool_calls: Vec::new(),
             usage: None,
+            ..Default::default()
         })]));
         let runner = fixture
             .runner(
@@ -450,6 +455,7 @@ async fn log_survives_resume_and_records_mode_changes_without_idle_worker() {
             text: Some("second".to_owned()),
             tool_calls: Vec::new(),
             usage: None,
+            ..Default::default()
         })]));
         let runner = fixture
             .runner(
@@ -484,6 +490,7 @@ async fn write_failure_never_fails_a_turn() {
         text: Some("turn still works".to_owned()),
         tool_calls: Vec::new(),
         usage: None,
+        ..Default::default()
     })]));
     let runner = fixture
         .runner(
@@ -525,6 +532,7 @@ async fn records_side_request_background_task_and_child_lifecycle_events() {
                 output: 5,
                 reasoning: None,
             }),
+            ..Default::default()
         }),
         Ok(ModelResponse {
             text: None,
@@ -534,11 +542,13 @@ async fn records_side_request_background_task_and_child_lifecycle_events() {
                 arguments: r#"{"command":"echo bg","disposition":"background"}"#.to_owned(),
             }],
             usage: None,
+            ..Default::default()
         }),
         Ok(ModelResponse {
             text: Some("started background".to_owned()),
             tool_calls: Vec::new(),
             usage: None,
+            ..Default::default()
         }),
     ]));
     let runner = fixture

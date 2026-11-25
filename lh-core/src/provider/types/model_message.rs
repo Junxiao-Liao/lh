@@ -1,4 +1,4 @@
-use super::{image_part::ImagePart, tool_call::ToolCall};
+use super::{image_part::ImagePart, reasoning_block::ReasoningBlock, tool_call::ToolCall};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelMessage {
@@ -7,6 +7,9 @@ pub enum ModelMessage {
     },
     Assistant {
         text: String,
+    },
+    AssistantReasoning {
+        blocks: Vec<ReasoningBlock>,
     },
     AssistantToolCall {
         call: ToolCall,

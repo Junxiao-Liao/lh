@@ -185,6 +185,7 @@ fn reply(text: &str) -> ModelResponse {
         text: Some(text.to_owned()),
         tool_calls: Vec::new(),
         usage: None,
+        ..Default::default()
     }
 }
 
@@ -197,6 +198,7 @@ fn plan_call(call_id: &str, entries: serde_json::Value) -> ModelResponse {
             arguments: serde_json::json!({ "entries": entries }).to_string(),
         }],
         usage: None,
+        ..Default::default()
     }
 }
 

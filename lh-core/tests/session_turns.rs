@@ -176,6 +176,7 @@ impl Provider for StubProvider {
                 text: Some(text),
                 tool_calls: Vec::new(),
                 usage: None,
+                ..Default::default()
             }),
             Some(Step::Fail(message)) => Err(ProviderError::new(message)),
             Some(Step::Gated {
@@ -189,6 +190,7 @@ impl Provider for StubProvider {
                     text: Some(respond),
                     tool_calls: Vec::new(),
                     usage: None,
+                    ..Default::default()
                 })
             }
             None => Err(ProviderError::new("script exhausted")),

@@ -44,7 +44,7 @@ fn entry_tokens(entry: &MessageEntry) -> u64 {
                 estimate_text_tokens(&report.task) + estimate_text_tokens(&report.report)
             })
             .unwrap_or(0),
-        EntryKind::TurnBoundary => 0,
+        EntryKind::TurnBoundary | EntryKind::AssistantReasoning => 0,
     }
 }
 

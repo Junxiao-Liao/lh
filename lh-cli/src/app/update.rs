@@ -49,6 +49,7 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 }
                 #[cfg(not(feature = "bundled"))]
                 let _ = sandbox_summary;
+                session_state.transcript.clear_streaming();
                 match &outcome {
                     TurnOutcome::Failed(error) => {
                         session_state.transcript.push(Block::System { text: error.clone() });
@@ -424,10 +425,18 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
                 text: t!("app.compaction_failed", message = message.as_str()).to_string(),
             });
         }
+        SessionEvent::AssistantTextDelta { delta } => {
+            session_state.transcript.assistant_text_delta(&delta);
+        }
+        SessionEvent::AssistantThinkingDelta { delta } => {
+            session_state.transcript.assistant_thinking_delta(&delta);
+        }
+        SessionEvent::ToolCallDelta { .. } => {}
         SessionEvent::AssistantMessage { text, .. } => {
-            session_state.transcript.push(Block::Assistant { text });
+            session_state.transcript.commit_assistant_message(text);
         }
         SessionEvent::ToolCallStarted { call_id, tool_name, operation, .. } => {
+            session_state.transcript.clear_streaming();
             session_state.transcript.tool_started(&call_id, &tool_name, &operation);
         }
         SessionEvent::ToolProgress { call_id, output_tail } => {

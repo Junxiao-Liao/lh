@@ -40,6 +40,7 @@ fn request() -> ModelRequest {
             input_schema: serde_json::json!({"type":"object"}),
         }],
         thinking: 0.0,
+        ..ModelRequest::default()
     }
 }
 
@@ -54,6 +55,7 @@ fn run(
         StubResponse {
             status: response.status,
             content_type: response.content_type.clone(),
+            headers: response.headers.clone(),
             body: response.body.clone(),
         }
     });
@@ -320,6 +322,7 @@ fn run_stream(
         StubResponse {
             status: response.status,
             content_type: response.content_type.clone(),
+            headers: response.headers.clone(),
             body: response.body.clone(),
         }
     });

@@ -229,6 +229,7 @@ fn reply(text: &str) -> ModelResponse {
         text: Some(text.to_owned()),
         tool_calls: Vec::new(),
         usage: None,
+        ..Default::default()
     }
 }
 
@@ -241,6 +242,7 @@ fn memory_call(call_id: &str, arguments: serde_json::Value) -> ModelResponse {
             arguments: arguments.to_string(),
         }],
         usage: None,
+        ..Default::default()
     }
 }
 
