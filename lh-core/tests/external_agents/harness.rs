@@ -204,10 +204,11 @@ impl Fixture {
             ),
             (
                 format!("subagents.external.{name}.env"),
-                format!(
-                    r#"{{"LH_TEST_MARKER":"{marker}","LH_TEST_AGENT_PIDFILE":"{}"}}"#,
-                    pidfile.display()
-                ),
+                serde_json::json!({
+                    "LH_TEST_MARKER": marker,
+                    "LH_TEST_AGENT_PIDFILE": pidfile.to_string_lossy(),
+                })
+                .to_string(),
             ),
             (
                 format!("subagents.external.{name}.description"),
@@ -335,11 +336,11 @@ pub async fn process_gone(pidfile: &PathBuf) -> bool {
     let Ok(text) = std::fs::read_to_string(pidfile) else {
         return false;
     };
-    let Ok(pid) = text.trim().parse::<i32>() else {
+    let Ok(pid) = text.trim().parse::<u32>() else {
         return false;
     };
     for _ in 0..100 {
-        if unsafe { libc::kill(pid, 0) } != 0 {
+        if !lh_core::testing::tools::check_process_alive(pid) {
             return true;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;

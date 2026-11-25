@@ -130,7 +130,8 @@ mod windows_platform {
                 SetInformationJobObject, TerminateJobObject,
             },
             Threading::{
-                CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenProcess, SYNCHRONIZE, WaitForSingleObject,
+                CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenProcess, PROCESS_SYNCHRONIZE,
+                WaitForSingleObject,
             },
         },
     };
@@ -205,7 +206,7 @@ mod windows_platform {
         if pid == 0 {
             return false;
         }
-        let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, pid) };
+        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
         if handle.is_null() {
             return false;
         }

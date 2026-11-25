@@ -16,9 +16,9 @@ impl Pty {
     pub fn spawn(program: &str, envs: &[(&str, &str)], cwd: &Path) -> io::Result<Pty> {
         let mut master: i32 = 0;
         let mut slave: i32 = 0;
-        let winsize = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
+        let mut winsize = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
         let result = unsafe {
-            libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &winsize)
+            libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut winsize)
         };
         if result != 0 {
             return Err(io::Error::last_os_error());

@@ -1,18 +1,33 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[cfg(unix)]
 mod process_tree;
+#[cfg(unix)]
 mod pty;
+#[cfg(unix)]
 mod report;
+#[cfg(unix)]
 mod sample;
+#[cfg(unix)]
 mod stub;
 
+#[cfg(unix)]
 use std::{path::{Path, PathBuf}, time::{Duration, Instant}};
 
+#[cfg(unix)]
 use pty::Pty;
+#[cfg(unix)]
 use sample::{Sample, machine_tag};
 
+#[cfg(unix)]
 const TRIALS: usize = 3;
 
+#[cfg(not(unix))]
+fn main() {
+    eprintln!("resource_measure requires unix");
+}
+
+#[cfg(unix)]
 fn main() {
     let output = std::env::args()
         .skip(1)
@@ -35,6 +50,7 @@ fn main() {
     eprintln!("wrote {} samples to {}", samples.len(), output.display());
 }
 
+#[cfg(unix)]
 fn binary_path() -> String {
     if let Some(path) = std::env::args().skip(1).find_map(|arg| arg.strip_prefix("--binary=").map(str::to_owned)) {
         return std::fs::canonicalize(&path)
@@ -53,6 +69,7 @@ fn binary_path() -> String {
         })
 }
 
+#[cfg(unix)]
 fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: &mut Vec<Sample>, sandbox: bool, output: &Path) {
     let base = std::env::temp_dir().join(format!("lhm-{}-{trial}", std::process::id()));
     let home = base.join("home");
@@ -153,6 +170,7 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
     }
 }
 
+#[cfg(unix)]
 #[allow(clippy::too_many_arguments)]
 fn push(samples: &mut Vec<Sample>, scenario: &str, trial: usize, machine: &sample::MachineTag, metric: &str, value: f64, unit: &str) {
     samples.push(Sample {
@@ -165,6 +183,7 @@ fn push(samples: &mut Vec<Sample>, scenario: &str, trial: usize, machine: &sampl
     });
 }
 
+#[cfg(unix)]
 fn share_sandbox_cache(home: &Path) {
     let user_home = PathBuf::from(std::env::var("HOME").expect("HOME"));
     let shared = lh_core::sandbox_cache_directory(&user_home);

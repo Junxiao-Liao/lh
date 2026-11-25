@@ -30,6 +30,7 @@ libc = "0.2"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "process"] }
+turso = "0.7"
 
 [lints]
 workspace = true

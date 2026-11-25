@@ -28,6 +28,7 @@ enum MockTurnReply {
 struct MockLlmServer {
     port: u16,
     shutdown: Arc<AtomicBool>,
+    request_seen: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
@@ -37,16 +38,19 @@ impl MockLlmServer {
         let port = listener.local_addr().unwrap().port();
         listener.set_nonblocking(true).unwrap();
         let shutdown = Arc::new(AtomicBool::new(false));
+        let request_seen = Arc::new(AtomicBool::new(false));
         let queue = Arc::new(Mutex::new(VecDeque::from(turns)));
         let review_text = Arc::new(review_reply.to_owned());
         let flag = Arc::clone(&shutdown);
+        let seen = Arc::clone(&request_seen);
         let handle = thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, _)) => {
                         let queue = Arc::clone(&queue);
                         let review_text = Arc::clone(&review_text);
-                        thread::spawn(move || serve_http(stream, &queue, &review_text));
+                        let seen = Arc::clone(&seen);
+                        thread::spawn(move || serve_http(stream, &queue, &review_text, &seen));
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(10));
@@ -58,12 +62,24 @@ impl MockLlmServer {
         Self {
             port,
             shutdown,
+            request_seen,
             handle: Some(handle),
         }
     }
 
     fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn wait_for_request(&self, timeout: Duration) {
+        let deadline = std::time::Instant::now() + timeout;
+        while !self.request_seen.load(Ordering::SeqCst) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for mock LLM request"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 
@@ -80,6 +96,7 @@ fn serve_http(
     mut stream: std::net::TcpStream,
     queue: &Mutex<VecDeque<MockTurnReply>>,
     review_text: &str,
+    request_seen: &AtomicBool,
 ) {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -140,6 +157,7 @@ fn serve_http(
         });
     match reply {
         MockTurnReply::Text { text, delay_ms } => {
+            request_seen.store(true, Ordering::SeqCst);
             if delay_ms > 0 {
                 thread::sleep(Duration::from_millis(delay_ms));
             }
@@ -524,13 +542,15 @@ fn exec_ask_returns_needs_input_resumes_parent_session_and_rejects_child_id() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         let dir = lh_core::sessions_directory(&fixture.root);
-        let _db = lh_core::bootstrap::open_session(
-            &dir,
-            &lh_core::SessionId::new(child_id).unwrap(),
-            lh_core::TimestampMs(1),
-        )
-        .await
-        .unwrap();
+        drop(
+            lh_core::bootstrap::open_session(
+                &dir,
+                &lh_core::SessionId::new(child_id).unwrap(),
+                lh_core::TimestampMs(1),
+            )
+            .await
+            .unwrap(),
+        );
         let parent_col = lh_core::SessionId::new(session_id).unwrap();
         let child_db_path = dir.join(format!("{child_id}.db"));
         assert!(child_db_path.exists());
@@ -543,22 +563,26 @@ fn exec_ask_returns_needs_input_resumes_parent_session_and_rejects_child_id() {
         .unwrap();
         assert_eq!(ro.metadata().await.unwrap().parent, None);
         drop(ro);
-        let sql_out = Command::new("python3")
-            .args([
-                "-c",
-                "import sqlite3, sys; c=sqlite3.connect(sys.argv[1]); c.execute('UPDATE session_metadata SET parent_session_id = ?', (sys.argv[2],)); c.commit()",
-                child_db_path.to_str().unwrap(),
-                parent_col.as_str(),
-            ])
-            .output()
+        let raw = turso::Builder::new_local(child_db_path.to_str().unwrap())
+            .build()
+            .await
+            .unwrap()
+            .connect()
             .unwrap();
-        assert!(sql_out.status.success());
+        raw.execute(
+            "UPDATE session_metadata SET parent_session_id = ?",
+            [parent_col.as_str()],
+        )
+        .await
+        .unwrap();
+        drop(raw);
     });
 
     let rejected_child = fixture.run_exec(&["--json", "--session", child_id, "hi"], None, &[]);
     assert_eq!(rejected_child.status.code(), Some(2));
 }
 
+#[cfg(unix)]
 #[test]
 fn exec_interrupt_and_secret_redaction_work_cleanly() {
     let fixture = ExecFixture::new("interrupt-secret");
@@ -586,7 +610,8 @@ fn exec_interrupt_and_secret_redaction_work_cleanly() {
         .spawn()
         .unwrap();
 
-    thread::sleep(Duration::from_millis(350));
+    server.wait_for_request(Duration::from_secs(10));
+    thread::sleep(Duration::from_millis(50));
     unsafe {
         libc::kill(child.id() as libc::pid_t, libc::SIGINT);
     }

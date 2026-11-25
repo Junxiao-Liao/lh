@@ -648,20 +648,19 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     .join()
     .unwrap();
     let child_db_path = dir.join(format!("{child_id}.db"));
-    let sql_out = Command::new("python3")
-        .args([
-            "-c",
-            "import sqlite3, sys; c=sqlite3.connect(sys.argv[1], timeout=5); c.execute('UPDATE session_metadata SET parent_session_id = ?', (sys.argv[2],)); c.commit()",
-            child_db_path.to_str().unwrap(),
-            &session_id,
-        ])
-        .output()
+    let raw = turso::Builder::new_local(child_db_path.to_str().unwrap())
+        .build()
+        .await
+        .unwrap()
+        .connect()
         .unwrap();
-    assert!(
-        sql_out.status.success(),
-        "sqlite3 failed: {}",
-        String::from_utf8_lossy(&sql_out.stderr)
-    );
+    raw.execute(
+        "UPDATE session_metadata SET parent_session_id = ?",
+        [session_id.as_str()],
+    )
+    .await
+    .unwrap();
+    drop(raw);
     let child_refused = reattached
         .call(
             "session/load",

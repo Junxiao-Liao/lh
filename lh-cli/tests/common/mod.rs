@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 #![allow(dead_code)]
 
+#[cfg(unix)]
 pub mod pty;
 
 use std::collections::HashMap;

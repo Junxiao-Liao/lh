@@ -18,7 +18,7 @@ impl Pty {
     pub fn spawn(program: &str, args: &[&str], envs: &[(&str, &str)], cwd: &Path) -> io::Result<Pty> {
         let mut master: i32 = 0;
         let mut slave: i32 = 0;
-        let winsize = libc::winsize {
+        let mut winsize = libc::winsize {
             ws_row: 24,
             ws_col: 80,
             ws_xpixel: 0,
@@ -30,7 +30,7 @@ impl Pty {
                 &mut slave,
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
-                &winsize,
+                &raw mut winsize,
             )
         };
         if result != 0 {

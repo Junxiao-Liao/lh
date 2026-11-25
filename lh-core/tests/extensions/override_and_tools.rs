@@ -274,7 +274,13 @@ async fn copy_sync_diff_revert_and_fork_preserve_upstream_and_overrides() {
     git_run(&repo, &["add", "."]);
     git_run(&repo, &["commit", "-m", "v1"]);
 
-    let spec = format!("git:file://{}", repo.display());
+    let repo_url = repo.to_string_lossy().replace('\\', "/");
+    let prefix = if repo_url.starts_with('/') {
+        "git:file://"
+    } else {
+        "git:file:///"
+    };
+    let spec = format!("{prefix}{repo_url}");
     let user_db = fixture.user_db();
     let project_db = fixture.project_db();
     bootstrap::install_extension(
