@@ -48,13 +48,28 @@ impl LocalHttpServer {
                     Ok((mut stream, _)) => {
                         let handler = Arc::clone(&handler);
                         thread::spawn(move || {
+                            let _ = stream.set_nonblocking(false);
                             let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                            let mut buf = [0u8; 8192];
-                            let n = stream.read(&mut buf).unwrap_or(0);
-                            if n == 0 {
+                            let mut buf = Vec::new();
+                            let mut chunk = [0u8; 4096];
+                            loop {
+                                match stream.read(&mut chunk) {
+                                    Ok(0) => break,
+                                    Ok(n) => {
+                                        buf.extend_from_slice(&chunk[..n]);
+                                        if buf.windows(4).any(|window| window == b"\r\n\r\n") {
+                                            break;
+                                        }
+                                    }
+                                    Err(err)
+                                        if err.kind() == std::io::ErrorKind::Interrupted => {}
+                                    Err(_) => break,
+                                }
+                            }
+                            if buf.is_empty() {
                                 return;
                             }
-                            let text = String::from_utf8_lossy(&buf[..n]);
+                            let text = String::from_utf8_lossy(&buf);
                             let mut lines = text.lines();
                             let path = lines
                                 .next()

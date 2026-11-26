@@ -683,8 +683,8 @@ async fn a_pattern_argument_does_not_widen_the_grant_scope() {
         .unwrap()
         .join("lh-approval-outside.txt");
     let outside = outside.to_string_lossy().to_string();
-    let first_command = format!("grep foo {outside}");
-    let second_command = format!("grep foo {outside} {outside}.extra");
+    let first_command = format!("rg foo {outside}");
+    let second_command = format!("rg foo {outside} {outside}.extra");
     let stores = fixture.stores().await;
     let gate = fixture.configured_gate(&stores, ApprovalMode::AllowEdits).await;
     let reviewer = ScriptedReviewer::new(vec![
