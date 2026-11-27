@@ -22,26 +22,3 @@ pub fn validate(schema: &Json, value: &Json) -> Result<(), String> {
         Err(errors.join("; "))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn an_object_matching_the_schema_validates() {
-        let schema = json!({"type":"object","properties":{"count":{"type":"integer"}},"required":["count"]});
-        assert!(validate(&schema, &json!({"count": 3})).is_ok());
-        assert!(validate(&schema, &json!({"count": "three"})).is_err());
-        assert!(validate(&schema, &json!({})).is_err());
-    }
-
-    #[test]
-    fn prose_and_arrays_are_not_objects() {
-        assert!(parse_object("here is the answer").is_err());
-        assert!(parse_object("[1, 2]").is_err());
-        assert_eq!(parse_object(" {\"a\": 1} ").unwrap(), json!({"a": 1}));
-    }
-}

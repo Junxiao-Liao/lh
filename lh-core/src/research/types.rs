@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as DeError};
 
 pub use crate::session_events::{
-    ResearchDepth, ResearchRunId, ResearchRunState, ResearchSummary, StopReason,
+    ResearchDepth, ResearchRunId, ResearchRunState, StopReason,
 };
 use crate::store::{SessionId, TimestampMs};
 

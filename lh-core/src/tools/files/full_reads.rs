@@ -33,21 +33,3 @@ impl FullReads {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn a_recorded_full_read_reports_its_revision_until_replaced() {
-        let reads = FullReads::new();
-        assert_eq!(reads.revision(Path::new("/w/a")), None);
-        reads.record(Path::new("/w/a"), "r1");
-        assert_eq!(reads.revision(Path::new("/w/a")).as_deref(), Some("r1"));
-        reads.record(Path::new("/w/a"), "r2");
-        assert_eq!(reads.revision(Path::new("/w/a")).as_deref(), Some("r2"));
-        assert_eq!(reads.revision(Path::new("/w/b")), None);
-    }
-}

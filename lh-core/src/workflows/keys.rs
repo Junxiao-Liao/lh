@@ -64,30 +64,3 @@ pub fn config_keys() -> Vec<KeyEntry> {
         KeyEntry::of::<WorkflowsDefaultModelKey>(),
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn the_keys_parse_their_values() {
-        assert_eq!(
-            WorkflowsDefaultModelKey::parse("openrouter/m")
-                .map(|reference| reference.as_str().to_owned()),
-            Some("openrouter/m".to_owned())
-        );
-        assert!(WorkflowsDefaultModelKey::parse("claude").is_none());
-        assert_eq!(WorkflowsBackendKey::parse("lh"), Some(BackendName::Lh));
-        assert_eq!(
-            WorkflowsBackendKey::parse("codex"),
-            Some(BackendName::External("codex".to_owned()))
-        );
-        assert!(WorkflowsBackendKey::parse("bad.name").is_none());
-        assert_eq!(WorkflowsBackendKey::resolve(&Configuration::default()), None);
-        let keys = config_keys();
-        let names: Vec<&str> = keys.iter().map(|entry| entry.name()).collect();
-        assert_eq!(names, ["workflows.backend", "workflows.default_model"]);
-    }
-}

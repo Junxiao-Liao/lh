@@ -220,28 +220,3 @@ fn is_tracking_param(key: &str) -> bool {
             "fbclid" | "gclid" | "mc_cid" | "mc_eid" | "ref" | "ref_src"
         )
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn canonicalize_url_normalizes_host_tracking_and_fragment() {
-        assert_eq!(
-            canonicalize_url("HTTPS://WWW.Example.COM:443/docs/a/?utm_source=x&b=2&a=1#top"),
-            "https://example.com/docs/a?a=1&b=2"
-        );
-    }
-
-    #[test]
-    fn passage_ids_are_content_addressed_and_deduplicated() {
-        let a = derive_passage_id("https://example.com/a", "Hello   world");
-        let b = derive_passage_id("https://example.com/a", "hello world");
-        let c = derive_passage_id("https://example.com/a", "different excerpt");
-        assert_eq!(a, b);
-        assert_ne!(a, c);
-        assert!(a.as_str().starts_with("p-"));
-    }
-}

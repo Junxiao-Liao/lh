@@ -50,17 +50,3 @@ impl std::error::Error for AutoStudyError {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_study_choice_round_trips_and_defaults_to_ask() {
-        assert_eq!(AutoStudy::default(), AutoStudy::Ask);
-        for choice in [AutoStudy::Ask, AutoStudy::Never] {
-            assert_eq!(AutoStudy::parse(choice.as_str()), Some(choice));
-        }
-        assert_eq!(AutoStudy::parse("sometimes"), None);
-    }
-}

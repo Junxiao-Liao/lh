@@ -11,13 +11,9 @@ mod strings;
 
 pub use config_keys::{config_keys, extension_config_key_name};
 pub use error::ExtensionError;
-pub use install::{
-    CopyResult, GitSource, InstallError, InstallRecord, InstallScope, InstallSource,
-    InstallSourceKind, InstallStore, ListedExtension, ScaffoldFile, ScaffoldPlan, SyncEntry,
-    VerifyReport,
-};
+pub use install::{CopyResult, GitSource, InstallError, InstallRecord, InstallScope, InstallSource, InstallSourceKind, InstallStore, ListedExtension, ScaffoldFile, ScaffoldPlan, SyncEntry, VerifyReport};
 pub use loader::{FailClosedTrust, LoadedExtension, LoadedExtensions, TrustDecider};
-pub use manifest::{ConfigKeyDecl, SecretDecl, TrustRecord};
+pub use manifest::{ConfigKeyDecl, SecretDecl};
 pub use tool::ExtensionManagerTool;
 
 pub(crate) use loader::load;

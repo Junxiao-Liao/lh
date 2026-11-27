@@ -160,30 +160,3 @@ impl Answerer for AcpAnswerer {
             .map_err(|_| AnswerError::new("acp permission request dropped"))?
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn option_ids_enforce_offered_scopes_and_fail_closed() {
-        let scopes = [GrantScope::Once, GrantScope::Session];
-        assert_eq!(
-            answer_from_option_id(&scopes, OPTION_ALLOW_ONCE),
-            Answer::Once
-        );
-        assert_eq!(
-            answer_from_option_id(&scopes, OPTION_ALLOW_SESSION),
-            Answer::Forever(StoredGrantScope::Session)
-        );
-        assert_eq!(
-            answer_from_option_id(&scopes, OPTION_ALLOW_PROJECT),
-            Answer::Reject
-        );
-        assert_eq!(
-            answer_from_option_id(&scopes, OPTION_REJECT_ONCE),
-            Answer::Reject
-        );
-        assert_eq!(answer_from_option_id(&scopes, "unknown"), Answer::Reject);
-    }
-}

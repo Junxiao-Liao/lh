@@ -6,6 +6,6 @@ mod report_projection;
 pub(super) mod strings;
 mod turn;
 
-pub use client::{ExternalTurnOutput, ExternalTurnRequest, run_turn};
-pub use entry::{ExternalEntry, external_entries, external_entry, has_external_keys};
+pub use client::{ExternalTurnRequest, run_turn};
+pub use entry::{ExternalEntry, external_entry};
 pub use keys::{EXTERNAL_PREFIX, SubagentsBackendKey};

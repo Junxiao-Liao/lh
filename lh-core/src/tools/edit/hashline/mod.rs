@@ -8,8 +8,8 @@ mod tag;
 
 pub use guards::{GuardFailure, check};
 pub use mismatch::{apply_message, guard_message};
-pub use patch_apply::{ApplyError, apply};
-pub use patch_parse::{Op, ParseError, Patch, Section, parse};
-pub use read_format::{MAX_COLUMN_BYTES, format_body, format_context};
-pub use snapshots::{EditSnapshots, Snapshot};
+pub use patch_apply::apply;
+pub use patch_parse::{Section, parse};
+pub use read_format::format_body;
+pub use snapshots::EditSnapshots;
 pub use tag::tag;

@@ -50,36 +50,3 @@ impl SseParser {
         Some(event)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn events_split_on_blank_lines_and_join_data() {
-        let mut parser = SseParser::default();
-        let events = parser.push("event: message\ndata: {\"a\":1}\n\ndata: second\n\n");
-        assert_eq!(events.len(), 2);
-        assert_eq!(events[0].event.as_deref(), Some("message"));
-        assert_eq!(events[0].data, "{\"a\":1}");
-        assert_eq!(events[1].data, "second");
-    }
-
-    #[test]
-    fn a_split_chunk_reassembles() {
-        let mut parser = SseParser::default();
-        assert!(parser.push("data: hel").is_empty());
-        let events = parser.push("lo\n\n");
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].data, "hello");
-    }
-
-    #[test]
-    fn multiline_data_joins_with_newlines() {
-        let mut parser = SseParser::default();
-        let events = parser.push("data: line1\ndata: line2\n\n");
-        assert_eq!(events[0].data, "line1\nline2");
-    }
-}

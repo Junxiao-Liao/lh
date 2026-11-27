@@ -9,13 +9,9 @@ use super::{
 };
 
 #[cfg(unix)]
-pub(crate) use unix_platform::{
-    ProcessTree, configure_command, is_process_alive, signaled_exit,
-};
+pub(crate) use unix_platform::{ProcessTree, configure_command, signaled_exit};
 #[cfg(windows)]
-pub(crate) use windows_platform::{
-    ProcessTree, configure_command, is_process_alive, signaled_exit,
-};
+pub(crate) use windows_platform::{ProcessTree, configure_command, signaled_exit};
 
 pub fn verify_platform_shell() -> Result<(), PlatformShellError> {
     #[cfg(not(windows))]
@@ -105,33 +101,6 @@ mod unix_platform {
             None => RawExit::Unobserved,
         }
     }
-
-    #[cfg(target_os = "linux")]
-    fn is_zombie(pid: u32) -> bool {
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-            return false;
-        };
-        let Some(end) = stat.rfind(')') else {
-            return false;
-        };
-        stat[end + 1..]
-            .trim_start()
-            .chars()
-            .next()
-            .is_some_and(|state| matches!(state, 'Z' | 'X'))
-    }
-
-    pub(crate) fn is_process_alive(pid: u32) -> bool {
-        if pid == 0 {
-            return false;
-        }
-        let alive = unsafe { libc::kill(pid as i32, 0) == 0 };
-        #[cfg(target_os = "linux")]
-        if alive && is_zombie(pid) {
-            return false;
-        }
-        alive
-    }
 }
 
 #[cfg(windows)]
@@ -142,17 +111,14 @@ mod windows_platform {
     };
 
     use windows_sys::Win32::{
-        Foundation::{HANDLE, WAIT_TIMEOUT},
+        Foundation::HANDLE,
         System::{
             JobObjects::{
                 AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
                 JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
                 SetInformationJobObject, TerminateJobObject,
             },
-            Threading::{
-                CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenProcess, PROCESS_SYNCHRONIZE,
-                WaitForSingleObject,
-            },
+            Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED},
         },
     };
 
@@ -220,39 +186,5 @@ mod windows_platform {
 
     pub(crate) fn signaled_exit(_: &ExitStatus) -> RawExit {
         RawExit::Unobserved
-    }
-
-    pub(crate) fn is_process_alive(pid: u32) -> bool {
-        if pid == 0 {
-            return false;
-        }
-        let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
-        if handle.is_null() {
-            return false;
-        }
-        let owned = unsafe { OwnedHandle::from_raw_handle(handle) };
-        unsafe { WaitForSingleObject(owned.as_raw_handle(), 0) == WAIT_TIMEOUT }
-    }
-}
-
-pub fn check_process_alive(pid: u32) -> bool {
-    is_process_alive(pid)
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn current_process_reports_alive_and_zero_reports_dead() {
-        assert!(is_process_alive(std::process::id()));
-        assert!(!is_process_alive(0));
-    }
-
-    #[test]
-    fn process_tree_initializes_on_the_host_platform() {
-        assert!(ProcessTree::new().is_ok());
     }
 }

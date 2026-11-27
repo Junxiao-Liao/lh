@@ -19,8 +19,8 @@ pub use listing::SessionListing;
 pub use ownership::SessionOwnership;
 pub use read_only::ReadOnlySession;
 pub use store::{Session, SessionMetadata};
-pub use title::{TITLE_LIMIT, derived_title, ensure_title};
-pub use usage_store::{RequestUsage, RequestUsages};
+pub use title::{TITLE_LIMIT, ensure_title};
+pub use usage_store::RequestUsages;
 pub use usage_totals::{KindTotals, UsageTotals, usage_totals};
 
 pub(crate) use children::{ChildAssembly, ChildDatabaseOpener, ChildRegistry, ChildSlots};

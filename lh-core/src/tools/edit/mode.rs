@@ -66,25 +66,3 @@ impl EditModeKey {
 pub fn config_keys() -> Vec<KeyEntry> {
     vec![KeyEntry::of::<EditModeKey>()]
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn every_mode_round_trips_through_its_stored_name() {
-        for mode in [
-            EditMode::Exact,
-            EditMode::Hashline,
-            EditMode::SearchReplace,
-            EditMode::Patch,
-            EditMode::Lazy,
-        ] {
-            assert_eq!(EditMode::parse(mode.as_str()), Some(mode));
-        }
-        assert_eq!(EditMode::parse("turbo"), None);
-        assert_eq!(EditMode::default(), EditMode::Exact);
-    }
-}

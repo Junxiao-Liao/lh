@@ -52,25 +52,3 @@ pub fn parse_arguments(arguments: &str) -> Result<WriteArguments, ArgumentError>
         .to_owned();
     Ok(WriteArguments { path, content })
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn path_and_content_parse_and_empty_content_is_allowed() {
-        let arguments = parse_arguments(r#"{"path":"a","content":""}"#).unwrap();
-        assert_eq!(arguments.path, "a");
-        assert_eq!(arguments.content, "");
-    }
-
-    #[test]
-    fn invalid_arguments_are_refused() {
-        assert!(parse_arguments("not json").is_err());
-        assert!(parse_arguments(r#"{"path":"a"}"#).is_err());
-        assert!(parse_arguments(r#"{"content":"x"}"#).is_err());
-        assert!(parse_arguments(r#"{"path":"a","content":"x","extra":1}"#).is_err());
-    }
-}

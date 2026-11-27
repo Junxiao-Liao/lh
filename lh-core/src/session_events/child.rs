@@ -54,20 +54,3 @@ pub struct ChildSummary {
     pub state: TaskState,
     pub model: String,
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn stored_values_are_protocol_words() {
-        assert_eq!(
-            serde_json::to_string(&ChildDisposition::Foreground).unwrap(),
-            "\"foreground\""
-        );
-        assert_eq!(ChildDisposition::parse("background"), Some(ChildDisposition::Background));
-        assert_eq!(ChildDisposition::parse("monitor"), None);
-    }
-}

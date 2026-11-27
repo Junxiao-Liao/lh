@@ -49,36 +49,3 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     (year + i64::from(month <= 2), month, day)
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn known_timestamps_render_their_utc_dates() {
-        assert_eq!(calendar_date(TimestampMs(0)), "1970-01-01");
-        assert_eq!(calendar_date(TimestampMs(-1)), "1969-12-31");
-        assert_eq!(calendar_date(TimestampMs(951_782_400_000)), "2000-02-29");
-        assert_eq!(calendar_date(TimestampMs(1_763_424_000_000)), "2025-11-18");
-        assert_eq!(calendar_date(TimestampMs(1_794_960_000_000)), "2026-11-18");
-        assert_eq!(calendar_date(TimestampMs(86_399_999)), "1970-01-01");
-        assert_eq!(calendar_date(TimestampMs(86_400_000)), "1970-01-02");
-    }
-
-    #[test]
-    fn date_validation_accepts_real_dates_and_rejects_the_rest() {
-        assert!(valid_date("2026-04-12"));
-        assert!(valid_date("2000-02-29"));
-        assert!(valid_date("1970-01-01"));
-        assert!(!valid_date("2026-02-29"));
-        assert!(!valid_date("2026-13-01"));
-        assert!(!valid_date("2026-04-31"));
-        assert!(!valid_date("2026-04-00"));
-        assert!(!valid_date("2026-4-12"));
-        assert!(!valid_date("2026/04/12"));
-        assert!(!valid_date("yesterday"));
-        assert!(!valid_date(""));
-    }
-}

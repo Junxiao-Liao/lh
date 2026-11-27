@@ -28,28 +28,25 @@ mod static_gate;
 mod strings;
 mod verdict;
 
-pub use action::{
-    Action, CommandAction, EgressAction, ExecutionLocation, ExternalPermissionAction,
-    MemoryWriteAction, PathReadAction, PathWriteAction, SubagentSpawnAction, SubagentWriteAction,
-    WorkflowFanoutAction, WorkflowScriptAction,
-};
+pub use action::{Action, CommandAction, EgressAction, ExecutionLocation, ExternalPermissionAction, MemoryWriteAction, PathReadAction, PathWriteAction, SubagentSpawnAction, SubagentWriteAction, WorkflowFanoutAction, WorkflowScriptAction};
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub use approver::Approver;
 pub use child_policy::ToolPolicy;
 pub use auto_study::{AutoStudy, AutoStudyError, AutoStudyStore};
 pub use decision_reviewer::DecisionReviewer;
-pub use decisions::{ApprovalDecision, ApprovalDecisions, NewApprovalDecision};
 pub use error::{ApprovalError, ProjectGrantError};
 pub use gate::ApprovalGate;
-pub use grant_key::{GrantKey, GrantRecord};
+pub use grant_key::GrantRecord;
 pub use grants::{GrantColumns, GrantId, GrantKind, GrantRow, ProjectGrantStore, SessionGrants};
 pub use mode::{ApprovalMode, ApprovalModeKey};
 pub use model_reviewer::ModelReviewer;
 pub use path_resolution::resolve as resolve_path;
 pub use reviewer::{FailClosedReviewer, ReviewError, ReviewRequest, Reviewer};
 pub use reviewer_keys::{ReviewerEffortKey, ReviewerModelKey};
-pub use shell_kind::ShellKind;
-pub use verdict::{AllowBasis, Decision, GrantScope, StoredGrantScope, Verdict, VerdictKind};
+
+#[cfg(feature = "sandbox")]
+pub use verdict::AllowBasis;
+pub use verdict::{Decision, GrantScope, StoredGrantScope, Verdict, VerdictKind};
 
 pub(crate) use decisions::register as register_decisions;
 pub(crate) use grants::register_session;

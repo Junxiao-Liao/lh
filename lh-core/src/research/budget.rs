@@ -42,10 +42,6 @@ impl BudgetSnapshot {
         self.exploration_limit.saturating_sub(self.tokens_spent)
     }
 
-    pub fn total_remaining(&self) -> u64 {
-        self.total_budget.saturating_sub(self.tokens_spent)
-    }
-
     pub fn exploration_exhausted(&self) -> bool {
         self.tokens_spent >= self.exploration_limit || self.tool_calls >= self.max_tool_calls
     }
@@ -72,36 +68,5 @@ pub fn charge_tokens(
             let output_est = response_text.map(estimate_text_tokens).unwrap_or(0);
             (input_est.saturating_add(output_est).max(1), true)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use crate::store::TimestampMs;
-
-    use super::*;
-    use crate::research::types::StepState;
-
-    #[test]
-    fn budget_splits_exploration_and_synthesis_reserve() {
-        let steps = vec![StepRecord {
-            step_key: "plan:init".to_owned(),
-            phase: "plan".to_owned(),
-            round_index: 0,
-            state: StepState::Completed,
-            tokens_spent: 8_500,
-            tokens_estimated: false,
-            tool_calls: 2,
-            result_payload: None,
-            created_at: TimestampMs(1),
-        }];
-        let snapshot = BudgetSnapshot::from_steps(10_000, 15, 20, &steps);
-        assert_eq!(snapshot.reserve_tokens, 1_500);
-        assert_eq!(snapshot.exploration_limit, 8_500);
-        assert!(snapshot.exploration_exhausted());
-        assert!(snapshot.reserve_available());
-        assert_eq!(snapshot.total_remaining(), 1_500);
     }
 }

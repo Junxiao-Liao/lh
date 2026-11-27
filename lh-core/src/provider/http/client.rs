@@ -287,20 +287,3 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> Option<i64> {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     Some(era * 146_097 + doe - 719_468)
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn parses_retry_after_seconds_and_http_date() {
-        let now = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        assert_eq!(parse_retry_after_ms("3", now), Some(3000));
-        assert_eq!(parse_retry_after_ms("0", now), Some(0));
-        let date = parse_retry_after_ms("Tue, 14 Nov 2023 22:13:30 GMT", now);
-        assert_eq!(date, Some(10_000));
-        assert_eq!(parse_retry_after_ms("invalid", now), None);
-    }
-}

@@ -8,8 +8,6 @@ mod types;
 
 pub use error::LiveContextError;
 pub use reason::ContextReason;
-pub use sequence::ContextSeq;
 pub use store::LiveContexts;
-pub use types::LiveContext;
 
 pub(crate) use orm::register;

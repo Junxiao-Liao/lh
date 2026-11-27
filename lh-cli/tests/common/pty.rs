@@ -117,10 +117,6 @@ impl Pty {
         String::from_utf8_lossy(&output).to_string()
     }
 
-    pub fn pid(&self) -> u32 {
-        self.child.id()
-    }
-
     pub fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();

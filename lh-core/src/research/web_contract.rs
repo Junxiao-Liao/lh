@@ -141,30 +141,3 @@ pub fn extract_read_result(
         text: body,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn search_and_fetch_contracts_parse_valid_with_extra_metadata_and_reject_malformed() {
-        let search = parse_search_response(
-            "web_search",
-            r#"{"scope":"web","exhaustive":false,"provider":"tavily","query_time_ms":42,"results":[{"url":"https://a.test","title":"A","snippet":"S","content":"Full body"}]}"#,
-        )
-        .unwrap();
-        assert_eq!(search.results.len(), 1);
-        assert_eq!(search.results[0].content.as_deref(), Some("Full body"));
-        assert!(parse_search_response("web_search", r#"{"bad":true}"#).is_err());
-
-        let fetch = parse_fetch_response(
-            "web_fetch",
-            r#"{"final_url":"https://a.test","status":200,"content_type":"text/plain","complete":true,"text":"body","usage":{"credits":1}}"#,
-        )
-        .unwrap();
-        assert_eq!(fetch.status, 200);
-        assert!(parse_fetch_response("web_fetch", r#"{"final_url":"","status":200,"content_type":"text/plain","complete":true,"text":"x"}"#).is_err());
-    }
-}

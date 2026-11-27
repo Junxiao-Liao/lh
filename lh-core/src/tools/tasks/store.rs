@@ -140,24 +140,6 @@ impl TaskStore {
         Ok(())
     }
 
-    pub async fn set_output_path(
-        &self,
-        task_id: &TaskId,
-        output_path: &str,
-    ) -> Result<(), BackgroundTaskError> {
-        let mut db = self.database.db();
-        BackgroundTaskRow::filter_by_task_id(task_id.as_str())
-            .update()
-            .output_path(Some(output_path.to_owned()))
-            .exec(&mut db)
-            .await
-            .map_err(failure::<BackgroundTaskError>(
-                self.database.path(),
-                t!(OPERATION_UPDATE_TASK).to_string(),
-            ))?;
-        Ok(())
-    }
-
     pub async fn mark_stall_notified(&self, task_id: &TaskId) -> Result<(), BackgroundTaskError> {
         let mut db = self.database.db();
         BackgroundTaskRow::filter_by_task_id(task_id.as_str())

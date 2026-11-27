@@ -9,7 +9,7 @@ use crate::{
     store::{SessionDatabase, TimestampMs, failure},
     tools::approval::{
         error::ApprovalError,
-        strings::{OPERATION_LIST_APPROVAL_DECISIONS, OPERATION_RECORD_APPROVAL_DECISION},
+        strings::OPERATION_RECORD_APPROVAL_DECISION,
     },
 };
 
@@ -50,14 +50,6 @@ impl ApprovalDecisions {
                 t!(OPERATION_RECORD_APPROVAL_DECISION).to_string(),
             ))
     }
-
-    pub async fn decisions(&self) -> Result<Vec<ApprovalDecision>, ApprovalError> {
-        let mut db = self.database.db();
-        list(&mut db).await.map_err(failure::<ApprovalError>(
-            self.database.path(),
-            t!(OPERATION_LIST_APPROVAL_DECISIONS).to_string(),
-        ))
-    }
 }
 
 async fn insert(
@@ -87,14 +79,6 @@ async fn insert(
     .exec(db)
     .await?;
     Ok(row.into())
-}
-
-async fn list(db: &mut toasty::Db) -> toasty::Result<Vec<ApprovalDecision>> {
-    let rows = ApprovalDecisionRow::all()
-        .order_by(ApprovalDecisionRow::fields().decision_seq().asc())
-        .exec(db)
-        .await?;
-    Ok(rows.into_iter().map(Into::into).collect())
 }
 
 fn unknown(field: &str, value: &str) -> toasty::Error {

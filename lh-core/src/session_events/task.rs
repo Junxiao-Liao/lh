@@ -108,34 +108,3 @@ pub struct TaskSummary {
     pub state: TaskState,
     pub exit_code: Option<i32>,
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn task_ids_validate_and_round_trip() {
-        let id = TaskId::new("task-7").unwrap();
-        assert_eq!(id.as_str(), "task-7");
-        assert!(TaskId::new("bad id").is_err());
-        let payload = serde_json::to_string(&id).unwrap();
-        assert_eq!(payload, "\"task-7\"");
-        assert_eq!(serde_json::from_str::<TaskId>(&payload).unwrap(), id);
-    }
-
-    #[test]
-    fn stored_values_are_protocol_words() {
-        assert_eq!(
-            serde_json::to_string(&TaskDisposition::Monitor).unwrap(),
-            "\"monitor\""
-        );
-        assert_eq!(serde_json::to_string(&TaskState::Queued).unwrap(), "\"queued\"");
-        assert!(serde_json::from_str::<TaskState>("\"exploded\"").is_err());
-        assert!(TaskState::Running.is_active());
-        assert!(TaskState::Queued.is_active());
-        assert!(!TaskState::Completed.is_active());
-        assert!(!TaskState::Interrupted.is_active());
-    }
-}

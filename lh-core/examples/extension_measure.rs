@@ -6,10 +6,7 @@ use std::{
     time::Instant,
 };
 
-use lh_core::{
-    FailClosedTrust, TimestampMs, bootstrap,
-    testing::extensions::lua::EffectHandler,
-};
+use lh_core::{EffectHandler, FailClosedTrust, TimestampMs, bootstrap, ensure_state_tree};
 use serde_json::{Value as Json, json};
 
 const MANIFEST: &str =
@@ -35,7 +32,7 @@ async fn main() {
     fs::create_dir_all(&extension).unwrap();
     fs::write(extension.join("extension.toml"), MANIFEST).unwrap();
     fs::write(extension.join("main.lua"), ENTRY).unwrap();
-    lh_core::testing::project_state::ensure_state_tree(&root).unwrap();
+    ensure_state_tree(&root).unwrap();
 
     let project = bootstrap::open_project_database(&root);
     let interrupt = Arc::new(AtomicBool::new(false));

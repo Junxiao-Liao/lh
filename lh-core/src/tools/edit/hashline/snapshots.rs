@@ -126,36 +126,3 @@ fn evict(state: &mut State) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn a_read_snapshot_carries_its_seen_lines_and_a_write_replaces_it() {
-        let snapshots = EditSnapshots::new();
-        let path = Path::new("/w/a");
-        let value = snapshots.record_read(path, "one\ntwo\n", BTreeSet::from([1]));
-        let head = snapshots.head(path).unwrap();
-        assert_eq!(head.tag, value);
-        assert_eq!(head.seen, Some(BTreeSet::from([1])));
-        snapshots.record_seen(path, &value, &[2]);
-        assert_eq!(
-            snapshots.head(path).unwrap().seen,
-            Some(BTreeSet::from([1, 2]))
-        );
-        snapshots.record_seen(path, "0000", &[3]);
-        assert_eq!(
-            snapshots.head(path).unwrap().seen,
-            Some(BTreeSet::from([1, 2]))
-        );
-        let written = snapshots.record_write(path, "one\ntwo\nthree\n", None);
-        let head = snapshots.head(path).unwrap();
-        assert_eq!(head.tag, written);
-        assert_eq!(head.seen, None);
-        snapshots.invalidate(path);
-        assert!(snapshots.head(path).is_none());
-    }
-}

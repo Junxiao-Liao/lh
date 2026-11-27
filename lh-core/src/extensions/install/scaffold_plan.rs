@@ -38,33 +38,3 @@ pub fn plan_scaffold(
         ],
     })
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use std::path::Path;
-
-    use crate::extensions::manifest;
-
-    use super::plan_scaffold;
-
-    #[test]
-    fn scaffold_plan_generates_a_valid_manifest_and_lua_entry() {
-        let plan = plan_scaffold(Path::new("/tmp/my-tool"), None).unwrap();
-        assert_eq!(plan.name, "my-tool");
-        assert_eq!(plan.files.len(), 2);
-        let parsed = manifest::parse(&plan.files[0].contents).unwrap();
-        assert_eq!(parsed.name, "my-tool");
-        assert_eq!(parsed.entry, "main.lua");
-        assert_eq!(parsed.kinds, vec![manifest::Kind::Tool]);
-        assert!(parsed.primitives.is_empty());
-        assert!(plan.files[1].contents.contains("register_tool("));
-    }
-
-    #[test]
-    fn scaffold_plan_rejects_invalid_directory_names() {
-        assert!(plan_scaffold(Path::new("/tmp/.hidden"), None).is_err());
-        assert!(plan_scaffold(Path::new("/tmp/bad name"), None).is_err());
-    }
-}

@@ -11,10 +11,7 @@ mod watchdog;
 
 pub use error::BackgroundTaskError;
 pub use notification::is_task_notification;
-pub use registry::{
-    BackgroundStart, ForegroundHandle, ForegroundStart, TaskQuery, TaskRegistry, TaskStart,
-    current_timestamp,
-};
-pub use store::{TaskRecord, TaskStore};
+pub use registry::{BackgroundStart, ForegroundStart, TaskQuery, TaskRegistry, TaskStart, current_timestamp};
+pub use store::TaskRecord;
 
 pub(crate) use orm::register;

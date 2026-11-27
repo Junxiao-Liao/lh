@@ -58,33 +58,3 @@ fn cut_at_char_boundary(line: &str, limit: usize) -> &str {
     }
     &line[..end]
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn numbered_rows_record_seen_lines_and_cuts_do_not() {
-        let wide = "x".repeat(600);
-        let lines = vec!["one", wide.as_str(), "three"];
-        let (text, seen) = format_body("a.txt", "AB12", &lines, 5);
-        assert!(text.starts_with("[a.txt#AB12]\n5:one\n"));
-        assert!(text.contains("6:"));
-        assert!(text.contains("...\n"));
-        assert!(text.ends_with("7:three\n"));
-        assert_eq!(seen, BTreeSet::from([5, 7]));
-    }
-
-    #[test]
-    fn context_reveals_numbered_neighbors_of_each_anchor() {
-        let lines: Vec<String> = (1..=20).map(|n| format!("line {n}")).collect();
-        let borrowed: Vec<&str> = lines.iter().map(String::as_str).collect();
-        let text = format_context(&borrowed, &[10]);
-        assert!(text.contains("7:line 7\n"));
-        assert!(text.contains("10:line 10\n"));
-        assert!(text.contains("13:line 13\n"));
-        assert!(!text.contains("6:line 6"));
-    }
-}

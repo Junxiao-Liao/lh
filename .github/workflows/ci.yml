@@ -31,8 +31,10 @@ jobs:
           cache-on-failure: true
       - name: Clippy slim workspace
         run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/slim --all-targets -- -D warnings
-      - name: Test slim workspace
-        run: cargo test --locked --profile ci -p lh-core -p lh-cli --features lh-cli/slim
+      - name: Enforce zero comments and no unit tests
+        run: cargo test --locked --profile ci -p lh-core --test no_comments
+      - name: Core feature E2E tests
+        run: cargo test --locked --profile ci -p lh-cli --features slim --tests
 
   bundled-linux:
     name: Bundled (Linux)
@@ -50,11 +52,6 @@ jobs:
           cache-on-failure: true
       - name: Clippy bundled workspace
         run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/bundled --all-targets -- -D warnings
-      - name: Test sandbox logic and approval modes
-        run: |
-          cargo test --locked --profile ci -p lh-core --features sandbox --lib sandbox::
-          cargo test --locked --profile ci -p lh-core --features sandbox --test approval
-          cargo test --locked --profile ci -p lh-cli --features bundled --test mode_cycle
 
   release-matrix:
     name: Release (${{ matrix.name }})
@@ -109,18 +106,15 @@ jobs:
       - name: Clippy slim workspace
         if: matrix.variant == 'slim'
         run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/slim --all-targets -- -D warnings
-      - name: Test slim workspace
+      - name: Enforce zero comments and no unit tests
         if: matrix.variant == 'slim'
-        run: cargo test --locked --profile ci -p lh-core -p lh-cli --features lh-cli/slim
+        run: cargo test --locked --profile ci -p lh-core --test no_comments
+      - name: Core feature E2E tests
+        if: matrix.variant == 'slim'
+        run: cargo test --locked --profile ci -p lh-cli --features slim --tests
       - name: Clippy bundled workspace
         if: matrix.variant == 'bundled'
         run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/bundled --all-targets -- -D warnings
-      - name: Test sandbox logic and approval modes
-        if: matrix.variant == 'bundled'
-        run: |
-          cargo test --locked --profile ci -p lh-core --features sandbox --lib sandbox::
-          cargo test --locked --profile ci -p lh-core --features sandbox --test approval
-          cargo test --locked --profile ci -p lh-cli --features bundled --test mode_cycle
       - name: Build release binary
         run: cargo build --locked --release -p lh-cli --features ${{ matrix.variant }}
       - name: Package tar.gz

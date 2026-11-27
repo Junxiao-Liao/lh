@@ -80,11 +80,6 @@ impl ApprovalGate {
         }
     }
 
-    pub fn with_shell(mut self, shell: ShellKind) -> Self {
-        self.shell = shell;
-        self
-    }
-
     pub fn with_reviewer(mut self, reviewer: Arc<dyn Reviewer>) -> Self {
         self.reviewer = reviewer;
         self

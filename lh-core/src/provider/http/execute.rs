@@ -17,17 +17,6 @@ pub struct StreamControl<'a> {
     pub cancel: &'a AtomicBool,
 }
 
-pub fn execute(
-    http: &HttpClient,
-    format: &dyn WireFormat,
-    provider: &str,
-    request: &HttpRequest,
-    policy: RetryPolicy,
-) -> Result<ModelResponse, ProviderError> {
-    let never = AtomicBool::new(false);
-    execute_with_cancel(http, format, provider, request, policy, &never)
-}
-
 pub fn execute_with_cancel(
     http: &HttpClient,
     format: &dyn WireFormat,

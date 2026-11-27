@@ -169,20 +169,3 @@ pub fn parse_judge_reply(raw: &str) -> Result<Vec<(usize, CitationVerdictKind, S
     }
     Ok(parsed)
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn parses_fenced_json_and_rejects_empty_plan() {
-        let plan = parse_plan_reply(
-            "```json\n{\"outline\":[\"Overview\"],\"gaps\":[{\"id\":\"g1\",\"description\":\"Find facts\",\"priority\":1}]}\n```",
-        )
-        .unwrap();
-        assert_eq!(plan.gaps.len(), 1);
-        assert!(parse_plan_reply("{\"outline\":[],\"gaps\":[]}").is_err());
-    }
-}

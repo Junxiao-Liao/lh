@@ -17,7 +17,7 @@ mod subtask;
 
 pub use completed_turn::CompletedTurn;
 pub use compaction_pass::CompactionOutcome;
-pub use context::{ContextReason, ContextSeq, LiveContext, LiveContextError, LiveContexts};
+
 pub use engine::{ExtensionRequest, SessionCapabilities};
 pub use error::TurnLoopError;
 pub use interrupt::Interrupt;

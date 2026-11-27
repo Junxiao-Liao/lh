@@ -8,11 +8,13 @@ mod strings;
 mod text;
 mod write_locks;
 
-pub use diff::{LineRun, line_runs, unified_diff};
+pub use diff::{line_runs, unified_diff};
 pub use file_access::{FileAccess, HostFileAccess};
 pub use full_reads::FullReads;
 pub use kind::{FileKind, ImageFormat, sniff};
-pub use reading::{MAX_FILE_BYTES, ReadFailure, read_bytes};
+pub use reading::ReadFailure;
 pub use revision::revision;
-pub use text::{FileText, Newline, encode, lines, normalize};
+pub use text::{FileText, encode, lines, normalize};
 pub use write_locks::PathWriteLocks;
+#[cfg(feature = "sandbox")]
+pub use reading::MAX_FILE_BYTES;

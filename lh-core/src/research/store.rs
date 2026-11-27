@@ -1,6 +1,6 @@
 use rust_i18n::t;
 
-use crate::store::{SessionId, TimestampMs, failure};
+use crate::store::{SessionId, failure};
 
 use super::{
     citation_check::ATTRIBUTION_NOTE,
@@ -477,21 +477,6 @@ impl ResearchStore {
             claims,
             attribution_note: ATTRIBUTION_NOTE.to_owned(),
         }))
-    }
-
-    pub async fn reconcile_interrupted(&self, now: TimestampMs) -> Result<bool, ResearchError> {
-        let Some(mut run) = self.run().await? else {
-            return Ok(false);
-        };
-        if run.state != ResearchRunState::Running {
-            return Ok(false);
-        }
-        run.state = ResearchRunState::Interrupted;
-        run.stop_reason = Some(StopReason::Interrupted);
-        run.updated_at = now;
-        run.ended_at = Some(now);
-        self.update_run(&run).await?;
-        Ok(true)
     }
 }
 

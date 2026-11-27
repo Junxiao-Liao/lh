@@ -30,14 +30,6 @@ uuid = { version = "1", features = ["v4"] }
 [features]
 sandbox = ["dep:microsandbox"]
 
-[dev-dependencies]
-base64 = "0.22"
-jsonwebtoken = "9"
-rand = "0.8"
-rsa = { version = "0.9", features = ["pem"] }
-turso = "0.7"
-url = "2"
-
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
@@ -47,28 +39,6 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_JobObjects",
     "Win32_System_Threading",
 ] }
-
-[[test]]
-name = "file_tools"
-path = "tests/file_tools/main.rs"
-
-[[test]]
-name = "external_agents"
-path = "tests/external_agents/main.rs"
-harness = false
-
-[[test]]
-name = "session_ownership"
-path = "tests/session_ownership/main.rs"
-harness = false
-
-[[test]]
-name = "extensions"
-path = "tests/extensions/main.rs"
-
-[[test]]
-name = "providers"
-path = "tests/providers/main.rs"
 
 [lints]
 workspace = true

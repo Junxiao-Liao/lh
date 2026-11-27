@@ -3,12 +3,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn workspace_rust_files() -> Vec<PathBuf> {
+fn workspace_root() -> PathBuf {
     let core_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let workspace_root = core_dir.parent().expect("workspace root");
+    core_dir.parent().expect("workspace root").to_path_buf()
+}
+
+fn workspace_rust_files() -> Vec<PathBuf> {
+    let root = workspace_root();
     let mut files = Vec::new();
     for member in ["lh-core", "lh-cli"] {
-        collect_rust_files(&workspace_root.join(member), &mut files);
+        collect_rust_files(&root.join(member), &mut files);
     }
     files.sort();
     files
@@ -120,6 +124,53 @@ fn skip_char_or_lifetime(text: &str, bytes: &[u8], quote_index: usize) -> usize 
     after
 }
 
+fn strip_strings(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if let Some((header_len, hashes)) = raw_string_start(bytes, index) {
+            let end = skip_raw_string(bytes, index + header_len, hashes);
+            for &b in &bytes[index..end] {
+                if b == b'\n' {
+                    out.push('\n');
+                }
+            }
+            index = end;
+            continue;
+        }
+        if bytes[index] == b'"'
+            || ((bytes[index] == b'b' || bytes[index] == b'c')
+                && bytes.get(index + 1) == Some(&b'"')
+                && (index == 0 || !is_ident_continue(bytes[index - 1])))
+        {
+            let quote = if bytes[index] == b'"' { index } else { index + 1 };
+            let end = skip_quoted_string(bytes, quote);
+            for &b in &bytes[index..end] {
+                if b == b'\n' {
+                    out.push('\n');
+                }
+            }
+            index = end;
+            continue;
+        }
+        if bytes[index] == b'\'' {
+            let end = skip_char_or_lifetime(text, bytes, index);
+            for &b in &bytes[index..end] {
+                if b == b'\n' {
+                    out.push('\n');
+                }
+            }
+            index = end;
+            continue;
+        }
+        let ch = text[index..].chars().next().expect("valid utf-8 char");
+        out.push(ch);
+        index += ch.len_utf8();
+    }
+    out
+}
+
 fn find_comment_or_doc_attr(text: &str) -> Vec<(usize, &'static str)> {
     let bytes = text.as_bytes();
     let mut violations = Vec::new();
@@ -221,6 +272,21 @@ fn find_comment_or_doc_attr(text: &str) -> Vec<(usize, &'static str)> {
     violations
 }
 
+fn find_unit_test_attributes(text: &str) -> Vec<(usize, &'static str)> {
+    let stripped = strip_strings(text);
+    let mut violations = Vec::new();
+    for (index, line) in stripped.lines().enumerate() {
+        let compact: String = line.chars().filter(|ch| !ch.is_whitespace()).collect();
+        if compact.contains("#[cfg(test)]") || compact.contains("#[cfg_attr(test,") {
+            violations.push((index + 1, "cfg(test) attribute"));
+        }
+        if compact.contains("#[test]") || compact.contains("::test]") {
+            violations.push((index + 1, "test attribute"));
+        }
+    }
+    violations
+}
+
 #[test]
 fn workspace_contains_no_rust_comments() {
     let mut all_violations = Vec::new();
@@ -238,27 +304,71 @@ fn workspace_contains_no_rust_comments() {
 }
 
 #[test]
-fn scanner_ignores_strings_and_detects_comments() {
-    let clean = r####"
-        #[doc(hidden)]
-        pub mod testing {}
-        const URL: &str = "https://example.com/a//b";
-        const GLOB: &str = "src/**";
-        const RAW: &str = r#"// not a comment /* neither */"#;
-        const CHAR: char = '/';
-        pub fn f<'a>(x: &'a str) -> &'a str { x }
-    "####;
-    assert!(find_comment_or_doc_attr(clean).is_empty());
+fn workspace_contains_no_unit_tests_or_non_e2e_targets() {
+    let root = workspace_root();
+    let mut violations = Vec::new();
 
-    assert_eq!(find_comment_or_doc_attr("fn a() {} // hi\n"), vec![(1, "line comment")]);
-    assert_eq!(find_comment_or_doc_attr("/// doc\nfn a() {}\n"), vec![(1, "line comment")]);
-    assert_eq!(find_comment_or_doc_attr("//! mod\n"), vec![(1, "line comment")]);
-    assert_eq!(
-        find_comment_or_doc_attr("/* outer /* inner */ outer */\n"),
-        vec![(1, "block comment")]
-    );
-    assert_eq!(
-        find_comment_or_doc_attr("#[doc = \"hi\"]\nfn a() {}\n"),
-        vec![(1, "#[doc = ...] attribute")]
+    for member in ["lh-core", "lh-cli"] {
+        let mut src_files = Vec::new();
+        collect_rust_files(&root.join(member).join("src"), &mut src_files);
+        src_files.sort();
+        for path in src_files {
+            let text = fs::read_to_string(&path).expect("readable src file");
+            for (line, kind) in find_unit_test_attributes(&text) {
+                violations.push(format!(
+                    "{}:{line}: {kind} forbidden under src/",
+                    path.display()
+                ));
+            }
+        }
+    }
+
+    let core_tests_dir = root.join("lh-core").join("tests");
+    if core_tests_dir.is_dir() {
+        for entry in fs::read_dir(&core_tests_dir).expect("readable lh-core/tests") {
+            let path = entry.expect("readable entry").path();
+            let is_allowed = path.is_file()
+                && path
+                    .file_name()
+                    .is_some_and(|name| name == "no_comments.rs");
+            if !is_allowed {
+                violations.push(format!(
+                    "{}: non-E2E test target forbidden in lh-core/tests",
+                    path.display()
+                ));
+            }
+        }
+    }
+
+    let cli_tests_dir = root.join("lh-cli").join("tests");
+    if cli_tests_dir.is_dir() {
+        for entry in fs::read_dir(&cli_tests_dir).expect("readable lh-cli/tests") {
+            let path = entry.expect("readable entry").path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name == "common") {
+                    continue;
+                }
+                violations.push(format!(
+                    "{}: unexpected directory under lh-cli/tests",
+                    path.display()
+                ));
+                continue;
+            }
+            if path.extension().is_some_and(|ext| ext == "rs") {
+                let text = fs::read_to_string(&path).expect("readable E2E test file");
+                if !text.contains("CARGO_BIN_EXE_lh") {
+                    violations.push(format!(
+                        "{}: lh-cli/tests target must drive the compiled lh binary end-to-end (CARGO_BIN_EXE_lh)",
+                        path.display()
+                    ));
+                }
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "Unit tests and non-E2E test targets are forbidden across lh:\n{}",
+        violations.join("\n")
     );
 }

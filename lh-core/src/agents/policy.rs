@@ -8,14 +8,3 @@ pub fn tool_policy(access: ChildAccess) -> ToolPolicy {
         ChildAccess::Write => ToolPolicy::Normal,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn access_maps_to_policy() {
-        assert_eq!(tool_policy(ChildAccess::ReadOnly), ToolPolicy::ReadOnly);
-        assert_eq!(tool_policy(ChildAccess::Write), ToolPolicy::Normal);
-    }
-}

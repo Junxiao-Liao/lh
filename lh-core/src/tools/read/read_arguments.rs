@@ -69,30 +69,3 @@ fn positive_number(
         )),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn path_offset_and_limit_parse() {
-        let arguments = parse_arguments(r#"{"path":"a.txt","offset":10,"limit":5}"#).unwrap();
-        assert_eq!(arguments.path, "a.txt");
-        assert_eq!(arguments.offset, Some(10));
-        assert_eq!(arguments.limit, Some(5));
-        let bare = parse_arguments(r#"{"path":"a.txt"}"#).unwrap();
-        assert_eq!(bare.offset, None);
-        assert_eq!(bare.limit, None);
-    }
-
-    #[test]
-    fn invalid_arguments_are_refused() {
-        assert!(parse_arguments("not json").is_err());
-        assert!(parse_arguments("{}").is_err());
-        assert!(parse_arguments(r#"{"path":"a","offset":0}"#).is_err());
-        assert!(parse_arguments(r#"{"path":"a","limit":-3}"#).is_err());
-        assert!(parse_arguments(r#"{"path":"a","extra":1}"#).is_err());
-    }
-}

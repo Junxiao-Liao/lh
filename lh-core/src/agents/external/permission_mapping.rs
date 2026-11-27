@@ -97,38 +97,3 @@ pub fn v2_subject(request: &v2::schema::RequestPermissionRequest) -> (String, St
 fn truncate_description(text: String) -> String {
     text.chars().take(DESCRIPTION_LIMIT).collect()
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn allow_prefers_once_over_always() {
-        let options = [
-            (OptionKind::AllowAlways, "always"),
-            (OptionKind::AllowOnce, "once"),
-        ];
-        assert_eq!(select_option_id(true, &options), Some("once"));
-        assert_eq!(
-            select_option_id(true, &[(OptionKind::AllowAlways, "always")]),
-            Some("always")
-        );
-    }
-
-    #[test]
-    fn deny_prefers_reject_once_and_never_selects_an_allow_option() {
-        let options = [
-            (OptionKind::AllowOnce, "once"),
-            (OptionKind::RejectOnce, "no"),
-            (OptionKind::RejectAlways, "never"),
-        ];
-        assert_eq!(select_option_id(false, &options), Some("no"));
-        assert_eq!(
-            select_option_id(false, &[(OptionKind::AllowOnce, "once")]),
-            None
-        );
-        assert_eq!(select_option_id(true, &[(OptionKind::Other, "x")]), None);
-    }
-}

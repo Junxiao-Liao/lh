@@ -39,16 +39,3 @@ pub fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
 pub fn canonicalize_clean(path: &Path) -> io::Result<PathBuf> {
     fs::canonicalize(path).map(strip_windows_verbatim_prefix)
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn strip_verbatim_preserves_ordinary_paths() {
-        let path = PathBuf::from("relative/path.txt");
-        assert_eq!(strip_windows_verbatim_prefix(path.clone()), path);
-    }
-}

@@ -176,28 +176,3 @@ pub fn config_keys() -> Vec<KeyEntry> {
         KeyEntry::of::<ResearchModelKey>(),
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn research_keys_parse_and_validate() {
-        assert_eq!(
-            ResearchSearchToolsKey::parse("tavily_search, exa-search, tavily_search"),
-            Some(vec!["tavily_search".to_owned(), "exa-search".to_owned()])
-        );
-        assert_eq!(ResearchSearchToolsKey::parse("bad tool!"), None);
-        assert_eq!(ResearchDefaultDepthKey::parse("very_deep"), Some(ResearchDepth::VeryDeep));
-        assert_eq!(ResearchDefaultDepthKey::parse("ultra"), None);
-        assert_eq!(ResearchParallelKey::parse("true"), Some(true));
-        assert_eq!(ResearchParallelKey::parse("maybe"), None);
-        assert_eq!(
-            ResearchModelKey::parse("openrouter/model").map(|value| value.as_str().to_owned()),
-            Some("openrouter/model".to_owned())
-        );
-        assert!(ResearchModelKey::parse("bare-model").is_none());
-    }
-}

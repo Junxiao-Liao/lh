@@ -126,25 +126,6 @@ pub struct ChildRegistry {
 }
 
 impl ChildRegistry {
-    pub fn new(
-        parent_database: &SessionDatabase,
-        assembly: ChildAssembly,
-        slots: Arc<ChildSlots>,
-    ) -> Self {
-        let events = Arc::clone(&assembly.events);
-        Self {
-            inner: Arc::new(Inner {
-                runs: ChildRuns::new(parent_database),
-                admission: InputAdmission::new(parent_database),
-                events,
-                assembly,
-                slots,
-                debug_log: SessionDebugLog::noop(),
-                live: Mutex::new(HashMap::new()),
-            }),
-        }
-    }
-
     pub fn with_debug_log(
         parent_database: &SessionDatabase,
         assembly: ChildAssembly,

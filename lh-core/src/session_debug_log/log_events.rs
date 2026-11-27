@@ -169,39 +169,3 @@ pub fn encode_event_line(event: &DebugEvent) -> Option<String> {
     line.push('\n');
     Some(line)
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn encodes_single_line_jsonl_with_scrubbed_fields() {
-        let kind = DebugEventKind::Error {
-            operation: "provider_complete".to_owned(),
-            context: Some("https://api.example?key=secretvalue123".to_owned()),
-            message: "Bearer abcdefgh12345678\nfailed".to_owned(),
-        }
-        .sanitized();
-        let event = DebugEvent {
-            timestamp_ms: 42,
-            session_id: "s1".to_owned(),
-            kind,
-        };
-        let line = encode_event_line(&event).unwrap();
-        assert!(line.ends_with('\n'));
-        assert_eq!(line.matches('\n').count(), 1);
-        assert!(!line.contains("secretvalue123"));
-        assert!(!line.contains("abcdefgh12345678"));
-        let parsed: DebugEvent = serde_json::from_str(line.trim()).unwrap();
-        assert_eq!(parsed, event);
-    }
-
-    #[test]
-    fn cache_outcome_distinguishes_hit_miss_and_unavailable() {
-        assert_eq!(CacheOutcome::from_counts(false, None), CacheOutcome::Unavailable);
-        assert_eq!(CacheOutcome::from_counts(true, Some(0)), CacheOutcome::Miss);
-        assert_eq!(CacheOutcome::from_counts(true, Some(128)), CacheOutcome::Hit);
-    }
-}

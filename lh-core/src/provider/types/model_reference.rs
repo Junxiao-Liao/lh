@@ -15,34 +15,3 @@ impl ModelReference {
         &self.0
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn a_provider_model_reference_round_trips() {
-        let reference = ModelReference::parse("openrouter/anthropic/claude-sonnet-4").unwrap();
-        assert_eq!(reference.as_str(), "openrouter/anthropic/claude-sonnet-4");
-    }
-
-    #[test]
-    fn a_reference_needs_two_non_empty_parts_without_whitespace() {
-        for rejected in [
-            "",
-            "claude",
-            "/model",
-            "provider/",
-            "a//b",
-            "a b/c",
-            "a/c\n",
-        ] {
-            assert!(
-                ModelReference::parse(rejected).is_none(),
-                "{rejected:?} was accepted"
-            );
-        }
-    }
-}

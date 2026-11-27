@@ -142,24 +142,3 @@ pub struct ResearchSummary {
     pub token_budget: u64,
     pub passages_retained: usize,
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn research_ids_and_depths_round_trip() {
-        let id = ResearchRunId::new("res-1").unwrap();
-        assert_eq!(id.as_str(), "res-1");
-        assert!(ResearchRunId::new("bad id").is_err());
-        assert_eq!(ResearchDepth::parse("very_deep"), Some(ResearchDepth::VeryDeep));
-        assert_eq!(ResearchDepth::parse("very deep"), Some(ResearchDepth::VeryDeep));
-        assert_eq!(ResearchDepth::parse("unknown"), None);
-        assert_eq!(
-            StopReason::parse(StopReason::BudgetExhausted.as_str()),
-            Some(StopReason::BudgetExhausted)
-        );
-    }
-}

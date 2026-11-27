@@ -127,35 +127,3 @@ fn parse_option(value: &serde_json::Value) -> Result<QuestionOption, AskArgument
     };
     Ok(QuestionOption { label, description })
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn parses_freeform_question_by_default() {
-        let parsed = parse_arguments(r#"{"question":"Which port?"}"#).unwrap();
-        assert_eq!(parsed.question, "Which port?");
-        assert!(parsed.options.is_empty());
-        assert!(parsed.allow_freeform);
-    }
-
-    #[test]
-    fn parses_selection_options_and_defaults_freeform_false() {
-        let parsed = parse_arguments(
-            r#"{"question":"Pick one","options":["alpha",{"label":"beta","description":"second"}]}"#,
-        )
-        .unwrap();
-        assert!(!parsed.allow_freeform);
-        assert_eq!(parsed.options.len(), 2);
-        assert_eq!(parsed.options[0].label, "alpha");
-        assert_eq!(parsed.options[1].description.as_deref(), Some("second"));
-    }
-
-    #[test]
-    fn rejects_empty_selection_when_freeform_disabled() {
-        assert!(parse_arguments(r#"{"question":"Pick one","allow_freeform":false}"#).is_err());
-    }
-}

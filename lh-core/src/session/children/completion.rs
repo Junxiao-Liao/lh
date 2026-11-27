@@ -173,38 +173,3 @@ pub fn child_notification(
     }
     text
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn a_notification_carries_the_run_facts_and_the_report() {
-        let text = child_notification(
-            "explore",
-            "find the gate",
-            "c-1",
-            TaskState::Completed,
-            "the gate lives in tools/approval",
-            None,
-        );
-        assert!(text.starts_with("[subagent explore completed: find the gate (child c-1)]"));
-        assert!(text.contains("the gate lives in tools/approval"));
-        assert!(!text.contains("Full report:"));
-    }
-
-    #[test]
-    fn a_spooled_notification_names_the_full_report() {
-        let text = child_notification(
-            "general",
-            "implement",
-            "c-2",
-            TaskState::Completed,
-            "head",
-            Some(".agents/sessions/c-2/report-1.txt"),
-        );
-        assert!(text.ends_with("Full report: .agents/sessions/c-2/report-1.txt"));
-    }
-}

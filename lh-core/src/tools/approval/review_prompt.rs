@@ -83,33 +83,3 @@ pub fn parse(output: &str) -> Result<Verdict, ReviewError> {
         ))),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-    use crate::tools::approval::verdict::VerdictKind;
-
-    #[test]
-    fn allow_and_review_parse_with_optional_reasons() {
-        assert_eq!(
-            parse("ALLOW\nread-only").unwrap().kind(),
-            VerdictKind::Allow
-        );
-        assert_eq!(parse("ALLOW").unwrap().reason(), "");
-        assert_eq!(
-            parse("REVIEW\ndestructive").unwrap().kind(),
-            VerdictKind::Ask
-        );
-        assert_eq!(parse("REVIEW").unwrap().reason(), "");
-        assert_eq!(parse("  allow  ").unwrap().kind(), VerdictKind::Allow);
-    }
-
-    #[test]
-    fn a_malformed_or_empty_verdict_fails() {
-        assert!(parse("").is_err());
-        assert!(parse("maybe").is_err());
-        assert!(parse("{\"verdict\":\"allow\"}").is_err());
-    }
-}

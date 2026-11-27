@@ -46,32 +46,3 @@ pub fn config_keys() -> Vec<KeyEntry> {
         KeyEntry::of::<BackgroundStallSecondsKey>(),
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn the_keys_parse_positive_whole_numbers() {
-        assert_eq!(BackgroundMaxConcurrentKey::parse("4").unwrap(), 4);
-        assert!(BackgroundMaxConcurrentKey::parse("0").is_none());
-        assert!(BackgroundMaxConcurrentKey::parse("many").is_none());
-        assert_eq!(BackgroundStallSecondsKey::parse("1").unwrap(), 1);
-        assert!(BackgroundStallSecondsKey::parse("-3").is_none());
-    }
-
-    #[test]
-    fn the_registered_names_match_the_key_constants() {
-        let keys = config_keys();
-        let names: Vec<&str> = keys.iter().map(|entry| entry.name()).collect();
-        assert_eq!(
-            names,
-            [
-                "bash.background.max_concurrent",
-                "bash.background.stall_seconds",
-            ]
-        );
-    }
-}

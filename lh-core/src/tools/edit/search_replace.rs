@@ -96,39 +96,3 @@ fn error(line: usize, detail: &str) -> BlockError {
         detail: detail.to_owned(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn blocks_become_line_complete_replacements() {
-        let blocks = "<<<<<<< SEARCH\nbeta\n=======\nBETA\n>>>>>>> REPLACE\n\
-                      <<<<<<< SEARCH\ngamma\n=======\n>>>>>>> REPLACE\n";
-        let replacements = parse_blocks(blocks).unwrap();
-        assert_eq!(
-            replacements,
-            vec![
-                Replacement {
-                    old_text: "beta\n".into(),
-                    new_text: "BETA\n".into()
-                },
-                Replacement {
-                    old_text: "gamma\n".into(),
-                    new_text: String::new()
-                }
-            ]
-        );
-    }
-
-    #[test]
-    fn malformed_blocks_fail_by_line() {
-        assert!(parse_blocks("not a block").is_err());
-        assert!(parse_blocks("<<<<<<< SEARCH\nx\n>>>>>>> REPLACE\n").is_err());
-        assert!(parse_blocks("<<<<<<< SEARCH\n=======\n>>>>>>> REPLACE\n").is_err());
-        assert!(parse_blocks("<<<<<<< SEARCH\nx\n=======\ny\n").is_err());
-        assert!(parse_blocks("").is_err());
-    }
-}

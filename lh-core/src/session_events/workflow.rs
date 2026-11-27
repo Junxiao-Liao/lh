@@ -69,28 +69,3 @@ pub struct WorkflowSummary {
     pub state: WorkflowRunState,
     pub phase: Option<String>,
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn run_ids_validate_and_round_trip() {
-        let id = WorkflowRunId::new("wf-3").unwrap();
-        assert_eq!(id.as_str(), "wf-3");
-        assert!(WorkflowRunId::new("bad id").is_err());
-        let payload = serde_json::to_string(&id).unwrap();
-        assert_eq!(serde_json::from_str::<WorkflowRunId>(&payload).unwrap(), id);
-    }
-
-    #[test]
-    fn stored_values_are_protocol_words() {
-        assert_eq!(
-            serde_json::to_string(&WorkflowRunState::Interrupted).unwrap(),
-            "\"interrupted\""
-        );
-        assert!(serde_json::from_str::<WorkflowRunState>("\"exploded\"").is_err());
-    }
-}

@@ -118,30 +118,3 @@ fn end_state(exit: &RawExit, terminating: bool) -> (TaskState, Option<i32>) {
         RawExit::Denied { .. } => (TaskState::Interrupted, None),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn a_clean_exit_completes_and_a_nonzero_exit_fails() {
-        assert_eq!(end_state(&RawExit::Exited { code: 0 }, false), (TaskState::Completed, Some(0)));
-        assert_eq!(end_state(&RawExit::Exited { code: 2 }, false), (TaskState::Failed, Some(2)));
-    }
-
-    #[test]
-    fn a_timeout_fails_and_a_signal_or_vm_death_is_unknown() {
-        assert_eq!(end_state(&RawExit::TimedOut { seconds: 5 }, false).0, TaskState::Failed);
-        assert_eq!(end_state(&RawExit::Signaled { signal: 9 }, false).0, TaskState::Unknown);
-        assert_eq!(end_state(&RawExit::Unobserved, false).0, TaskState::Unknown);
-    }
-
-    #[test]
-    fn a_termination_intent_overrides_the_observed_end() {
-        assert_eq!(end_state(&RawExit::Exited { code: 0 }, true), (TaskState::Interrupted, None));
-        assert_eq!(end_state(&RawExit::Unobserved, true), (TaskState::Interrupted, None));
-        assert_eq!(end_state(&RawExit::Interrupted { started: true }, false).0, TaskState::Interrupted);
-    }
-}

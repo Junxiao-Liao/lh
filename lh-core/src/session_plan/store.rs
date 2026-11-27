@@ -69,15 +69,6 @@ impl SessionPlan {
             .map_err(failure::<SessionPlanError>(&path, operation))?;
         Ok(())
     }
-
-    pub async fn copy_to(
-        &self,
-        target: &SessionPlan,
-        now: TimestampMs,
-    ) -> Result<(), SessionPlanError> {
-        let entries = self.entries().await?;
-        target.replace(entries, now).await
-    }
 }
 
 #[async_trait::async_trait]

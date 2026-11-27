@@ -61,26 +61,3 @@ impl ThinkingKey {
 pub fn config_keys() -> Vec<KeyEntry> {
     vec![KeyEntry::of::<ModelKey>(), KeyEntry::of::<ThinkingKey>()]
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn the_keys_parse_their_own_values() {
-        assert!(ModelKey::parse("openrouter/model").is_some());
-        assert!(ModelKey::parse("model").is_none());
-        assert_eq!(ThinkingKey::parse("0.5").unwrap().as_f64(), 0.5);
-        assert!(ThinkingKey::parse("1.5").is_none());
-        assert!(ThinkingKey::parse("high").is_none());
-    }
-
-    #[test]
-    fn the_registered_names_match_the_key_constants() {
-        let keys = config_keys();
-        let names: Vec<&str> = keys.iter().map(|entry| entry.name()).collect();
-        assert_eq!(names, ["model", "thinking"]);
-    }
-}

@@ -9,4 +9,4 @@ mod pkce;
 
 pub use flow::{LoginFlow, LoginRegistry};
 pub use oauth::Endpoints;
-pub use openai_subscription::{FLOW_NAME, LoginAttempt, OpenAiLogin};
+pub use openai_subscription::{LoginAttempt, OpenAiLogin};

@@ -12,6 +12,6 @@ pub use date::calendar_date;
 pub use entry::{EntryDraft, EntryUpdate, MemoryEntry, MemoryEntryType};
 pub use entry_format::render as render_entry;
 pub use error::ProjectMemoryError;
-pub use index::{MemoryIndex, OmittedEntry};
+pub use index::MemoryIndex;
 pub use search::SearchMatch;
 pub use store::ProjectMemory;

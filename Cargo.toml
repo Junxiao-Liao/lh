@@ -43,9 +43,6 @@ opt-level = 3
 [profile.ci.package.ring]
 opt-level = 3
 
-[profile.ci.package.rsa]
-opt-level = 2
-
 [profile.ci.package.zstd-sys]
 opt-level = 2
 

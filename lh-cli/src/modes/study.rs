@@ -19,17 +19,3 @@ pub fn study_required(target: ApprovalMode, present: bool, auto_study: AutoStudy
 pub fn prompt() -> String {
     t!(STUDY_PROMPT).to_string()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_an_unstudied_auto_entry_offers_the_pass() {
-        assert!(study_required(ApprovalMode::Auto, false, AutoStudy::Ask));
-        assert!(!study_required(ApprovalMode::Auto, true, AutoStudy::Ask));
-        assert!(!study_required(ApprovalMode::Auto, false, AutoStudy::Never));
-        assert!(!study_required(ApprovalMode::Manual, false, AutoStudy::Ask));
-        assert!(!study_required(ApprovalMode::MoreAuto, false, AutoStudy::Ask));
-    }
-}

@@ -20,8 +20,6 @@ pub(super) const OPERATION_RECORD_GRANT: &str = "approval.operation.record_grant
 pub(super) const OPERATION_REVOKE_GRANT: &str = "approval.operation.revoke_grant";
 pub(super) const OPERATION_RECORD_APPROVAL_DECISION: &str =
     "approval.operation.record_approval_decision";
-pub(super) const OPERATION_LIST_APPROVAL_DECISIONS: &str =
-    "approval.operation.list_approval_decisions";
 
 pub(super) const PROJECT_OPERATION_LIST_GRANTS: &str =
     "approval.project_grant.operation.list_grants";

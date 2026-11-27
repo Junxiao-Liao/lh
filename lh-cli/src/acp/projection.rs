@@ -669,14 +669,3 @@ fn encode_base64(bytes: &[u8]) -> String {
     }
     out
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn encodes_base64_for_terminal_output() {
-        assert_eq!(encode_base64(b"hello\n"), "aGVsbG8K");
-        assert_eq!(encode_base64(b""), "");
-    }
-}

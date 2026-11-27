@@ -30,38 +30,3 @@ fn resolve_home_with(
 fn non_empty(get_var: &impl Fn(&str) -> Option<OsString>, key: &str) -> Option<OsString> {
     get_var(key).filter(|value| !value.is_empty())
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use std::collections::HashMap;
-
-    use super::*;
-
-    #[test]
-    fn windows_resolves_userprofile_when_home_is_absent() {
-        let vars = HashMap::from([("USERPROFILE", "C:\\Users\\alice")]);
-        let resolved = resolve_home_with(|key| vars.get(key).map(OsString::from), true);
-        assert_eq!(resolved, PathBuf::from("C:\\Users\\alice"));
-    }
-
-    #[test]
-    fn windows_falls_back_to_homedrive_and_homepath() {
-        let vars = HashMap::from([("HOMEDRIVE", "C:"), ("HOMEPATH", "\\Users\\bob")]);
-        let resolved = resolve_home_with(|key| vars.get(key).map(OsString::from), true);
-        let mut expected = PathBuf::from("C:");
-        expected.push("\\Users\\bob");
-        assert_eq!(resolved, expected);
-    }
-
-    #[test]
-    fn explicit_home_overrides_userprofile_for_test_isolation() {
-        let vars = HashMap::from([
-            ("HOME", "/tmp/isolated-home"),
-            ("USERPROFILE", "C:\\Users\\alice"),
-        ]);
-        let resolved = resolve_home_with(|key| vars.get(key).map(OsString::from), true);
-        assert_eq!(resolved, PathBuf::from("/tmp/isolated-home"));
-    }
-}

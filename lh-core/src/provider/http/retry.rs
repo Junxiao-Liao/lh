@@ -26,23 +26,3 @@ impl RetryPolicy {
         attempt < self.max_attempts
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn backoff_doubles_and_caps() {
-        let policy = RetryPolicy::default();
-        assert_eq!(policy.delay_ms(1), 500);
-        assert_eq!(policy.delay_ms(2), 1000);
-        assert_eq!(policy.delay_ms(3), 2000);
-        assert_eq!(policy.delay_ms(4), 4000);
-        assert_eq!(policy.delay_ms(5), 8000);
-        assert_eq!(policy.delay_ms(50), 8000);
-        assert!(policy.allows(1));
-        assert!(!policy.allows(4));
-    }
-}

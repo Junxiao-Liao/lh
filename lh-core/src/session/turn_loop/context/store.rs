@@ -6,8 +6,8 @@ use super::{
     reason::ContextReason,
     sequence::ContextSeq,
     strings::{
-        OPERATION_COMPLETE_LIVE_CONTEXT, OPERATION_READ_LIVE_CONTEXT,
-        OPERATION_READ_OPEN_LIVE_CONTEXT, OPERATION_START_LIVE_CONTEXT,
+        OPERATION_COMPLETE_LIVE_CONTEXT, OPERATION_READ_OPEN_LIVE_CONTEXT,
+        OPERATION_START_LIVE_CONTEXT,
     },
     types::LiveContext,
 };
@@ -77,23 +77,6 @@ impl LiveContexts {
             .ok_or(LiveContextError::ContextNotOpen { sequence })
     }
 
-    pub async fn live_context(
-        &self,
-        sequence: ContextSeq,
-    ) -> Result<Option<LiveContext>, LiveContextError> {
-        let mut db = self.database.db();
-        read(&mut db, sequence)
-            .await
-            .map_err(failure::<LiveContextError>(
-                self.database.path(),
-                t!(
-                    OPERATION_READ_LIVE_CONTEXT,
-                    sequence = format!("{sequence:?}")
-                )
-                .to_string(),
-            ))
-    }
-
     pub async fn open_live_context(&self) -> Result<Option<LiveContext>, LiveContextError> {
         let mut db = self.database.db();
         open(&mut db).await.map_err(failure::<LiveContextError>(
@@ -149,15 +132,6 @@ async fn complete(
         started_at: row.started_at_ms,
         completed_at: Some(now),
     }))
-}
-
-async fn read(db: &mut toasty::Db, sequence: ContextSeq) -> toasty::Result<Option<LiveContext>> {
-    let row = LiveContextRow::filter_by_context_seq(sequence.0)
-        .exec(db)
-        .await?
-        .into_iter()
-        .next();
-    Ok(row.map(Into::into))
 }
 
 async fn open(db: &mut toasty::Db) -> toasty::Result<Option<LiveContext>> {

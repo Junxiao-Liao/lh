@@ -7,7 +7,7 @@ mod strings;
 mod types;
 
 pub use error::EntryTreeError;
-pub use payload::{entry_text, payload_text, text_payload};
+pub use payload::{entry_text, text_payload};
 pub use store::EntryTree;
 pub use types::{EntryKind, EntryOrdinal, MessageEntry};
 

@@ -6,27 +6,24 @@ use super::{
     error::InputAdmissionError,
     orm::DurableInputRow,
     strings::{
-        OPERATION_ADMIT_INPUT, OPERATION_CLAIM_PENDING_INPUTS, OPERATION_DELIVER_INPUT,
-        OPERATION_PAGE_PENDING_INPUTS, OPERATION_READ_INPUT,
+        OPERATION_ADMIT_INPUT, OPERATION_CLAIM_PENDING_INPUTS, OPERATION_PAGE_PENDING_INPUTS,
     },
     types::{AdmissionSeq, ClaimedInput, DurableInput, InputState},
 };
 use crate::{
-    entry_tree::{EntryKind, EntryOrdinal, EntryTree, append_in_tx},
+    entry_tree::{EntryKind, append_in_tx},
     store::{SessionDatabase, TimestampMs, ensure_payload, failure},
 };
 
 #[derive(Clone)]
 pub struct InputAdmission {
     database: SessionDatabase,
-    entry_tree: EntryTree,
 }
 
 impl InputAdmission {
     pub fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
-            entry_tree: EntryTree::new(database),
         }
     }
 
@@ -42,43 +39,6 @@ impl InputAdmission {
             .map_err(failure::<InputAdmissionError>(
                 self.database.path(),
                 t!(OPERATION_ADMIT_INPUT).to_string(),
-            ))
-    }
-
-    pub async fn deliver(
-        &self,
-        sequence: AdmissionSeq,
-        entry: EntryOrdinal,
-        now: TimestampMs,
-    ) -> Result<DurableInput, InputAdmissionError> {
-        if !self.entry_tree.exists(entry).await? {
-            return Err(InputAdmissionError::UnknownEntry { ordinal: entry });
-        }
-        let mut db = self.database.db();
-        deliver(&mut db, sequence, entry, now)
-            .await
-            .map_err(failure::<InputAdmissionError>(
-                self.database.path(),
-                t!(
-                    OPERATION_DELIVER_INPUT,
-                    sequence = format!("{sequence:?}"),
-                    entry = format!("{entry:?}")
-                )
-                .to_string(),
-            ))?
-            .ok_or(InputAdmissionError::InputNotPending { sequence })
-    }
-
-    pub async fn input(
-        &self,
-        sequence: AdmissionSeq,
-    ) -> Result<Option<DurableInput>, InputAdmissionError> {
-        let mut db = self.database.db();
-        read(&mut db, sequence)
-            .await
-            .map_err(failure::<InputAdmissionError>(
-                self.database.path(),
-                t!(OPERATION_READ_INPUT, sequence = format!("{sequence:?}")).to_string(),
             ))
     }
 
@@ -157,48 +117,6 @@ async fn admit(
     .exec(db)
     .await?;
     Ok(row.into())
-}
-
-async fn deliver(
-    db: &mut toasty::Db,
-    sequence: AdmissionSeq,
-    entry: EntryOrdinal,
-    now: TimestampMs,
-) -> toasty::Result<Option<DurableInput>> {
-    let mut tx = db.transaction().await?;
-    let row = DurableInputRow::filter_by_admission_seq(sequence.0)
-        .exec(&mut tx)
-        .await?
-        .into_iter()
-        .next();
-    let Some(row) = row else {
-        return Ok(None);
-    };
-    if row.delivered_to.is_some() {
-        return Ok(None);
-    }
-    DurableInputRow::filter_by_admission_seq(sequence.0)
-        .update()
-        .delivered_to(Some(entry))
-        .delivered_at_ms(Some(now))
-        .exec(&mut tx)
-        .await?;
-    tx.commit().await?;
-    Ok(Some(DurableInput {
-        sequence,
-        payload: row.payload,
-        admitted_at: row.admitted_at_ms,
-        state: InputState::Delivered { entry, at: now },
-    }))
-}
-
-async fn read(db: &mut toasty::Db, sequence: AdmissionSeq) -> toasty::Result<Option<DurableInput>> {
-    let row = DurableInputRow::filter_by_admission_seq(sequence.0)
-        .exec(db)
-        .await?
-        .into_iter()
-        .next();
-    Ok(row.map(Into::into))
 }
 
 async fn pending(

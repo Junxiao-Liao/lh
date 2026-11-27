@@ -43,38 +43,3 @@ pub fn render_subtask_report(report: &SubtaskReport) -> String {
     }
     text
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn a_report_round_trips() {
-        let report = SubtaskReport {
-            child_id: SessionId::new("child-1").unwrap(),
-            agent: "explore".into(),
-            label: "repo survey".into(),
-            task: "survey the repo".into(),
-            status: TaskState::Completed,
-            report: "findings".into(),
-            usage: Some(Usage {
-                uncached_input: 10,
-                cache_read: 0,
-                cache_write: 0,
-                output: 5,
-                reasoning: None,
-            }),
-            output_file: None,
-        };
-        let payload = subtask_report_payload(&report).unwrap();
-        assert_eq!(payload_subtask_report(&payload).unwrap(), report);
-    }
-
-    #[test]
-    fn a_corrupt_payload_fails() {
-        assert!(payload_subtask_report("{\"agent\":\"explore\"}").is_err());
-        assert!(payload_subtask_report("not json").is_err());
-    }
-}

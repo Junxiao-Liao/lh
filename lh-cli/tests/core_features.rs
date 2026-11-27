@@ -1,0 +1,559 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::{
+    collections::VecDeque,
+    fs,
+    io::{Read, Write},
+    net::TcpListener,
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone)]
+enum MockTurnReply {
+    Text { text: String },
+    ToolCall { call_id: String, name: String, args: Value },
+}
+
+struct MockLlmServer {
+    port: u16,
+    shutdown: Arc<AtomicBool>,
+    requests: Arc<Mutex<Vec<String>>>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl MockLlmServer {
+    fn start(turns: Vec<MockTurnReply>, review_reply: &str) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock llm");
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let queue = Arc::new(Mutex::new(VecDeque::from(turns)));
+        let review_text = Arc::new(review_reply.to_owned());
+        let flag = Arc::clone(&shutdown);
+        let captured = Arc::clone(&requests);
+        let handle = thread::spawn(move || {
+            while !flag.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        let queue = Arc::clone(&queue);
+                        let review_text = Arc::clone(&review_text);
+                        let captured = Arc::clone(&captured);
+                        thread::spawn(move || serve_http(stream, &queue, &review_text, &captured));
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            port,
+            shutdown,
+            requests,
+            handle: Some(handle),
+        }
+    }
+
+    fn base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn captured_requests(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
+    }
+}
+
+impl Drop for MockLlmServer {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn serve_http(
+    mut stream: std::net::TcpStream,
+    queue: &Mutex<VecDeque<MockTurnReply>>,
+    review_text: &str,
+    captured: &Mutex<Vec<String>>,
+) {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let mut content_length = 0usize;
+    let mut header_end = None;
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if header_end.is_none()
+                    && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
+                {
+                    header_end = Some(pos + 4);
+                    let headers = String::from_utf8_lossy(&buf[..pos]);
+                    for line in headers.lines() {
+                        if let Some((name, val)) = line.split_once(':')
+                            && name.eq_ignore_ascii_case("content-length")
+                        {
+                            content_length = val.trim().parse().unwrap_or(0);
+                        }
+                    }
+                }
+                if let Some(end) = header_end
+                    && buf.len() >= end + content_length
+                {
+                    break;
+                }
+            }
+            Err(_) => return,
+        }
+    }
+    let body_bytes = header_end
+        .map(|end| &buf[end..buf.len().min(end + content_length)])
+        .unwrap_or(&[]);
+    let body: Value = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
+    let body_str = body.to_string();
+    if body_str.contains("command approval reviewer") {
+        let payload = json!({
+            "choices": [{
+                "message": { "content": review_text },
+                "finish_reason": "stop"
+            }]
+        })
+        .to_string();
+        write_http(&mut stream, "application/json", &payload);
+        return;
+    }
+
+    captured.lock().unwrap().push(body_str);
+    let reply = queue
+        .lock()
+        .unwrap()
+        .pop_front()
+        .unwrap_or(MockTurnReply::Text {
+            text: "fallback done".to_owned(),
+        });
+    match reply {
+        MockTurnReply::Text { text } => {
+            let event1 = json!({
+                "choices": [{ "delta": { "content": text }, "finish_reason": Value::Null }]
+            });
+            let event2 = json!({
+                "choices": [{ "delta": {}, "finish_reason": "stop" }],
+                "usage": { "prompt_tokens": 12, "completion_tokens": 5 }
+            });
+            let sse = format!("data: {event1}\n\ndata: {event2}\n\ndata: [DONE]\n\n");
+            write_http(&mut stream, "text/event-stream", &sse);
+        }
+        MockTurnReply::ToolCall {
+            call_id,
+            name,
+            args,
+        } => {
+            let event1 = json!({
+                "choices": [{
+                    "delta": {
+                        "tool_calls": [{
+                            "index": 0,
+                            "id": call_id,
+                            "function": {
+                                "name": name,
+                                "arguments": args.to_string(),
+                            }
+                        }]
+                    },
+                    "finish_reason": "tool_calls"
+                }],
+                "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
+            });
+            let sse = format!("data: {event1}\n\ndata: [DONE]\n\n");
+            write_http(&mut stream, "text/event-stream", &sse);
+        }
+    }
+}
+
+fn write_http(stream: &mut std::net::TcpStream, content_type: &str, body: &str) {
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(response.as_bytes());
+    let _ = stream.flush();
+}
+
+struct CoreFixture {
+    base: PathBuf,
+    root: PathBuf,
+    home: PathBuf,
+}
+
+impl CoreFixture {
+    fn new(tag: &str) -> Self {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let serial = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!(
+            "lh-core-e2e-{tag}-{}-{time}-{serial}",
+            std::process::id()
+        ));
+        let root = base.join("project");
+        let home = base.join("home");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&home).unwrap();
+        fs::write(root.join("AGENTS.md"), "# test project\n").unwrap();
+        Self { base, root, home }
+    }
+
+    fn install_mock_provider_with_tool(&self, base_url: &str, lua_body: &str) {
+        let ext_src = self.base.join("mock-core-ext");
+        fs::create_dir_all(&ext_src).unwrap();
+        fs::write(
+            ext_src.join("extension.toml"),
+            format!(
+                "name = \"mockcore\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[provider]\nid = \"mock\"\nbase_url = \"{base_url}\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n"
+            ),
+        )
+        .unwrap();
+        fs::write(ext_src.join("main.lua"), lua_body).unwrap();
+        let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+            .args(["install", ext_src.to_str().unwrap()])
+            .current_dir(&self.root)
+            .env("HOME", &self.home)
+            .output()
+            .unwrap();
+        assert!(
+            install_out.status.success(),
+            "install mock extension failed: {}",
+            String::from_utf8_lossy(&install_out.stderr)
+        );
+    }
+
+    async fn configure_model_async(&self, model: &str) {
+        lh_core::ensure_state_tree(&self.root).unwrap();
+        let project = lh_core::bootstrap::open_project_database(&self.root);
+        let user = lh_core::bootstrap::open_user_database(&self.home);
+        let mut writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
+            .await
+            .unwrap();
+        writer
+            .set(
+                "model",
+                model,
+                lh_core::WriteScope::Project,
+                lh_core::TimestampMs(1),
+            )
+            .await
+            .unwrap();
+    }
+
+    fn configure_model(&self, model: &str) {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(self.configure_model_async(model));
+    }
+}
+
+impl Drop for CoreFixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+struct AcpClient {
+    child: tokio::process::Child,
+    stdin: tokio::process::ChildStdin,
+    lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+    next_id: u64,
+}
+
+impl AcpClient {
+    async fn spawn(fixture: &CoreFixture) -> Self {
+        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_lh"))
+            .arg("acp")
+            .current_dir(&fixture.root)
+            .env("HOME", &fixture.home)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let lines = BufReader::new(stdout).lines();
+        Self {
+            child,
+            stdin,
+            lines,
+            next_id: 0,
+        }
+    }
+
+    async fn send_raw(&mut self, msg: &Value) {
+        let line = serde_json::to_string(msg).unwrap();
+        self.stdin.write_all(line.as_bytes()).await.unwrap();
+        self.stdin.write_all(b"\n").await.unwrap();
+        self.stdin.flush().await.unwrap();
+    }
+
+    async fn call<F>(&mut self, method: &str, params: Value, mut on_server_req: F) -> Value
+    where
+        F: FnMut(&str, &Value) -> Value,
+    {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send_raw(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        }))
+        .await;
+        loop {
+            let line = tokio::time::timeout(Duration::from_secs(15), self.lines.next_line())
+                .await
+                .expect("timed out waiting for ACP output")
+                .unwrap()
+                .expect("unexpected EOF on ACP stdout");
+            let msg: Value = serde_json::from_str(&line).unwrap();
+            if msg.get("id").and_then(Value::as_u64) == Some(id) && msg.get("method").is_none() {
+                return msg;
+            }
+            if let Some(req_method) = msg.get("method").and_then(Value::as_str)
+                && let Some(req_id) = msg.get("id")
+            {
+                let result = on_server_req(req_method, &msg["params"]);
+                self.send_raw(&json!({
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": result,
+                }))
+                .await;
+            }
+        }
+    }
+}
+
+#[test]
+fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
+    let fixture = CoreFixture::new("exec-tools");
+    fs::write(fixture.root.join("hello.txt"), "before line\n").unwrap();
+
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "r1".to_owned(),
+                name: "read".to_owned(),
+                args: json!({ "path": "hello.txt" }),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "e1".to_owned(),
+                name: "edit".to_owned(),
+                args: json!({
+                    "files": [{
+                        "path": "hello.txt",
+                        "edits": [{ "old_text": "before line", "new_text": "after line" }]
+                    }]
+                }),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "b1".to_owned(),
+                name: "bash".to_owned(),
+                args: json!({ "command": "echo hello-from-bash" }),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "s1".to_owned(),
+                name: "skill".to_owned(),
+                args: json!({}),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "x1".to_owned(),
+                name: "echo_tag".to_owned(),
+                args: json!({ "tag": "e2e" }),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "sub1".to_owned(),
+                name: "subagent".to_owned(),
+                args: json!({
+                    "agent": "explore",
+                    "task": "Inspect hello.txt",
+                    "description": "Inspect file"
+                }),
+            },
+            MockTurnReply::Text {
+                text: "Child found after line.".to_owned(),
+            },
+            MockTurnReply::Text {
+                text: "All core exec tools succeeded.".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+
+    let lua = r#"
+register_tool(
+    "echo_tag",
+    "Echo tag for e2e test",
+    {
+        type = "object",
+        properties = { tag = { type = "string" } },
+        required = { "tag" }
+    },
+    function(args)
+        return "lua-tag:" .. tostring(args.tag or "")
+    end
+)
+"#;
+    fixture.install_mock_provider_with_tool(&server.base_url(), lua);
+    fixture.configure_model("mock/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "--allow-mutations", "Run core tools"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(parsed["status"], "completed");
+    assert_eq!(parsed["final_text"], "All core exec tools succeeded.");
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("hello.txt")).unwrap(),
+        "after line\n"
+    );
+
+    let all_requests = server.captured_requests().join("\n");
+    assert!(all_requests.contains("hello-from-bash"));
+    assert!(all_requests.contains("extension-authoring"));
+    assert!(all_requests.contains("lua-tag:e2e"));
+    assert!(all_requests.contains("Child found after line."));
+
+    let session_id = parsed["session_id"].as_str().unwrap();
+    let debug_log_path = fixture
+        .root
+        .join(".agents")
+        .join("sessions")
+        .join(session_id)
+        .join("debug.jsonl");
+    assert!(debug_log_path.is_file(), "expected always-on debug.jsonl");
+    let log_text = fs::read_to_string(&debug_log_path).unwrap();
+    let log_lines: Vec<Value> = log_text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(!log_lines.is_empty());
+}
+
+#[tokio::test]
+async fn acp_core_memory_and_lua_workflow_end_to_end() {
+    let fixture = CoreFixture::new("acp-memory-workflow");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "m1".to_owned(),
+                name: "memory".to_owned(),
+                args: json!({
+                    "action": "remember",
+                    "title": "Build note",
+                    "type": "decision",
+                    "hook": "Use e2e tests",
+                    "body": "Only run core E2E tests in CI.",
+                    "source": "user"
+                }),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "wf1".to_owned(),
+                name: "workflow".to_owned(),
+                args: json!({
+                    "name": "mini-flow",
+                    "script": "local r = agent{agent = 'explore', prompt = 'Check workspace', label = 'step1'}; return { summary = r }"
+                }),
+            },
+            MockTurnReply::Text {
+                text: "Workflow child ok.".to_owned(),
+            },
+            MockTurnReply::Text {
+                text: "Memory and workflow completed.".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "");
+    fixture.configure_model_async("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    let init = client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(init["result"]["protocolVersion"], 1);
+
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+
+    let mut approved_permissions = 0usize;
+    let prompt_resp = client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "Record memory and run workflow" }]
+            }),
+            |method, _| {
+                if method == "session/request_permission" {
+                    approved_permissions += 1;
+                    return json!({ "outcome": { "outcome": "selected", "optionId": "allow_once" } });
+                }
+                json!({})
+            },
+        )
+        .await;
+
+    assert_eq!(prompt_resp["result"]["stopReason"], "end_turn");
+    assert!(approved_permissions >= 2);
+
+    let index_path = fixture.root.join(".agents").join("memory").join("INDEX.md");
+    assert!(index_path.is_file(), "expected rebuilt memory INDEX.md");
+    let index_text = fs::read_to_string(&index_path).unwrap();
+    assert!(index_text.contains("Build note"));
+
+    let all_requests = server.captured_requests().join("\n");
+    assert!(all_requests.contains("Workflow child ok."));
+
+    let _ = client.child.kill().await;
+}

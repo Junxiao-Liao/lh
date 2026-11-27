@@ -31,23 +31,3 @@ pub fn user_skills_directory(home: &Path) -> PathBuf {
 pub fn sandbox_cache_directory(home: &Path) -> PathBuf {
     user_data_directory(home).join("cache").join("sandbox")
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn the_user_configuration_database_lives_under_the_user_data_directory() {
-        let home = Path::new("/home/user");
-        assert_eq!(
-            user_data_directory(home),
-            Path::new("/home/user/.local/share/lh")
-        );
-        assert_eq!(
-            user_config_database(home),
-            Path::new("/home/user/.local/share/lh/config.db")
-        );
-    }
-}

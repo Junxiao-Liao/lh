@@ -6,6 +6,6 @@ mod types;
 
 pub use error::InputAdmissionError;
 pub use store::InputAdmission;
-pub use types::{AdmissionSeq, ClaimedInput, DurableInput, InputState};
+pub use types::{ClaimedInput, DurableInput};
 
 pub(crate) use orm::register;

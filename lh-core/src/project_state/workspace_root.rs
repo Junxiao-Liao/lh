@@ -21,24 +21,3 @@ fn nearest_ancestor(start: &Path, contains: impl Fn(&Path) -> bool) -> &Path {
         .find(|directory| contains(directory))
         .unwrap_or(start)
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn nearest_ancestor_takes_the_closest_match() {
-        let start = Path::new("/work/project/sub/deep");
-        let found = nearest_ancestor(start, |directory| directory.ends_with("project"));
-        assert_eq!(found, Path::new("/work/project"));
-    }
-
-    #[test]
-    fn nearest_ancestor_falls_back_to_start() {
-        let start = Path::new("/work/project");
-        let found = nearest_ancestor(start, |_| false);
-        assert_eq!(found, start);
-    }
-}

@@ -62,37 +62,3 @@ pub fn enabled(configuration: &Configuration, agent: &str) -> bool {
         _ => true,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    fn reference(text: &str) -> ModelReference {
-        ModelReference::parse(text).unwrap()
-    }
-
-    #[test]
-    fn no_configuration_leaves_the_spawn_unconfigured() {
-        let configuration = Configuration::default();
-        let resolved = resolve_model(&configuration, "explore", None);
-        assert!(resolved.model.is_none());
-        assert!(!resolved.needs_approval);
-    }
-
-    #[test]
-    fn a_requested_model_without_configuration_needs_approval() {
-        let configuration = Configuration::default();
-        let resolved = resolve_model(&configuration, "explore", Some(&reference("p/m")));
-        assert_eq!(resolved.model, Some(reference("p/m")));
-        assert!(resolved.needs_approval);
-    }
-
-    #[test]
-    fn general_is_disabled_until_configured() {
-        let configuration = Configuration::default();
-        assert!(enabled(&configuration, "explore"));
-        assert!(!enabled(&configuration, "general"));
-    }
-}

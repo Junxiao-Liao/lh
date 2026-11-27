@@ -23,24 +23,3 @@ pub fn random_token(bytes: usize) -> String {
     rand::thread_rng().fill_bytes(&mut buffer);
     URL_SAFE_NO_PAD.encode(buffer)
 }
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-    use super::*;
-
-    #[test]
-    fn the_challenge_is_the_sha256_of_the_verifier() {
-        let pkce = generate();
-        let expected = URL_SAFE_NO_PAD.encode(Sha256::digest(pkce.verifier.as_bytes()));
-        assert_eq!(pkce.challenge, expected);
-        assert!(!pkce.verifier.contains('='));
-        assert!(!pkce.challenge.contains('='));
-    }
-
-    #[test]
-    fn tokens_are_fresh() {
-        assert_ne!(random_token(32), random_token(32));
-    }
-}

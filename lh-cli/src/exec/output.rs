@@ -237,23 +237,3 @@ pub fn strip_ansi(input: &str) -> String {
     }
     output
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn strip_ansi_removes_csi_and_osc_sequences() {
-        assert_eq!(strip_ansi("\x1b[31mred\x1b[0m text"), "red text");
-        assert_eq!(strip_ansi("\x1b]0;title\x07ok"), "ok");
-    }
-
-    #[test]
-    fn redact_text_replaces_loaded_secrets() {
-        let secrets = vec!["sk-secret-12345".to_owned()];
-        assert_eq!(
-            redact_text("header sk-secret-12345 failed", &secrets),
-            "header <redacted> failed"
-        );
-    }
-}

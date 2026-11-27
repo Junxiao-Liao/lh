@@ -41,21 +41,3 @@ pub mod terminal;
 pub mod theme;
 pub mod transcript;
 pub mod workflows;
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn every_catalog_key_resolves() {
-        use rust_i18n::t;
-
-        for line in include_str!("../locales/en.toml").lines() {
-            let Some(rest) = line.strip_prefix('"') else {
-                continue;
-            };
-            let Some(key) = rest.split('"').next() else {
-                continue;
-            };
-            assert_ne!(&*t!(key), key, "catalog key {key} does not resolve");
-        }
-    }
-}
