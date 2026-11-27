@@ -165,8 +165,11 @@ jobs:
           else
             tag="$raw"
           fi
+          notes_ref="${GITHUB_REF_NAME:-$tag}"
+          notes="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$notes_ref" -f target_commitish="$GITHUB_SHA" --jq .body)"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
+            gh release edit "$tag" --notes "$notes" --target "$GITHUB_SHA"
           else
-            gh release create "$tag" dist/* --draft --title "$tag" --generate-notes --target "$GITHUB_SHA"
+            gh release create "$tag" dist/* --draft --title "$tag" --notes "$notes" --target "$GITHUB_SHA"
           fi
