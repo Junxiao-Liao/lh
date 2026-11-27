@@ -1,4 +1,6 @@
-use std::{fs, io, path::Path};
+use std::io;
+#[cfg(not(feature = "sandbox"))]
+use std::{fs, path::Path};
 
 use rust_i18n::t;
 
@@ -23,6 +25,7 @@ impl ReadFailure {
     }
 }
 
+#[cfg(not(feature = "sandbox"))]
 pub fn read_bytes(path: &Path) -> Result<Vec<u8>, ReadFailure> {
     let metadata = fs::metadata(path).map_err(ReadFailure::Io)?;
     if metadata.len() > MAX_FILE_BYTES {

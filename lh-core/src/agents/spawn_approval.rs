@@ -149,6 +149,9 @@ async fn model_available(
     let Ok((declaration, model_id)) = providers.resolve_model(model) else {
         return false;
     };
+    if declaration.models.iter().any(|entry| entry.id == model_id) {
+        return true;
+    }
     match catalog.read(&declaration.id).await {
         Ok(Some(cached)) => cached.entries.iter().any(|entry| entry.id == model_id),
         _ => false,

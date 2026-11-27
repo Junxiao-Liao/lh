@@ -10,8 +10,10 @@ mod process_tree;
 #[cfg(feature = "sandbox")]
 pub use bash_capture::OutputCapture;
 pub use bash_execution::{CommandEnvironment, RawExit, RawRun, run_command};
+#[cfg(not(feature = "sandbox"))]
+pub use bash_executor::HostBashExecutor;
 pub use bash_executor::{
-    BashExecutor, BashRequest, CommandStart, HostBashExecutor, OwnedBashRequest, TaskControl,
+    BashExecutor, BashRequest, CommandStart, OwnedBashRequest, TaskControl,
 };
 pub use bash_tool::{BashTool, DEFAULT_TIMEOUT_SECONDS};
 pub use platform_shell::PlatformShellError;

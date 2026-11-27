@@ -1,9 +1,8 @@
 use std::path::Path;
 
-use crate::{
-    project_state::write_atomic,
-    tools::{ExecutionLocation, files::ReadFailure},
-};
+#[cfg(not(feature = "sandbox"))]
+use crate::project_state::write_atomic;
+use crate::tools::{ExecutionLocation, files::ReadFailure};
 
 #[async_trait::async_trait]
 pub trait FileAccess: Send + Sync {
@@ -14,8 +13,10 @@ pub trait FileAccess: Send + Sync {
     async fn remove(&self, path: &Path) -> Result<(), String>;
 }
 
+#[cfg(not(feature = "sandbox"))]
 pub struct HostFileAccess;
 
+#[cfg(not(feature = "sandbox"))]
 #[async_trait::async_trait]
 impl FileAccess for HostFileAccess {
     fn location(&self) -> ExecutionLocation {

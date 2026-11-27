@@ -45,6 +45,8 @@ pub use reviewer::{FailClosedReviewer, ReviewError, ReviewRequest, Reviewer};
 pub use reviewer_keys::{ReviewerEffortKey, ReviewerModelKey};
 
 #[cfg(feature = "sandbox")]
+pub use grant_key::GrantKey;
+#[cfg(feature = "sandbox")]
 pub use verdict::AllowBasis;
 pub use verdict::{Decision, GrantScope, StoredGrantScope, Verdict, VerdictKind};
 

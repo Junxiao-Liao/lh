@@ -16,9 +16,9 @@ use crate::{
 };
 
 use super::bash_capture::{CaptureSnapshot, OutputCapture};
-use super::bash_execution::{
-    CommandEnvironment, ProgressFn, RawExit, RawRun, spawn_command,
-};
+use super::bash_execution::{CommandEnvironment, ProgressFn, RawRun};
+#[cfg(not(feature = "sandbox"))]
+use super::bash_execution::{RawExit, spawn_command};
 
 pub struct BashRequest<'a> {
     pub command: String,
@@ -114,8 +114,10 @@ pub trait BashExecutor: Send + Sync {
     async fn spawn(&self, request: OwnedBashRequest) -> CommandStart;
 }
 
+#[cfg(not(feature = "sandbox"))]
 pub struct HostBashExecutor;
 
+#[cfg(not(feature = "sandbox"))]
 #[async_trait::async_trait]
 impl BashExecutor for HostBashExecutor {
     fn location(&self) -> ExecutionLocation {

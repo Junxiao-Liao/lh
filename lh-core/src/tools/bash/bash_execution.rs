@@ -73,10 +73,12 @@ pub struct HostCommand {
 }
 
 impl HostCommand {
+    #[cfg(not(feature = "sandbox"))]
     pub fn capture(&self) -> Arc<Mutex<OutputCapture>> {
         Arc::clone(&self.capture)
     }
 
+    #[cfg(not(feature = "sandbox"))]
     pub fn terminate_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.terminate)
     }

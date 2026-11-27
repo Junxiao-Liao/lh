@@ -261,6 +261,24 @@ impl CoreFixture {
             )
             .await
             .unwrap();
+        writer
+            .set(
+                "subagents.default_model",
+                model,
+                lh_core::WriteScope::Project,
+                lh_core::TimestampMs(2),
+            )
+            .await
+            .unwrap();
+        writer
+            .set(
+                "workflows.default_model",
+                model,
+                lh_core::WriteScope::Project,
+                lh_core::TimestampMs(3),
+            )
+            .await
+            .unwrap();
     }
 
     fn configure_model(&self, model: &str) {
@@ -547,8 +565,8 @@ async fn acp_core_memory_and_lua_workflow_end_to_end() {
     assert_eq!(prompt_resp["result"]["stopReason"], "end_turn");
     assert!(approved_permissions >= 2);
 
-    let index_path = fixture.root.join(".agents").join("memory").join("INDEX.md");
-    assert!(index_path.is_file(), "expected rebuilt memory INDEX.md");
+    let index_path = fixture.root.join(".agents").join("memory").join("MEMORY.md");
+    assert!(index_path.is_file(), "expected rebuilt memory MEMORY.md");
     let index_text = fs::read_to_string(&index_path).unwrap();
     assert!(index_text.contains("Build note"));
 
