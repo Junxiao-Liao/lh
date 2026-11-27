@@ -2,13 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main, 'release*', 'release/**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/release') }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -17,7 +17,6 @@ env:
 jobs:
   slim-linux:
     name: Slim (Linux)
-    if: ${{ !startsWith(github.ref, 'refs/heads/release') }}
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
@@ -27,18 +26,17 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          key: slim-x86_64-unknown-linux-gnu
+          key: ci-slim-x86_64-unknown-linux-gnu
           cache-on-failure: true
       - name: Clippy slim workspace
         run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/slim --all-targets -- -D warnings
       - name: Enforce zero comments and no unit tests
         run: cargo test --locked --profile ci -p lh-core --test no_comments
       - name: Core feature E2E tests
-        run: cargo test --locked --profile ci -p lh-cli --features slim --tests
+        run: cargo test --locked --profile ci -p lh-cli --features slim --tests --no-fail-fast
 
   bundled-linux:
     name: Bundled (Linux)
-    if: ${{ !startsWith(github.ref, 'refs/heads/release') }}
     timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
@@ -46,122 +44,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+      - uses: actions/cache@v4
+        with:
+          path: ~/.microsandbox
+          key: microsandbox-x86_64-unknown-linux-gnu-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            microsandbox-x86_64-unknown-linux-gnu-
       - uses: Swatinem/rust-cache@v2
         with:
-          key: bundled-x86_64-unknown-linux-gnu
+          key: ci-bundled-x86_64-unknown-linux-gnu
           cache-on-failure: true
       - name: Clippy bundled workspace
         run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/bundled --all-targets -- -D warnings
-
-  release-matrix:
-    name: Release (${{ matrix.name }})
-    if: ${{ startsWith(github.ref, 'refs/heads/release') }}
-    timeout-minutes: 60
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: Linux (slim)
-            runner: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            variant: slim
-            non_linux: false
-            archive: tar.gz
-          - name: Linux (bundled)
-            runner: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            variant: bundled
-            non_linux: false
-            archive: tar.gz
-          - name: macOS (slim)
-            runner: macos-latest
-            target: aarch64-apple-darwin
-            variant: slim
-            non_linux: true
-            archive: tar.gz
-          - name: Windows (slim)
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
-            variant: slim
-            non_linux: true
-            archive: zip
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.variant }}-${{ matrix.target }}
-          cache-on-failure: true
-      - name: Check bundled refused on non-Linux
-        if: matrix.non_linux
-        shell: bash
-        run: |
-          if cargo check --locked -p lh-cli --features bundled; then
-            echo "bundled variant must fail to compile on non-Linux" >&2
-            exit 1
-          fi
-      - name: Clippy slim workspace
-        if: matrix.variant == 'slim'
-        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/slim --all-targets -- -D warnings
-      - name: Enforce zero comments and no unit tests
-        if: matrix.variant == 'slim'
-        run: cargo test --locked --profile ci -p lh-core --test no_comments
-      - name: Core feature E2E tests
-        if: matrix.variant == 'slim'
-        run: cargo test --locked --profile ci -p lh-cli --features slim --tests
-      - name: Clippy bundled workspace
-        if: matrix.variant == 'bundled'
-        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/bundled --all-targets -- -D warnings
-      - name: Build release binary
-        run: cargo build --locked --release -p lh-cli --features ${{ matrix.variant }}
-      - name: Package tar.gz
-        if: matrix.archive == 'tar.gz'
-        shell: bash
-        run: |
-          mkdir -p dist
-          tar -czf "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.tar.gz" -C target/release lh
-      - name: Package zip
-        if: matrix.archive == 'zip'
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target/release/lh.exe -DestinationPath "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.zip" -Force
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lh-${{ matrix.variant }}-${{ matrix.target }}
-          path: dist/*
-
-  release:
-    name: Create GitHub Release
-    if: ${{ startsWith(github.ref, 'refs/heads/release') }}
-    needs: release-matrix
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Publish draft GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          (cd dist && sha256sum lh-* | sort -k2 > SHA256SUMS.txt)
-          raw="${GITHUB_REF_NAME#release/}"
-          raw="${raw#release-}"
-          if [ "$raw" = "release" ] || [ -z "$raw" ]; then
-            version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
-            tag="v${version}"
-          else
-            tag="$raw"
-          fi
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/* --clobber
-          else
-            gh release create "$tag" dist/* --draft --title "$tag" --generate-notes --target "$GITHUB_SHA"
-          fi

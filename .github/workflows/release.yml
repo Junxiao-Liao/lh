@@ -1,0 +1,172 @@
+name: Release
+
+on:
+  push:
+    branches: ['release*', 'release/**']
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.name }})
+    timeout-minutes: 45
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (slim)
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            variant: slim
+            run_static_rules: true
+            check_bundled_refused: false
+          - name: Linux (bundled)
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            variant: bundled
+            run_static_rules: false
+            check_bundled_refused: false
+          - name: macOS (slim)
+            runner: macos-latest
+            target: aarch64-apple-darwin
+            variant: slim
+            run_static_rules: false
+            check_bundled_refused: true
+          - name: Windows (slim)
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            variant: slim
+            run_static_rules: false
+            check_bundled_refused: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: actions/cache@v4
+        if: matrix.variant == 'bundled'
+        with:
+          path: ~/.microsandbox
+          key: microsandbox-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            microsandbox-${{ matrix.target }}-
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ci-${{ matrix.variant }}-${{ matrix.target }}
+          cache-on-failure: true
+      - name: Check bundled refused on non-Linux
+        if: matrix.check_bundled_refused
+        shell: bash
+        run: |
+          if cargo check --locked --profile ci -p lh-cli --features bundled; then
+            echo "bundled variant must fail to compile on non-Linux" >&2
+            exit 1
+          fi
+      - name: Clippy workspace
+        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/${{ matrix.variant }} --all-targets -- -D warnings
+      - name: Enforce zero comments and no unit tests
+        if: matrix.run_static_rules
+        run: cargo test --locked --profile ci -p lh-core --test no_comments
+      - name: Core feature E2E tests
+        if: matrix.variant == 'slim'
+        run: cargo test --locked --profile ci -p lh-cli --features slim --tests --no-fail-fast
+
+  build:
+    name: Build (${{ matrix.name }})
+    timeout-minutes: 45
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (slim)
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            variant: slim
+            archive: tar.gz
+          - name: Linux (bundled)
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            variant: bundled
+            archive: tar.gz
+          - name: macOS (slim)
+            runner: macos-latest
+            target: aarch64-apple-darwin
+            variant: slim
+            archive: tar.gz
+          - name: Windows (slim)
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            variant: slim
+            archive: zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        if: matrix.variant == 'bundled'
+        with:
+          path: ~/.microsandbox
+          key: microsandbox-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            microsandbox-${{ matrix.target }}-
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.variant }}-${{ matrix.target }}
+          cache-on-failure: true
+      - name: Build release binary
+        run: cargo build --locked --release -p lh-cli --features ${{ matrix.variant }}
+      - name: Package tar.gz
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.tar.gz" -C target/release lh
+      - name: Package zip
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path target/release/lh.exe -DestinationPath "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lh-${{ matrix.variant }}-${{ matrix.target }}
+          path: dist/*
+
+  publish:
+    name: Create GitHub Release
+    needs: [verify, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish draft GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum lh-* | sort -k2 > SHA256SUMS.txt)
+          raw="${GITHUB_REF_NAME#release/}"
+          raw="${raw#release-}"
+          if [ "$raw" = "release" ] || [ -z "$raw" ]; then
+            version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+            tag="v${version}"
+          else
+            tag="$raw"
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --draft --title "$tag" --generate-notes --target "$GITHUB_SHA"
+          fi
