@@ -4,6 +4,7 @@ mod welcome;
 
 use ratatui::{
     Frame,
+    buffer::Buffer,
     layout::Rect,
     style::{Color, Style},
     widgets::{Block, Paragraph},
@@ -13,17 +14,26 @@ use crate::{
     app::state::AppState,
     composer, layout,
     status_line::{StatusInfo, status_line},
+    terminal::apply_screen_highlight,
     transcript::{RenderCache, RenderedLine, apply_highlight, render_viewport},
 };
 
-pub use overlay::{selection_lines, selection_lines_windowed};
+pub use overlay::{
+    OverlayInputMetrics, OverlayRenderResult, SliderTrackMetrics, selection_lines,
+    selection_lines_windowed,
+};
 
 pub struct RenderMetrics {
     pub transcript_area: Rect,
+    pub composer_area: Rect,
+    pub composer_scroll_top: usize,
     pub start_line: usize,
     pub total_lines: usize,
     pub clamped_scroll_offset: usize,
     pub all_lines: Vec<RenderedLine>,
+    pub overlay_input: Option<OverlayInputMetrics>,
+    pub slider_track: Option<SliderTrackMetrics>,
+    pub frame_buffer: Buffer,
 }
 
 pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> RenderMetrics {
@@ -62,10 +72,15 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
 
     let mut metrics = RenderMetrics {
         transcript_area: regions.transcript,
+        composer_area: regions.composer,
+        composer_scroll_top: 0,
         start_line: 0,
         total_lines: 0,
         clamped_scroll_offset: 0,
         all_lines: Vec::new(),
+        overlay_input: None,
+        slider_track: None,
+        frame_buffer: Buffer::empty(area),
     };
 
     if let Some(session) = state.active_session() {
@@ -77,6 +92,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
                 regions.transcript.width as usize,
                 regions.transcript.height as usize,
                 state.brief_mode,
+                state.reasoning_resent,
                 &state.theme,
                 cache,
             );
@@ -120,6 +136,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             composer_focused,
             placeholder,
         );
+        metrics.composer_scroll_top = rendered_composer.scroll_top;
         frame.render_widget(Paragraph::new(rendered_composer.lines), regions.composer);
         if composer_focused {
             let cx = regions.composer.x + rendered_composer.cursor_col;
@@ -183,8 +200,13 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
     }
 
     if let Some(active_overlay) = &state.overlay {
-        overlay::draw_overlay(frame, state, active_overlay, area);
+        let result = overlay::draw_overlay(frame, state, active_overlay, area);
+        metrics.overlay_input = result.input;
+        metrics.slider_track = result.slider;
     }
+
+    metrics.frame_buffer = frame.buffer_mut().clone();
+    apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
 
     metrics
 }

@@ -17,7 +17,7 @@ use crate::{
     render::{self, RenderMetrics},
     sessions,
     startup::Handles,
-    terminal::{self, Input, MouseAction, MouseInput},
+    terminal::{self, Input, MouseAction, MouseInput, ScreenSelection, extract_screen_text},
     theme,
     transcript::{Block, DragSelection, RenderCache, extract_markdown},
 };
@@ -89,12 +89,11 @@ pub async fn run<B: Backend>(
         };
 
         if let Event::Input(Input::Mouse(mouse)) = &event
-            && state.overlay.is_none()
             && matches!(mouse.action, MouseAction::Down | MouseAction::Drag | MouseAction::Up)
         {
             if let Some(metrics) = &last_metrics {
-                let copy_effect = handle_transcript_drag(&mut state, *mouse, metrics);
-                if let Some(effect) = copy_effect {
+                let mouse_effect = handle_pointer(&mut state, *mouse, metrics);
+                if let Some(effect) = mouse_effect {
                     execute_one(effect, &mut state, &mut handles, &mut on_mouse_capture).await;
                 }
             }
@@ -130,64 +129,162 @@ pub async fn run<B: Backend>(
     Ok(())
 }
 
-fn handle_transcript_drag(
+fn handle_pointer(
     state: &mut AppState,
     mouse: MouseInput,
     metrics: &RenderMetrics,
 ) -> Option<Effect> {
-    let area = metrics.transcript_area;
-    if area.height == 0 || metrics.all_lines.is_empty() {
-        return None;
+    if let (Some(overlay), Some(track)) = (&mut state.overlay, metrics.slider_track)
+        && let Some(slider) = super::overlay_input::active_overlay_slider_mut(overlay)
+    {
+        let on_track = mouse.row == track.row
+            && mouse.column >= track.start_col
+            && (mouse.column - track.start_col) < track.width as u16;
+        match mouse.action {
+            MouseAction::Down if on_track => {
+                slider.dragging = true;
+                slider.set_from_track_col((mouse.column - track.start_col) as usize, track.width);
+                state.drag_selection = None;
+                state.screen_selection = None;
+                return None;
+            }
+            MouseAction::Drag if slider.dragging => {
+                let rel = mouse
+                    .column
+                    .saturating_sub(track.start_col)
+                    .min(track.width.saturating_sub(1) as u16) as usize;
+                slider.set_from_track_col(rel, track.width);
+                return None;
+            }
+            MouseAction::Up if slider.dragging => {
+                let rel = mouse
+                    .column
+                    .saturating_sub(track.start_col)
+                    .min(track.width.saturating_sub(1) as u16) as usize;
+                slider.set_from_track_col(rel, track.width);
+                slider.dragging = false;
+                return None;
+            }
+            _ => {}
+        }
     }
-    let inside = mouse.row >= area.y
+
+    if mouse.action == MouseAction::Down {
+        if let (Some(overlay), Some(input)) = (&mut state.overlay, metrics.overlay_input)
+            && mouse.row == input.row
+            && mouse.column >= input.start_col
+            && let Some(editor) = super::overlay_input::active_overlay_editor_mut(overlay)
+        {
+            let rel_col = (mouse.column - input.start_col) as usize;
+            let offset = crate::composer::inline_cursor_at(
+                editor,
+                input.masked,
+                input.inner_width,
+                input.prefix_cols,
+                rel_col,
+            );
+            editor.set_cursor(0, offset);
+        } else if state.overlay.is_none() {
+            let composer = metrics.composer_area;
+            let in_composer = composer.height > 0
+                && mouse.row >= composer.y
+                && mouse.row < composer.y + composer.height
+                && mouse.column >= composer.x
+                && mouse.column < composer.x + composer.width;
+            if in_composer {
+                state.footer.exit();
+                if let Some(session) = state.active_session_mut() {
+                    let rel_row = (mouse.row - composer.y) as usize;
+                    let rel_col = (mouse.column - composer.x) as usize;
+                    let (line, col) = crate::composer::composer_cursor_at(
+                        &session.composer,
+                        composer.width as usize,
+                        metrics.composer_scroll_top,
+                        rel_row,
+                        rel_col,
+                    );
+                    session.composer.set_cursor(line, col);
+                }
+            }
+        }
+    }
+
+    let area = metrics.transcript_area;
+    let in_transcript = state.overlay.is_none()
+        && area.height > 0
+        && !metrics.all_lines.is_empty()
+        && mouse.row >= area.y
         && mouse.row < area.y + area.height
         && mouse.column >= area.x
         && mouse.column < area.x + area.width;
 
     match mouse.action {
         MouseAction::Down => {
-            if !inside {
+            if in_transcript {
+                state.screen_selection = None;
+                let rel_row = (mouse.row - area.y) as usize;
+                let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
+                let col = (mouse.column - area.x) as usize;
+                state.drag_selection = Some(DragSelection::start(abs_line, col));
+            } else {
                 state.drag_selection = None;
-                return None;
+                state.screen_selection = Some(ScreenSelection::start(mouse.row, mouse.column));
             }
-            let rel_row = (mouse.row - area.y) as usize;
-            let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
-            let col = (mouse.column - area.x) as usize;
-            state.drag_selection = Some(DragSelection::start(abs_line, col));
             None
         }
         MouseAction::Drag => {
-            let sel = state.drag_selection.as_mut()?;
-            if !sel.dragging {
-                return None;
+            if let Some(sel) = state.drag_selection.as_mut()
+                && sel.dragging
+                && area.height > 0
+                && !metrics.all_lines.is_empty()
+            {
+                let clamped_row = mouse.row.clamp(area.y, area.y + area.height - 1);
+                let clamped_col = mouse.column.clamp(area.x, area.x + area.width - 1);
+                let rel_row = (clamped_row - area.y) as usize;
+                let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
+                let col = (clamped_col - area.x) as usize;
+                sel.update(abs_line, col);
+            } else if let Some(sel) = state.screen_selection.as_mut()
+                && sel.dragging
+            {
+                sel.update(mouse.row, mouse.column);
             }
-            let clamped_row = mouse.row.clamp(area.y, area.y + area.height - 1);
-            let clamped_col = mouse.column.clamp(area.x, area.x + area.width - 1);
-            let rel_row = (clamped_row - area.y) as usize;
-            let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
-            let col = (clamped_col - area.x) as usize;
-            sel.update(abs_line, col);
             None
         }
         MouseAction::Up => {
-            let mut sel = state.drag_selection.take()?;
-            if !sel.dragging {
-                return None;
-            }
-            let clamped_row = mouse.row.clamp(area.y, area.y + area.height - 1);
-            let clamped_col = mouse.column.clamp(area.x, area.x + area.width - 1);
-            let rel_row = (clamped_row - area.y) as usize;
-            let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
-            let col = (clamped_col - area.x) as usize;
-            sel.finish(abs_line, col);
-            if let Some(markdown) = extract_markdown(&metrics.all_lines, &sel) {
-                let lines = markdown.lines().count().max(1);
-                let chars = markdown.chars().count();
-                state.set_toast(
-                    format!("copied selection ({lines} lines, {chars} chars)"),
-                    ToastKind::Success,
-                );
-                return Some(Effect::Copy { text: markdown });
+            if let Some(mut sel) = state.drag_selection.take()
+                && sel.dragging
+                && area.height > 0
+                && !metrics.all_lines.is_empty()
+            {
+                let clamped_row = mouse.row.clamp(area.y, area.y + area.height - 1);
+                let clamped_col = mouse.column.clamp(area.x, area.x + area.width - 1);
+                let rel_row = (clamped_row - area.y) as usize;
+                let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
+                let col = (clamped_col - area.x) as usize;
+                sel.finish(abs_line, col);
+                if let Some(markdown) = extract_markdown(&metrics.all_lines, &sel) {
+                    let lines = markdown.lines().count().max(1);
+                    let chars = markdown.chars().count();
+                    state.set_toast(
+                        format!("copied selection ({lines} lines, {chars} chars)"),
+                        ToastKind::Success,
+                    );
+                    return Some(Effect::Copy { text: markdown });
+                }
+            } else if let Some(mut sel) = state.screen_selection.take()
+                && sel.dragging
+            {
+                sel.finish(mouse.row, mouse.column);
+                if let Some(text) = extract_screen_text(&metrics.frame_buffer, &sel) {
+                    let lines = text.lines().count().max(1);
+                    let chars = text.chars().count();
+                    state.set_toast(
+                        format!("copied selection ({lines} lines, {chars} chars)"),
+                        ToastKind::Success,
+                    );
+                    return Some(Effect::Copy { text });
+                }
             }
             None
         }
@@ -515,6 +612,26 @@ async fn execute_one(
             refresh_config_state(state, handles);
             let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
         }
+        Effect::WriteConfigMany { entries, scope } => {
+            let mut result = Ok(format!("saved {} setting(s) ({})", entries.len(), scope.as_str()));
+            for (key, value) in entries {
+                if let Err(error) = write_config_key(
+                    &mut handles.writer,
+                    &handles.workspace_root,
+                    &key,
+                    &value,
+                    scope,
+                    now_ms(),
+                )
+                .await
+                {
+                    result = Err(error);
+                    break;
+                }
+            }
+            refresh_config_state(state, handles);
+            let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
+        }
         Effect::WriteSetting { key, value, scope } => {
             if let Err(error) = handles.writer.set(&key, &value, scope, now_ms()).await {
                 state.set_toast(error.to_string(), ToastKind::Error);
@@ -564,6 +681,17 @@ async fn execute_one(
             refresh_config_state(state, handles);
             let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
         }
+        Effect::ResetConfigMany { keys, scope } => {
+            let mut result = Ok(format!("removed {} key(s) ({})", keys.len(), scope.as_str()));
+            for key in keys {
+                if let Err(error) = handles.writer.reset(&key, scope).await {
+                    result = Err(error.to_string());
+                    break;
+                }
+            }
+            refresh_config_state(state, handles);
+            let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
+        }
         Effect::RevokeGrant(entry) => {
             let session_grants = active_session_grants(handles, state);
             let result = config::revoke_grant(
@@ -580,6 +708,36 @@ async fn execute_one(
         }
         Effect::RemoveCredential { provider, method } => {
             background::spawn_remove_credential(handles, provider, method);
+        }
+        Effect::CreateCustomProvider(spec) => {
+            let home = handles.home.clone();
+            let credentials = handles.credentials.clone();
+            let tx = handles.engine_tx.clone();
+            let provider = spec.id.clone();
+            tokio::spawn(async move {
+                let result = match login::plan_custom_provider(&home, &spec) {
+                    Ok(plan) => match login::write_custom_provider(&plan) {
+                        Ok(saved_dir) => {
+                            let saved_path = saved_dir.display().to_string();
+                            let cred_result = match &plan.api_key {
+                                Some(key) => {
+                                    login::store_api_key(&credentials, &plan.id, key, now_ms())
+                                        .await
+                                }
+                                None => Ok(()),
+                            };
+                            (saved_path, cred_result)
+                        }
+                        Err(error) => (String::new(), Err(error)),
+                    },
+                    Err(error) => (String::new(), Err(error)),
+                };
+                let _ = tx.send(EngineMessage::CustomProviderCreated {
+                    provider,
+                    saved_path: result.0,
+                    result: result.1,
+                });
+            });
         }
         Effect::RefreshProviders => {
             background::spawn_refresh_providers(handles);
@@ -616,24 +774,43 @@ async fn execute_one(
             reference,
             scope,
         } => {
+            let previous_provider = handles
+                .default_model
+                .as_deref()
+                .and_then(|m| m.split('/').next())
+                .unwrap_or("")
+                .to_owned();
+            let next_provider = reference.split('/').next().unwrap_or("").to_owned();
+            let provider_changed = !previous_provider.is_empty() && previous_provider != next_provider;
             let config_res = handles
                 .writer
                 .set("model", &reference, scope, now_ms())
                 .await
                 .map_err(|error| error.to_string());
-            let session_res = match handles.bridges.get(&session) {
-                Some(bridge) => bridge
-                    .runner()
-                    .set_model(&reference, now_ms())
-                    .await
-                    .map_err(|error| error.to_string()),
-                None => Ok(()),
+            let session_res = if provider_changed {
+                if let Some(old_bridge) = handles.bridges.remove(&session) {
+                    old_bridge.close().await;
+                }
+                Ok(())
+            } else {
+                match handles.bridges.get(&session) {
+                    Some(bridge) => bridge
+                        .runner()
+                        .set_model(&reference, now_ms())
+                        .await
+                        .map_err(|error| error.to_string()),
+                    None => Ok(()),
+                }
             };
             let result = config_res.and(session_res);
             if result.is_ok() {
                 refresh_config_state(state, handles);
                 handles.default_model = Some(reference.clone());
-                state.current_provider = reference.split('/').next().unwrap_or("").to_owned();
+                state.current_provider = next_provider;
+                state.reasoning_resent = crate::startup::provider_resends_reasoning(
+                    &handles.providers,
+                    Some(&reference),
+                );
                 if let Some(session_state) = state.sessions.get_mut(&session) {
                     session_state.model = reference.clone();
                 }
@@ -644,8 +821,15 @@ async fn execute_one(
                 result,
             });
         }
-        Effect::LoadModels { provider_filter } => {
-            background::spawn_load_models(handles, provider_filter);
+        Effect::LoadModels {
+            target,
+            provider_filter,
+            scope,
+        } => {
+            background::spawn_load_models(handles, target, provider_filter, scope);
+        }
+        Effect::OpenEffortPicker => {
+            background::spawn_load_effort_picker(handles, state);
         }
         Effect::LoadSessions => {
             background::spawn_load_sessions(handles);
@@ -974,9 +1158,13 @@ async fn execute_one(
             match handles.reload_extensions().await {
                 Ok(report) => {
                     state.providers = report.provider_choices;
+                    state.reasoning_resent = crate::startup::provider_resends_reasoning(
+                        &handles.providers,
+                        handles.default_model.as_deref(),
+                    );
                     if let Some(session) = state.active_session_mut() {
                         for error in report.errors {
-                            session.transcript.push(Block::System { text: error });
+                            session.transcript.push_local_system(error);
                         }
                     }
                     state.set_toast(

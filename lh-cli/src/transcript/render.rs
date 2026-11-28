@@ -6,7 +6,7 @@ use ratatui::{
 };
 
 use super::{
-    block::Block,
+    block::{Block, SystemVisibility},
     markdown::{display_width, render_markdown, wrap_with_joins},
     rendered_line::RenderedLine,
     tool_summary::render_tool,
@@ -34,19 +34,24 @@ impl RenderCache {
         block: &Block,
         width: usize,
         brief_mode: bool,
+        reasoning_resent: bool,
         theme: &Theme,
     ) -> Vec<RenderedLine> {
         if matches!(block, Block::Streaming { .. }) {
-            return render_block(block, width, brief_mode, theme);
+            return render_block(block, width, brief_mode, reasoning_resent, theme);
         }
-        let key = format!("{}:{width}:{brief_mode}:{}", theme.name, block.signature());
+        let key = format!(
+            "{}:{width}:{brief_mode}:{reasoning_resent}:{}",
+            theme.name,
+            block.signature()
+        );
         if let Some(lines) = self.entries.get(&key) {
             return lines.clone();
         }
         if self.entries.len() >= MAX_CACHE_ENTRIES {
             self.entries.clear();
         }
-        let lines = render_block(block, width, brief_mode, theme);
+        let lines = render_block(block, width, brief_mode, reasoning_resent, theme);
         self.entries.insert(key, lines.clone());
         lines
     }
@@ -60,17 +65,19 @@ pub struct RenderedViewport {
     pub clamped_offset: usize,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn render_viewport(
     transcript: &super::model::Transcript,
     width: usize,
     height: usize,
     brief_mode: bool,
+    reasoning_resent: bool,
     theme: &Theme,
     cache: &mut RenderCache,
 ) -> RenderedViewport {
     let mut all_lines = Vec::new();
     for block in transcript.blocks() {
-        all_lines.extend(cache.block_lines(block, width, brief_mode, theme));
+        all_lines.extend(cache.block_lines(block, width, brief_mode, reasoning_resent, theme));
     }
     let total_lines = all_lines.len();
     let max_offset = total_lines.saturating_sub(height);
@@ -91,13 +98,18 @@ pub fn total_lines(
     transcript: &super::model::Transcript,
     width: usize,
     brief_mode: bool,
+    reasoning_resent: bool,
     theme: &Theme,
     cache: &mut RenderCache,
 ) -> usize {
     transcript
         .blocks()
         .iter()
-        .map(|block| cache.block_lines(block, width, brief_mode, theme).len())
+        .map(|block| {
+            cache
+                .block_lines(block, width, brief_mode, reasoning_resent, theme)
+                .len()
+        })
         .sum()
 }
 
@@ -105,6 +117,7 @@ fn render_block(
     block: &Block,
     width: usize,
     brief_mode: bool,
+    reasoning_resent: bool,
     theme: &Theme,
 ) -> Vec<RenderedLine> {
     let width = width.max(12);
@@ -138,7 +151,13 @@ fn render_block(
             if let Some(thought) = thinking
                 && !thought.trim().is_empty()
             {
-                lines.extend(render_thinking(thought, width, brief_mode, theme));
+                lines.extend(render_thinking(
+                    thought,
+                    width,
+                    brief_mode,
+                    reasoning_resent,
+                    theme,
+                ));
             }
             if !text.is_empty() {
                 lines.extend(render_markdown(text, width, theme));
@@ -149,7 +168,13 @@ fn render_block(
         Block::Streaming { thinking, text } => {
             let mut lines = Vec::new();
             if !thinking.trim().is_empty() {
-                lines.extend(render_thinking(thinking, width, brief_mode, theme));
+                lines.extend(render_thinking(
+                    thinking,
+                    width,
+                    brief_mode,
+                    reasoning_resent,
+                    theme,
+                ));
             }
             if !text.is_empty() {
                 lines.extend(render_markdown(text, width, theme));
@@ -157,20 +182,70 @@ fn render_block(
             lines.push(RenderedLine::empty());
             lines
         }
-        Block::System { text } => {
+        Block::System { text, visibility } => {
             let mut lines = Vec::new();
-            for (segment, join) in wrap_with_joins(text, width) {
-                lines.push(RenderedLine::plain(
-                    Line::from(Span::styled(
-                        segment.clone(),
-                        Style::default()
-                            .fg(theme.text_muted)
-                            .add_modifier(Modifier::ITALIC),
-                    )),
-                    segment,
-                    0,
-                    join,
-                ));
+            match visibility {
+                SystemVisibility::CompactionDivider => {
+                    let divider =
+                        "── above compacted into summary · not sent verbatim to model ──";
+                    lines.push(RenderedLine::plain(
+                        Line::from(Span::styled(
+                            truncate(divider, width),
+                            Style::default()
+                                .fg(theme.warning)
+                                .add_modifier(Modifier::BOLD),
+                        )),
+                        divider.to_owned(),
+                        0,
+                        None,
+                    ));
+                    if !text.trim().is_empty() {
+                        for (segment, join) in wrap_with_joins(text, width) {
+                            lines.push(RenderedLine::plain(
+                                Line::from(Span::styled(
+                                    segment.clone(),
+                                    Style::default()
+                                        .fg(theme.text_muted)
+                                        .add_modifier(Modifier::ITALIC),
+                                )),
+                                segment,
+                                0,
+                                join,
+                            ));
+                        }
+                    }
+                }
+                SystemVisibility::LocalNotSent | SystemVisibility::SentToModel => {
+                    let (tag, tag_color) = match visibility {
+                        SystemVisibility::LocalNotSent => ("[not sent to model]", theme.text_faint),
+                        SystemVisibility::SentToModel => ("[sent to model]", theme.accent),
+                        SystemVisibility::CompactionDivider => unreachable!(),
+                    };
+                    lines.push(RenderedLine::plain(
+                        Line::from(Span::styled(
+                            tag,
+                            Style::default()
+                                .fg(tag_color)
+                                .add_modifier(Modifier::ITALIC),
+                        )),
+                        String::new(),
+                        0,
+                        None,
+                    ));
+                    for (segment, join) in wrap_with_joins(text, width) {
+                        lines.push(RenderedLine::plain(
+                            Line::from(Span::styled(
+                                segment.clone(),
+                                Style::default()
+                                    .fg(theme.text_muted)
+                                    .add_modifier(Modifier::ITALIC),
+                            )),
+                            segment,
+                            0,
+                            join,
+                        ));
+                    }
+                }
             }
             lines.push(RenderedLine::empty());
             lines
@@ -184,6 +259,7 @@ fn render_block(
             output,
             output_file,
             live_tail,
+            masked,
             ..
         } => {
             let mut lines = render_tool(
@@ -194,6 +270,7 @@ fn render_block(
                 output.as_deref(),
                 output_file.as_deref(),
                 live_tail.as_deref(),
+                *masked,
                 brief_mode,
                 width,
                 theme,
@@ -208,11 +285,17 @@ fn render_thinking(
     thinking: &str,
     width: usize,
     brief_mode: bool,
+    reasoning_resent: bool,
     theme: &Theme,
 ) -> Vec<RenderedLine> {
     let line_count = thinking.lines().count();
+    let ctx_tag = if reasoning_resent {
+        "[sent to model]"
+    } else {
+        "[not resent to model]"
+    };
     if brief_mode {
-        let summary = format!("· thought ({line_count} lines · ctrl+o full)");
+        let summary = format!("· thought ({line_count} lines · ctrl+o full) {ctx_tag}");
         return vec![RenderedLine::plain(
             Line::from(Span::styled(
                 truncate(&summary, width),
@@ -225,9 +308,10 @@ fn render_thinking(
             None,
         )];
     }
+    let header = format!("· thinking {ctx_tag}");
     let mut lines = vec![RenderedLine::plain(
         Line::from(Span::styled(
-            "· thinking",
+            truncate(&header, width),
             Style::default()
                 .fg(theme.text_faint)
                 .add_modifier(Modifier::ITALIC),
@@ -257,7 +341,7 @@ fn render_plan(
     width: usize,
     theme: &Theme,
 ) -> Vec<RenderedLine> {
-    let header_text = crate::plans::header(entries);
+    let header_text = format!("{} [in system prompt]", crate::plans::header(entries));
     let mut lines = vec![RenderedLine::plain(
         Line::from(Span::styled(
             truncate(&header_text, width),

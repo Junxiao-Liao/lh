@@ -3,13 +3,14 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::editor::Editor;
+use super::{editor::Editor, hit_test::wrap_chars};
 use crate::{theme::Theme, transcript::char_display_width};
 
 pub struct RenderedComposer {
     pub lines: Vec<Line<'static>>,
     pub cursor_col: u16,
     pub cursor_row: u16,
+    pub scroll_top: usize,
 }
 
 pub fn visual_line_count(editor: &Editor, width: usize) -> u16 {
@@ -65,6 +66,7 @@ pub fn render_editor(
             lines: vec![Line::from(body)],
             cursor_col: 2,
             cursor_row: 0,
+            scroll_top: 0,
         };
     }
 
@@ -151,26 +153,6 @@ pub fn render_editor(
         lines,
         cursor_col: (cursor_visual_col as u16).min(width.saturating_sub(1) as u16),
         cursor_row: cursor_visual_row.saturating_sub(scroll_top) as u16,
+        scroll_top,
     }
-}
-
-fn wrap_chars(text: &str, body_width: usize) -> Vec<Vec<char>> {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.is_empty() {
-        return vec![Vec::new()];
-    }
-    let mut chunks = Vec::new();
-    let mut current = Vec::new();
-    let mut used = 0usize;
-    for ch in chars {
-        let cw = char_display_width(ch).max(1);
-        if used + cw > body_width && !current.is_empty() {
-            chunks.push(std::mem::take(&mut current));
-            used = 0;
-        }
-        current.push(ch);
-        used += cw;
-    }
-    chunks.push(current);
-    chunks
 }

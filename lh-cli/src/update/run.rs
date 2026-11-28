@@ -13,7 +13,10 @@ use super::{
         format_uninstall_outcome, format_update_outcome, is_up_to_date, normalize_tag,
         platform_target, same_release, verify_sha256,
     },
-    replace::{remove_executable, replace_executable, resolve_target_executable},
+    replace::{
+        remove_executable, remove_user_data_directory, replace_executable,
+        resolve_target_executable,
+    },
     types::{
         UninstallOptions, UninstallOutcome, UpdateError, UpdateOptions, UpdateOutcome,
         current_variant, current_version,
@@ -80,21 +83,45 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
 
 pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, UpdateError> {
     let binary_path = resolve_target_executable()?;
-    if !options.yes && std::io::stdin().is_terminal() && std::io::stderr().is_terminal() {
-        eprint!("Remove {}? [y/N] ", binary_path.display());
-        let _ = std::io::stderr().flush();
-        let mut response = String::new();
-        if std::io::stdin().read_line(&mut response).is_ok() {
-            let trimmed = response.trim().to_ascii_lowercase();
-            if !matches!(trimmed.as_str(), "y" | "yes") {
-                return Ok("uninstall canceled; binary unchanged".to_owned());
-            }
-        }
+    let user_data_dir = user_data_directory(home);
+    let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    if !options.yes
+        && interactive
+        && !prompt_yes_no(&format!("Remove binary {}? [y/N] ", binary_path.display()))
+    {
+        return Ok("uninstall canceled; binary unchanged".to_owned());
     }
+    let remove_data = if options.remove_data {
+        true
+    } else if !options.yes && interactive && user_data_dir.exists() {
+        prompt_yes_no(&format!(
+            "Also remove user-space files in {} (config, credentials, extensions, cache)? [y/N] ",
+            user_data_dir.display()
+        ))
+    } else {
+        false
+    };
     remove_executable(&binary_path)?;
+    let removed_user_data = if remove_data {
+        remove_user_data_directory(&user_data_dir)?
+    } else {
+        false
+    };
     let outcome = UninstallOutcome {
         removed_binary: binary_path,
-        preserved_user_data: user_data_directory(home),
+        user_data_directory: user_data_dir,
+        removed_user_data,
     };
     Ok(format_uninstall_outcome(&outcome))
+}
+
+fn prompt_yes_no(prompt: &str) -> bool {
+    eprint!("{prompt}");
+    let _ = std::io::stderr().flush();
+    let mut response = String::new();
+    if std::io::stdin().read_line(&mut response).is_ok() {
+        matches!(response.trim().to_ascii_lowercase().as_str(), "y" | "yes")
+    } else {
+        false
+    }
 }

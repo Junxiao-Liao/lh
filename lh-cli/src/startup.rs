@@ -62,6 +62,7 @@ pub struct Handles {
     pub thinking: f64,
     pub shared_configuration: SharedConfiguration,
     pub extension_config_keys: Vec<String>,
+    pub loaded_extensions: Vec<crate::config::ExtensionSummary>,
 }
 
 impl Handles {
@@ -119,6 +120,7 @@ impl Handles {
         errors.extend(provider_errors.into_iter().map(|error| error.to_string()));
         let catalog = bootstrap::build_catalog_fetcher(&self.user, &extensions);
 
+        let loaded_extensions = summarize_extensions(&extensions);
         let ext_entries = bootstrap::extension_config_keys(&extensions);
         let extension_config_keys: Vec<String> = ext_entries
             .iter()
@@ -143,6 +145,7 @@ impl Handles {
         self.providers = providers;
         self.catalog = catalog;
         self.extension_config_keys = extension_config_keys;
+        self.loaded_extensions = loaded_extensions;
 
         for (_, bridge) in self.bridges.drain() {
             bridge.close().await;
@@ -286,6 +289,7 @@ pub async fn initialize(
     let catalog = bootstrap::build_catalog_fetcher(&user, &extensions);
     let login = bootstrap::build_openai_login(credentials.clone());
 
+    let loaded_extensions = summarize_extensions(&extensions);
     let ext_entries = bootstrap::extension_config_keys(&extensions);
     let extension_config_keys: Vec<String> = ext_entries
         .iter()
@@ -366,6 +370,8 @@ pub async fn initialize(
         last_empty_esc_ms: None,
         last_ctrl_c_ms: None,
         drag_selection: None,
+        screen_selection: None,
+        reasoning_resent: provider_resends_reasoning(&providers, default_model.as_deref()),
         scope_policy: ScopePolicy::new(),
         mode,
         study: crate::modes::StudyPhase::Idle,
@@ -401,6 +407,48 @@ pub async fn initialize(
         thinking,
         shared_configuration,
         extension_config_keys,
+        loaded_extensions,
     };
     Ok((state, handles))
+}
+
+pub fn provider_resends_reasoning(providers: &ProviderSet, model: Option<&str>) -> bool {
+    let Some(provider_id) = model.and_then(|m| m.split('/').next()) else {
+        return false;
+    };
+    let Some(decl) = providers.get(provider_id) else {
+        return false;
+    };
+    matches!(decl.format.as_str(), "responses" | "messages" | "gemini")
+}
+
+pub fn summarize_extensions(
+    loaded: &lh_core::LoadedExtensions,
+) -> Vec<crate::config::ExtensionSummary> {
+    let mut items: Vec<crate::config::ExtensionSummary> = loaded
+        .extensions
+        .iter()
+        .map(|ext| crate::config::ExtensionSummary {
+            name: ext.name.clone(),
+            version: ext.version.clone(),
+            description: ext.description.clone(),
+            source_label: ext.source.label().to_owned(),
+            directory: ext.directory.display().to_string(),
+            provider_id: ext.provider.as_ref().map(|p| p.id.clone()),
+            provider_format: ext.provider.as_ref().map(|p| p.format.clone()),
+            provider_base_url: ext.provider.as_ref().map(|p| p.base_url.clone()),
+            tools: ext
+                .tools
+                .iter()
+                .map(|tool| crate::config::ExtensionToolInfo {
+                    name: tool.name.clone(),
+                    description: tool.description.clone(),
+                    role: tool.role,
+                })
+                .collect(),
+            config_keys: ext.config_keys.clone(),
+        })
+        .collect();
+    items.sort_by(|a, b| a.name.cmp(&b.name));
+    items
 }

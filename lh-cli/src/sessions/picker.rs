@@ -1,14 +1,21 @@
 use lh_core::SessionListing;
 use ratatui::{
-    style::{Modifier, Style},
+    style::Style,
     text::{Line, Span},
 };
 
-use crate::{render::selection_lines_windowed, selection::Selection, theme::Theme};
+use crate::{
+    composer::Editor,
+    login::render_inline_field,
+    render::selection_lines_windowed,
+    selection::Selection,
+    theme::Theme,
+};
 
 pub struct SessionPicker {
     pub listings: Vec<SessionListing>,
     pub selection: Selection,
+    pub search_editor: Editor,
 }
 
 impl SessionPicker {
@@ -17,11 +24,17 @@ impl SessionPicker {
         Self {
             listings,
             selection: Selection::new(labels),
+            search_editor: Editor::new(),
         }
     }
 
     pub fn set_filter(&mut self, filter: &str) {
+        self.search_editor.set_text(filter);
         self.selection.set_filter(filter);
+    }
+
+    pub fn sync_filter(&mut self) {
+        self.selection.set_filter(&self.search_editor.text());
     }
 
     pub fn move_up(&mut self) {
@@ -49,39 +62,34 @@ impl SessionPicker {
 
 pub fn render_picker(
     picker: &SessionPicker,
-    _width: usize,
+    width: usize,
     list_budget: usize,
     theme: &Theme,
-) -> Vec<Line<'static>> {
-    let mut lines = vec![Line::from(vec![
-        Span::styled(
-            "search: ",
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            format!("{}_", picker.selection.filter()),
-            Style::default().fg(theme.text_strong),
-        ),
-    ])];
+) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
+    let mut lines = vec![render_inline_field(
+        "search: ",
+        &picker.search_editor,
+        false,
+        width,
+        theme,
+    )];
     lines.push(Line::default());
     if picker.listings.is_empty() {
         lines.push(Line::from(Span::styled(
             "No previous sessions in this workspace.",
             Style::default().fg(theme.text_muted),
         )));
-        return lines;
+        return (lines, Some((0, 8)));
     }
     if picker.selection.is_empty() {
         lines.push(Line::from(Span::styled(
             format!("No sessions match '{}'.", picker.selection.filter()),
             Style::default().fg(theme.warning),
         )));
-        return lines;
+        return (lines, Some((0, 8)));
     }
     lines.extend(selection_lines_windowed(&picker.selection, list_budget, theme));
-    lines
+    (lines, Some((0, 8)))
 }
 
 fn picker_label(listing: &SessionListing) -> String {

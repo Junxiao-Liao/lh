@@ -50,7 +50,7 @@ pub fn registry() -> Vec<Command> {
         Command { name: "copy", aliases: &[], description_key: strings::COPY, args: ArgShape::None },
         Command { name: "learn-auto", aliases: &[], description_key: strings::LEARN_AUTO, args: ArgShape::None },
         Command { name: "subtask", aliases: &[], description_key: strings::SUBTASK, args: ArgShape::ChoiceThenText },
-        Command { name: "workflow", aliases: &[], description_key: strings::WORKFLOW, args: ArgShape::ChoiceThenText },
+        Command { name: "dynamic-workflow", aliases: &[], description_key: strings::WORKFLOW, args: ArgShape::ChoiceThenText },
         Command { name: "research", aliases: &[], description_key: strings::RESEARCH, args: ArgShape::ChoiceThenText },
         Command { name: "reload", aliases: &[], description_key: strings::RELOAD, args: ArgShape::None },
     ]

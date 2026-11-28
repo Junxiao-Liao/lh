@@ -9,9 +9,32 @@ use ratatui::{
 use crate::{
     app::state::{AppState, Overlay},
     composer, help,
+    models::ModelPickerTarget,
     selection::Selection,
     theme::Theme,
 };
+
+#[derive(Clone, Copy, Debug)]
+pub struct OverlayInputMetrics {
+    pub row: u16,
+    pub start_col: u16,
+    pub inner_width: usize,
+    pub prefix_cols: usize,
+    pub masked: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct SliderTrackMetrics {
+    pub row: u16,
+    pub start_col: u16,
+    pub width: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OverlayRenderResult {
+    pub input: Option<OverlayInputMetrics>,
+    pub slider: Option<SliderTrackMetrics>,
+}
 
 pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16) -> u16 {
     let Some(overlay) = overlay else {
@@ -19,13 +42,17 @@ pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16) -> u1
     };
     let inner_width = width.saturating_sub(4).max(20) as usize;
     let content_lines = match overlay {
-        Overlay::Approval { view, .. } => crate::approval::render(view, inner_width, &crate::theme::default_theme()).len(),
-        Overlay::Trust { summary, selection, .. } => {
-            summary.lines().count() + selection.len() + 4
+        Overlay::Approval { view, .. } => {
+            crate::approval::render(view, inner_width, &crate::theme::default_theme()).len()
         }
+        Overlay::Trust {
+            summary, selection, ..
+        } => summary.lines().count() + selection.len() + 4,
         _ => return 0,
     };
-    ((content_lines as u16) + 3).min(max_height.saturating_mul(2) / 3).max(6)
+    ((content_lines as u16) + 3)
+        .min(max_height.saturating_mul(2) / 3)
+        .max(6)
 }
 
 pub fn draw_dock(frame: &mut Frame, state: &AppState, overlay: &Overlay, area: Rect) {
@@ -58,7 +85,11 @@ pub fn draw_dock(frame: &mut Frame, state: &AppState, overlay: &Overlay, area: R
                 }
             }
             lines.push(Line::default());
-            lines.extend(selection_lines_windowed(selection, inner_height.max(4), &state.theme));
+            lines.extend(selection_lines_windowed(
+                selection,
+                inner_height.max(4),
+                &state.theme,
+            ));
             (
                 rust_i18n::t!("app.trust_title", name = name.as_str()).to_string(),
                 lines,
@@ -82,7 +113,9 @@ pub fn draw_menu(frame: &mut Frame, menu: &composer::Menu, composer_area: Rect, 
         composer::MenuKind::Commands => format!("commands ({total})"),
         composer::MenuKind::Files => format!("files ({total})"),
     };
-    let box_height = (lines.len() as u16 + 2).min(composer_area.y.saturating_sub(1)).max(3);
+    let box_height = (lines.len() as u16 + 2)
+        .min(composer_area.y.saturating_sub(1))
+        .max(3);
     let box_width = composer_area.width.min(64).max(24.min(composer_area.width));
     let y = composer_area.y.saturating_sub(box_height + 1);
     let area = Rect::new(composer_area.x, y, box_width, box_height);
@@ -106,59 +139,108 @@ pub fn draw_menu(frame: &mut Frame, menu: &composer::Menu, composer_area: Rect, 
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-pub fn draw_overlay(frame: &mut Frame, state: &AppState, overlay: &Overlay, area: Rect) {
+pub fn draw_overlay(
+    frame: &mut Frame,
+    state: &AppState,
+    overlay: &Overlay,
+    area: Rect,
+) -> OverlayRenderResult {
     if matches!(overlay, Overlay::Approval { .. } | Overlay::Trust { .. }) {
-        return;
+        return OverlayRenderResult::default();
     }
     let modal_width = responsive_width(area.width);
     let inner_width = modal_width.saturating_sub(4).max(20) as usize;
     let max_modal_height = area.height.saturating_sub(2).max(5);
     let list_budget = max_modal_height.saturating_sub(7).max(4) as usize;
 
+    let mut input_spec: Option<(usize, usize, bool)> = None;
+    let mut slider_spec: Option<crate::models::SliderRenderMeta> = None;
+
     let (title, lines, scroll, hint) = match overlay {
-        Overlay::Config(surface) => (
-            "config".to_owned(),
-            crate::config::render(surface, inner_width, list_budget, &state.theme),
-            0,
-            crate::config::footer_hint(surface),
-        ),
-        Overlay::Login(flow) => (
-            "login".to_owned(),
-            crate::login::render(flow, inner_width, list_budget, &state.theme),
-            0,
-            crate::login::footer_hint(flow),
-        ),
+        Overlay::Config(surface) => {
+            let (lines, meta) =
+                crate::config::render(surface, inner_width, list_budget, &state.theme);
+            if let Some((line, prefix)) = meta.input_line {
+                input_spec = Some((line, prefix, false));
+            }
+            slider_spec = meta.slider;
+            (
+                "config".to_owned(),
+                lines,
+                0,
+                crate::config::footer_hint(surface),
+            )
+        }
+        Overlay::Login(flow) => {
+            let masked = matches!(
+                &flow.stage,
+                crate::login::LoginStage::EnterCredential { .. }
+            ) || matches!(
+                &flow.stage,
+                crate::login::LoginStage::CustomProvider(form)
+                    if form.step == crate::login::CustomProviderStep::ApiKey
+            );
+            let (lines, input_line) =
+                crate::login::render(flow, inner_width, list_budget, &state.theme);
+            if let Some((line, prefix)) = input_line {
+                input_spec = Some((line, prefix, masked));
+            }
+            let title = if flow.logout { "logout" } else { "connect" };
+            (title.to_owned(), lines, 0, crate::login::footer_hint(flow))
+        }
         Overlay::Help { scroll } => (
             "help".to_owned(),
             help::render(&state.keymap, inner_width, &state.theme),
             *scroll,
             "up/down/pgup/pgdn scroll · esc or f1 close".to_owned(),
         ),
-        Overlay::SessionPicker(picker) => (
-            "resume session".to_owned(),
-            crate::sessions::render_picker(picker, inner_width, list_budget, &state.theme),
-            0,
-            "type to fuzzy-search · up/down move · enter open · esc close".to_owned(),
-        ),
-        Overlay::ModelPicker(picker) => (
-            "select model".to_owned(),
-            crate::models::render_model_picker(picker, inner_width, list_budget, &state.theme),
-            0,
-            format!(
-                "type to fuzzy-search · tab save scope [{}] · enter select · esc close",
-                picker.scope.as_str()
-            ),
-        ),
-        Overlay::EffortPicker(picker) => (
-            "reasoning effort".to_owned(),
-            crate::models::render_effort_picker(picker, &state.theme),
-            0,
-            "up/down move · enter select · esc close".to_owned(),
-        ),
-        Overlay::Tree {
-            selection,
-            ..
-        } => {
+        Overlay::SessionPicker(picker) => {
+            let (lines, input_line) =
+                crate::sessions::render_picker(picker, inner_width, list_budget, &state.theme);
+            if let Some((line, prefix)) = input_line {
+                input_spec = Some((line, prefix, false));
+            }
+            (
+                "resume session".to_owned(),
+                lines,
+                0,
+                "type to fuzzy-search · up/down move · enter open · esc close".to_owned(),
+            )
+        }
+        Overlay::ModelPicker(picker) => {
+            let (lines, input_line) =
+                crate::models::render_model_picker(picker, inner_width, list_budget, &state.theme);
+            if let Some((line, prefix)) = input_line {
+                input_spec = Some((line, prefix, false));
+            }
+            let hint = match &picker.target {
+                ModelPickerTarget::AutoModeReviewer => format!(
+                    "type search · tab scope [{}] · enter save & enter auto · ctrl+k skip · esc cancel",
+                    picker.scope.as_str()
+                ),
+                _ => format!(
+                    "type to fuzzy-search · tab save scope [{}] · enter select · esc close",
+                    picker.scope.as_str()
+                ),
+            };
+            (picker.title(), lines, 0, hint)
+        }
+        Overlay::EffortPicker(picker) => {
+            let (lines, meta) =
+                crate::models::render_effort_picker(picker, inner_width, &state.theme);
+            input_spec = Some((meta.input_line, meta.input_col_offset, false));
+            slider_spec = Some(meta);
+            (
+                "reasoning effort".to_owned(),
+                lines,
+                0,
+                format!(
+                    "left/right or drag bar or type 0..1 · tab scope [{}] · enter save · esc close",
+                    picker.scope.as_str()
+                ),
+            )
+        }
+        Overlay::Tree { selection, .. } => {
             let mut lines = Vec::new();
             if !selection.filter().is_empty() {
                 lines.push(Line::from(Span::styled(
@@ -181,12 +263,19 @@ pub fn draw_overlay(frame: &mut Frame, state: &AppState, overlay: &Overlay, area
                 "type to filter · up/down choose · enter rewind · esc close".to_owned(),
             )
         }
-        Overlay::Plan(editor) => (
-            "session plan".to_owned(),
-            crate::plans::render(editor, inner_width, list_budget, &state.theme),
-            0,
-            crate::plans::footer_hint(editor),
-        ),
+        Overlay::Plan(editor) => {
+            let (lines, input_line) =
+                crate::plans::render(editor, inner_width, list_budget, &state.theme);
+            if let Some((line, prefix)) = input_line {
+                input_spec = Some((line, prefix, false));
+            }
+            (
+                "session plan".to_owned(),
+                lines,
+                0,
+                crate::plans::footer_hint(editor),
+            )
+        }
         Overlay::Btw(overlay) => (
             "side question (/btw)".to_owned(),
             crate::btw::render(overlay, inner_width, &state.theme),
@@ -230,30 +319,67 @@ pub fn draw_overlay(frame: &mut Frame, state: &AppState, overlay: &Overlay, area
             *scroll,
             "up/down/pgup/pgdn scroll · esc close".to_owned(),
         ),
-        Overlay::Subtask(flow) => (
-            "delegate subtask".to_owned(),
-            crate::subtask::overlay_lines(flow, inner_width, list_budget, &state.theme),
-            0,
-            crate::subtask::footer_hint(flow),
-        ),
-        Overlay::Workflow(flow) => (
-            "run workflow".to_owned(),
-            crate::workflows::overlay_lines(flow, inner_width, list_budget, &state.theme),
-            0,
-            crate::workflows::footer_hint(flow),
-        ),
-        Overlay::Research(flow) => (
-            "research run".to_owned(),
-            crate::research::overlay_lines(flow, inner_width, &state.theme),
-            0,
-            crate::research::footer_hint(flow),
-        ),
-        Overlay::Approval { .. } | Overlay::Trust { .. } => return,
+        Overlay::Subtask(flow) => {
+            let (lines, input_line) =
+                crate::subtask::overlay_lines(flow, inner_width, list_budget, &state.theme);
+            if let Some((line, prefix)) = input_line {
+                input_spec = Some((line, prefix, false));
+            }
+            (
+                "delegate subtask".to_owned(),
+                lines,
+                0,
+                crate::subtask::footer_hint(flow),
+            )
+        }
+        Overlay::Workflow(flow) => {
+            let (lines, input_line) =
+                crate::workflows::overlay_lines(flow, inner_width, list_budget, &state.theme);
+            if let Some((line, prefix)) = input_line {
+                input_spec = Some((line, prefix, false));
+            }
+            (
+                "run dynamic workflow".to_owned(),
+                lines,
+                0,
+                crate::workflows::footer_hint(flow),
+            )
+        }
+        Overlay::Research(flow) => {
+            let (lines, input_line) =
+                crate::research::overlay_lines(flow, inner_width, &state.theme);
+            if let Some((line, prefix)) = input_line {
+                input_spec = Some((line, prefix, false));
+            }
+            (
+                "research run".to_owned(),
+                lines,
+                0,
+                crate::research::footer_hint(flow),
+            )
+        }
+        Overlay::Approval { .. } | Overlay::Trust { .. } => return OverlayRenderResult::default(),
     };
 
     let desired_height = (lines.len() as u16 + 4).clamp(6, max_modal_height);
     let rect = centered(area, modal_width, desired_height);
     render_framed_box(frame, rect, &title, lines, scroll, &hint, &state.theme, false);
+
+    let content_x = rect.x + 2;
+    let content_y = rect.y + 1;
+    let input = input_spec.map(|(line, prefix_cols, masked)| OverlayInputMetrics {
+        row: content_y + line as u16,
+        start_col: content_x,
+        inner_width,
+        prefix_cols,
+        masked,
+    });
+    let slider = slider_spec.map(|meta| SliderTrackMetrics {
+        row: content_y + meta.track_line as u16,
+        start_col: content_x + meta.track_col_offset as u16,
+        width: meta.track_width,
+    });
+    OverlayRenderResult { input, slider }
 }
 
 pub fn selection_lines(selection: &Selection, theme: &Theme) -> Vec<Line<'static>> {

@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 
 use super::{
     strings::{
-        CHECK_AVAILABLE, CHECK_UP_TO_DATE, UNINSTALLED, UPDATED, UP_TO_DATE,
+        CHECK_AVAILABLE, CHECK_UP_TO_DATE, UNINSTALLED, UNINSTALLED_PURGED, UPDATED, UP_TO_DATE,
     },
     types::{ReleaseVariant, UninstallOutcome, UpdateError, UpdateOutcome},
 };
@@ -229,10 +229,15 @@ pub fn format_update_outcome(outcome: &UpdateOutcome, user_data_dir: &Path) -> S
 }
 
 pub fn format_uninstall_outcome(outcome: &UninstallOutcome) -> String {
+    let key = if outcome.removed_user_data {
+        UNINSTALLED_PURGED
+    } else {
+        UNINSTALLED
+    };
     t!(
-        UNINSTALLED,
+        key,
         binary = outcome.removed_binary.display().to_string(),
-        state = outcome.preserved_user_data.display().to_string()
+        state = outcome.user_data_directory.display().to_string()
     )
     .to_string()
 }

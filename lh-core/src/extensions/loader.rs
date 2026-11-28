@@ -40,6 +40,8 @@ impl TrustDecider for FailClosedTrust {
 #[derive(Clone)]
 pub struct LoadedExtension {
     pub name: String,
+    pub version: String,
+    pub description: Option<String>,
     pub directory: PathBuf,
     pub source: SourceKind,
     pub runtime: Arc<ExtensionRuntime>,
@@ -180,6 +182,8 @@ async fn load_one(
 
     Ok(LoadedExtension {
         name,
+        version: manifest.version.clone(),
+        description: manifest.description.clone(),
         directory: discovered.directory.clone(),
         source: discovered.source,
         runtime: Arc::new(runtime),

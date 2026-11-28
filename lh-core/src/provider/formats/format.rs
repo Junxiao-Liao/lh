@@ -76,15 +76,18 @@ pub(crate) fn selected_level(
     capabilities: &ModelCapabilities,
 ) -> Result<Option<String>, ProviderError> {
     let value = ThinkingValue::new(request.thinking).unwrap_or(ThinkingValue::OFF);
-    let index = select_level(value, &capabilities.thinking_levels);
-    match index {
-        Some(index) => Ok(Some(capabilities.thinking_levels[index].clone())),
-        None if value.is_off() => Ok(None),
-        None => Err(ProviderError::invalid_request(
-            provider,
-            format!("model {} accepts no thinking level", request.model),
-        )),
+    if value.is_off() {
+        return Ok(None);
     }
+    if let Some(index) = select_level(value, &capabilities.thinking_levels) {
+        return Ok(Some(capabilities.thinking_levels[index].clone()));
+    }
+    let _ = provider;
+    let (inferred_levels, _) = crate::provider::catalog::infer_thinking(&request.model, None);
+    if let Some(index) = select_level(value, &inferred_levels) {
+        return Ok(Some(inferred_levels[index].clone()));
+    }
+    Ok(None)
 }
 
 pub(crate) fn classify_status(provider: &str, status: u16, body: &str) -> ProviderError {

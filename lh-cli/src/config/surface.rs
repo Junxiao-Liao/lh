@@ -1,13 +1,15 @@
 use lh_core::WriteScope;
 
-use super::grants::GrantEntry;
-use crate::{composer::Editor, selection::Selection};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConfigView {
-    Keys,
-    Grants,
-}
+use super::{
+    extension_view::ConfigSnapshot,
+    external_agent_form::{ExternalAgentForm, ExternalAgentSpec},
+    grants::GrantEntry,
+    pages::{
+        ConfigItem, ConfigItemAction, ConfigPageId, ConfigRoute, build_extension_items,
+        build_global_search_items, build_hub_items, build_page_items, parse_csv,
+    },
+};
+use crate::{composer::Editor, models::EffortSlider, selection::Selection};
 
 #[derive(Clone, Debug)]
 pub struct KeyRow {
@@ -17,94 +19,96 @@ pub struct KeyRow {
     pub options: Option<Vec<String>>,
 }
 
-pub const ADD_KEY_ROW: &str = "+ add key";
-
 #[derive(Clone, Debug)]
 pub enum ConfigEdit {
-    NewKey { editor: Editor },
-    Value { key: String, editor: Editor },
-    Choice { key: String, selection: Selection },
+    NewKey {
+        editor: Editor,
+    },
+    Value {
+        key: String,
+        label: String,
+        editor: Editor,
+    },
+    Choice {
+        key: String,
+        label: String,
+        selection: Selection,
+        filter_editor: Editor,
+    },
+    Effort {
+        key: String,
+        label: String,
+        slider: EffortSlider,
+    },
+    ExternalAgent(Box<ExternalAgentForm>),
     ConfirmRevoke(GrantEntry),
+    ConfirmRemoveExternal {
+        name: String,
+    },
 }
 
 #[derive(Clone, Debug)]
 pub enum ConfigOutcome {
     None,
-    Write { key: String, value: String, scope: WriteScope },
-    Reset { key: String, scope: WriteScope },
+    Write {
+        key: String,
+        value: String,
+        scope: WriteScope,
+    },
+    WriteMany {
+        entries: Vec<(String, String)>,
+        scope: WriteScope,
+    },
+    Reset {
+        key: String,
+        scope: WriteScope,
+    },
+    ResetMany {
+        keys: Vec<String>,
+        scope: WriteScope,
+    },
     Revoke(GrantEntry),
+    OpenModelPicker {
+        key: String,
+        label: String,
+        scope: WriteScope,
+    },
     Close,
 }
 
 pub struct ConfigSurface {
-    pub view: ConfigView,
+    pub route: ConfigRoute,
     pub target_scope: WriteScope,
-    pub keys: Vec<KeyRow>,
-    pub key_selection: Selection,
-    pub grants: Vec<GrantEntry>,
-    pub grant_selection: Selection,
+    pub snapshot: ConfigSnapshot,
+    pub items: Vec<ConfigItem>,
+    pub selection: Selection,
+    pub filter_editor: Editor,
     pub edit: Option<ConfigEdit>,
     pub message: Option<String>,
     pub message_is_error: bool,
-    pub sandbox_range: Option<Vec<String>>,
 }
 
 impl ConfigSurface {
-    pub fn new(
-        keys: Vec<KeyRow>,
-        grants: Vec<GrantEntry>,
-        sandbox_range: Option<Vec<String>>,
-        target_scope: WriteScope,
-    ) -> Self {
-        let key_labels = format_key_labels(&keys);
-        let grant_labels = format_grant_labels(&grants);
-        Self {
-            view: ConfigView::Keys,
+    pub fn new(snapshot: ConfigSnapshot, target_scope: WriteScope) -> Self {
+        let mut surface = Self {
+            route: ConfigRoute::Hub,
             target_scope,
-            keys,
-            key_selection: Selection::new(key_labels),
-            grants,
-            grant_selection: Selection::new(grant_labels),
+            snapshot,
+            items: Vec::new(),
+            selection: Selection::new(Vec::new()),
+            filter_editor: Editor::new(),
             edit: None,
             message: None,
             message_is_error: false,
-            sandbox_range,
-        }
-    }
-
-    pub fn refresh(
-        &mut self,
-        keys: Vec<KeyRow>,
-        grants: Vec<GrantEntry>,
-        sandbox_range: Option<Vec<String>>,
-    ) {
-        let key_filter = self.key_selection.filter().to_owned();
-        let key_pos = self.key_selection.selected_position();
-        let grant_filter = self.grant_selection.filter().to_owned();
-        let grant_pos = self.grant_selection.selected_position();
-
-        self.key_selection = Selection::new(format_key_labels(&keys));
-        if !key_filter.is_empty() {
-            self.key_selection.set_filter(&key_filter);
-        }
-        self.key_selection.select_position(key_pos);
-
-        self.grant_selection = Selection::new(format_grant_labels(&grants));
-        if !grant_filter.is_empty() {
-            self.grant_selection.set_filter(&grant_filter);
-        }
-        self.grant_selection.select_position(grant_pos);
-
-        self.keys = keys;
-        self.grants = grants;
-        self.sandbox_range = sandbox_range;
-    }
-
-    pub fn switch_view(&mut self) {
-        self.view = match self.view {
-            ConfigView::Keys => ConfigView::Grants,
-            ConfigView::Grants => ConfigView::Keys,
         };
+        surface.rebuild_items(0);
+        surface
+    }
+
+    pub fn refresh(&mut self, snapshot: ConfigSnapshot) {
+        let pos = self.selection.selected_position();
+        self.snapshot = snapshot;
+        self.rebuild_items(pos);
     }
 
     pub fn toggle_scope(&mut self) {
@@ -114,14 +118,25 @@ impl ConfigSurface {
         };
     }
 
+    pub fn breadcrumb(&self) -> String {
+        match &self.route {
+            ConfigRoute::Hub => "Config".to_owned(),
+            ConfigRoute::Page(page) => format!("Config › {}", page.title()),
+            ConfigRoute::Extension(name) => format!("Config › Extensions › {name}"),
+        }
+    }
+
+    pub fn selected_item(&self) -> Option<&ConfigItem> {
+        self.selection
+            .selected_index()
+            .and_then(|idx| self.items.get(idx))
+    }
+
     pub fn move_up(&mut self) {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_up(),
             Some(_) => {}
-            None => match self.view {
-                ConfigView::Keys => self.key_selection.move_up(),
-                ConfigView::Grants => self.grant_selection.move_up(),
-            },
+            None => self.selection.move_up(),
         }
     }
 
@@ -129,10 +144,7 @@ impl ConfigSurface {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_down(),
             Some(_) => {}
-            None => match self.view {
-                ConfigView::Keys => self.key_selection.move_down(),
-                ConfigView::Grants => self.grant_selection.move_down(),
-            },
+            None => self.selection.move_down(),
         }
     }
 
@@ -140,10 +152,7 @@ impl ConfigSurface {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_page_up(8),
             Some(_) => {}
-            None => match self.view {
-                ConfigView::Keys => self.key_selection.move_page_up(8),
-                ConfigView::Grants => self.grant_selection.move_page_up(8),
-            },
+            None => self.selection.move_page_up(8),
         }
     }
 
@@ -151,99 +160,227 @@ impl ConfigSurface {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_page_down(8),
             Some(_) => {}
-            None => match self.view {
-                ConfigView::Keys => self.key_selection.move_page_down(8),
-                ConfigView::Grants => self.grant_selection.move_page_down(8),
-            },
+            None => self.selection.move_page_down(8),
         }
     }
 
     pub fn filter_input(&mut self, text: &str) {
-        let selection = match self.view {
-            ConfigView::Keys => &mut self.key_selection,
-            ConfigView::Grants => &mut self.grant_selection,
-        };
-        let mut filter = selection.filter().to_owned();
-        filter.push_str(text);
-        selection.set_filter(&filter);
+        let cleaned = text.replace(['\r', '\n'], "");
+        let was_empty = self.filter_editor.text().trim().is_empty();
+        self.filter_editor.insert(&cleaned);
+        let is_empty = self.filter_editor.text().trim().is_empty();
+        if self.route == ConfigRoute::Hub && was_empty != is_empty {
+            self.rebuild_items(0);
+        } else {
+            self.selection.set_filter(&self.filter_editor.text());
+        }
     }
 
     pub fn filter_backspace(&mut self) {
-        let selection = match self.view {
-            ConfigView::Keys => &mut self.key_selection,
-            ConfigView::Grants => &mut self.grant_selection,
-        };
-        let mut filter = selection.filter().to_owned();
-        filter.pop();
-        selection.set_filter(&filter);
+        let was_empty = self.filter_editor.text().trim().is_empty();
+        self.filter_editor.backspace();
+        let is_empty = self.filter_editor.text().trim().is_empty();
+        if self.route == ConfigRoute::Hub && was_empty != is_empty {
+            self.rebuild_items(0);
+        } else {
+            self.selection.set_filter(&self.filter_editor.text());
+        }
     }
 
-    pub fn start_edit(&mut self) {
-        if self.view != ConfigView::Keys {
-            return;
+    pub fn clear_filter(&mut self) {
+        let was_empty = self.filter_editor.text().trim().is_empty();
+        self.filter_editor.clear();
+        if self.route == ConfigRoute::Hub && !was_empty {
+            self.rebuild_items(0);
+        } else {
+            self.selection.set_filter("");
         }
-        if let Some(index) = self.key_selection.selected_index() {
-            let key = self.keys[index].name.clone();
-            if key == ADD_KEY_ROW {
+    }
+
+    pub fn sync_filter(&mut self) {
+        match &mut self.edit {
+            Some(ConfigEdit::Choice {
+                selection,
+                filter_editor,
+                ..
+            }) => {
+                selection.set_filter(&filter_editor.text());
+            }
+            Some(ConfigEdit::Effort { slider, .. }) => slider.sync_from_editor(),
+            None => {
+                if self.route == ConfigRoute::Hub {
+                    self.rebuild_items(0);
+                } else {
+                    self.selection.set_filter(&self.filter_editor.text());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn activate_selected(&mut self) -> ConfigOutcome {
+        self.message = None;
+        self.message_is_error = false;
+        let Some(item) = self.selected_item().cloned() else {
+            return ConfigOutcome::None;
+        };
+        match item.action {
+            ConfigItemAction::OpenPage(page) => {
+                self.route = ConfigRoute::Page(page);
+                self.filter_editor.clear();
+                self.rebuild_items(0);
+                ConfigOutcome::None
+            }
+            ConfigItemAction::OpenExtension(name) => {
+                self.route = ConfigRoute::Extension(name);
+                self.filter_editor.clear();
+                self.rebuild_items(0);
+                ConfigOutcome::None
+            }
+            ConfigItemAction::ToggleBool { key, current } => ConfigOutcome::Write {
+                key,
+                value: if current { "false" } else { "true" }.to_owned(),
+                scope: self.target_scope,
+            },
+            ConfigItemAction::PickChoice {
+                key,
+                label,
+                options,
+            } => {
+                let current_val = self.key_value(&key);
+                let mut selection = Selection::new(options.clone());
+                if let Some(pos) = options.iter().position(|opt| opt == &current_val) {
+                    selection.select_position(pos);
+                }
+                self.edit = Some(ConfigEdit::Choice {
+                    key,
+                    label,
+                    selection,
+                    filter_editor: Editor::new(),
+                });
+                ConfigOutcome::None
+            }
+            ConfigItemAction::PickModel { key, label } => ConfigOutcome::OpenModelPicker {
+                key,
+                label,
+                scope: self.target_scope,
+            },
+            ConfigItemAction::EditEffort {
+                key,
+                label,
+                model_key,
+            } => {
+                let current = self.key_value(&key).parse::<f64>().unwrap_or(0.0);
+                let model_ref = self.key_value(model_key);
+                let model_name = (!model_ref.is_empty()).then_some(model_ref.clone());
+                let levels = self
+                    .snapshot
+                    .model_levels
+                    .get(&model_ref)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        if model_ref.is_empty() {
+                            Vec::new()
+                        } else {
+                            lh_core::infer_thinking(&model_ref, None).0
+                        }
+                    });
+                self.edit = Some(ConfigEdit::Effort {
+                    key,
+                    label,
+                    slider: EffortSlider::new(current, model_name, levels),
+                });
+                ConfigOutcome::None
+            }
+            ConfigItemAction::EditText { key, label } => {
+                let mut editor = Editor::new();
+                editor.set_text(&self.key_value(&key));
+                self.edit = Some(ConfigEdit::Value { key, label, editor });
+                ConfigOutcome::None
+            }
+            ConfigItemAction::ToggleToolInList {
+                key,
+                tool_name,
+                enabled,
+            } => {
+                let available = if key == "research.search_tools" {
+                    &self.snapshot.search_tools
+                } else {
+                    &self.snapshot.fetch_tools
+                };
+                let mut current = parse_csv(&self.key_value(&key));
+                if current.is_empty() {
+                    current = available.clone();
+                }
+                if enabled {
+                    current.retain(|item| item != &tool_name);
+                } else if !current.iter().any(|item| item == &tool_name) {
+                    current.push(tool_name);
+                }
+                let value = current.join(",");
+                ConfigOutcome::Write {
+                    key,
+                    value,
+                    scope: self.target_scope,
+                }
+            }
+            ConfigItemAction::AddExternalAgent => {
+                self.edit = Some(ConfigEdit::ExternalAgent(Box::default()));
+                ConfigOutcome::None
+            }
+            ConfigItemAction::RemoveExternalAgent { name } => {
+                self.edit = Some(ConfigEdit::ConfirmRemoveExternal { name });
+                ConfigOutcome::None
+            }
+            ConfigItemAction::RevokeGrant(entry) => {
+                self.edit = Some(ConfigEdit::ConfirmRevoke(entry));
+                ConfigOutcome::None
+            }
+            ConfigItemAction::AddCustomKey => {
                 self.edit = Some(ConfigEdit::NewKey {
                     editor: Editor::new(),
                 });
-            } else if let Some(options) = &self.keys[index].options
-                && !options.is_empty()
-            {
-                let mut selection = Selection::new(options.clone());
-                if let Some(position) = options
-                    .iter()
-                    .position(|item| item == &self.keys[index].value)
-                {
-                    selection.select_position(position);
-                }
-                self.edit = Some(ConfigEdit::Choice { key, selection });
-            } else {
-                let mut editor = Editor::new();
-                editor.set_text(&self.keys[index].value);
-                self.edit = Some(ConfigEdit::Value { key, editor });
+                ConfigOutcome::None
             }
+            ConfigItemAction::InfoOnly => ConfigOutcome::None,
         }
     }
 
     pub fn reset_selected(&mut self) -> ConfigOutcome {
-        if self.view != ConfigView::Keys || self.edit.is_some() {
+        if self.edit.is_some() {
             return ConfigOutcome::None;
         }
-        let Some(index) = self.key_selection.selected_index() else {
+        let Some(key) = self
+            .selected_item()
+            .and_then(|item| item.reset_key.clone())
+        else {
             return ConfigOutcome::None;
         };
-        let key = self.keys[index].name.clone();
-        if key == ADD_KEY_ROW {
-            return ConfigOutcome::None;
-        }
         ConfigOutcome::Reset {
             key,
             scope: self.target_scope,
         }
     }
 
-    pub fn request_revoke_selected(&mut self) {
-        if self.view != ConfigView::Grants || self.edit.is_some() {
-            return;
-        }
-        if let Some(index) = self.grant_selection.selected_index()
-            && let Some(entry) = self.grants.get(index)
-        {
-            self.edit = Some(ConfigEdit::ConfirmRevoke(entry.clone()));
-        }
-    }
-
     pub fn edit_input(&mut self, text: &str) {
+        let cleaned = text.replace(['\r', '\n'], "");
         match &mut self.edit {
             Some(ConfigEdit::NewKey { editor }) | Some(ConfigEdit::Value { editor, .. }) => {
-                editor.insert(&text.replace(['\r', '\n'], ""));
+                editor.insert(&cleaned);
             }
-            Some(ConfigEdit::Choice { selection, .. }) => {
-                let mut filter = selection.filter().to_owned();
-                filter.push_str(text);
-                selection.set_filter(&filter);
+            Some(ConfigEdit::Choice {
+                selection,
+                filter_editor,
+                ..
+            }) => {
+                filter_editor.insert(&cleaned);
+                selection.set_filter(&filter_editor.text());
+            }
+            Some(ConfigEdit::Effort { slider, .. }) => {
+                slider.input_text(&cleaned);
+            }
+            Some(ConfigEdit::ExternalAgent(form)) => {
+                form.input(&cleaned);
             }
             _ => {}
         }
@@ -254,12 +391,36 @@ impl ConfigSurface {
             Some(ConfigEdit::NewKey { editor }) | Some(ConfigEdit::Value { editor, .. }) => {
                 editor.backspace();
             }
-            Some(ConfigEdit::Choice { selection, .. }) => {
-                let mut filter = selection.filter().to_owned();
-                filter.pop();
-                selection.set_filter(&filter);
+            Some(ConfigEdit::Choice {
+                selection,
+                filter_editor,
+                ..
+            }) => {
+                filter_editor.backspace();
+                selection.set_filter(&filter_editor.text());
+            }
+            Some(ConfigEdit::Effort { slider, .. }) => {
+                slider.backspace();
+            }
+            Some(ConfigEdit::ExternalAgent(form)) => {
+                form.backspace();
             }
             _ => {}
+        }
+    }
+
+    pub fn active_editor(&self) -> Option<&Editor> {
+        match &self.edit {
+            Some(ConfigEdit::NewKey { editor }) | Some(ConfigEdit::Value { editor, .. }) => {
+                Some(editor)
+            }
+            Some(ConfigEdit::Choice { filter_editor, .. }) => Some(filter_editor),
+            Some(ConfigEdit::Effort { slider, .. }) => Some(&slider.editor),
+            Some(ConfigEdit::ExternalAgent(form)) => Some(form.active_editor()),
+            Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
+                None
+            }
+            None => Some(&self.filter_editor),
         }
     }
 
@@ -268,6 +429,19 @@ impl ConfigSurface {
             Some(ConfigEdit::NewKey { editor }) | Some(ConfigEdit::Value { editor, .. }) => {
                 Some(editor)
             }
+            Some(ConfigEdit::Choice { filter_editor, .. }) => Some(filter_editor),
+            Some(ConfigEdit::Effort { slider, .. }) => Some(&mut slider.editor),
+            Some(ConfigEdit::ExternalAgent(form)) => Some(form.active_editor_mut()),
+            Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
+                None
+            }
+            None => Some(&mut self.filter_editor),
+        }
+    }
+
+    pub fn active_slider_mut(&mut self) -> Option<&mut EffortSlider> {
+        match &mut self.edit {
+            Some(ConfigEdit::Effort { slider, .. }) => Some(slider),
             _ => None,
         }
     }
@@ -279,20 +453,32 @@ impl ConfigSurface {
                 if key.is_empty() {
                     return ConfigOutcome::None;
                 }
+                let label = key.clone();
                 self.edit = Some(ConfigEdit::Value {
                     key,
+                    label,
                     editor: Editor::new(),
                 });
                 ConfigOutcome::None
             }
-            Some(ConfigEdit::Value { key, editor }) => ConfigOutcome::Write {
+            Some(ConfigEdit::Value { key, editor, .. }) => ConfigOutcome::Write {
                 key,
                 value: editor.text(),
                 scope: self.target_scope,
             },
-            Some(ConfigEdit::Choice { key, selection }) => {
+            Some(ConfigEdit::Choice {
+                key,
+                label,
+                selection,
+                filter_editor,
+            }) => {
                 let Some(value) = selection.selected_item().map(str::to_owned) else {
-                    self.edit = Some(ConfigEdit::Choice { key, selection });
+                    self.edit = Some(ConfigEdit::Choice {
+                        key,
+                        label,
+                        selection,
+                        filter_editor,
+                    });
                     return ConfigOutcome::None;
                 };
                 ConfigOutcome::Write {
@@ -301,45 +487,116 @@ impl ConfigSurface {
                     scope: self.target_scope,
                 }
             }
+            Some(ConfigEdit::Effort { key, slider, .. }) => ConfigOutcome::Write {
+                key,
+                value: slider.value_string(),
+                scope: self.target_scope,
+            },
+            Some(ConfigEdit::ExternalAgent(mut form)) => match form.advance() {
+                Some(spec) => ConfigOutcome::WriteMany {
+                    entries: external_agent_entries(spec),
+                    scope: self.target_scope,
+                },
+                None => {
+                    self.edit = Some(ConfigEdit::ExternalAgent(form));
+                    ConfigOutcome::None
+                }
+            },
             Some(ConfigEdit::ConfirmRevoke(entry)) => ConfigOutcome::Revoke(entry),
+            Some(ConfigEdit::ConfirmRemoveExternal { name }) => ConfigOutcome::ResetMany {
+                keys: vec![
+                    format!("subagents.external.{name}.command"),
+                    format!("subagents.external.{name}.args"),
+                    format!("subagents.external.{name}.env"),
+                    format!("subagents.external.{name}.description"),
+                ],
+                scope: self.target_scope,
+            },
             None => ConfigOutcome::None,
         }
     }
 
     pub fn cancel(&mut self) -> ConfigOutcome {
-        if self.edit.take().is_some() {
-            ConfigOutcome::None
-        } else {
-            ConfigOutcome::Close
+        if let Some(ConfigEdit::ExternalAgent(mut form)) = self.edit.take() {
+            if !form.step_back() {
+                self.edit = Some(ConfigEdit::ExternalAgent(form));
+            }
+            return ConfigOutcome::None;
         }
+        if self.edit.take().is_some() {
+            return ConfigOutcome::None;
+        }
+        if !self.filter_editor.is_empty() {
+            self.clear_filter();
+            return ConfigOutcome::None;
+        }
+        match &self.route {
+            ConfigRoute::Extension(_) => {
+                self.route = ConfigRoute::Page(ConfigPageId::Extensions);
+                self.rebuild_items(0);
+                ConfigOutcome::None
+            }
+            ConfigRoute::Page(_) => {
+                self.route = ConfigRoute::Hub;
+                self.rebuild_items(0);
+                ConfigOutcome::None
+            }
+            ConfigRoute::Hub => ConfigOutcome::Close,
+        }
+    }
+
+    fn key_value(&self, key: &str) -> String {
+        self.snapshot
+            .keys
+            .iter()
+            .find(|row| row.name == key)
+            .map(|row| row.value.clone())
+            .unwrap_or_default()
+    }
+
+    fn rebuild_items(&mut self, preserve_pos: usize) {
+        let query = self.filter_editor.text();
+        let has_query = !query.trim().is_empty();
+        self.items = match &self.route {
+            ConfigRoute::Hub if has_query => build_global_search_items(&self.snapshot),
+            ConfigRoute::Hub => build_hub_items(&self.snapshot),
+            ConfigRoute::Page(page) => build_page_items(*page, &self.snapshot),
+            ConfigRoute::Extension(name) => match self
+                .snapshot
+                .extensions
+                .iter()
+                .find(|ext| ext.name == *name)
+            {
+                Some(ext) => build_extension_items(ext, &self.snapshot),
+                None => Vec::new(),
+            },
+        };
+        let labels: Vec<String> = self.items.iter().map(ConfigItem::display_row).collect();
+        let mut selection = Selection::new(labels);
+        if has_query {
+            selection.set_filter(&query);
+        }
+        selection.select_position(preserve_pos);
+        self.selection = selection;
     }
 }
 
-fn format_key_labels(keys: &[KeyRow]) -> Vec<String> {
-    keys.iter()
-        .map(|row| {
-            if row.name == ADD_KEY_ROW {
-                ADD_KEY_ROW.to_owned()
-            } else {
-                let source = row
-                    .source
-                    .map(|scope| scope.as_str())
-                    .unwrap_or("default");
-                format!("{} = {} ({source})", row.name, row.value)
-            }
-        })
-        .collect()
-}
-
-fn format_grant_labels(grants: &[GrantEntry]) -> Vec<String> {
-    grants
-        .iter()
-        .map(|entry| {
-            format!(
-                "[{}] {}",
-                super::grants::scope_label(entry.scope),
-                entry.label
-            )
-        })
-        .collect()
+fn external_agent_entries(spec: ExternalAgentSpec) -> Vec<(String, String)> {
+    let mut entries = vec![(
+        format!("subagents.external.{}.command", spec.name),
+        spec.command,
+    )];
+    if let Some(args) = spec.args {
+        entries.push((format!("subagents.external.{}.args", spec.name), args));
+    }
+    if let Some(env) = spec.env {
+        entries.push((format!("subagents.external.{}.env", spec.name), env));
+    }
+    if let Some(description) = spec.description {
+        entries.push((
+            format!("subagents.external.{}.description", spec.name),
+            description,
+        ));
+    }
+    entries
 }

@@ -4,13 +4,14 @@ use rust_i18n::t;
 use super::{
     effect::Effect,
     state::*,
-    update::{start_study, write_mode},
+    update::{enter_auto_mode, start_study, write_mode},
 };
 use crate::{
     composer::Editor,
-    config::ConfigOutcome,
+    config::{ConfigEdit, ConfigOutcome},
     keymap::Action,
     login::LoginOutcome,
+    models::{EffortSlider, ModelPickerTarget},
     modes::{StudyChoice, StudyPhase},
     terminal::{Key, MouseAction},
 };
@@ -28,14 +29,15 @@ pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
             }
         }
         Some(Overlay::ModelPicker(picker)) => {
-            let mut filter = picker.selection.filter().to_owned();
-            filter.push_str(&single_line);
-            picker.set_filter(&filter);
+            picker.search_editor.insert(&single_line);
+            picker.sync_filter();
         }
         Some(Overlay::SessionPicker(picker)) => {
-            let mut filter = picker.selection.filter().to_owned();
-            filter.push_str(&single_line);
-            picker.set_filter(&filter);
+            picker.search_editor.insert(&single_line);
+            picker.sync_filter();
+        }
+        Some(Overlay::EffortPicker(picker)) => {
+            picker.slider.input_text(&single_line);
         }
         Some(Overlay::Tree { selection, .. }) => {
             let mut filter = selection.filter().to_owned();
@@ -87,6 +89,29 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
         _ => {}
     }
     Vec::new()
+}
+
+pub fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
+    match overlay {
+        Overlay::Config(surface) => surface.active_editor_mut(),
+        Overlay::Login(flow) => flow.active_editor_mut(),
+        Overlay::ModelPicker(picker) => Some(&mut picker.search_editor),
+        Overlay::SessionPicker(picker) => Some(&mut picker.search_editor),
+        Overlay::EffortPicker(picker) => Some(&mut picker.slider.editor),
+        Overlay::Plan(editor) => editor.active_editor_mut(),
+        Overlay::Subtask(flow) => flow.active_editor_mut(),
+        Overlay::Workflow(flow) => flow.active_editor_mut(),
+        Overlay::Research(flow) => flow.active_editor_mut(),
+        _ => None,
+    }
+}
+
+pub fn active_overlay_slider_mut(overlay: &mut Overlay) -> Option<&mut EffortSlider> {
+    match overlay {
+        Overlay::EffortPicker(picker) => Some(&mut picker.slider),
+        Overlay::Config(surface) => surface.active_slider_mut(),
+        _ => None,
+    }
 }
 
 pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
@@ -186,7 +211,9 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             }
             match (key, action) {
                 (Key::PageUp, _) | (_, Some(Action::PageUp)) => scroll = scroll.saturating_sub(10),
-                (Key::PageDown, _) | (_, Some(Action::PageDown)) => scroll = scroll.saturating_add(10),
+                (Key::PageDown, _) | (_, Some(Action::PageDown)) => {
+                    scroll = scroll.saturating_add(10);
+                }
                 (Key::Home, _) => scroll = 0,
                 (Key::Up, _) | (_, Some(Action::ScrollUp)) | (_, Some(Action::CursorUp)) => {
                     scroll = scroll.saturating_sub(1);
@@ -257,6 +284,11 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             if is_interrupt || matches!(key, Key::Esc) {
                 return Vec::new();
             }
+            if handle_inline_editor_key(&mut picker.search_editor, key, action) {
+                picker.sync_filter();
+                state.overlay = Some(Overlay::SessionPicker(picker));
+                return Vec::new();
+            }
             match key {
                 Key::Up => picker.move_up(),
                 Key::Down => picker.move_down(),
@@ -270,14 +302,12 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                     return Vec::new();
                 }
                 Key::Char(character) => {
-                    let mut filter = picker.selection.filter().to_owned();
-                    filter.push(character);
-                    picker.set_filter(&filter);
+                    picker.search_editor.insert_char(character);
+                    picker.sync_filter();
                 }
                 Key::Backspace => {
-                    let mut filter = picker.selection.filter().to_owned();
-                    filter.pop();
-                    picker.set_filter(&filter);
+                    picker.search_editor.backspace();
+                    picker.sync_filter();
                 }
                 Key::Ctrl('u') => picker.set_filter(""),
                 _ => {}
@@ -287,6 +317,21 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         }
         Some(Overlay::ModelPicker(mut picker)) => {
             if is_interrupt || matches!(key, Key::Esc) {
+                if matches!(picker.target, ModelPickerTarget::ConfigKey { .. }) {
+                    return vec![Effect::LoadConfig];
+                }
+                return Vec::new();
+            }
+            if matches!(key, Key::Ctrl('k'))
+                && matches!(picker.target, ModelPickerTarget::AutoModeReviewer)
+            {
+                let next_after_auto =
+                    crate::modes::next(ApprovalMode::Auto, cfg!(feature = "bundled"));
+                return vec![write_mode(state, next_after_auto)];
+            }
+            if handle_inline_editor_key(&mut picker.search_editor, key, action) {
+                picker.sync_filter();
+                state.overlay = Some(Overlay::ModelPicker(picker));
                 return Vec::new();
             }
             match key {
@@ -297,24 +342,60 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::PageDown => picker.move_page_down(),
                 Key::Enter => {
                     if let Some(reference) = picker.selected_reference() {
-                        let session = state.tabs.active_id().unwrap_or("").to_owned();
                         let scope = picker.scope;
-                        return vec![Effect::SetModel {
-                            session,
-                            reference,
-                            scope,
-                        }];
+                        return match picker.target {
+                            ModelPickerTarget::SessionModel => {
+                                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                                vec![Effect::SetModel {
+                                    session,
+                                    reference,
+                                    scope,
+                                }]
+                            }
+                            ModelPickerTarget::ConfigKey { key, .. } => {
+                                if key == "model" {
+                                    let session =
+                                        state.tabs.active_id().unwrap_or("").to_owned();
+                                    vec![
+                                        Effect::SetModel {
+                                            session,
+                                            reference,
+                                            scope,
+                                        },
+                                        Effect::LoadConfig,
+                                    ]
+                                } else {
+                                    vec![
+                                        Effect::WriteConfig {
+                                            key,
+                                            value: reference,
+                                            scope,
+                                        },
+                                    ]
+                                }
+                            }
+                            ModelPickerTarget::AutoModeReviewer => {
+                                state.reviewer_model_configured = true;
+                                let mut effects = vec![Effect::WriteSetting {
+                                    key: "approval.reviewer.model".to_owned(),
+                                    value: reference,
+                                    scope,
+                                }];
+                                if let Some(session) = state.tabs.active_id().map(str::to_owned) {
+                                    effects.extend(enter_auto_mode(state, session));
+                                }
+                                effects
+                            }
+                        };
                     }
                 }
                 Key::Char(character) => {
-                    let mut filter = picker.selection.filter().to_owned();
-                    filter.push(character);
-                    picker.set_filter(&filter);
+                    picker.search_editor.insert_char(character);
+                    picker.sync_filter();
                 }
                 Key::Backspace => {
-                    let mut filter = picker.selection.filter().to_owned();
-                    filter.pop();
-                    picker.set_filter(&filter);
+                    picker.search_editor.backspace();
+                    picker.sync_filter();
                 }
                 Key::Ctrl('u') => picker.set_filter(""),
                 _ => {}
@@ -327,20 +408,33 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 return Vec::new();
             }
             match key {
-                Key::Up => picker.move_up(),
-                Key::Down => picker.move_down(),
+                Key::Tab | Key::Ctrl('s') => picker.toggle_scope(),
+                Key::Left => picker.slider.step_left(false),
+                Key::Right => picker.slider.step_right(false),
+                Key::Up | Key::CtrlRight | Key::AltRight => picker.slider.step_right(true),
+                Key::Down | Key::CtrlLeft | Key::AltLeft => picker.slider.step_left(true),
+                Key::Home => picker.slider.set_min(),
+                Key::End => picker.slider.set_max(),
+                Key::Backspace => picker.slider.backspace(),
+                Key::Char(ch) if ch.is_ascii_digit() || ch == '.' => {
+                    picker.slider.input_text(&ch.to_string());
+                }
                 Key::Enter => {
-                    if let Some((label, value)) = picker.selected_value() {
-                        state.set_toast(
-                            t!("models.effort_set", label = label, value = value),
-                            ToastKind::Success,
-                        );
-                        return vec![Effect::WriteSetting {
-                            key: "thinking".to_owned(),
-                            value: value.to_owned(),
-                            scope: lh_core::WriteScope::Project,
-                        }];
-                    }
+                    let (label, value) = picker.selected_value();
+                    let scope = picker.scope;
+                    state.set_toast(
+                        t!(
+                            "models.effort_set",
+                            label = label.as_str(),
+                            value = value.as_str()
+                        ),
+                        ToastKind::Success,
+                    );
+                    return vec![Effect::WriteSetting {
+                        key: "thinking".to_owned(),
+                        value,
+                        scope,
+                    }];
                 }
                 _ => {}
             }
@@ -684,9 +778,27 @@ fn handle_config(
             let outcome = surface.confirm_edit();
             return finish_config(state, surface, outcome);
         }
+        if let Some(ConfigEdit::Effort { slider, .. }) = &mut surface.edit {
+            match key {
+                Key::Left => slider.step_left(false),
+                Key::Right => slider.step_right(false),
+                Key::Up | Key::CtrlRight | Key::AltRight => slider.step_right(true),
+                Key::Down | Key::CtrlLeft | Key::AltLeft => slider.step_left(true),
+                Key::Home => slider.set_min(),
+                Key::End => slider.set_max(),
+                Key::Backspace => slider.backspace(),
+                Key::Char(ch) if ch.is_ascii_digit() || ch == '.' => {
+                    slider.input_text(&ch.to_string());
+                }
+                _ => {}
+            }
+            state.overlay = Some(Overlay::Config(Box::new(surface)));
+            return Vec::new();
+        }
         if let Some(editor) = surface.active_editor_mut()
             && handle_inline_editor_key(editor, key, action)
         {
+            surface.sync_filter();
             state.overlay = Some(Overlay::Config(Box::new(surface)));
             return Vec::new();
         }
@@ -702,9 +814,20 @@ fn handle_config(
         state.overlay = Some(Overlay::Config(Box::new(surface)));
         return Vec::new();
     }
+
+    if let Some(editor) = surface.active_editor_mut()
+        && handle_inline_editor_key(editor, key, action)
+    {
+        surface.sync_filter();
+        state.overlay = Some(Overlay::Config(Box::new(surface)));
+        return Vec::new();
+    }
+
     match key {
-        Key::Esc => return Vec::new(),
-        Key::Tab => surface.switch_view(),
+        Key::Esc => {
+            let outcome = surface.cancel();
+            return finish_config(state, surface, outcome);
+        }
         Key::Ctrl('s') => surface.toggle_scope(),
         Key::Ctrl('r') => {
             let outcome = surface.reset_selected();
@@ -715,17 +838,12 @@ fn handle_config(
         Key::PageUp => surface.move_page_up(),
         Key::PageDown => surface.move_page_down(),
         Key::Backspace => surface.filter_backspace(),
-        Key::Ctrl('u') => {
-            match surface.view {
-                crate::config::ConfigView::Keys => surface.key_selection.set_filter(""),
-                crate::config::ConfigView::Grants => surface.grant_selection.set_filter(""),
-            }
-        }
+        Key::Ctrl('u') => surface.clear_filter(),
         Key::Char(character) => surface.filter_input(&character.to_string()),
-        Key::Enter => match surface.view {
-            crate::config::ConfigView::Keys => surface.start_edit(),
-            crate::config::ConfigView::Grants => surface.request_revoke_selected(),
-        },
+        Key::Enter => {
+            let outcome = surface.activate_selected();
+            return finish_config(state, surface, outcome);
+        }
         _ => {}
     }
     state.overlay = Some(Overlay::Config(Box::new(surface)));
@@ -742,13 +860,44 @@ fn finish_config(
             state.overlay = Some(Overlay::Config(Box::new(surface)));
             vec![Effect::WriteConfig { key, value, scope }]
         }
+        ConfigOutcome::WriteMany { entries, scope } => {
+            state.overlay = Some(Overlay::Config(Box::new(surface)));
+            vec![Effect::WriteConfigMany { entries, scope }]
+        }
         ConfigOutcome::Reset { key, scope } => {
             state.overlay = Some(Overlay::Config(Box::new(surface)));
             vec![Effect::ResetConfig { key, scope }]
         }
+        ConfigOutcome::ResetMany { keys, scope } => {
+            state.overlay = Some(Overlay::Config(Box::new(surface)));
+            vec![Effect::ResetConfigMany { keys, scope }]
+        }
         ConfigOutcome::Revoke(entry) => {
             state.overlay = Some(Overlay::Config(Box::new(surface)));
             vec![Effect::RevokeGrant(entry)]
+        }
+        ConfigOutcome::OpenModelPicker { key, label, scope } => {
+            let current = surface
+                .snapshot
+                .keys
+                .iter()
+                .find(|row| row.name == key)
+                .map(|row| row.value.clone())
+                .filter(|val| !val.is_empty());
+            let provider_names: Vec<String> =
+                state.providers.iter().map(|p| p.id.clone()).collect();
+            let target = ModelPickerTarget::ConfigKey { key, label };
+            state.overlay = Some(Overlay::ModelPicker(crate::models::ModelPicker::loading(
+                target.clone(),
+                current,
+                provider_names,
+                scope,
+            )));
+            vec![Effect::LoadModels {
+                target,
+                provider_filter: None,
+                scope,
+            }]
         }
         ConfigOutcome::Close => Vec::new(),
         ConfigOutcome::None => {
@@ -775,6 +924,7 @@ fn handle_login(
     if let Some(editor) = flow.active_editor_mut()
         && handle_inline_editor_key(editor, key, action)
     {
+        flow.sync_filter();
         state.overlay = Some(Overlay::Login(flow));
         return Vec::new();
     }
@@ -812,6 +962,10 @@ fn handle_login(
                         provider: provider_id,
                         method,
                     }]
+                }
+                LoginOutcome::CreateCustomProvider(spec) => {
+                    state.overlay = Some(Overlay::Login(flow));
+                    vec![Effect::CreateCustomProvider(spec)]
                 }
                 LoginOutcome::Close => Vec::new(),
                 LoginOutcome::None => {

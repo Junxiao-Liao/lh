@@ -1,6 +1,6 @@
 use lh_core::WriteScope;
 
-use crate::config::GrantEntry;
+use crate::{config::GrantEntry, login::CustomProviderSpec, models::ModelPickerTarget};
 
 #[derive(Clone, Debug)]
 pub enum Effect {
@@ -11,17 +11,25 @@ pub enum Effect {
     NewSession,
     CloseSession { id: String },
     WriteConfig { key: String, value: String, scope: WriteScope },
+    WriteConfigMany { entries: Vec<(String, String)>, scope: WriteScope },
     WriteSetting { key: String, value: String, scope: WriteScope },
     DismissAutoStudy,
     LoadMemoryPresence { session: String },
     ResetConfig { key: String, scope: WriteScope },
+    ResetConfigMany { keys: Vec<String>, scope: WriteScope },
     RevokeGrant(GrantEntry),
     StoreApiKey { provider: String, key: String },
     RemoveCredential { provider: String, method: String },
     BeginSubscription { provider: String, method: String },
+    CreateCustomProvider(CustomProviderSpec),
     RefreshProviders,
     SetModel { session: String, reference: String, scope: WriteScope },
-    LoadModels { provider_filter: Option<String> },
+    LoadModels {
+        target: ModelPickerTarget,
+        provider_filter: Option<String>,
+        scope: WriteScope,
+    },
+    OpenEffortPicker,
     LoadSessions,
     LoadConfig,
     LoadTree { session: String },

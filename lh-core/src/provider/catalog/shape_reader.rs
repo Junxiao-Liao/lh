@@ -1,6 +1,9 @@
 use serde_json::Value;
 
-use super::reader::{CatalogRead, CatalogReader};
+use super::{
+    capabilities::infer_thinking,
+    reader::{CatalogRead, CatalogReader},
+};
 use crate::provider::ModelEntry;
 
 pub const CORE_READER_NAME: &str = "openai-list";
@@ -35,6 +38,7 @@ fn read_entries(array: &[Value], id_field: &str, name_field: &str) -> CatalogRea
                 .push(format!("entry {index} has an empty {id_field}"));
             continue;
         }
+        let (thinking_levels, thinking_style) = infer_thinking(id, Some(item));
         read.entries.push(ModelEntry {
             id: id.to_owned(),
             display_name: item
@@ -50,8 +54,8 @@ fn read_entries(array: &[Value], id_field: &str, name_field: &str) -> CatalogRea
                 item.pointer("/top_provider/max_completion_tokens")
                     .and_then(Value::as_u64)
             }),
-            thinking_levels: Vec::new(),
-            thinking_style: None,
+            thinking_levels,
+            thinking_style,
             input_image: item
                 .pointer("/architecture/input_modalities")
                 .and_then(Value::as_array)

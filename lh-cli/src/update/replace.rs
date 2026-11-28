@@ -84,6 +84,19 @@ pub fn remove_executable(target: &Path) -> Result<(), UpdateError> {
     }
 }
 
+pub fn remove_user_data_directory(directory: &Path) -> Result<bool, UpdateError> {
+    if !directory.exists() {
+        return Ok(false);
+    }
+    fs::remove_dir_all(directory).map_err(|error| {
+        UpdateError::Uninstall(format!(
+            "failed to remove user data directory {}: {error}",
+            directory.display()
+        ))
+    })?;
+    Ok(true)
+}
+
 #[cfg(unix)]
 fn set_executable_permissions(path: &Path) -> Result<(), UpdateError> {
     use std::os::unix::fs::PermissionsExt;

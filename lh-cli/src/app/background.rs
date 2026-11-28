@@ -1,13 +1,17 @@
-use lh_core::{EntryKind, MessageEntry, ToolCall, ToolResult};
+use std::collections::{BTreeSet, HashMap};
+
+use lh_core::{EntryKind, MessageEntry, ToolCall, ToolResult, WriteScope};
 
 use super::state::{AppState, EngineMessage, TreeEntry};
 use crate::{
-    config::{self, KeyRow},
+    config::{self, ConfigSnapshot, KeyRow},
     engine::now_ms,
-    login, models, sessions,
+    login,
+    models::{self, ModelPickerTarget},
+    sessions,
     startup::Handles,
     theme,
-    transcript::{Block, ToolStatus},
+    transcript::{Block, SystemVisibility, ToolStatus},
 };
 
 const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
@@ -15,13 +19,18 @@ const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
     None => std::num::NonZeroU16::MIN,
 };
 
-pub fn spawn_load_models(handles: &Handles, provider_filter: Option<String>) {
+pub fn spawn_load_models(
+    handles: &Handles,
+    target: ModelPickerTarget,
+    provider_filter: Option<String>,
+    scope: WriteScope,
+) {
     let fetcher = handles.catalog.clone();
     let providers = handles.providers.clone();
     let credentials = handles.credentials.clone();
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
-        let loaded = models::load_all_models(
+        let catalog = models::load_all_models(
             &fetcher,
             &providers,
             &credentials,
@@ -29,8 +38,44 @@ pub fn spawn_load_models(handles: &Handles, provider_filter: Option<String>) {
             now_ms(),
         )
         .await;
-        let _ = tx.send(EngineMessage::ModelsLoaded(loaded));
+        let _ = tx.send(EngineMessage::ModelsLoaded {
+            target,
+            scope,
+            catalog,
+        });
     });
+}
+
+pub fn spawn_load_effort_picker(handles: &Handles, state: &AppState) {
+    let current = state.thinking;
+    let active_model = state
+        .active_session()
+        .map(|session| session.model.clone())
+        .filter(|model| model != "no model" && !model.is_empty());
+    let catalog_store = handles.catalog_store.clone();
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        let levels = match &active_model {
+            Some(reference) => lookup_model_levels(&catalog_store, reference).await,
+            None => Vec::new(),
+        };
+        let _ = tx.send(EngineMessage::EffortPickerLoaded {
+            current,
+            model_name: active_model,
+            model_levels: levels,
+        });
+    });
+}
+
+async fn lookup_model_levels(catalog_store: &lh_core::CatalogStore, reference: &str) -> Vec<String> {
+    if let Some((provider_id, model_id)) = reference.split_once('/')
+        && let Ok(Some(cached)) = catalog_store.read(provider_id).await
+        && let Some(entry) = cached.entries.iter().find(|entry| entry.id == model_id)
+        && !entry.thinking_levels.is_empty()
+    {
+        return entry.thinking_levels.clone();
+    }
+    lh_core::infer_thinking(reference, None).0
 }
 
 pub fn spawn_load_sessions(handles: &Handles) {
@@ -44,6 +89,22 @@ pub fn spawn_load_sessions(handles: &Handles) {
 
 pub fn spawn_load_config(handles: &Handles, state: &AppState) {
     let keys = config_keys(handles);
+    let extensions = handles.loaded_extensions.clone();
+    let workflows = lh_core::discover_workflows(&handles.home, &handles.workspace_root);
+    let external_agents = collect_external_agent_names(handles.writer.configuration());
+    let (search_tools, fetch_tools) = collect_research_tools(&extensions);
+    let model_refs: Vec<String> = ["model", "approval.reviewer.model"]
+        .iter()
+        .filter_map(|key| {
+            handles
+                .writer
+                .configuration()
+                .resolved_text(key)
+                .map(str::to_owned)
+        })
+        .filter(|val| !val.trim().is_empty())
+        .collect();
+    let catalog_store = handles.catalog_store.clone();
     let project_grants = handles.project_grants.clone();
     let project_trust = handles.project_trust.clone();
     let session_grants = state
@@ -72,12 +133,58 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState) {
         };
         #[cfg(not(feature = "bundled"))]
         let sandbox_range = None;
-        let _ = tx.send(EngineMessage::ConfigLoaded {
+
+        let mut model_levels = HashMap::new();
+        for reference in model_refs {
+            let levels = lookup_model_levels(&catalog_store, &reference).await;
+            model_levels.insert(reference, levels);
+        }
+
+        let snapshot = ConfigSnapshot {
             keys,
             grants,
             sandbox_range,
-        });
+            extensions,
+            workflows,
+            external_agents,
+            search_tools,
+            fetch_tools,
+            model_levels,
+        };
+        let _ = tx.send(EngineMessage::ConfigLoaded(Box::new(snapshot)));
     });
+}
+
+fn collect_external_agent_names(configuration: &lh_core::Configuration) -> Vec<String> {
+    let mut names = BTreeSet::new();
+    for (key, _, _) in configuration.resolved_under(lh_core::EXTERNAL_PREFIX) {
+        if let Some(rest) = key.strip_prefix(lh_core::EXTERNAL_PREFIX)
+            && let Some((name, _)) = rest.split_once('.')
+            && !name.is_empty()
+        {
+            names.insert(name.to_owned());
+        }
+    }
+    names.into_iter().collect()
+}
+
+fn collect_research_tools(extensions: &[crate::config::ExtensionSummary]) -> (Vec<String>, Vec<String>) {
+    let mut search = BTreeSet::new();
+    let mut fetch = BTreeSet::new();
+    for ext in extensions {
+        for tool in &ext.tools {
+            match tool.role {
+                lh_core::ToolRole::WebSearch => {
+                    search.insert(tool.name.clone());
+                }
+                lh_core::ToolRole::WebFetch => {
+                    fetch.insert(tool.name.clone());
+                }
+                lh_core::ToolRole::General => {}
+            }
+        }
+    }
+    (search.into_iter().collect(), fetch.into_iter().collect())
 }
 
 pub fn spawn_load_files(handles: &Handles, prefix: String) {
@@ -321,13 +428,17 @@ fn compact_snippet(text: &str, max_chars: usize) -> String {
 }
 
 pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
+    let mask = lh_core::plan_mask(entries);
     let mut blocks: Vec<Block> = Vec::new();
     for entry in entries {
         match entry.kind {
             EntryKind::UserMessage => {
                 if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
                     if lh_core::is_task_notification(&text) {
-                        blocks.push(Block::System { text });
+                        blocks.push(Block::System {
+                            text,
+                            visibility: SystemVisibility::SentToModel,
+                        });
                     } else {
                         blocks.push(Block::User { text });
                     }
@@ -343,6 +454,7 @@ pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
             }
             EntryKind::ToolCall => {
                 if let Ok(call) = serde_json::from_str::<ToolCall>(&entry.payload) {
+                    let is_masked = mask.contains(&call.call_id);
                     blocks.push(Block::Tool {
                         call_id: call.call_id,
                         tool_name: call.tool_name,
@@ -352,6 +464,7 @@ pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
                         output: None,
                         output_file: None,
                         live_tail: None,
+                        masked: is_masked,
                     });
                 }
             }
@@ -361,6 +474,7 @@ pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
                         status,
                         output,
                         output_file,
+                        masked,
                         ..
                     }) = blocks
                         .iter_mut()
@@ -371,14 +485,22 @@ pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
                     let text = result.bounded_output.clone();
                     *output = text.map(|text| append_child_facts(text, &result));
                     *output_file = result.output_file.map(|file| file.path);
+                    *masked = mask.contains(&result.call_id);
                 }
             }
             EntryKind::SubtaskReport => {
                 if let Ok(report) = lh_core::payload_subtask_report(&entry.payload) {
                     blocks.push(Block::System {
                         text: lh_core::render_subtask_report(&report),
+                        visibility: SystemVisibility::SentToModel,
                     });
                 }
+            }
+            EntryKind::CompactionSummary => {
+                blocks.push(Block::System {
+                    text: String::new(),
+                    visibility: SystemVisibility::CompactionDivider,
+                });
             }
             _ => {}
         }
@@ -420,6 +542,7 @@ pub fn config_keys(handles: &Handles) -> Vec<KeyRow> {
         "approval.reviewer.effort",
         "model",
         "thinking",
+        "edit.apply_model",
         "theme",
         "notifications.enabled",
         "keymap.overrides",
@@ -429,8 +552,8 @@ pub fn config_keys(handles: &Handles) -> Vec<KeyRow> {
         "subagents.models.general",
         "subagents.general.enabled",
         "subagents.max_concurrent",
-        "workflows.backend",
-        "workflows.default_model",
+        "dynamic_workflows.backend",
+        "dynamic_workflows.default_model",
         "research.search_tools",
         "research.fetch_tools",
         "research.default_depth",
@@ -479,12 +602,6 @@ pub fn config_keys(handles: &Handles) -> Vec<KeyRow> {
             options: None,
         });
     }
-    rows.push(KeyRow {
-        name: crate::config::ADD_KEY_ROW.to_owned(),
-        value: String::new(),
-        source: None,
-        options: None,
-    });
     rows
 }
 
@@ -499,13 +616,7 @@ fn key_options(name: &str, handles: &Handles) -> Option<Vec<String>> {
             modes.push("yolo");
             Some(modes.into_iter().map(str::to_owned).collect())
         }
-        "thinking" => Some(
-            ["0", "0.25", "0.5", "0.75", "1"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        ),
-        "notifications.enabled" | "subagents.general.enabled" => {
+        "notifications.enabled" | "subagents.general.enabled" | "research.parallel" => {
             Some(vec!["true".to_owned(), "false".to_owned()])
         }
         "research.default_depth" => Some(
@@ -514,9 +625,6 @@ fn key_options(name: &str, handles: &Handles) -> Option<Vec<String>> {
                 .map(str::to_owned)
                 .collect(),
         ),
-        "subagents.backend" | "workflows.backend" => {
-            Some(vec!["lh".to_owned(), "external".to_owned()])
-        }
         _ => None,
     }
 }

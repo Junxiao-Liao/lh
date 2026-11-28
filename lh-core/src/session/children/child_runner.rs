@@ -103,7 +103,8 @@ pub async fn run(
     if let Err(error) = session.set_title(&title, now).await {
         return failed(error.to_string(), Some(database));
     }
-    if let Err(error) = session.set_model(&resolved.model, now).await {
+    let full_model = model.as_str().to_owned();
+    if let Err(error) = session.set_model(&full_model, now).await {
         return failed(error.to_string(), Some(database));
     }
     let Some(agent) = crate::agents::builtin(&request.agent) else {
@@ -117,7 +118,7 @@ pub async fn run(
         tools: ToolRegistry::new(),
         extensions: None,
         events: Arc::clone(&assembly.events),
-        model: resolved.model,
+        model: full_model,
         thinking: assembly.thinking,
         configuration: assembly.configuration.clone(),
         catalog: assembly.catalog.clone(),

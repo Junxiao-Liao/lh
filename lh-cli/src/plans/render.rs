@@ -7,7 +7,7 @@ use super::{
     checklist::{entry_line, header, status_color},
     editor::PlanEditor,
 };
-use crate::{theme::Theme, transcript::wrap_line};
+use crate::{login::render_inline_field, theme::Theme, transcript::wrap_line};
 
 pub fn footer_hint(editor: &PlanEditor) -> String {
     if editor.edit.is_some() {
@@ -22,14 +22,18 @@ pub fn render(
     width: usize,
     list_budget: usize,
     theme: &Theme,
-) -> Vec<Line<'static>> {
-    let mut lines = vec![Line::from(Span::styled(
-        header(&editor.entries),
-        Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD),
-    ))];
+) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
+    let mut lines = vec![Line::from(vec![
+        Span::styled(
+            header(&editor.entries),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("  [in system prompt]", Style::default().fg(theme.text_faint)),
+    ])];
     lines.push(Line::default());
+    let mut input_line = None;
 
     if editor.entries.is_empty() {
         lines.push(Line::from(Span::styled(
@@ -50,19 +54,8 @@ pub fn render(
             if focused
                 && let Some(edit) = &editor.edit
             {
-                let wrapped = wrap_line(&edit.text(), width.saturating_sub(4).max(8));
-                let last_idx = wrapped.len().saturating_sub(1);
-                for (pos, line) in wrapped.into_iter().enumerate() {
-                    let prefix = if pos == 0 { "› " } else { "  " };
-                    let mut spans = vec![
-                        Span::styled(prefix, Style::default().fg(theme.accent)),
-                        Span::styled(line, Style::default().fg(theme.text_strong)),
-                    ];
-                    if pos == last_idx {
-                        spans.push(Span::styled("_", Style::default().fg(theme.accent)));
-                    }
-                    lines.push(Line::from(spans));
-                }
+                input_line = Some((lines.len(), 2));
+                lines.push(render_inline_field("› ", edit, false, width, theme));
                 continue;
             }
             let marker = if focused { "› " } else { "  " };
@@ -96,5 +89,5 @@ pub fn render(
             Style::default().fg(theme.warning),
         )));
     }
-    lines
+    (lines, input_line)
 }

@@ -46,6 +46,12 @@ impl Editor {
         self.cursor
     }
 
+    pub fn set_cursor(&mut self, line: usize, offset: usize) {
+        let clamped_line = line.min(self.lines.len().saturating_sub(1));
+        let max_offset = self.lines[clamped_line].chars().count();
+        self.cursor = (clamped_line, offset.min(max_offset));
+    }
+
     pub fn text(&self) -> String {
         self.lines.join("\n")
     }

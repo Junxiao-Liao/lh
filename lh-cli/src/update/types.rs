@@ -50,6 +50,7 @@ pub struct UpdateOptions {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UninstallOptions {
     pub yes: bool,
+    pub remove_data: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,7 +71,8 @@ pub struct UpdateOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UninstallOutcome {
     pub removed_binary: PathBuf,
-    pub preserved_user_data: PathBuf,
+    pub user_data_directory: PathBuf,
+    pub removed_user_data: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

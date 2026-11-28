@@ -17,7 +17,7 @@ mod strings;
 mod thinking;
 mod types;
 
-pub use catalog::{CatalogFetcher, CatalogRead, CatalogReader, CatalogStore, ReaderRegistry};
+pub use catalog::{CatalogFetcher, CatalogRead, CatalogReader, CatalogStore, ReaderRegistry, infer_thinking};
 pub use complete::Provider;
 pub use credentials::{Credential, CredentialStore, LoginTokens, Secret, api_key_env_var, resolve_credential};
 pub use decision::{DecisionChoice, DecisionModel, DecisionRequest, DecisionResponse};

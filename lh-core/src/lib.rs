@@ -39,7 +39,8 @@ pub use agents::keys::{
     SubagentsDefaultModelKey, SubagentsGeneralEnabledKey, SubagentsMaxConcurrentKey,
     SubagentsModelsExploreKey, SubagentsModelsGeneralKey,
 };
-pub use extensions::manifest::{TrustRecord, TrustStore};
+pub use compaction::{MaskPlan, plan_mask};
+pub use extensions::manifest::{TrustRecord, TrustStore, discovery::SourceKind as ExtensionSourceKind};
 pub use configuration::{
     Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, FamilyField,
     KeyEntry, KeyFamily, SharedConfiguration, WriteScope,
@@ -71,7 +72,8 @@ pub use provider::{
     ModelResponse, ModelStreamEvent, OpenAiLogin, Provider, ProviderDeclaration, ProviderError,
     ProviderErrorKind, ProviderFactory, ProviderSet, ReaderRegistry, ReasoningBlock,
     ResolvedProvider, ResponseFormat, Secret, ThinkingStyle, ThinkingValue, ToolCall,
-    ToolDefinition, Usage, api_key_env_var, auth_headers, resolve_credential,
+    ToolDefinition, Usage, api_key_env_var, auth_headers, infer_thinking, resolve_credential,
+    select_level,
 };
 pub use request_construction::{
     ContextReport, ContextSection, ContextSectionKind, RequestConstructionError, UsageBaseline,

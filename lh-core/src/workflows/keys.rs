@@ -15,7 +15,7 @@ pub struct WorkflowsDefaultModelKey;
 pub struct WorkflowsBackendKey;
 
 impl ConfigurationKey for WorkflowsDefaultModelKey {
-    const NAME: &'static str = "workflows.default_model";
+    const NAME: &'static str = "dynamic_workflows.default_model";
     type Value = ModelReference;
     fn parse(text: &str) -> Option<ModelReference> {
         ModelReference::parse(text)
@@ -29,7 +29,7 @@ impl ConfigurationKey for WorkflowsDefaultModelKey {
 }
 
 impl ConfigurationKey for WorkflowsBackendKey {
-    const NAME: &'static str = "workflows.backend";
+    const NAME: &'static str = "dynamic_workflows.backend";
     type Value = BackendName;
     fn parse(text: &str) -> Option<BackendName> {
         BackendName::parse(text)

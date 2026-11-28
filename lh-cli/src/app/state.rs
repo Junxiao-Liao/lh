@@ -10,8 +10,9 @@ use crate::{
     diff::Diff,
     keymap::Keymap,
     login::LoginFlow,
-    models::{EffortPicker, LoadedModelCatalog, ModelPicker},
+    models::{EffortPicker, LoadedModelCatalog, ModelPicker, ModelPickerTarget},
     sessions::{SessionPicker, Tabs},
+    terminal::ScreenSelection,
     theme::Theme,
     transcript::{DragSelection, Transcript},
 };
@@ -71,11 +72,21 @@ pub enum EngineMessage {
         answer: oneshot::Sender<Answer>,
     },
     SessionsLoaded(Vec<lh_core::SessionListing>),
-    ModelsLoaded(LoadedModelCatalog),
-    ConfigLoaded {
-        keys: Vec<crate::config::KeyRow>,
-        grants: Vec<crate::config::GrantEntry>,
-        sandbox_range: Option<Vec<String>>,
+    ModelsLoaded {
+        target: ModelPickerTarget,
+        scope: lh_core::WriteScope,
+        catalog: LoadedModelCatalog,
+    },
+    EffortPickerLoaded {
+        current: f64,
+        model_name: Option<String>,
+        model_levels: Vec<String>,
+    },
+    ConfigLoaded(Box<crate::config::ConfigSnapshot>),
+    CustomProviderCreated {
+        provider: String,
+        saved_path: String,
+        result: Result<(), String>,
     },
     SubscriptionUrl {
         provider: String,
@@ -366,6 +377,8 @@ pub struct AppState {
     pub last_empty_esc_ms: Option<u64>,
     pub last_ctrl_c_ms: Option<u64>,
     pub drag_selection: Option<DragSelection>,
+    pub screen_selection: Option<ScreenSelection>,
+    pub reasoning_resent: bool,
     pub scope_policy: crate::config::ScopePolicy,
     pub mode: String,
     pub study: crate::modes::StudyPhase,

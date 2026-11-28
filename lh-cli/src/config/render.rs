@@ -5,10 +5,22 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
-    strings::{CHOICE_PROMPT, EDIT_PROMPT, EMPTY, GRANTS_VIEW, KEYS_VIEW},
-    surface::{ConfigEdit, ConfigSurface, ConfigView},
+    external_agent_form::ExternalAgentStep,
+    pages::{ConfigPageId, ConfigRoute},
+    strings::EMPTY,
+    surface::{ConfigEdit, ConfigSurface},
 };
-use crate::{render::selection_lines_windowed, theme::Theme};
+use crate::{
+    login::render_inline_field,
+    models::{SliderRenderMeta, render_effort_slider},
+    render::selection_lines_windowed,
+    theme::Theme,
+};
+
+pub struct ConfigRenderMeta {
+    pub input_line: Option<(usize, usize)>,
+    pub slider: Option<SliderRenderMeta>,
+}
 
 pub fn footer_hint(surface: &ConfigSurface) -> String {
     match &surface.edit {
@@ -20,19 +32,38 @@ pub fn footer_hint(surface: &ConfigSurface) -> String {
         }
         Some(ConfigEdit::Choice { .. }) => {
             format!(
-                "type filter · up/down choose · enter save ({}) · esc back",
+                "type filter · up/down choose · enter save ({}) · ctrl+s scope · esc back",
+                surface.target_scope.as_str()
+            )
+        }
+        Some(ConfigEdit::Effort { .. }) => {
+            format!(
+                "left/right or drag bar or type 0..1 · enter save ({}) · ctrl+s scope · esc back",
+                surface.target_scope.as_str()
+            )
+        }
+        Some(ConfigEdit::ExternalAgent(_)) => {
+            format!(
+                "type value · enter next/save ({}) · ctrl+s scope · esc back",
                 surface.target_scope.as_str()
             )
         }
         Some(ConfigEdit::ConfirmRevoke(_)) => "enter confirm revoke · esc cancel".to_owned(),
-        None => match surface.view {
-            ConfigView::Keys => format!(
-                "type filter · enter edit · ctrl+r reset · ctrl+s scope [{}] · tab grants · esc close",
+        Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
+            format!(
+                "enter confirm remove ({}) · esc cancel",
+                surface.target_scope.as_str()
+            )
+        }
+        None => match &surface.route {
+            ConfigRoute::Hub => format!(
+                "type to search all settings · enter open · ctrl+s scope [{}] · esc close",
                 surface.target_scope.as_str()
             ),
-            ConfigView::Grants => {
-                "type filter · enter revoke · tab keys · esc close".to_owned()
-            }
+            ConfigRoute::Page(_) | ConfigRoute::Extension(_) => format!(
+                "type filter · enter edit/toggle · ctrl+r reset · ctrl+s scope [{}] · esc back",
+                surface.target_scope.as_str()
+            ),
         },
     }
 }
@@ -42,26 +73,20 @@ pub fn render(
     width: usize,
     list_budget: usize,
     theme: &Theme,
-) -> Vec<Line<'static>> {
+) -> (Vec<Line<'static>>, ConfigRenderMeta) {
     let mut lines = Vec::new();
-    let keys_style = if surface.view == ConfigView::Keys {
-        Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(theme.text_muted)
+    let mut meta = ConfigRenderMeta {
+        input_line: None,
+        slider: None,
     };
-    let grants_style = if surface.view == ConfigView::Grants {
-        Style::default()
-            .fg(theme.accent)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(theme.text_muted)
-    };
+
     lines.push(Line::from(vec![
-        Span::styled(t!(KEYS_VIEW).to_string(), keys_style),
-        Span::styled("  │  ", Style::default().fg(theme.border)),
-        Span::styled(t!(GRANTS_VIEW).to_string(), grants_style),
+        Span::styled(
+            surface.breadcrumb(),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
         Span::styled("    save scope: ", Style::default().fg(theme.text_faint)),
         Span::styled(
             surface.target_scope.as_str().to_owned(),
@@ -71,7 +96,9 @@ pub fn render(
         ),
     ]));
 
-    if let Some(range) = &surface.sandbox_range {
+    if surface.route == ConfigRoute::Page(ConfigPageId::Approvals)
+        && let Some(range) = &surface.snapshot.sandbox_range
+    {
         lines.push(Line::from(Span::styled(
             t!(super::strings::SANDBOX_RANGE).to_string(),
             Style::default()
@@ -93,35 +120,115 @@ pub fn render(
                 t!(super::strings::NEW_KEY_PROMPT).to_string(),
                 Style::default().fg(theme.text_muted),
             )));
-            lines.push(Line::from(vec![
-                Span::styled("> ", Style::default().fg(theme.accent)),
-                Span::styled(editor.text(), Style::default().fg(theme.text_strong)),
-                Span::styled("_", Style::default().fg(theme.accent)),
-            ]));
+            meta.input_line = Some((lines.len(), 2));
+            lines.push(render_inline_field("> ", editor, false, width, theme));
         }
-        Some(ConfigEdit::Value { key, editor }) => {
+        Some(ConfigEdit::Value { key, label, editor }) => {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    label.clone(),
+                    Style::default()
+                        .fg(theme.text_strong)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(format!(" ({key})"), Style::default().fg(theme.text_faint)),
+            ]));
+            meta.input_line = Some((lines.len(), 2));
+            lines.push(render_inline_field("> ", editor, false, width, theme));
+        }
+        Some(ConfigEdit::Choice {
+            key,
+            label,
+            selection,
+            filter_editor,
+        }) => {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    label.clone(),
+                    Style::default()
+                        .fg(theme.text_strong)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(format!(" ({key})"), Style::default().fg(theme.text_faint)),
+            ]));
+            meta.input_line = Some((lines.len(), 8));
+            lines.push(render_inline_field(
+                "filter: ",
+                filter_editor,
+                false,
+                width,
+                theme,
+            ));
+            lines.push(Line::default());
+            lines.extend(selection_lines_windowed(selection, list_budget, theme));
+        }
+        Some(ConfigEdit::Effort { key, label, slider }) => {
+            lines.push(Line::from(vec![
+                Span::styled(
+                    label.clone(),
+                    Style::default()
+                        .fg(theme.text_strong)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(format!(" ({key})"), Style::default().fg(theme.text_faint)),
+            ]));
+            let base_line = lines.len();
+            let (slider_lines, mut slider_meta) = render_effort_slider(slider, None, width, theme);
+            slider_meta.track_line += base_line;
+            slider_meta.input_line += base_line;
+            meta.input_line = Some((slider_meta.input_line, slider_meta.input_col_offset));
+            meta.slider = Some(slider_meta);
+            lines.extend(slider_lines);
+        }
+        Some(ConfigEdit::ExternalAgent(form)) => {
+            let step_num = match form.step {
+                ExternalAgentStep::Name => 1,
+                ExternalAgentStep::Command => 2,
+                ExternalAgentStep::Args => 3,
+                ExternalAgentStep::Env => 4,
+                ExternalAgentStep::Description => 5,
+            };
             lines.push(Line::from(Span::styled(
-                t!(EDIT_PROMPT, key = key.as_str()).to_string(),
+                format!("Add external ACP subagent (step {step_num}/5)"),
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            lines.push(Line::default());
+            let prompt = match form.step {
+                ExternalAgentStep::Name => "Short harness name (for example claude or codex):",
+                ExternalAgentStep::Command => {
+                    "Executable command (for example claude-agent-acp or codex-acp):"
+                }
+                ExternalAgentStep::Args => {
+                    "Optional CLI arguments (space-separated or JSON array; blank for none):"
+                }
+                ExternalAgentStep::Env => {
+                    "Optional extra env vars (KEY=VAL,KEY2=VAL2 or JSON object; blank for none):"
+                }
+                ExternalAgentStep::Description => {
+                    "Optional description shown to the parent model (Enter saves):"
+                }
+            };
+            lines.push(Line::from(Span::styled(
+                prompt,
                 Style::default().fg(theme.text_muted),
             )));
-            lines.push(Line::from(vec![
-                Span::styled("> ", Style::default().fg(theme.accent)),
-                Span::styled(editor.text(), Style::default().fg(theme.text_strong)),
-                Span::styled("_", Style::default().fg(theme.accent)),
-            ]));
-        }
-        Some(ConfigEdit::Choice { key, selection }) => {
-            lines.push(Line::from(Span::styled(
-                t!(CHOICE_PROMPT, key = key.as_str()).to_string(),
-                Style::default().fg(theme.text_muted),
-            )));
-            if !selection.filter().is_empty() {
+            meta.input_line = Some((lines.len(), 2));
+            lines.push(render_inline_field(
+                "> ",
+                form.active_editor(),
+                false,
+                width,
+                theme,
+            ));
+            if let Some(error) = &form.error {
+                lines.push(Line::default());
                 lines.push(Line::from(Span::styled(
-                    format!("filter: {}_", selection.filter()),
-                    Style::default().fg(theme.text_strong),
+                    error.clone(),
+                    Style::default().fg(theme.error),
                 )));
             }
-            lines.extend(selection_lines_windowed(selection, list_budget, theme));
         }
         Some(ConfigEdit::ConfirmRevoke(entry)) => {
             lines.push(Line::from(Span::styled(
@@ -139,24 +246,56 @@ pub fn render(
                 Style::default().fg(theme.text_strong),
             )));
         }
+        Some(ConfigEdit::ConfirmRemoveExternal { name }) => {
+            lines.push(Line::from(Span::styled(
+                format!("Remove external ACP subagent '{name}'?"),
+                Style::default()
+                    .fg(theme.warning)
+                    .add_modifier(Modifier::BOLD),
+            )));
+            lines.push(Line::from(Span::styled(
+                format!("  Resets subagents.external.{name}.* in {} scope.", surface.target_scope.as_str()),
+                Style::default().fg(theme.text_muted),
+            )));
+        }
         None => {
-            let selection = match surface.view {
-                ConfigView::Keys => &surface.key_selection,
-                ConfigView::Grants => &surface.grant_selection,
+            let prefix = if surface.route == ConfigRoute::Hub {
+                "search: "
+            } else {
+                "filter: "
             };
-            if !selection.filter().is_empty() {
-                lines.push(Line::from(Span::styled(
-                    format!("filter: {}_", selection.filter()),
-                    Style::default().fg(theme.text_strong),
-                )));
-            }
-            if selection.is_empty() {
+            meta.input_line = Some((lines.len(), prefix.len()));
+            lines.push(render_inline_field(
+                prefix,
+                &surface.filter_editor,
+                false,
+                width,
+                theme,
+            ));
+            lines.push(Line::default());
+            if surface.selection.is_empty() {
                 lines.push(Line::from(Span::styled(
                     t!(EMPTY).to_string(),
                     Style::default().fg(theme.text_faint),
                 )));
             } else {
-                lines.extend(selection_lines_windowed(selection, list_budget, theme));
+                let effective_budget = list_budget.saturating_sub(3).max(4);
+                lines.extend(selection_lines_windowed(
+                    &surface.selection,
+                    effective_budget,
+                    theme,
+                ));
+            }
+            if let Some(selected) = surface.selected_item()
+                && !selected.description.is_empty()
+            {
+                lines.push(Line::default());
+                for wrapped in crate::transcript::wrap_line(&selected.description, width.max(20)) {
+                    lines.push(Line::from(Span::styled(
+                        wrapped,
+                        Style::default().fg(theme.text_muted),
+                    )));
+                }
             }
         }
     }
@@ -173,7 +312,7 @@ pub fn render(
             Style::default().fg(color),
         )));
     }
-    lines
+    (lines, meta)
 }
 
 fn truncate(text: &str, width: usize) -> String {

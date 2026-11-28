@@ -272,7 +272,7 @@ impl CoreFixture {
             .unwrap();
         writer
             .set(
-                "workflows.default_model",
+                "dynamic_workflows.default_model",
                 model,
                 lh_core::WriteScope::Project,
                 lh_core::TimestampMs(3),
@@ -504,7 +504,7 @@ async fn acp_core_memory_and_lua_workflow_end_to_end() {
             },
             MockTurnReply::ToolCall {
                 call_id: "wf1".to_owned(),
-                name: "workflow".to_owned(),
+                name: "dynamic_workflow".to_owned(),
                 args: json!({
                     "name": "mini-flow",
                     "script": "local r = agent{agent = 'explore', prompt = 'Check workspace', label = 'step1'}; return { summary = r }"

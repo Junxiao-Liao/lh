@@ -126,18 +126,18 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
 #[async_trait::async_trait]
 impl Tool for WorkflowTool {
     fn name(&self) -> &str {
-        "workflow"
+        "dynamic_workflow"
     }
 
     fn description(&self) -> &str {
-        "Run a deterministic Lua workflow script that orchestrates child sessions. \
+        "Run a deterministic Lua dynamic workflow script that orchestrates child sessions. \
          Primitives: agent{prompt, agent, backend, label, phase, model, schema} returns \
          the child's report (or a schema-validated object, or a failure table); \
          parallel(thunks) runs thunks concurrently and waits for all; pipeline(items, \
          stages) advances each item through stages without a barrier; phase(name) groups \
          progress; log(line) is diagnostic only; budget() reads total/spent/remaining \
          tokens. Each child's backend resolves from agent().backend, then this tool's \
-         optional backend override, then workflows.backend, then subagents.backend. \
+         optional backend override, then dynamic_workflows.backend, then subagents.backend. \
          The script is a pure function of args and child reports: no clock, no randomness. \
          Every run shows the script and arguments for approval before any child starts; \
          children pass the same spawn approvals and tool policies as subagents. Use \
@@ -150,7 +150,7 @@ impl Tool for WorkflowTool {
             "properties": {
                 "script": {
                     "type": "string",
-                    "description": "The Lua workflow script; required unless resuming."
+                    "description": "The Lua dynamic workflow script; required unless resuming."
                 },
                 "name": {
                     "type": "string",
@@ -162,7 +162,7 @@ impl Tool for WorkflowTool {
                 },
                 "backend": {
                     "type": "string",
-                    "description": "Optional run-level delegation backend override (\"lh\" or a configured external entry name); defaults to workflows.backend or subagents.backend."
+                    "description": "Optional run-level delegation backend override (\"lh\" or a configured external entry name); defaults to dynamic_workflows.backend or subagents.backend."
                 },
                 "budget_tokens": {
                     "type": "integer",
@@ -274,7 +274,7 @@ impl WorkflowTool {
         ToolResult {
             execution_location: ExecutionLocation::Host,
             call_id: call.call_id.clone(),
-            tool_name: "workflow".to_owned(),
+            tool_name: "dynamic_workflow".to_owned(),
             operation: call.arguments.clone(),
             execution_outcome: outcome,
             effect_outcome: EffectOutcome::None,

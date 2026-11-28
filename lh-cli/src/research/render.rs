@@ -3,7 +3,7 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use crate::{render::selection_lines, theme::Theme};
+use crate::{login::render_inline_field, render::selection_lines, theme::Theme};
 
 use super::{
     flow::{ResearchFlow, ResearchStage},
@@ -17,8 +17,13 @@ pub fn footer_hint(flow: &ResearchFlow) -> String {
     }
 }
 
-pub fn overlay_lines(flow: &ResearchFlow, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+pub fn overlay_lines(
+    flow: &ResearchFlow,
+    width: usize,
+    theme: &Theme,
+) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
     let mut lines = Vec::new();
+    let mut input_line = None;
     match &flow.stage {
         ResearchStage::SelectDepth { selection, .. } => {
             lines.push(Line::from(Span::styled(
@@ -34,20 +39,8 @@ pub fn overlay_lines(flow: &ResearchFlow, width: usize, theme: &Theme) -> Vec<Li
                 Style::default().fg(theme.text_muted),
             )));
             lines.push(Line::default());
-            let wrapped =
-                crate::transcript::wrap_line(&editor.text(), width.saturating_sub(4).max(12));
-            let last_idx = wrapped.len().saturating_sub(1);
-            for (pos, line) in wrapped.into_iter().enumerate() {
-                let prefix = if pos == 0 { "> " } else { "  " };
-                let mut spans = vec![
-                    Span::styled(prefix, Style::default().fg(theme.accent)),
-                    Span::styled(line, Style::default().fg(theme.text_strong)),
-                ];
-                if pos == last_idx {
-                    spans.push(Span::styled("_", Style::default().fg(theme.accent)));
-                }
-                lines.push(Line::from(spans));
-            }
+            input_line = Some((lines.len(), 2));
+            lines.push(render_inline_field("> ", editor, false, width, theme));
         }
     }
     if let Some(message) = &flow.message {
@@ -57,5 +50,5 @@ pub fn overlay_lines(flow: &ResearchFlow, width: usize, theme: &Theme) -> Vec<Li
             Style::default().fg(theme.warning),
         )));
     }
-    lines
+    (lines, input_line)
 }

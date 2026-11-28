@@ -5,7 +5,12 @@ use std::{
 
 pub fn copy_text(text: &str) -> io::Result<()> {
     let osc_result = write_osc52(text);
-    let _ = try_os_clipboard(text);
+    let owned = text.to_owned();
+    let _ = std::thread::Builder::new()
+        .name("lh-clipboard".to_owned())
+        .spawn(move || {
+            let _ = try_os_clipboard(&owned);
+        });
     osc_result
 }
 

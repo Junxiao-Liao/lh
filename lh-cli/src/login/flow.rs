@@ -1,5 +1,9 @@
 use crate::{composer::Editor, selection::Selection};
 
+use super::custom_provider::{CustomProviderForm, CustomProviderSpec};
+
+pub const ADD_CUSTOM_PROVIDER_ROW: &str = "+ Add custom provider (interactive, no code)";
+
 #[derive(Clone, Debug)]
 pub struct ProviderChoice {
     pub id: String,
@@ -13,6 +17,7 @@ pub enum LoginStage {
     SelectProvider {
         selection: Selection,
         choices: Vec<ProviderChoice>,
+        filter_editor: Editor,
     },
     EnterCredential {
         provider_id: String,
@@ -22,6 +27,7 @@ pub enum LoginStage {
         provider_id: String,
         url: String,
     },
+    CustomProvider(Box<CustomProviderForm>),
 }
 
 #[derive(Clone, Debug)]
@@ -30,6 +36,7 @@ pub enum LoginOutcome {
     StoreKey { provider_id: String, key: String },
     Remove { provider_id: String, method: String },
     BeginSubscription { provider_id: String, method: String },
+    CreateCustomProvider(CustomProviderSpec),
     Close,
 }
 
@@ -43,11 +50,12 @@ pub struct LoginFlow {
 
 impl LoginFlow {
     pub fn new(providers: Vec<ProviderChoice>, logout: bool) -> Self {
-        let selection = build_provider_selection(&providers);
+        let selection = build_provider_selection(&providers, logout);
         Self {
             stage: LoginStage::SelectProvider {
                 selection,
                 choices: providers.clone(),
+                filter_editor: Editor::new(),
             },
             message: None,
             message_is_error: false,
@@ -57,26 +65,34 @@ impl LoginFlow {
     }
 
     pub fn move_up(&mut self) {
-        if let LoginStage::SelectProvider { selection, .. } = &mut self.stage {
-            selection.move_up();
+        match &mut self.stage {
+            LoginStage::SelectProvider { selection, .. } => selection.move_up(),
+            LoginStage::CustomProvider(form) => form.move_up(),
+            _ => {}
         }
     }
 
     pub fn move_down(&mut self) {
-        if let LoginStage::SelectProvider { selection, .. } = &mut self.stage {
-            selection.move_down();
+        match &mut self.stage {
+            LoginStage::SelectProvider { selection, .. } => selection.move_down(),
+            LoginStage::CustomProvider(form) => form.move_down(),
+            _ => {}
         }
     }
 
     pub fn confirm(&mut self) -> LoginOutcome {
         self.message = None;
         self.message_is_error = false;
-        match &self.stage {
-            LoginStage::SelectProvider { selection, choices } => {
-                let Some(choice) = selection
-                    .selected_index()
-                    .and_then(|index| choices.get(index))
-                else {
+        match &mut self.stage {
+            LoginStage::SelectProvider { selection, choices, .. } => {
+                let Some(index) = selection.selected_index() else {
+                    return LoginOutcome::None;
+                };
+                if !self.logout && index == choices.len() {
+                    self.stage = LoginStage::CustomProvider(Box::default());
+                    return LoginOutcome::None;
+                }
+                let Some(choice) = choices.get(index) else {
                     return LoginOutcome::None;
                 };
                 if self.logout {
@@ -113,41 +129,76 @@ impl LoginFlow {
                 }
             }
             LoginStage::Subscription { .. } => LoginOutcome::None,
+            LoginStage::CustomProvider(form) => match form.advance() {
+                Some(spec) => LoginOutcome::CreateCustomProvider(spec),
+                None => LoginOutcome::None,
+            },
         }
     }
 
     pub fn input(&mut self, text: &str) {
+        let cleaned = text.replace(['\r', '\n'], "");
         match &mut self.stage {
-            LoginStage::SelectProvider { selection, .. } => {
-                let mut filter = selection.filter().to_owned();
-                filter.push_str(text);
-                selection.set_filter(&filter);
+            LoginStage::SelectProvider {
+                selection,
+                filter_editor,
+                ..
+            } => {
+                filter_editor.insert(&cleaned);
+                selection.set_filter(&filter_editor.text());
             }
             LoginStage::EnterCredential { editor, .. } => {
-                editor.insert(&text.replace(['\r', '\n'], ""));
+                editor.insert(&cleaned);
             }
+            LoginStage::CustomProvider(form) => form.input(&cleaned),
             LoginStage::Subscription { .. } => {}
         }
     }
 
     pub fn backspace(&mut self) {
         match &mut self.stage {
-            LoginStage::SelectProvider { selection, .. } => {
-                let mut filter = selection.filter().to_owned();
-                filter.pop();
-                selection.set_filter(&filter);
+            LoginStage::SelectProvider {
+                selection,
+                filter_editor,
+                ..
+            } => {
+                filter_editor.backspace();
+                selection.set_filter(&filter_editor.text());
             }
             LoginStage::EnterCredential { editor, .. } => {
                 editor.backspace();
             }
+            LoginStage::CustomProvider(form) => form.backspace(),
             LoginStage::Subscription { .. } => {}
+        }
+    }
+
+    pub fn sync_filter(&mut self) {
+        if let LoginStage::SelectProvider {
+            selection,
+            filter_editor,
+            ..
+        } = &mut self.stage
+        {
+            selection.set_filter(&filter_editor.text());
+        }
+    }
+
+    pub fn active_editor(&self) -> Option<&Editor> {
+        match &self.stage {
+            LoginStage::SelectProvider { filter_editor, .. } => Some(filter_editor),
+            LoginStage::EnterCredential { editor, .. } => Some(editor),
+            LoginStage::CustomProvider(form) => form.active_editor(),
+            LoginStage::Subscription { .. } => None,
         }
     }
 
     pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
         match &mut self.stage {
+            LoginStage::SelectProvider { filter_editor, .. } => Some(filter_editor),
             LoginStage::EnterCredential { editor, .. } => Some(editor),
-            _ => None,
+            LoginStage::CustomProvider(form) => form.active_editor_mut(),
+            LoginStage::Subscription { .. } => None,
         }
     }
 
@@ -159,14 +210,27 @@ impl LoginFlow {
     }
 
     pub fn cancel(&mut self) -> LoginOutcome {
-        match &self.stage {
+        match &mut self.stage {
             LoginStage::SelectProvider { .. } => LoginOutcome::Close,
+            LoginStage::CustomProvider(form) => {
+                if form.step_back() {
+                    self.message = None;
+                    self.message_is_error = false;
+                    self.stage = LoginStage::SelectProvider {
+                        selection: build_provider_selection(&self.choices_backup, self.logout),
+                        choices: self.choices_backup.clone(),
+                        filter_editor: Editor::new(),
+                    };
+                }
+                LoginOutcome::None
+            }
             LoginStage::EnterCredential { .. } | LoginStage::Subscription { .. } => {
                 self.message = None;
                 self.message_is_error = false;
                 self.stage = LoginStage::SelectProvider {
-                    selection: build_provider_selection(&self.choices_backup),
+                    selection: build_provider_selection(&self.choices_backup, self.logout),
                     choices: self.choices_backup.clone(),
+                    filter_editor: Editor::new(),
                 };
                 LoginOutcome::None
             }
@@ -174,8 +238,8 @@ impl LoginFlow {
     }
 }
 
-fn build_provider_selection(providers: &[ProviderChoice]) -> Selection {
-    let labels = providers
+fn build_provider_selection(providers: &[ProviderChoice], logout: bool) -> Selection {
+    let mut labels: Vec<String> = providers
         .iter()
         .map(|choice| {
             let badge = if choice.configured {
@@ -186,5 +250,8 @@ fn build_provider_selection(providers: &[ProviderChoice]) -> Selection {
             format!("{} ({}){badge}", choice.id, choice.method)
         })
         .collect();
+    if !logout {
+        labels.push(ADD_CUSTOM_PROVIDER_ROW.to_owned());
+    }
     Selection::new(labels)
 }

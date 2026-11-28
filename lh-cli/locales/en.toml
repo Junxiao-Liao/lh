@@ -13,7 +13,7 @@
 "tasks.output_hint" = "up/down scroll · enter or esc close · read-only"
 "tasks.output_empty" = "(no output yet)"
 "tasks.footer_hint" = "up/down move · enter expand · esc return"
-"command.login" = "manage provider API keys or subscription sign-in"
+"command.login" = "connect providers, add custom API providers, or manage keys"
 "command.logout" = "remove a stored credential"
 "command.model" = "search and select the session model"
 "command.effort" = "set reasoning effort / thinking level"
@@ -115,7 +115,7 @@ Usage:
   lh exec [options] [<prompt>]                     Run one prompt headlessly without the TUI
   lh acp                                           Run the Agent Client Protocol server over stdio
   lh update [--version <tag>] [--check]            Update lh to the latest (or specified) release for this variant
-  lh uninstall [-y|--yes]                          Remove the lh binary while preserving user state and sessions
+  lh uninstall [-y|--yes] [--remove-data]          Remove the lh binary (prompts whether to also remove user-space files)
   lh install <source|official[:name]> [-l|--local] Install an extension from official pack, git, or a local directory
   lh list                                          List installed and overridden user/project extensions
   lh remove <name|source> [-l|--local]             Remove an installed extension
@@ -146,22 +146,24 @@ Options:
 Behavior:
   Downloads the release archive matching this binary's compiled variant (bundled or slim) and platform, verifies its SHA256 digest against SHA256SUMS.txt, and replaces the executable atomically. Sessions, credentials, configuration, extensions and the sandbox cache are preserved; a failed download or checksum mismatch leaves the current binary untouched without switching variants."""
 "cli.uninstall_usage" = """
-lh uninstall - remove the installed lh binary while preserving user state
+lh uninstall - remove the installed lh binary (and optionally user-space files)
 
 Usage:
-  lh uninstall [-y|--yes]
+  lh uninstall [-y|--yes] [--remove-data]
 
 Options:
-  -y, --yes   Skip interactive confirmation prompt
-  -h, --help  Show this help message
+  -y, --yes       Skip interactive confirmation prompts (preserves user data unless --remove-data is also passed)
+  --remove-data   Also remove user-space files (~/.local/share/lh: config, credentials, extensions and sandbox cache)
+  -h, --help      Show this help message
 
 Behavior:
-  Removes the current lh executable and preserves sessions, credentials, configuration, installed extensions and the sandbox guest-image cache under ~/.local/share/lh/ and project .agents/ directories."""
+  Removes the current lh executable. Interactively asks whether to also delete user-space files under ~/.local/share/lh/ (preserving them by default); project .agents/ directories are always left untouched."""
 "update.check_up_to_date" = "lh %{current} (%{variant}) is up to date"
 "update.check_available" = "update available for %{variant}: %{current} -> %{target}"
 "update.up_to_date" = "lh %{current} (%{variant}) is already up to date"
 "update.updated" = "updated lh (%{variant}) %{current} -> %{target}\nbinary: %{path}\npreserved user state: %{state}"
 "update.uninstalled" = "removed binary: %{binary}\npreserved user state: %{state} (sessions, credentials, config, extensions and sandbox cache)"
+"update.uninstalled_purged" = "removed binary: %{binary}\nremoved user state: %{state}"
 "update.error.unsupported_platform" = "self-update is not supported on platform %{detail}"
 "update.error.invalid_tag" = "invalid release tag %{tag}"
 "update.error.metadata" = "failed to fetch release metadata: %{detail}"
@@ -401,7 +403,7 @@ Options:
 "context.section_agent_prompt" = "agent prompt"
 
 "command.subtask" = "delegate a task to a built-in subagent"
-"command.workflow" = "run a deterministic workflow script over child sessions"
+"command.workflow" = "run a deterministic dynamic workflow script over child sessions"
 "command.research" = "run or resume a standalone deep research run with retained evidence"
 "command.reload" = "reload extensions, providers and extension config keys live"
 "app.reload_busy" = "cannot reload extensions while a turn runs"
@@ -422,10 +424,10 @@ Options:
 "subtask.disabled" = "agent %{agent} is disabled; enable it with /config"
 "subtask.empty_task" = "write a task brief before launching"
 
-"workflow.title" = "Run workflow"
-"workflow.select" = "Choose a workflow (Enter), then write its arguments."
+"workflow.title" = "Run dynamic workflow"
+"workflow.select" = "Choose a dynamic workflow (Enter), then write its arguments."
 "workflow.args_hint" = "Arguments for %{name}: a JSON object, or free text. Enter runs."
-"workflow.empty" = "no workflows found; add .lua scripts to ~/.local/share/lh/workflows/ or .agents/workflows/"
+"workflow.empty" = "no dynamic workflows found; add .lua scripts to ~/.local/share/lh/workflows/ or .agents/workflows/"
 
 "app.subtask_pending" = "subtask parked; it runs at the next turn boundary"
 "app.subtask_done" = "subtask report recorded"

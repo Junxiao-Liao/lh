@@ -24,6 +24,7 @@ pub fn render_tool(
     output: Option<&str>,
     output_file: Option<&str>,
     live_tail: Option<&str>,
+    masked: bool,
     brief_mode: bool,
     width: usize,
     theme: &Theme,
@@ -32,13 +33,18 @@ pub fn render_tool(
     let summary = summarize_tool(tool_name, operation);
     let duration = format_duration(duration_ms);
     let line_count = output.map(|text| text.lines().count()).unwrap_or(0);
+    let masked_tag = if masked {
+        " [masked from model · full output saved]"
+    } else {
+        ""
+    };
     let label = match status {
         ToolStatus::Running => format!("{glyph} {summary} · {}", rust_i18n::t!(RUNNING)),
         ToolStatus::Background => format!("{glyph} {summary} · {}", rust_i18n::t!(BACKGROUND)),
         _ if brief_mode && line_count > 0 => {
-            format!("{glyph} {summary} · {duration} · {line_count} lines (ctrl+o full)")
+            format!("{glyph} {summary} · {duration} · {line_count} lines (ctrl+o full){masked_tag}")
         }
-        _ => format!("{glyph} {summary} · {duration}"),
+        _ => format!("{glyph} {summary} · {duration}{masked_tag}"),
     };
     let header_style = Style::default().fg(color).add_modifier(Modifier::BOLD);
     let mut lines = vec![RenderedLine::plain(

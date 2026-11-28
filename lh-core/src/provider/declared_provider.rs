@@ -106,32 +106,51 @@ impl DeclaredProvider {
         }
     }
 
-    async fn capabilities(
+    async fn resolve_wire_model_and_capabilities(
         &self,
-        model_id: &str,
+        raw_model: &str,
         headers: &[(String, String)],
         now: TimestampMs,
-    ) -> Result<ModelCapabilities, ProviderError> {
-        if self.declaration.catalog_url.is_some() {
-            let entries = match self.catalog.cached(&self.declaration.id).await? {
+    ) -> Result<(String, ModelCapabilities), ProviderError> {
+        let entries = if self.declaration.catalog_url.is_some() {
+            match self.catalog.cached(&self.declaration.id).await? {
                 Some(entries) => entries,
                 None => {
                     self.catalog
                         .fetch(&self.declaration, headers.to_vec(), now)
                         .await?
                 }
-            };
-            if let Some(entry) = entries.iter().find(|entry| entry.id == model_id) {
-                return Ok(entry.capabilities());
             }
-        }
-        Ok(self
-            .declaration
-            .models
+        } else {
+            self.declaration.models.clone()
+        };
+        let prefix = format!("{}/", self.declaration.id);
+        let wire_model = match raw_model.strip_prefix(&prefix) {
+            Some(stripped) if !stripped.is_empty() => {
+                let raw_matches = entries.iter().any(|entry| entry.id == raw_model)
+                    || self.declaration.models.iter().any(|entry| entry.id == raw_model);
+                let stripped_matches = entries.iter().any(|entry| entry.id == stripped)
+                    || self.declaration.models.iter().any(|entry| entry.id == stripped);
+                if raw_matches && !stripped_matches {
+                    raw_model.to_owned()
+                } else {
+                    stripped.to_owned()
+                }
+            }
+            _ => raw_model.to_owned(),
+        };
+        let capabilities = entries
             .iter()
-            .find(|entry| entry.id == model_id)
+            .find(|entry| entry.id == wire_model)
+            .or_else(|| {
+                self.declaration
+                    .models
+                    .iter()
+                    .find(|entry| entry.id == wire_model)
+            })
             .map(|entry| entry.capabilities())
-            .unwrap_or_default())
+            .unwrap_or_default();
+        Ok((wire_model, capabilities))
     }
 
     async fn run(
@@ -146,15 +165,19 @@ impl DeclaredProvider {
             return Err(ProviderError::cancelled(&self.declaration.id));
         }
         let headers = auth_headers(&self.declaration, credential);
-        let capabilities = self.capabilities(&request.model, &headers, now).await?;
+        let (wire_model, capabilities) = self
+            .resolve_wire_model_and_capabilities(&request.model, &headers, now)
+            .await?;
+        let mut wire_request = request.clone();
+        wire_request.model = wire_model;
         let mut http_request = match &stream {
             Some(_) => {
                 self.format
-                    .build_stream_request(&self.declaration.base_url, request, &capabilities)?
+                    .build_stream_request(&self.declaration.base_url, &wire_request, &capabilities)?
             }
             None => {
                 self.format
-                    .build_request(&self.declaration.base_url, request, &capabilities)?
+                    .build_request(&self.declaration.base_url, &wire_request, &capabilities)?
             }
         };
         for (name, value) in &headers {

@@ -10,7 +10,7 @@
 - **[ACP](https://agentclientprotocol.com/) compatible:** serves Agent Client Protocol v1 and v2 over stdio (`lh acp`) and can delegate to external ACP agents.
 - **Permission modes (`Shift+Tab`):** `manual`, `allow_edits`, `auto`, `more_auto`, and `yolo`.
 - **[Lua](https://www.lua.org/) extension system:** official provider (`openrouter`, `openai`, `anthropic`, `gemini`) and web (`web_fetch`, `web_search`) extensions ship under `extensions/`, auto-install on first launch (or via `lh install official`), and support live overrides and custom workflows (`lh install`, `lh ext`, `/reload`), with no MCP layer.
-- **Terminal-native TUI:** inherits your terminal palette by default (`theme = "auto"`), renders rich Markdown and inline diffs, supports drag-select auto-copy of exact underlying Markdown (`Ctrl+S` toggles native terminal Copy Mode), unified `Ctrl+O` full/brief output toggle, inline `/` and `@` fuzzy completion, and `--no-alt-screen` inline fallback.
+- **Terminal-native TUI:** inherits your terminal palette by default (`theme = "auto"`), renders rich Markdown and inline diffs, supports full-frame drag-select auto-copy (exact Markdown in transcript, cell text everywhere else; `Ctrl+S` toggles native Copy Mode), click-to-cursor across all inputs, explicit model-context visibility tags, unified `Ctrl+O` full/brief output toggle, inline `/` and `@` fuzzy completion, and `--no-alt-screen` inline fallback.
 
 ## Install
 
@@ -37,11 +37,11 @@ lh uninstall
 
 | Command | Description |
 |---|---|
-| `/login`, `/connect` | Manage provider API keys or subscription sign-in |
+| `/login`, `/connect` | Connect providers, add custom API providers interactively, or manage keys |
 | `/logout` | Remove a stored credential |
 | `/model` | Search and select the session model |
-| `/effort`, `/thinking` | Set reasoning effort / thinking level |
-| `/config` | Read and edit configuration and grants |
+| `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
+| `/config` | Browse named settings pages, extensions, subagents, research tools and grants |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id |
 | `/tree` (`Esc Esc`) | Rewind the conversation to an earlier entry |
@@ -52,7 +52,7 @@ lh uninstall
 | `/copy` | Copy the last assistant message |
 | `/learn-auto` | Study the project for auto mode |
 | `/subtask` | Delegate a task to a subagent |
-| `/workflow` | Run a deterministic [Lua](https://www.lua.org/) workflow over child sessions |
+| `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, and extension config keys live |
 | `/help` | Show commands and keybindings |
@@ -66,7 +66,7 @@ lh uninstall
 | `lh exec [options] [<prompt>]` | Run one prompt headlessly (`--model`, `-e`, `--json`, `--jsonl`, `--quiet`, `--session`, `--allow-mutations`; merges piped stdin) |
 | `lh acp` | Serve the [Agent Client Protocol](https://agentclientprotocol.com/) (v1 and v2) over stdio |
 | `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant |
-| `lh uninstall [-y\|--yes]` | Remove the `lh` binary while preserving user state and sessions |
+| `lh uninstall [-y\|--yes] [--remove-data]` | Remove the `lh` binary (asks whether to also remove user-space files) |
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
 | `lh list` | List installed and overridden user/project extensions |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |

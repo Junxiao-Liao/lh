@@ -56,14 +56,12 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 session_state.transcript.clear_streaming();
                 match &outcome {
                     TurnOutcome::Failed(error) => {
-                        session_state
-                            .transcript
-                            .push(Block::System { text: error.clone() });
+                        session_state.transcript.push_local_system(error.clone());
                     }
                     TurnOutcome::Interrupted => {
-                        session_state.transcript.push(Block::System {
-                            text: t!("app.interrupted").to_string(),
-                        });
+                        session_state
+                            .transcript
+                            .push_local_system(t!("app.interrupted").to_string());
                     }
                     TurnOutcome::Completed(_) => {}
                 }
@@ -197,19 +195,19 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             if let Some(session_state) = state.sessions.get_mut(&session) {
                 match result {
                     Ok(outcome) => {
-                        session_state.transcript.push(Block::System {
-                            text: t!(
+                        session_state.transcript.push_local_system(
+                            t!(
                                 "app.workflow_result",
                                 name = outcome.run_id.as_str(),
                                 state = outcome.state.as_str(),
                                 result = outcome.result.as_deref().unwrap_or("")
                             )
                             .to_string(),
-                        });
+                        );
                         state.toast = None;
                     }
                     Err(error) => {
-                        session_state.transcript.push(Block::System { text: error });
+                        session_state.transcript.push_local_system(error);
                         state.toast = None;
                     }
                 }
@@ -221,8 +219,8 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 match result {
                     Ok(outcome) => {
                         let outcome = *outcome;
-                        session_state.transcript.push(Block::System {
-                            text: t!(
+                        session_state.transcript.push_local_system(
+                            t!(
                                 "app.research_result",
                                 run_id = outcome.run_id.as_str(),
                                 state = outcome.state.as_str(),
@@ -230,11 +228,11 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                                 report = outcome.report_markdown.as_str()
                             )
                             .to_string(),
-                        });
+                        );
                         state.toast = None;
                     }
                     Err(error) => {
-                        session_state.transcript.push(Block::System { text: error });
+                        session_state.transcript.push_local_system(error);
                         state.toast = None;
                     }
                 }
@@ -286,51 +284,87 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             )
         }
         EngineMessage::SessionOpened(_) => Vec::new(),
-        EngineMessage::ModelsLoaded(catalog) => {
-            let active_model = state
-                .active_session()
-                .map(|session| session.model.clone())
-                .filter(|model| model != "no model" && !model.is_empty());
+        EngineMessage::ModelsLoaded {
+            target,
+            scope,
+            catalog,
+        } => {
+            let active_model = match &state.overlay {
+                Some(Overlay::ModelPicker(existing)) => existing.active_model.clone(),
+                _ => state
+                    .active_session()
+                    .map(|session| session.model.clone())
+                    .filter(|model| model != "no model" && !model.is_empty()),
+            };
             let (existing_filter, existing_scope) = match &state.overlay {
                 Some(Overlay::ModelPicker(existing)) => (
-                    existing.selection.filter().to_owned(),
+                    existing.search_editor.text(),
                     Some(existing.scope),
                 ),
                 _ => (String::new(), None),
             };
             let mut picker = crate::models::ModelPicker::new(
+                target,
                 active_model,
                 catalog.providers,
                 catalog.warnings,
                 catalog.entries,
+                existing_scope.unwrap_or(scope),
             );
-            if let Some(scope) = existing_scope {
-                picker.scope = scope;
-            }
             if !existing_filter.is_empty() {
                 picker.set_filter(&existing_filter);
             }
             state.overlay = Some(Overlay::ModelPicker(picker));
             Vec::new()
         }
-        EngineMessage::ConfigLoaded {
-            keys,
-            grants,
-            sandbox_range,
+        EngineMessage::EffortPickerLoaded {
+            current,
+            model_name,
+            model_levels,
         } => {
+            state.overlay = Some(Overlay::EffortPicker(crate::models::EffortPicker::new(
+                current,
+                model_name,
+                model_levels,
+            )));
+            Vec::new()
+        }
+        EngineMessage::ConfigLoaded(snapshot) => {
             if let Some(Overlay::Config(existing)) = &mut state.overlay {
-                existing.refresh(keys, grants, sandbox_range);
+                existing.refresh(*snapshot);
             } else {
-                let surface = crate::config::ConfigSurface::new(
-                    keys,
-                    grants,
-                    sandbox_range,
-                    WriteScope::Project,
-                );
+                let surface = crate::config::ConfigSurface::new(*snapshot, WriteScope::Project);
                 state.overlay = Some(Overlay::Config(Box::new(surface)));
             }
             Vec::new()
         }
+        EngineMessage::CustomProviderCreated {
+            provider,
+            saved_path,
+            result,
+        } => match result {
+            Ok(()) => {
+                state.current_provider = provider.clone();
+                state.overlay = None;
+                let notice = format!(
+                    "Saved custom provider extension '{provider}' to {saved_path} (reloading providers...)"
+                );
+                state.set_toast(notice.clone(), ToastKind::Success);
+                if let Some(session) = state.active_session_mut() {
+                    session.transcript.push_local_system(notice);
+                }
+                vec![Effect::ReloadExtensions]
+            }
+            Err(error) => {
+                if let Some(Overlay::Login(flow)) = &mut state.overlay {
+                    flow.message = Some(error);
+                    flow.message_is_error = true;
+                } else {
+                    state.set_toast(error, ToastKind::Error);
+                }
+                Vec::new()
+            }
+        },
         EngineMessage::SubscriptionUrl { provider, url } => {
             match url {
                 Ok(url) => {
@@ -644,14 +678,14 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
             }
         }
         SessionEvent::CompactionCompleted { .. } => {
-            session_state.transcript.push(Block::System {
-                text: t!("app.compacted").to_string(),
-            });
+            session_state
+                .transcript
+                .push_compaction_divider(t!("app.compacted").to_string());
         }
         SessionEvent::CompactionFailed { message } => {
-            session_state.transcript.push(Block::System {
-                text: t!("app.compaction_failed", message = message.as_str()).to_string(),
-            });
+            session_state.transcript.push_local_system(
+                t!("app.compaction_failed", message = message.as_str()).to_string(),
+            );
         }
         SessionEvent::AssistantTextDelta { delta } => {
             session_state.transcript.assistant_text_delta(&delta);
@@ -694,9 +728,7 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
                 && matches!(outcome, ToolOutcome::Completed)
                 && let Some(notice) = &bounded_output
             {
-                session_state
-                    .transcript
-                    .push(Block::System { text: notice.clone() });
+                session_state.transcript.push_model_system(notice.clone());
             }
             session_state.transcript.tool_finished(
                 &call_id,
@@ -711,9 +743,9 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
             session_state.transcript.plan_updated(entries);
         }
         SessionEvent::MemoryRebuildFailed { message } => {
-            session_state.transcript.push(Block::System {
-                text: t!("app.memory_rebuild_failed", message = message.as_str()).to_string(),
-            });
+            session_state.transcript.push_local_system(
+                t!("app.memory_rebuild_failed", message = message.as_str()).to_string(),
+            );
         }
         SessionEvent::BackgroundTaskStarted { task } => {
             upsert_task(&mut session_state.tasks, task);
@@ -729,27 +761,21 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
                 .retain(|existing| existing.task_id != task.task_id);
             state.footer.clamp(footer_count(session_state));
             if !notification.is_empty() {
-                session_state
-                    .transcript
-                    .push(Block::System { text: notification });
+                session_state.transcript.push_model_system(notification);
             }
             effects.push(Effect::EnsureTurn {
                 session: session.to_owned(),
             });
         }
         SessionEvent::BackgroundTaskStalled { task, notification } => {
-            session_state
-                .transcript
-                .push(Block::System { text: notification });
+            session_state.transcript.push_model_system(notification);
             let _ = task;
             effects.push(Effect::EnsureTurn {
                 session: session.to_owned(),
             });
         }
         SessionEvent::SystemNotice { message } => {
-            session_state
-                .transcript
-                .push(Block::System { text: message });
+            session_state.transcript.push_local_system(message);
         }
         SessionEvent::ChildStarted { child } | SessionEvent::ChildUpdated { child } => {
             upsert_child(&mut session_state.children, child);
@@ -764,9 +790,7 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
                 .retain(|existing| existing.child_id != child.child_id);
             state.footer.clamp(footer_count(session_state));
             if !notification.is_empty() {
-                session_state
-                    .transcript
-                    .push(Block::System { text: notification });
+                session_state.transcript.push_model_system(notification);
                 effects.push(Effect::EnsureTurn {
                     session: session.to_owned(),
                 });
@@ -778,15 +802,15 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
             report,
             ..
         } => {
-            session_state.transcript.push(Block::System {
-                text: t!(
+            session_state.transcript.push_model_system(
+                t!(
                     "app.subtask_report",
                     agent = agent.as_str(),
                     status = status.as_str(),
                     report = report.as_str()
                 )
                 .to_string(),
-            });
+            );
         }
         SessionEvent::WorkflowStarted { workflow } | SessionEvent::WorkflowUpdated { workflow } => {
             state.set_sticky_toast(
@@ -804,9 +828,7 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
         } => {
             state.toast = None;
             if !notification.is_empty() {
-                session_state
-                    .transcript
-                    .push(Block::System { text: notification });
+                session_state.transcript.push_model_system(notification);
                 effects.push(Effect::EnsureTurn {
                     session: session.to_owned(),
                 });
@@ -832,9 +854,7 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
         } => {
             state.toast = None;
             if !notification.is_empty() {
-                session_state
-                    .transcript
-                    .push(Block::System { text: notification });
+                session_state.transcript.push_model_system(notification);
             }
             let _ = research;
         }
@@ -1163,7 +1183,7 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
 }
 
 fn handle_escape(state: &mut AppState) -> Vec<Effect> {
-    if state.drag_selection.take().is_some() {
+    if state.drag_selection.take().is_some() || state.screen_selection.take().is_some() {
         return Vec::new();
     }
     let running = state
@@ -1475,22 +1495,30 @@ pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effe
                 .filter(|model| model != "no model" && !model.is_empty());
             let provider_names: Vec<String> =
                 state.providers.iter().map(|p| p.id.clone()).collect();
+            let target = crate::models::ModelPickerTarget::SessionModel;
             state.overlay = Some(Overlay::ModelPicker(crate::models::ModelPicker::loading(
+                target.clone(),
                 active_model,
                 provider_names,
+                WriteScope::Project,
             )));
-            vec![Effect::LoadModels { provider_filter }]
+            vec![Effect::LoadModels {
+                target,
+                provider_filter,
+                scope: WriteScope::Project,
+            }]
         }
         "effort" => {
             let trimmed = args.trim();
             if trimmed.is_empty() {
-                state.overlay = Some(Overlay::EffortPicker(crate::models::EffortPicker::new(
-                    state.thinking,
-                )));
-                Vec::new()
+                vec![Effect::OpenEffortPicker]
             } else if let Some((label, value)) = crate::models::parse_effort_arg(trimmed) {
                 state.set_toast(
-                    t!("models.effort_set", label = label.as_str(), value = value.as_str()),
+                    t!(
+                        "models.effort_set",
+                        label = label.as_str(),
+                        value = value.as_str()
+                    ),
                     ToastKind::Success,
                 );
                 vec![Effect::WriteSetting {
@@ -1541,7 +1569,7 @@ pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effe
             let direct_args = (!args.trim().is_empty()).then(|| args.trim().to_owned());
             vec![Effect::LoadAgents { direct_args }]
         }
-        "workflow" => {
+        "dynamic-workflow" => {
             let direct_args = (!args.trim().is_empty()).then(|| args.trim().to_owned());
             vec![Effect::LoadWorkflows { direct_args }]
         }
@@ -1637,27 +1665,49 @@ fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
     };
     if next == ApprovalMode::Auto {
         if !state.reviewer_model_configured {
-            state.set_toast(t!(mode_strings::NEEDS_REVIEWER_MODEL), ToastKind::Warning);
+            effects.extend(open_auto_reviewer_picker(state));
             return effects;
         }
-        if state.auto_study == AutoStudy::Never {
-            effects.push(write_mode(state, ApprovalMode::Auto));
-            return effects;
-        }
-        state.study = StudyPhase::Checking {
-            session: session.clone(),
-        };
-        effects.push(Effect::LoadMemoryPresence { session });
+        effects.extend(enter_auto_mode(state, session));
         return effects;
     }
     effects.push(write_mode(state, next));
     effects
 }
 
+pub(crate) fn enter_auto_mode(state: &mut AppState, session: String) -> Vec<Effect> {
+    if state.auto_study == AutoStudy::Never {
+        return vec![write_mode(state, ApprovalMode::Auto)];
+    }
+    state.study = StudyPhase::Checking {
+        session: session.clone(),
+    };
+    vec![Effect::LoadMemoryPresence { session }]
+}
+
+fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
+    let active_model = state
+        .active_session()
+        .map(|session| session.model.clone())
+        .filter(|model| model != "no model" && !model.is_empty());
+    let provider_names: Vec<String> = state.providers.iter().map(|p| p.id.clone()).collect();
+    let target = crate::models::ModelPickerTarget::AutoModeReviewer;
+    state.overlay = Some(Overlay::ModelPicker(crate::models::ModelPicker::loading(
+        target.clone(),
+        active_model,
+        provider_names,
+        WriteScope::Project,
+    )));
+    vec![Effect::LoadModels {
+        target,
+        provider_filter: None,
+        scope: WriteScope::Project,
+    }]
+}
+
 pub(crate) fn start_study(state: &mut AppState, session: String) -> Vec<Effect> {
     if !state.reviewer_model_configured {
-        state.set_toast(t!(mode_strings::NEEDS_REVIEWER_MODEL), ToastKind::Warning);
-        return Vec::new();
+        return open_auto_reviewer_picker(state);
     }
     if state
         .sessions

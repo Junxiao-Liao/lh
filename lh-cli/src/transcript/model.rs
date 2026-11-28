@@ -1,6 +1,6 @@
 use lh_core::PlanEntry;
 
-use super::block::{Block, ToolStatus};
+use super::block::{Block, SystemVisibility, ToolStatus};
 
 pub const DEFAULT_BLOCK_LIMIT: usize = 2000;
 
@@ -39,6 +39,27 @@ impl Transcript {
     pub fn push_user(&mut self, text: String) {
         self.push(Block::User { text });
         self.scroll_offset = 0;
+    }
+
+    pub fn push_local_system(&mut self, text: String) {
+        self.push(Block::System {
+            text,
+            visibility: SystemVisibility::LocalNotSent,
+        });
+    }
+
+    pub fn push_model_system(&mut self, text: String) {
+        self.push(Block::System {
+            text,
+            visibility: SystemVisibility::SentToModel,
+        });
+    }
+
+    pub fn push_compaction_divider(&mut self, text: String) {
+        self.push(Block::System {
+            text,
+            visibility: SystemVisibility::CompactionDivider,
+        });
     }
 
     pub fn pop_last_user_if(&mut self, text: &str) {
@@ -116,6 +137,7 @@ impl Transcript {
             output: None,
             output_file: None,
             live_tail: None,
+            masked: false,
         });
     }
 

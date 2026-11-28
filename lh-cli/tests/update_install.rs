@@ -336,6 +336,16 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
     );
     assert!(!target_bin.exists());
     fixture.assert_user_state_preserved(&state_files);
+
+    fs::write(&target_bin, b"reinstalled-lh-binary").unwrap();
+    let purged = run(&["uninstall", "--yes", "--remove-data"]);
+    assert!(
+        purged.status.success(),
+        "uninstall --remove-data failed: {}",
+        String::from_utf8_lossy(&purged.stderr)
+    );
+    assert!(!target_bin.exists());
+    assert!(!lh_core::user_data_directory(&fixture.home).exists());
 }
 
 #[cfg(unix)]

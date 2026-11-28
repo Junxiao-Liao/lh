@@ -9,7 +9,13 @@ use crate::{theme::Theme, transcript::wrap_line};
 
 pub fn render(overlay: &BtwOverlay, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     let inner = width.max(12);
-    let mut lines = Vec::new();
+    let mut lines = vec![
+        Line::from(Span::styled(
+            "[ephemeral · not sent to session history]",
+            Style::default().fg(theme.text_faint),
+        )),
+        Line::default(),
+    ];
     for wrapped in wrap_line(&overlay.question, inner) {
         lines.push(Line::from(Span::styled(
             wrapped,

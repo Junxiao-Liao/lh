@@ -11,6 +11,13 @@ pub enum ToolStatus {
     Unknown,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemVisibility {
+    LocalNotSent,
+    SentToModel,
+    CompactionDivider,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
     User {
@@ -33,9 +40,11 @@ pub enum Block {
         output: Option<String>,
         output_file: Option<String>,
         live_tail: Option<String>,
+        masked: bool,
     },
     System {
         text: String,
+        visibility: SystemVisibility,
     },
     Plan {
         entries: Vec<PlanEntry>,
@@ -51,7 +60,7 @@ impl Block {
                 thinking.as_deref().unwrap_or("")
             ),
             Block::Streaming { thinking, text } => format!("st:{thinking}:{text}"),
-            Block::System { text } => format!("s:{text}"),
+            Block::System { text, visibility } => format!("s:{visibility:?}:{text}"),
             Block::Plan { entries } => format!("p:{entries:?}"),
             Block::Tool {
                 call_id,
@@ -62,8 +71,9 @@ impl Block {
                 output,
                 output_file,
                 live_tail,
+                masked,
             } => format!(
-                "t:{call_id}:{tool_name}:{operation}:{status:?}:{duration_ms}:{}:{}:{}",
+                "t:{call_id}:{tool_name}:{operation}:{status:?}:{duration_ms}:{masked}:{}:{}:{}",
                 output.as_deref().unwrap_or(""),
                 output_file.as_deref().unwrap_or(""),
                 live_tail.as_deref().unwrap_or("")

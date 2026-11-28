@@ -398,17 +398,19 @@ fn parse_update(args: &[String]) -> Result<CliCommand, CliParseError> {
 
 fn parse_uninstall(args: &[String]) -> Result<CliCommand, CliParseError> {
     let mut yes = false;
+    let mut remove_data = false;
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Uninstall)),
             "-y" | "--yes" => yes = true,
+            "--remove-data" | "--purge" => remove_data = true,
             other if other.starts_with('-') => {
                 return Err(CliParseError::UnknownOption(other.to_owned()));
             }
             other => return Err(CliParseError::UnexpectedArgument(other.to_owned())),
         }
     }
-    Ok(CliCommand::Uninstall(UninstallOptions { yes }))
+    Ok(CliCommand::Uninstall(UninstallOptions { yes, remove_data }))
 }
 
 fn parse_resume(

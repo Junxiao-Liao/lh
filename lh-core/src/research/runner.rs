@@ -1280,7 +1280,7 @@ fn resolve_provider_and_model(
             .map_err(|error| ResearchError::ModelResolution {
                 detail: error.to_string(),
             })?;
-        return Ok((resolved.provider, resolved.model));
+        return Ok((resolved.provider, reference.as_str().to_owned()));
     }
     Ok((Arc::clone(&request.provider), request.model.clone()))
 }

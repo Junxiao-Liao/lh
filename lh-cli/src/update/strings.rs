@@ -5,6 +5,7 @@ pub const CHECK_AVAILABLE: &str = "update.check_available";
 pub const UP_TO_DATE: &str = "update.up_to_date";
 pub const UPDATED: &str = "update.updated";
 pub const UNINSTALLED: &str = "update.uninstalled";
+pub const UNINSTALLED_PURGED: &str = "update.uninstalled_purged";
 pub const ERR_UNSUPPORTED_PLATFORM: &str = "update.error.unsupported_platform";
 pub const ERR_INVALID_TAG: &str = "update.error.invalid_tag";
 pub const ERR_METADATA: &str = "update.error.metadata";
