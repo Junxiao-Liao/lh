@@ -32,22 +32,6 @@ lh update
 lh uninstall
 ```
 
-## CLI commands
-
-| Command | Purpose |
-|---|---|
-| `lh [-e <path>]...` | Start the interactive TUI (optionally load dev extensions for this run) |
-| `lh resume [--last \| <id>] [-e <path>]...` | Open the TUI session picker, or resume the latest / given session |
-| `lh exec [options] [<prompt>]` | Run one prompt headlessly (`--json`, `--jsonl`, `--session`, `--allow-mutations`) |
-| `lh acp` | Serve the [Agent Client Protocol](https://agentclientprotocol.com/) (v1 and v2) over stdio |
-| `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant |
-| `lh uninstall` | Remove the `lh` binary while preserving user state and sessions |
-| `lh install <source> [-l]` | Install an extension from git or a local directory (`-l` for project scope) |
-| `lh list` | List installed and overridden user/project extensions |
-| `lh remove <name\|source> [-l]` | Remove an installed extension |
-| `lh ext <copy\|sync\|diff\|revert>` | Override, sync, diff, or revert extensions |
-| `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |
-
 ## Slash commands (`/`)
 
 | Command | Description |
@@ -71,3 +55,19 @@ lh uninstall
 | `/research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, and extension config keys live |
 | `/help` | Show commands and keybindings |
+
+## CLI commands
+
+| Command | Purpose |
+|---|---|
+| `lh [-e <path>]...` | Start the interactive TUI (optionally load dev extensions for this run) |
+| `lh resume [--last \| <id>] [-e <path>]...` | Open the TUI session picker, or resume the latest / given session |
+| `lh exec [options] [<prompt>]` | Run one prompt headlessly (`--json`, `--jsonl`, `--session`, `--allow-mutations`) |
+| `lh acp` | Serve the [Agent Client Protocol](https://agentclientprotocol.com/) (v1 and v2) over stdio |
+| `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant |
+| `lh uninstall` | Remove the `lh` binary while preserving user state and sessions |
+| `lh install <source> [-l]` | Install an extension from git or a local directory (`-l` for project scope) |
+| `lh list` | List installed and overridden user/project extensions |
+| `lh remove <name\|source> [-l]` | Remove an installed extension |
+| `lh ext <copy\|sync\|diff\|revert>` | Override, sync, diff, or revert extensions |
+| `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |
