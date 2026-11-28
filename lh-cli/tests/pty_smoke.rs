@@ -77,11 +77,43 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     let output = visible(&pty.read_for(Duration::from_millis(500)));
     assert!(output.contains("commands"), "help shows commands: {output:?}");
     assert!(output.contains("keybindings"), "help shows keybindings: {output:?}");
+    assert!(output.contains("/login(/connect)"), "help shows login alias: {output:?}");
+    assert!(output.contains("/effort(/thinking)"), "help shows effort alias: {output:?}");
+    assert!(output.contains("/resume(/session)"), "help shows resume alias: {output:?}");
     pty.write("\x1b").unwrap();
     pty.read_for(Duration::from_millis(200));
     pty.write("z").unwrap();
     let output = visible(&pty.read_for(Duration::from_millis(300)));
     assert!(output.contains('z'), "composer accepts input after Esc: {output:?}");
+}
+
+#[test]
+fn double_esc_on_empty_composer_and_cli_resume_work() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("resume-esc");
+    let mut pty = Pty::spawn(
+        binary(),
+        &["resume", "--last"],
+        &[("HOME", fixture.home.to_str().unwrap()), ("TERM", "xterm-256color")],
+        &fixture.root,
+    )
+    .unwrap();
+    let output = strip_ansi(&pty.read_for(Duration::from_millis(800)));
+    assert!(
+        output.contains("no previous sessions to resume"),
+        "lh resume --last reports empty workspace: {output:?}"
+    );
+    pty.write("abc\x1b").unwrap();
+    pty.read_for(Duration::from_millis(150));
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(80));
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(250));
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(150));
+    pty.write("q").unwrap();
+    let after = visible(&pty.read_for(Duration::from_millis(300)));
+    assert!(after.contains('q'), "composer remains responsive after double-Esc tree: {after:?}");
 }
 
 #[test]

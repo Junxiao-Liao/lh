@@ -3,7 +3,7 @@ use std::{io::IsTerminal, path::PathBuf};
 use lh_cli::{
     acp, app, exec,
     ext::{CliCommand, HelpTopic, format_help, parse_args, run_cli_command},
-    paths, startup, terminal,
+    paths, startup, terminal, update,
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
 use tokio::sync::mpsc;
@@ -23,6 +23,27 @@ fn main() {
     };
     match command {
         CliCommand::Help(topic) => println!("{}", format_help(topic)),
+        CliCommand::Version => println!("{}", update::version_line()),
+        CliCommand::Update(options) => {
+            let home = paths::home();
+            match update::run_update(&options, &home) {
+                Ok(output) => println!("{output}"),
+                Err(error) => {
+                    eprintln!("lh: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        CliCommand::Uninstall(options) => {
+            let home = paths::home();
+            match update::run_uninstall(&options, &home) {
+                Ok(output) => println!("{output}"),
+                Err(error) => {
+                    eprintln!("lh: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
         CliCommand::Exec(options) => {
             let code = run_exec(options);
             std::process::exit(code);
@@ -45,12 +66,18 @@ fn main() {
         }
         CliCommand::Tui {
             explicit_extensions,
+            resume,
         } => {
             if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-                println!("{}", format_help(HelpTopic::Main));
+                let topic = if resume.is_some() {
+                    HelpTopic::Resume
+                } else {
+                    HelpTopic::Main
+                };
+                println!("{}", format_help(topic));
                 return;
             }
-            if let Err(error) = run_tui(explicit_extensions) {
+            if let Err(error) = run_tui(explicit_extensions, resume) {
                 eprintln!("lh: {error}");
                 std::process::exit(1);
             }
@@ -60,11 +87,14 @@ fn main() {
 
 fn error_help_topic(args: &[String]) -> HelpTopic {
     match args.first().map(String::as_str) {
+        Some("resume") => HelpTopic::Resume,
         Some("install") => HelpTopic::Install,
         Some("list") => HelpTopic::List,
         Some("remove") => HelpTopic::Remove,
         Some("exec") => HelpTopic::Exec,
         Some("acp") => HelpTopic::Acp,
+        Some("update") => HelpTopic::Update,
+        Some("uninstall") => HelpTopic::Uninstall,
         Some("ext") => match args.get(1).map(String::as_str) {
             Some("copy") => HelpTopic::ExtCopy,
             Some("sync") => HelpTopic::ExtSync,
@@ -118,7 +148,10 @@ fn run_acp() -> i32 {
     runtime.block_on(acp::run())
 }
 
-fn run_tui(explicit_extensions: Vec<PathBuf>) -> Result<(), String> {
+fn run_tui(
+    explicit_extensions: Vec<PathBuf>,
+    resume: Option<lh_cli::ext::ResumeTarget>,
+) -> Result<(), String> {
     lh_core::verify_platform_shell().map_err(|error| error.to_string())?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -134,7 +167,8 @@ fn run_tui(explicit_extensions: Vec<PathBuf>) -> Result<(), String> {
         spawn_input_reader(input_tx);
 
         let (state, handles) = startup::initialize(engine_tx, explicit_extensions).await?;
-        let result = app::run::run(&mut terminal, state, handles, input_rx, engine_rx).await;
+        let result =
+            app::run::run(&mut terminal, state, handles, input_rx, engine_rx, resume).await;
         terminal.show_cursor().map_err(|error| error.to_string())?;
         result
     })

@@ -152,11 +152,12 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Publish draft GitHub release
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum lh-* | sort -k2 > SHA256SUMS.txt)
+          cp scripts/install/install.sh scripts/install/install.ps1 dist/
           raw="${GITHUB_REF_NAME#release/}"
           raw="${raw#release-}"
           if [ "$raw" = "release" ] || [ -z "$raw" ]; then
@@ -169,7 +170,7 @@ jobs:
           notes="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$notes_ref" -f target_commitish="$GITHUB_SHA" --jq .body)"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" dist/* --clobber
-            gh release edit "$tag" --notes "$notes" --target "$GITHUB_SHA"
+            gh release edit "$tag" --draft=false --latest --notes "$notes" --target "$GITHUB_SHA"
           else
-            gh release create "$tag" dist/* --draft --title "$tag" --notes "$notes" --target "$GITHUB_SHA"
+            gh release create "$tag" dist/* --latest --title "$tag" --notes "$notes" --target "$GITHUB_SHA"
           fi

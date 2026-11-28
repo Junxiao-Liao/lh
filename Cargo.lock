@@ -3565,27 +3565,31 @@ dependencies = [
 
 [[package]]
 name = "lh-cli"
-version = "0.1.0"
+version = "0.0.1-rc1"
 dependencies = [
  "agent-client-protocol",
  "async-trait",
  "crossterm",
+ "flate2",
  "lh-core",
  "libc",
  "ratatui",
  "rust-i18n",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tar",
  "tokio",
  "tokio-util",
  "toml 0.8.23",
  "turso",
  "unicode-width 0.2.3",
+ "ureq",
 ]
 
 [[package]]
 name = "lh-core"
-version = "0.1.0"
+version = "0.0.1-rc1"
 dependencies = [
  "agent-client-protocol",
  "async-trait",

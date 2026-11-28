@@ -11,41 +11,60 @@ pub enum ArgShape {
 #[derive(Clone, Copy, Debug)]
 pub struct Command {
     pub name: &'static str,
+    pub aliases: &'static [&'static str],
     pub description_key: &'static str,
     pub args: ArgShape,
 }
 
+impl Command {
+    pub fn display_label(&self) -> String {
+        if self.aliases.is_empty() {
+            format!("/{}", self.name)
+        } else {
+            let aliases = self
+                .aliases
+                .iter()
+                .map(|alias| format!("/{alias}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("/{} ({aliases})", self.name)
+        }
+    }
+}
+
 pub fn registry() -> Vec<Command> {
     vec![
-        Command { name: "login", description_key: strings::LOGIN, args: ArgShape::ChoiceThenText },
-        Command { name: "logout", description_key: strings::LOGOUT, args: ArgShape::Selection },
-        Command { name: "model", description_key: strings::MODEL, args: ArgShape::Selection },
-        Command { name: "config", description_key: strings::CONFIG, args: ArgShape::None },
-        Command { name: "session", description_key: strings::SESSION, args: ArgShape::Text },
-        Command { name: "new", description_key: strings::NEW, args: ArgShape::None },
-        Command { name: "resume", description_key: strings::RESUME, args: ArgShape::None },
-        Command { name: "tree", description_key: strings::TREE, args: ArgShape::None },
-        Command { name: "plan", description_key: strings::PLAN, args: ArgShape::None },
-        Command { name: "btw", description_key: strings::BTW, args: ArgShape::Text },
-        Command { name: "compact", description_key: strings::COMPACT, args: ArgShape::Text },
-        Command { name: "context", description_key: strings::CONTEXT, args: ArgShape::None },
-        Command { name: "help", description_key: strings::HELP, args: ArgShape::None },
-        Command { name: "copy", description_key: strings::COPY, args: ArgShape::None },
-        Command { name: "learn-auto", description_key: strings::LEARN_AUTO, args: ArgShape::None },
-        Command { name: "subtask", description_key: strings::SUBTASK, args: ArgShape::ChoiceThenText },
-        Command { name: "workflow", description_key: strings::WORKFLOW, args: ArgShape::ChoiceThenText },
-        Command { name: "research", description_key: strings::RESEARCH, args: ArgShape::ChoiceThenText },
-        Command { name: "reload", description_key: strings::RELOAD, args: ArgShape::None },
+        Command { name: "login", aliases: &["connect"], description_key: strings::LOGIN, args: ArgShape::ChoiceThenText },
+        Command { name: "logout", aliases: &[], description_key: strings::LOGOUT, args: ArgShape::Selection },
+        Command { name: "model", aliases: &[], description_key: strings::MODEL, args: ArgShape::Selection },
+        Command { name: "effort", aliases: &["thinking"], description_key: strings::EFFORT, args: ArgShape::Selection },
+        Command { name: "config", aliases: &[], description_key: strings::CONFIG, args: ArgShape::None },
+        Command { name: "new", aliases: &[], description_key: strings::NEW, args: ArgShape::None },
+        Command { name: "resume", aliases: &["session"], description_key: strings::RESUME, args: ArgShape::Selection },
+        Command { name: "tree", aliases: &[], description_key: strings::TREE, args: ArgShape::None },
+        Command { name: "plan", aliases: &[], description_key: strings::PLAN, args: ArgShape::None },
+        Command { name: "btw", aliases: &[], description_key: strings::BTW, args: ArgShape::Text },
+        Command { name: "compact", aliases: &[], description_key: strings::COMPACT, args: ArgShape::Text },
+        Command { name: "context", aliases: &[], description_key: strings::CONTEXT, args: ArgShape::None },
+        Command { name: "help", aliases: &[], description_key: strings::HELP, args: ArgShape::None },
+        Command { name: "copy", aliases: &[], description_key: strings::COPY, args: ArgShape::None },
+        Command { name: "learn-auto", aliases: &[], description_key: strings::LEARN_AUTO, args: ArgShape::None },
+        Command { name: "subtask", aliases: &[], description_key: strings::SUBTASK, args: ArgShape::ChoiceThenText },
+        Command { name: "workflow", aliases: &[], description_key: strings::WORKFLOW, args: ArgShape::ChoiceThenText },
+        Command { name: "research", aliases: &[], description_key: strings::RESEARCH, args: ArgShape::ChoiceThenText },
+        Command { name: "reload", aliases: &[], description_key: strings::RELOAD, args: ArgShape::None },
     ]
 }
 
 pub fn find(name: &str) -> Option<Command> {
-    registry().into_iter().find(|command| command.name == name)
+    registry()
+        .into_iter()
+        .find(|command| command.name == name || command.aliases.contains(&name))
 }
 
 pub fn names() -> Vec<String> {
     registry()
         .into_iter()
-        .map(|command| format!("/{}", command.name))
+        .map(|command| command.display_label())
         .collect()
 }

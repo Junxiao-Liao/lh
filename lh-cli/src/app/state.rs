@@ -10,7 +10,7 @@ use crate::{
     diff::Diff,
     keymap::Keymap,
     login::LoginFlow,
-    models::ModelPicker,
+    models::{EffortPicker, ModelPicker},
     sessions::{SessionPicker, Tabs},
     theme::Theme,
     transcript::Transcript,
@@ -214,6 +214,7 @@ pub enum Overlay {
     Config(Box<ConfigSurface>),
     SessionPicker(SessionPicker),
     ModelPicker(ModelPicker),
+    EffortPicker(EffortPicker),
     Login(LoginFlow),
     Help,
     Diff { diff: Diff, scroll: usize },
@@ -287,6 +288,7 @@ pub struct AppState {
     pub running: bool,
     pub status_message: Option<String>,
     pub last_notification_ms: Option<u64>,
+    pub last_empty_esc_ms: Option<u64>,
     pub scope_policy: crate::config::ScopePolicy,
     pub mode: String,
     pub study: crate::modes::StudyPhase,
@@ -295,6 +297,7 @@ pub struct AppState {
     pub workspace_name: String,
     pub providers: Vec<crate::login::ProviderChoice>,
     pub current_provider: String,
+    pub thinking: f64,
     pub workspace_root: std::path::PathBuf,
 }
 

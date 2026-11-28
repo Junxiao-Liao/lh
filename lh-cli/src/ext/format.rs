@@ -15,6 +15,7 @@ use super::{
 pub fn format_help(topic: HelpTopic) -> String {
     let key = match topic {
         HelpTopic::Main => crate::strings::USAGE,
+        HelpTopic::Resume => crate::strings::RESUME_USAGE,
         HelpTopic::Install => INSTALL_USAGE,
         HelpTopic::List => LIST_USAGE,
         HelpTopic::Remove => REMOVE_USAGE,
@@ -25,6 +26,8 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::ExtRevert => REVERT_USAGE,
         HelpTopic::Exec => crate::strings::EXEC_USAGE,
         HelpTopic::Acp => crate::strings::ACP_USAGE,
+        HelpTopic::Update => crate::update::strings::UPDATE_USAGE,
+        HelpTopic::Uninstall => crate::update::strings::UNINSTALL_USAGE,
     };
     t!(key).to_string()
 }

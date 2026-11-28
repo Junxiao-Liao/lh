@@ -60,7 +60,7 @@ pub use extensions::{
 pub use input_admission::InputAdmissionError;
 pub use project_state::{
     StateError, ensure_state_tree, resolve_workspace_root, sandbox_cache_directory,
-    sessions_directory,
+    sessions_directory, user_data_directory,
 };
 pub use provider::keys::{ModelKey, ThinkingKey};
 pub use provider::{

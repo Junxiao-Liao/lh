@@ -333,6 +333,7 @@ pub async fn initialize(
         running: true,
         status_message: theme_diagnostic,
         last_notification_ms: None,
+        last_empty_esc_ms: None,
         scope_policy: ScopePolicy::new(),
         mode,
         study: crate::modes::StudyPhase::Idle,
@@ -341,6 +342,7 @@ pub async fn initialize(
         workspace_name,
         providers: providers_choices,
         current_provider,
+        thinking,
         workspace_root: workspace_root.clone(),
     };
 

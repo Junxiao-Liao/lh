@@ -18,19 +18,30 @@ impl ModelPicker {
         }
     }
 
+    pub fn has_query(&self) -> bool {
+        !self.selection.filter().trim().is_empty()
+    }
+
     pub fn set_filter(&mut self, filter: &str) {
         self.selection.set_filter(filter);
     }
 
     pub fn move_up(&mut self) {
-        self.selection.move_up();
+        if self.has_query() {
+            self.selection.move_up();
+        }
     }
 
     pub fn move_down(&mut self) {
-        self.selection.move_down();
+        if self.has_query() {
+            self.selection.move_down();
+        }
     }
 
     pub fn selected_reference(&self) -> Option<String> {
+        if !self.has_query() {
+            return None;
+        }
         self.selection
             .selected_index()
             .and_then(|index| self.models.get(index))

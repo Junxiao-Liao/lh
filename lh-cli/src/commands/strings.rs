@@ -1,8 +1,8 @@
 pub(super) const LOGIN: &str = "command.login";
 pub(super) const LOGOUT: &str = "command.logout";
 pub(super) const MODEL: &str = "command.model";
+pub(super) const EFFORT: &str = "command.effort";
 pub(super) const CONFIG: &str = "command.config";
-pub(super) const SESSION: &str = "command.session";
 pub(super) const NEW: &str = "command.new";
 pub(super) const RESUME: &str = "command.resume";
 pub(super) const TREE: &str = "command.tree";

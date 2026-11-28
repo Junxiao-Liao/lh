@@ -1,0 +1,16 @@
+pub const UPDATE_USAGE: &str = "cli.update_usage";
+pub const UNINSTALL_USAGE: &str = "cli.uninstall_usage";
+pub const CHECK_UP_TO_DATE: &str = "update.check_up_to_date";
+pub const CHECK_AVAILABLE: &str = "update.check_available";
+pub const UP_TO_DATE: &str = "update.up_to_date";
+pub const UPDATED: &str = "update.updated";
+pub const UNINSTALLED: &str = "update.uninstalled";
+pub const ERR_UNSUPPORTED_PLATFORM: &str = "update.error.unsupported_platform";
+pub const ERR_INVALID_TAG: &str = "update.error.invalid_tag";
+pub const ERR_METADATA: &str = "update.error.metadata";
+pub const ERR_DOWNLOAD: &str = "update.error.download";
+pub const ERR_CHECKSUM_MISSING: &str = "update.error.checksum_missing";
+pub const ERR_CHECKSUM_MISMATCH: &str = "update.error.checksum_mismatch";
+pub const ERR_ARCHIVE: &str = "update.error.archive";
+pub const ERR_REPLACE: &str = "update.error.replace";
+pub const ERR_UNINSTALL: &str = "update.error.uninstall";

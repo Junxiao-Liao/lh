@@ -27,7 +27,11 @@ pub async fn run<B: Backend>(
     mut handles: Handles,
     mut input_rx: mpsc::UnboundedReceiver<Input>,
     mut engine_rx: mpsc::UnboundedReceiver<EngineMessage>,
+    resume: Option<crate::ext::ResumeTarget>,
 ) -> Result<(), String> {
+    if let Some(target) = resume {
+        apply_startup_resume(target, &mut state, &mut handles).await;
+    }
     let mut cache = RenderCache::new();
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     while state.running {
@@ -51,6 +55,41 @@ pub async fn run<B: Backend>(
         bridge.close().await;
     }
     Ok(())
+}
+
+async fn apply_startup_resume(
+    target: crate::ext::ResumeTarget,
+    state: &mut AppState,
+    handles: &mut Handles,
+) {
+    match target {
+        crate::ext::ResumeTarget::Picker => {
+            let listings = sessions::load(&handles.workspace_root).await;
+            state.overlay = Some(Overlay::SessionPicker(sessions::SessionPicker::new(listings)));
+        }
+        crate::ext::ResumeTarget::Last => {
+            let listings = sessions::load(&handles.workspace_root).await;
+            match listings.first() {
+                Some(listing) => {
+                    execute_one(
+                        Effect::OpenSession {
+                            id: listing.id.as_str().to_owned(),
+                        },
+                        state,
+                        handles,
+                    )
+                    .await;
+                }
+                None => {
+                    state.status_message =
+                        Some(rust_i18n::t!("app.no_sessions_to_resume").to_string());
+                }
+            }
+        }
+        crate::ext::ResumeTarget::Session(id) => {
+            execute_one(Effect::OpenSession { id }, state, handles).await;
+        }
+    }
 }
 
 async fn finish_session_open(
@@ -814,6 +853,9 @@ fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
     if let Some(reference) = lh_core::ModelKey::resolve(configuration) {
         handles.default_model = Some(reference.as_str().to_owned());
     }
+    let thinking = lh_core::ThinkingKey::resolve(configuration).as_f64();
+    handles.thinking = thinking;
+    state.thinking = thinking;
 }
 
 fn config_keys(handles: &Handles) -> Vec<KeyRow> {

@@ -15,6 +15,8 @@ use crate::{
     transcript::{Block, ToolStatus},
 };
 
+const DOUBLE_ESC_WINDOW_MS: u64 = 500;
+
 pub enum Event {
     Input(Input),
     Engine(EngineMessage),
@@ -594,6 +596,7 @@ fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
             Vec::new()
         }
         Input::Paste(text) => {
+            state.last_empty_esc_ms = None;
             if state.overlay.is_none()
                 && let Some(session) = state.active_session_mut() {
                     session.composer.insert(&text);
@@ -602,6 +605,7 @@ fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
         }
         Input::Key(key) => {
             if state.overlay.is_some() {
+                state.last_empty_esc_ms = None;
                 handle_overlay(state, key)
             } else {
                 handle_composer(state, key)
@@ -817,6 +821,28 @@ fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 _ => {}
             }
             state.overlay = Some(Overlay::ModelPicker(picker));
+            Vec::new()
+        }
+        Some(Overlay::EffortPicker(mut picker)) => {
+            match key {
+                Key::Esc => return Vec::new(),
+                Key::Up => picker.move_up(),
+                Key::Down => picker.move_down(),
+                Key::Enter => {
+                    if let Some((label, value)) = picker.selected_value() {
+                        state.status_message = Some(
+                            t!("models.effort_set", label = label, value = value).to_string(),
+                        );
+                        return vec![Effect::WriteSetting {
+                            key: "thinking".to_owned(),
+                            value: value.to_owned(),
+                            scope: WriteScope::Global,
+                        }];
+                    }
+                }
+                _ => {}
+            }
+            state.overlay = Some(Overlay::EffortPicker(picker));
             Vec::new()
         }
         Some(Overlay::Tree { entries, mut selection }) => {
@@ -1075,8 +1101,12 @@ fn handle_login(state: &mut AppState, mut flow: crate::login::LoginFlow, key: Ke
 }
 
 fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
+    if key != Key::Esc {
+        state.last_empty_esc_ms = None;
+    }
     let action = state.keymap.resolve(key);
     if state.footer.focused {
+        state.last_empty_esc_ms = None;
         let count = state.active_session().map(footer_count).unwrap_or(0);
         match key {
             Key::Esc => {
@@ -1182,6 +1212,7 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
     };
 
     if session.menu.is_some() {
+        state.last_empty_esc_ms = None;
         return handle_menu(state, key);
     }
 
@@ -1200,7 +1231,20 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         }
         Key::Enter => submit_composer(state),
         Key::Esc => {
-            session.composer.clear();
+            if !session.composer.is_empty() {
+                session.composer.clear();
+                state.last_empty_esc_ms = None;
+                return Vec::new();
+            }
+            let now = crate::engine::now_ms().0 as u64;
+            if state
+                .last_empty_esc_ms
+                .is_some_and(|previous| now.saturating_sub(previous) <= DOUBLE_ESC_WINDOW_MS)
+            {
+                state.last_empty_esc_ms = None;
+                return execute_command(state, "tree", "");
+            }
+            state.last_empty_esc_ms = Some(now);
             Vec::new()
         }
         _ => {
@@ -1252,7 +1296,12 @@ fn handle_menu(state: &mut AppState, key: Key) -> Vec<Effect> {
             session.menu = None;
             match (kind, selected) {
                 (MenuKind::Commands, Some(name)) => {
-                    let name = name.trim_start_matches('/').to_owned();
+                    let name = name
+                        .split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .trim_start_matches('/')
+                        .to_owned();
                     session.composer.clear();
                     if commands::find(&name)
                         .is_some_and(|command| command.args == commands::ArgShape::Text)
@@ -1344,14 +1393,20 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
         state.status_message = Some(t!("command.unknown", name = name).to_string());
         return Vec::new();
     };
-    let _ = command;
-    match name {
+    match command.name {
         "help" => {
             state.overlay = Some(Overlay::Help);
             Vec::new()
         }
         "config" => vec![Effect::LoadConfig],
-        "resume" => vec![Effect::LoadSessions],
+        "resume" => {
+            let id = args.trim();
+            if id.is_empty() {
+                vec![Effect::LoadSessions]
+            } else {
+                vec![Effect::OpenSession { id: id.to_owned() }]
+            }
+        }
         "new" => vec![Effect::NewSession],
         "tree" => {
             if state.active_session().is_some_and(|session| session.running_turn) {
@@ -1395,6 +1450,30 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
         "model" => {
             let provider = state.current_provider.clone();
             vec![Effect::LoadModels { provider }]
+        }
+        "effort" => {
+            let trimmed = args.trim();
+            if trimmed.is_empty() {
+                state.overlay = Some(Overlay::EffortPicker(crate::models::EffortPicker::new(
+                    state.thinking,
+                )));
+                Vec::new()
+            } else if let Some((label, value)) = crate::models::parse_effort_arg(trimmed) {
+                state.status_message = Some(
+                    t!("models.effort_set", label = label.as_str(), value = value.as_str())
+                        .to_string(),
+                );
+                vec![Effect::WriteSetting {
+                    key: "thinking".to_owned(),
+                    value,
+                    scope: WriteScope::Global,
+                }]
+            } else {
+                state.status_message = Some(
+                    t!("models.effort_invalid", value = trimmed).to_string(),
+                );
+                Vec::new()
+            }
         }
         "login" => {
             state.overlay = Some(Overlay::Login(crate::login::LoginFlow::new(state.providers.clone(), false)));
@@ -1479,14 +1558,6 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
                 }
             }
         }
-        "session" => {
-            if args.is_empty() {
-                state.status_message = Some(session_summary(state));
-                Vec::new()
-            } else {
-                vec![Effect::OpenSession { id: args.to_owned() }]
-            }
-        }
         _ => Vec::new(),
     }
 }
@@ -1545,13 +1616,6 @@ fn write_mode(state: &mut AppState, mode: ApprovalMode) -> Effect {
         key: "approval.mode".to_owned(),
         value: mode.as_str().to_owned(),
         scope: WriteScope::Project,
-    }
-}
-
-fn session_summary(state: &AppState) -> String {
-    match state.active_session() {
-        Some(session) => format!("{} · {}", session.id, session.model),
-        None => t!("app.no_session").to_string(),
     }
 }
 

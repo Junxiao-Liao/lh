@@ -1,0 +1,434 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::{
+    collections::HashMap,
+    fs,
+    io::{Read, Write},
+    net::TcpListener,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use sha2::{Digest, Sha256};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+struct UpdateFixture {
+    base: PathBuf,
+    home: PathBuf,
+    bin_dir: PathBuf,
+}
+
+impl UpdateFixture {
+    fn new(tag: &str) -> Self {
+        let time = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let serial = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!(
+            "lh-update-e2e-{tag}-{}-{time}-{serial}",
+            std::process::id()
+        ));
+        let home = base.join("home");
+        let bin_dir = base.join("bin");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&bin_dir).unwrap();
+        Self {
+            base,
+            home,
+            bin_dir,
+        }
+    }
+
+    fn seed_user_state(&self) -> Vec<PathBuf> {
+        let data = self.home.join(".local").join("share").join("lh");
+        let sandbox_cache = data.join("cache").join("sandbox");
+        fs::create_dir_all(&sandbox_cache).unwrap();
+        let files = vec![
+            data.join("config.db"),
+            data.join("auth.db"),
+            sandbox_cache.join("guest-image.sentinel"),
+        ];
+        for file in &files {
+            fs::write(file, b"preserve-me").unwrap();
+        }
+        files
+    }
+
+    fn assert_user_state_preserved(&self, files: &[PathBuf]) {
+        for file in files {
+            assert_eq!(
+                fs::read(file).unwrap(),
+                b"preserve-me",
+                "user state file {} was altered or removed",
+                file.display()
+            );
+        }
+    }
+}
+
+impl Drop for UpdateFixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.base);
+    }
+}
+
+struct StubReleaseServer {
+    base_url: String,
+    stop: Arc<AtomicBool>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl StubReleaseServer {
+    fn start(routes: HashMap<String, (u16, Vec<u8>)>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_flag = Arc::clone(&stop);
+        let handle = thread::spawn(move || {
+            while !stop_flag.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let mut request_buf = [0u8; 4096];
+                        let n = stream.read(&mut request_buf).unwrap_or(0);
+                        let request = String::from_utf8_lossy(&request_buf[..n]);
+                        let path = request
+                            .lines()
+                            .next()
+                            .and_then(|line| line.split_whitespace().nth(1))
+                            .unwrap_or("/");
+                        let (status, body) = routes
+                            .get(path)
+                            .cloned()
+                            .unwrap_or_else(|| (404, b"not found".to_vec()));
+                        let reason = match status {
+                            200 => "OK",
+                            404 => "Not Found",
+                            _ => "Error",
+                        };
+                        let header = format!(
+                            "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
+                        let _ = stream.write_all(header.as_bytes());
+                        let _ = stream.write_all(&body);
+                        let _ = stream.flush();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            base_url: format!("http://{addr}"),
+            stop,
+            handle: Some(handle),
+        }
+    }
+}
+
+impl Drop for StubReleaseServer {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn current_variant() -> &'static str {
+    if cfg!(feature = "bundled") {
+        "bundled"
+    } else {
+        "slim"
+    }
+}
+
+fn current_asset_name() -> String {
+    let variant = current_variant();
+    if cfg!(target_os = "linux") {
+        format!("lh-{variant}-x86_64-unknown-linux-gnu.tar.gz")
+    } else if cfg!(target_os = "macos") {
+        format!("lh-{variant}-aarch64-apple-darwin.tar.gz")
+    } else if cfg!(target_os = "windows") {
+        format!("lh-{variant}-x86_64-pc-windows-msvc.zip")
+    } else {
+        panic!("unsupported test platform")
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for &byte in &digest {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    out
+}
+
+#[cfg(unix)]
+fn build_archive(payload: &[u8], _temp_dir: &Path) -> Vec<u8> {
+    let mut tar_bytes = Vec::new();
+    {
+        let mut builder = tar::Builder::new(&mut tar_bytes);
+        let mut header = tar::Header::new_gnu();
+        header.set_size(payload.len() as u64);
+        header.set_mode(0o755);
+        header.set_cksum();
+        builder.append_data(&mut header, "lh", payload).unwrap();
+        builder.finish().unwrap();
+    }
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&tar_bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[cfg(windows)]
+fn build_archive(payload: &[u8], temp_dir: &Path) -> Vec<u8> {
+    let exe = temp_dir.join("lh.exe");
+    let zip = temp_dir.join("pkg.zip");
+    fs::write(&exe, payload).unwrap();
+    let script = format!(
+        "Compress-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+        exe.display().to_string().replace('\'', "''"),
+        zip.display().to_string().replace('\'', "''")
+    );
+    let out = Command::new("pwsh")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "Compress-Archive failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    fs::read(&zip).unwrap()
+}
+
+fn target_binary_name() -> &'static str {
+    if cfg!(windows) { "lh.exe" } else { "lh" }
+}
+
+#[test]
+fn version_flag_reports_semver_and_variant() {
+    for flag in ["--version", "-V"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_lh"))
+            .arg(flag)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains(env!("CARGO_PKG_VERSION")) && stdout.contains(current_variant()),
+            "unexpected version output for {flag}: {stdout}"
+        );
+    }
+}
+
+#[test]
+fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_downloads() {
+    let fixture = UpdateFixture::new("self-update");
+    let state_files = fixture.seed_user_state();
+    let target_bin = fixture.bin_dir.join(target_binary_name());
+    fs::write(&target_bin, b"original-lh-binary").unwrap();
+
+    let asset = current_asset_name();
+    let new_payload = b"updated-lh-binary-v9.9.9";
+    let archive = build_archive(new_payload, &fixture.base);
+    let good_sha = sha256_hex(&archive);
+    let bad_sha = "0".repeat(64);
+
+    let mut routes = HashMap::new();
+    routes.insert(
+        "/api/latest".to_owned(),
+        (200, br#"{"tag_name":"v9.9.9"}"#.to_vec()),
+    );
+    routes.insert(
+        "/api/tags/v9.9.8-badsum".to_owned(),
+        (200, br#"{"tag_name":"v9.9.8-badsum"}"#.to_vec()),
+    );
+    routes.insert(
+        "/api/tags/v9.9.7-missing".to_owned(),
+        (200, br#"{"tag_name":"v9.9.7-missing"}"#.to_vec()),
+    );
+    routes.insert(
+        "/dl/v9.9.9/SHA256SUMS.txt".to_owned(),
+        (200, format!("{good_sha}  {asset}\n").into_bytes()),
+    );
+    routes.insert(format!("/dl/v9.9.9/{asset}"), (200, archive.clone()));
+    routes.insert(
+        "/dl/v9.9.8-badsum/SHA256SUMS.txt".to_owned(),
+        (200, format!("{bad_sha}  {asset}\n").into_bytes()),
+    );
+    routes.insert(format!("/dl/v9.9.8-badsum/{asset}"), (200, archive));
+    routes.insert(
+        "/dl/v9.9.7-missing/SHA256SUMS.txt".to_owned(),
+        (200, format!("{good_sha}  {asset}\n").into_bytes()),
+    );
+
+    let server = StubReleaseServer::start(routes);
+    let api_url = format!("{}/api", server.base_url);
+    let dl_url = format!("{}/dl", server.base_url);
+
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_lh"))
+            .args(args)
+            .env("HOME", &fixture.home)
+            .env("LH_RELEASE_API_URL", &api_url)
+            .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
+            .env("LH_UPDATE_TARGET_BIN", &target_bin)
+            .output()
+            .unwrap()
+    };
+
+    let check = run(&["update", "--check"]);
+    assert!(
+        check.status.success(),
+        "update --check failed: {}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let check_out = String::from_utf8_lossy(&check.stdout);
+    assert!(check_out.contains("v9.9.9") && check_out.contains(current_variant()));
+    assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
+
+    let bad_sum = run(&["update", "--version", "v9.9.8-badsum"]);
+    assert!(!bad_sum.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad_sum.stderr).contains("checksum mismatch"),
+        "expected checksum mismatch stderr, got: {}",
+        String::from_utf8_lossy(&bad_sum.stderr)
+    );
+    assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
+
+    let missing_dl = run(&["update", "--version", "v9.9.7-missing"]);
+    assert!(!missing_dl.status.success());
+    assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
+
+    let applied = run(&["update"]);
+    assert!(
+        applied.status.success(),
+        "update failed: {}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
+    let applied_out = String::from_utf8_lossy(&applied.stdout);
+    assert!(applied_out.contains("v9.9.9") && applied_out.contains(current_variant()));
+    assert_eq!(fs::read(&target_bin).unwrap(), new_payload);
+    fixture.assert_user_state_preserved(&state_files);
+
+    let uninstalled = run(&["uninstall"]);
+    assert!(
+        uninstalled.status.success(),
+        "uninstall failed: {}",
+        String::from_utf8_lossy(&uninstalled.stderr)
+    );
+    assert!(!target_bin.exists());
+    fixture.assert_user_state_preserved(&state_files);
+}
+
+#[cfg(unix)]
+#[test]
+fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
+    let fixture = UpdateFixture::new("install-sh");
+    let state_files = fixture.seed_user_state();
+    let install_script = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .join("scripts")
+        .join("install")
+        .join("install.sh");
+    assert!(install_script.is_file());
+
+    let asset = if cfg!(target_os = "linux") {
+        "lh-slim-x86_64-unknown-linux-gnu.tar.gz"
+    } else {
+        "lh-slim-aarch64-apple-darwin.tar.gz"
+    };
+    let v1_payload = b"#!/bin/sh\necho lh-v1\n";
+    let v2_payload = b"#!/bin/sh\necho lh-v2\n";
+    let v1_archive = build_archive(v1_payload, &fixture.base);
+    let v2_archive = build_archive(v2_payload, &fixture.base);
+    let v1_sha = sha256_hex(&v1_archive);
+    let v2_sha = sha256_hex(&v2_archive);
+    let bad_sha = "f".repeat(64);
+
+    let mut routes = HashMap::new();
+    routes.insert(
+        "/api/latest".to_owned(),
+        (200, br#"{"tag_name":"v0.0.1-rc2"}"#.to_vec()),
+    );
+    routes.insert(
+        "/dl/v0.0.1-rc1/SHA256SUMS.txt".to_owned(),
+        (200, format!("{v1_sha}  {asset}\n").into_bytes()),
+    );
+    routes.insert(format!("/dl/v0.0.1-rc1/{asset}"), (200, v1_archive));
+    routes.insert(
+        "/dl/v0.0.1-rc2/SHA256SUMS.txt".to_owned(),
+        (200, format!("{v2_sha}  {asset}\n").into_bytes()),
+    );
+    routes.insert(format!("/dl/v0.0.1-rc2/{asset}"), (200, v2_archive.clone()));
+    routes.insert(
+        "/dl/v0.0.1-bad/SHA256SUMS.txt".to_owned(),
+        (200, format!("{bad_sha}  {asset}\n").into_bytes()),
+    );
+    routes.insert(format!("/dl/v0.0.1-bad/{asset}"), (200, v2_archive));
+
+    let server = StubReleaseServer::start(routes);
+    let api_url = format!("{}/api", server.base_url);
+    let dl_url = format!("{}/dl", server.base_url);
+    let minimal_path = "/usr/bin:/bin";
+
+    let run_installer = |args: &[&str]| {
+        Command::new("sh")
+            .arg(&install_script)
+            .args(args)
+            .env_clear()
+            .env("PATH", minimal_path)
+            .env("HOME", &fixture.home)
+            .env("LH_NON_INTERACTIVE", "1")
+            .env("LH_RELEASE_API_URL", &api_url)
+            .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
+            .output()
+            .unwrap()
+    };
+
+    let dir_str = fixture.bin_dir.to_str().unwrap();
+    let first = run_installer(&["--variant", "slim", "--version", "v0.0.1-rc1", "--dir", dir_str]);
+    assert!(
+        first.status.success(),
+        "install.sh v1 failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&first.stdout),
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let installed_bin = fixture.bin_dir.join("lh");
+    assert_eq!(fs::read(&installed_bin).unwrap(), v1_payload);
+    let first_stdout = String::from_utf8_lossy(&first.stdout);
+    assert!(first_stdout.contains(installed_bin.to_str().unwrap()));
+    assert!(first_stdout.contains(".local/share/lh"));
+
+    let bad = run_installer(&["--variant", "slim", "--version", "v0.0.1-bad", "--dir", dir_str]);
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("checksum mismatch"));
+    assert_eq!(fs::read(&installed_bin).unwrap(), v1_payload);
+
+    let upgraded = run_installer(&["--variant", "slim", "--dir", dir_str]);
+    assert!(
+        upgraded.status.success(),
+        "install.sh upgrade failed: {}",
+        String::from_utf8_lossy(&upgraded.stderr)
+    );
+    assert_eq!(fs::read(&installed_bin).unwrap(), v2_payload);
+    fixture.assert_user_state_preserved(&state_files);
+}

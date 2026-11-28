@@ -97,9 +97,13 @@ fn init_git_extension(dir: &Path, name: &str, version: &str) -> String {
 fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
     let fixture = CliFixture::new("help");
     let cases: &[(&[&str], &[&str])] = &[
-        (&["--help"], &["install", "list", "remove", "ext", "exec", "acp", "/reload"]),
+        (&["--help"], &["resume", "install", "list", "remove", "ext", "exec", "acp", "update", "uninstall", "--version", "/reload"]),
         (&["-h"], &["Usage:", "Options:"]),
-        (&["help"], &["Usage:", "install"]),
+        (&["help"], &["Usage:", "resume", "install", "update", "uninstall"]),
+        (&["help", "resume"], &["lh resume", "--last", "--extension"]),
+        (&["resume", "--help"], &["lh resume", "--last", "session picker"]),
+        (&["update", "--help"], &["lh update", "--version", "--check", "SHA256SUMS.txt"]),
+        (&["uninstall", "-h"], &["lh uninstall", "preserves", "sandbox"]),
         (&["install", "--help"], &["lh install", "--local", "Examples:"]),
         (&["list", "-h"], &["lh list", "shadowed", "recorded install source"]),
         (&["remove", "--help"], &["lh remove", "--local", "revert"]),
@@ -285,4 +289,7 @@ fn ext_new_and_ext_check_are_absent() {
         assert!(!out.status.success());
         assert_eq!(out.status.code(), Some(2));
     }
+    let conflict = fixture.run_lh(&["resume", "--last", "s-123"]);
+    assert!(!conflict.status.success());
+    assert_eq!(conflict.status.code(), Some(2));
 }

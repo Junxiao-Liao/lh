@@ -3,6 +3,7 @@ use rust_i18n::t;
 use crate::configuration::{ConfigurationKey, KeyEntry};
 
 use super::egress_hosts::normalize_host;
+use super::host_memory::default_memory_mb;
 use super::strings::{
     INVALID_SANDBOX_COUNT, INVALID_SANDBOX_CPUS, INVALID_SANDBOX_EGRESS, INVALID_SANDBOX_IMAGE,
 };
@@ -77,7 +78,7 @@ impl ConfigurationKey for SandboxMemoryMbKey {
         parse_mebibytes(text)
     }
     fn default_text() -> Option<&'static str> {
-        Some("2048")
+        None
     }
     fn invalid_message(value: &str) -> String {
         t!(INVALID_SANDBOX_COUNT, value = value).to_string()
@@ -131,7 +132,12 @@ pub fn config_keys() -> Vec<KeyEntry> {
         KeyEntry::of::<SandboxImageKey>(),
         KeyEntry::of::<SandboxEgressKey>(),
         KeyEntry::of::<SandboxCpusKey>(),
-        KeyEntry::of::<SandboxMemoryMbKey>(),
+        KeyEntry::dynamic(
+            SandboxMemoryMbKey::NAME.to_owned(),
+            Some(default_memory_mb().to_string()),
+            |text| SandboxMemoryMbKey::parse(text).is_some(),
+            SandboxMemoryMbKey::invalid_message,
+        ),
         KeyEntry::of::<SandboxDiskMbKey>(),
         KeyEntry::of::<SandboxGitNameKey>(),
         KeyEntry::of::<SandboxGitEmailKey>(),

@@ -16,7 +16,7 @@ pub fn render(keymap: &Keymap, theme: &Theme) -> Vec<Line<'static>> {
     for command in commands::registry() {
         let description = t!(command.description_key);
         lines.push(Line::from(vec![
-            Span::styled(format!("/{}", command.name), Style::default().fg(theme.accent)),
+            Span::styled(command.display_label(), Style::default().fg(theme.accent)),
             Span::styled(format!("  {description}"), Style::default().fg(theme.text)),
         ]));
     }

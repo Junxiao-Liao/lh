@@ -13,14 +13,14 @@
 "tasks.output_hint" = "up/down scroll · enter or esc close · read-only"
 "tasks.output_empty" = "(no output yet)"
 "tasks.footer_hint" = "up/down move · enter expand · esc return"
-"command.login" = "sign in to a provider"
+"command.login" = "manage provider API keys or subscription sign-in"
 "command.logout" = "remove a stored credential"
-"command.model" = "select the session model"
+"command.model" = "search and select the session model"
+"command.effort" = "set reasoning effort / thinking level"
 "command.config" = "read and edit configuration and grants"
-"command.session" = "show session identity, or open a session by id"
 "command.new" = "start a new session"
-"command.resume" = "open a previous session"
-"command.tree" = "rewind the conversation to an earlier entry"
+"command.resume" = "open a previous session (or /resume <id>)"
+"command.tree" = "rewind the conversation to an earlier entry (or Esc Esc)"
 "command.plan" = "edit the session plan checklist"
 "command.btw" = "ask a side question without interrupting the turn"
 "command.compact" = "compact the conversation context at the next boundary"
@@ -70,6 +70,7 @@
 "app.rewound" = "conversation rewound; files are unchanged"
 "app.nothing_to_copy" = "nothing to copy"
 "app.no_session" = "no active session"
+"app.no_sessions_to_resume" = "no previous sessions to resume"
 "app.tree_busy" = "cannot rewind the conversation while a turn runs"
 "app.plan_read_only" = "the plan is parent-only; this session is read-only"
 "app.no_diff" = "no tool result contains a diff to review"
@@ -109,8 +110,11 @@ lh - a lightweight agent harness
 
 Usage:
   lh [-e <path>]...                    Start the full-screen interactive TUI (requires a terminal)
+  lh resume [--last | <id>] [-e <path>]...  Resume a previous session in the TUI (picker by default)
   lh exec [options] [<prompt>]         Run one prompt headlessly without the TUI
   lh acp                               Run the Agent Client Protocol server over stdio
+  lh update [--version <tag>] [--check] Update lh to the latest (or specified) release for this variant
+  lh uninstall                         Remove the lh binary while preserving user state and sessions
   lh install <source> [-l|--local]     Install an extension from git or a local directory
   lh list                              List installed and overridden user/project extensions
   lh remove <name|source> [-l|--local] Remove an installed extension
@@ -119,12 +123,71 @@ Usage:
 
 Options:
   -e, --ext, --extension <path>  Load an explicit development extension for this TUI run (repeatable, not persisted)
+  -V, --version                  Print the lh version and release variant
   -h, --help                     Show this help message
 
 Extension authoring:
   Ask lh inside the TUI to create or customize extensions; lh loads its built-in extension-authoring skill, verifies its work, and `/reload` activates changes live.
 
 Run `lh <command> --help` for detailed usage, options and examples."""
+"cli.update_usage" = """
+lh update - update lh in place for the installed release variant
+
+Usage:
+  lh update [--version <tag>] [--check]
+
+Options:
+  --version <tag>  Install a specific release tag (for example v0.0.1-rc1) instead of latest
+  --check          Check whether a newer release is available without downloading or replacing lh
+  -h, --help       Show this help message
+
+Behavior:
+  Downloads the release archive matching this binary's compiled variant (bundled or slim) and platform, verifies its SHA256 digest against SHA256SUMS.txt, and replaces the executable atomically. Sessions, credentials, configuration, extensions and the sandbox cache are preserved; a failed download or checksum mismatch leaves the current binary untouched without switching variants."""
+"cli.uninstall_usage" = """
+lh uninstall - remove the installed lh binary while preserving user state
+
+Usage:
+  lh uninstall
+
+Options:
+  -h, --help  Show this help message
+
+Behavior:
+  Removes the current lh executable and preserves sessions, credentials, configuration, installed extensions and the sandbox guest-image cache under ~/.local/share/lh/ and project .agents/ directories."""
+"update.check_up_to_date" = "lh %{current} (%{variant}) is up to date"
+"update.check_available" = "update available for %{variant}: %{current} -> %{target}"
+"update.up_to_date" = "lh %{current} (%{variant}) is already up to date"
+"update.updated" = "updated lh (%{variant}) %{current} -> %{target}\nbinary: %{path}\npreserved user state: %{state}"
+"update.uninstalled" = "removed binary: %{binary}\npreserved user state: %{state} (sessions, credentials, config, extensions and sandbox cache)"
+"update.error.unsupported_platform" = "self-update is not supported on platform %{detail}"
+"update.error.invalid_tag" = "invalid release tag %{tag}"
+"update.error.metadata" = "failed to fetch release metadata: %{detail}"
+"update.error.download" = "failed to download release asset: %{detail}"
+"update.error.checksum_missing" = "checksum entry for %{asset} was not found in SHA256SUMS.txt"
+"update.error.checksum_mismatch" = "checksum mismatch for %{asset}: expected %{expected}, got %{actual}"
+"update.error.archive" = "failed to extract release archive: %{detail}"
+"update.error.replace" = "failed to replace executable: %{detail}"
+"update.error.uninstall" = "failed to remove executable: %{detail}"
+"models.title" = "models (%{provider})"
+"models.search_hint" = "Type to search %{count} models (for example claude, gpt, gemini); Up/Down move, Enter selects, Esc cancels."
+"models.no_matches" = "No models match '%{query}'. Keep typing or press Backspace to broaden the search."
+"models.effort_title" = "reasoning effort / thinking"
+"models.effort_hint" = "Up/Down move, Enter applies globally, Esc cancels (or run /effort <off|low|medium|high|max|0..1>)."
+"models.effort_set" = "reasoning effort: %{label} (%{value})"
+"models.effort_invalid" = "invalid effort %{value}: expected off, low, medium, high, max, or a number from 0 to 1"
+"cli.resume_usage" = """
+lh resume - resume a previous session in the interactive TUI
+
+Usage:
+  lh resume [--last | <id>] [-e <path>]...
+
+Options:
+  --last                         Resume the most recently updated session in this workspace
+  -e, --ext, --extension <path>  Load an explicit development extension for this TUI run (repeatable, not persisted)
+  -h, --help                     Show this help message
+
+Behavior:
+  With no session argument, opens the TUI session picker. With <id>, opens that session directly; with --last, opens the most recently updated parent session in this workspace."""
 "cli.exec_usage" = """
 lh exec - run one prompt headlessly without the interactive TUI
 
