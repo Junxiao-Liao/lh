@@ -4,13 +4,10 @@
 
 ## Core specialties
 
-- **Single binary:** `lh-core` engine crate and `lh-cli` frontend (TUI, headless `lh exec`, stdio `lh acp`) with no idle session workers.
-- **Prefer project level storage:** settings, sessions, plans, and memories live under `.agents/` per project; user defaults, credentials, and user extensions live in `~/.local/share/lh/`.
-- **Optional Linux microVM sandbox (`bundled` vs `slim`):** `bundled` isolates shell/file execution and mediated egress in a KVM [microsandbox](https://github.com/microsandbox/microsandbox) VM; `slim` runs directly on the host (Linux, macOS, Windows).
-- **[ACP](https://agentclientprotocol.com/) compatible:** serves Agent Client Protocol v1 and v2 over stdio (`lh acp`) and can delegate to external ACP agents.
-- **Permission modes (`Shift+Tab`):** `manual`, `allow_edits`, `auto`, `more_auto`, and `yolo`.
-- **[Lua](https://www.lua.org/) extension system:** official provider (`openrouter`, `openai`, `anthropic`, `gemini`) and web (`web_fetch`, `web_search`) extensions ship under `extensions/`, auto-install on first launch (or via `lh install official`), and support live overrides and custom workflows (`lh install`, `lh ext`, `/reload`), with no MCP layer.
-- **Terminal-native TUI:** inherits your terminal palette by default (`theme = "auto"`), renders rich Markdown and inline diffs, supports full-frame drag-select auto-copy (exact Markdown in transcript, cell text everywhere else; `Ctrl+S` toggles native Copy Mode), click-to-cursor across all inputs, explicit model-context visibility tags, unified `Ctrl+O` full/brief output toggle, inline `/` and `@` fuzzy completion, and `--no-alt-screen` inline fallback.
+- **Prefer project level storage**
+- **Optional Linux microVM sandbox**
+- **[ACP](https://agentclientprotocol.com/)**
+- **[Lua](https://www.lua.org/) extension system**
 
 ## Install
 
