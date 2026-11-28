@@ -5,8 +5,10 @@ use super::{effect::Effect, overlay_input, state::*};
 use crate::{
     commands,
     composer::{Menu, MenuKind, detect_trigger},
+    config::ConfigRoute,
     keymap::Action,
-    login::ProviderChoice,
+    login::{LoginContinuation, ProviderChoice},
+    models::{ModelPickerTarget, PickerContinuation},
     modes::{self, StudyPhase, strings as mode_strings},
     notifications::{self, NoticeKind},
     selection::Selection,
@@ -318,23 +320,38 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             Vec::new()
         }
         EngineMessage::EffortPickerLoaded {
+            key,
             current,
             model_name,
             model_levels,
+            scope,
+            continuation,
         } => {
             state.overlay = Some(Overlay::EffortPicker(crate::models::EffortPicker::new(
+                key,
                 current,
                 model_name,
                 model_levels,
+                scope,
+                continuation,
             )));
             Vec::new()
         }
-        EngineMessage::ConfigLoaded(snapshot) => {
-            if let Some(Overlay::Config(existing)) = &mut state.overlay {
-                existing.refresh(*snapshot);
-            } else {
-                let surface = crate::config::ConfigSurface::new(*snapshot, WriteScope::Project);
+        EngineMessage::ConfigLoaded { snapshot, target } => {
+            if let Some(target) = target {
+                let mut surface = crate::config::ConfigSurface::at_route(
+                    *snapshot,
+                    target.scope,
+                    target.route,
+                    target.onboarding_entry_page,
+                );
+                if let Some(message) = target.status_message {
+                    surface.message = Some(message);
+                    surface.message_is_error = false;
+                }
                 state.overlay = Some(Overlay::Config(Box::new(surface)));
+            } else if let Some(Overlay::Config(existing)) = &mut state.overlay {
+                existing.refresh(*snapshot);
             }
             Vec::new()
         }
@@ -344,6 +361,7 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             result,
         } => match result {
             Ok(()) => {
+                let continuation = login_continuation(state);
                 state.current_provider = provider.clone();
                 state.overlay = None;
                 let notice = format!(
@@ -351,9 +369,11 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 );
                 state.set_toast(notice.clone(), ToastKind::Success);
                 if let Some(session) = state.active_session_mut() {
-                    session.transcript.push_local_system(notice);
+                    session.transcript.push_local_system(notice.clone());
                 }
-                vec![Effect::ReloadExtensions]
+                let mut effects = vec![Effect::ReloadExtensions];
+                apply_login_continuation(state, continuation, Some(notice), &mut effects);
+                effects
             }
             Err(error) => {
                 if let Some(Overlay::Login(flow)) = &mut state.overlay {
@@ -383,18 +403,29 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
         }
         EngineMessage::SubscriptionDone { provider, result } => {
             let mut effects = Vec::new();
-            if let Ok(()) = &result {
-                state.current_provider = provider.clone();
-                effects.push(Effect::RefreshProviders);
-            }
-            if let Some(Overlay::Login(flow)) = &mut state.overlay {
-                match result {
-                    Ok(()) => {
-                        flow.message =
-                            Some(t!("login.signed_in", provider = provider.as_str()).to_string());
-                        flow.message_is_error = false;
+            match result {
+                Ok(()) => {
+                    let continuation = login_continuation(state);
+                    state.current_provider = provider.clone();
+                    mark_provider_configured(state, &provider);
+                    effects.push(Effect::RefreshProviders);
+                    let notice =
+                        t!("login.signed_in", provider = provider.as_str()).to_string();
+                    match continuation {
+                        LoginContinuation::Close => {
+                            if let Some(Overlay::Login(flow)) = &mut state.overlay {
+                                flow.message = Some(notice);
+                                flow.message_is_error = false;
+                            }
+                        }
+                        other => {
+                            state.overlay = None;
+                            apply_login_continuation(state, other, Some(notice), &mut effects);
+                        }
                     }
-                    Err(error) => {
+                }
+                Err(error) => {
+                    if let Some(Overlay::Login(flow)) = &mut state.overlay {
                         flow.message = Some(t!("login.failed", detail = error).to_string());
                         flow.message_is_error = true;
                     }
@@ -406,13 +437,14 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             let mut effects = Vec::new();
             match result {
                 Ok(()) => {
+                    let continuation = login_continuation(state);
                     state.current_provider = provider.clone();
+                    mark_provider_configured(state, &provider);
                     state.overlay = None;
-                    state.set_toast(
-                        t!("login.stored", provider = provider.as_str()),
-                        ToastKind::Success,
-                    );
+                    let notice = t!("login.stored", provider = provider.as_str()).to_string();
+                    state.set_toast(notice.clone(), ToastKind::Success);
                     effects.push(Effect::RefreshProviders);
+                    apply_login_continuation(state, continuation, Some(notice), &mut effects);
                 }
                 Err(error) => {
                     if let Some(Overlay::Login(flow)) = &mut state.overlay {
@@ -464,7 +496,7 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                     }
                 }
             }
-            vec![Effect::LoadConfig]
+            vec![Effect::LoadConfig(None)]
         }
         EngineMessage::GrantRevoked(result) => {
             if let Some(Overlay::Config(surface)) = &mut state.overlay {
@@ -480,7 +512,7 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                     }
                 }
             }
-            vec![Effect::LoadConfig]
+            vec![Effect::LoadConfig(None)]
         }
         EngineMessage::ModelSet {
             reference,
@@ -1417,7 +1449,12 @@ pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effe
             state.overlay = Some(Overlay::Help { scroll: 0 });
             Vec::new()
         }
-        "config" => vec![Effect::LoadConfig],
+        "config" => vec![Effect::LoadConfig(Some(ConfigOpenTarget {
+            route: ConfigRoute::Hub,
+            scope: WriteScope::Project,
+            onboarding_entry_page: None,
+            status_message: None,
+        }))],
         "resume" => {
             let id = args.trim();
             if id.is_empty() {
@@ -1495,7 +1532,9 @@ pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effe
                 .filter(|model| model != "no model" && !model.is_empty());
             let provider_names: Vec<String> =
                 state.providers.iter().map(|p| p.id.clone()).collect();
-            let target = crate::models::ModelPickerTarget::SessionModel;
+            let target = ModelPickerTarget::SessionModel {
+                continuation: PickerContinuation::Close,
+            };
             state.overlay = Some(Overlay::ModelPicker(crate::models::ModelPicker::loading(
                 target.clone(),
                 active_model,
@@ -1511,7 +1550,12 @@ pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effe
         "effort" => {
             let trimmed = args.trim();
             if trimmed.is_empty() {
-                vec![Effect::OpenEffortPicker]
+                vec![Effect::OpenEffortPicker {
+                    key: "thinking".to_owned(),
+                    model_override: None,
+                    scope: WriteScope::Project,
+                    continuation: PickerContinuation::Close,
+                }]
             } else if let Some((label, value)) = crate::models::parse_effort_arg(trimmed) {
                 state.set_toast(
                     t!(
@@ -1691,7 +1735,7 @@ fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
         .map(|session| session.model.clone())
         .filter(|model| model != "no model" && !model.is_empty());
     let provider_names: Vec<String> = state.providers.iter().map(|p| p.id.clone()).collect();
-    let target = crate::models::ModelPickerTarget::AutoModeReviewer;
+    let target = ModelPickerTarget::AutoModeReviewer;
     state.overlay = Some(Overlay::ModelPicker(crate::models::ModelPicker::loading(
         target.clone(),
         active_model,
@@ -1803,4 +1847,46 @@ fn first_user_title(blocks: &[Block]) -> String {
             _ => None,
         })
         .unwrap_or_default()
+}
+
+fn login_continuation(state: &AppState) -> LoginContinuation {
+    match &state.overlay {
+        Some(Overlay::Login(flow)) => flow.continuation.clone(),
+        _ => LoginContinuation::Close,
+    }
+}
+
+fn mark_provider_configured(state: &mut AppState, provider: &str) {
+    if let Some(choice) = state.providers.iter_mut().find(|c| c.id == provider) {
+        choice.configured = true;
+    }
+}
+
+fn apply_login_continuation(
+    state: &mut AppState,
+    continuation: LoginContinuation,
+    status_message: Option<String>,
+    effects: &mut Vec<Effect>,
+) {
+    match continuation {
+        LoginContinuation::Close => {}
+        LoginContinuation::ReturnToConfig {
+            route,
+            scope,
+            onboarding_entry_page,
+        } => {
+            effects.push(Effect::LoadConfig(Some(ConfigOpenTarget {
+                route,
+                scope,
+                onboarding_entry_page,
+                status_message,
+            })));
+        }
+        LoginContinuation::ReturnToOnboarding => {
+            if let Some(mut flow) = state.pending_onboarding.take() {
+                flow.complete_current_and_advance();
+                state.overlay = Some(Overlay::Onboarding(flow));
+            }
+        }
+    }
 }

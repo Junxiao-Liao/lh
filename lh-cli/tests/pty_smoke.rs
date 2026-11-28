@@ -62,12 +62,20 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("start");
     let mut pty = fixture.spawn();
-    let output = strip_ansi(&pty.read_for(Duration::from_millis(800)));
-    assert!(output.contains("lh"), "header renders: {output:?}");
-    assert!(output.contains('>'), "composer prompt renders: {output:?}");
+    let onboarding_output = strip_ansi(&pty.read_for(Duration::from_millis(800)));
+    assert!(onboarding_output.contains("lh"), "header renders: {onboarding_output:?}");
+    assert!(onboarding_output.contains('>'), "composer prompt renders: {onboarding_output:?}");
+    assert!(
+        onboarding_output.contains("Provider")
+            && onboarding_output.contains("Model")
+            && onboarding_output.contains("Editing"),
+        "startup onboarding step rail renders: {onboarding_output:?}"
+    );
+    pty.write("\x1b").unwrap();
+    let output = strip_ansi(&pty.read_for(Duration::from_millis(400)));
     assert!(
         output.contains("/login") || output.contains("/model"),
-        "welcome onboarding cue renders: {output:?}"
+        "welcome onboarding cue renders after Esc: {output:?}"
     );
     for name in ["openrouter", "openai", "anthropic", "gemini", "web_fetch", "web_search"] {
         assert!(
@@ -92,6 +100,8 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     let fixture = Fixture::new("help");
     let mut pty = fixture.spawn();
     pty.read_for(Duration::from_millis(500));
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(200));
     pty.write("/help\r").unwrap();
     let output = visible(&pty.read_for(Duration::from_millis(500)));
     assert!(output.contains("commands"), "help shows commands: {output:?}");
@@ -141,6 +151,8 @@ fn typing_reaches_the_composer() {
     let fixture = Fixture::new("typing");
     let mut pty = fixture.spawn();
     pty.read_for(Duration::from_millis(500));
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(200));
     pty.write("hello world").unwrap();
     let output = visible(&pty.read_for(Duration::from_millis(400)));
     assert!(output.contains("helloworld"), "typed text echoes: {output:?}");
@@ -152,6 +164,8 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
     let fixture = Fixture::new("brief-model");
     let mut pty = fixture.spawn();
     pty.read_for(Duration::from_millis(600));
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(200));
     pty.write("\x0f").unwrap();
     let brief_out = strip_ansi(&pty.read_for(Duration::from_millis(400)));
     assert!(brief_out.contains("brief"), "Ctrl+O enables brief mode: {brief_out:?}");

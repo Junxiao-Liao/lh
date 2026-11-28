@@ -45,8 +45,7 @@ impl ApprovalView {
             .enumerate()
             .map(|(index, label)| format!("[{}] {label}", index + 1))
             .collect();
-        let mut selection = Selection::new(numbered_labels);
-        selection.select_position(selection.len().saturating_sub(1));
+        let selection = Selection::new(numbered_labels);
 
         let location_line = match request.location {
             ExecutionLocation::Host => t!(RUNS_HOST).to_string(),

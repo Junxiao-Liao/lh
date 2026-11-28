@@ -1,8 +1,25 @@
-use crate::{composer::Editor, selection::Selection};
+use lh_core::WriteScope;
+
+use crate::{
+    composer::Editor,
+    config::{ConfigPageId, ConfigRoute},
+    selection::Selection,
+};
 
 use super::custom_provider::{CustomProviderForm, CustomProviderSpec};
 
 pub const ADD_CUSTOM_PROVIDER_ROW: &str = "+ Add custom provider (interactive, no code)";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoginContinuation {
+    Close,
+    ReturnToConfig {
+        route: ConfigRoute,
+        scope: WriteScope,
+        onboarding_entry_page: Option<ConfigPageId>,
+    },
+    ReturnToOnboarding,
+}
 
 #[derive(Clone, Debug)]
 pub struct ProviderChoice {
@@ -45,11 +62,20 @@ pub struct LoginFlow {
     pub message: Option<String>,
     pub message_is_error: bool,
     pub logout: bool,
+    pub continuation: LoginContinuation,
     choices_backup: Vec<ProviderChoice>,
 }
 
 impl LoginFlow {
     pub fn new(providers: Vec<ProviderChoice>, logout: bool) -> Self {
+        Self::with_continuation(providers, logout, LoginContinuation::Close)
+    }
+
+    pub fn with_continuation(
+        providers: Vec<ProviderChoice>,
+        logout: bool,
+        continuation: LoginContinuation,
+    ) -> Self {
         let selection = build_provider_selection(&providers, logout);
         Self {
             stage: LoginStage::SelectProvider {
@@ -60,6 +86,7 @@ impl LoginFlow {
             message: None,
             message_is_error: false,
             logout,
+            continuation,
             choices_backup: providers,
         }
     }

@@ -55,6 +55,13 @@ pub enum ConfigOutcome {
         value: String,
         scope: WriteScope,
     },
+    WriteAndOpenModelPicker {
+        key: String,
+        value: String,
+        scope: WriteScope,
+        model_key: String,
+        model_label: String,
+    },
     WriteMany {
         entries: Vec<(String, String)>,
         scope: WriteScope,
@@ -73,12 +80,14 @@ pub enum ConfigOutcome {
         label: String,
         scope: WriteScope,
     },
+    OpenLogin,
     Close,
 }
 
 pub struct ConfigSurface {
     pub route: ConfigRoute,
     pub target_scope: WriteScope,
+    pub onboarding_entry_page: Option<ConfigPageId>,
     pub snapshot: ConfigSnapshot,
     pub items: Vec<ConfigItem>,
     pub selection: Selection,
@@ -90,9 +99,19 @@ pub struct ConfigSurface {
 
 impl ConfigSurface {
     pub fn new(snapshot: ConfigSnapshot, target_scope: WriteScope) -> Self {
+        Self::at_route(snapshot, target_scope, ConfigRoute::Hub, None)
+    }
+
+    pub fn at_route(
+        snapshot: ConfigSnapshot,
+        target_scope: WriteScope,
+        route: ConfigRoute,
+        onboarding_entry_page: Option<ConfigPageId>,
+    ) -> Self {
         let mut surface = Self {
-            route: ConfigRoute::Hub,
+            route,
             target_scope,
+            onboarding_entry_page,
             snapshot,
             items: Vec::new(),
             selection: Selection::new(Vec::new()),
@@ -132,11 +151,39 @@ impl ConfigSurface {
             .and_then(|idx| self.items.get(idx))
     }
 
+    fn selected_is_header(&self) -> bool {
+        self.selected_item()
+            .is_some_and(ConfigItem::is_section_header)
+    }
+
+    fn skip_headers_forward(&mut self) {
+        let len = self.selection.len();
+        for _ in 0..len {
+            if !self.selected_is_header() {
+                return;
+            }
+            self.selection.move_down();
+        }
+    }
+
+    fn skip_headers_backward(&mut self) {
+        let len = self.selection.len();
+        for _ in 0..len {
+            if !self.selected_is_header() {
+                return;
+            }
+            self.selection.move_up();
+        }
+    }
+
     pub fn move_up(&mut self) {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_up(),
             Some(_) => {}
-            None => self.selection.move_up(),
+            None => {
+                self.selection.move_up();
+                self.skip_headers_backward();
+            }
         }
     }
 
@@ -144,7 +191,10 @@ impl ConfigSurface {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_down(),
             Some(_) => {}
-            None => self.selection.move_down(),
+            None => {
+                self.selection.move_down();
+                self.skip_headers_forward();
+            }
         }
     }
 
@@ -152,7 +202,14 @@ impl ConfigSurface {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_page_up(8),
             Some(_) => {}
-            None => self.selection.move_page_up(8),
+            None => {
+                self.selection.move_page_up(8);
+                if self.selection.selected_position() == 0 {
+                    self.skip_headers_forward();
+                } else {
+                    self.skip_headers_backward();
+                }
+            }
         }
     }
 
@@ -160,7 +217,15 @@ impl ConfigSurface {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_page_down(8),
             Some(_) => {}
-            None => self.selection.move_page_down(8),
+            None => {
+                self.selection.move_page_down(8);
+                let last = self.selection.len().saturating_sub(1);
+                if self.selection.selected_position() >= last {
+                    self.skip_headers_backward();
+                } else {
+                    self.skip_headers_forward();
+                }
+            }
         }
     }
 
@@ -169,10 +234,11 @@ impl ConfigSurface {
         let was_empty = self.filter_editor.text().trim().is_empty();
         self.filter_editor.insert(&cleaned);
         let is_empty = self.filter_editor.text().trim().is_empty();
-        if self.route == ConfigRoute::Hub && was_empty != is_empty {
+        if was_empty != is_empty {
             self.rebuild_items(0);
         } else {
             self.selection.set_filter(&self.filter_editor.text());
+            self.skip_headers_forward();
         }
     }
 
@@ -180,20 +246,22 @@ impl ConfigSurface {
         let was_empty = self.filter_editor.text().trim().is_empty();
         self.filter_editor.backspace();
         let is_empty = self.filter_editor.text().trim().is_empty();
-        if self.route == ConfigRoute::Hub && was_empty != is_empty {
+        if was_empty != is_empty {
             self.rebuild_items(0);
         } else {
             self.selection.set_filter(&self.filter_editor.text());
+            self.skip_headers_forward();
         }
     }
 
     pub fn clear_filter(&mut self) {
         let was_empty = self.filter_editor.text().trim().is_empty();
         self.filter_editor.clear();
-        if self.route == ConfigRoute::Hub && !was_empty {
+        if !was_empty {
             self.rebuild_items(0);
         } else {
             self.selection.set_filter("");
+            self.skip_headers_forward();
         }
     }
 
@@ -208,11 +276,7 @@ impl ConfigSurface {
             }
             Some(ConfigEdit::Effort { slider, .. }) => slider.sync_from_editor(),
             None => {
-                if self.route == ConfigRoute::Hub {
-                    self.rebuild_items(0);
-                } else {
-                    self.selection.set_filter(&self.filter_editor.text());
-                }
+                self.rebuild_items(0);
             }
             _ => {}
         }
@@ -225,6 +289,7 @@ impl ConfigSurface {
             return ConfigOutcome::None;
         };
         match item.action {
+            ConfigItemAction::SectionHeader | ConfigItemAction::InfoOnly => ConfigOutcome::None,
             ConfigItemAction::OpenPage(page) => {
                 self.route = ConfigRoute::Page(page);
                 self.filter_editor.clear();
@@ -237,6 +302,7 @@ impl ConfigSurface {
                 self.rebuild_items(0);
                 ConfigOutcome::None
             }
+            ConfigItemAction::ConnectProvider => ConfigOutcome::OpenLogin,
             ConfigItemAction::ToggleBool { key, current } => ConfigOutcome::Write {
                 key,
                 value: if current { "false" } else { "true" }.to_owned(),
@@ -342,7 +408,6 @@ impl ConfigSurface {
                 });
                 ConfigOutcome::None
             }
-            ConfigItemAction::InfoOnly => ConfigOutcome::None,
         }
     }
 
@@ -481,10 +546,20 @@ impl ConfigSurface {
                     });
                     return ConfigOutcome::None;
                 };
-                ConfigOutcome::Write {
-                    key,
-                    value,
-                    scope: self.target_scope,
+                if key == "edit.mode" && value == "lazy" {
+                    ConfigOutcome::WriteAndOpenModelPicker {
+                        key,
+                        value,
+                        scope: self.target_scope,
+                        model_key: "edit.apply_model".to_owned(),
+                        model_label: "Fast edit apply model".to_owned(),
+                    }
+                } else {
+                    ConfigOutcome::Write {
+                        key,
+                        value,
+                        scope: self.target_scope,
+                    }
                 }
             }
             Some(ConfigEdit::Effort { key, slider, .. }) => ConfigOutcome::Write {
@@ -536,7 +611,10 @@ impl ConfigSurface {
                 self.rebuild_items(0);
                 ConfigOutcome::None
             }
-            ConfigRoute::Page(_) => {
+            ConfigRoute::Page(page) => {
+                if self.onboarding_entry_page == Some(*page) {
+                    return ConfigOutcome::Close;
+                }
                 self.route = ConfigRoute::Hub;
                 self.rebuild_items(0);
                 ConfigOutcome::None
@@ -557,7 +635,7 @@ impl ConfigSurface {
     fn rebuild_items(&mut self, preserve_pos: usize) {
         let query = self.filter_editor.text();
         let has_query = !query.trim().is_empty();
-        self.items = match &self.route {
+        let mut items = match &self.route {
             ConfigRoute::Hub if has_query => build_global_search_items(&self.snapshot),
             ConfigRoute::Hub => build_hub_items(&self.snapshot),
             ConfigRoute::Page(page) => build_page_items(*page, &self.snapshot),
@@ -571,13 +649,22 @@ impl ConfigSurface {
                 None => Vec::new(),
             },
         };
-        let labels: Vec<String> = self.items.iter().map(ConfigItem::display_row).collect();
+        if has_query {
+            items.retain(|item| !item.is_section_header());
+        }
+        self.items = items;
+        let labels: Vec<String> = self
+            .items
+            .iter()
+            .map(|item| format!("{} {}", item.display_row(), item.search_blob))
+            .collect();
         let mut selection = Selection::new(labels);
         if has_query {
             selection.set_filter(&query);
         }
         selection.select_position(preserve_pos);
         self.selection = selection;
+        self.skip_headers_forward();
     }
 }
 

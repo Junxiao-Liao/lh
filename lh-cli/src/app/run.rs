@@ -38,9 +38,13 @@ pub async fn run<B: Backend>(
     initial_prompt: Option<String>,
     mut on_mouse_capture: impl FnMut(bool),
 ) -> Result<(), String> {
+    let has_resume = resume.is_some();
     if let Some(target) = resume {
         apply_startup_resume(target, &mut state, &mut handles).await;
     }
+    let has_prompt = initial_prompt
+        .as_deref()
+        .is_some_and(|prompt| !prompt.trim().is_empty());
     if let Some(prompt) = initial_prompt
         && !prompt.trim().is_empty()
     {
@@ -49,6 +53,15 @@ pub async fn run<B: Backend>(
         }
         let effects = super::update::submit_composer(&mut state);
         execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
+    }
+    if !has_resume && !has_prompt {
+        let has_connected_provider = state.providers.iter().any(|provider| provider.configured);
+        let has_model = handles.default_model.is_some();
+        if crate::onboarding::needs_initial_setup(has_connected_provider, has_model) {
+            state.overlay = Some(Overlay::Onboarding(
+                crate::onboarding::OnboardingFlow::new(has_connected_provider, has_model),
+            ));
+        }
     }
 
     let mut cache = RenderCache::new();
@@ -828,14 +841,26 @@ async fn execute_one(
         } => {
             background::spawn_load_models(handles, target, provider_filter, scope);
         }
-        Effect::OpenEffortPicker => {
-            background::spawn_load_effort_picker(handles, state);
+        Effect::OpenEffortPicker {
+            key,
+            model_override,
+            scope,
+            continuation,
+        } => {
+            background::spawn_load_effort_picker(
+                handles,
+                state,
+                key,
+                model_override,
+                scope,
+                continuation,
+            );
         }
         Effect::LoadSessions => {
             background::spawn_load_sessions(handles);
         }
-        Effect::LoadConfig => {
-            background::spawn_load_config(handles, state);
+        Effect::LoadConfig(target) => {
+            background::spawn_load_config(handles, state, target);
         }
         Effect::LoadTree { session } => {
             background::spawn_load_tree(handles, session);
@@ -1158,6 +1183,11 @@ async fn execute_one(
             match handles.reload_extensions().await {
                 Ok(report) => {
                     state.providers = report.provider_choices;
+                    state.installed_extensions = handles
+                        .loaded_extensions
+                        .iter()
+                        .map(|ext| ext.name.clone())
+                        .collect();
                     state.reasoning_resent = crate::startup::provider_resends_reasoning(
                         &handles.providers,
                         handles.default_model.as_deref(),
@@ -1292,7 +1322,18 @@ fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
         .resolved_for_variant(cfg!(feature = "bundled"))
         .as_str()
         .to_owned();
-    state.reviewer_model_configured = lh_core::ReviewerModelKey::resolve(configuration).is_some();
+    state.reviewer_model =
+        lh_core::ReviewerModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
+    state.reviewer_model_configured = state.reviewer_model.is_some();
+    state.edit_mode = lh_core::EditModeKey::resolve(configuration)
+        .as_str()
+        .to_owned();
+    state.edit_apply_model =
+        lh_core::ApplyModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
+    state.subagent_runner = configuration
+        .resolved_text("subagents.backend")
+        .unwrap_or("lh")
+        .to_owned();
     refresh_theme_from_config(state, &handles.workspace_root, configuration);
     state.notifications_enabled =
         crate::notifications::NotificationsEnabledKey::resolve(configuration);

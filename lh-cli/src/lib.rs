@@ -27,6 +27,7 @@ pub mod login;
 pub mod models;
 pub mod modes;
 pub mod notifications;
+pub mod onboarding;
 pub mod paths;
 pub mod plans;
 pub mod render;

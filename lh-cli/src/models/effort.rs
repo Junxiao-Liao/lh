@@ -1,6 +1,9 @@
 use lh_core::WriteScope;
 
-use super::effort_slider::{EffortSlider, format_effort};
+use super::{
+    effort_slider::{EffortSlider, format_effort},
+    picker::PickerContinuation,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EffortPreset {
@@ -20,15 +23,34 @@ pub const EFFORT_PRESETS: &[EffortPreset] = &[
 ];
 
 pub struct EffortPicker {
+    pub key: String,
     pub slider: EffortSlider,
     pub scope: WriteScope,
+    pub continuation: PickerContinuation,
 }
 
 impl EffortPicker {
-    pub fn new(current: f64, model_name: Option<String>, model_levels: Vec<String>) -> Self {
+    pub fn new(
+        key: String,
+        current: f64,
+        model_name: Option<String>,
+        model_levels: Vec<String>,
+        scope: WriteScope,
+        continuation: PickerContinuation,
+    ) -> Self {
         Self {
+            key,
             slider: EffortSlider::new(current, model_name, model_levels),
-            scope: WriteScope::Project,
+            scope,
+            continuation,
+        }
+    }
+
+    pub fn title(&self) -> &'static str {
+        if self.key == "approval.reviewer.effort" {
+            "reviewer reasoning effort"
+        } else {
+            "reasoning effort"
         }
     }
 

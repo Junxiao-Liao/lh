@@ -395,7 +395,7 @@ Options:
 "modes.study_busy" = "cannot start the study pass while a turn runs"
 "status.sandbox_on" = "sandbox:on"
 
-"config.sandbox_range" = "sandbox access range"
+"config.sandbox_range" = "Sandbox access range"
 
 "app.subtask_report" = "Subtask %{agent} %{status}: %{report}"
 

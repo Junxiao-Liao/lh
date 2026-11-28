@@ -7,13 +7,35 @@ use super::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigPageGroup {
+    Core,
+    Automation,
+    Workspace,
+}
+
+impl ConfigPageGroup {
+    pub const ALL: &'static [ConfigPageGroup] =
+        &[Self::Core, Self::Automation, Self::Workspace];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Core => "CORE",
+            Self::Automation => "AUTOMATION",
+            Self::Workspace => "WORKSPACE",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigPageId {
     Models,
+    Reasoning,
+    Editing,
     Approvals,
-    Appearance,
     Subagents,
     DynamicWorkflows,
     Research,
+    Appearance,
     Extensions,
     Diagnostics,
 }
@@ -21,38 +43,58 @@ pub enum ConfigPageId {
 impl ConfigPageId {
     pub const ALL: &'static [ConfigPageId] = &[
         ConfigPageId::Models,
+        ConfigPageId::Reasoning,
+        ConfigPageId::Editing,
         ConfigPageId::Approvals,
-        ConfigPageId::Appearance,
         ConfigPageId::Subagents,
         ConfigPageId::DynamicWorkflows,
         ConfigPageId::Research,
+        ConfigPageId::Appearance,
         ConfigPageId::Extensions,
         ConfigPageId::Diagnostics,
     ];
 
+    pub fn group(self) -> ConfigPageGroup {
+        match self {
+            Self::Models | Self::Reasoning | Self::Editing | Self::Approvals => {
+                ConfigPageGroup::Core
+            }
+            Self::Subagents | Self::DynamicWorkflows | Self::Research => {
+                ConfigPageGroup::Automation
+            }
+            Self::Appearance | Self::Extensions | Self::Diagnostics => ConfigPageGroup::Workspace,
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
-            Self::Models => "Models & Reasoning",
-            Self::Approvals => "Approvals & Safety",
-            Self::Appearance => "Appearance & Terminal",
+            Self::Models => "Models",
+            Self::Reasoning => "Reasoning",
+            Self::Editing => "Editing",
+            Self::Approvals => "Approvals",
             Self::Subagents => "Subagents",
             Self::DynamicWorkflows => "Dynamic Workflows",
             Self::Research => "Research",
+            Self::Appearance => "Appearance",
             Self::Extensions => "Extensions",
-            Self::Diagnostics => "Diagnostics & Advanced",
+            Self::Diagnostics => "Diagnostics",
         }
     }
 
     pub fn summary(self) -> &'static str {
         match self {
-            Self::Models => "Active model, reasoning effort bar (0-1), edit apply model",
-            Self::Approvals => "Permission mode, reviewer model & effort, saved grants & trust",
-            Self::Appearance => "Theme, unfocused terminal alerts (bell/OSC 9), keymap overrides",
-            Self::Subagents => "Built-in explore/general agents, concurrency & external ACP harnesses",
-            Self::DynamicWorkflows => "Default runner, default model & discovered Lua workflow scripts",
-            Self::Research => "Available search/fetch tools, default depth, parallelism & model",
-            Self::Extensions => "Per-extension settings, providers, tools & capabilities",
-            Self::Diagnostics => "Session debug log rotation & raw custom config keys",
+            Self::Models => "Active session model, provider connections, custom providers",
+            Self::Reasoning => "Session and auto-reviewer reasoning effort (0-1)",
+            Self::Editing => "File editing mode and optional lazy-edit apply model",
+            Self::Approvals => "Permission mode, reviewer model, saved grants, trust",
+            Self::Subagents => "Default runner, built-in agents, external ACP harnesses",
+            Self::DynamicWorkflows => {
+                "Default runner, default model, discovered Lua workflow scripts"
+            }
+            Self::Research => "Search and fetch tools, default depth, parallelism, model",
+            Self::Appearance => "Color theme, unfocused terminal alerts, keymap overrides",
+            Self::Extensions => "Per-extension settings, providers, tools, capabilities",
+            Self::Diagnostics => "Session debug log rotation, raw custom config keys",
         }
     }
 }
@@ -66,8 +108,10 @@ pub enum ConfigRoute {
 
 #[derive(Clone, Debug)]
 pub enum ConfigItemAction {
+    SectionHeader,
     OpenPage(ConfigPageId),
     OpenExtension(String),
+    ConnectProvider,
     ToggleBool { key: String, current: bool },
     PickChoice { key: String, label: String, options: Vec<String> },
     PickModel { key: String, label: String },
@@ -93,6 +137,17 @@ pub struct ConfigItem {
 }
 
 impl ConfigItem {
+    pub fn is_section_header(&self) -> bool {
+        matches!(self.action, ConfigItemAction::SectionHeader)
+    }
+
+    pub fn is_searchable(&self) -> bool {
+        !matches!(
+            self.action,
+            ConfigItemAction::InfoOnly | ConfigItemAction::SectionHeader
+        )
+    }
+
     pub fn display_row(&self) -> String {
         let scope = self
             .source
@@ -107,11 +162,15 @@ impl ConfigItem {
 }
 
 pub fn build_hub_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    ConfigPageId::ALL
-        .iter()
-        .map(|&page| {
+    let mut items = Vec::new();
+    for &group in ConfigPageGroup::ALL {
+        items.push(section_header(group.title()));
+        for &page in ConfigPageId::ALL {
+            if page.group() != group {
+                continue;
+            }
             let value = hub_badge(page, snapshot);
-            ConfigItem {
+            items.push(ConfigItem {
                 label: page.title().to_owned(),
                 value,
                 source: None,
@@ -119,9 +178,10 @@ pub fn build_hub_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                 reset_key: None,
                 action: ConfigItemAction::OpenPage(page),
                 search_blob: format!("{} {}", page.title(), page.summary()).to_ascii_lowercase(),
-            }
-        })
-        .collect()
+            });
+        }
+    }
+    items
 }
 
 pub fn build_global_search_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
@@ -130,7 +190,7 @@ pub fn build_global_search_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         if page == ConfigPageId::Extensions {
             for ext in &snapshot.extensions {
                 for mut item in build_extension_items(ext, snapshot) {
-                    if !matches!(item.action, ConfigItemAction::InfoOnly) {
+                    if item.is_searchable() {
                         item.label = format!("Extensions › {} › {}", ext.name, item.label);
                         item.search_blob = format!(
                             "{} {} {}",
@@ -144,7 +204,7 @@ pub fn build_global_search_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             continue;
         }
         for mut item in build_page_items(page, snapshot) {
-            if !matches!(item.action, ConfigItemAction::InfoOnly) {
+            if item.is_searchable() {
                 item.label = format!("{} › {}", page.title(), item.label);
                 item.search_blob = format!(
                     "{} {} {}",
@@ -160,93 +220,11 @@ pub fn build_global_search_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
 
 pub fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     match page {
-        ConfigPageId::Models => vec![
-            model_item(
-                snapshot,
-                "model",
-                "Active model",
-                "Default model for new and active sessions (fuzzy-searchable across connected providers).",
-            ),
-            effort_item(
-                snapshot,
-                "thinking",
-                "Reasoning effort",
-                "0 = off, closer to 1 = deeper reasoning; mapped automatically to the active model's supported effort levels.",
-                "model",
-            ),
-            model_item(
-                snapshot,
-                "edit.apply_model",
-                "Fast edit apply model",
-                "Optional model used for lazy-edit application passes; leave unset to use the active session model.",
-            ),
-        ],
-        ConfigPageId::Approvals => {
-            let mut items = vec![
-                choice_item(
-                    snapshot,
-                    "approval.mode",
-                    "Permission mode",
-                    "manual asks every mutation; allow_edits auto-allows file edits; auto uses a reviewer model; yolo runs unchecked.",
-                ),
-                model_item(
-                    snapshot,
-                    "approval.reviewer.model",
-                    "Auto-mode reviewer model",
-                    "Model that evaluates risky actions in auto and more_auto modes (fuzzy-searchable).",
-                ),
-                effort_item(
-                    snapshot,
-                    "approval.reviewer.effort",
-                    "Reviewer reasoning effort",
-                    "0 = off, closer to 1 = deeper reasoning for auto-mode safety reviews.",
-                    "approval.reviewer.model",
-                ),
-            ];
-            if snapshot.grants.is_empty() {
-                items.push(info_item(
-                    "Saved grants & extension trust",
-                    "none",
-                    "No persistent command, path, egress, or project-extension trust grants are stored.",
-                ));
-            } else {
-                for grant in &snapshot.grants {
-                    let scope = super::grants::scope_label(grant.scope);
-                    items.push(ConfigItem {
-                        label: format!("Revoke [{scope}] {}", grant.label),
-                        value: "Enter to revoke".to_owned(),
-                        source: None,
-                        description: "Remove this stored permission or project-extension trust grant."
-                            .to_owned(),
-                        reset_key: None,
-                        action: ConfigItemAction::RevokeGrant(grant.clone()),
-                        search_blob: format!("grant revoke trust {scope} {}", grant.label)
-                            .to_ascii_lowercase(),
-                    });
-                }
-            }
-            items
-        }
-        ConfigPageId::Appearance => vec![
-            choice_item(
-                snapshot,
-                "theme",
-                "Color theme",
-                "'auto' inherits your terminal background; or pick a built-in/custom theme.",
-            ),
-            bool_item(
-                snapshot,
-                "notifications.enabled",
-                "Unfocused terminal alerts",
-                "Send a terminal bell and OSC 9 desktop alert when a turn finishes or approval is needed while this terminal is unfocused.",
-            ),
-            text_item(
-                snapshot,
-                "keymap.overrides",
-                "Keymap overrides (JSON)",
-                "Optional JSON map of TUI action names to key bindings (for example {\"submit\":\"ctrl+enter\"}).",
-            ),
-        ],
+        ConfigPageId::Models => build_models_page(snapshot),
+        ConfigPageId::Reasoning => build_reasoning_page(snapshot),
+        ConfigPageId::Editing => build_editing_page(snapshot),
+        ConfigPageId::Approvals => build_approvals_page(snapshot),
+        ConfigPageId::Appearance => build_appearance_page(snapshot),
         ConfigPageId::Subagents => build_subagents_page(snapshot),
         ConfigPageId::DynamicWorkflows => build_dynamic_workflows_page(snapshot),
         ConfigPageId::Research => build_research_page(snapshot),
@@ -255,11 +233,149 @@ pub fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) -> Vec<Co
     }
 }
 
+fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
+    vec![
+        section_header("SESSION MODEL"),
+        model_item(
+            snapshot,
+            "model",
+            "Active model",
+            "Default model for new and active sessions (fuzzy-searchable across connected providers).",
+        ),
+        section_header("PROVIDERS"),
+        ConfigItem {
+            label: "+ Connect or add provider".to_owned(),
+            value: String::new(),
+            source: None,
+            description: "Connect an existing provider with an API key or subscription, or create a new custom provider extension.".to_owned(),
+            reset_key: None,
+            action: ConfigItemAction::ConnectProvider,
+            search_blob: "connect add provider login api key custom".to_owned(),
+        },
+    ]
+}
+
+fn build_reasoning_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
+    vec![
+        section_header("SESSION"),
+        effort_item(
+            snapshot,
+            "thinking",
+            "Session reasoning effort",
+            "0 = off, closer to 1 = deeper reasoning; mapped automatically to the active model's supported effort levels.",
+            "model",
+        ),
+        section_header("AUTO REVIEWER"),
+        effort_item(
+            snapshot,
+            "approval.reviewer.effort",
+            "Reviewer reasoning effort",
+            "0 = off, closer to 1 = deeper reasoning for auto-mode safety reviews.",
+            "approval.reviewer.model",
+        ),
+    ]
+}
+
+fn build_editing_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
+    let mut items = vec![
+        section_header("MODE"),
+        choice_item(
+            snapshot,
+            "edit.mode",
+            "Editing mode",
+            "exact = full verbatim match; hashline = line-hash anchored; search_replace = search/replace blocks; patch = unified diff; lazy = fast apply model merges partial edits.",
+        ),
+    ];
+    if value_of(snapshot, "edit.mode") == "lazy" {
+        items.push(model_item(
+            snapshot,
+            "edit.apply_model",
+            "Fast edit apply model",
+            "Optional model used for lazy-edit application passes; leave unset to use the active session model.",
+        ));
+    }
+    items
+}
+
+fn build_approvals_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
+    let mut items = vec![
+        section_header("POLICY"),
+        choice_item(
+            snapshot,
+            "approval.mode",
+            "Permission mode",
+            "manual asks every mutation; allow_edits auto-allows file edits; auto uses a reviewer model; yolo runs unchecked.",
+        ),
+        model_item(
+            snapshot,
+            "approval.reviewer.model",
+            "Auto-mode reviewer model",
+            "Model that evaluates risky actions in auto and more_auto modes (fuzzy-searchable).",
+        ),
+        effort_item(
+            snapshot,
+            "approval.reviewer.effort",
+            "Reviewer reasoning effort",
+            "0 = off, closer to 1 = deeper reasoning for auto-mode safety reviews.",
+            "approval.reviewer.model",
+        ),
+        section_header("SAVED GRANTS"),
+    ];
+    if snapshot.grants.is_empty() {
+        items.push(info_item(
+            "Saved grants, trust",
+            "none",
+            "No persistent command, path, egress, or project-extension trust grants are stored.",
+        ));
+    } else {
+        for grant in &snapshot.grants {
+            let scope = super::grants::scope_label(grant.scope);
+            items.push(ConfigItem {
+                label: format!("Revoke [{scope}] {}", grant.label),
+                value: "Enter to revoke".to_owned(),
+                source: None,
+                description: "Remove this stored permission or project-extension trust grant."
+                    .to_owned(),
+                reset_key: None,
+                action: ConfigItemAction::RevokeGrant(grant.clone()),
+                search_blob: format!("grant revoke trust {scope} {}", grant.label)
+                    .to_ascii_lowercase(),
+            });
+        }
+    }
+    items
+}
+
+fn build_appearance_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
+    vec![
+        section_header("THEME"),
+        choice_item(
+            snapshot,
+            "theme",
+            "Color theme",
+            "'auto' inherits your terminal background; or pick a built-in/custom theme.",
+        ),
+        section_header("TERMINAL"),
+        bool_item(
+            snapshot,
+            "notifications.enabled",
+            "Unfocused terminal alerts",
+            "Send a terminal bell and OSC 9 desktop alert when a turn finishes or approval is needed while this terminal is unfocused.",
+        ),
+        text_item(
+            snapshot,
+            "keymap.overrides",
+            "Keymap overrides (JSON)",
+            "Optional JSON map of TUI action names to key bindings (for example {\"submit\":\"ctrl+enter\"}).",
+        ),
+    ]
+}
+
 pub fn build_extension_items(
     ext: &ExtensionSummary,
     snapshot: &ConfigSnapshot,
 ) -> Vec<ConfigItem> {
-    let mut items = Vec::new();
+    let mut items = vec![section_header("DETAILS")];
     let desc = ext
         .description
         .as_deref()
@@ -298,6 +414,7 @@ pub fn build_extension_items(
             "Tools registered by this extension when loaded into a session.",
         ));
     }
+    items.push(section_header("SETTINGS"));
     if ext.config_keys.is_empty() {
         items.push(info_item(
             "Settings",
@@ -335,6 +452,7 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     };
 
     let mut items = vec![
+        section_header("DEFAULTS"),
         choice_item_with_options(
             snapshot,
             "subagents.backend",
@@ -354,6 +472,7 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             "Max concurrent subagents",
             "Maximum number of child subagents allowed to run in parallel (default: 2).",
         ),
+        section_header("BUILT-IN AGENTS"),
         model_item(
             snapshot,
             "subagents.models.explore",
@@ -372,6 +491,7 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             "Built-in 'general' model",
             "Model for the write-capable 'general' subagent (inherits default subagent model if unset).",
         ),
+        section_header("EXTERNAL ACP HARNESSES"),
         ConfigItem {
             label: "+ Add external ACP subagent".to_owned(),
             value: String::new(),
@@ -438,6 +558,7 @@ fn build_dynamic_workflows_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         }
     }
     let mut items = vec![
+        section_header("DEFAULTS"),
         choice_item_with_options(
             snapshot,
             "dynamic_workflows.backend",
@@ -451,6 +572,7 @@ fn build_dynamic_workflows_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             "Default workflow model",
             "Default model for child agents spawned by dynamic Lua workflows.",
         ),
+        section_header("AVAILABLE SCRIPTS"),
     ];
     if snapshot.workflows.is_empty() {
         items.push(info_item(
@@ -479,6 +601,7 @@ fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let active_fetch = parse_csv(&value_of(snapshot, "research.fetch_tools"));
 
     let mut items = vec![
+        section_header("DEFAULTS"),
         choice_item(
             snapshot,
             "research.default_depth",
@@ -497,6 +620,7 @@ fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             "Research model",
             "Dedicated model for /research runs (inherits active session model when unset).",
         ),
+        section_header("SEARCH TOOLS"),
     ];
 
     if snapshot.search_tools.is_empty() {
@@ -534,7 +658,14 @@ fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             });
         }
     }
+    items.push(text_item(
+        snapshot,
+        "research.search_tools",
+        "Custom search tool list (CSV)",
+        "Override comma-separated search tool names directly (empty = auto-discover all web_search tools).",
+    ));
 
+    items.push(section_header("FETCH TOOLS"));
     if snapshot.fetch_tools.is_empty() {
         items.push(info_item(
             "Available fetch tools",
@@ -570,13 +701,6 @@ fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             });
         }
     }
-
-    items.push(text_item(
-        snapshot,
-        "research.search_tools",
-        "Custom search tool list (CSV)",
-        "Override comma-separated search tool names directly (empty = auto-discover all web_search tools).",
-    ));
     items.push(text_item(
         snapshot,
         "research.fetch_tools",
@@ -594,45 +718,49 @@ fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             "Run `lh install official` or use /connect to add a custom provider extension.",
         )];
     }
-    snapshot
-        .extensions
-        .iter()
-        .map(|ext| {
-            let mut tags = Vec::new();
-            if ext.provider_id.is_some() {
-                tags.push("provider".to_owned());
-            }
-            if !ext.tools.is_empty() {
-                tags.push(format!("{} tool(s)", ext.tools.len()));
-            }
-            if !ext.config_keys.is_empty() {
-                tags.push(format!("{} setting(s)", ext.config_keys.len()));
-            }
-            let summary = if tags.is_empty() {
-                format!("v{} · {}", ext.version, ext.source_label)
-            } else {
-                format!("v{} · {} · {}", ext.version, ext.source_label, tags.join(", "))
-            };
-            let desc = ext
-                .description
-                .clone()
-                .unwrap_or_else(|| format!("Open settings and details for {}", ext.name));
-            ConfigItem {
-                label: ext.name.clone(),
-                value: summary,
-                source: None,
-                description: desc,
-                reset_key: None,
-                action: ConfigItemAction::OpenExtension(ext.name.clone()),
-                search_blob: format!("extension {} {}", ext.name, ext.source_label)
-                    .to_ascii_lowercase(),
-            }
-        })
-        .collect()
+    let mut items = vec![section_header("INSTALLED EXTENSIONS")];
+    items.extend(snapshot.extensions.iter().map(|ext| {
+        let mut tags = Vec::new();
+        if ext.provider_id.is_some() {
+            tags.push("provider".to_owned());
+        }
+        if !ext.tools.is_empty() {
+            tags.push(format!("{} tool(s)", ext.tools.len()));
+        }
+        if !ext.config_keys.is_empty() {
+            tags.push(format!("{} setting(s)", ext.config_keys.len()));
+        }
+        let summary = if tags.is_empty() {
+            format!("v{} · {}", ext.version, ext.source_label)
+        } else {
+            format!(
+                "v{} · {} · {}",
+                ext.version,
+                ext.source_label,
+                tags.join(", ")
+            )
+        };
+        let desc = ext
+            .description
+            .clone()
+            .unwrap_or_else(|| format!("Open settings and details for {}", ext.name));
+        ConfigItem {
+            label: ext.name.clone(),
+            value: summary,
+            source: None,
+            description: desc,
+            reset_key: None,
+            action: ConfigItemAction::OpenExtension(ext.name.clone()),
+            search_blob: format!("extension {} {}", ext.name, ext.source_label)
+                .to_ascii_lowercase(),
+        }
+    }));
+    items
 }
 
 fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mut items = vec![
+        section_header("DEBUG LOG"),
         text_item(
             snapshot,
             "debug_log.max_bytes",
@@ -645,6 +773,7 @@ fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             "Debug log max rotated files",
             "Number of rotated debug.jsonl files retained per session.",
         ),
+        section_header("CUSTOM KEYS"),
     ];
     for row in &snapshot.keys {
         if row.name.starts_with("ext.") && !is_declared_extension_key(snapshot, &row.name) {
@@ -680,10 +809,34 @@ fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
     match page {
         ConfigPageId::Models => {
             let model = value_of(snapshot, "model");
-            let effort = value_of(snapshot, "thinking");
-            let m = if model.is_empty() { "unset" } else { &model };
-            let e = if effort.is_empty() { "0" } else { &effort };
-            format!("{m} · effort {e}")
+            if model.is_empty() {
+                "(unset)".to_owned()
+            } else {
+                model
+            }
+        }
+        ConfigPageId::Reasoning => {
+            let effort = format_effort_badge(&value_of(snapshot, "thinking"));
+            let rev = value_of(snapshot, "approval.reviewer.effort");
+            if rev.is_empty() || rev == "0" {
+                effort
+            } else {
+                format!("{effort} · reviewer {}", format_effort_badge(&rev))
+            }
+        }
+        ConfigPageId::Editing => {
+            let mode = value_of(snapshot, "edit.mode");
+            let mode_label = if mode.is_empty() { "exact" } else { &mode };
+            if mode_label == "lazy" {
+                let apply = value_of(snapshot, "edit.apply_model");
+                if apply.is_empty() {
+                    "lazy".to_owned()
+                } else {
+                    format!("lazy · {apply}")
+                }
+            } else {
+                mode_label.to_owned()
+            }
         }
         ConfigPageId::Approvals => {
             let mode = value_of(snapshot, "approval.mode");
@@ -704,12 +857,19 @@ fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
             format!("{theme} · {alerts}")
         }
         ConfigPageId::Subagents => {
-            let runner = value_of(snapshot, "subagents.backend");
-            let ext = snapshot.external_agents.len();
-            if ext == 0 {
-                format!("runner: {runner}")
+            let runner_raw = value_of(snapshot, "subagents.backend");
+            let runner = if runner_raw.is_empty() {
+                "lh"
             } else {
-                format!("runner: {runner} · {ext} external")
+                runner_raw.as_str()
+            };
+            let ext = snapshot.external_agents.len();
+            if runner == "lh" && ext == 0 {
+                "lh built-in".to_owned()
+            } else if ext > 0 {
+                format!("{runner} · {ext} external")
+            } else {
+                runner.to_owned()
             }
         }
         ConfigPageId::DynamicWorkflows => {
@@ -722,7 +882,17 @@ fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
             format!("{depth} · {tools} web tool(s)")
         }
         ConfigPageId::Extensions => format!("{} installed", snapshot.extensions.len()),
-        ConfigPageId::Diagnostics => "debug log & raw keys".to_owned(),
+        ConfigPageId::Diagnostics => "debug log, raw keys".to_owned(),
+    }
+}
+
+fn format_effort_badge(raw: &str) -> String {
+    let numeric = raw.parse::<f64>().unwrap_or(0.0);
+    let band = crate::models::effort_label(numeric);
+    if raw.is_empty() {
+        "0 (off)".to_owned()
+    } else {
+        format!("{raw} ({band})")
     }
 }
 
@@ -745,6 +915,18 @@ fn display_or_unset(value: String) -> String {
         "(unset)".to_owned()
     } else {
         value
+    }
+}
+
+fn section_header(title: &str) -> ConfigItem {
+    ConfigItem {
+        label: title.to_owned(),
+        value: String::new(),
+        source: None,
+        description: String::new(),
+        reset_key: None,
+        action: ConfigItemAction::SectionHeader,
+        search_blob: String::new(),
     }
 }
 
@@ -776,13 +958,7 @@ fn effort_item(
     model_key: &'static str,
 ) -> ConfigItem {
     let raw = value_of(snapshot, key);
-    let numeric = raw.parse::<f64>().unwrap_or(0.0);
-    let band = crate::models::effort_label(numeric);
-    let shown = if raw.is_empty() {
-        "0 (off)".to_owned()
-    } else {
-        format!("{raw} ({band})")
-    };
+    let shown = format_effort_badge(&raw);
     ConfigItem {
         label: label.to_owned(),
         value: shown,

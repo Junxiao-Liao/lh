@@ -1,12 +1,45 @@
 use lh_core::{ModelEntry, WriteScope};
 
-use crate::{composer::Editor, selection::Selection};
+use crate::{
+    composer::Editor,
+    config::{ConfigPageId, ConfigRoute},
+    selection::Selection,
+};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PickerContinuation {
+    Close,
+    ReturnToConfig {
+        route: ConfigRoute,
+        scope: WriteScope,
+        onboarding_entry_page: Option<ConfigPageId>,
+    },
+    ReturnToOnboarding,
+    EnterAutoMode,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelPickerTarget {
-    SessionModel,
-    ConfigKey { key: String, label: String },
+    SessionModel {
+        continuation: PickerContinuation,
+    },
+    ConfigKey {
+        key: String,
+        label: String,
+        continuation: PickerContinuation,
+    },
     AutoModeReviewer,
+}
+
+impl ModelPickerTarget {
+    pub fn continuation(&self) -> PickerContinuation {
+        match self {
+            Self::SessionModel { continuation } | Self::ConfigKey { continuation, .. } => {
+                continuation.clone()
+            }
+            Self::AutoModeReviewer => PickerContinuation::Close,
+        }
+    }
 }
 
 pub struct ModelPicker {
@@ -126,7 +159,7 @@ impl ModelPicker {
 
     pub fn title(&self) -> String {
         match &self.target {
-            ModelPickerTarget::SessionModel => "select model".to_owned(),
+            ModelPickerTarget::SessionModel { .. } => "select model".to_owned(),
             ModelPickerTarget::ConfigKey { label, .. } => format!("select model · {label}"),
             ModelPickerTarget::AutoModeReviewer => "auto mode · choose reviewer model".to_owned(),
         }

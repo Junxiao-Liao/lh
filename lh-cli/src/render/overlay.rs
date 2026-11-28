@@ -9,7 +9,8 @@ use ratatui::{
 use crate::{
     app::state::{AppState, Overlay},
     composer, help,
-    models::ModelPickerTarget,
+    models::{ModelPickerTarget, PickerContinuation},
+    onboarding::OnboardingStatus,
     selection::Selection,
     theme::Theme,
 };
@@ -230,14 +231,53 @@ pub fn draw_overlay(
                 crate::models::render_effort_picker(picker, inner_width, &state.theme);
             input_spec = Some((meta.input_line, meta.input_col_offset, false));
             slider_spec = Some(meta);
+            let esc_label = match &picker.continuation {
+                PickerContinuation::Close => "esc close",
+                _ => "esc skip",
+            };
             (
-                "reasoning effort".to_owned(),
+                picker.title().to_owned(),
                 lines,
                 0,
                 format!(
-                    "left/right or drag bar or type 0..1 · tab scope [{}] · enter save · esc close",
+                    "left/right or drag bar or type 0..1 · tab scope [{}] · enter save · {esc_label}",
                     picker.scope.as_str()
                 ),
+            )
+        }
+        Overlay::Onboarding(flow) => {
+            let connected_providers: Vec<&str> = state
+                .providers
+                .iter()
+                .filter(|p| p.configured)
+                .map(|p| p.id.as_str())
+                .collect();
+            let available_providers: Vec<&str> = state
+                .providers
+                .iter()
+                .map(|p| p.id.as_str())
+                .collect();
+            let active_model = state
+                .active_session()
+                .map(|s| s.model.as_str())
+                .unwrap_or("no model");
+            let status = OnboardingStatus {
+                connected_providers,
+                available_providers,
+                active_model,
+                thinking: state.thinking,
+                permission_mode: &state.mode,
+                reviewer_model: state.reviewer_model.as_deref(),
+                edit_mode: &state.edit_mode,
+                edit_apply_model: state.edit_apply_model.as_deref(),
+                subagent_runner: &state.subagent_runner,
+                installed_extensions: &state.installed_extensions,
+            };
+            (
+                "setup".to_owned(),
+                crate::onboarding::render(flow, &status, inner_width, &state.theme),
+                0,
+                crate::onboarding::footer_hint(flow),
             )
         }
         Overlay::Tree { selection, .. } => {

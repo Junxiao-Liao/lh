@@ -6,9 +6,9 @@ use std::{
 
 use lh_core::{
     ApplyModelKey, ApprovalModeKey, AutoStudyStore, ConfigurationWriter, CredentialStore,
-    FailClosedTrust, KeyEntry, ModelKey, ModelReference, ModelReviewer, OpenAiLogin, ProviderSet,
-    QuestionAsker, ReviewerEffortKey, ReviewerModelKey, SessionId, SharedConfiguration,
-    ThinkingKey, ToolRegistry, UnavailableAsker, bootstrap,
+    EditModeKey, FailClosedTrust, KeyEntry, ModelKey, ModelReference, ModelReviewer, OpenAiLogin,
+    ProviderSet, QuestionAsker, ReviewerEffortKey, ReviewerModelKey, SessionId,
+    SharedConfiguration, ThinkingKey, ToolRegistry, UnavailableAsker, bootstrap,
 };
 use tokio::sync::mpsc;
 
@@ -318,7 +318,18 @@ pub async fn initialize(
         .read()
         .await
         .map_err(|error| error.to_string())?;
-    let reviewer_model_configured = ReviewerModelKey::resolve(configuration).is_some();
+    let reviewer_model = ReviewerModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
+    let reviewer_model_configured = reviewer_model.is_some();
+    let edit_mode = EditModeKey::resolve(configuration).as_str().to_owned();
+    let edit_apply_model = ApplyModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
+    let subagent_runner = configuration
+        .resolved_text("subagents.backend")
+        .unwrap_or("lh")
+        .to_owned();
+    let installed_extensions: Vec<String> = loaded_extensions
+        .iter()
+        .map(|ext| ext.name.clone())
+        .collect();
     let (theme, theme_diagnostic) = active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
     let notifications_enabled = NotificationsEnabledKey::resolve(configuration);
@@ -377,6 +388,12 @@ pub async fn initialize(
         study: crate::modes::StudyPhase::Idle,
         auto_study,
         reviewer_model_configured,
+        reviewer_model,
+        edit_mode,
+        edit_apply_model,
+        subagent_runner,
+        installed_extensions,
+        pending_onboarding: None,
         workspace_name,
         providers: providers_choices,
         current_provider,

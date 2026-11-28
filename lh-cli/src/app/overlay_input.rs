@@ -1,4 +1,4 @@
-use lh_core::{Answer, ApprovalMode};
+use lh_core::{Answer, ApprovalMode, WriteScope};
 use rust_i18n::t;
 
 use super::{
@@ -8,11 +8,12 @@ use super::{
 };
 use crate::{
     composer::Editor,
-    config::{ConfigEdit, ConfigOutcome},
+    config::{ConfigEdit, ConfigOutcome, ConfigPageId, ConfigRoute},
     keymap::Action,
-    login::LoginOutcome,
-    models::{EffortSlider, ModelPickerTarget},
+    login::{LoginContinuation, LoginFlow, LoginOutcome},
+    models::{EffortSlider, ModelPicker, ModelPickerTarget, PickerContinuation},
     modes::{StudyChoice, StudyPhase},
+    onboarding::OnboardingStep,
     terminal::{Key, MouseAction},
 };
 
@@ -317,10 +318,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         }
         Some(Overlay::ModelPicker(mut picker)) => {
             if is_interrupt || matches!(key, Key::Esc) {
-                if matches!(picker.target, ModelPickerTarget::ConfigKey { .. }) {
-                    return vec![Effect::LoadConfig];
-                }
-                return Vec::new();
+                return finish_picker_continuation(state, picker.target.continuation(), false, None);
             }
             if matches!(key, Key::Ctrl('k'))
                 && matches!(picker.target, ModelPickerTarget::AutoModeReviewer)
@@ -344,47 +342,94 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                     if let Some(reference) = picker.selected_reference() {
                         let scope = picker.scope;
                         return match picker.target {
-                            ModelPickerTarget::SessionModel => {
+                            ModelPickerTarget::SessionModel { continuation } => {
                                 let session = state.tabs.active_id().unwrap_or("").to_owned();
-                                vec![Effect::SetModel {
-                                    session,
-                                    reference,
-                                    scope,
-                                }]
+                                vec![
+                                    Effect::SetModel {
+                                        session,
+                                        reference: reference.clone(),
+                                        scope,
+                                    },
+                                    Effect::OpenEffortPicker {
+                                        key: "thinking".to_owned(),
+                                        model_override: Some(reference),
+                                        scope,
+                                        continuation,
+                                    },
+                                ]
                             }
-                            ModelPickerTarget::ConfigKey { key, .. } => {
+                            ModelPickerTarget::ConfigKey {
+                                key,
+                                continuation,
+                                ..
+                            } => {
                                 if key == "model" {
                                     let session =
                                         state.tabs.active_id().unwrap_or("").to_owned();
                                     vec![
                                         Effect::SetModel {
                                             session,
-                                            reference,
+                                            reference: reference.clone(),
                                             scope,
                                         },
-                                        Effect::LoadConfig,
+                                        Effect::OpenEffortPicker {
+                                            key: "thinking".to_owned(),
+                                            model_override: Some(reference),
+                                            scope,
+                                            continuation,
+                                        },
+                                    ]
+                                } else if key == "approval.reviewer.model" {
+                                    state.reviewer_model_configured = true;
+                                    vec![
+                                        Effect::WriteSetting {
+                                            key,
+                                            value: reference.clone(),
+                                            scope,
+                                        },
+                                        Effect::OpenEffortPicker {
+                                            key: "approval.reviewer.effort".to_owned(),
+                                            model_override: Some(reference),
+                                            scope,
+                                            continuation,
+                                        },
                                     ]
                                 } else {
-                                    vec![
-                                        Effect::WriteConfig {
-                                            key,
-                                            value: reference,
-                                            scope,
-                                        },
-                                    ]
+                                    let msg = t!(
+                                        "config.saved",
+                                        key = key.as_str(),
+                                        scope = scope.as_str()
+                                    )
+                                    .to_string();
+                                    let mut effects = vec![Effect::WriteSetting {
+                                        key,
+                                        value: reference,
+                                        scope,
+                                    }];
+                                    effects.extend(finish_picker_continuation(
+                                        state,
+                                        continuation,
+                                        true,
+                                        Some(msg),
+                                    ));
+                                    effects
                                 }
                             }
                             ModelPickerTarget::AutoModeReviewer => {
                                 state.reviewer_model_configured = true;
-                                let mut effects = vec![Effect::WriteSetting {
-                                    key: "approval.reviewer.model".to_owned(),
-                                    value: reference,
-                                    scope,
-                                }];
-                                if let Some(session) = state.tabs.active_id().map(str::to_owned) {
-                                    effects.extend(enter_auto_mode(state, session));
-                                }
-                                effects
+                                vec![
+                                    Effect::WriteSetting {
+                                        key: "approval.reviewer.model".to_owned(),
+                                        value: reference.clone(),
+                                        scope,
+                                    },
+                                    Effect::OpenEffortPicker {
+                                        key: "approval.reviewer.effort".to_owned(),
+                                        model_override: Some(reference),
+                                        scope,
+                                        continuation: PickerContinuation::EnterAutoMode,
+                                    },
+                                ]
                             }
                         };
                     }
@@ -405,7 +450,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         }
         Some(Overlay::EffortPicker(mut picker)) => {
             if is_interrupt || matches!(key, Key::Esc) {
-                return Vec::new();
+                return finish_picker_continuation(state, picker.continuation, true, None);
             }
             match key {
                 Key::Tab | Key::Ctrl('s') => picker.toggle_scope(),
@@ -422,19 +467,29 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Enter => {
                     let (label, value) = picker.selected_value();
                     let scope = picker.scope;
-                    state.set_toast(
+                    let msg = if picker.key == "approval.reviewer.effort" {
+                        format!("reviewer reasoning effort: {label} ({value})")
+                    } else {
                         t!(
                             "models.effort_set",
                             label = label.as_str(),
                             value = value.as_str()
-                        ),
-                        ToastKind::Success,
-                    );
-                    return vec![Effect::WriteSetting {
-                        key: "thinking".to_owned(),
+                        )
+                        .to_string()
+                    };
+                    state.set_toast(msg.clone(), ToastKind::Success);
+                    let mut effects = vec![Effect::WriteSetting {
+                        key: picker.key,
                         value,
                         scope,
                     }];
+                    effects.extend(finish_picker_continuation(
+                        state,
+                        picker.continuation,
+                        true,
+                        Some(msg),
+                    ));
+                    return effects;
                 }
                 _ => {}
             }
@@ -671,9 +726,22 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         }
         Some(Overlay::Login(flow)) => {
             if is_interrupt {
+                if let LoginContinuation::ReturnToOnboarding = flow.continuation
+                    && let Some(mut onboarding) = state.pending_onboarding.take()
+                {
+                    onboarding.return_without_advancing();
+                    state.overlay = Some(Overlay::Onboarding(onboarding));
+                }
                 return Vec::new();
             }
             handle_login(state, flow, key, action)
+        }
+        Some(Overlay::Onboarding(flow)) => {
+            if is_interrupt || matches!(key, Key::Esc) {
+                state.pending_onboarding = None;
+                return Vec::new();
+            }
+            handle_onboarding(state, flow, key)
         }
         Some(Overlay::Plan(editor)) => {
             if is_interrupt {
@@ -886,8 +954,16 @@ fn finish_config(
                 .filter(|val| !val.is_empty());
             let provider_names: Vec<String> =
                 state.providers.iter().map(|p| p.id.clone()).collect();
-            let target = ModelPickerTarget::ConfigKey { key, label };
-            state.overlay = Some(Overlay::ModelPicker(crate::models::ModelPicker::loading(
+            let target = ModelPickerTarget::ConfigKey {
+                key,
+                label,
+                continuation: PickerContinuation::ReturnToConfig {
+                    route: surface.route,
+                    scope: surface.target_scope,
+                    onboarding_entry_page: surface.onboarding_entry_page,
+                },
+            };
+            state.overlay = Some(Overlay::ModelPicker(ModelPicker::loading(
                 target.clone(),
                 current,
                 provider_names,
@@ -899,7 +975,67 @@ fn finish_config(
                 scope,
             }]
         }
-        ConfigOutcome::Close => Vec::new(),
+        ConfigOutcome::WriteAndOpenModelPicker {
+            key,
+            value,
+            scope,
+            model_key,
+            model_label,
+        } => {
+            let current = surface
+                .snapshot
+                .keys
+                .iter()
+                .find(|row| row.name == model_key)
+                .map(|row| row.value.clone())
+                .filter(|val| !val.is_empty());
+            let provider_names: Vec<String> =
+                state.providers.iter().map(|p| p.id.clone()).collect();
+            let target = ModelPickerTarget::ConfigKey {
+                key: model_key,
+                label: model_label,
+                continuation: PickerContinuation::ReturnToConfig {
+                    route: surface.route,
+                    scope: surface.target_scope,
+                    onboarding_entry_page: surface.onboarding_entry_page,
+                },
+            };
+            state.overlay = Some(Overlay::ModelPicker(ModelPicker::loading(
+                target.clone(),
+                current,
+                provider_names,
+                scope,
+            )));
+            vec![
+                Effect::WriteSetting { key, value, scope },
+                Effect::LoadModels {
+                    target,
+                    provider_filter: None,
+                    scope,
+                },
+            ]
+        }
+        ConfigOutcome::OpenLogin => {
+            state.overlay = Some(Overlay::Login(LoginFlow::with_continuation(
+                state.providers.clone(),
+                false,
+                LoginContinuation::ReturnToConfig {
+                    route: surface.route,
+                    scope: surface.target_scope,
+                    onboarding_entry_page: surface.onboarding_entry_page,
+                },
+            )));
+            Vec::new()
+        }
+        ConfigOutcome::Close => {
+            if surface.onboarding_entry_page.is_some()
+                && let Some(mut onboarding) = state.pending_onboarding.take()
+            {
+                onboarding.complete_current_and_advance();
+                state.overlay = Some(Overlay::Onboarding(onboarding));
+            }
+            Vec::new()
+        }
         ConfigOutcome::None => {
             surface.message = None;
             state.overlay = Some(Overlay::Config(Box::new(surface)));
@@ -910,13 +1046,13 @@ fn finish_config(
 
 fn handle_login(
     state: &mut AppState,
-    mut flow: crate::login::LoginFlow,
+    mut flow: LoginFlow,
     key: Key,
     action: Option<Action>,
 ) -> Vec<Effect> {
     if matches!(key, Key::Esc) {
         if matches!(flow.cancel(), LoginOutcome::Close) {
-            return Vec::new();
+            return cancel_login_continuation(state, flow.continuation);
         }
         state.overlay = Some(Overlay::Login(flow));
         return Vec::new();
@@ -967,7 +1103,7 @@ fn handle_login(
                     state.overlay = Some(Overlay::Login(flow));
                     vec![Effect::CreateCustomProvider(spec)]
                 }
-                LoginOutcome::Close => Vec::new(),
+                LoginOutcome::Close => cancel_login_continuation(state, flow.continuation),
                 LoginOutcome::None => {
                     state.overlay = Some(Overlay::Login(flow));
                     Vec::new()
@@ -978,6 +1114,152 @@ fn handle_login(
     }
     state.overlay = Some(Overlay::Login(flow));
     Vec::new()
+}
+
+fn handle_onboarding(
+    state: &mut AppState,
+    mut flow: crate::onboarding::OnboardingFlow,
+    key: Key,
+) -> Vec<Effect> {
+    match key {
+        Key::Tab | Key::Char('s') => {
+            if flow.skip_or_next() {
+                state.pending_onboarding = None;
+                return Vec::new();
+            }
+            state.overlay = Some(Overlay::Onboarding(flow));
+            Vec::new()
+        }
+        Key::Backspace | Key::Left => {
+            flow.back();
+            state.overlay = Some(Overlay::Onboarding(flow));
+            Vec::new()
+        }
+        Key::Enter => {
+            if flow.current == OnboardingStep::Extensions && flow.finished_last_step {
+                state.pending_onboarding = None;
+                return Vec::new();
+            }
+            let step = flow.current;
+            state.pending_onboarding = Some(flow);
+            match step {
+                OnboardingStep::Provider => {
+                    state.overlay = Some(Overlay::Login(LoginFlow::with_continuation(
+                        state.providers.clone(),
+                        false,
+                        LoginContinuation::ReturnToOnboarding,
+                    )));
+                    Vec::new()
+                }
+                OnboardingStep::Model => {
+                    let active_model = state
+                        .active_session()
+                        .map(|session| session.model.clone())
+                        .filter(|model| model != "no model" && !model.is_empty());
+                    let provider_names: Vec<String> =
+                        state.providers.iter().map(|p| p.id.clone()).collect();
+                    let target = ModelPickerTarget::SessionModel {
+                        continuation: PickerContinuation::ReturnToOnboarding,
+                    };
+                    state.overlay = Some(Overlay::ModelPicker(ModelPicker::loading(
+                        target.clone(),
+                        active_model,
+                        provider_names,
+                        WriteScope::Project,
+                    )));
+                    vec![Effect::LoadModels {
+                        target,
+                        provider_filter: None,
+                        scope: WriteScope::Project,
+                    }]
+                }
+                OnboardingStep::Permissions => {
+                    onboarding_config_effect(ConfigPageId::Approvals)
+                }
+                OnboardingStep::Editing => onboarding_config_effect(ConfigPageId::Editing),
+                OnboardingStep::Subagents => onboarding_config_effect(ConfigPageId::Subagents),
+                OnboardingStep::Extensions => onboarding_config_effect(ConfigPageId::Extensions),
+            }
+        }
+        _ => {
+            state.overlay = Some(Overlay::Onboarding(flow));
+            Vec::new()
+        }
+    }
+}
+
+fn onboarding_config_effect(page: ConfigPageId) -> Vec<Effect> {
+    vec![Effect::LoadConfig(Some(ConfigOpenTarget {
+        route: ConfigRoute::Page(page),
+        scope: WriteScope::Project,
+        onboarding_entry_page: Some(page),
+        status_message: None,
+    }))]
+}
+
+fn cancel_login_continuation(
+    state: &mut AppState,
+    continuation: LoginContinuation,
+) -> Vec<Effect> {
+    match continuation {
+        LoginContinuation::Close => Vec::new(),
+        LoginContinuation::ReturnToConfig {
+            route,
+            scope,
+            onboarding_entry_page,
+        } => vec![Effect::LoadConfig(Some(ConfigOpenTarget {
+            route,
+            scope,
+            onboarding_entry_page,
+            status_message: None,
+        }))],
+        LoginContinuation::ReturnToOnboarding => {
+            if let Some(mut onboarding) = state.pending_onboarding.take() {
+                onboarding.return_without_advancing();
+                state.overlay = Some(Overlay::Onboarding(onboarding));
+            }
+            Vec::new()
+        }
+    }
+}
+
+fn finish_picker_continuation(
+    state: &mut AppState,
+    continuation: PickerContinuation,
+    advance_onboarding: bool,
+    status_message: Option<String>,
+) -> Vec<Effect> {
+    match continuation {
+        PickerContinuation::Close => Vec::new(),
+        PickerContinuation::ReturnToConfig {
+            route,
+            scope,
+            onboarding_entry_page,
+        } => vec![Effect::LoadConfig(Some(ConfigOpenTarget {
+            route,
+            scope,
+            onboarding_entry_page,
+            status_message,
+        }))],
+        PickerContinuation::ReturnToOnboarding => {
+            if let Some(mut onboarding) = state.pending_onboarding.take() {
+                if advance_onboarding {
+                    onboarding.complete_current_and_advance();
+                } else {
+                    onboarding.return_without_advancing();
+                }
+                state.overlay = Some(Overlay::Onboarding(onboarding));
+            }
+            Vec::new()
+        }
+        PickerContinuation::EnterAutoMode => {
+            if let Some(session) = state.tabs.active_id().map(str::to_owned) {
+                enter_auto_mode(state, session)
+            } else {
+                Vec::new()
+            }
+        }
+    }
 }
 
 fn handle_inline_editor_key(editor: &mut Editor, key: Key, action: Option<Action>) -> bool {

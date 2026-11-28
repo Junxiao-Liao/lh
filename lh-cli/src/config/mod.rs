@@ -13,7 +13,7 @@ pub use grants::{
     GrantEntry, GrantTarget, grant_label, load_grants, load_project_grants, revoke_grant,
     scope_label,
 };
-pub use pages::{ConfigItem, ConfigItemAction, ConfigPageId, ConfigRoute};
+pub use pages::{ConfigItem, ConfigItemAction, ConfigPageGroup, ConfigPageId, ConfigRoute};
 pub use render::{ConfigRenderMeta, footer_hint, render};
 pub use scope::{ScopeChoice, ScopePolicy, ScopeRequired};
 pub use surface::{ConfigEdit, ConfigOutcome, ConfigSurface, KeyRow};

@@ -2,12 +2,12 @@ use std::collections::{BTreeSet, HashMap};
 
 use lh_core::{EntryKind, MessageEntry, ToolCall, ToolResult, WriteScope};
 
-use super::state::{AppState, EngineMessage, TreeEntry};
+use super::state::{AppState, ConfigOpenTarget, EngineMessage, TreeEntry};
 use crate::{
     config::{self, ConfigSnapshot, KeyRow},
     engine::now_ms,
     login,
-    models::{self, ModelPickerTarget},
+    models::{self, ModelPickerTarget, PickerContinuation},
     sessions,
     startup::Handles,
     theme,
@@ -46,12 +46,34 @@ pub fn spawn_load_models(
     });
 }
 
-pub fn spawn_load_effort_picker(handles: &Handles, state: &AppState) {
-    let current = state.thinking;
-    let active_model = state
-        .active_session()
-        .map(|session| session.model.clone())
-        .filter(|model| model != "no model" && !model.is_empty());
+pub fn spawn_load_effort_picker(
+    handles: &Handles,
+    state: &AppState,
+    key: String,
+    model_override: Option<String>,
+    scope: WriteScope,
+    continuation: PickerContinuation,
+) {
+    let current = if key == "thinking" {
+        state.thinking
+    } else {
+        handles
+            .writer
+            .configuration()
+            .resolved_text(&key)
+            .and_then(|value| value.parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
+    let active_model = model_override.or_else(|| {
+        if key == "approval.reviewer.effort" {
+            state.reviewer_model.clone()
+        } else {
+            state
+                .active_session()
+                .map(|session| session.model.clone())
+                .filter(|model| model != "no model" && !model.is_empty())
+        }
+    });
     let catalog_store = handles.catalog_store.clone();
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
@@ -60,9 +82,12 @@ pub fn spawn_load_effort_picker(handles: &Handles, state: &AppState) {
             None => Vec::new(),
         };
         let _ = tx.send(EngineMessage::EffortPickerLoaded {
+            key,
             current,
             model_name: active_model,
             model_levels: levels,
+            scope,
+            continuation,
         });
     });
 }
@@ -87,7 +112,7 @@ pub fn spawn_load_sessions(handles: &Handles) {
     });
 }
 
-pub fn spawn_load_config(handles: &Handles, state: &AppState) {
+pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<ConfigOpenTarget>) {
     let keys = config_keys(handles);
     let extensions = handles.loaded_extensions.clone();
     let workflows = lh_core::discover_workflows(&handles.home, &handles.workspace_root);
@@ -151,7 +176,10 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState) {
             fetch_tools,
             model_levels,
         };
-        let _ = tx.send(EngineMessage::ConfigLoaded(Box::new(snapshot)));
+        let _ = tx.send(EngineMessage::ConfigLoaded {
+            snapshot: Box::new(snapshot),
+            target,
+        });
     });
 }
 
@@ -542,6 +570,7 @@ pub fn config_keys(handles: &Handles) -> Vec<KeyRow> {
         "approval.reviewer.effort",
         "model",
         "thinking",
+        "edit.mode",
         "edit.apply_model",
         "theme",
         "notifications.enabled",
@@ -607,6 +636,12 @@ pub fn config_keys(handles: &Handles) -> Vec<KeyRow> {
 
 fn key_options(name: &str, handles: &Handles) -> Option<Vec<String>> {
     match name {
+        "edit.mode" => Some(
+            ["exact", "hashline", "search_replace", "patch", "lazy"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        ),
         "theme" => Some(theme::available_themes(&handles.workspace_root)),
         "approval.mode" => {
             let mut modes = vec!["manual", "allow_edits", "auto"];

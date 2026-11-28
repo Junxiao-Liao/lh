@@ -10,7 +10,10 @@ pub use custom_provider::{
     plan_custom_provider,
 };
 pub use custom_provider_io::write_custom_provider;
-pub use flow::{ADD_CUSTOM_PROVIDER_ROW, LoginFlow, LoginOutcome, LoginStage, ProviderChoice};
+pub use flow::{
+    ADD_CUSTOM_PROVIDER_ROW, LoginContinuation, LoginFlow, LoginOutcome, LoginStage,
+    ProviderChoice,
+};
 pub use render::{footer_hint, render, render_inline_field};
 pub use store::{
     begin_subscription, complete_subscription, present, remove, saved_tokens, store_api_key,

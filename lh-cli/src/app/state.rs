@@ -57,6 +57,14 @@ impl Toast {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct ConfigOpenTarget {
+    pub route: crate::config::ConfigRoute,
+    pub scope: lh_core::WriteScope,
+    pub onboarding_entry_page: Option<crate::config::ConfigPageId>,
+    pub status_message: Option<String>,
+}
+
 pub enum EngineMessage {
     Session {
         session: String,
@@ -78,11 +86,17 @@ pub enum EngineMessage {
         catalog: LoadedModelCatalog,
     },
     EffortPickerLoaded {
+        key: String,
         current: f64,
         model_name: Option<String>,
         model_levels: Vec<String>,
+        scope: lh_core::WriteScope,
+        continuation: crate::models::PickerContinuation,
     },
-    ConfigLoaded(Box<crate::config::ConfigSnapshot>),
+    ConfigLoaded {
+        snapshot: Box<crate::config::ConfigSnapshot>,
+        target: Option<ConfigOpenTarget>,
+    },
     CustomProviderCreated {
         provider: String,
         saved_path: String,
@@ -282,6 +296,7 @@ pub enum Overlay {
     ModelPicker(ModelPicker),
     EffortPicker(EffortPicker),
     Login(LoginFlow),
+    Onboarding(crate::onboarding::OnboardingFlow),
     Help {
         scroll: usize,
     },
@@ -384,6 +399,12 @@ pub struct AppState {
     pub study: crate::modes::StudyPhase,
     pub auto_study: lh_core::AutoStudy,
     pub reviewer_model_configured: bool,
+    pub reviewer_model: Option<String>,
+    pub edit_mode: String,
+    pub edit_apply_model: Option<String>,
+    pub subagent_runner: String,
+    pub installed_extensions: Vec<String>,
+    pub pending_onboarding: Option<crate::onboarding::OnboardingFlow>,
     pub workspace_name: String,
     pub providers: Vec<crate::login::ProviderChoice>,
     pub current_provider: String,
