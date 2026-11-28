@@ -5,11 +5,11 @@ use std::{
 };
 
 use crate::{
-    agents::{ChildSpawnRequest, prompt_for, tool_policy},
-    configuration::SharedConfiguration,
+    agents::{ChildSpawnRequest, configured_effort_override, prompt_for, tool_policy},
+    configuration::{ConfigurationKey, SharedConfiguration},
     entry_tree::{EntryKind, entry_text},
     extensions::LoadedExtension,
-    provider::{CatalogStore, ProviderFactory, Usage},
+    provider::{CatalogStore, ProviderFactory, ThinkingValue, Usage, keys::ThinkingKey},
     session::{
         RequestUsages, Session, TITLE_LIMIT,
         turn_loop::{ChildContext, SessionCapabilities, SessionEngine, SessionRunner, TurnLoopError},
@@ -110,6 +110,17 @@ pub async fn run(
     let Some(agent) = crate::agents::builtin(&request.agent) else {
         return failed(format!("unknown agent {}", request.agent), Some(database));
     };
+    let config = assembly.configuration.get();
+    let thinking = request
+        .effort
+        .or_else(|| configured_effort_override(&config, &request.agent).map(ThinkingValue::as_f64))
+        .unwrap_or_else(|| {
+            if config.source(ThinkingKey::NAME).is_some() {
+                ThinkingKey::resolve(&config).as_f64()
+            } else {
+                assembly.thinking
+            }
+        });
     let capabilities = SessionCapabilities {
         provider: resolved.provider,
         reviewer: Arc::clone(&assembly.reviewer),
@@ -119,7 +130,7 @@ pub async fn run(
         extensions: None,
         events: Arc::clone(&assembly.events),
         model: full_model,
-        thinking: assembly.thinking,
+        thinking,
         configuration: assembly.configuration.clone(),
         catalog: assembly.catalog.clone(),
         apply_provider: None,

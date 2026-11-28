@@ -25,6 +25,7 @@ pub(super) const EDIT_DIFF_AMBIGUOUS: &str = "tools.edit.diff_ambiguous";
 pub(super) const EDIT_APPLY_FAILED: &str = "tools.edit.apply_failed";
 pub(super) const EDIT_APPLY_EMPTY: &str = "tools.edit.apply_empty";
 pub(super) const EDIT_APPLY_MODEL_INVALID: &str = "tools.edit.apply_model_invalid";
+pub(super) const EDIT_APPLY_EFFORT_INVALID: &str = "tools.edit.apply_effort_invalid";
 pub(super) const EDIT_APPLY_SYSTEM: &str = "tools.edit.apply_system";
 pub(super) const EDIT_APPLY_USER: &str = "tools.edit.apply_user";
 pub(super) const HASHLINE_PARSE: &str = "tools.edit.hashline.parse";

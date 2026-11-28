@@ -5,7 +5,10 @@ use ratatui::{
 use unicode_width::UnicodeWidthChar;
 
 use super::rendered_line::RenderedLine;
-use crate::theme::Theme;
+use crate::{
+    theme::Theme,
+    ui::glyphs::{CONTENT_GUTTER, HAIRLINE},
+};
 
 pub fn char_display_width(character: char) -> usize {
     if character == '\t' {
@@ -113,7 +116,7 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
                 for (segment, join) in wrap_with_joins(code_line, width.saturating_sub(2).max(1)) {
                     let expanded = segment.replace('\t', "    ");
                     let line = Line::from(vec![
-                        Span::styled("│ ", Style::default().fg(theme.border)),
+                        Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
                         Span::styled(
                             expanded,
                             Style::default().fg(theme.text_strong),
@@ -142,7 +145,7 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
         }
 
         if is_horizontal_rule(trimmed) {
-            let rule = "─".repeat(width.min(60));
+            let rule = HAIRLINE.repeat(width.min(60));
             let line = Line::from(Span::styled(rule, Style::default().fg(theme.border)));
             out.push(RenderedLine::plain(line, raw.to_owned(), 0, None));
             index += 1;
@@ -190,7 +193,7 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
                 out.push(render_inline_line(
                     &segment,
                     &source,
-                    "│ ",
+                    CONTENT_GUTTER,
                     quote_style,
                     2,
                     join,
@@ -435,8 +438,8 @@ fn render_inline_line(
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut col_map: Vec<usize> = Vec::new();
     if !prefix.is_empty() {
-        let prefix_style = if prefix == "│ " {
-            Style::default().fg(theme.border_focus)
+        let prefix_style = if prefix == CONTENT_GUTTER {
+            Style::default().fg(theme.text_faint)
         } else {
             Style::default().fg(theme.accent)
         };

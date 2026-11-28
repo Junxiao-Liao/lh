@@ -2,12 +2,12 @@ use std::collections::{BTreeSet, HashMap};
 
 use lh_core::{EntryKind, MessageEntry, ToolCall, ToolResult, WriteScope};
 
-use super::state::{AppState, ConfigOpenTarget, EngineMessage, TreeEntry};
+use super::state::{AppState, ConfigOpenTarget, EngineMessage};
 use crate::{
-    config::{self, ConfigSnapshot, KeyRow},
+    config::{self, AcpAgentSummary, ConfigSnapshot, KeyRow},
     engine::now_ms,
     login,
-    models::{self, ModelPickerTarget, PickerContinuation},
+    models::{self, ModelPickerTarget, ModelSlot},
     sessions,
     startup::Handles,
     theme,
@@ -24,6 +24,7 @@ pub fn spawn_load_models(
     target: ModelPickerTarget,
     provider_filter: Option<String>,
     scope: WriteScope,
+    focus_effort: bool,
 ) {
     let fetcher = handles.catalog.clone();
     let providers = handles.providers.clone();
@@ -41,54 +42,37 @@ pub fn spawn_load_models(
         let _ = tx.send(EngineMessage::ModelsLoaded {
             target,
             scope,
+            focus_effort,
             catalog,
         });
     });
 }
 
-pub fn spawn_load_effort_picker(
-    handles: &Handles,
-    state: &AppState,
-    key: String,
-    model_override: Option<String>,
-    scope: WriteScope,
-    continuation: PickerContinuation,
-) {
-    let current = if key == "thinking" {
-        state.thinking
-    } else {
-        handles
-            .writer
-            .configuration()
-            .resolved_text(&key)
-            .and_then(|value| value.parse::<f64>().ok())
-            .unwrap_or(0.0)
-    };
-    let active_model = model_override.or_else(|| {
-        if key == "approval.reviewer.effort" {
-            state.reviewer_model.clone()
-        } else {
-            state
-                .active_session()
-                .map(|session| session.model.clone())
-                .filter(|model| model != "no model" && !model.is_empty())
-        }
-    });
-    let catalog_store = handles.catalog_store.clone();
+pub fn spawn_load_config_model_slot(handles: &Handles, slot: ModelSlot, scope: WriteScope) {
+    let fetcher = handles.catalog.clone();
+    let providers = handles.providers.clone();
+    let credentials = handles.credentials.clone();
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
-        let levels = match &active_model {
-            Some(reference) => lookup_model_levels(&catalog_store, reference).await,
-            None => Vec::new(),
-        };
-        let _ = tx.send(EngineMessage::EffortPickerLoaded {
-            key,
-            current,
-            model_name: active_model,
-            model_levels: levels,
+        let catalog =
+            models::load_all_models(&fetcher, &providers, &credentials, None, now_ms()).await;
+        let _ = tx.send(EngineMessage::ConfigModelSlotLoaded {
+            slot,
             scope,
-            continuation,
+            catalog,
         });
+    });
+}
+
+pub fn spawn_load_onboarding_models(handles: &Handles, scope: WriteScope) {
+    let fetcher = handles.catalog.clone();
+    let providers = handles.providers.clone();
+    let credentials = handles.credentials.clone();
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        let catalog =
+            models::load_all_models(&fetcher, &providers, &credentials, None, now_ms()).await;
+        let _ = tx.send(EngineMessage::OnboardingModelsLoaded { scope, catalog });
     });
 }
 
@@ -113,20 +97,19 @@ pub fn spawn_load_sessions(handles: &Handles) {
 }
 
 pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<ConfigOpenTarget>) {
+    let configuration = handles.writer.configuration();
     let keys = config_keys(handles);
-    let extensions = handles.loaded_extensions.clone();
-    let workflows = lh_core::discover_workflows(&handles.home, &handles.workspace_root);
-    let external_agents = collect_external_agent_names(handles.writer.configuration());
-    let (search_tools, fetch_tools) = collect_research_tools(&extensions);
-    let model_refs: Vec<String> = ["model", "approval.reviewer.model"]
+    let extensions = refresh_extension_summaries(&handles.loaded_extensions, configuration);
+    let acp_agents: Vec<AcpAgentSummary> = extensions
         .iter()
-        .filter_map(|key| {
-            handles
-                .writer
-                .configuration()
-                .resolved_text(key)
-                .map(str::to_owned)
-        })
+        .filter_map(|ext| ext.acp_agent.clone())
+        .collect();
+    let workflows = lh_core::discover_workflows(&handles.home, &handles.workspace_root);
+    let external_agents = collect_external_agent_names(configuration);
+    let (search_tools, fetch_tools) = collect_research_tools(&extensions);
+    let model_refs: Vec<String> = ModelSlot::ALL
+        .iter()
+        .filter_map(|slot| configuration.resolved_text(slot.model_key()).map(str::to_owned))
         .filter(|val| !val.trim().is_empty())
         .collect();
     let catalog_store = handles.catalog_store.clone();
@@ -170,6 +153,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
             grants,
             sandbox_range,
             extensions,
+            acp_agents,
             workflows,
             external_agents,
             search_tools,
@@ -181,6 +165,31 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
             target,
         });
     });
+}
+
+pub fn refresh_extension_summaries(
+    extensions: &[crate::config::ExtensionSummary],
+    configuration: &lh_core::Configuration,
+) -> Vec<crate::config::ExtensionSummary> {
+    extensions
+        .iter()
+        .map(|ext| {
+            let mut updated = ext.clone();
+            if let Some(agent) = &mut updated.acp_agent {
+                let prefix = format!("{}{}.", lh_core::EXTERNAL_PREFIX, agent.name);
+                agent.enabled = !configuration
+                    .resolved_text(&format!("{prefix}enabled"))
+                    .is_some_and(|val| val.trim().eq_ignore_ascii_case("false"));
+                if let Some(cmd) = configuration.resolved_text(&format!("{prefix}command"))
+                    && !cmd.trim().is_empty()
+                {
+                    agent.command = cmd.trim().to_owned();
+                }
+                agent.found_path = crate::config::find_in_path(&agent.command);
+            }
+            updated
+        })
+        .collect()
 }
 
 fn collect_external_agent_names(configuration: &lh_core::Configuration) -> Vec<String> {
@@ -231,11 +240,15 @@ pub fn spawn_load_tree(handles: &Handles, session: String) {
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
-        let entries = match runner {
+        let (entries, active_leaf) = match runner {
             Some(runner) => load_tree_entries(&runner).await,
-            None => Vec::new(),
+            None => (Vec::new(), None),
         };
-        let _ = tx.send(EngineMessage::TreeLoaded { session, entries });
+        let _ = tx.send(EngineMessage::TreeLoaded {
+            session,
+            entries,
+            active_leaf,
+        });
     });
 }
 
@@ -276,14 +289,26 @@ pub fn spawn_load_context(handles: &Handles, session: String) {
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
-        let report = match runner {
-            Some(runner) => runner
-                .context_report()
-                .await
-                .map_err(|error| error.to_string()),
-            None => Err("no active session yet; send a message first".to_owned()),
+        let (report, totals) = match runner {
+            Some(runner) => {
+                let report = runner
+                    .context_report()
+                    .await
+                    .map(Box::new)
+                    .map_err(|error| error.to_string());
+                let totals = runner.usage_totals().await.ok().map(Box::new);
+                (report, totals)
+            }
+            None => (
+                Err("no active session yet; send a message first".to_owned()),
+                None,
+            ),
         };
-        let _ = tx.send(EngineMessage::ContextLoaded { session, report });
+        let _ = tx.send(EngineMessage::ContextLoaded {
+            session,
+            report,
+            totals,
+        });
     });
 }
 
@@ -403,7 +428,9 @@ pub async fn load_history_blocks(runner: &lh_core::SessionRunner) -> Vec<Block> 
     entries_to_blocks(&entries)
 }
 
-async fn load_tree_entries(runner: &lh_core::SessionRunner) -> Vec<TreeEntry> {
+async fn load_tree_entries(
+    runner: &lh_core::SessionRunner,
+) -> (Vec<MessageEntry>, Option<lh_core::EntryOrdinal>) {
     let mut entries = Vec::new();
     let mut after = None;
     loop {
@@ -416,43 +443,8 @@ async fn load_tree_entries(runner: &lh_core::SessionRunner) -> Vec<TreeEntry> {
         after = Some(page[page.len() - 1].ordinal);
         entries.extend(page);
     }
-    entries
-        .iter()
-        .filter_map(|entry| match entry.kind {
-            EntryKind::UserMessage => {
-                let text = serde_json::from_str::<String>(&entry.payload).unwrap_or_default();
-                let compact = compact_snippet(&text, 64);
-                Some(TreeEntry {
-                    ordinal: entry.ordinal,
-                    label: format!("#{} you: {compact}", entry.ordinal.0),
-                })
-            }
-            EntryKind::AssistantMessage => {
-                let text = serde_json::from_str::<String>(&entry.payload).unwrap_or_default();
-                let compact = compact_snippet(&text, 64);
-                Some(TreeEntry {
-                    ordinal: entry.ordinal,
-                    label: format!("#{} assistant: {compact}", entry.ordinal.0),
-                })
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-fn compact_snippet(text: &str, max_chars: usize) -> String {
-    let single: String = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    if single.chars().count() <= max_chars {
-        single
-    } else {
-        let prefix: String = single.chars().take(max_chars.saturating_sub(1)).collect();
-        format!("{prefix}…")
-    }
+    let active_leaf = runner.active_leaf().await.ok().flatten();
+    (entries, active_leaf)
 }
 
 pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
@@ -572,22 +564,27 @@ pub fn config_keys(handles: &Handles) -> Vec<KeyRow> {
         "thinking",
         "edit.mode",
         "edit.apply_model",
+        "edit.apply_effort",
         "theme",
         "notifications.enabled",
         "keymap.overrides",
         "subagents.backend",
         "subagents.default_model",
+        "subagents.default_effort",
         "subagents.models.explore",
+        "subagents.efforts.explore",
         "subagents.models.general",
+        "subagents.efforts.general",
         "subagents.general.enabled",
-        "subagents.max_concurrent",
         "dynamic_workflows.backend",
         "dynamic_workflows.default_model",
+        "dynamic_workflows.default_effort",
         "research.search_tools",
         "research.fetch_tools",
         "research.default_depth",
         "research.parallel",
         "research.model",
+        "research.effort",
         "debug_log.max_bytes",
         "debug_log.max_files",
     ];

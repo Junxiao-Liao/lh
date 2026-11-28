@@ -43,5 +43,7 @@ pub mod tasks;
 pub mod terminal;
 pub mod theme;
 pub mod transcript;
+pub mod tree;
+pub mod ui;
 pub mod update;
 pub mod workflows;

@@ -1,20 +1,19 @@
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     sync::{
-        Arc, LazyLock, Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
 
 use async_trait::async_trait;
-use tokio::sync::oneshot;
 
 use crate::{
     agents::{
         BUILTIN_BACKEND, BackendName, ChildRunRecord, ChildRuns, ChildSpawnError,
         ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, DelegationBackend,
-        keys::SubagentsMaxConcurrentKey, resolve_named_backend,
+        resolve_named_backend,
     },
     input_admission::InputAdmission,
     session_debug_log::{DebugEventKind, SessionDebugLog},
@@ -30,70 +29,6 @@ use super::{
 
 const DETACH_POLL: Duration = Duration::from_millis(25);
 
-pub struct ChildSlots {
-    state: Mutex<Slots>,
-}
-
-#[derive(Default)]
-struct Slots {
-    active: usize,
-    waiters: VecDeque<oneshot::Sender<()>>,
-}
-
-impl ChildSlots {
-    pub fn process() -> Arc<Self> {
-        static PROCESS: LazyLock<Arc<ChildSlots>> =
-            LazyLock::new(|| Arc::new(ChildSlots::new()));
-        Arc::clone(&PROCESS)
-    }
-
-    pub fn new() -> Self {
-        Self {
-            state: Mutex::new(Slots::default()),
-        }
-    }
-
-    async fn acquire(&self, cap: usize) {
-        loop {
-            let receiver = {
-                let mut slots = self.lock();
-                if slots.active < cap {
-                    slots.active += 1;
-                    return;
-                }
-                let (sender, receiver) = oneshot::channel();
-                slots.waiters.push_back(sender);
-                receiver
-            };
-            if receiver.await.is_ok() {
-                return;
-            }
-        }
-    }
-
-    pub(super) fn release(&self) {
-        let mut slots = self.lock();
-        while let Some(sender) = slots.waiters.pop_front() {
-            if sender.send(()).is_ok() {
-                return;
-            }
-        }
-        slots.active = slots.active.saturating_sub(1);
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Slots> {
-        self.state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-}
-
-impl Default for ChildSlots {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 pub(super) struct LiveChild {
     pub summary: ChildSummary,
     pub interrupt: Arc<AtomicBool>,
@@ -107,7 +42,6 @@ pub(super) struct Inner {
     pub admission: InputAdmission,
     pub events: Arc<dyn crate::session_events::EventSink>,
     pub assembly: ChildAssembly,
-    pub slots: Arc<ChildSlots>,
     pub debug_log: Arc<SessionDebugLog>,
     live: Mutex<HashMap<SessionId, LiveChild>>,
 }
@@ -129,7 +63,6 @@ impl ChildRegistry {
     pub fn with_debug_log(
         parent_database: &SessionDatabase,
         assembly: ChildAssembly,
-        slots: Arc<ChildSlots>,
         debug_log: Arc<SessionDebugLog>,
     ) -> Self {
         let events = Arc::clone(&assembly.events);
@@ -139,7 +72,6 @@ impl ChildRegistry {
                 admission: InputAdmission::new(parent_database),
                 events,
                 assembly,
-                slots,
                 debug_log,
                 live: Mutex::new(HashMap::new()),
             }),
@@ -193,10 +125,6 @@ impl ChildSpawner for ChildRegistry {
             let interrupt = Arc::clone(&interrupt);
             let mut summary = summary.clone();
             async move {
-                let cap =
-                    SubagentsMaxConcurrentKey::resolve(&inner.assembly.configuration.get()).get()
-                        as usize;
-                inner.slots.acquire(cap).await;
                 let now = current_timestamp();
                 let output = if interrupt.load(Ordering::Relaxed) {
                     child_runner::ChildRunOutput {

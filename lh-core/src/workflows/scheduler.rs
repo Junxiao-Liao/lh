@@ -7,11 +7,11 @@ use tokio::sync::mpsc;
 use crate::{
     agents::{
         ChildRunResult, ChildSpawnOutcome, ChildSpawnRequest, ResolvedTarget, SpawnApprover,
-        resolve_with_default,
+        configured_effort_override, keys::SubagentsDefaultModelKey, resolve_with_default,
     },
     entry_tree::EntryOrdinal,
     lua::from_lua,
-    provider::ModelReference,
+    provider::{ModelReference, ThinkingValue, keys::ModelKey},
     session_events::{TaskState, WorkflowRunState},
     store::TimestampMs,
     tools::{
@@ -22,7 +22,7 @@ use crate::{
 use super::{
     backend,
     error::WorkflowsError,
-    keys::WorkflowsDefaultModelKey,
+    keys::{WorkflowsDefaultEffortKey, WorkflowsDefaultModelKey},
     primitives::{FANOUT_ASK_THRESHOLD, RunState, SCHEMA_RETRIES, report_value},
     replay::{self, ReplayDecision},
     schema,
@@ -343,13 +343,16 @@ async fn prepare_child(
         requested_agent,
     )
     .map_err(|detail| WorkflowsError::Script { detail })?;
-    let (agent_name, model, digest_model) = match target {
+    let (agent_name, model, effort, digest_model) = match target {
         ResolvedTarget::Lh(agent) => {
+            let default_model = WorkflowsDefaultModelKey::resolve(&configuration)
+                .or_else(|| SubagentsDefaultModelKey::resolve(&configuration))
+                .or_else(|| ModelKey::resolve(&configuration));
             let resolved = resolve_with_default(
                 &configuration,
                 agent.name,
                 requested.as_ref(),
-                WorkflowsDefaultModelKey::resolve(&configuration),
+                default_model,
             );
             let model = approver
                 .authorize_resolved(
@@ -364,8 +367,11 @@ async fn prepare_child(
                 .map_err(|failure| WorkflowsError::Spawn {
                     detail: failure.to_string(),
                 })?;
+            let effort = WorkflowsDefaultEffortKey::resolve(&configuration)
+                .or_else(|| configured_effort_override(&configuration, agent.name))
+                .map(ThinkingValue::as_f64);
             let digest_model = model.as_str().to_owned();
-            (agent.name.to_owned(), Some(model), digest_model)
+            (agent.name.to_owned(), Some(model), effort, digest_model)
         }
         ResolvedTarget::External(entry) => {
             approver
@@ -374,7 +380,7 @@ async fn prepare_child(
                 .map_err(|failure| WorkflowsError::Spawn {
                     detail: failure.to_string(),
                 })?;
-            (entry.name, None, entry.command)
+            (entry.name, None, None, entry.command)
         }
     };
     let digest = replay::prompt_digest(
@@ -430,6 +436,7 @@ async fn prepare_child(
             task: prompt.to_owned(),
             label: label.clone(),
             model,
+            effort,
             background: true,
             notify_parent: false,
             child_id: None,

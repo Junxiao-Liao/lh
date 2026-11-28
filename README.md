@@ -38,10 +38,11 @@ lh uninstall
 | `/logout` | Remove a stored credential |
 | `/model` | Search and select the session model |
 | `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
-| `/config` | Browse named settings pages, extensions, subagents, research tools and grants |
+| `/config` | Browse 9 settings pages, unified model/effort cascade, extensions, ACP subagents and grants |
+| `/setup` | Open full-page guided setup |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id |
-| `/tree` (`Esc Esc`) | Rewind the conversation to an earlier entry |
+| `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit |
 | `/plan` | Edit the session plan checklist |
 | `/btw <question>` | Ask a side question without interrupting the turn |
 | `/compact [instructions]` | Compact conversation context at the next boundary |

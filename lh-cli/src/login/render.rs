@@ -9,32 +9,73 @@ use super::{
     flow::{LoginFlow, LoginStage},
     strings::{ENTER_KEY, SELECT_PROVIDER, SUBSCRIPTION_URL},
 };
-use crate::{composer::Editor, render::selection_lines_windowed, theme::Theme};
+use crate::{
+    composer::Editor,
+    render::selection_lines_windowed,
+    theme::Theme,
+    ui::{Callout, CalloutTone, KeyHint, glyphs::FOCUS_GUTTER, render_callout},
+};
 
-pub fn footer_hint(flow: &LoginFlow) -> String {
+pub fn action_hints(flow: &LoginFlow) -> Vec<KeyHint<'static>> {
     match &flow.stage {
         LoginStage::SelectProvider { .. } => {
-            if flow.logout {
-                "type to filter · up/down choose · enter remove · esc close".to_owned()
-            } else {
-                "type to filter · up/down choose · enter select or add custom · esc close"
-                    .to_owned()
-            }
+            let enter_label = if flow.logout { "remove" } else { "select" };
+            vec![
+                KeyHint {
+                    key: "enter",
+                    label: enter_label,
+                },
+                KeyHint {
+                    key: "esc",
+                    label: "close",
+                },
+            ]
         }
-        LoginStage::EnterCredential { .. } => {
-            "paste or type key · enter save · esc back".to_owned()
-        }
-        LoginStage::Subscription { .. } => "complete sign-in in browser · esc back".to_owned(),
+        LoginStage::EnterCredential { .. } => vec![
+            KeyHint {
+                key: "enter",
+                label: "save",
+            },
+            KeyHint {
+                key: "esc",
+                label: "back",
+            },
+        ],
+        LoginStage::Subscription { .. } => vec![KeyHint {
+            key: "esc",
+            label: "back",
+        }],
         LoginStage::CustomProvider(form) => match form.step {
-            CustomProviderStep::Format | CustomProviderStep::AuthKind => {
-                "up/down choose · enter next · esc back".to_owned()
-            }
-            CustomProviderStep::ApiKey => {
-                "enter save & reload (leave blank to use env var) · esc back".to_owned()
-            }
-            _ => "type value · enter next · esc back".to_owned(),
+            CustomProviderStep::ApiKey => vec![
+                KeyHint {
+                    key: "enter",
+                    label: "save",
+                },
+                KeyHint {
+                    key: "esc",
+                    label: "back",
+                },
+            ],
+            _ => vec![
+                KeyHint {
+                    key: "enter",
+                    label: "next",
+                },
+                KeyHint {
+                    key: "esc",
+                    label: "back",
+                },
+            ],
         },
     }
+}
+
+pub fn footer_hint(flow: &LoginFlow) -> String {
+    action_hints(flow)
+        .into_iter()
+        .map(|hint| format!("{} {}", hint.key, hint.label))
+        .collect::<Vec<_>>()
+        .join("   ")
 }
 
 pub fn render(
@@ -55,16 +96,28 @@ pub fn render(
                 t!(SELECT_PROVIDER).to_string(),
                 Style::default().fg(theme.text_muted),
             )));
-            if choices.is_empty() && !flow.logout {
-                lines.push(Line::from(Span::styled(
-                    "No providers installed yet. Pick '+ Add custom provider' below or run `lh install official`.",
-                    Style::default().fg(theme.text_faint),
-                )));
-            }
             input_line = Some((lines.len(), 8));
-            lines.push(render_inline_field("filter: ", filter_editor, false, width, theme));
+            lines.push(render_inline_field(
+                "filter: ",
+                filter_editor,
+                false,
+                width,
+                theme,
+            ));
             lines.push(Line::default());
             lines.extend(selection_lines_windowed(selection, list_budget, theme));
+            if choices.is_empty() && !flow.logout {
+                lines.push(Line::default());
+                lines.extend(render_callout(
+                    &Callout {
+                        tone: CalloutTone::Info,
+                        title: None,
+                        body: "No providers installed yet. Pick '+ Add custom provider' above or run `lh install official`.",
+                    },
+                    width,
+                    theme,
+                ));
+            }
         }
         LoginStage::EnterCredential {
             provider_id,
@@ -76,7 +129,13 @@ pub fn render(
             )));
             lines.push(Line::default());
             input_line = Some((lines.len(), 2));
-            lines.push(render_inline_field("> ", editor, true, width, theme));
+            lines.push(render_inline_field(
+                FOCUS_GUTTER,
+                editor,
+                true,
+                width,
+                theme,
+            ));
         }
         LoginStage::Subscription { url, .. } => {
             lines.push(Line::from(Span::styled(
@@ -91,10 +150,15 @@ pub fn render(
                     .add_modifier(Modifier::UNDERLINED),
             )));
             lines.push(Line::default());
-            lines.push(Line::from(Span::styled(
-                "Waiting for browser confirmation...",
-                Style::default().fg(theme.text_faint),
-            )));
+            lines.extend(render_callout(
+                &Callout {
+                    tone: CalloutTone::Info,
+                    title: None,
+                    body: "Complete sign-in in your browser; waiting for confirmation.",
+                },
+                width,
+                theme,
+            ));
         }
         LoginStage::CustomProvider(form) => {
             let step_num = match form.step {
@@ -107,13 +171,13 @@ pub fn render(
             };
             lines.push(Line::from(vec![
                 Span::styled(
-                    format!("Add custom provider (step {step_num}/6)"),
+                    format!("Add custom provider ({step_num} of 6)"),
                     Style::default()
                         .fg(theme.accent)
                         .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    " · saved as a user extension (~/.local/share/lh/extensions/<id>/)",
+                    "  ~/.local/share/lh/extensions/<id>/",
                     Style::default().fg(theme.text_faint),
                 ),
             ]));
@@ -125,7 +189,13 @@ pub fn render(
                         Style::default().fg(theme.text_muted),
                     )));
                     input_line = Some((lines.len(), 2));
-                    lines.push(render_inline_field("> ", &form.id, false, width, theme));
+                    lines.push(render_inline_field(
+                        FOCUS_GUTTER,
+                        &form.id,
+                        false,
+                        width,
+                        theme,
+                    ));
                 }
                 CustomProviderStep::Format => {
                     lines.push(Line::from(Span::styled(
@@ -149,7 +219,13 @@ pub fn render(
                         Style::default().fg(theme.text_muted),
                     )));
                     input_line = Some((lines.len(), 2));
-                    lines.push(render_inline_field("> ", &form.base_url, false, width, theme));
+                    lines.push(render_inline_field(
+                        FOCUS_GUTTER,
+                        &form.base_url,
+                        false,
+                        width,
+                        theme,
+                    ));
                 }
                 CustomProviderStep::AuthKind => {
                     lines.push(Line::from(Span::styled(
@@ -170,7 +246,7 @@ pub fn render(
                     )));
                     input_line = Some((lines.len(), 2));
                     lines.push(render_inline_field(
-                        "> ",
+                        FOCUS_GUTTER,
                         &form.catalog_or_models,
                         false,
                         width,
@@ -187,7 +263,13 @@ pub fn render(
                         Style::default().fg(theme.text_muted),
                     )));
                     input_line = Some((lines.len(), 2));
-                    lines.push(render_inline_field("> ", &form.api_key, true, width, theme));
+                    lines.push(render_inline_field(
+                        FOCUS_GUTTER,
+                        &form.api_key,
+                        true,
+                        width,
+                        theme,
+                    ));
                 }
             }
             if let Some(error) = &form.error {

@@ -2,11 +2,13 @@ use rust_i18n::t;
 
 use crate::{
     configuration::{Configuration, ConfigurationKey, KeyEntry},
-    provider::ModelReference,
+    provider::{ModelReference, ThinkingValue},
     session_events::ResearchDepth,
 };
 
-use super::strings::{INVALID_DEPTH, INVALID_MODEL, INVALID_PARALLEL, INVALID_TOOL_LIST};
+use super::strings::{
+    INVALID_DEPTH, INVALID_EFFORT, INVALID_MODEL, INVALID_PARALLEL, INVALID_TOOL_LIST,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResearchSearchToolsKey;
@@ -22,6 +24,9 @@ pub struct ResearchParallelKey;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResearchModelKey;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResearchEffortKey;
 
 fn parse_tool_list(text: &str) -> Option<Vec<String>> {
     let trimmed = text.trim();
@@ -123,6 +128,20 @@ impl ConfigurationKey for ResearchModelKey {
     }
 }
 
+impl ConfigurationKey for ResearchEffortKey {
+    const NAME: &'static str = "research.effort";
+    type Value = ThinkingValue;
+    fn parse(text: &str) -> Option<ThinkingValue> {
+        ThinkingValue::parse(text)
+    }
+    fn default_text() -> Option<&'static str> {
+        None
+    }
+    fn invalid_message(value: &str) -> String {
+        t!(INVALID_EFFORT, value = value).to_string()
+    }
+}
+
 impl ResearchSearchToolsKey {
     pub fn resolve(configuration: &Configuration) -> Vec<String> {
         configuration
@@ -167,6 +186,14 @@ impl ResearchModelKey {
     }
 }
 
+impl ResearchEffortKey {
+    pub fn resolve(configuration: &Configuration) -> Option<ThinkingValue> {
+        configuration
+            .resolved_text(Self::NAME)
+            .and_then(Self::parse)
+    }
+}
+
 pub fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<ResearchSearchToolsKey>(),
@@ -174,5 +201,6 @@ pub fn config_keys() -> Vec<KeyEntry> {
         KeyEntry::of::<ResearchDefaultDepthKey>(),
         KeyEntry::of::<ResearchParallelKey>(),
         KeyEntry::of::<ResearchModelKey>(),
+        KeyEntry::of::<ResearchEffortKey>(),
     ]
 }

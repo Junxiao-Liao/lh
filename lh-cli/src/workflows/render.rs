@@ -7,15 +7,44 @@ use super::{
     flow::{WorkflowFlow, WorkflowStage},
     strings,
 };
-use crate::{login::render_inline_field, render::selection_lines_windowed, theme::Theme};
+use crate::{
+    login::render_inline_field,
+    render::selection_lines_windowed,
+    theme::Theme,
+    ui::{Callout, CalloutTone, KeyHint, glyphs::FOCUS_GUTTER, render_callout},
+};
+
+pub fn action_hints(flow: &WorkflowFlow) -> Vec<KeyHint<'static>> {
+    match &flow.stage {
+        WorkflowStage::SelectWorkflow { .. } => vec![
+            KeyHint {
+                key: "enter",
+                label: "select",
+            },
+            KeyHint {
+                key: "esc",
+                label: "close",
+            },
+        ],
+        WorkflowStage::EnterArguments { .. } => vec![
+            KeyHint {
+                key: "enter",
+                label: "run",
+            },
+            KeyHint {
+                key: "esc",
+                label: "back",
+            },
+        ],
+    }
+}
 
 pub fn footer_hint(flow: &WorkflowFlow) -> String {
-    match &flow.stage {
-        WorkflowStage::SelectWorkflow { .. } => {
-            "type filter · up/down choose · enter select · esc close".to_owned()
-        }
-        WorkflowStage::EnterArguments { .. } => "enter run · esc back".to_owned(),
-    }
+    action_hints(flow)
+        .into_iter()
+        .map(|hint| format!("{} {}", hint.key, hint.label))
+        .collect::<Vec<_>>()
+        .join("   ")
 }
 
 pub fn overlay_lines(
@@ -29,33 +58,55 @@ pub fn overlay_lines(
     match &flow.stage {
         WorkflowStage::SelectWorkflow { selection, .. } => {
             if selection.total_len() == 0 {
-                lines.push(Line::from(Span::styled(
-                    strings::empty_message(),
-                    Style::default().fg(theme.text_muted),
-                )));
+                lines.extend(render_callout(
+                    &Callout {
+                        tone: CalloutTone::Info,
+                        title: None,
+                        body: &strings::empty_message(),
+                    },
+                    width,
+                    theme,
+                ));
             } else {
-                lines.push(Line::from(Span::styled(
-                    strings::select_hint(),
-                    Style::default().fg(theme.text_muted),
-                )));
                 if !selection.filter().is_empty() {
                     lines.push(Line::from(Span::styled(
                         format!("filter: {}_", selection.filter()),
                         Style::default().fg(theme.text_strong),
                     )));
+                    lines.push(Line::default());
                 }
-                lines.push(Line::default());
                 lines.extend(selection_lines_windowed(selection, list_budget, theme));
+                lines.push(Line::default());
+                lines.extend(render_callout(
+                    &Callout {
+                        tone: CalloutTone::Info,
+                        title: None,
+                        body: &strings::select_hint(),
+                    },
+                    width,
+                    theme,
+                ));
             }
         }
         WorkflowStage::EnterArguments { file, editor } => {
-            lines.push(Line::from(Span::styled(
-                strings::args_hint(&file.name),
-                Style::default().fg(theme.text_muted),
-            )));
-            lines.push(Line::default());
             input_line = Some((lines.len(), 2));
-            lines.push(render_inline_field("> ", editor, false, width, theme));
+            lines.push(render_inline_field(
+                FOCUS_GUTTER,
+                editor,
+                false,
+                width,
+                theme,
+            ));
+            lines.push(Line::default());
+            lines.extend(render_callout(
+                &Callout {
+                    tone: CalloutTone::Info,
+                    title: None,
+                    body: &strings::args_hint(&file.name),
+                },
+                width,
+                theme,
+            ));
         }
     }
     if let Some(message) = &flow.message {

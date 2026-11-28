@@ -10,7 +10,21 @@ use crate::{
     render::selection_lines_windowed,
     selection::Selection,
     theme::Theme,
+    ui::{Callout, CalloutTone, KeyHint, render_callout},
 };
+
+pub fn action_hints() -> Vec<KeyHint<'static>> {
+    vec![
+        KeyHint {
+            key: "enter",
+            label: "open",
+        },
+        KeyHint {
+            key: "esc",
+            label: "close",
+        },
+    ]
+}
 
 pub struct SessionPicker {
     pub listings: Vec<SessionListing>,
@@ -75,10 +89,15 @@ pub fn render_picker(
     )];
     lines.push(Line::default());
     if picker.listings.is_empty() {
-        lines.push(Line::from(Span::styled(
-            "No previous sessions in this workspace.",
-            Style::default().fg(theme.text_muted),
-        )));
+        lines.extend(render_callout(
+            &Callout {
+                tone: CalloutTone::Info,
+                title: None,
+                body: "No previous sessions in this workspace.",
+            },
+            width,
+            theme,
+        ));
         return (lines, Some((0, 8)));
     }
     if picker.selection.is_empty() {
@@ -105,7 +124,7 @@ fn picker_label(listing: &SessionListing) -> String {
         .map(|text| text.lines().next().unwrap_or("").trim())
         .filter(|text| !text.is_empty());
     match preview {
-        Some(preview) => format!("{title} · {} · {preview}", listing.id.as_str()),
-        None => format!("{title} · {}", listing.id.as_str()),
+        Some(preview) => format!("{title}  {}  {preview}", listing.id.as_str()),
+        None => format!("{title}  {}", listing.id.as_str()),
     }
 }

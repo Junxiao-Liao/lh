@@ -304,7 +304,7 @@ impl ApprovalGate {
         request: &ReviewRequest<'_>,
         now: TimestampMs,
     ) -> Option<Verdict> {
-        let model = ReviewerModelKey::resolve(&self.configuration.get())
+        let model = ReviewerModelKey::resolve_with_fallback(&self.configuration.get())
             .map(|reference| reference.as_str().to_owned())
             .unwrap_or_else(|| "unavailable".to_owned());
         let mut retry = 0;

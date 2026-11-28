@@ -13,7 +13,7 @@ use crate::{
     provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, Usage},
     research::ResearchUsageRecorder,
     session::{
-        ChildAssembly, ChildDatabaseOpener, ChildRegistry, ChildSlots, RequestUsages, Session,
+        ChildAssembly, ChildDatabaseOpener, ChildRegistry, RequestUsages, Session,
         SessionOwnership,
     },
     session_debug_log::SessionDebugLog,
@@ -337,6 +337,7 @@ impl SessionEngine {
                     apply_model.unwrap_or_else(|| model.clone()),
                     file_access.clone(),
                 )
+                .with_thinking(thinking)
                 .with_debug_log(Arc::clone(&debug_log)),
             ));
         }
@@ -404,7 +405,6 @@ impl SessionEngine {
                 Some(Arc::new(ChildRegistry::with_debug_log(
                     &database,
                     assembly,
-                    ChildSlots::process(),
                     Arc::clone(&debug_log),
                 )))
             }

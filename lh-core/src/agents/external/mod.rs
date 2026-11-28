@@ -7,5 +7,5 @@ pub(super) mod strings;
 mod turn;
 
 pub use client::{ExternalTurnRequest, run_turn};
-pub use entry::{ExternalEntry, external_entry};
+pub use entry::{ExternalEntry, all_external_entries, external_entry};
 pub use keys::{EXTERNAL_PREFIX, SubagentsBackendKey};

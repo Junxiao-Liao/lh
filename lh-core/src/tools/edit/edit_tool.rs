@@ -6,9 +6,9 @@ use std::{
 use rust_i18n::t;
 
 use crate::{
-    configuration::SharedConfiguration,
+    configuration::{ConfigurationKey, SharedConfiguration},
     project_state::{session_output_directory, session_output_recorded_path},
-    provider::{Provider, ToolCall},
+    provider::{Provider, ThinkingValue, ToolCall, keys::ThinkingKey},
     session_debug_log::{CacheOutcome, DebugEventKind, SessionDebugLog},
     store::TimestampMs,
     tools::{
@@ -42,6 +42,7 @@ pub struct EditTool {
     snapshots: EditSnapshots,
     apply_provider: Arc<dyn Provider>,
     apply_model: String,
+    thinking: f64,
     file_access: Arc<dyn FileAccess>,
     debug_log: Arc<SessionDebugLog>,
 }
@@ -68,9 +69,15 @@ impl EditTool {
             snapshots,
             apply_provider,
             apply_model,
+            thinking: 0.0,
             file_access,
             debug_log: SessionDebugLog::noop(),
         }
+    }
+
+    pub fn with_thinking(mut self, thinking: f64) -> Self {
+        self.thinking = thinking;
+        self
     }
 
     pub fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
@@ -411,11 +418,22 @@ impl EditTool {
                         .to_string(),
                     ));
                 }
+                let config = self.configuration.get();
+                let apply_effort = lazy::ApplyEffortKey::resolve(&config)
+                    .map(ThinkingValue::as_f64)
+                    .unwrap_or_else(|| {
+                        if config.source(ThinkingKey::NAME).is_some() {
+                            ThinkingKey::resolve(&config).as_f64()
+                        } else {
+                            self.thinking
+                        }
+                    });
                 let request = lazy_prompt::request(
                     &self.apply_model,
                     &target.display,
                     &original.text,
                     skeleton,
+                    apply_effort,
                 );
                 let apply_start = std::time::Instant::now();
                 let response = match self.apply_provider.complete(&request).await {

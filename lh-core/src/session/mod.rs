@@ -23,6 +23,6 @@ pub use title::{TITLE_LIMIT, ensure_title};
 pub use usage_store::RequestUsages;
 pub use usage_totals::{KindTotals, UsageTotals, usage_totals};
 
-pub(crate) use children::{ChildAssembly, ChildDatabaseOpener, ChildRegistry, ChildSlots};
+pub(crate) use children::{ChildAssembly, ChildDatabaseOpener, ChildRegistry};
 pub(crate) use orm::register;
 pub(crate) use store::initialize;

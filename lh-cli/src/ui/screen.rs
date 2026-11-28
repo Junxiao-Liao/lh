@@ -1,0 +1,274 @@
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Clear, Paragraph},
+};
+use unicode_width::UnicodeWidthChar;
+
+use super::{
+    callout::{Callout, render_callout},
+    glyphs::{CRUMB_SEP, ELLIPSIS, HAIRLINE},
+};
+use crate::{theme::Theme, transcript::display_width};
+
+pub struct ScreenFrame<'a> {
+    pub breadcrumbs: &'a [&'a str],
+    pub right_chips: Vec<Span<'static>>,
+    pub body: Vec<Line<'static>>,
+    pub callout: Option<Callout<'a>>,
+    pub bottom_line: Line<'static>,
+    pub scroll: usize,
+}
+
+pub fn render_screen(frame: &mut Frame, area: Rect, screen: ScreenFrame<'_>, theme: &Theme) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    clear_surface(frame, area, theme);
+
+    let title_spans = build_breadcrumb_spans(screen.breadcrumbs, theme);
+    let title_line = compose_title_row(title_spans, screen.right_chips, area.width as usize);
+    frame.render_widget(
+        Paragraph::new(title_line),
+        Rect::new(area.x, area.y, area.width, 1),
+    );
+
+    if area.height == 1 {
+        return;
+    }
+    render_hairline_row(frame, Rect::new(area.x, area.y + 1, area.width, 1), theme);
+
+    if area.height == 2 {
+        return;
+    }
+    if area.height == 3 {
+        frame.render_widget(
+            Paragraph::new(screen.bottom_line),
+            Rect::new(area.x, area.y + 2, area.width, 1),
+        );
+        return;
+    }
+
+    let bottom_y = area.y + area.height - 1;
+    let bottom_rule_y = bottom_y - 1;
+    render_hairline_row(frame, Rect::new(area.x, bottom_rule_y, area.width, 1), theme);
+    frame.render_widget(
+        Paragraph::new(screen.bottom_line),
+        Rect::new(area.x, bottom_y, area.width, 1),
+    );
+
+    let middle_area = Rect::new(area.x, area.y + 2, area.width, area.height - 4);
+    render_middle_with_callout(
+        frame,
+        middle_area,
+        &screen.body,
+        screen.callout.as_ref(),
+        screen.scroll,
+        theme,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_dock(
+    frame: &mut Frame,
+    area: Rect,
+    title_left: Vec<Span<'static>>,
+    title_right: Vec<Span<'static>>,
+    body: Vec<Line<'static>>,
+    callout: Option<Callout<'_>>,
+    bottom_line: Line<'static>,
+    scroll: usize,
+    theme: &Theme,
+) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    clear_surface(frame, area, theme);
+    render_hairline_row(frame, Rect::new(area.x, area.y, area.width, 1), theme);
+
+    if area.height == 1 {
+        return;
+    }
+    let title_line = compose_title_row(title_left, title_right, area.width as usize);
+    frame.render_widget(
+        Paragraph::new(title_line),
+        Rect::new(area.x, area.y + 1, area.width, 1),
+    );
+
+    if area.height == 2 {
+        return;
+    }
+    if area.height == 3 {
+        render_hairline_row(frame, Rect::new(area.x, area.y + 2, area.width, 1), theme);
+        return;
+    }
+
+    let bottom_rule_y = area.y + area.height - 1;
+    let action_y = bottom_rule_y - 1;
+    frame.render_widget(
+        Paragraph::new(bottom_line),
+        Rect::new(area.x, action_y, area.width, 1),
+    );
+    render_hairline_row(frame, Rect::new(area.x, bottom_rule_y, area.width, 1), theme);
+
+    let middle_area = Rect::new(area.x, area.y + 2, area.width, area.height - 4);
+    render_middle_with_callout(
+        frame,
+        middle_area,
+        &body,
+        callout.as_ref(),
+        scroll,
+        theme,
+    );
+}
+
+pub fn truncate_ellipsis(text: &str, max_width: usize) -> String {
+    if max_width == 0 {
+        return String::new();
+    }
+    if display_width(text) <= max_width {
+        return text.to_owned();
+    }
+    if max_width == 1 {
+        return ELLIPSIS.to_owned();
+    }
+    let mut out = String::new();
+    let mut used = 0usize;
+    let limit = max_width - display_width(ELLIPSIS);
+    for ch in text.chars() {
+        let cw = if ch == '\t' {
+            4
+        } else {
+            ch.width().unwrap_or(0)
+        };
+        if used + cw > limit {
+            break;
+        }
+        out.push(ch);
+        used += cw;
+    }
+    out.push_str(ELLIPSIS);
+    out
+}
+
+fn clear_surface(frame: &mut Frame, area: Rect, theme: &Theme) {
+    frame.render_widget(Clear, area);
+    if theme.surface != Color::Reset {
+        frame.render_widget(
+            Block::default().style(Style::default().bg(theme.surface)),
+            area,
+        );
+    }
+}
+
+fn render_hairline_row(frame: &mut Frame, area: Rect, theme: &Theme) {
+    let line = Line::from(Span::styled(
+        HAIRLINE.repeat(area.width as usize),
+        Style::default().fg(theme.border),
+    ));
+    frame.render_widget(Paragraph::new(line), area);
+}
+
+fn build_breadcrumb_spans(breadcrumbs: &[&str], theme: &Theme) -> Vec<Span<'static>> {
+    let faint = Style::default().fg(theme.text_faint);
+    let strong = Style::default()
+        .fg(theme.text_strong)
+        .add_modifier(Modifier::BOLD);
+
+    let crumbs = if breadcrumbs.first().copied() == Some("lh") {
+        &breadcrumbs[1..]
+    } else {
+        breadcrumbs
+    };
+
+    if crumbs.is_empty() {
+        return vec![Span::styled("lh", strong)];
+    }
+
+    let mut spans = vec![Span::styled("lh", faint)];
+    let last_index = crumbs.len() - 1;
+    for (index, crumb) in crumbs.iter().enumerate() {
+        spans.push(Span::styled(CRUMB_SEP, faint));
+        let style = if index == last_index { strong } else { faint };
+        spans.push(Span::styled((*crumb).to_owned(), style));
+    }
+    spans
+}
+
+fn compose_title_row(
+    left_spans: Vec<Span<'static>>,
+    right_spans: Vec<Span<'static>>,
+    width: usize,
+) -> Line<'static> {
+    let mut spans = vec![Span::raw(" ")];
+    let mut left_width = 1usize;
+    for span in left_spans {
+        left_width += display_width(span.content.as_ref());
+        spans.push(span);
+    }
+
+    let right_width: usize = right_spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum();
+    let right_limit = width.saturating_sub(1);
+    if right_width > 0 && left_width + 2 + right_width <= right_limit {
+        let gap = right_limit - left_width - right_width;
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.extend(right_spans);
+    }
+    Line::from(spans)
+}
+
+fn render_middle_with_callout(
+    frame: &mut Frame,
+    area: Rect,
+    body: &[Line<'static>],
+    callout: Option<&Callout<'_>>,
+    scroll: usize,
+    theme: &Theme,
+) {
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
+    let middle_height = area.height as usize;
+    let callout_lines = callout
+        .map(|c| render_callout(c, area.width as usize, theme))
+        .unwrap_or_default();
+
+    let (body_height, callout_start_offset) = if callout_lines.is_empty() {
+        (middle_height, None)
+    } else if middle_height >= callout_lines.len() + 2 {
+        let body_h = middle_height - callout_lines.len() - 1;
+        (body_h, Some(body_h + 1))
+    } else {
+        let shown_callout = callout_lines.len().min(middle_height);
+        let body_h = middle_height.saturating_sub(shown_callout);
+        (body_h, Some(body_h))
+    };
+
+    if body_height > 0 && !body.is_empty() {
+        let max_scroll = body.len().saturating_sub(body_height);
+        let clamped_scroll = scroll.min(max_scroll);
+        let end = (clamped_scroll + body_height).min(body.len());
+        let visible_body = body[clamped_scroll..end].to_vec();
+        frame.render_widget(
+            Paragraph::new(visible_body),
+            Rect::new(area.x, area.y, area.width, body_height as u16),
+        );
+    }
+
+    if let Some(offset) = callout_start_offset {
+        let available = middle_height.saturating_sub(offset);
+        if available > 0 && !callout_lines.is_empty() {
+            let shown = callout_lines.into_iter().take(available).collect::<Vec<_>>();
+            let count = shown.len() as u16;
+            frame.render_widget(
+                Paragraph::new(shown),
+                Rect::new(area.x, area.y + offset as u16, area.width, count),
+            );
+        }
+    }
+}

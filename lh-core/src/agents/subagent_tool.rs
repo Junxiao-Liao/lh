@@ -281,6 +281,7 @@ impl Tool for SubagentTool {
             task: arguments.task,
             label: arguments.label,
             model,
+            effort: None,
             background: arguments.background,
             notify_parent: true,
             child_id: arguments.child_id,

@@ -1,0 +1,14 @@
+name = "agy"
+version = "0.1.0"
+description = "Antigravity CLI coding agent over ACP"
+entry = "main.lua"
+primitives = []
+kinds = []
+
+[acp_agent]
+name = "agy"
+command = "agy"
+args = ["acp"]
+description = "Antigravity CLI coding agent over ACP"
+install_hint = "Install agy CLI so `agy acp` is on PATH"
+default_enabled = false

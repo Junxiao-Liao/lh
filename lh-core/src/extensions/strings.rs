@@ -3,6 +3,7 @@ pub const MANIFEST_EMPTY_FIELD: &str = "extensions.manifest_empty_field";
 pub const MANIFEST_UNKNOWN_PRIMITIVE: &str = "extensions.manifest_unknown_primitive";
 pub const MANIFEST_UNKNOWN_KIND: &str = "extensions.manifest_unknown_kind";
 pub const MANIFEST_INVALID_PROVIDER: &str = "extensions.manifest_invalid_provider";
+pub const MANIFEST_INVALID_ACP_AGENT: &str = "extensions.manifest_invalid_acp_agent";
 pub const MANIFEST_INVALID_CONFIG_KEY: &str = "extensions.manifest_invalid_config_key";
 pub const MANIFEST_INVALID_SECRET: &str = "extensions.manifest_invalid_secret";
 

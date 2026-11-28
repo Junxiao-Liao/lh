@@ -4,7 +4,11 @@ use ratatui::{
 };
 
 use super::{editor::Editor, hit_test::wrap_chars};
-use crate::{theme::Theme, transcript::char_display_width};
+use crate::{
+    theme::Theme,
+    transcript::char_display_width,
+    ui::glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
+};
 
 pub struct RenderedComposer {
     pub lines: Vec<Line<'static>>,
@@ -37,7 +41,7 @@ pub fn render_editor(
         && let Some(hint) = placeholder
     {
         let prefix = Span::styled(
-            "> ",
+            FOCUS_GUTTER,
             Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
@@ -117,7 +121,7 @@ pub fn render_editor(
     let mut lines = Vec::with_capacity(end - scroll_top);
 
     for (is_first, chunk, cursor_in_chunk) in &visual_rows[scroll_top..end] {
-        let prefix = if *is_first { "> " } else { "  " };
+        let prefix = if *is_first { FOCUS_GUTTER } else { EMPTY_GUTTER };
         let mut spans = vec![Span::styled(
             prefix,
             Style::default()

@@ -17,7 +17,7 @@ use crate::{
     entry_tree::EntryOrdinal,
     provider::{
         ModelMessage, ModelRequest, Provider, ProviderErrorKind, ProviderFactory, ThinkingKey,
-        Usage,
+        ThinkingValue, Usage,
     },
     session_events::{
         EventSink, RequestKind, ResearchRunState, ResearchSummary, SessionEvent, StopReason,
@@ -36,8 +36,8 @@ use super::{
     error::ResearchError,
     gatherer::{GatherBatchOutcome, GatherContext, SharedGatherState, execute_gather_actions},
     keys::{
-        ResearchDefaultDepthKey, ResearchFetchToolsKey, ResearchModelKey, ResearchParallelKey,
-        ResearchSearchToolsKey,
+        ResearchDefaultDepthKey, ResearchEffortKey, ResearchFetchToolsKey, ResearchModelKey,
+        ResearchParallelKey, ResearchSearchToolsKey,
     },
     passage_io::read_passage_text,
     prompt_build::{
@@ -163,11 +163,15 @@ where
 pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, ResearchError> {
     let config = request.configuration.get();
     let (provider, model) = resolve_provider_and_model(&request, &config)?;
-    let thinking = if config.source(ThinkingKey::NAME).is_some() {
-        ThinkingKey::resolve(&config).as_f64()
-    } else {
-        request.thinking
-    };
+    let thinking = ResearchEffortKey::resolve(&config)
+        .map(ThinkingValue::as_f64)
+        .unwrap_or_else(|| {
+            if config.source(ThinkingKey::NAME).is_some() {
+                ThinkingKey::resolve(&config).as_f64()
+            } else {
+                request.thinking
+            }
+        });
     let search_tools = request.launch.search_tools.clone().unwrap_or_else(|| {
         let configured = ResearchSearchToolsKey::resolve(&config);
         if configured.is_empty() {

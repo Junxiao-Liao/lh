@@ -1,0 +1,199 @@
+use lh_core::WriteScope;
+
+use super::effort::clamp_effort;
+use crate::config::KeyRow;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelSlot {
+    Primary,
+    Reviewer,
+    EditApply,
+    SubagentsDefault,
+    SubagentsExplore,
+    SubagentsGeneral,
+    Workflows,
+    Research,
+}
+
+impl ModelSlot {
+    pub const ALL: &'static [ModelSlot] = &[
+        Self::Primary,
+        Self::Reviewer,
+        Self::EditApply,
+        Self::SubagentsDefault,
+        Self::SubagentsExplore,
+        Self::SubagentsGeneral,
+        Self::Workflows,
+        Self::Research,
+    ];
+
+    pub fn model_key(self) -> &'static str {
+        match self {
+            Self::Primary => "model",
+            Self::Reviewer => "approval.reviewer.model",
+            Self::EditApply => "edit.apply_model",
+            Self::SubagentsDefault => "subagents.default_model",
+            Self::SubagentsExplore => "subagents.models.explore",
+            Self::SubagentsGeneral => "subagents.models.general",
+            Self::Workflows => "dynamic_workflows.default_model",
+            Self::Research => "research.model",
+        }
+    }
+
+    pub fn effort_key(self) -> &'static str {
+        match self {
+            Self::Primary => "thinking",
+            Self::Reviewer => "approval.reviewer.effort",
+            Self::EditApply => "edit.apply_effort",
+            Self::SubagentsDefault => "subagents.default_effort",
+            Self::SubagentsExplore => "subagents.efforts.explore",
+            Self::SubagentsGeneral => "subagents.efforts.general",
+            Self::Workflows => "dynamic_workflows.default_effort",
+            Self::Research => "research.effort",
+        }
+    }
+
+    pub fn parent(self) -> Option<ModelSlot> {
+        match self {
+            Self::Primary => None,
+            Self::Reviewer | Self::EditApply | Self::SubagentsDefault | Self::Research => {
+                Some(Self::Primary)
+            }
+            Self::SubagentsExplore | Self::SubagentsGeneral | Self::Workflows => {
+                Some(Self::SubagentsDefault)
+            }
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Primary => "Primary",
+            Self::Reviewer => "Reviewer",
+            Self::EditApply => "Edit apply",
+            Self::SubagentsDefault => "Subagents",
+            Self::SubagentsExplore => "Explore",
+            Self::SubagentsGeneral => "General",
+            Self::Workflows => "Workflows",
+            Self::Research => "Research",
+        }
+    }
+
+    pub fn tree_prefix(self) -> &'static str {
+        match self {
+            Self::Primary => "",
+            Self::Reviewer | Self::EditApply | Self::SubagentsDefault | Self::Workflows => "├─ ",
+            Self::SubagentsExplore => "│  ├─ ",
+            Self::SubagentsGeneral => "│  └─ ",
+            Self::Research => "└─ ",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Primary => {
+                "This is your primary model. Reviewer, edit apply, subagents, workflows and research inherit it unless you override them."
+            }
+            Self::Reviewer => {
+                "Reviewer judges risky tool calls in auto modes. It follows Primary unless you pin its own model and effort."
+            }
+            Self::EditApply => {
+                "Fast apply model used when edit.mode is set to lazy. Follows Primary unless overridden."
+            }
+            Self::SubagentsDefault => {
+                "Default model and effort for delegated subagents. Explore, General, and Workflows inherit it unless overridden."
+            }
+            Self::SubagentsExplore => {
+                "Read-only codebase exploration subagent. Follows Subagents unless overridden."
+            }
+            Self::SubagentsGeneral => {
+                "Write-capable general subagent. Follows Subagents unless overridden."
+            }
+            Self::Workflows => {
+                "Default model and effort for child agents spawned by dynamic Lua workflows."
+            }
+            Self::Research => {
+                "Dedicated model and effort for /research runs. Follows Primary unless overridden."
+            }
+        }
+    }
+
+    pub fn from_model_key(key: &str) -> Option<ModelSlot> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|slot| slot.model_key() == key)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResolvedSlot {
+    pub model: Option<String>,
+    pub effort: f64,
+    pub inherited: bool,
+    pub source: Option<WriteScope>,
+}
+
+pub fn resolve_slot(slot: ModelSlot, rows: &[KeyRow]) -> ResolvedSlot {
+    let model_row = rows.iter().find(|row| row.name == slot.model_key());
+    let effort_row = rows.iter().find(|row| row.name == slot.effort_key());
+    let explicit_effort = effort_row
+        .filter(|row| !row.value.trim().is_empty() && row.source.is_some())
+        .and_then(|row| row.value.trim().parse::<f64>().ok())
+        .map(clamp_effort);
+
+    if slot == ModelSlot::Primary {
+        let model = model_row
+            .map(|row| row.value.trim())
+            .filter(|val| !val.is_empty())
+            .map(str::to_owned);
+        let fallback_effort = effort_row
+            .and_then(|row| row.value.trim().parse::<f64>().ok())
+            .map(clamp_effort)
+            .unwrap_or(0.0);
+        return ResolvedSlot {
+            model,
+            effort: explicit_effort.unwrap_or(fallback_effort),
+            inherited: false,
+            source: model_row.and_then(|row| row.source),
+        };
+    }
+
+    if let Some(row) = model_row
+        && row.source.is_some()
+        && !row.value.trim().is_empty()
+    {
+        let parent_effort = slot
+            .parent()
+            .map(|parent| resolve_slot(parent, rows).effort)
+            .unwrap_or(0.0);
+        return ResolvedSlot {
+            model: Some(row.value.trim().to_owned()),
+            effort: explicit_effort.unwrap_or(parent_effort),
+            inherited: false,
+            source: row.source,
+        };
+    }
+
+    match slot.parent() {
+        Some(parent) => {
+            let mut resolved = resolve_slot(parent, rows);
+            resolved.inherited = true;
+            resolved.source = None;
+            resolved
+        }
+        None => ResolvedSlot {
+            model: None,
+            effort: 0.0,
+            inherited: true,
+            source: None,
+        },
+    }
+}
+
+pub fn short_model_name(reference: &str) -> String {
+    let trimmed = reference.trim();
+    match trimmed.split_once('/') {
+        Some((_, rest)) if !rest.is_empty() => rest.to_owned(),
+        _ => trimmed.to_owned(),
+    }
+}

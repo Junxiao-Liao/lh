@@ -163,7 +163,7 @@ impl SessionSandbox {
                     detail: Some(config.image.clone()),
                 },
             );
-            let _ = old.sandbox.stop().await;
+            let _ = old.sandbox.destroy().await;
         }
         if !recreating {
             self.debug_log.record(
@@ -272,7 +272,7 @@ impl SessionSandbox {
     pub async fn stop(&self) {
         let mut state = self.state.lock().await;
         if let Some(current) = state.take() {
-            let _ = current.sandbox.stop().await;
+            let _ = current.sandbox.destroy().await;
             self.debug_log.record(
                 current_timestamp(),
                 DebugEventKind::SandboxLifecycle {
@@ -361,6 +361,7 @@ async fn build_sandbox(name: &str, config: &GuestConfig) -> Result<Sandbox, Sand
         .cpus(config.cpus)
         .memory(config.memory_mb)
         .root_disk(config.disk_mb)
+        .ephemeral(true)
         .replace();
     if let Some(workspace) = config.mounts.binds.first() {
         builder = builder.workdir(workspace.guest.display().to_string());

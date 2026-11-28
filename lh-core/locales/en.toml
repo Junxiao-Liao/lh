@@ -293,6 +293,7 @@ _version = 1
 "tools.edit.apply_failed" = "the apply model call failed: %{detail}"
 "tools.edit.apply_empty" = "the apply model returned no content"
 "tools.edit.apply_model_invalid" = "invalid apply model %{value}: expected provider/model"
+"tools.edit.apply_effort_invalid" = "invalid apply effort %{value}: expected a number from 0 to 1"
 "tools.edit.apply_system" = "You merge an elided file skeleton into the complete file. You receive the original file and a skeleton whose omitted regions are marked with '... existing code ...' lines. Return the complete merged file content only: no explanations, no code fences. Preserve the original content exactly except where the skeleton shows changes."
 "tools.edit.apply_user" = "Original file %{path}:\n%{original}\n\nSkeleton to merge:\n%{skeleton}"
 "tools.edit.hashline.parse" = "invalid hashline patch at line %{line}: %{detail}"
@@ -313,6 +314,7 @@ _version = 1
 "extensions.manifest_unknown_primitive" = "extension declares unknown primitive %{name}"
 "extensions.manifest_unknown_kind" = "extension declares unknown capability kind %{name}"
 "extensions.manifest_invalid_provider" = "extension provider declaration is invalid: %{detail}"
+"extensions.manifest_invalid_acp_agent" = "extension acp_agent declaration is invalid: %{detail}"
 "extensions.manifest_invalid_config_key" = "extension configuration key is invalid: %{detail}"
 "extensions.manifest_invalid_secret" = "extension secret declaration is invalid: %{detail}"
 "extensions.entry_missing" = "extension %{name} entry file %{path} does not exist"
@@ -390,8 +392,8 @@ _version = 1
 "approval.child_policy_delegation" = "a child cannot delegate further"
 
 "agents.invalid_model" = "invalid model reference %{value}: expected provider/model"
+"agents.invalid_effort" = "invalid effort %{value}: expected a number from 0 to 1"
 "agents.invalid_boolean" = "invalid boolean %{value}: expected true or false"
-"agents.invalid_count" = "invalid count %{value}: expected a positive integer"
 
 "agents.prompt.explore" = """
 You are explore, a read-only investigation subagent running in a child session. You locate code, trace behavior and survey tests and architecture; you never modify files, configuration or permissions, and you only run commands that are provably read-only inside the workspace. The tool policy enforces this; do not ask for it to be widened. If the task cannot be completed read-only, report the blocker instead.
@@ -413,6 +415,8 @@ Return a bounded final report: what changed (paths), what was verified (checks a
 "agents.external.missing_configured_backend" = "%{key} names external backend %{name}, which is not configured; define subagents.external.%{name}.command or change %{key} with /config"
 "agents.external.incomplete_backend" = "external backend %{name} has no command configured; set subagents.external.%{name}.command with /config"
 "agents.external.incomplete_configured_backend" = "%{key} names external backend %{name}, which has no command configured; set subagents.external.%{name}.command or change %{key} with /config"
+"agents.external.disabled_backend" = "external backend %{name} is disabled; enable subagents.external.%{name}.enabled with /config"
+"agents.external.disabled_configured_backend" = "%{key} names external backend %{name}, which is disabled; enable subagents.external.%{name}.enabled or change %{key} with /config"
 "agents.external.invalid_command" = "invalid external agent command %{value}: expected a non-empty program name"
 "agents.external.invalid_args" = "invalid external agent args %{value}: expected a JSON array of strings"
 "agents.external.invalid_env" = "invalid external agent env %{value}: expected a JSON object of string values"
@@ -432,6 +436,7 @@ Return a bounded final report: what changed (paths), what was verified (checks a
 "workflows.invalid_arguments" = "invalid workflow arguments: %{detail}"
 "workflows.run_not_found" = "workflow run %{run_id} is not recorded in this session"
 "workflows.invalid_model" = "invalid model reference %{value}: expected provider/model"
+"workflows.invalid_effort" = "invalid effort %{value}: expected a number from 0 to 1"
 "workflows.invalid_backend" = "invalid workflow backend %{value}: expected lh or a non-empty entry name without dots or whitespace"
 
 "debug_log.invalid_max_bytes" = "invalid debug_log.max_bytes %{value}: expected a positive whole number"
@@ -463,6 +468,7 @@ Return a bounded final report: what changed (paths), what was verified (checks a
 "research.invalid_tool_list" = "invalid %{key} %{value}: expected a comma-separated list of ASCII tool names"
 "research.invalid_parallel" = "invalid research.parallel %{value}: expected true or false"
 "research.invalid_model" = "invalid research.model %{value}: expected provider/model"
+"research.invalid_effort" = "invalid research.effort %{value}: expected a number from 0 to 1"
 "research.invalid_arguments" = "invalid research arguments: %{detail}"
 "research.run_not_found" = "research run %{run_id} was not found"
 "research.passage_not_found" = "passage %{passage_id} was not found in research run %{run_id}"

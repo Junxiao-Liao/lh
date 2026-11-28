@@ -17,4 +17,5 @@ pub const DISCOVERY_READ: &str = "workflows.discovery_read";
 pub const INVALID_ARGUMENTS: &str = "workflows.invalid_arguments";
 pub const RUN_NOT_FOUND: &str = "workflows.run_not_found";
 pub const INVALID_MODEL: &str = "workflows.invalid_model";
+pub const INVALID_EFFORT: &str = "workflows.invalid_effort";
 pub const INVALID_BACKEND: &str = "workflows.invalid_backend";

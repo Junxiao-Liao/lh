@@ -3,18 +3,48 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use crate::{login::render_inline_field, render::selection_lines, theme::Theme};
-
 use super::{
     flow::{ResearchFlow, ResearchStage},
     strings,
 };
+use crate::{
+    login::render_inline_field,
+    render::selection_lines,
+    theme::Theme,
+    ui::{Callout, CalloutTone, KeyHint, glyphs::FOCUS_GUTTER, render_callout},
+};
+
+pub fn action_hints(flow: &ResearchFlow) -> Vec<KeyHint<'static>> {
+    match &flow.stage {
+        ResearchStage::SelectDepth { .. } => vec![
+            KeyHint {
+                key: "enter",
+                label: "select",
+            },
+            KeyHint {
+                key: "esc",
+                label: "close",
+            },
+        ],
+        ResearchStage::EnterQuestion { .. } => vec![
+            KeyHint {
+                key: "enter",
+                label: "start",
+            },
+            KeyHint {
+                key: "esc",
+                label: "back",
+            },
+        ],
+    }
+}
 
 pub fn footer_hint(flow: &ResearchFlow) -> String {
-    match &flow.stage {
-        ResearchStage::SelectDepth { .. } => "up/down choose · enter select · esc close".to_owned(),
-        ResearchStage::EnterQuestion { .. } => "enter start · esc back".to_owned(),
-    }
+    action_hints(flow)
+        .into_iter()
+        .map(|hint| format!("{} {}", hint.key, hint.label))
+        .collect::<Vec<_>>()
+        .join("   ")
 }
 
 pub fn overlay_lines(
@@ -26,21 +56,37 @@ pub fn overlay_lines(
     let mut input_line = None;
     match &flow.stage {
         ResearchStage::SelectDepth { selection, .. } => {
-            lines.push(Line::from(Span::styled(
-                strings::select_depth_hint(),
-                Style::default().fg(theme.text_muted),
-            )));
-            lines.push(Line::default());
             lines.extend(selection_lines(selection, theme));
+            lines.push(Line::default());
+            lines.extend(render_callout(
+                &Callout {
+                    tone: CalloutTone::Info,
+                    title: None,
+                    body: &strings::select_depth_hint(),
+                },
+                width,
+                theme,
+            ));
         }
         ResearchStage::EnterQuestion { depth, editor } => {
-            lines.push(Line::from(Span::styled(
-                strings::question_hint(depth.as_str()),
-                Style::default().fg(theme.text_muted),
-            )));
-            lines.push(Line::default());
             input_line = Some((lines.len(), 2));
-            lines.push(render_inline_field("> ", editor, false, width, theme));
+            lines.push(render_inline_field(
+                FOCUS_GUTTER,
+                editor,
+                false,
+                width,
+                theme,
+            ));
+            lines.push(Line::default());
+            lines.extend(render_callout(
+                &Callout {
+                    tone: CalloutTone::Info,
+                    title: None,
+                    body: &strings::question_hint(depth.as_str()),
+                },
+                width,
+                theme,
+            ));
         }
     }
     if let Some(message) = &flow.message {

@@ -144,6 +144,7 @@ pub(super) async fn run(
             task: request.task.clone(),
             label: label.clone(),
             model,
+            effort: None,
             background: false,
             notify_parent: true,
             child_id: None,

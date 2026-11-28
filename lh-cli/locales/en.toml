@@ -18,6 +18,7 @@
 "command.model" = "search and select the session model"
 "command.effort" = "set reasoning effort / thinking level"
 "command.config" = "read and edit configuration and grants"
+"command.setup" = "open full-page guided setup"
 "command.new" = "start a new session"
 "command.resume" = "open a previous session (or /resume <id>)"
 "command.tree" = "rewind the conversation to an earlier message (or Esc Esc)"
@@ -263,7 +264,7 @@ Usage:
   lh install <source> [-l|--local]
 
 Arguments:
-  <source>  `official` (or `official:<name>` for openrouter/openai/anthropic/gemini/web_fetch/web_search), a git shorthand (`git:host/user/repo[@ref]`), explicit git URL (`https://`, `ssh://`, `git://`, `git@`, `file://`, optional `@ref`), or local directory path.
+  <source>  `official` (or `official:<name>` for openrouter/openai/anthropic/gemini/web_fetch/web_search/claude/codex/agy), a git shorthand (`git:host/user/repo[@ref]`), explicit git URL (`https://`, `ssh://`, `git://`, `git@`, `file://`, optional `@ref`), or local directory path.
 
 Options:
   -l, --local  Install into project scope (.agents/extensions/) instead of user scope (~/.local/share/lh/extensions/). Project extensions require one-time interactive trust and cannot declare [provider].

@@ -111,7 +111,6 @@ pub async fn finish(
     {
         let _ = inner.admission.admit(&payload, now).await;
     }
-    inner.slots.release();
     let result = ChildRunResult {
         summary,
         status: state,

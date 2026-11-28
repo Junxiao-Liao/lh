@@ -5,10 +5,11 @@ use crate::configuration::{Configuration, ConfigurationKey};
 use super::{
     catalog::{AgentDefinition, builtin},
     external::{
-        entry::{ExternalEntry, external_entry, has_external_keys},
+        entry::{ExternalEntry, all_external_entries, external_entry, has_external_keys},
         keys::SubagentsBackendKey,
         strings::{
-            INCOMPLETE_BACKEND, INCOMPLETE_CONFIGURED_BACKEND, INVALID_BACKEND, MISSING_BACKEND,
+            DISABLED_BACKEND, DISABLED_CONFIGURED_BACKEND, INCOMPLETE_BACKEND,
+            INCOMPLETE_CONFIGURED_BACKEND, INVALID_BACKEND, MISSING_BACKEND,
             MISSING_CONFIGURED_BACKEND,
         },
     },
@@ -91,6 +92,10 @@ pub enum BackendResolutionError {
         name: String,
         config_key: Option<&'static str>,
     },
+    DisabledExternal {
+        name: String,
+        config_key: Option<&'static str>,
+    },
 }
 
 impl std::fmt::Display for BackendResolutionError {
@@ -113,6 +118,14 @@ impl std::fmt::Display for BackendResolutionError {
                 name,
                 config_key: None,
             } => t!(INCOMPLETE_BACKEND, name = name.as_str()).to_string(),
+            Self::DisabledExternal {
+                name,
+                config_key: Some(key),
+            } => t!(DISABLED_CONFIGURED_BACKEND, key = *key, name = name.as_str()).to_string(),
+            Self::DisabledExternal {
+                name,
+                config_key: None,
+            } => t!(DISABLED_BACKEND, name = name.as_str()).to_string(),
         };
         formatter.write_str(&text)
     }
@@ -138,6 +151,15 @@ pub fn resolve_named_backend(
         BackendName::Lh => Ok(DelegationBackend::Lh),
         BackendName::External(name) => match external_entry(configuration, name) {
             Some(entry) => Ok(DelegationBackend::External(entry)),
+            None if all_external_entries(configuration)
+                .iter()
+                .any(|(entry, enabled)| entry.name == *name && !enabled) =>
+            {
+                Err(BackendResolutionError::DisabledExternal {
+                    name: name.clone(),
+                    config_key,
+                })
+            }
             None if has_external_keys(configuration, name) => {
                 Err(BackendResolutionError::IncompleteExternal {
                     name: name.clone(),

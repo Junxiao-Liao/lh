@@ -12,7 +12,7 @@ mod strings;
 
 pub use edit_result::{committed, failed, rejected};
 pub use edit_tool::EditTool;
-pub use lazy::ApplyModelKey;
+pub use lazy::{ApplyEffortKey, ApplyModelKey};
 pub use mode::{EditMode, EditModeKey};
 
 use crate::configuration::KeyEntry;

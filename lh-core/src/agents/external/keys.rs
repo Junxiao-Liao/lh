@@ -3,6 +3,7 @@ use rust_i18n::t;
 use crate::configuration::{Configuration, ConfigurationKey, FamilyField, KeyEntry, KeyFamily};
 
 use super::super::backend::{BUILTIN_BACKEND, BackendName};
+use super::super::strings::INVALID_BOOLEAN;
 use super::entry::{parse_args, parse_env};
 use super::strings::{INVALID_ARGS, INVALID_BACKEND, INVALID_COMMAND, INVALID_ENV};
 
@@ -36,6 +37,11 @@ impl SubagentsBackendKey {
 
 const EXTERNAL_FIELDS: &[FamilyField] = &[
     FamilyField {
+        suffix: "enabled",
+        validates: |text| matches!(text.trim().to_ascii_lowercase().as_str(), "true" | "false"),
+        invalid_message: |value| t!(INVALID_BOOLEAN, value = value).to_string(),
+    },
+    FamilyField {
         suffix: "command",
         validates: |text| !text.trim().is_empty(),
         invalid_message: |value| t!(INVALID_COMMAND, value = value).to_string(),
@@ -58,6 +64,20 @@ const EXTERNAL_FIELDS: &[FamilyField] = &[
 ];
 
 const RESERVED_ENTRY_NAMES: &[&str] = &[BUILTIN_BACKEND];
+
+pub(crate) fn field_key_entry(
+    name: &str,
+    suffix: &str,
+    default_text: Option<String>,
+) -> Option<KeyEntry> {
+    let field = EXTERNAL_FIELDS.iter().find(|field| field.suffix == suffix)?;
+    Some(KeyEntry::dynamic(
+        format!("{EXTERNAL_PREFIX}{name}.{suffix}"),
+        default_text,
+        field.validates,
+        field.invalid_message,
+    ))
+}
 
 pub fn config_keys() -> Vec<KeyEntry> {
     vec![KeyEntry::of::<SubagentsBackendKey>()]

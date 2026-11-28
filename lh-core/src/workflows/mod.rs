@@ -17,7 +17,7 @@ mod workflow_tool;
 pub use discovery::{WorkflowFile, discover, read_source};
 pub use engine::{WorkflowOutcome, WorkflowRun, run};
 pub use error::WorkflowsError;
-pub use keys::{WorkflowsBackendKey, WorkflowsDefaultModelKey, config_keys};
+pub use keys::{WorkflowsBackendKey, WorkflowsDefaultEffortKey, WorkflowsDefaultModelKey, config_keys};
 pub use script::WorkflowOrigin;
 pub use store::WorkflowStore;
 pub use trust::ensure_trusted;

@@ -292,6 +292,13 @@ detect_platform() {
   esac
 }
 
+sanitize_tty_input() {
+  cleaned="$(printf '%s' "$1" | tr -d '\000-\037\177' | tr '[:upper:]' '[:lower:]')"
+  cleaned="${cleaned#"${cleaned%%[! ]*}"}"
+  cleaned="${cleaned%"${cleaned##*[! ]}"}"
+  printf '%s' "$cleaned"
+}
+
 choose_variant() {
   if [ "$PLATFORM_OS" = "macos" ]; then
     if [ -n "$VARIANT" ] && [ "$VARIANT" != "slim" ]; then
@@ -317,19 +324,42 @@ choose_variant() {
   fi
 
   if [ "$NON_INTERACTIVE" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
-    printf 'Choose lh variant for Linux (%s):\n' "$kvm_note" >/dev/tty
-    printf '  1) bundled  - Linux microVM sandbox (requires /dev/kvm)\n' >/dev/tty
-    printf '  2) slim     - host execution without microVM\n' >/dev/tty
-    printf 'Variant [%s] (1/2/bundled/slim): ' "$default_variant" >/dev/tty
-    if IFS= read -r choice </dev/tty; then
-      case "$choice" in
-        "") VARIANT="$default_variant" ;;
-        1|bundled|BUNDLED) VARIANT="bundled" ;;
-        2|slim|SLIM) VARIANT="slim" ;;
-        *) fail "invalid selection '$choice' (expected 1, 2, bundled, or slim)" ;;
-      esac
-      return
+    if [ "$default_variant" = "bundled" ]; then
+      default_choice="1"
+      bundled_note=" [recommended]"
+      slim_note=""
+    else
+      default_choice="2"
+      bundled_note=""
+      slim_note=" [recommended]"
     fi
+    printf 'Choose lh variant for Linux (%s):\n' "$kvm_note" >/dev/tty
+    printf '  1) bundled  - Linux microVM sandbox (requires /dev/kvm)%s\n' "$bundled_note" >/dev/tty
+    printf '  2) slim     - host execution without microVM%s\n' "$slim_note" >/dev/tty
+    while :; do
+      printf 'Choose [1/2] (default %s): ' "$default_choice" >/dev/tty
+      if ! IFS= read -r choice </dev/tty; then
+        break
+      fi
+      choice="$(sanitize_tty_input "$choice")"
+      case "$choice" in
+        "")
+          VARIANT="$default_variant"
+          return
+          ;;
+        1|bundled)
+          VARIANT="bundled"
+          return
+          ;;
+        2|slim)
+          VARIANT="slim"
+          return
+          ;;
+        *)
+          printf 'Invalid selection. Please enter 1 or 2.\n' >/dev/tty
+          ;;
+      esac
+    done
   fi
 
   VARIANT="$default_variant"
@@ -455,8 +485,9 @@ configure_path() {
       if [ "$NON_INTERACTIVE" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
         printf 'Add %s to your PATH in %s? [Y/n] ' "$install_dir" "$profile" >/dev/tty
         if IFS= read -r path_choice </dev/tty; then
+          path_choice="$(sanitize_tty_input "$path_choice")"
           case "$path_choice" in
-            ""|y|Y|yes|YES)
+            ""|y|yes)
               append_path_profile "$install_dir" "$profile"
               ;;
             *)

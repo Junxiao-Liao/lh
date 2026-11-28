@@ -1,11 +1,16 @@
+mod cascade;
 mod catalog;
 mod effort;
-mod effort_slider;
+mod model_effort;
+mod model_effort_render;
 mod picker;
-mod render;
 
+pub use cascade::{ModelSlot, ResolvedSlot, resolve_slot, short_model_name};
 pub use catalog::{LoadedModelCatalog, load_all_models, load_models};
-pub use effort::{EffortPicker, effort_label, parse_effort_arg};
-pub use effort_slider::{EffortSlider, clamp_effort, format_effort};
-pub use picker::{ModelPicker, ModelPickerTarget, PickerContinuation};
-pub use render::{SliderRenderMeta, render_effort_picker, render_effort_slider, render_model_picker};
+pub use effort::{
+    EFFORT_PRESETS, EffortPreset, clamp_effort, effort_label, format_effort,
+    index_to_effort_value, level_to_effort_value, parse_effort, parse_effort_arg,
+};
+pub use model_effort::{ModelEffortCommit, ModelEffortFocus, ModelEffortPicker};
+pub use model_effort_render::{render_model_effort_body, render_model_effort_dock};
+pub use picker::{ModelPickerTarget, PickerContinuation};

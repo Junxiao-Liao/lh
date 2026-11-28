@@ -18,10 +18,7 @@ use crate::{
     transcript::{RenderCache, RenderedLine, apply_highlight, render_viewport},
 };
 
-pub use overlay::{
-    OverlayInputMetrics, OverlayRenderResult, SliderTrackMetrics, selection_lines,
-    selection_lines_windowed,
-};
+pub use overlay::{OverlayInputMetrics, OverlayRenderResult, selection_lines, selection_lines_windowed};
 
 pub struct RenderMetrics {
     pub transcript_area: Rect,
@@ -32,7 +29,6 @@ pub struct RenderMetrics {
     pub clamped_scroll_offset: usize,
     pub all_lines: Vec<RenderedLine>,
     pub overlay_input: Option<OverlayInputMetrics>,
-    pub slider_track: Option<SliderTrackMetrics>,
     pub frame_buffer: Buffer,
 }
 
@@ -43,6 +39,28 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             Block::default().style(Style::default().bg(state.theme.surface)),
             area,
         );
+    }
+
+    let mut metrics = RenderMetrics {
+        transcript_area: Rect::default(),
+        composer_area: Rect::default(),
+        composer_scroll_top: 0,
+        start_line: 0,
+        total_lines: 0,
+        clamped_scroll_offset: 0,
+        all_lines: Vec::new(),
+        overlay_input: None,
+        frame_buffer: Buffer::empty(area),
+    };
+
+    if let Some(active_overlay) = &state.overlay
+        && active_overlay.is_full_screen()
+    {
+        let result = overlay::draw_screen(frame, state, active_overlay, area);
+        metrics.overlay_input = result.input;
+        metrics.frame_buffer = frame.buffer_mut().clone();
+        apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
+        return metrics;
     }
 
     let composer_lines = state
@@ -64,24 +82,13 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         state.toast.is_some(),
         dock_lines,
     );
+    metrics.transcript_area = regions.transcript;
+    metrics.composer_area = regions.composer;
 
     chrome::draw_header(frame, state, regions.header);
     if let Some(tabs) = regions.tabs {
         chrome::draw_tabs(frame, state, tabs);
     }
-
-    let mut metrics = RenderMetrics {
-        transcript_area: regions.transcript,
-        composer_area: regions.composer,
-        composer_scroll_top: 0,
-        start_line: 0,
-        total_lines: 0,
-        clamped_scroll_offset: 0,
-        all_lines: Vec::new(),
-        overlay_input: None,
-        slider_track: None,
-        frame_buffer: Buffer::empty(area),
-    };
 
     if let Some(session) = state.active_session() {
         if session.transcript.is_empty() {
@@ -110,7 +117,8 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         }
 
         if let (Some(dock_area), Some(active_overlay)) = (regions.dock, &state.overlay) {
-            overlay::draw_dock(frame, state, active_overlay, dock_area);
+            let result = overlay::draw_dock(frame, state, active_overlay, dock_area);
+            metrics.overlay_input = result.input;
         }
 
         if let (Some(toast_area), Some(toast)) = (regions.toast, &state.toast) {
@@ -124,7 +132,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         let placeholder = if session.read_only {
             Some("read-only session (esc or alt+w to close)")
         } else if session.transcript.is_empty() {
-            Some("Ask anything, type / for commands or @ for files...")
+            Some("ask anything   / commands   @ files   ? keys")
         } else {
             None
         };
@@ -173,6 +181,10 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             copy_mode: state.copy_mode,
             read_only: session.read_only,
             tick: state.tick,
+            ctx_used: session.ctx_used,
+            ctx_window: session.ctx_window,
+            cache_hit: session.last_cache_hit,
+            has_request: session.has_request,
         };
         frame.render_widget(
             Paragraph::new(status_line(&info, regions.status.width as usize, &state.theme)),
@@ -197,12 +209,6 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             );
             frame.render_widget(Paragraph::new(lines), tasks_area);
         }
-    }
-
-    if let Some(active_overlay) = &state.overlay {
-        let result = overlay::draw_overlay(frame, state, active_overlay, area);
-        metrics.overlay_input = result.input;
-        metrics.slider_track = result.slider;
     }
 
     metrics.frame_buffer = frame.buffer_mut().clone();

@@ -7,8 +7,8 @@ pub const OPERATION_RECONCILE_CHILDREN: &str = "agents.operation.reconcile_child
 pub const INVALID_STATE: &str = "agents.invalid_state";
 pub const INVALID_DISPOSITION: &str = "agents.invalid_disposition";
 pub const INVALID_MODEL: &str = "agents.invalid_model";
+pub const INVALID_EFFORT: &str = "agents.invalid_effort";
 pub const INVALID_BOOLEAN: &str = "agents.invalid_boolean";
-pub const INVALID_COUNT: &str = "agents.invalid_count";
 
 pub const EXPLORE_PROMPT: &str = "agents.prompt.explore";
 pub const GENERAL_PROMPT: &str = "agents.prompt.general";

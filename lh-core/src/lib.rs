@@ -31,13 +31,15 @@ pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notif
 pub use agents::{
     AgentsError, BUILTIN_BACKEND, BackendName, BackendResolutionError, CatalogEntry,
     DelegationBackend, DelegationCatalog, ExternalEntry, OtherBackendSummary, SubtaskReport,
-    all_catalog_entries, catalog_entries, default_backend_name, parent_catalog,
-    payload_subtask_report, render_subtask_report, resolve_backend, resolve_named_backend,
+    all_catalog_entries, all_external_entries, catalog_entries, configured_effort,
+    configured_model, default_backend_name, parent_catalog, payload_subtask_report,
+    render_subtask_report, resolve_backend, resolve_named_backend,
 };
 pub use agents::external::{EXTERNAL_PREFIX, SubagentsBackendKey};
 pub use agents::keys::{
-    SubagentsDefaultModelKey, SubagentsGeneralEnabledKey, SubagentsMaxConcurrentKey,
-    SubagentsModelsExploreKey, SubagentsModelsGeneralKey,
+    SubagentsDefaultEffortKey, SubagentsDefaultModelKey, SubagentsEffortsExploreKey,
+    SubagentsEffortsGeneralKey, SubagentsGeneralEnabledKey, SubagentsModelsExploreKey,
+    SubagentsModelsGeneralKey,
 };
 pub use compaction::{MaskPlan, plan_mask};
 pub use extensions::manifest::{TrustRecord, TrustStore, discovery::SourceKind as ExtensionSourceKind};
@@ -47,10 +49,10 @@ pub use configuration::{
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::{
-    ConfigKeyDecl, CopyResult, ExtensionError, FailClosedTrust, GitSource, InstallError,
-    InstallRecord, InstallScope, InstallSource, InstallSourceKind, InstallStore, ListedExtension,
-    LoadedExtension, LoadedExtensions, ScaffoldFile, ScaffoldPlan, SecretDecl, SyncEntry,
-    TrustDecider, VerifyReport,
+    AcpAgentDeclaration, ConfigKeyDecl, CopyResult, ExtensionError, FailClosedTrust, GitSource,
+    InstallError, InstallRecord, InstallScope, InstallSource, InstallSourceKind, InstallStore,
+    ListedExtension, LoadedExtension, LoadedExtensions, ScaffoldFile, ScaffoldPlan, SecretDecl,
+    SyncEntry, TrustDecider, VerifyReport,
     capability::{
         CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration,
         extension_secret_provider_id,
@@ -81,8 +83,9 @@ pub use request_construction::{
 pub use research::{
     CitationRef, CitationVerdictKind, CitedClaim, ClaimVerification, DepthProfile, FetchResponse,
     GapRecord, GapStatus, PassageId, PassageRecord, ReportSection, ResearchDefaultDepthKey,
-    ResearchError, ResearchFetchToolsKey, ResearchLaunch, ResearchListing, ResearchModelKey,
-    ResearchOutcome, ResearchParallelKey, ResearchRunRecord, ResearchSearchToolsKey,
+    ResearchEffortKey, ResearchError, ResearchFetchToolsKey, ResearchLaunch, ResearchListing,
+    ResearchModelKey, ResearchOutcome, ResearchParallelKey, ResearchRunRecord,
+    ResearchSearchToolsKey,
     ResearchUsageRecorder, RetainedPassage, SearchHit, SearchResponse, SourceKind, SourceRecord,
     SourceStatus, StructuredReport, VerificationReport,
 };
@@ -108,11 +111,13 @@ pub use skills::{SkillCatalog, SkillDiagnostic, SkillDocument, SkillSource, Skil
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use workflows::{
     WorkflowFile, WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsBackendKey,
-    WorkflowsDefaultModelKey, WorkflowsError, discover as discover_workflows,
-    ensure_trusted as ensure_workflow_trusted, read_source as read_workflow_source,
+    WorkflowsDefaultEffortKey, WorkflowsDefaultModelKey, WorkflowsError,
+    discover as discover_workflows, ensure_trusted as ensure_workflow_trusted,
+    read_source as read_workflow_source,
 };
 pub use tools::{
-    Action, Answer, AnswerError, Answerer, ApplyModelKey, ApprovalError, ApprovalMode,
+    Action, Answer, AnswerError, Answerer, ApplyEffortKey, ApplyModelKey, ApprovalError,
+    ApprovalMode,
     ApprovalModeKey, ApprovalPrompt, AskTool, AutoStudy, AutoStudyError, AutoStudyStore, BashTool,
     ChildReport, CommandAction,
     DecisionReviewer, EditMode,

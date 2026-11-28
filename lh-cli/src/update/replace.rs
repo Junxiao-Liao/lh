@@ -105,7 +105,7 @@ pub fn directory_size_bytes(path: &Path) -> u64 {
         return 0;
     }
     if meta.is_file() {
-        return meta.len();
+        return file_allocated_bytes(&meta);
     }
     if !meta.is_dir() {
         return 0;
@@ -117,6 +117,18 @@ pub fn directory_size_bytes(path: &Path) -> u64 {
         .filter_map(Result::ok)
         .map(|entry| directory_size_bytes(&entry.path()))
         .fold(0u64, u64::saturating_add)
+}
+
+#[cfg(unix)]
+fn file_allocated_bytes(meta: &fs::Metadata) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+
+    meta.blocks().saturating_mul(512)
+}
+
+#[cfg(not(unix))]
+fn file_allocated_bytes(meta: &fs::Metadata) -> u64 {
+    meta.len()
 }
 
 #[cfg(unix)]

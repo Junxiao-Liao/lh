@@ -9,7 +9,11 @@ use super::{
         build_global_search_items, build_hub_items, build_page_items, parse_csv,
     },
 };
-use crate::{composer::Editor, models::EffortSlider, selection::Selection};
+use crate::{
+    composer::Editor,
+    models::{ModelEffortCommit, ModelEffortPicker, ModelSlot, format_effort},
+    selection::Selection,
+};
 
 #[derive(Clone, Debug)]
 pub struct KeyRow {
@@ -17,6 +21,12 @@ pub struct KeyRow {
     pub value: String,
     pub source: Option<WriteScope>,
     pub options: Option<Vec<String>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigPane {
+    Rail,
+    Body,
 }
 
 #[derive(Clone, Debug)]
@@ -35,11 +45,7 @@ pub enum ConfigEdit {
         selection: Selection,
         filter_editor: Editor,
     },
-    Effort {
-        key: String,
-        label: String,
-        slider: EffortSlider,
-    },
+    ModelEffort(Box<ModelEffortPicker>),
     ExternalAgent(Box<ExternalAgentForm>),
     ConfirmRevoke(GrantEntry),
     ConfirmRemoveExternal {
@@ -55,13 +61,6 @@ pub enum ConfigOutcome {
         value: String,
         scope: WriteScope,
     },
-    WriteAndOpenModelPicker {
-        key: String,
-        value: String,
-        scope: WriteScope,
-        model_key: String,
-        model_label: String,
-    },
     WriteMany {
         entries: Vec<(String, String)>,
         scope: WriteScope,
@@ -74,10 +73,13 @@ pub enum ConfigOutcome {
         keys: Vec<String>,
         scope: WriteScope,
     },
+    ResetSlot {
+        slot: ModelSlot,
+        scope: WriteScope,
+    },
     Revoke(GrantEntry),
-    OpenModelPicker {
-        key: String,
-        label: String,
+    OpenModelSlot {
+        slot: ModelSlot,
         scope: WriteScope,
     },
     OpenLogin,
@@ -86,6 +88,8 @@ pub enum ConfigOutcome {
 
 pub struct ConfigSurface {
     pub route: ConfigRoute,
+    pub pane: ConfigPane,
+    pub rail_index: usize,
     pub target_scope: WriteScope,
     pub onboarding_entry_page: Option<ConfigPageId>,
     pub snapshot: ConfigSnapshot,
@@ -108,8 +112,15 @@ impl ConfigSurface {
         route: ConfigRoute,
         onboarding_entry_page: Option<ConfigPageId>,
     ) -> Self {
+        let (rail_index, pane) = match &route {
+            ConfigRoute::Hub => (0, ConfigPane::Rail),
+            ConfigRoute::Page(page) => (page_index(*page), ConfigPane::Body),
+            ConfigRoute::Extension(_) => (page_index(ConfigPageId::Extensions), ConfigPane::Body),
+        };
         let mut surface = Self {
             route,
+            pane,
+            rail_index,
             target_scope,
             onboarding_entry_page,
             snapshot,
@@ -130,17 +141,36 @@ impl ConfigSurface {
         self.rebuild_items(pos);
     }
 
+    pub fn active_rail_page(&self) -> ConfigPageId {
+        ConfigPageId::ALL
+            .get(self.rail_index)
+            .copied()
+            .unwrap_or(ConfigPageId::Models)
+    }
+
     pub fn toggle_scope(&mut self) {
         self.target_scope = match self.target_scope {
             WriteScope::Project => WriteScope::Global,
             WriteScope::Global => WriteScope::Project,
         };
+        if let Some(ConfigEdit::ModelEffort(picker)) = &mut self.edit {
+            picker.scope = self.target_scope;
+        }
+    }
+
+    pub fn open_model_effort(&mut self, picker: ModelEffortPicker) {
+        self.edit = Some(ConfigEdit::ModelEffort(Box::new(picker)));
     }
 
     pub fn breadcrumb(&self) -> String {
         match &self.route {
             ConfigRoute::Hub => "Config".to_owned(),
-            ConfigRoute::Page(page) => format!("Config › {}", page.title()),
+            ConfigRoute::Page(page) => match &self.edit {
+                Some(ConfigEdit::ModelEffort(picker)) => {
+                    format!("Config › {} › {}", page.title(), picker.slot.label())
+                }
+                _ => format!("Config › {}", page.title()),
+            },
             ConfigRoute::Extension(name) => format!("Config › Extensions › {name}"),
         }
     }
@@ -179,7 +209,18 @@ impl ConfigSurface {
     pub fn move_up(&mut self) {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_up(),
+            Some(ConfigEdit::ModelEffort(picker)) => picker.move_up(),
             Some(_) => {}
+            None if self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty() => {
+                let count = ConfigPageId::ALL.len();
+                self.rail_index = self.rail_index.checked_sub(1).unwrap_or(count - 1);
+                if matches!(self.route, ConfigRoute::Page(_)) {
+                    self.route = ConfigRoute::Page(self.active_rail_page());
+                    self.rebuild_items(0);
+                } else {
+                    self.sync_hub_selection_to_rail();
+                }
+            }
             None => {
                 self.selection.move_up();
                 self.skip_headers_backward();
@@ -190,7 +231,17 @@ impl ConfigSurface {
     pub fn move_down(&mut self) {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_down(),
+            Some(ConfigEdit::ModelEffort(picker)) => picker.move_down(),
             Some(_) => {}
+            None if self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty() => {
+                self.rail_index = (self.rail_index + 1) % ConfigPageId::ALL.len();
+                if matches!(self.route, ConfigRoute::Page(_)) {
+                    self.route = ConfigRoute::Page(self.active_rail_page());
+                    self.rebuild_items(0);
+                } else {
+                    self.sync_hub_selection_to_rail();
+                }
+            }
             None => {
                 self.selection.move_down();
                 self.skip_headers_forward();
@@ -201,7 +252,17 @@ impl ConfigSurface {
     pub fn move_page_up(&mut self) {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_page_up(8),
+            Some(ConfigEdit::ModelEffort(picker)) => picker.move_page_up(),
             Some(_) => {}
+            None if self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty() => {
+                self.rail_index = 0;
+                if matches!(self.route, ConfigRoute::Page(_)) {
+                    self.route = ConfigRoute::Page(self.active_rail_page());
+                    self.rebuild_items(0);
+                } else {
+                    self.sync_hub_selection_to_rail();
+                }
+            }
             None => {
                 self.selection.move_page_up(8);
                 if self.selection.selected_position() == 0 {
@@ -216,7 +277,17 @@ impl ConfigSurface {
     pub fn move_page_down(&mut self) {
         match &mut self.edit {
             Some(ConfigEdit::Choice { selection, .. }) => selection.move_page_down(8),
+            Some(ConfigEdit::ModelEffort(picker)) => picker.move_page_down(),
             Some(_) => {}
+            None if self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty() => {
+                self.rail_index = ConfigPageId::ALL.len().saturating_sub(1);
+                if matches!(self.route, ConfigRoute::Page(_)) {
+                    self.route = ConfigRoute::Page(self.active_rail_page());
+                    self.rebuild_items(0);
+                } else {
+                    self.sync_hub_selection_to_rail();
+                }
+            }
             None => {
                 self.selection.move_page_down(8);
                 let last = self.selection.len().saturating_sub(1);
@@ -226,6 +297,53 @@ impl ConfigSurface {
                     self.skip_headers_forward();
                 }
             }
+        }
+    }
+
+    pub fn step_left(&mut self) {
+        match &mut self.edit {
+            Some(ConfigEdit::ModelEffort(picker)) => picker.step_effort_left(),
+            Some(_) => {}
+            None => {
+                if self.pane == ConfigPane::Body
+                    && matches!(self.route, ConfigRoute::Page(_))
+                    && self.filter_editor.is_empty()
+                {
+                    self.pane = ConfigPane::Rail;
+                }
+            }
+        }
+    }
+
+    pub fn step_right(&mut self) {
+        match &mut self.edit {
+            Some(ConfigEdit::ModelEffort(picker)) => picker.step_effort_right(),
+            Some(_) => {}
+            None => {
+                if self.pane == ConfigPane::Rail {
+                    let page = self.active_rail_page();
+                    self.route = ConfigRoute::Page(page);
+                    self.pane = ConfigPane::Body;
+                    self.filter_editor.clear();
+                    self.rebuild_items(0);
+                }
+            }
+        }
+    }
+
+    pub fn focus_rail(&mut self) {
+        if self.edit.is_none() {
+            self.pane = ConfigPane::Rail;
+        }
+    }
+
+    pub fn focus_body(&mut self) {
+        if self.edit.is_none() {
+            if self.route == ConfigRoute::Hub {
+                self.route = ConfigRoute::Page(self.active_rail_page());
+                self.rebuild_items(0);
+            }
+            self.pane = ConfigPane::Body;
         }
     }
 
@@ -274,7 +392,13 @@ impl ConfigSurface {
             }) => {
                 selection.set_filter(&filter_editor.text());
             }
-            Some(ConfigEdit::Effort { slider, .. }) => slider.sync_from_editor(),
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                if picker.numeric_mode {
+                    picker.sync_effort_from_editor();
+                } else {
+                    picker.sync_filter();
+                }
+            }
             None => {
                 self.rebuild_items(0);
             }
@@ -285,19 +409,52 @@ impl ConfigSurface {
     pub fn activate_selected(&mut self) -> ConfigOutcome {
         self.message = None;
         self.message_is_error = false;
+        if self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty() {
+            let page = self.active_rail_page();
+            self.route = ConfigRoute::Page(page);
+            self.pane = ConfigPane::Body;
+            self.filter_editor.clear();
+            self.rebuild_items(0);
+            return ConfigOutcome::None;
+        }
         let Some(item) = self.selected_item().cloned() else {
             return ConfigOutcome::None;
         };
-        match item.action {
+        self.execute_action(item.action)
+    }
+
+    pub fn toggle_selected_space(&mut self) -> ConfigOutcome {
+        if self.edit.is_some()
+            || (self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty())
+        {
+            return ConfigOutcome::None;
+        }
+        let Some(item) = self.selected_item().cloned() else {
+            return ConfigOutcome::None;
+        };
+        let action = item.space_action.unwrap_or(item.action);
+        match action {
+            ConfigItemAction::ToggleBool { .. }
+            | ConfigItemAction::ToggleAcpAgent { .. }
+            | ConfigItemAction::ToggleToolInList { .. } => self.execute_action(action),
+            _ => ConfigOutcome::None,
+        }
+    }
+
+    fn execute_action(&mut self, action: ConfigItemAction) -> ConfigOutcome {
+        match action {
             ConfigItemAction::SectionHeader | ConfigItemAction::InfoOnly => ConfigOutcome::None,
             ConfigItemAction::OpenPage(page) => {
                 self.route = ConfigRoute::Page(page);
+                self.rail_index = page_index(page);
+                self.pane = ConfigPane::Body;
                 self.filter_editor.clear();
                 self.rebuild_items(0);
                 ConfigOutcome::None
             }
             ConfigItemAction::OpenExtension(name) => {
                 self.route = ConfigRoute::Extension(name);
+                self.pane = ConfigPane::Body;
                 self.filter_editor.clear();
                 self.rebuild_items(0);
                 ConfigOutcome::None
@@ -306,6 +463,11 @@ impl ConfigSurface {
             ConfigItemAction::ToggleBool { key, current } => ConfigOutcome::Write {
                 key,
                 value: if current { "false" } else { "true" }.to_owned(),
+                scope: self.target_scope,
+            },
+            ConfigItemAction::ToggleAcpAgent { name, enabled } => ConfigOutcome::Write {
+                key: format!("subagents.external.{name}.enabled"),
+                value: if enabled { "false" } else { "true" }.to_owned(),
                 scope: self.target_scope,
             },
             ConfigItemAction::PickChoice {
@@ -326,38 +488,10 @@ impl ConfigSurface {
                 });
                 ConfigOutcome::None
             }
-            ConfigItemAction::PickModel { key, label } => ConfigOutcome::OpenModelPicker {
-                key,
-                label,
+            ConfigItemAction::PickModelSlot(slot) => ConfigOutcome::OpenModelSlot {
+                slot,
                 scope: self.target_scope,
             },
-            ConfigItemAction::EditEffort {
-                key,
-                label,
-                model_key,
-            } => {
-                let current = self.key_value(&key).parse::<f64>().unwrap_or(0.0);
-                let model_ref = self.key_value(model_key);
-                let model_name = (!model_ref.is_empty()).then_some(model_ref.clone());
-                let levels = self
-                    .snapshot
-                    .model_levels
-                    .get(&model_ref)
-                    .cloned()
-                    .unwrap_or_else(|| {
-                        if model_ref.is_empty() {
-                            Vec::new()
-                        } else {
-                            lh_core::infer_thinking(&model_ref, None).0
-                        }
-                    });
-                self.edit = Some(ConfigEdit::Effort {
-                    key,
-                    label,
-                    slider: EffortSlider::new(current, model_name, levels),
-                });
-                ConfigOutcome::None
-            }
             ConfigItemAction::EditText { key, label } => {
                 let mut editor = Editor::new();
                 editor.set_text(&self.key_value(&key));
@@ -412,13 +546,24 @@ impl ConfigSurface {
     }
 
     pub fn reset_selected(&mut self) -> ConfigOutcome {
-        if self.edit.is_some() {
+        if self.edit.is_some()
+            || (self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty())
+        {
             return ConfigOutcome::None;
         }
-        let Some(key) = self
-            .selected_item()
-            .and_then(|item| item.reset_key.clone())
-        else {
+        let Some(item) = self.selected_item().cloned() else {
+            return ConfigOutcome::None;
+        };
+        if let ConfigItemAction::PickModelSlot(slot) = item.action {
+            if slot == ModelSlot::Primary {
+                return ConfigOutcome::None;
+            }
+            return ConfigOutcome::ResetSlot {
+                slot,
+                scope: self.target_scope,
+            };
+        }
+        let Some(key) = item.reset_key else {
             return ConfigOutcome::None;
         };
         ConfigOutcome::Reset {
@@ -441,8 +586,12 @@ impl ConfigSurface {
                 filter_editor.insert(&cleaned);
                 selection.set_filter(&filter_editor.text());
             }
-            Some(ConfigEdit::Effort { slider, .. }) => {
-                slider.input_text(&cleaned);
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                if picker.numeric_mode {
+                    picker.effort_input(&cleaned);
+                } else {
+                    picker.filter_input(&cleaned);
+                }
             }
             Some(ConfigEdit::ExternalAgent(form)) => {
                 form.input(&cleaned);
@@ -464,8 +613,12 @@ impl ConfigSurface {
                 filter_editor.backspace();
                 selection.set_filter(&filter_editor.text());
             }
-            Some(ConfigEdit::Effort { slider, .. }) => {
-                slider.backspace();
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                if picker.numeric_mode {
+                    picker.effort_backspace();
+                } else {
+                    picker.filter_backspace();
+                }
             }
             Some(ConfigEdit::ExternalAgent(form)) => {
                 form.backspace();
@@ -480,7 +633,13 @@ impl ConfigSurface {
                 Some(editor)
             }
             Some(ConfigEdit::Choice { filter_editor, .. }) => Some(filter_editor),
-            Some(ConfigEdit::Effort { slider, .. }) => Some(&slider.editor),
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                if picker.numeric_mode {
+                    Some(&picker.effort_editor)
+                } else {
+                    Some(&picker.search_editor)
+                }
+            }
             Some(ConfigEdit::ExternalAgent(form)) => Some(form.active_editor()),
             Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
                 None
@@ -495,19 +654,18 @@ impl ConfigSurface {
                 Some(editor)
             }
             Some(ConfigEdit::Choice { filter_editor, .. }) => Some(filter_editor),
-            Some(ConfigEdit::Effort { slider, .. }) => Some(&mut slider.editor),
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                if picker.numeric_mode {
+                    Some(&mut picker.effort_editor)
+                } else {
+                    Some(&mut picker.search_editor)
+                }
+            }
             Some(ConfigEdit::ExternalAgent(form)) => Some(form.active_editor_mut()),
             Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
                 None
             }
             None => Some(&mut self.filter_editor),
-        }
-    }
-
-    pub fn active_slider_mut(&mut self) -> Option<&mut EffortSlider> {
-        match &mut self.edit {
-            Some(ConfigEdit::Effort { slider, .. }) => Some(slider),
-            _ => None,
         }
     }
 
@@ -546,26 +704,33 @@ impl ConfigSurface {
                     });
                     return ConfigOutcome::None;
                 };
-                if key == "edit.mode" && value == "lazy" {
-                    ConfigOutcome::WriteAndOpenModelPicker {
-                        key,
-                        value,
-                        scope: self.target_scope,
-                        model_key: "edit.apply_model".to_owned(),
-                        model_label: "Fast edit apply model".to_owned(),
-                    }
-                } else {
-                    ConfigOutcome::Write {
-                        key,
-                        value,
-                        scope: self.target_scope,
-                    }
+                ConfigOutcome::Write {
+                    key,
+                    value,
+                    scope: self.target_scope,
                 }
             }
-            Some(ConfigEdit::Effort { key, slider, .. }) => ConfigOutcome::Write {
-                key,
-                value: slider.value_string(),
-                scope: self.target_scope,
+            Some(ConfigEdit::ModelEffort(picker)) => match picker.commit() {
+                Some(ModelEffortCommit::Inherit { slot }) => ConfigOutcome::ResetSlot {
+                    slot,
+                    scope: picker.scope,
+                },
+                Some(ModelEffortCommit::Set {
+                    slot,
+                    model,
+                    effort,
+                    ..
+                }) => ConfigOutcome::WriteMany {
+                    entries: vec![
+                        (slot.model_key().to_owned(), model),
+                        (slot.effort_key().to_owned(), format_effort(effort)),
+                    ],
+                    scope: picker.scope,
+                },
+                None => {
+                    self.edit = Some(ConfigEdit::ModelEffort(picker));
+                    ConfigOutcome::None
+                }
             },
             Some(ConfigEdit::ExternalAgent(mut form)) => match form.advance() {
                 Some(spec) => ConfigOutcome::WriteMany {
@@ -580,6 +745,7 @@ impl ConfigSurface {
             Some(ConfigEdit::ConfirmRevoke(entry)) => ConfigOutcome::Revoke(entry),
             Some(ConfigEdit::ConfirmRemoveExternal { name }) => ConfigOutcome::ResetMany {
                 keys: vec![
+                    format!("subagents.external.{name}.enabled"),
                     format!("subagents.external.{name}.command"),
                     format!("subagents.external.{name}.args"),
                     format!("subagents.external.{name}.env"),
@@ -592,6 +758,10 @@ impl ConfigSurface {
     }
 
     pub fn cancel(&mut self) -> ConfigOutcome {
+        self.cancel_with_split(false)
+    }
+
+    pub fn cancel_with_split(&mut self, is_split: bool) -> ConfigOutcome {
         if let Some(ConfigEdit::ExternalAgent(mut form)) = self.edit.take() {
             if !form.step_back() {
                 self.edit = Some(ConfigEdit::ExternalAgent(form));
@@ -608,6 +778,7 @@ impl ConfigSurface {
         match &self.route {
             ConfigRoute::Extension(_) => {
                 self.route = ConfigRoute::Page(ConfigPageId::Extensions);
+                self.pane = ConfigPane::Body;
                 self.rebuild_items(0);
                 ConfigOutcome::None
             }
@@ -615,9 +786,19 @@ impl ConfigSurface {
                 if self.onboarding_entry_page == Some(*page) {
                     return ConfigOutcome::Close;
                 }
-                self.route = ConfigRoute::Hub;
-                self.rebuild_items(0);
-                ConfigOutcome::None
+                if is_split {
+                    if self.pane == ConfigPane::Body {
+                        self.pane = ConfigPane::Rail;
+                        ConfigOutcome::None
+                    } else {
+                        ConfigOutcome::Close
+                    }
+                } else {
+                    self.route = ConfigRoute::Hub;
+                    self.pane = ConfigPane::Rail;
+                    self.rebuild_items(0);
+                    ConfigOutcome::None
+                }
             }
             ConfigRoute::Hub => ConfigOutcome::Close,
         }
@@ -666,13 +847,45 @@ impl ConfigSurface {
         self.selection = selection;
         self.skip_headers_forward();
     }
+
+    fn sync_hub_selection_to_rail(&mut self) {
+        if self.route != ConfigRoute::Hub {
+            return;
+        }
+        let target_page = self.active_rail_page();
+        if let Some(pos) = self
+            .selection
+            .visible()
+            .iter()
+            .position(|(idx, _)| {
+                self.items
+                    .get(*idx)
+                    .is_some_and(|item| matches!(item.action, ConfigItemAction::OpenPage(p) if p == target_page))
+            })
+        {
+            self.selection.select_position(pos);
+        }
+    }
+}
+
+fn page_index(page: ConfigPageId) -> usize {
+    ConfigPageId::ALL
+        .iter()
+        .position(|candidate| *candidate == page)
+        .unwrap_or(0)
 }
 
 fn external_agent_entries(spec: ExternalAgentSpec) -> Vec<(String, String)> {
-    let mut entries = vec![(
-        format!("subagents.external.{}.command", spec.name),
-        spec.command,
-    )];
+    let mut entries = vec![
+        (
+            format!("subagents.external.{}.enabled", spec.name),
+            "true".to_owned(),
+        ),
+        (
+            format!("subagents.external.{}.command", spec.name),
+            spec.command,
+        ),
+    ];
     if let Some(args) = spec.args {
         entries.push((format!("subagents.external.{}.args", spec.name), args));
     }

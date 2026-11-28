@@ -33,7 +33,7 @@ impl ExternalEntry {
     }
 }
 
-pub fn external_entries(configuration: &Configuration) -> Vec<ExternalEntry> {
+pub fn all_external_entries(configuration: &Configuration) -> Vec<(ExternalEntry, bool)> {
     let mut fields: BTreeMap<&str, BTreeMap<&str, &str>> = BTreeMap::new();
     for (key, text, _) in configuration.resolved_under(EXTERNAL_PREFIX) {
         let Some(rest) = key.strip_prefix(EXTERNAL_PREFIX) else {
@@ -54,7 +54,10 @@ pub fn external_entries(configuration: &Configuration) -> Vec<ExternalEntry> {
             if command.is_empty() {
                 return None;
             }
-            Some(ExternalEntry {
+            let enabled = !entry_fields
+                .get("enabled")
+                .is_some_and(|value| value.trim().eq_ignore_ascii_case("false"));
+            let entry = ExternalEntry {
                 name: name.to_owned(),
                 description: entry_fields
                     .get("description")
@@ -70,8 +73,16 @@ pub fn external_entries(configuration: &Configuration) -> Vec<ExternalEntry> {
                     .get("env")
                     .and_then(|text| parse_env(text))
                     .unwrap_or_default(),
-            })
+            };
+            Some((entry, enabled))
         })
+        .collect()
+}
+
+pub fn external_entries(configuration: &Configuration) -> Vec<ExternalEntry> {
+    all_external_entries(configuration)
+        .into_iter()
+        .filter_map(|(entry, enabled)| enabled.then_some(entry))
         .collect()
 }
 

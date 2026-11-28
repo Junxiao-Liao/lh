@@ -1,10 +1,3 @@
-use lh_core::WriteScope;
-
-use super::{
-    effort_slider::{EffortSlider, format_effort},
-    picker::PickerContinuation,
-};
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EffortPreset {
     pub name: &'static str,
@@ -22,57 +15,7 @@ pub const EFFORT_PRESETS: &[EffortPreset] = &[
     EffortPreset { name: "max", value: "1" },
 ];
 
-pub struct EffortPicker {
-    pub key: String,
-    pub slider: EffortSlider,
-    pub scope: WriteScope,
-    pub continuation: PickerContinuation,
-}
-
-impl EffortPicker {
-    pub fn new(
-        key: String,
-        current: f64,
-        model_name: Option<String>,
-        model_levels: Vec<String>,
-        scope: WriteScope,
-        continuation: PickerContinuation,
-    ) -> Self {
-        Self {
-            key,
-            slider: EffortSlider::new(current, model_name, model_levels),
-            scope,
-            continuation,
-        }
-    }
-
-    pub fn title(&self) -> &'static str {
-        if self.key == "approval.reviewer.effort" {
-            "reviewer reasoning effort"
-        } else {
-            "reasoning effort"
-        }
-    }
-
-    pub fn toggle_scope(&mut self) {
-        self.scope = match self.scope {
-            WriteScope::Project => WriteScope::Global,
-            WriteScope::Global => WriteScope::Project,
-        };
-    }
-
-    pub fn selected_value(&self) -> (String, String) {
-        let value = self.slider.value_string();
-        let label = self
-            .slider
-            .mapped_level()
-            .unwrap_or_else(|| self.slider.summary_band())
-            .to_owned();
-        (label, value)
-    }
-}
-
-pub fn parse_effort_arg(raw: &str) -> Option<(String, String)> {
+pub fn parse_effort(raw: &str) -> Option<(String, String)> {
     let trimmed = raw.trim().to_ascii_lowercase();
     if let Some(preset) = EFFORT_PRESETS.iter().find(|preset| preset.name == trimmed) {
         return Some((preset.name.to_owned(), preset.value.to_owned()));
@@ -83,6 +26,10 @@ pub fn parse_effort_arg(raw: &str) -> Option<(String, String)> {
         return Some((effort_label(parsed).to_owned(), formatted));
     }
     None
+}
+
+pub fn parse_effort_arg(raw: &str) -> Option<(String, String)> {
+    parse_effort(raw)
 }
 
 pub fn effort_label(thinking: f64) -> &'static str {
@@ -96,5 +43,51 @@ pub fn effort_label(thinking: f64) -> &'static str {
         "high"
     } else {
         "max"
+    }
+}
+
+pub fn clamp_effort(value: f64) -> f64 {
+    if !value.is_finite() {
+        return 0.0;
+    }
+    let clamped = value.clamp(0.0, 1.0);
+    (clamped * 100.0).round() / 100.0
+}
+
+pub fn format_effort(value: f64) -> String {
+    let clamped = clamp_effort(value);
+    if (clamped - 0.0).abs() < 0.001 {
+        "0".to_owned()
+    } else if (clamped - 1.0).abs() < 0.001 {
+        "1".to_owned()
+    } else {
+        let s = format!("{clamped:.2}");
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+}
+
+pub fn level_to_effort_value(level: &str, levels: &[String]) -> Option<f64> {
+    if level.eq_ignore_ascii_case("off") || level.eq_ignore_ascii_case("none") {
+        return Some(0.0);
+    }
+    let index = levels
+        .iter()
+        .position(|candidate| candidate.eq_ignore_ascii_case(level))?;
+    Some(index_to_effort_value(index + 1, levels))
+}
+
+pub fn index_to_effort_value(option_index: usize, levels: &[String]) -> f64 {
+    if option_index == 0 || levels.is_empty() {
+        return 0.0;
+    }
+    let level_idx = (option_index - 1).min(levels.len() - 1);
+    let last = levels.len() - 1;
+    if last == 0 {
+        return 1.0;
+    }
+    if level_idx == 0 {
+        clamp_effort((0.25 / last as f64).max(0.01))
+    } else {
+        clamp_effort(level_idx as f64 / last as f64)
     }
 }

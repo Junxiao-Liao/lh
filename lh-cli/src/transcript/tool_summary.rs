@@ -9,7 +9,11 @@ use super::{
     rendered_line::RenderedLine,
     strings::{BACKGROUND, FULL_OUTPUT, RUNNING},
 };
-use crate::{diff, theme::Theme};
+use crate::{
+    diff,
+    theme::Theme,
+    ui::glyphs::{CONTENT_GUTTER, EMPTY_GUTTER},
+};
 
 const MAX_FULL_OUTPUT_LINES: usize = 80;
 const RUNNING_TAIL_BRIEF: usize = 3;
@@ -71,10 +75,13 @@ pub fn render_tool(
                 .collect();
             for line in tail_lines {
                 lines.push(RenderedLine::plain(
-                    Line::from(Span::styled(
-                        format!("  {}", truncate(line, width.saturating_sub(2))),
-                        Style::default().fg(theme.text_faint),
-                    )),
+                    Line::from(vec![
+                        Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
+                        Span::styled(
+                            truncate(line, width.saturating_sub(2)),
+                            Style::default().fg(theme.text_faint),
+                        ),
+                    ]),
                     line.to_owned(),
                     2,
                     None,
@@ -91,7 +98,10 @@ pub fn render_tool(
                 let rendered_diff = diff::render(&parsed, width.saturating_sub(2).max(12), theme);
                 let raw_lines: Vec<&str> = output_text.lines().collect();
                 for (index, diff_line) in rendered_diff.into_iter().take(MAX_FULL_OUTPUT_LINES).enumerate() {
-                    let mut spans = vec![Span::styled("  ", Style::default())];
+                    let mut spans = vec![Span::styled(
+                        CONTENT_GUTTER,
+                        Style::default().fg(theme.text_faint),
+                    )];
                     spans.extend(diff_line.spans);
                     let src = raw_lines.get(index).copied().unwrap_or("").to_owned();
                     lines.push(RenderedLine::plain(Line::from(spans), src, 2, None));
@@ -102,10 +112,16 @@ pub fn render_tool(
                 for raw in &raw_lines[..shown] {
                     for (segment, join) in wrap_with_joins(raw, width.saturating_sub(2).max(8)) {
                         lines.push(RenderedLine::plain(
-                            Line::from(Span::styled(
-                                format!("  {segment}"),
-                                Style::default().fg(theme.text_muted),
-                            )),
+                            Line::from(vec![
+                                Span::styled(
+                                    CONTENT_GUTTER,
+                                    Style::default().fg(theme.text_faint),
+                                ),
+                                Span::styled(
+                                    segment.clone(),
+                                    Style::default().fg(theme.text_muted),
+                                ),
+                            ]),
                             segment,
                             2,
                             join,
@@ -116,7 +132,7 @@ pub fn render_tool(
                     let hidden = raw_lines.len() - shown;
                     lines.push(RenderedLine::plain(
                         Line::from(Span::styled(
-                            format!("  … {hidden} more lines"),
+                            format!("{EMPTY_GUTTER}… {hidden} more lines"),
                             Style::default().fg(theme.text_faint),
                         )),
                         String::new(),
@@ -130,7 +146,7 @@ pub fn render_tool(
             lines.push(RenderedLine::plain(
                 Line::from(Span::styled(
                     truncate(
-                        &format!("  {}", rust_i18n::t!(FULL_OUTPUT, path = path)),
+                        &format!("{EMPTY_GUTTER}{}", rust_i18n::t!(FULL_OUTPUT, path = path)),
                         width,
                     ),
                     Style::default().fg(theme.text_faint),

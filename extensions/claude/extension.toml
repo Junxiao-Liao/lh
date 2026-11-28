@@ -1,0 +1,14 @@
+name = "claude"
+version = "0.1.0"
+description = "Claude Code coding agent over ACP"
+entry = "main.lua"
+primitives = []
+kinds = []
+
+[acp_agent]
+name = "claude"
+command = "claude-agent-acp"
+args = []
+description = "Claude Code coding agent over ACP"
+install_hint = "npm install -g @agentclientprotocol/claude-agent-acp (or standalone claude-agent-acp release)"
+default_enabled = false

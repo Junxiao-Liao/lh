@@ -1,6 +1,10 @@
 use lh_core::WriteScope;
 
-use crate::{config::GrantEntry, login::CustomProviderSpec, models::ModelPickerTarget};
+use crate::{
+    config::GrantEntry,
+    login::CustomProviderSpec,
+    models::{ModelPickerTarget, ModelSlot},
+};
 
 #[derive(Clone, Debug)]
 pub enum Effect {
@@ -13,10 +17,12 @@ pub enum Effect {
     WriteConfig { key: String, value: String, scope: WriteScope },
     WriteConfigMany { entries: Vec<(String, String)>, scope: WriteScope },
     WriteSetting { key: String, value: String, scope: WriteScope },
+    WriteSettingMany { entries: Vec<(String, String)>, scope: WriteScope },
     DismissAutoStudy,
     LoadMemoryPresence { session: String },
     ResetConfig { key: String, scope: WriteScope },
     ResetConfigMany { keys: Vec<String>, scope: WriteScope },
+    ResetSettingMany { keys: Vec<String>, scope: WriteScope },
     RevokeGrant(GrantEntry),
     StoreApiKey { provider: String, key: String },
     RemoveCredential { provider: String, method: String },
@@ -28,17 +34,23 @@ pub enum Effect {
         target: ModelPickerTarget,
         provider_filter: Option<String>,
         scope: WriteScope,
+        focus_effort: bool,
     },
-    OpenEffortPicker {
-        key: String,
-        model_override: Option<String>,
+    LoadConfigModelSlot {
+        slot: ModelSlot,
         scope: WriteScope,
-        continuation: crate::models::PickerContinuation,
+    },
+    LoadOnboardingModels {
+        scope: WriteScope,
     },
     LoadSessions,
     LoadConfig(Option<super::state::ConfigOpenTarget>),
     LoadTree { session: String },
-    Rewind { session: String, ordinal: lh_core::EntryOrdinal },
+    Rewind {
+        session: String,
+        ordinal: Option<lh_core::EntryOrdinal>,
+        prefill: Option<String>,
+    },
     LoadPlan { session: String },
     WritePlan { session: String, entries: Vec<lh_core::PlanEntry> },
     SideRequest {

@@ -11,7 +11,10 @@ use super::{
     rendered_line::RenderedLine,
     tool_summary::render_tool,
 };
-use crate::theme::Theme;
+use crate::{
+    theme::Theme,
+    ui::glyphs::{COLLAPSED, CONTENT_GUTTER, EXPANDED, FOCUS_GUTTER, HAIRLINE},
+};
 
 const MAX_CACHE_ENTRIES: usize = 2048;
 
@@ -126,7 +129,7 @@ fn render_block(
             let mut lines = Vec::new();
             let avail = width.saturating_sub(2).max(8);
             for (index, (segment, join)) in wrap_with_joins(text, avail).into_iter().enumerate() {
-                let prefix = if index == 0 { "› " } else { "  " };
+                let prefix = if index == 0 { FOCUS_GUTTER } else { "  " };
                 let line = Line::from(vec![
                     Span::styled(
                         prefix,
@@ -186,16 +189,28 @@ fn render_block(
             let mut lines = Vec::new();
             match visibility {
                 SystemVisibility::CompactionDivider => {
-                    let divider =
-                        "── above compacted into summary · not sent verbatim to model ──";
+                    let divider = format!(
+                        "{h}{h}{h} compacted · above summarized {h}{h}{h}",
+                        h = HAIRLINE
+                    );
+                    let display = truncate(&divider, width);
+                    let spans = if let Some((left, rest)) =
+                        display.split_once(" compacted · above summarized ")
+                    {
+                        vec![
+                            Span::styled(left.to_owned(), Style::default().fg(theme.border)),
+                            Span::styled(
+                                " compacted · above summarized ",
+                                Style::default().fg(theme.text_muted),
+                            ),
+                            Span::styled(rest.to_owned(), Style::default().fg(theme.border)),
+                        ]
+                    } else {
+                        vec![Span::styled(display, Style::default().fg(theme.text_muted))]
+                    };
                     lines.push(RenderedLine::plain(
-                        Line::from(Span::styled(
-                            truncate(divider, width),
-                            Style::default()
-                                .fg(theme.warning)
-                                .add_modifier(Modifier::BOLD),
-                        )),
-                        divider.to_owned(),
+                        Line::from(spans),
+                        divider,
                         0,
                         None,
                     ));
@@ -295,7 +310,7 @@ fn render_thinking(
         "[not resent to model]"
     };
     if brief_mode {
-        let summary = format!("· thought ({line_count} lines · ctrl+o full) {ctx_tag}");
+        let summary = format!("{COLLAPSED}thought ({line_count} lines · ctrl+o full) {ctx_tag}");
         return vec![RenderedLine::plain(
             Line::from(Span::styled(
                 truncate(&summary, width),
@@ -308,7 +323,7 @@ fn render_thinking(
             None,
         )];
     }
-    let header = format!("· thinking {ctx_tag}");
+    let header = format!("{EXPANDED}thinking {ctx_tag}");
     let mut lines = vec![RenderedLine::plain(
         Line::from(Span::styled(
             truncate(&header, width),
@@ -323,7 +338,7 @@ fn render_thinking(
     let avail = width.saturating_sub(2).max(8);
     for (segment, join) in wrap_with_joins(thinking, avail) {
         let line = Line::from(vec![
-            Span::styled("│ ", Style::default().fg(theme.border)),
+            Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
             Span::styled(
                 segment.clone(),
                 Style::default()

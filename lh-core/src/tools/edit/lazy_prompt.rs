@@ -4,7 +4,13 @@ use crate::provider::{ModelMessage, ModelRequest};
 
 use super::strings::{EDIT_APPLY_SYSTEM, EDIT_APPLY_USER};
 
-pub fn request(model: &str, path: &str, original: &str, skeleton: &str) -> ModelRequest {
+pub fn request(
+    model: &str,
+    path: &str,
+    original: &str,
+    skeleton: &str,
+    thinking: f64,
+) -> ModelRequest {
     ModelRequest {
         model: model.to_owned(),
         system: vec![t!(EDIT_APPLY_SYSTEM).to_string()],
@@ -18,7 +24,7 @@ pub fn request(model: &str, path: &str, original: &str, skeleton: &str) -> Model
             .to_string(),
         }],
         tools: Vec::new(),
-        thinking: 0.0,
+        thinking,
         ..Default::default()
     }
 }

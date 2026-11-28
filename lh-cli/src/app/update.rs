@@ -289,52 +289,110 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
         EngineMessage::ModelsLoaded {
             target,
             scope,
+            focus_effort,
             catalog,
         } => {
+            let slot = target.slot();
             let active_model = match &state.overlay {
-                Some(Overlay::ModelPicker(existing)) => existing.active_model.clone(),
-                _ => state
+                Some(Overlay::ModelEffort(existing)) => existing.active_model.clone(),
+                _ => match slot {
+                    crate::models::ModelSlot::Primary => state
+                        .active_session()
+                        .map(|session| session.model.clone())
+                        .filter(|model| model != "no model" && !model.is_empty()),
+                    crate::models::ModelSlot::Reviewer => state.reviewer_model.clone(),
+                    _ => None,
+                },
+            };
+            let inherited_summary = slot.parent().and_then(|_| {
+                state
                     .active_session()
                     .map(|session| session.model.clone())
-                    .filter(|model| model != "no model" && !model.is_empty()),
-            };
+                    .filter(|model| model != "no model" && !model.is_empty())
+                    .map(|m| {
+                        format!(
+                            "{} · {}",
+                            crate::models::short_model_name(&m),
+                            crate::models::effort_label(state.thinking)
+                        )
+                    })
+            });
             let (existing_filter, existing_scope) = match &state.overlay {
-                Some(Overlay::ModelPicker(existing)) => (
-                    existing.search_editor.text(),
-                    Some(existing.scope),
-                ),
+                Some(Overlay::ModelEffort(existing)) => {
+                    (existing.search_editor.text(), Some(existing.scope))
+                }
                 _ => (String::new(), None),
             };
-            let mut picker = crate::models::ModelPicker::new(
-                target,
+            let auto_mode_skip = matches!(target, ModelPickerTarget::AutoModeReviewer);
+            let focus = if focus_effort {
+                crate::models::ModelEffortFocus::Effort
+            } else {
+                crate::models::ModelEffortFocus::Models
+            };
+            let mut picker = crate::models::ModelEffortPicker::new(
+                slot,
                 active_model,
+                inherited_summary,
+                state.thinking,
                 catalog.providers,
                 catalog.warnings,
                 catalog.entries,
                 existing_scope.unwrap_or(scope),
+                focus,
+                target.continuation(),
             );
+            picker.auto_mode_skip = auto_mode_skip;
             if !existing_filter.is_empty() {
-                picker.set_filter(&existing_filter);
+                picker.filter_input(&existing_filter);
             }
-            state.overlay = Some(Overlay::ModelPicker(picker));
+            state.overlay = Some(Overlay::ModelEffort(Box::new(picker)));
             Vec::new()
         }
-        EngineMessage::EffortPickerLoaded {
-            key,
-            current,
-            model_name,
-            model_levels,
+        EngineMessage::ConfigModelSlotLoaded {
+            slot,
             scope,
-            continuation,
+            catalog,
         } => {
-            state.overlay = Some(Overlay::EffortPicker(crate::models::EffortPicker::new(
-                key,
-                current,
-                model_name,
-                model_levels,
-                scope,
-                continuation,
-            )));
+            if let Some(Overlay::Config(surface)) = &mut state.overlay
+                && let Some(crate::config::ConfigEdit::ModelEffort(picker)) = &mut surface.edit
+                && picker.slot == slot
+            {
+                picker.scope = scope;
+                picker.set_catalog(catalog.providers, catalog.warnings, catalog.entries);
+            }
+            Vec::new()
+        }
+        EngineMessage::OnboardingModelsLoaded { scope, catalog } => {
+            let active_model = state
+                .active_session()
+                .map(|s| s.model.clone())
+                .filter(|m| !m.is_empty() && m != "no model");
+            let thinking = state.thinking;
+            if let Some(Overlay::Onboarding(flow)) = &mut state.overlay {
+                if let Some(picker) = &mut flow.model_picker {
+                    picker.scope = scope;
+                    picker.set_catalog(catalog.providers, catalog.warnings, catalog.entries);
+                } else {
+                    flow.set_model_picker(crate::models::ModelEffortPicker::new(
+                        crate::models::ModelSlot::Primary,
+                        active_model,
+                        None,
+                        thinking,
+                        catalog.providers,
+                        catalog.warnings,
+                        catalog.entries,
+                        scope,
+                        crate::models::ModelEffortFocus::Models,
+                        PickerContinuation::ReturnToOnboarding,
+                    ));
+                }
+            }
+            Vec::new()
+        }
+        EngineMessage::ModelWindowLoaded { session, window } => {
+            if let Some(session_state) = state.sessions.get_mut(&session) {
+                session_state.ctx_window = window;
+            }
             Vec::new()
         }
         EngineMessage::ConfigLoaded { snapshot, target } => {
@@ -544,19 +602,32 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             }
             Vec::new()
         }
-        EngineMessage::TreeLoaded { entries, .. } => {
+        EngineMessage::TreeLoaded {
+            entries,
+            active_leaf,
+            ..
+        } => {
             if entries.is_empty() {
                 state.set_toast("no conversation turns to rewind", ToastKind::Info);
                 return Vec::new();
             }
-            let labels = entries.iter().map(|entry| entry.label.clone()).collect();
-            let mut selection = Selection::new(labels);
-            selection.select_position(selection.len().saturating_sub(1));
-            state.overlay = Some(Overlay::Tree { entries, selection });
+            state.overlay = Some(Overlay::Tree(Box::new(crate::tree::TreeState::new(
+                &entries,
+                active_leaf,
+            ))));
             Vec::new()
         }
-        EngineMessage::Rewound { session, result } => match result {
+        EngineMessage::Rewound {
+            session,
+            prefill,
+            result,
+        } => match result {
             Ok(()) => {
+                if let Some(text) = prefill
+                    && let Some(session_state) = state.sessions.get_mut(&session)
+                {
+                    session_state.composer.set_text(&text);
+                }
                 state.set_toast(t!("app.rewound"), ToastKind::Success);
                 vec![Effect::ReloadHistory { session }]
             }
@@ -608,11 +679,12 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             }
             Vec::new()
         }
-        EngineMessage::ContextLoaded { report, .. } => {
+        EngineMessage::ContextLoaded { report, totals, .. } => {
             match report {
                 Ok(report) => {
                     state.overlay = Some(Overlay::Context {
-                        report: Box::new(report),
+                        report,
+                        totals: totals.map(|t| *t),
                         scroll: 0,
                     });
                 }
@@ -705,9 +777,7 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
         SessionEvent::RequestCompleted {
             usage, duration_ms, ..
         } => {
-            if let Some(usage) = usage {
-                session_state.generation.record(usage.output, duration_ms);
-            }
+            session_state.record_request_usage(usage, duration_ms);
         }
         SessionEvent::CompactionCompleted { .. } => {
             session_state
@@ -1155,6 +1225,15 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         return handle_escape(state);
     }
 
+    if matches!(key, Key::Char('?'))
+        && state
+            .active_session()
+            .is_some_and(|session| session.composer.is_empty() && session.menu.is_none())
+    {
+        state.overlay = Some(Overlay::Help { scroll: 0 });
+        return Vec::new();
+    }
+
     if let Key::Char(character) = key {
         if let Some(session) = state.active_session_mut() {
             session.composer.insert_char(character);
@@ -1449,6 +1528,16 @@ pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effe
             state.overlay = Some(Overlay::Help { scroll: 0 });
             Vec::new()
         }
+        "setup" => {
+            let has_connected = state.providers.iter().any(|p| p.configured);
+            let has_model = state
+                .active_session()
+                .is_some_and(|s| !s.model.is_empty() && s.model != "no model");
+            let mut flow = crate::onboarding::OnboardingFlow::new(has_connected, has_model);
+            let effects = overlay_input::maybe_load_onboarding_step_models(state, &mut flow);
+            state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
+            effects
+        }
         "config" => vec![Effect::LoadConfig(Some(ConfigOpenTarget {
             route: ConfigRoute::Hub,
             scope: WriteScope::Project,
@@ -1535,26 +1624,54 @@ pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effe
             let target = ModelPickerTarget::SessionModel {
                 continuation: PickerContinuation::Close,
             };
-            state.overlay = Some(Overlay::ModelPicker(crate::models::ModelPicker::loading(
-                target.clone(),
-                active_model,
-                provider_names,
-                WriteScope::Project,
+            state.overlay = Some(Overlay::ModelEffort(Box::new(
+                crate::models::ModelEffortPicker::loading(
+                    crate::models::ModelSlot::Primary,
+                    active_model,
+                    None,
+                    state.thinking,
+                    provider_names,
+                    WriteScope::Project,
+                    crate::models::ModelEffortFocus::Models,
+                    PickerContinuation::Close,
+                ),
             )));
             vec![Effect::LoadModels {
                 target,
                 provider_filter,
                 scope: WriteScope::Project,
+                focus_effort: false,
             }]
         }
         "effort" => {
             let trimmed = args.trim();
             if trimmed.is_empty() {
-                vec![Effect::OpenEffortPicker {
-                    key: "thinking".to_owned(),
-                    model_override: None,
-                    scope: WriteScope::Project,
+                let active_model = state
+                    .active_session()
+                    .map(|session| session.model.clone())
+                    .filter(|model| model != "no model" && !model.is_empty());
+                let provider_names: Vec<String> =
+                    state.providers.iter().map(|p| p.id.clone()).collect();
+                let target = ModelPickerTarget::SessionModel {
                     continuation: PickerContinuation::Close,
+                };
+                state.overlay = Some(Overlay::ModelEffort(Box::new(
+                    crate::models::ModelEffortPicker::loading(
+                        crate::models::ModelSlot::Primary,
+                        active_model,
+                        None,
+                        state.thinking,
+                        provider_names,
+                        WriteScope::Project,
+                        crate::models::ModelEffortFocus::Effort,
+                        PickerContinuation::Close,
+                    ),
+                )));
+                vec![Effect::LoadModels {
+                    target,
+                    provider_filter: None,
+                    scope: WriteScope::Project,
+                    focus_effort: true,
                 }]
             } else if let Some((label, value)) = crate::models::parse_effort_arg(trimmed) {
                 state.set_toast(
@@ -1734,18 +1851,32 @@ fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
         .active_session()
         .map(|session| session.model.clone())
         .filter(|model| model != "no model" && !model.is_empty());
+    let inherited_summary = active_model.as_ref().map(|m| {
+        format!(
+            "{} · {}",
+            crate::models::short_model_name(m),
+            crate::models::effort_label(state.thinking)
+        )
+    });
     let provider_names: Vec<String> = state.providers.iter().map(|p| p.id.clone()).collect();
     let target = ModelPickerTarget::AutoModeReviewer;
-    state.overlay = Some(Overlay::ModelPicker(crate::models::ModelPicker::loading(
-        target.clone(),
-        active_model,
+    let mut picker = crate::models::ModelEffortPicker::loading(
+        crate::models::ModelSlot::Reviewer,
+        state.reviewer_model.clone().or(active_model),
+        inherited_summary,
+        state.thinking,
         provider_names,
         WriteScope::Project,
-    )));
+        crate::models::ModelEffortFocus::Models,
+        PickerContinuation::EnterAutoMode,
+    );
+    picker.auto_mode_skip = true;
+    state.overlay = Some(Overlay::ModelEffort(Box::new(picker)));
     vec![Effect::LoadModels {
         target,
         provider_filter: None,
         scope: WriteScope::Project,
+        focus_effort: false,
     }]
 }
 
@@ -1884,8 +2015,11 @@ fn apply_login_continuation(
         }
         LoginContinuation::ReturnToOnboarding => {
             if let Some(mut flow) = state.pending_onboarding.take() {
-                flow.complete_current_and_advance();
-                state.overlay = Some(Overlay::Onboarding(flow));
+                flow.mark_current_done_and_focus_next();
+                effects.extend(overlay_input::maybe_load_onboarding_step_models(
+                    state, &mut flow,
+                ));
+                state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
             }
         }
     }

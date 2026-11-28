@@ -30,36 +30,51 @@ fn write_osc52(text: &str) -> io::Result<()> {
     stdout.flush()
 }
 
+const PS_CLIPBOARD_COMMAND: &str =
+    "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())";
+
 fn try_os_clipboard(text: &str) -> bool {
-    let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
-        &[("pbcopy", &[])]
-    } else if cfg!(target_os = "windows") {
-        &[("clip", &[])]
-    } else {
-        &[
-            ("wl-copy", &[]),
-            ("xclip", &["-selection", "clipboard"]),
-            ("xsel", &["--clipboard", "--input"]),
-            ("clip.exe", &[]),
-        ]
+    let ps_args: &[&str] = &["-NoProfile", "-NonInteractive", "-Command", PS_CLIPBOARD_COMMAND];
+    if cfg!(target_os = "macos") {
+        return run_clipboard_program("pbcopy", &[], text);
+    }
+    if cfg!(target_os = "windows") {
+        return [("pwsh", ps_args), ("powershell", ps_args), ("clip", &[])]
+            .into_iter()
+            .any(|(program, args)| run_clipboard_program(program, args, text));
+    }
+    let unix_candidates = [
+        ("wl-copy", &[][..]),
+        ("xclip", &["-selection", "clipboard"][..]),
+        ("xsel", &["--clipboard", "--input"][..]),
+        ("powershell.exe", ps_args),
+        ("pwsh.exe", ps_args),
+    ];
+    if unix_candidates
+        .into_iter()
+        .any(|(program, args)| run_clipboard_program(program, args, text))
+    {
+        return true;
+    }
+    text.is_ascii() && run_clipboard_program("clip.exe", &[], text)
+}
+
+fn run_clipboard_program(program: &str, args: &[&str], text: &str) -> bool {
+    let Ok(mut child) = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
     };
-    for (program, args) in candidates {
-        let Ok(mut child) = Command::new(program)
-            .args(*args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            continue;
-        };
-        if let Some(mut stdin) = child.stdin.take()
-            && stdin.write_all(text.as_bytes()).is_ok()
-        {
-            drop(stdin);
-            if child.wait().is_ok_and(|status| status.success()) {
-                return true;
-            }
+    if let Some(mut stdin) = child.stdin.take()
+        && stdin.write_all(text.as_bytes()).is_ok()
+    {
+        drop(stdin);
+        if child.wait().is_ok_and(|status| status.success()) {
+            return true;
         }
     }
     false

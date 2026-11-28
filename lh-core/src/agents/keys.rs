@@ -1,29 +1,26 @@
-use std::num::NonZeroU32;
-
 use rust_i18n::t;
 
 use crate::{
     configuration::{Configuration, ConfigurationKey, KeyEntry},
-    provider::ModelReference,
+    provider::{ModelReference, ThinkingValue},
 };
 
-use super::strings::{INVALID_BOOLEAN, INVALID_COUNT, INVALID_MODEL};
-
-pub(crate) const DEFAULT_MAX_CONCURRENT: NonZeroU32 = match NonZeroU32::new(2) {
-    Some(value) => value,
-    None => panic!("the default subagent concurrency cap must be non-zero"),
-};
+use super::strings::{INVALID_BOOLEAN, INVALID_EFFORT, INVALID_MODEL};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubagentsDefaultModelKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SubagentsDefaultEffortKey;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubagentsModelsExploreKey;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SubagentsEffortsExploreKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubagentsModelsGeneralKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SubagentsGeneralEnabledKey;
+pub struct SubagentsEffortsGeneralKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SubagentsMaxConcurrentKey;
+pub struct SubagentsGeneralEnabledKey;
 
 impl ConfigurationKey for SubagentsDefaultModelKey {
     const NAME: &'static str = "subagents.default_model";
@@ -36,6 +33,20 @@ impl ConfigurationKey for SubagentsDefaultModelKey {
     }
     fn invalid_message(value: &str) -> String {
         t!(INVALID_MODEL, value = value).to_string()
+    }
+}
+
+impl ConfigurationKey for SubagentsDefaultEffortKey {
+    const NAME: &'static str = "subagents.default_effort";
+    type Value = ThinkingValue;
+    fn parse(text: &str) -> Option<ThinkingValue> {
+        ThinkingValue::parse(text)
+    }
+    fn default_text() -> Option<&'static str> {
+        None
+    }
+    fn invalid_message(value: &str) -> String {
+        t!(INVALID_EFFORT, value = value).to_string()
     }
 }
 
@@ -53,6 +64,20 @@ impl ConfigurationKey for SubagentsModelsExploreKey {
     }
 }
 
+impl ConfigurationKey for SubagentsEffortsExploreKey {
+    const NAME: &'static str = "subagents.efforts.explore";
+    type Value = ThinkingValue;
+    fn parse(text: &str) -> Option<ThinkingValue> {
+        ThinkingValue::parse(text)
+    }
+    fn default_text() -> Option<&'static str> {
+        None
+    }
+    fn invalid_message(value: &str) -> String {
+        t!(INVALID_EFFORT, value = value).to_string()
+    }
+}
+
 impl ConfigurationKey for SubagentsModelsGeneralKey {
     const NAME: &'static str = "subagents.models.general";
     type Value = ModelReference;
@@ -64,6 +89,20 @@ impl ConfigurationKey for SubagentsModelsGeneralKey {
     }
     fn invalid_message(value: &str) -> String {
         t!(INVALID_MODEL, value = value).to_string()
+    }
+}
+
+impl ConfigurationKey for SubagentsEffortsGeneralKey {
+    const NAME: &'static str = "subagents.efforts.general";
+    type Value = ThinkingValue;
+    fn parse(text: &str) -> Option<ThinkingValue> {
+        ThinkingValue::parse(text)
+    }
+    fn default_text() -> Option<&'static str> {
+        None
+    }
+    fn invalid_message(value: &str) -> String {
+        t!(INVALID_EFFORT, value = value).to_string()
     }
 }
 
@@ -81,25 +120,19 @@ impl ConfigurationKey for SubagentsGeneralEnabledKey {
     }
 }
 
-impl ConfigurationKey for SubagentsMaxConcurrentKey {
-    const NAME: &'static str = "subagents.max_concurrent";
-    type Value = NonZeroU32;
-    fn parse(text: &str) -> Option<NonZeroU32> {
-        parse_count(text)
-    }
-    fn default_text() -> Option<&'static str> {
-        Some("2")
-    }
-    fn invalid_message(value: &str) -> String {
-        t!(INVALID_COUNT, value = value).to_string()
-    }
-}
-
 impl SubagentsDefaultModelKey {
     pub fn resolve(configuration: &Configuration) -> Option<ModelReference> {
         configuration
             .resolved_text(Self::NAME)
             .and_then(ModelReference::parse)
+    }
+}
+
+impl SubagentsDefaultEffortKey {
+    pub fn resolve(configuration: &Configuration) -> Option<ThinkingValue> {
+        configuration
+            .resolved_text(Self::NAME)
+            .and_then(ThinkingValue::parse)
     }
 }
 
@@ -111,11 +144,27 @@ impl SubagentsModelsExploreKey {
     }
 }
 
+impl SubagentsEffortsExploreKey {
+    pub fn resolve(configuration: &Configuration) -> Option<ThinkingValue> {
+        configuration
+            .resolved_text(Self::NAME)
+            .and_then(ThinkingValue::parse)
+    }
+}
+
 impl SubagentsModelsGeneralKey {
     pub fn resolve(configuration: &Configuration) -> Option<ModelReference> {
         configuration
             .resolved_text(Self::NAME)
             .and_then(ModelReference::parse)
+    }
+}
+
+impl SubagentsEffortsGeneralKey {
+    pub fn resolve(configuration: &Configuration) -> Option<ThinkingValue> {
+        configuration
+            .resolved_text(Self::NAME)
+            .and_then(ThinkingValue::parse)
     }
 }
 
@@ -128,22 +177,15 @@ impl SubagentsGeneralEnabledKey {
     }
 }
 
-impl SubagentsMaxConcurrentKey {
-    pub fn resolve(configuration: &Configuration) -> NonZeroU32 {
-        configuration
-            .resolved_text(Self::NAME)
-            .and_then(parse_count)
-            .unwrap_or(DEFAULT_MAX_CONCURRENT)
-    }
-}
-
 pub fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<SubagentsDefaultModelKey>(),
+        KeyEntry::of::<SubagentsDefaultEffortKey>(),
         KeyEntry::of::<SubagentsModelsExploreKey>(),
+        KeyEntry::of::<SubagentsEffortsExploreKey>(),
         KeyEntry::of::<SubagentsModelsGeneralKey>(),
+        KeyEntry::of::<SubagentsEffortsGeneralKey>(),
         KeyEntry::of::<SubagentsGeneralEnabledKey>(),
-        KeyEntry::of::<SubagentsMaxConcurrentKey>(),
     ]
 }
 
@@ -153,8 +195,4 @@ fn parse_boolean(text: &str) -> Option<bool> {
         "false" => Some(false),
         _ => None,
     }
-}
-
-fn parse_count(text: &str) -> Option<NonZeroU32> {
-    text.parse::<u32>().ok().and_then(NonZeroU32::new)
 }

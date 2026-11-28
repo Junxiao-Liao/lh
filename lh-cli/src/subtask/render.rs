@@ -7,15 +7,47 @@ use super::{
     flow::{SubtaskFlow, SubtaskStage},
     strings,
 };
-use crate::{login::render_inline_field, theme::Theme};
+use crate::{
+    login::render_inline_field,
+    theme::Theme,
+    ui::{
+        Callout, CalloutTone, KeyHint,
+        glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
+        render_callout,
+    },
+};
+
+pub fn action_hints(flow: &SubtaskFlow) -> Vec<KeyHint<'static>> {
+    match &flow.stage {
+        SubtaskStage::SelectAgent { .. } => vec![
+            KeyHint {
+                key: "enter",
+                label: "select",
+            },
+            KeyHint {
+                key: "esc",
+                label: "close",
+            },
+        ],
+        SubtaskStage::EnterTask { .. } => vec![
+            KeyHint {
+                key: "enter",
+                label: "launch",
+            },
+            KeyHint {
+                key: "esc",
+                label: "back",
+            },
+        ],
+    }
+}
 
 pub fn footer_hint(flow: &SubtaskFlow) -> String {
-    match &flow.stage {
-        SubtaskStage::SelectAgent { .. } => {
-            "type filter · up/down choose · enter select · esc close".to_owned()
-        }
-        SubtaskStage::EnterTask { .. } => "enter launch · esc back".to_owned(),
-    }
+    action_hints(flow)
+        .into_iter()
+        .map(|hint| format!("{} {}", hint.key, hint.label))
+        .collect::<Vec<_>>()
+        .join("   ")
 }
 
 pub fn overlay_lines(
@@ -28,23 +60,19 @@ pub fn overlay_lines(
     let mut input_line = None;
     match &flow.stage {
         SubtaskStage::SelectAgent { selection, agents } => {
-            lines.push(Line::from(Span::styled(
-                strings::agent_hint(),
-                Style::default().fg(theme.text_muted),
-            )));
             if !selection.filter().is_empty() {
                 lines.push(Line::from(Span::styled(
                     format!("filter: {}_", selection.filter()),
                     Style::default().fg(theme.text_strong),
                 )));
+                lines.push(Line::default());
             }
-            lines.push(Line::default());
             let focused = selection.selected_position();
             let (start, slice) = selection.window((list_budget / 2).max(3));
             for (offset, (index, label)) in slice.into_iter().enumerate() {
                 let selected = start + offset == focused;
                 let enabled = agents.get(index).is_none_or(|agent| agent.enabled);
-                let marker = if selected { "› " } else { "  " };
+                let marker = if selected { FOCUS_GUTTER } else { EMPTY_GUTTER };
                 let style = if !enabled {
                     Style::default().fg(theme.text_faint)
                 } else if selected {
@@ -66,15 +94,36 @@ pub fn overlay_lines(
                     }
                 }
             }
+            lines.push(Line::default());
+            lines.extend(render_callout(
+                &Callout {
+                    tone: CalloutTone::Info,
+                    title: None,
+                    body: &strings::agent_hint(),
+                },
+                width,
+                theme,
+            ));
         }
         SubtaskStage::EnterTask { agent, editor, .. } => {
-            lines.push(Line::from(Span::styled(
-                strings::task_hint(agent),
-                Style::default().fg(theme.text_muted),
-            )));
-            lines.push(Line::default());
             input_line = Some((lines.len(), 2));
-            lines.push(render_inline_field("> ", editor, false, width, theme));
+            lines.push(render_inline_field(
+                FOCUS_GUTTER,
+                editor,
+                false,
+                width,
+                theme,
+            ));
+            lines.push(Line::default());
+            lines.extend(render_callout(
+                &Callout {
+                    tone: CalloutTone::Info,
+                    title: None,
+                    body: &strings::task_hint(agent),
+                },
+                width,
+                theme,
+            ));
         }
     }
     if let Some(message) = &flow.message {

@@ -9,12 +9,18 @@ use ratatui::{
 use crate::{
     app::state::{AppState, ToastKind},
     theme::Theme,
+    transcript::display_width,
+    ui::{
+        glyphs::{FAIL, HAIRLINE, INFO, OK, ON, WARN},
+        truncate_ellipsis,
+    },
 };
 
 pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect) {
     if area.height == 0 || area.width == 0 {
         return;
     }
+    let width = area.width as usize;
     let title = state
         .tabs
         .entries()
@@ -40,28 +46,79 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect) {
                 .add_modifier(Modifier::BOLD),
         ),
     ];
-    if !title.is_empty() {
-        spans.push(Span::styled(" · ", Style::default().fg(state.theme.text_faint)));
-        spans.push(Span::styled(
-            title.to_owned(),
-            Style::default().fg(state.theme.text_muted),
-        ));
-    }
+    let left_width: usize = spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum();
+
+    let mut badges: Vec<Span<'static>> = Vec::new();
     if read_only {
-        spans.push(Span::styled("  ", Style::default()));
-        spans.push(Span::styled(
+        badges.push(Span::styled(
             "[read-only]",
             Style::default()
                 .fg(state.theme.warning)
                 .add_modifier(Modifier::BOLD),
         ));
     }
+    if state.copy_mode {
+        if !badges.is_empty() {
+            badges.push(Span::raw("  "));
+        }
+        badges.push(Span::styled(
+            "COPY MODE",
+            Style::default()
+                .fg(state.theme.warning)
+                .add_modifier(Modifier::BOLD),
+        ));
+    }
+    let badges_width: usize = badges
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum();
+
+    let mut right_spans: Vec<Span<'static>> = Vec::new();
+    if !title.is_empty() {
+        let reserved = left_width + 2 + if badges_width > 0 { badges_width + 2 } else { 0 };
+        if width > reserved + 3 {
+            let max_title = width - reserved;
+            let fitted_title = truncate_ellipsis(title, max_title);
+            if !fitted_title.is_empty() {
+                right_spans.push(Span::styled(
+                    fitted_title,
+                    Style::default().fg(state.theme.text_muted),
+                ));
+            }
+        }
+    }
+    if !badges.is_empty() {
+        if !right_spans.is_empty() {
+            right_spans.push(Span::raw("  "));
+        }
+        right_spans.extend(badges);
+    }
+
+    let right_width: usize = right_spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum();
+    if right_width > 0 && left_width + 2 + right_width <= width {
+        let gap = width - left_width - right_width;
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.extend(right_spans);
+    }
+
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 pub fn draw_tabs(frame: &mut Frame, state: &AppState, area: Rect) {
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
     let mut spans = Vec::new();
     for (index, entry) in state.tabs.entries().iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::raw("  "));
+        }
         let active = index == state.tabs.active_index();
         let style = if active {
             Style::default()
@@ -75,9 +132,12 @@ pub fn draw_tabs(frame: &mut Frame, state: &AppState, area: Rect) {
         } else {
             entry.title.clone()
         };
-        let marker = if active { "● " } else { "  " };
-        spans.push(Span::styled(format!(" {marker}{label} "), style));
-        spans.push(Span::styled("│", Style::default().fg(state.theme.border)));
+        let marker = if active {
+            format!(" {ON} ")
+        } else {
+            "   ".to_owned()
+        };
+        spans.push(Span::styled(format!("{marker}{label}"), style));
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
@@ -86,9 +146,13 @@ pub fn draw_hairline(frame: &mut Frame, area: Rect, theme: &Theme, focused: bool
     if area.height == 0 || area.width == 0 {
         return;
     }
-    let color = if focused { theme.border } else { theme.text_faint };
+    let color = if focused {
+        theme.border
+    } else {
+        theme.text_faint
+    };
     let line = Line::from(Span::styled(
-        "─".repeat(area.width as usize),
+        HAIRLINE.repeat(area.width as usize),
         Style::default().fg(color),
     ));
     frame.render_widget(Paragraph::new(line), area);
@@ -99,13 +163,16 @@ pub fn draw_toast(frame: &mut Frame, text: &str, kind: ToastKind, area: Rect, th
         return;
     }
     let (prefix, color) = match kind {
-        ToastKind::Info => ("· ", theme.accent),
-        ToastKind::Success => ("✓ ", theme.success),
-        ToastKind::Warning => ("! ", theme.warning),
-        ToastKind::Error => ("✗ ", theme.error),
+        ToastKind::Info => (format!("{INFO} "), theme.accent),
+        ToastKind::Success => (format!("{OK} "), theme.success),
+        ToastKind::Warning => (format!("{WARN} "), theme.warning),
+        ToastKind::Error => (format!("{FAIL} "), theme.error),
     };
     let line = Line::from(vec![
-        Span::styled(prefix, Style::default().fg(color).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            prefix,
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
+        ),
         Span::styled(text.to_owned(), Style::default().fg(color)),
     ]);
     frame.render_widget(Paragraph::new(line), area);

@@ -28,7 +28,10 @@ impl Fixture {
             "lh-pty-{}-{}-{}",
             tag,
             std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let root = base.join("project");
         let home = base.join("home");
@@ -57,27 +60,51 @@ impl Drop for Fixture {
     }
 }
 
+fn dismiss_setup(pty: &mut Pty) -> String {
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(150));
+    pty.write("y").unwrap();
+    strip_ansi(&pty.read_for(Duration::from_millis(350)))
+}
+
 #[test]
 fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("start");
     let mut pty = fixture.spawn();
     let onboarding_output = strip_ansi(&pty.read_for(Duration::from_millis(800)));
-    assert!(onboarding_output.contains("lh"), "header renders: {onboarding_output:?}");
-    assert!(onboarding_output.contains('>'), "composer prompt renders: {onboarding_output:?}");
     assert!(
-        onboarding_output.contains("Provider")
-            && onboarding_output.contains("Model")
-            && onboarding_output.contains("Editing"),
-        "startup onboarding step rail renders: {onboarding_output:?}"
+        onboarding_output.contains("lh") && onboarding_output.contains("setup"),
+        "full-page setup renders: {onboarding_output:?}"
     );
-    pty.write("\x1b").unwrap();
-    let output = strip_ansi(&pty.read_for(Duration::from_millis(400)));
     assert!(
-        output.contains("/login") || output.contains("/model"),
-        "welcome onboarding cue renders after Esc: {output:?}"
+        onboarding_output.contains("Provider") && onboarding_output.contains("next"),
+        "setup step and explicit nav button render: {onboarding_output:?}"
     );
-    for name in ["openrouter", "openai", "anthropic", "gemini", "web_fetch", "web_search"] {
+    assert!(
+        !onboarding_output.contains("ask anything"),
+        "full-page setup hides background workspace composer: {onboarding_output:?}"
+    );
+    let output = dismiss_setup(&mut pty);
+    assert!(
+        output.contains("›") && (output.contains("/model") || output.contains("/setup")),
+        "workspace renders after dismissing setup: {output:?}"
+    );
+    assert!(
+        !output.contains("f1 help"),
+        "status bar omits f1 help: {output:?}"
+    );
+    for name in [
+        "openrouter",
+        "openai",
+        "anthropic",
+        "gemini",
+        "web_fetch",
+        "web_search",
+        "claude",
+        "codex",
+        "agy",
+    ] {
         assert!(
             fixture
                 .home
@@ -100,15 +127,29 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     let fixture = Fixture::new("help");
     let mut pty = fixture.spawn();
     pty.read_for(Duration::from_millis(500));
-    pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(200));
+    dismiss_setup(&mut pty);
     pty.write("/help\r").unwrap();
     let output = visible(&pty.read_for(Duration::from_millis(500)));
-    assert!(output.contains("commands"), "help shows commands: {output:?}");
-    assert!(output.contains("keybindings"), "help shows keybindings: {output:?}");
-    assert!(output.contains("/login(/connect)"), "help shows login alias: {output:?}");
-    assert!(output.contains("/effort(/thinking)"), "help shows effort alias: {output:?}");
-    assert!(output.contains("/resume(/session)"), "help shows resume alias: {output:?}");
+    assert!(output.contains("COMMANDS"), "help shows commands: {output:?}");
+    assert!(
+        output.contains("/login(/connect)"),
+        "help shows login alias: {output:?}"
+    );
+    assert!(
+        output.contains("/effort(/thinking)"),
+        "help shows effort alias: {output:?}"
+    );
+    assert!(
+        output.contains("/resume(/session)"),
+        "help shows resume alias: {output:?}"
+    );
+    assert!(output.contains("/setup"), "help shows setup command: {output:?}");
+    pty.write("\x1b[6~").unwrap();
+    let scrolled = visible(&pty.read_for(Duration::from_millis(300)));
+    assert!(
+        scrolled.contains("KEYBINDINGS"),
+        "help scrolls to keybindings: {scrolled:?}"
+    );
     pty.write("\x1b").unwrap();
     pty.read_for(Duration::from_millis(200));
     pty.write("z").unwrap();
@@ -142,7 +183,10 @@ fn double_esc_on_empty_composer_and_cli_resume_work() {
     pty.read_for(Duration::from_millis(150));
     pty.write("q").unwrap();
     let after = visible(&pty.read_for(Duration::from_millis(300)));
-    assert!(after.contains('q'), "composer remains responsive after double-Esc tree: {after:?}");
+    assert!(
+        after.contains('q'),
+        "composer remains responsive after double-Esc tree: {after:?}"
+    );
 }
 
 #[test]
@@ -151,8 +195,7 @@ fn typing_reaches_the_composer() {
     let fixture = Fixture::new("typing");
     let mut pty = fixture.spawn();
     pty.read_for(Duration::from_millis(500));
-    pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(200));
+    dismiss_setup(&mut pty);
     pty.write("hello world").unwrap();
     let output = visible(&pty.read_for(Duration::from_millis(400)));
     assert!(output.contains("helloworld"), "typed text echoes: {output:?}");
@@ -164,8 +207,7 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
     let fixture = Fixture::new("brief-model");
     let mut pty = fixture.spawn();
     pty.read_for(Duration::from_millis(600));
-    pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(200));
+    dismiss_setup(&mut pty);
     pty.write("\x0f").unwrap();
     let brief_out = strip_ansi(&pty.read_for(Duration::from_millis(400)));
     assert!(brief_out.contains("brief"), "Ctrl+O enables brief mode: {brief_out:?}");
@@ -175,7 +217,7 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
     let model_out = strip_ansi(&pty.read_for(Duration::from_millis(500)));
     assert!(
         model_out.contains("model") || model_out.contains("project"),
-        "/model opens picker overlay: {model_out:?}"
+        "/model opens dock picker: {model_out:?}"
     );
     pty.write("sonnet").unwrap();
     pty.read_for(Duration::from_millis(200));
@@ -183,5 +225,8 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
     pty.read_for(Duration::from_millis(200));
     pty.write("ok").unwrap();
     let after = visible(&pty.read_for(Duration::from_millis(300)));
-    assert!(after.contains("ok"), "composer regains focus after closing /model: {after:?}");
+    assert!(
+        after.contains("ok"),
+        "composer regains focus after closing /model: {after:?}"
+    );
 }

@@ -58,9 +58,11 @@ pub async fn run<B: Backend>(
         let has_connected_provider = state.providers.iter().any(|provider| provider.configured);
         let has_model = handles.default_model.is_some();
         if crate::onboarding::needs_initial_setup(has_connected_provider, has_model) {
-            state.overlay = Some(Overlay::Onboarding(
-                crate::onboarding::OnboardingFlow::new(has_connected_provider, has_model),
-            ));
+            let mut flow =
+                crate::onboarding::OnboardingFlow::new(has_connected_provider, has_model);
+            let effects = super::overlay_input::maybe_load_onboarding_step_models(&state, &mut flow);
+            state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
+            execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
         }
     }
 
@@ -147,41 +149,6 @@ fn handle_pointer(
     mouse: MouseInput,
     metrics: &RenderMetrics,
 ) -> Option<Effect> {
-    if let (Some(overlay), Some(track)) = (&mut state.overlay, metrics.slider_track)
-        && let Some(slider) = super::overlay_input::active_overlay_slider_mut(overlay)
-    {
-        let on_track = mouse.row == track.row
-            && mouse.column >= track.start_col
-            && (mouse.column - track.start_col) < track.width as u16;
-        match mouse.action {
-            MouseAction::Down if on_track => {
-                slider.dragging = true;
-                slider.set_from_track_col((mouse.column - track.start_col) as usize, track.width);
-                state.drag_selection = None;
-                state.screen_selection = None;
-                return None;
-            }
-            MouseAction::Drag if slider.dragging => {
-                let rel = mouse
-                    .column
-                    .saturating_sub(track.start_col)
-                    .min(track.width.saturating_sub(1) as u16) as usize;
-                slider.set_from_track_col(rel, track.width);
-                return None;
-            }
-            MouseAction::Up if slider.dragging => {
-                let rel = mouse
-                    .column
-                    .saturating_sub(track.start_col)
-                    .min(track.width.saturating_sub(1) as u16) as usize;
-                slider.set_from_track_col(rel, track.width);
-                slider.dragging = false;
-                return None;
-            }
-            _ => {}
-        }
-    }
-
     if mouse.action == MouseAction::Down {
         if let (Some(overlay), Some(input)) = (&mut state.overlay, metrics.overlay_input)
             && mouse.row == input.row
@@ -651,6 +618,24 @@ async fn execute_one(
             }
             refresh_config_state(state, handles);
         }
+        Effect::WriteSettingMany { entries, scope } => {
+            for (key, value) in entries {
+                if let Err(error) = handles.writer.set(&key, &value, scope, now_ms()).await {
+                    state.set_toast(error.to_string(), ToastKind::Error);
+                    break;
+                }
+            }
+            refresh_config_state(state, handles);
+        }
+        Effect::ResetSettingMany { keys, scope } => {
+            for key in keys {
+                if let Err(error) = handles.writer.reset(&key, scope).await {
+                    state.set_toast(error.to_string(), ToastKind::Error);
+                    break;
+                }
+            }
+            refresh_config_state(state, handles);
+        }
         Effect::DismissAutoStudy => {
             match handles
                 .auto_study
@@ -827,6 +812,18 @@ async fn execute_one(
                 if let Some(session_state) = state.sessions.get_mut(&session) {
                     session_state.model = reference.clone();
                 }
+                let catalog_store = handles.catalog_store.clone();
+                let tx = handles.engine_tx.clone();
+                let target_session = session.clone();
+                let target_ref = reference.clone();
+                tokio::spawn(async move {
+                    let window =
+                        crate::startup::lookup_cached_window(&catalog_store, &target_ref).await;
+                    let _ = tx.send(EngineMessage::ModelWindowLoaded {
+                        session: target_session,
+                        window,
+                    });
+                });
             }
             let _ = handles.engine_tx.send(EngineMessage::ModelSet {
                 reference,
@@ -838,23 +835,15 @@ async fn execute_one(
             target,
             provider_filter,
             scope,
+            focus_effort,
         } => {
-            background::spawn_load_models(handles, target, provider_filter, scope);
+            background::spawn_load_models(handles, target, provider_filter, scope, focus_effort);
         }
-        Effect::OpenEffortPicker {
-            key,
-            model_override,
-            scope,
-            continuation,
-        } => {
-            background::spawn_load_effort_picker(
-                handles,
-                state,
-                key,
-                model_override,
-                scope,
-                continuation,
-            );
+        Effect::LoadConfigModelSlot { slot, scope } => {
+            background::spawn_load_config_model_slot(handles, slot, scope);
+        }
+        Effect::LoadOnboardingModels { scope } => {
+            background::spawn_load_onboarding_models(handles, scope);
         }
         Effect::LoadSessions => {
             background::spawn_load_sessions(handles);
@@ -865,18 +854,24 @@ async fn execute_one(
         Effect::LoadTree { session } => {
             background::spawn_load_tree(handles, session);
         }
-        Effect::Rewind { session, ordinal } => {
+        Effect::Rewind {
+            session,
+            ordinal,
+            prefill,
+        } => {
             let result = match handles.bridges.get(&session) {
                 Some(bridge) => bridge
                     .runner()
-                    .set_active_leaf(Some(ordinal), now_ms())
+                    .set_active_leaf(ordinal, now_ms())
                     .await
                     .map_err(|error| error.to_string()),
                 None => Err("no active session".to_owned()),
             };
-            let _ = handles
-                .engine_tx
-                .send(EngineMessage::Rewound { session, result });
+            let _ = handles.engine_tx.send(EngineMessage::Rewound {
+                session,
+                prefill,
+                result,
+            });
         }
         Effect::LoadPlan { session } => {
             background::spawn_load_plan(handles, session);
@@ -1183,10 +1178,11 @@ async fn execute_one(
             match handles.reload_extensions().await {
                 Ok(report) => {
                     state.providers = report.provider_choices;
-                    state.installed_extensions = handles
+                    state.extensions = handles.loaded_extensions.clone();
+                    state.acp_agents = handles
                         .loaded_extensions
                         .iter()
-                        .map(|ext| ext.name.clone())
+                        .filter_map(|ext| ext.acp_agent.clone())
                         .collect();
                     state.reasoning_resent = crate::startup::provider_resends_reasoning(
                         &handles.providers,
@@ -1324,7 +1320,8 @@ fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
         .to_owned();
     state.reviewer_model =
         lh_core::ReviewerModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
-    state.reviewer_model_configured = state.reviewer_model.is_some();
+    let primary_model = lh_core::ModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
+    state.reviewer_model_configured = state.reviewer_model.is_some() || primary_model.is_some();
     state.edit_mode = lh_core::EditModeKey::resolve(configuration)
         .as_str()
         .to_owned();
@@ -1334,6 +1331,15 @@ fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
         .resolved_text("subagents.backend")
         .unwrap_or("lh")
         .to_owned();
+    state.subagent_general_enabled = lh_core::SubagentsGeneralEnabledKey::resolve(configuration);
+    let refreshed_exts =
+        background::refresh_extension_summaries(&handles.loaded_extensions, configuration);
+    handles.loaded_extensions = refreshed_exts.clone();
+    state.acp_agents = refreshed_exts
+        .iter()
+        .filter_map(|ext| ext.acp_agent.clone())
+        .collect();
+    state.extensions = refreshed_exts;
     refresh_theme_from_config(state, &handles.workspace_root, configuration);
     state.notifications_enabled =
         crate::notifications::NotificationsEnabledKey::resolve(configuration);

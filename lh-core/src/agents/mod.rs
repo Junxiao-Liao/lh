@@ -19,11 +19,13 @@ pub use backend::{BUILTIN_BACKEND, BackendName, BackendResolutionError, Delegati
 pub use catalog::{CatalogEntry, DelegationCatalog, OtherBackendSummary, all_catalog_entries, builtin, catalog_entries, parent_catalog};
 pub use child_spawner::{ChildCompletion, ChildRunResult, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner};
 pub use error::AgentsError;
-pub use external::ExternalEntry;
+pub use external::{ExternalEntry, all_external_entries};
 pub use policy::tool_policy;
 pub use prompts::prompt_for;
 pub use spawn_approval::SpawnApprover;
-pub use spawn_resolution::resolve_with_default;
+pub use spawn_resolution::{
+    configured_effort, configured_effort_override, configured_model, resolve_with_default,
+};
 pub use store::{ChildRunRecord, ChildRuns};
 pub use subagent_tool::SubagentTool;
 pub use subtask_report::{SubtaskReport, payload_subtask_report, render_subtask_report, subtask_report_payload};

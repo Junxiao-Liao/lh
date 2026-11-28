@@ -1,7 +1,14 @@
-use crate::{configuration::Configuration, provider::ModelReference};
+use crate::{
+    configuration::Configuration,
+    provider::{
+        ModelReference, ThinkingValue,
+        keys::{ModelKey, ThinkingKey},
+    },
+};
 
 use super::keys::{
-    SubagentsDefaultModelKey, SubagentsGeneralEnabledKey, SubagentsModelsExploreKey,
+    SubagentsDefaultEffortKey, SubagentsDefaultModelKey, SubagentsEffortsExploreKey,
+    SubagentsEffortsGeneralKey, SubagentsGeneralEnabledKey, SubagentsModelsExploreKey,
     SubagentsModelsGeneralKey,
 };
 
@@ -16,7 +23,23 @@ pub fn configured_model(configuration: &Configuration, agent: &str) -> Option<Mo
         "general" => SubagentsModelsGeneralKey::resolve(configuration),
         _ => None,
     };
-    per_agent.or_else(|| SubagentsDefaultModelKey::resolve(configuration))
+    per_agent
+        .or_else(|| SubagentsDefaultModelKey::resolve(configuration))
+        .or_else(|| ModelKey::resolve(configuration))
+}
+
+pub fn configured_effort_override(configuration: &Configuration, agent: &str) -> Option<ThinkingValue> {
+    let per_agent = match agent {
+        "explore" => SubagentsEffortsExploreKey::resolve(configuration),
+        "general" => SubagentsEffortsGeneralKey::resolve(configuration),
+        _ => None,
+    };
+    per_agent.or_else(|| SubagentsDefaultEffortKey::resolve(configuration))
+}
+
+pub fn configured_effort(configuration: &Configuration, agent: &str) -> ThinkingValue {
+    configured_effort_override(configuration, agent)
+        .unwrap_or_else(|| ThinkingKey::resolve(configuration))
 }
 
 pub fn resolve_model(
@@ -28,7 +51,7 @@ pub fn resolve_model(
         configuration,
         agent,
         requested,
-        SubagentsDefaultModelKey::resolve(configuration),
+        SubagentsDefaultModelKey::resolve(configuration).or_else(|| ModelKey::resolve(configuration)),
     )
 }
 

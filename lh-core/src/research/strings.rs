@@ -23,6 +23,7 @@ pub const INVALID_PASSAGE_ID: &str = "research.invalid_passage_id";
 pub const INVALID_TOOL_LIST: &str = "research.invalid_tool_list";
 pub const INVALID_PARALLEL: &str = "research.invalid_parallel";
 pub const INVALID_MODEL: &str = "research.invalid_model";
+pub const INVALID_EFFORT: &str = "research.invalid_effort";
 pub const INVALID_ARGUMENTS: &str = "research.invalid_arguments";
 pub const RUN_NOT_FOUND: &str = "research.run_not_found";
 pub const PASSAGE_NOT_FOUND: &str = "research.passage_not_found";

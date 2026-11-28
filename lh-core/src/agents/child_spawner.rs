@@ -17,6 +17,7 @@ pub struct ChildSpawnRequest {
     pub task: String,
     pub label: String,
     pub model: Option<ModelReference>,
+    pub effort: Option<f64>,
     pub background: bool,
     pub notify_parent: bool,
     pub child_id: Option<SessionId>,

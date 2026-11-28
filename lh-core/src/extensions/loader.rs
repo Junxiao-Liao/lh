@@ -14,7 +14,7 @@ use crate::{
         error::ExtensionError,
         lua::ExtensionRuntime,
         manifest::{
-            ConfigKeyDecl, Primitive, SecretDecl,
+            AcpAgentDeclaration, ConfigKeyDecl, Primitive, SecretDecl,
             discovery::{self, DiscoveredExtension, SourceKind},
             trust::TrustStore,
         },
@@ -51,6 +51,7 @@ pub struct LoadedExtension {
     pub hooks: Vec<HookKind>,
     pub readers: Vec<CatalogReaderRegistration>,
     pub provider: Option<ProviderDeclaration>,
+    pub acp_agent: Option<AcpAgentDeclaration>,
     pub config_keys: Vec<ConfigKeyDecl>,
     pub secrets: Vec<SecretDecl>,
 }
@@ -129,7 +130,7 @@ async fn load_one(
     if discovered.source.is_project() {
         let hash = source_hash(&manifest_text, &entry);
         if !trust_store.is_trusted(&name, &hash).await? {
-            let summary = format!(
+            let mut summary = format!(
                 "{} {} ({})\nprimitives: {:?}\nkinds: {:?}",
                 name,
                 manifest.version,
@@ -145,6 +146,18 @@ async fn load_one(
                     .map(|k| k.as_str())
                     .collect::<Vec<_>>(),
             );
+            if let Some(acp_agent) = &manifest.acp_agent {
+                summary.push_str(&format!(
+                    "\nacp_agent: {} ({}{})",
+                    acp_agent.name,
+                    acp_agent.command,
+                    if acp_agent.args.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" {}", acp_agent.args.join(" "))
+                    }
+                ));
+            }
             if !trust.decide(&name, &summary).await {
                 return Err(ExtensionError::TrustRequired { name });
             }
@@ -193,6 +206,7 @@ async fn load_one(
         hooks,
         readers,
         provider: manifest.provider.clone(),
+        acp_agent: manifest.acp_agent.clone(),
         config_keys: manifest.config_keys.clone(),
         secrets: manifest.secrets.clone(),
     })

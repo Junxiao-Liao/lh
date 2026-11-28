@@ -378,7 +378,7 @@ pub fn format_uninstall_plan(
     user_data_bytes: Option<u64>,
     styled: bool,
 ) -> String {
-    let heading = cli_ui::format_heading("Uninstall plan:", styled);
+    let heading = cli_ui::format_heading("lh uninstall", styled);
     let data_status = match user_data_bytes {
         Some(bytes) => format!(
             "{} ({})",
@@ -387,11 +387,13 @@ pub fn format_uninstall_plan(
         ),
         None => format!("{} (not present)", user_data_dir.display()),
     };
+    let bar = cli_ui::format_tone("36", "│ ", styled);
     let lines = [
         heading,
-        format!("  Binary to remove: {}", binary_path.display()),
-        format!("  User data directory: {data_status} -- kept by default unless confirmed / --remove-data"),
-        "  Project .agents/ directories: untouched".to_owned(),
+        format!("  remove binary   {}", binary_path.display()),
+        String::new(),
+        format!("  {bar}User data ({data_status}) and project .agents/ directories are kept."),
+        format!("  {bar}Pass --remove-data to also delete config and sessions."),
     ];
     lines.join("\n")
 }

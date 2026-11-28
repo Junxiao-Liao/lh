@@ -6,13 +6,29 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use crate::app::state::AppState;
+use crate::{
+    app::state::AppState,
+    theme::Theme,
+    transcript::display_width,
+    ui::{Callout, CalloutTone, render_callout, truncate_ellipsis},
+};
+
+const QUICK_COMMANDS: &[(&str, &str)] = &[
+    ("/model", "switch model"),
+    ("/config", "settings"),
+    ("/setup", "guided setup"),
+    ("/tree", "rewind or branch"),
+    ("/resume", "earlier sessions"),
+    ("@file", "attach a file"),
+    ("?", "keys"),
+];
 
 pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect) {
     if area.height == 0 || area.width == 0 {
         return;
     }
     let theme = &state.theme;
+    let width = area.width as usize;
     let model = state
         .active_session()
         .map(|session| session.model.as_str())
@@ -24,30 +40,79 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect) {
         Line::default(),
         Line::from(vec![
             Span::styled(
-                "  lh",
+                " lh",
                 Style::default()
                     .fg(theme.accent)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!("  ·  {}", state.workspace_name),
-                Style::default().fg(theme.text_muted),
+                format!(" {}", env!("CARGO_PKG_VERSION")),
+                Style::default().fg(theme.text_faint),
             ),
         ]),
+        status_summary_line(state, model, has_model, has_providers, width, theme),
         Line::default(),
+        Line::from(Span::styled(
+            " Ask anything, or start with",
+            Style::default().fg(theme.text_muted),
+        )),
     ];
 
+    lines.extend(command_grid(width, theme));
+
+    if !has_providers {
+        lines.push(Line::default());
+        lines.extend(render_callout(
+            &Callout {
+                tone: CalloutTone::Warning,
+                title: Some("No provider configured"),
+                body: "Run /setup or /connect to configure a provider, or `lh install official` to install official extensions.",
+            },
+            width,
+            theme,
+        ));
+    } else if !has_model {
+        lines.push(Line::default());
+        lines.extend(render_callout(
+            &Callout {
+                tone: CalloutTone::Info,
+                title: Some("No model selected"),
+                body: "Run /connect to sign in, /model to choose a model, or /setup for guided setup.",
+            },
+            width,
+            theme,
+        ));
+    }
+
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn status_summary_line(
+    state: &AppState,
+    model: &str,
+    has_model: bool,
+    has_providers: bool,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let sep = Style::default().fg(theme.text_faint);
+    #[cfg(feature = "bundled")]
+    let (sandbox_text, sandbox_style) = ("sandbox:on", Style::default().fg(theme.success));
+    #[cfg(not(feature = "bundled"))]
+    let (sandbox_text, sandbox_style) = ("host (slim)", Style::default().fg(theme.text_muted));
+
+    let model_text = if has_model {
+        model.split_once('/').map_or(model, |(_, rest)| rest)
+    } else {
+        "no model"
+    };
     let model_style = if has_model {
-        Style::default().fg(theme.text_strong)
+        Style::default().fg(theme.text)
     } else {
         Style::default().fg(theme.warning)
     };
-    lines.push(Line::from(vec![
-        Span::styled("  model      ", Style::default().fg(theme.text_faint)),
-        Span::styled(model.to_owned(), model_style),
-    ]));
 
-    let provider_list = if has_providers {
+    let providers_text = if has_providers {
         state
             .providers
             .iter()
@@ -55,67 +120,88 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect) {
             .collect::<Vec<_>>()
             .join(", ")
     } else {
-        "none installed".to_owned()
+        "no providers".to_owned()
     };
-    lines.push(Line::from(vec![
-        Span::styled("  providers  ", Style::default().fg(theme.text_faint)),
-        Span::styled(
-            provider_list,
-            Style::default().fg(if has_providers {
-                theme.text_muted
-            } else {
-                theme.warning
-            }),
-        ),
-    ]));
-
-    #[cfg(feature = "bundled")]
-    lines.push(Line::from(vec![
-        Span::styled("  sandbox    ", Style::default().fg(theme.text_faint)),
-        Span::styled("microVM enabled", Style::default().fg(theme.success)),
-    ]));
-    #[cfg(not(feature = "bundled"))]
-    lines.push(Line::from(vec![
-        Span::styled("  sandbox    ", Style::default().fg(theme.text_faint)),
-        Span::styled("host (slim build)", Style::default().fg(theme.text_muted)),
-    ]));
-
-    lines.push(Line::default());
-
-    if !has_providers {
-        lines.push(Line::from(Span::styled(
-            "  No provider extensions are installed yet.",
-            Style::default()
-                .fg(theme.warning)
-                .add_modifier(Modifier::BOLD),
-        )));
-        lines.push(Line::from(Span::styled(
-            "  Run `lh install official` to install OpenRouter, OpenAI, Anthropic, Gemini & web tools, or add a custom extension.",
-            Style::default().fg(theme.text_muted),
-        )));
-    } else if !has_model {
-        lines.push(Line::from(vec![
-            Span::styled("  Get started: ", Style::default().fg(theme.text_strong).add_modifier(Modifier::BOLD)),
-            Span::styled("/login", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
-            Span::styled(" to connect a provider, then ", Style::default().fg(theme.text_muted)),
-            Span::styled("/model", Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)),
-            Span::styled(" to search and pick a model.", Style::default().fg(theme.text_muted)),
-        ]));
+    let providers_style = if has_providers {
+        Style::default().fg(theme.text_muted)
     } else {
-        lines.push(Line::from(vec![
-            Span::styled("  Ready. ", Style::default().fg(theme.success).add_modifier(Modifier::BOLD)),
-            Span::styled(
-                "Type a prompt below, `/` for commands, or `@` to reference files.",
-                Style::default().fg(theme.text_muted),
-            ),
-        ]));
+        Style::default().fg(theme.warning)
+    };
+
+    let parts: Vec<(String, Style)> = vec![
+        (
+            state.workspace_name.clone(),
+            Style::default().fg(theme.text_strong),
+        ),
+        (sandbox_text.to_owned(), sandbox_style),
+        (model_text.to_owned(), model_style),
+        (providers_text, providers_style),
+    ];
+
+    let mut spans = vec![Span::raw(" ")];
+    let mut used = 1usize;
+    let limit = width.saturating_sub(1).max(1);
+    for (index, (text, style)) in parts.into_iter().enumerate() {
+        if index > 0 {
+            if used + 3 > limit {
+                break;
+            }
+            spans.push(Span::styled(" · ", sep));
+            used += 3;
+        }
+        let remaining = limit.saturating_sub(used);
+        if remaining == 0 {
+            break;
+        }
+        let fitted = truncate_ellipsis(&text, remaining);
+        used += display_width(&fitted);
+        spans.push(Span::styled(fitted, style));
+    }
+    Line::from(spans)
+}
+
+fn command_grid(width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    let key_style = Style::default().fg(theme.accent);
+    let desc_style = Style::default().fg(theme.text_muted);
+
+    if width < 58 {
+        return QUICK_COMMANDS
+            .iter()
+            .map(|(cmd, desc)| {
+                let pad = 10usize.saturating_sub(display_width(cmd));
+                Line::from(vec![
+                    Span::raw("   "),
+                    Span::styled((*cmd).to_owned(), key_style),
+                    Span::raw(" ".repeat(pad)),
+                    Span::styled((*desc).to_owned(), desc_style),
+                ])
+            })
+            .collect();
     }
 
-    lines.push(Line::default());
-    lines.push(Line::from(Span::styled(
-        "  enter send · shift+enter newline · shift+tab mode · ctrl+o full/brief · ctrl+s copy mode · /help",
-        Style::default().fg(theme.text_faint),
-    )));
+    let split = QUICK_COMMANDS.len().div_ceil(2);
+    let left = &QUICK_COMMANDS[..split];
+    let right = &QUICK_COMMANDS[split..];
+    let mut lines = Vec::with_capacity(split);
 
-    frame.render_widget(Paragraph::new(lines), area);
+    for (row, &(l_cmd, l_desc)) in left.iter().enumerate() {
+        let mut spans = Vec::new();
+        let l_cmd_pad = 10usize.saturating_sub(display_width(l_cmd));
+        spans.push(Span::raw("   "));
+        spans.push(Span::styled(l_cmd.to_owned(), key_style));
+        spans.push(Span::raw(" ".repeat(l_cmd_pad)));
+        spans.push(Span::styled(l_desc.to_owned(), desc_style));
+
+        if let Some((r_cmd, r_desc)) = right.get(row).copied() {
+            let l_desc_pad = 22usize.saturating_sub(display_width(l_desc)).max(3);
+            let r_cmd_pad = 10usize.saturating_sub(display_width(r_cmd));
+            spans.push(Span::raw(" ".repeat(l_desc_pad)));
+            spans.push(Span::styled(r_cmd.to_owned(), key_style));
+            spans.push(Span::raw(" ".repeat(r_cmd_pad)));
+            spans.push(Span::styled(r_desc.to_owned(), desc_style));
+        }
+
+        lines.push(Line::from(spans));
+    }
+    lines
 }

@@ -6,26 +6,15 @@ use ratatui::{
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use super::strings::{FOOTER_HINT, OUTPUT_EMPTY};
-use crate::theme::Theme;
-
-fn truncate(text: &str, width: usize) -> String {
-    if text.width() <= width {
-        return text.to_owned();
-    }
-    let mut result = String::new();
-    let mut used = 0;
-    for character in text.chars() {
-        let char_width = unicode_width::UnicodeWidthChar::width(character).unwrap_or(0);
-        if used + char_width > width.saturating_sub(1) {
-            break;
-        }
-        result.push(character);
-        used += char_width;
-    }
-    result.push('…');
-    result
-}
+use super::strings::OUTPUT_EMPTY;
+use crate::{
+    theme::Theme,
+    ui::{
+        KeyHint,
+        glyphs::{CONTENT_GUTTER, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, INFO, OK, WARN},
+        render_action_bar, truncate_ellipsis,
+    },
+};
 
 fn status_color(state: TaskState, theme: &Theme) -> ratatui::style::Color {
     match state {
@@ -40,13 +29,84 @@ fn status_color(state: TaskState, theme: &Theme) -> ratatui::style::Color {
 
 fn status_glyph(state: TaskState) -> &'static str {
     match state {
-        TaskState::Running => "⧖",
-        TaskState::Queued => "…",
-        TaskState::Completed => "✓",
-        TaskState::Failed => "✗",
-        TaskState::Interrupted => "■",
-        TaskState::Unknown => "?",
+        TaskState::Running => "⠋",
+        TaskState::Queued => INFO,
+        TaskState::Completed => OK,
+        TaskState::Failed => FAIL,
+        TaskState::Interrupted => WARN,
+        TaskState::Unknown => INFO,
     }
+}
+
+fn render_task_row(
+    selected: bool,
+    state: TaskState,
+    prefix_tag: Option<&str>,
+    label: &str,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let color = status_color(state, theme);
+    let glyph = status_glyph(state);
+    let marker = if selected { FOCUS_GUTTER } else { EMPTY_GUTTER };
+    let marker_style = if selected {
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default()
+    };
+    let glyph_style = Style::default().fg(color).add_modifier(Modifier::BOLD);
+    let label_style = if selected {
+        Style::default()
+            .fg(theme.text_strong)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(theme.text)
+    };
+    let state_text = state.as_str();
+
+    if width < 40 {
+        let mut spans = vec![
+            Span::styled(marker, marker_style),
+            Span::styled(format!("{glyph} "), glyph_style),
+            Span::styled(
+                truncate_ellipsis(state_text, width.saturating_sub(4)),
+                Style::default().fg(theme.text_muted),
+            ),
+        ];
+        if let Some(tag) = prefix_tag
+            && width >= 24
+        {
+            spans.push(Span::raw("  "));
+            spans.push(Span::styled(
+                truncate_ellipsis(tag, width.saturating_sub(14)),
+                Style::default().fg(theme.text_faint),
+            ));
+        }
+        return Line::from(spans);
+    }
+
+    let state_w = state_text.width();
+    let tag_text = prefix_tag.map(|tag| format!("{tag}  ")).unwrap_or_default();
+    let fixed_w = marker.width() + glyph.width() + 1 + tag_text.width() + 2 + state_w;
+    let label_budget = width.saturating_sub(fixed_w).max(6);
+    let fitted_label = truncate_ellipsis(label, label_budget);
+
+    let mut spans = vec![
+        Span::styled(marker, marker_style),
+        Span::styled(format!("{glyph} "), glyph_style),
+    ];
+    if !tag_text.is_empty() {
+        spans.push(Span::styled(tag_text, Style::default().fg(theme.text_faint)));
+    }
+    spans.push(Span::styled(fitted_label, label_style));
+    spans.push(Span::raw("  "));
+    spans.push(Span::styled(
+        state_text.to_owned(),
+        Style::default().fg(theme.text_muted),
+    ));
+    Line::from(spans)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -62,49 +122,26 @@ pub fn footer_lines(
     let mut all_lines = Vec::new();
     for (index, task) in tasks.iter().enumerate() {
         let selected = focused && index == selection;
-        let marker = if selected { "› " } else { "  " };
-        let glyph = status_glyph(task.state);
-        let color = status_color(task.state, theme);
-        let text = if width < 40 {
-            format!("{marker}{glyph} {}", task.state.as_str())
-        } else {
-            let label_width = width.saturating_sub(8);
-            format!(
-                "{marker}{glyph} {} · {}",
-                truncate(&task.label, label_width),
-                task.state.as_str()
-            )
-        };
-        let style = if selected {
-            Style::default().fg(color).add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(color)
-        };
-        all_lines.push(Line::from(Span::styled(truncate(&text, width), style)));
+        all_lines.push(render_task_row(
+            selected,
+            task.state,
+            None,
+            &task.label,
+            width,
+            theme,
+        ));
     }
     for (index, child) in children.iter().enumerate() {
         let index = tasks.len() + index;
         let selected = focused && index == selection;
-        let marker = if selected { "› " } else { "  " };
-        let glyph = status_glyph(child.state);
-        let color = status_color(child.state, theme);
-        let text = if width < 40 {
-            format!("{marker}{glyph} {}", child.state.as_str())
-        } else {
-            let label_width = width.saturating_sub(8);
-            format!(
-                "{marker}{glyph} {} · {} · {}",
-                child.agent,
-                truncate(&child.label, label_width),
-                child.state.as_str()
-            )
-        };
-        let style = if selected {
-            Style::default().fg(color).add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(color)
-        };
-        all_lines.push(Line::from(Span::styled(truncate(&text, width), style)));
+        all_lines.push(render_task_row(
+            selected,
+            child.state,
+            Some(&child.agent),
+            &child.label,
+            width,
+            theme,
+        ));
     }
 
     let item_budget = if focused {
@@ -126,10 +163,17 @@ pub fn footer_lines(
         .take(item_budget)
         .collect();
     if focused {
-        visible.push(Line::from(Span::styled(
-            truncate(&t!(FOOTER_HINT), width),
-            Style::default().fg(theme.text_faint),
-        )));
+        let hints = [
+            KeyHint {
+                key: "enter",
+                label: "expand",
+            },
+            KeyHint {
+                key: "esc",
+                label: "return",
+            },
+        ];
+        visible.push(render_action_bar(&hints, false, width, theme));
     }
     visible
 }
@@ -143,12 +187,14 @@ pub fn output_lines(
     let mut lines = Vec::new();
     match output.filter(|text| !text.is_empty()) {
         Some(text) => {
+            let gutter_style = Style::default().fg(theme.text_faint);
+            let body_style = Style::default().fg(theme.text);
             for line in text.lines() {
-                for wrapped in crate::transcript::wrap_line(line, width.max(12)) {
-                    lines.push(Line::from(Span::styled(
-                        wrapped,
-                        Style::default().fg(theme.text),
-                    )));
+                for wrapped in crate::transcript::wrap_line(line, width.saturating_sub(2).max(12)) {
+                    lines.push(Line::from(vec![
+                        Span::styled(CONTENT_GUTTER, gutter_style),
+                        Span::styled(wrapped, body_style),
+                    ]));
                 }
             }
         }

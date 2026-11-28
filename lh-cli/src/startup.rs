@@ -120,7 +120,6 @@ impl Handles {
         errors.extend(provider_errors.into_iter().map(|error| error.to_string()));
         let catalog = bootstrap::build_catalog_fetcher(&self.user, &extensions);
 
-        let loaded_extensions = summarize_extensions(&extensions);
         let ext_entries = bootstrap::extension_config_keys(&extensions);
         let extension_config_keys: Vec<String> = ext_entries
             .iter()
@@ -139,6 +138,7 @@ impl Handles {
         )
         .await
         .map_err(|error| error.to_string())?;
+        let loaded_extensions = summarize_extensions(&extensions, writer.configuration());
         self.shared_configuration
             .replace(writer.configuration().clone());
         self.writer = writer;
@@ -289,7 +289,6 @@ pub async fn initialize(
     let catalog = bootstrap::build_catalog_fetcher(&user, &extensions);
     let login = bootstrap::build_openai_login(credentials.clone());
 
-    let loaded_extensions = summarize_extensions(&extensions);
     let ext_entries = bootstrap::extension_config_keys(&extensions);
     let extension_config_keys: Vec<String> = ext_entries
         .iter()
@@ -306,6 +305,11 @@ pub async fn initialize(
         .map_err(|error| error.to_string())?;
     let shared_configuration = SharedConfiguration::new(writer.configuration().clone());
     let configuration = writer.configuration();
+    let loaded_extensions = summarize_extensions(&extensions, configuration);
+    let acp_agents: Vec<crate::config::AcpAgentSummary> = loaded_extensions
+        .iter()
+        .filter_map(|ext| ext.acp_agent.clone())
+        .collect();
     let default_model =
         ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
     let thinking = ThinkingKey::resolve(configuration).as_f64();
@@ -319,17 +323,18 @@ pub async fn initialize(
         .await
         .map_err(|error| error.to_string())?;
     let reviewer_model = ReviewerModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
-    let reviewer_model_configured = reviewer_model.is_some();
+    let reviewer_model_configured = reviewer_model.is_some() || default_model.is_some();
     let edit_mode = EditModeKey::resolve(configuration).as_str().to_owned();
     let edit_apply_model = ApplyModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
     let subagent_runner = configuration
         .resolved_text("subagents.backend")
         .unwrap_or("lh")
         .to_owned();
-    let installed_extensions: Vec<String> = loaded_extensions
-        .iter()
-        .map(|ext| ext.name.clone())
-        .collect();
+    let subagent_general_enabled = lh_core::SubagentsGeneralEnabledKey::resolve(configuration);
+    let initial_ctx_window = match default_model.as_deref() {
+        Some(reference) => lookup_cached_window(&catalog_store, reference).await,
+        None => None,
+    };
     let (theme, theme_diagnostic) = active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
     let notifications_enabled = NotificationsEnabledKey::resolve(configuration);
@@ -355,7 +360,9 @@ pub async fn initialize(
     let mut tabs = crate::sessions::Tabs::new();
     tabs.open(&session_id, "");
     let mut sessions = HashMap::new();
-    sessions.insert(session_id.clone(), SessionState::new(&session_id, &model_label));
+    let mut initial_session = SessionState::new(&session_id, &model_label);
+    initial_session.ctx_window = initial_ctx_window;
+    sessions.insert(session_id.clone(), initial_session);
 
     let toast = theme_diagnostic.map(|message| Toast::temporary(message, ToastKind::Warning, 6000));
 
@@ -392,7 +399,9 @@ pub async fn initialize(
         edit_mode,
         edit_apply_model,
         subagent_runner,
-        installed_extensions,
+        subagent_general_enabled,
+        acp_agents,
+        extensions: loaded_extensions.clone(),
         pending_onboarding: None,
         workspace_name,
         providers: providers_choices,
@@ -439,32 +448,27 @@ pub fn provider_resends_reasoning(providers: &ProviderSet, model: Option<&str>) 
     matches!(decl.format.as_str(), "responses" | "messages" | "gemini")
 }
 
+pub async fn lookup_cached_window(
+    catalog_store: &lh_core::CatalogStore,
+    reference: &str,
+) -> Option<u64> {
+    let (provider_id, model_id) = reference.split_once('/')?;
+    let cached = catalog_store.read(provider_id).await.ok()??;
+    cached
+        .entries
+        .iter()
+        .find(|entry| entry.id == model_id)
+        .and_then(|entry| entry.context_window)
+}
+
 pub fn summarize_extensions(
     loaded: &lh_core::LoadedExtensions,
+    configuration: &lh_core::Configuration,
 ) -> Vec<crate::config::ExtensionSummary> {
     let mut items: Vec<crate::config::ExtensionSummary> = loaded
         .extensions
         .iter()
-        .map(|ext| crate::config::ExtensionSummary {
-            name: ext.name.clone(),
-            version: ext.version.clone(),
-            description: ext.description.clone(),
-            source_label: ext.source.label().to_owned(),
-            directory: ext.directory.display().to_string(),
-            provider_id: ext.provider.as_ref().map(|p| p.id.clone()),
-            provider_format: ext.provider.as_ref().map(|p| p.format.clone()),
-            provider_base_url: ext.provider.as_ref().map(|p| p.base_url.clone()),
-            tools: ext
-                .tools
-                .iter()
-                .map(|tool| crate::config::ExtensionToolInfo {
-                    name: tool.name.clone(),
-                    description: tool.description.clone(),
-                    role: tool.role,
-                })
-                .collect(),
-            config_keys: ext.config_keys.clone(),
-        })
+        .map(|ext| crate::config::ExtensionSummary::from_loaded(ext, configuration))
         .collect();
     items.sort_by(|a, b| a.name.cmp(&b.name));
     items

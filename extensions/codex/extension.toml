@@ -1,0 +1,14 @@
+name = "codex"
+version = "0.1.0"
+description = "OpenAI Codex coding agent over ACP"
+entry = "main.lua"
+primitives = []
+kinds = []
+
+[acp_agent]
+name = "codex"
+command = "codex-acp"
+args = []
+description = "OpenAI Codex coding agent over ACP"
+install_hint = "npm install -g @agentclientprotocol/codex-acp (or codex-acp release)"
+default_enabled = false

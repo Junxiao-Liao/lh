@@ -4,7 +4,14 @@ use ratatui::{
 };
 
 use super::parse::{Diff, DiffLine, LineKind};
-use crate::theme::Theme;
+use crate::{theme::Theme, ui::KeyHint};
+
+pub fn action_hints() -> Vec<KeyHint<'static>> {
+    vec![KeyHint {
+        key: "esc",
+        label: "close",
+    }]
+}
 
 pub fn render(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     let mut lines = Vec::new();

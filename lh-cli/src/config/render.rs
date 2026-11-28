@@ -1,4 +1,6 @@
 use ratatui::{
+    Frame,
+    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
 };
@@ -6,110 +8,226 @@ use rust_i18n::t;
 
 use super::{
     external_agent_form::ExternalAgentStep,
-    pages::{ConfigItemAction, ConfigPageId, ConfigRoute},
+    pages::{ConfigItem, ConfigItemAction, ConfigPageGroup, ConfigPageId, ConfigRoute, build_page_items},
     strings::EMPTY,
-    surface::{ConfigEdit, ConfigSurface},
+    surface::{ConfigEdit, ConfigPane, ConfigSurface},
 };
 use crate::{
-    login::render_inline_field,
-    models::{SliderRenderMeta, render_effort_slider},
-    render::selection_lines_windowed,
+    composer::Editor,
+    models::{ModelEffortFocus, render_model_effort_body},
+    selection::Selection,
     theme::Theme,
+    transcript::display_width,
+    ui::{
+        Callout, CalloutTone, KeyHint, KvRow, ScreenFrame, glyphs, render_action_bar,
+        render_callout, render_chip_group, render_kv_row, render_screen, render_section_header,
+        truncate_ellipsis,
+    },
 };
 
-pub struct ConfigRenderMeta {
-    pub input_line: Option<(usize, usize)>,
-    pub slider: Option<SliderRenderMeta>,
-}
+const RAIL_WIDTH: usize = 22;
+const SPLIT_GAP: usize = 2;
 
-pub fn footer_hint(surface: &ConfigSurface) -> String {
-    match &surface.edit {
-        Some(ConfigEdit::NewKey { .. }) | Some(ConfigEdit::Value { .. }) => {
-            format!(
-                "enter save ({}) · ctrl+s switch scope · esc back",
-                surface.target_scope.as_str()
-            )
-        }
-        Some(ConfigEdit::Choice { .. }) => {
-            format!(
-                "type filter · up/down choose · enter save ({}) · ctrl+s scope · esc back",
-                surface.target_scope.as_str()
-            )
-        }
-        Some(ConfigEdit::Effort { .. }) => {
-            format!(
-                "left/right or drag bar or type 0..1 · enter save ({}) · ctrl+s scope · esc back",
-                surface.target_scope.as_str()
-            )
-        }
-        Some(ConfigEdit::ExternalAgent(_)) => {
-            format!(
-                "type value · enter next/save ({}) · ctrl+s scope · esc back",
-                surface.target_scope.as_str()
-            )
-        }
-        Some(ConfigEdit::ConfirmRevoke(_)) => "enter confirm revoke · esc cancel".to_owned(),
-        Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
-            format!(
-                "enter confirm remove ({}) · esc cancel",
-                surface.target_scope.as_str()
-            )
-        }
-        None => match &surface.route {
-            ConfigRoute::Hub => format!(
-                "type to search all settings · enter open · ctrl+s scope [{}] · esc close",
-                surface.target_scope.as_str()
-            ),
-            ConfigRoute::Page(page) if surface.onboarding_entry_page == Some(*page) => format!(
-                "type filter · enter edit/toggle · ctrl+r reset · ctrl+s scope [{}] · esc continue setup",
-                surface.target_scope.as_str()
-            ),
-            ConfigRoute::Page(_) | ConfigRoute::Extension(_) => format!(
-                "type filter · enter edit/toggle · ctrl+r reset · ctrl+s scope [{}] · esc back",
-                surface.target_scope.as_str()
-            ),
-        },
-    }
-}
-
-pub fn render(
+pub fn draw_config_screen(
+    frame: &mut Frame,
+    area: Rect,
     surface: &ConfigSurface,
-    width: usize,
-    list_budget: usize,
     theme: &Theme,
-) -> (Vec<Line<'static>>, ConfigRenderMeta) {
-    let mut lines = Vec::new();
-    let mut meta = ConfigRenderMeta {
-        input_line: None,
-        slider: None,
+) -> Option<(u16, u16, usize)> {
+    if area.width == 0 || area.height == 0 {
+        return None;
+    }
+    let width = area.width as usize;
+    let is_split = area.width >= 100 && !(surface.route == ConfigRoute::Hub && !surface.filter_editor.is_empty());
+
+    let active_page = surface.active_rail_page();
+    let slot_label = match &surface.edit {
+        Some(ConfigEdit::ModelEffort(picker)) => Some(picker.slot.label()),
+        _ => None,
+    };
+    let breadcrumbs_owned: Vec<String> = match &surface.route {
+        ConfigRoute::Hub if is_split => vec![
+            "lh".to_owned(),
+            "config".to_owned(),
+            active_page.title().to_owned(),
+        ],
+        ConfigRoute::Hub => vec!["lh".to_owned(), "config".to_owned()],
+        ConfigRoute::Page(page) => match slot_label {
+            Some(slot) => vec![
+                "lh".to_owned(),
+                "config".to_owned(),
+                page.title().to_owned(),
+                slot.to_owned(),
+            ],
+            None => vec!["lh".to_owned(), "config".to_owned(), page.title().to_owned()],
+        },
+        ConfigRoute::Extension(name) => vec![
+            "lh".to_owned(),
+            "config".to_owned(),
+            "Extensions".to_owned(),
+            name.clone(),
+        ],
+    };
+    let breadcrumbs: Vec<&str> = breadcrumbs_owned.iter().map(String::as_str).collect();
+
+    let scope_idx = match surface.target_scope {
+        lh_core::WriteScope::Project => 0,
+        lh_core::WriteScope::Global => 1,
+    };
+    let right_chips = render_chip_group(
+        "scope",
+        &["project", "global"],
+        scope_idx,
+        Some("ctrl+s"),
+        theme,
+    );
+
+    let callout_owned = build_callout(surface, is_split);
+    let callout_ref = callout_owned.as_ref().map(|(tone, title, body)| Callout {
+        tone: *tone,
+        title: title.as_deref(),
+        body: body.as_str(),
+    });
+    let callout_rows = callout_ref
+        .as_ref()
+        .map(|c| render_callout(c, width, theme).len() + 1)
+        .unwrap_or(0);
+    let middle_height = (area.height as usize).saturating_sub(4);
+    let body_budget = middle_height.saturating_sub(callout_rows).max(4);
+
+    let (body, cursor) = if is_split {
+        let right_width = width.saturating_sub(RAIL_WIDTH + SPLIT_GAP).max(20);
+        let rail_lines = render_left_rail(surface, theme);
+        let (right_lines, right_cursor) =
+            render_right_content(surface, right_width, body_budget, true, theme);
+        let merged = merge_panes(&rail_lines, &right_lines, RAIL_WIDTH, SPLIT_GAP);
+        let mapped_cursor = right_cursor.map(|(line_idx, prefix_cols)| {
+            (
+                area.y + 2 + line_idx as u16,
+                area.x + (RAIL_WIDTH + SPLIT_GAP) as u16,
+                prefix_cols,
+            )
+        });
+        (merged, mapped_cursor)
+    } else {
+        let (lines, rel_cursor) = render_right_content(surface, width, body_budget, false, theme);
+        let mapped_cursor = rel_cursor
+            .map(|(line_idx, prefix_cols)| (area.y + 2 + line_idx as u16, area.x, prefix_cols));
+        (lines, mapped_cursor)
     };
 
-    lines.push(render_top_bar(surface, width, theme));
-    lines.push(hairline(width, theme));
+    let hints = build_action_hints(surface, is_split);
+    let bottom_line = render_action_bar(&hints, true, width, theme);
 
-    match &surface.edit {
-        Some(ConfigEdit::NewKey { editor }) => {
+    render_screen(
+        frame,
+        area,
+        ScreenFrame {
+            breadcrumbs: &breadcrumbs,
+            right_chips,
+            body,
+            callout: callout_ref,
+            bottom_line,
+            scroll: 0,
+        },
+        theme,
+    );
+
+    cursor
+}
+
+fn render_left_rail(surface: &ConfigSurface, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let rail_focused = surface.pane == ConfigPane::Rail && surface.edit.is_none();
+    let selected_page = match &surface.route {
+        ConfigRoute::Page(page) => *page,
+        ConfigRoute::Extension(_) => ConfigPageId::Extensions,
+        ConfigRoute::Hub => surface.active_rail_page(),
+    };
+
+    for (group_idx, &group) in ConfigPageGroup::ALL.iter().enumerate() {
+        if group_idx > 0 {
             lines.push(Line::default());
-            lines.push(Line::from(Span::styled(
-                t!(super::strings::NEW_KEY_PROMPT).to_string(),
-                Style::default().fg(theme.text_muted),
-            )));
-            meta.input_line = Some((lines.len(), 2));
-            lines.push(render_inline_field("> ", editor, false, width, theme));
+        }
+        lines.push(render_section_header(group.title(), theme));
+        for &page in ConfigPageId::ALL {
+            if page.group() != group {
+                continue;
+            }
+            let is_current = page == selected_page;
+            let gutter = if is_current {
+                let color = if rail_focused {
+                    theme.accent
+                } else {
+                    theme.text_muted
+                };
+                Span::styled(
+                    glyphs::FOCUS_GUTTER,
+                    Style::default().fg(color).add_modifier(Modifier::BOLD),
+                )
+            } else {
+                Span::raw(glyphs::EMPTY_GUTTER)
+            };
+            let label_style = if is_current {
+                Style::default()
+                    .fg(theme.text_strong)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.text_muted)
+            };
+            let label = truncate_ellipsis(page.title(), RAIL_WIDTH.saturating_sub(2));
+            lines.push(Line::from(vec![gutter, Span::styled(label, label_style)]));
+        }
+    }
+    lines
+}
+
+fn render_right_content(
+    surface: &ConfigSurface,
+    width: usize,
+    budget: usize,
+    is_split: bool,
+    theme: &Theme,
+) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
+    match &surface.edit {
+        Some(ConfigEdit::ModelEffort(picker)) => {
+            let list_budget = budget.saturating_sub(4).max(3);
+            render_model_effort_body(picker, width, list_budget, theme)
+        }
+        Some(ConfigEdit::NewKey { editor }) => {
+            let mut lines = vec![
+                render_section_header("SET RAW KEY", theme),
+                Line::from(Span::styled(
+                    format!(
+                        "{}{}",
+                        glyphs::EMPTY_GUTTER,
+                        t!(super::strings::NEW_KEY_PROMPT)
+                    ),
+                    Style::default().fg(theme.text_muted),
+                )),
+                Line::default(),
+            ];
+            let line_idx = lines.len();
+            lines.push(render_edit_field("key", editor, false, width, theme));
+            (lines, Some((line_idx, 7)))
         }
         Some(ConfigEdit::Value { key, label, editor }) => {
-            lines.push(Line::default());
-            lines.push(Line::from(vec![
-                Span::styled(
-                    label.clone(),
-                    Style::default()
-                        .fg(theme.text_strong)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(format!(" ({key})"), Style::default().fg(theme.text_faint)),
-            ]));
-            meta.input_line = Some((lines.len(), 2));
-            lines.push(render_inline_field("> ", editor, false, width, theme));
+            let mut lines = vec![
+                Line::from(vec![
+                    Span::raw(glyphs::EMPTY_GUTTER),
+                    Span::styled(
+                        label.clone(),
+                        Style::default()
+                            .fg(theme.text_strong)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(format!("  {key}"), Style::default().fg(theme.text_faint)),
+                ]),
+                Line::default(),
+            ];
+            let line_idx = lines.len();
+            lines.push(render_edit_field("value", editor, false, width, theme));
+            (lines, Some((line_idx, 9)))
         }
         Some(ConfigEdit::Choice {
             key,
@@ -117,48 +235,33 @@ pub fn render(
             selection,
             filter_editor,
         }) => {
-            lines.push(Line::default());
-            lines.push(Line::from(vec![
+            let mut lines = vec![Line::from(vec![
+                Span::raw(glyphs::EMPTY_GUTTER),
                 Span::styled(
                     label.clone(),
                     Style::default()
                         .fg(theme.text_strong)
                         .add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(format!(" ({key})"), Style::default().fg(theme.text_faint)),
-            ]));
-            meta.input_line = Some((lines.len(), 8));
-            lines.push(render_inline_field(
-                "filter: ",
+                Span::styled(format!("  {key}"), Style::default().fg(theme.text_faint)),
+            ])];
+            let filter_idx = lines.len();
+            lines.push(render_edit_field(
+                "filter",
                 filter_editor,
                 false,
                 width,
                 theme,
             ));
             lines.push(Line::default());
-            lines.extend(selection_lines_windowed(selection, list_budget, theme));
-        }
-        Some(ConfigEdit::Effort { key, label, slider }) => {
-            lines.push(Line::default());
-            lines.push(Line::from(vec![
-                Span::styled(
-                    label.clone(),
-                    Style::default()
-                        .fg(theme.text_strong)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(format!(" ({key})"), Style::default().fg(theme.text_faint)),
-            ]));
-            let base_line = lines.len();
-            let (slider_lines, mut slider_meta) = render_effort_slider(slider, None, width, theme);
-            slider_meta.track_line += base_line;
-            slider_meta.input_line += base_line;
-            meta.input_line = Some((slider_meta.input_line, slider_meta.input_col_offset));
-            meta.slider = Some(slider_meta);
-            lines.extend(slider_lines);
+            lines.extend(render_choice_list(
+                selection,
+                budget.saturating_sub(4).max(3),
+                theme,
+            ));
+            (lines, Some((filter_idx, 10)))
         }
         Some(ConfigEdit::ExternalAgent(form)) => {
-            lines.push(Line::default());
             let step_num = match form.step {
                 ExternalAgentStep::Name => 1,
                 ExternalAgentStep::Command => 2,
@@ -166,15 +269,8 @@ pub fn render(
                 ExternalAgentStep::Env => 4,
                 ExternalAgentStep::Description => 5,
             };
-            lines.push(Line::from(Span::styled(
-                format!("Add external ACP subagent (step {step_num}/5)"),
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            )));
-            lines.push(Line::default());
             let prompt = match form.step {
-                ExternalAgentStep::Name => "Short harness name (for example claude or codex):",
+                ExternalAgentStep::Name => "Short name (for example claude or codex):",
                 ExternalAgentStep::Command => {
                     "Executable command (for example claude-agent-acp or codex-acp):"
                 }
@@ -185,16 +281,20 @@ pub fn render(
                     "Optional extra env vars (KEY=VAL,KEY2=VAL2 or JSON object; blank for none):"
                 }
                 ExternalAgentStep::Description => {
-                    "Optional description shown to the parent model (Enter saves):"
+                    "Optional description shown to the parent model (enter saves):"
                 }
             };
-            lines.push(Line::from(Span::styled(
-                prompt,
-                Style::default().fg(theme.text_muted),
-            )));
-            meta.input_line = Some((lines.len(), 2));
-            lines.push(render_inline_field(
-                "> ",
+            let mut lines = vec![
+                render_section_header(&format!("ADD EXTERNAL ACP AGENT · {step_num} OF 5"), theme),
+                Line::from(Span::styled(
+                    format!("{}{prompt}", glyphs::EMPTY_GUTTER),
+                    Style::default().fg(theme.text_muted),
+                )),
+                Line::default(),
+            ];
+            let input_idx = lines.len();
+            lines.push(render_edit_field(
+                "value",
                 form.active_editor(),
                 false,
                 width,
@@ -203,278 +303,177 @@ pub fn render(
             if let Some(error) = &form.error {
                 lines.push(Line::default());
                 lines.push(Line::from(Span::styled(
-                    error.clone(),
+                    format!("{}{} {error}", glyphs::EMPTY_GUTTER, glyphs::FAIL),
                     Style::default().fg(theme.error),
                 )));
             }
+            (lines, Some((input_idx, 9)))
         }
         Some(ConfigEdit::ConfirmRevoke(entry)) => {
-            lines.push(Line::default());
-            lines.push(Line::from(Span::styled(
-                "Revoke this grant?",
-                Style::default()
-                    .fg(theme.warning)
-                    .add_modifier(Modifier::BOLD),
-            )));
-            lines.push(Line::from(Span::styled(
-                format!(
-                    "  [{}] {}",
-                    super::grants::scope_label(entry.scope),
-                    entry.label
-                ),
-                Style::default().fg(theme.text_strong),
-            )));
+            let lines = vec![
+                render_section_header("CONFIRM REVOKE", theme),
+                Line::from(Span::styled(
+                    format!(
+                        "{}{} Revoke [{}] {}?",
+                        glyphs::EMPTY_GUTTER,
+                        glyphs::WARN,
+                        super::grants::scope_label(entry.scope),
+                        entry.label
+                    ),
+                    Style::default()
+                        .fg(theme.warning)
+                        .add_modifier(Modifier::BOLD),
+                )),
+            ];
+            (lines, None)
         }
         Some(ConfigEdit::ConfirmRemoveExternal { name }) => {
-            lines.push(Line::default());
-            lines.push(Line::from(Span::styled(
-                format!("Remove external ACP subagent '{name}'?"),
-                Style::default()
-                    .fg(theme.warning)
-                    .add_modifier(Modifier::BOLD),
-            )));
-            lines.push(Line::from(Span::styled(
-                format!(
-                    "  Resets subagents.external.{name}.* in {} scope.",
-                    surface.target_scope.as_str()
-                ),
-                Style::default().fg(theme.text_muted),
-            )));
+            let lines = vec![
+                render_section_header("CONFIRM REMOVE", theme),
+                Line::from(Span::styled(
+                    format!(
+                        "{}{} Remove external ACP subagent '{name}'?",
+                        glyphs::EMPTY_GUTTER,
+                        glyphs::WARN
+                    ),
+                    Style::default()
+                        .fg(theme.warning)
+                        .add_modifier(Modifier::BOLD),
+                )),
+                Line::from(Span::styled(
+                    format!(
+                        "{}Resets subagents.external.{name}.* in {} scope.",
+                        glyphs::EMPTY_GUTTER,
+                        surface.target_scope.as_str()
+                    ),
+                    Style::default().fg(theme.text_muted),
+                )),
+            ];
+            (lines, None)
         }
         None => {
-            let prefix = if surface.route == ConfigRoute::Hub {
-                "search: "
-            } else {
-                "filter: "
-            };
-            meta.input_line = Some((lines.len(), prefix.len()));
-            lines.push(render_inline_field(
-                prefix,
-                &surface.filter_editor,
-                false,
-                width,
-                theme,
-            ));
-            lines.push(Line::default());
-            if surface.selection.is_empty() {
+            let show_filter = surface.pane == ConfigPane::Body || !is_split || !surface.filter_editor.is_empty();
+            let mut lines = Vec::new();
+            let mut cursor = None;
+            if show_filter {
+                let label = if surface.route == ConfigRoute::Hub && !is_split {
+                    "search"
+                } else {
+                    "filter"
+                };
+                let prefix_cols = 2 + label.len() + 2;
+                let filter_line_idx = lines.len();
+                lines.push(render_edit_field(
+                    label,
+                    &surface.filter_editor,
+                    surface.pane == ConfigPane::Body || !is_split,
+                    width,
+                    theme,
+                ));
+                cursor = Some((filter_line_idx, prefix_cols));
+                lines.push(Line::default());
+            }
+
+            let list_budget = budget.saturating_sub(lines.len()).max(3);
+            if is_split && surface.route == ConfigRoute::Hub && surface.filter_editor.is_empty() {
+                let preview_items = build_page_items(surface.active_rail_page(), &surface.snapshot);
+                lines.extend(render_items_windowed(
+                    &preview_items,
+                    None,
+                    None,
+                    width,
+                    list_budget,
+                    theme,
+                ));
+            } else if surface.selection.is_empty() {
                 lines.push(Line::from(Span::styled(
-                    t!(EMPTY).to_string(),
+                    format!("{}{}", glyphs::EMPTY_GUTTER, t!(EMPTY)),
                     Style::default().fg(theme.text_faint),
                 )));
             } else {
-                let effective_budget = list_budget.saturating_sub(4).max(4);
-                lines.extend(render_two_column_list(
-                    surface,
+                let visible = surface.selection.visible();
+                let focused_pos = if surface.pane == ConfigPane::Body || !is_split {
+                    Some(surface.selection.selected_position())
+                } else {
+                    None
+                };
+                lines.extend(render_items_windowed(
+                    &surface.items,
+                    Some(&visible),
+                    focused_pos,
                     width,
-                    effective_budget,
+                    list_budget,
                     theme,
                 ));
             }
-            let has_detail = surface
-                .selected_item()
-                .is_some_and(|item| !item.description.is_empty());
-            let has_sandbox_notice = surface.route == ConfigRoute::Page(ConfigPageId::Approvals)
-                && surface.snapshot.sandbox_range.is_some();
-            if has_detail || has_sandbox_notice {
-                lines.push(Line::default());
-                lines.push(hairline(width, theme));
-            }
-            if let Some(selected) = surface.selected_item()
-                && !selected.description.is_empty()
-            {
-                lines.push(Line::from(vec![
-                    Span::styled("│ ", Style::default().fg(theme.accent)),
-                    Span::styled(
-                        truncate(&selected.label, width.saturating_sub(2)),
-                        Style::default()
-                            .fg(theme.text_strong)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                ]));
-                for wrapped in
-                    crate::transcript::wrap_line(&selected.description, width.saturating_sub(2).max(16))
-                {
-                    lines.push(Line::from(vec![
-                        Span::styled("│ ", Style::default().fg(theme.accent)),
-                        Span::styled(wrapped, Style::default().fg(theme.text_muted)),
-                    ]));
-                }
-            }
-            if surface.route == ConfigRoute::Page(ConfigPageId::Approvals)
-                && let Some(range) = &surface.snapshot.sandbox_range
-            {
-                if has_detail {
-                    lines.push(Line::default());
-                }
-                lines.push(Line::from(vec![
-                    Span::styled("│ ", Style::default().fg(theme.border_focus)),
-                    Span::styled(
-                        t!(super::strings::SANDBOX_RANGE).to_string(),
-                        Style::default()
-                            .fg(theme.text_muted)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                ]));
-                for line in range {
-                    lines.push(Line::from(vec![
-                        Span::styled("│ ", Style::default().fg(theme.border_focus)),
-                        Span::styled(
-                            truncate(&format!("  {line}"), width.saturating_sub(2)),
-                            Style::default().fg(theme.text_faint),
-                        ),
-                    ]));
-                }
-            }
+            (lines, cursor)
         }
     }
-
-    if let Some(message) = &surface.message {
-        lines.push(Line::default());
-        let (color, marker) = if surface.message_is_error {
-            (theme.error, "✗ ")
-        } else {
-            (theme.success, "✓ ")
-        };
-        lines.push(Line::from(vec![
-            Span::styled("│ ", Style::default().fg(color)),
-            Span::styled(
-                truncate(&format!("{marker}{message}"), width.saturating_sub(2)),
-                Style::default().fg(color),
-            ),
-        ]));
-    }
-    (lines, meta)
 }
 
-fn render_top_bar(surface: &ConfigSurface, width: usize, theme: &Theme) -> Line<'static> {
-    let breadcrumb = surface.breadcrumb();
-    let scope_pill = format!("[{}]", surface.target_scope.as_str());
-    let left_len = breadcrumb.chars().count();
-    let right_len = scope_pill.chars().count();
-    let gap = width
-        .saturating_sub(left_len + right_len)
-        .max(2);
-    let left = truncate(&breadcrumb, width.saturating_sub(right_len + 2));
-    Line::from(vec![
-        Span::styled(
-            left,
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(" ".repeat(gap)),
-        Span::styled(
-            scope_pill,
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ])
-}
-
-fn hairline(width: usize, theme: &Theme) -> Line<'static> {
-    Line::from(Span::styled(
-        "─".repeat(width.max(12)),
-        Style::default().fg(theme.border),
-    ))
-}
-
-fn render_two_column_list(
-    surface: &ConfigSurface,
+fn render_items_windowed(
+    items: &[ConfigItem],
+    visible: Option<&[(usize, &str)]>,
+    focused_pos: Option<usize>,
     width: usize,
     max_rows: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let visible = surface.selection.visible();
-    let focused_pos = surface.selection.selected_position();
-    let max_label = visible
+    let all_indices: Vec<usize> = match visible {
+        Some(vis) => vis.iter().map(|(idx, _)| *idx).collect(),
+        None => (0..items.len()).collect(),
+    };
+
+    let label_width = all_indices
         .iter()
-        .filter_map(|(idx, _)| surface.items.get(*idx))
+        .filter_map(|idx| items.get(*idx))
         .filter(|item| !item.is_section_header())
-        .map(|item| item.label.chars().count())
+        .map(|item| {
+            display_width(item.prefix.unwrap_or("")) + display_width(&item.label) + 2
+        })
         .max()
-        .unwrap_or(16);
-    let label_col = max_label.clamp(16, (width / 2).max(20));
+        .unwrap_or(14)
+        .clamp(14, 24);
 
     let mut rendered: Vec<Line<'static>> = Vec::new();
     let mut focused_line = 0usize;
     let mut is_first_row = true;
 
-    for (pos, (idx, _)) in visible.iter().enumerate() {
-        let Some(item) = surface.items.get(*idx) else {
+    for (pos, idx) in all_indices.iter().enumerate() {
+        let Some(item) = items.get(*idx) else {
             continue;
         };
         if item.is_section_header() {
             if !is_first_row {
                 rendered.push(Line::default());
             }
-            rendered.push(Line::from(Span::styled(
-                format!("  {}", item.label),
-                Style::default()
-                    .fg(theme.text_muted)
-                    .add_modifier(Modifier::BOLD),
-            )));
+            rendered.push(render_section_header(&item.label, theme));
             is_first_row = false;
             continue;
         }
         is_first_row = false;
-        let is_focused = pos == focused_pos;
+        let is_focused = focused_pos == Some(pos);
         if is_focused {
             focused_line = rendered.len();
         }
-        let marker = if is_focused { "› " } else { "  " };
-        let label_text = pad_right(&truncate(&item.label, label_col), label_col);
-        let value_budget = width.saturating_sub(2 + label_col + 2);
-        let scope_tag = item
-            .source
-            .map(|s| format!(" ({})", s.as_str()))
-            .unwrap_or_default();
-        let value_display = truncate(
-            &item.value,
-            value_budget.saturating_sub(scope_tag.chars().count()),
-        );
-
-        let marker_style = if is_focused {
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(theme.text)
-        };
-        let label_style = if is_focused {
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD)
-        } else if matches!(item.action, ConfigItemAction::InfoOnly) {
-            Style::default().fg(theme.text_muted)
-        } else {
-            Style::default().fg(theme.text)
-        };
-        let value_style = if is_focused {
-            Style::default()
-                .fg(theme.text_strong)
-                .add_modifier(Modifier::BOLD)
-        } else if matches!(
+        let muted_value = matches!(
             item.value.as_str(),
-            "(unset)" | "none" | "off" | "none found" | "none installed"
-        ) {
-            Style::default().fg(theme.text_faint)
-        } else {
-            Style::default().fg(theme.text_muted)
+            "(unset)" | "none" | "none found" | "none installed"
+        ) || item.value.ends_with("off");
+        let row = KvRow {
+            label: &item.label,
+            value: &item.value,
+            meta: item.meta.as_deref().unwrap_or(""),
+            inherited: item.inherited,
+            focused: is_focused,
+            muted_value,
+            prefix: item.prefix,
         };
-
-        let mut spans = vec![
-            Span::styled(marker, marker_style),
-            Span::styled(label_text, label_style),
-        ];
-        if !value_display.is_empty() {
-            spans.push(Span::raw("  "));
-            spans.push(Span::styled(value_display, value_style));
+        let mut line = render_kv_row(&row, label_width, width, theme);
+        if item.warning {
+            tint_warning_meta(&mut line, theme);
         }
-        if !scope_tag.is_empty() {
-            spans.push(Span::styled(scope_tag, Style::default().fg(theme.text_faint)));
-        }
-        rendered.push(Line::from(spans));
+        rendered.push(line);
     }
 
     let total_lines = rendered.len();
@@ -489,26 +488,381 @@ fn render_two_column_list(
     let mut window: Vec<Line<'static>> = rendered.into_iter().skip(start).take(count).collect();
     let end = (start + count).min(total_lines);
     window.push(Line::from(Span::styled(
-        format!("  showing lines {}-{end} of {total_lines}", start + 1),
+        format!(
+            "{}showing {}-{end} of {total_lines}",
+            glyphs::EMPTY_GUTTER,
+            start + 1
+        ),
         Style::default().fg(theme.text_faint),
     )));
     window
 }
 
-fn pad_right(text: &str, width: usize) -> String {
-    let len = text.chars().count();
-    if len >= width {
-        text.to_owned()
-    } else {
-        format!("{text}{}", " ".repeat(width - len))
+fn tint_warning_meta(line: &mut Line<'static>, theme: &Theme) {
+    if let Some(last) = line.spans.last_mut()
+        && last.content.contains("not found")
+    {
+        last.style = Style::default().fg(theme.warning);
     }
 }
 
-fn truncate(text: &str, width: usize) -> String {
-    if width == 0 || text.chars().count() <= width {
-        return text.to_owned();
+fn render_choice_list(
+    selection: &Selection,
+    max_rows: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let focused = selection.selected_position();
+    let (start, slice) = selection.window(max_rows.max(1));
+    let mut lines = Vec::new();
+    for (offset, (_, label)) in slice.into_iter().enumerate() {
+        let is_focused = start + offset == focused;
+        let gutter = if is_focused {
+            Span::styled(
+                glyphs::FOCUS_GUTTER,
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD),
+            )
+        } else {
+            Span::raw(glyphs::EMPTY_GUTTER)
+        };
+        let style = if is_focused {
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.text)
+        };
+        lines.push(Line::from(vec![gutter, Span::styled(label.to_owned(), style)]));
     }
-    let mut result: String = text.chars().take(width.saturating_sub(1)).collect();
-    result.push('…');
-    result
+    lines
+}
+
+fn render_edit_field(
+    label: &str,
+    editor: &Editor,
+    focused: bool,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let mut spans = vec![
+        Span::raw(glyphs::EMPTY_GUTTER),
+        Span::styled(
+            format!("{label}  "),
+            Style::default().fg(if focused {
+                theme.text_muted
+            } else {
+                theme.text_faint
+            }),
+        ),
+    ];
+
+    if editor.is_empty() {
+        if focused {
+            spans.push(Span::styled(
+                " ",
+                Style::default()
+                    .fg(theme.text_strong)
+                    .add_modifier(Modifier::REVERSED),
+            ));
+        }
+        let placeholder = if label == "filter" || label == "search" {
+            "type to filter"
+        } else {
+            ""
+        };
+        if !placeholder.is_empty() {
+            spans.push(Span::styled(
+                placeholder,
+                Style::default().fg(theme.text_faint),
+            ));
+        }
+        return Line::from(spans);
+    }
+
+    let text = editor.text();
+    let chars: Vec<char> = text.chars().collect();
+    let cursor = editor.cursor().1.min(chars.len());
+    let max_body = width.saturating_sub(label.len() + 8).max(10);
+    let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
+    let view_end = (view_start + max_body).min(chars.len());
+    let local_cursor = cursor.saturating_sub(view_start);
+    let visible = &chars[view_start..view_end];
+
+    let before: String = visible[..local_cursor.min(visible.len())].iter().collect();
+    let cursor_ch = visible.get(local_cursor).copied().unwrap_or(' ');
+    let after: String = if local_cursor + 1 < visible.len() {
+        visible[local_cursor + 1..].iter().collect()
+    } else {
+        String::new()
+    };
+
+    if !before.is_empty() {
+        spans.push(Span::styled(before, Style::default().fg(theme.text_strong)));
+    }
+    if focused {
+        spans.push(Span::styled(
+            cursor_ch.to_string(),
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::REVERSED),
+        ));
+    } else if local_cursor < visible.len() {
+        spans.push(Span::styled(
+            cursor_ch.to_string(),
+            Style::default().fg(theme.text),
+        ));
+    }
+    if !after.is_empty() {
+        spans.push(Span::styled(after, Style::default().fg(theme.text_strong)));
+    }
+    Line::from(spans)
+}
+
+fn merge_panes(
+    left: &[Line<'static>],
+    right: &[Line<'static>],
+    left_width: usize,
+    gap: usize,
+) -> Vec<Line<'static>> {
+    let rows = left.len().max(right.len());
+    let mut out = Vec::with_capacity(rows);
+    for idx in 0..rows {
+        let mut spans = Vec::new();
+        let mut left_used = 0usize;
+        if let Some(left_line) = left.get(idx) {
+            for span in &left_line.spans {
+                left_used += display_width(span.content.as_ref());
+                spans.push(span.clone());
+            }
+        }
+        let pad = left_width.saturating_sub(left_used) + gap;
+        spans.push(Span::raw(" ".repeat(pad)));
+        if let Some(right_line) = right.get(idx) {
+            spans.extend(right_line.spans.clone());
+        }
+        out.push(Line::from(spans));
+    }
+    out
+}
+
+fn build_callout(
+    surface: &ConfigSurface,
+    is_split: bool,
+) -> Option<(CalloutTone, Option<String>, String)> {
+    if let Some(message) = &surface.message {
+        let tone = if surface.message_is_error {
+            CalloutTone::Warning
+        } else {
+            CalloutTone::Info
+        };
+        return Some((tone, None, message.clone()));
+    }
+    match &surface.edit {
+        Some(ConfigEdit::ModelEffort(picker)) => {
+            return Some((
+                CalloutTone::Info,
+                None,
+                picker.slot.description().to_owned(),
+            ));
+        }
+        Some(ConfigEdit::ConfirmRevoke(_)) => {
+            return Some((
+                CalloutTone::Warning,
+                None,
+                "Press enter to permanently revoke this stored grant.".to_owned(),
+            ));
+        }
+        Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
+            return Some((
+                CalloutTone::Warning,
+                None,
+                "Press enter to remove all stored settings for this external agent in the active scope."
+                    .to_owned(),
+            ));
+        }
+        Some(_) => return None,
+        None => {}
+    }
+
+    if is_split
+        && surface.pane == ConfigPane::Rail
+        && surface.route == ConfigRoute::Hub
+        && surface.filter_editor.is_empty()
+    {
+        return Some((
+            CalloutTone::Info,
+            None,
+            surface.active_rail_page().summary().to_owned(),
+        ));
+    }
+
+    if is_split && surface.pane == ConfigPane::Rail && surface.filter_editor.is_empty() {
+        return Some((
+            CalloutTone::Info,
+            None,
+            surface.active_rail_page().summary().to_owned(),
+        ));
+    }
+
+    let selected = surface.selected_item()?;
+    if selected.description.is_empty() {
+        return None;
+    }
+    let mut body = selected.description.clone();
+    if surface.route == ConfigRoute::Page(ConfigPageId::Approvals)
+        && let Some(range) = &surface.snapshot.sandbox_range
+        && !range.is_empty()
+    {
+        body.push_str(&format!(" Sandbox: {}.", range.join("; ")));
+    }
+    let tone = if selected.warning {
+        CalloutTone::Warning
+    } else {
+        CalloutTone::Info
+    };
+    Some((tone, None, body))
+}
+
+fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<KeyHint<'static>> {
+    match &surface.edit {
+        Some(ConfigEdit::ModelEffort(picker)) => {
+            let enter_label = if picker.is_inherit_selected() {
+                "inherit"
+            } else {
+                "select"
+            };
+            let mut hints = vec![KeyHint {
+                key: "enter",
+                label: enter_label,
+            }];
+            if picker.focus == ModelEffortFocus::Effort || picker.highlighted_supports_reasoning() {
+                hints.push(KeyHint {
+                    key: "←→",
+                    label: "effort",
+                });
+            }
+            hints.push(KeyHint {
+                key: "tab",
+                label: "scope",
+            });
+            hints.push(KeyHint {
+                key: "esc",
+                label: "back",
+            });
+            hints
+        }
+        Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
+            vec![
+                KeyHint {
+                    key: "enter",
+                    label: "confirm",
+                },
+                KeyHint {
+                    key: "esc",
+                    label: "cancel",
+                },
+            ]
+        }
+        Some(_) => vec![
+            KeyHint {
+                key: "enter",
+                label: "save",
+            },
+            KeyHint {
+                key: "ctrl+s",
+                label: "scope",
+            },
+            KeyHint {
+                key: "esc",
+                label: "back",
+            },
+        ],
+        None => {
+            if surface.pane == ConfigPane::Rail && surface.filter_editor.is_empty() {
+                return vec![
+                    KeyHint {
+                        key: "enter",
+                        label: "open",
+                    },
+                    KeyHint {
+                        key: "esc",
+                        label: "close",
+                    },
+                ];
+            }
+
+            let mut hints = Vec::new();
+            if let Some(selected) = surface.selected_item() {
+                if let Some(ConfigItemAction::ToggleAcpAgent { enabled, .. }) =
+                    &selected.space_action
+                {
+                    hints.push(KeyHint {
+                        key: "space",
+                        label: if *enabled { "disable" } else { "enable" },
+                    });
+                    hints.push(KeyHint {
+                        key: "enter",
+                        label: "details",
+                    });
+                } else {
+                    let enter_label = match &selected.action {
+                        ConfigItemAction::PickModelSlot(_) => {
+                            if selected.inherited {
+                                "override"
+                            } else {
+                                "change"
+                            }
+                        }
+                        ConfigItemAction::ToggleBool { .. }
+                        | ConfigItemAction::ToggleAcpAgent { .. }
+                        | ConfigItemAction::ToggleToolInList { .. } => "toggle",
+                        ConfigItemAction::OpenPage(_) | ConfigItemAction::OpenExtension(_) => {
+                            "open"
+                        }
+                        ConfigItemAction::RevokeGrant(_) => "revoke",
+                        ConfigItemAction::RemoveExternalAgent { .. } => "remove",
+                        ConfigItemAction::ConnectProvider
+                        | ConfigItemAction::AddExternalAgent
+                        | ConfigItemAction::AddCustomKey => "add",
+                        ConfigItemAction::EditText { .. } | ConfigItemAction::PickChoice { .. } => {
+                            "edit"
+                        }
+                        ConfigItemAction::InfoOnly | ConfigItemAction::SectionHeader => "",
+                    };
+                    if !enter_label.is_empty() {
+                        hints.push(KeyHint {
+                            key: "enter",
+                            label: enter_label,
+                        });
+                    }
+                }
+
+                if selected.reset_key.is_some() {
+                    let reset_label =
+                        if matches!(selected.action, ConfigItemAction::PickModelSlot(_)) {
+                            "inherit"
+                        } else {
+                            "reset"
+                        };
+                    hints.push(KeyHint {
+                        key: "ctrl+r",
+                        label: reset_label,
+                    });
+                }
+            }
+
+            let esc_label = match &surface.route {
+                ConfigRoute::Hub => "close",
+                ConfigRoute::Page(page) if surface.onboarding_entry_page == Some(*page) => "close",
+                ConfigRoute::Page(_) if is_split && surface.pane == ConfigPane::Rail => "close",
+                ConfigRoute::Page(_) | ConfigRoute::Extension(_) => "back",
+            };
+            hints.push(KeyHint {
+                key: "esc",
+                label: esc_label,
+            });
+            hints
+        }
+    }
 }

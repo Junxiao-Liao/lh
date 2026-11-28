@@ -6,15 +6,16 @@ use tokio::sync::oneshot;
 use crate::{
     approval::ApprovalView,
     composer::{Editor, Menu},
-    config::ConfigSurface,
+    config::{AcpAgentSummary, ConfigSurface, ExtensionSummary},
     diff::Diff,
     keymap::Keymap,
     login::LoginFlow,
-    models::{EffortPicker, LoadedModelCatalog, ModelPicker, ModelPickerTarget},
+    models::{LoadedModelCatalog, ModelEffortPicker, ModelPickerTarget, ModelSlot},
     sessions::{SessionPicker, Tabs},
     terminal::ScreenSelection,
     theme::Theme,
     transcript::{DragSelection, Transcript},
+    tree::TreeState,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,15 +84,17 @@ pub enum EngineMessage {
     ModelsLoaded {
         target: ModelPickerTarget,
         scope: lh_core::WriteScope,
+        focus_effort: bool,
         catalog: LoadedModelCatalog,
     },
-    EffortPickerLoaded {
-        key: String,
-        current: f64,
-        model_name: Option<String>,
-        model_levels: Vec<String>,
+    ConfigModelSlotLoaded {
+        slot: ModelSlot,
         scope: lh_core::WriteScope,
-        continuation: crate::models::PickerContinuation,
+        catalog: LoadedModelCatalog,
+    },
+    OnboardingModelsLoaded {
+        scope: lh_core::WriteScope,
+        catalog: LoadedModelCatalog,
     },
     ConfigLoaded {
         snapshot: Box<crate::config::ConfigSnapshot>,
@@ -126,16 +129,22 @@ pub enum EngineMessage {
         scope: lh_core::WriteScope,
         result: Result<(), String>,
     },
+    ModelWindowLoaded {
+        session: String,
+        window: Option<u64>,
+    },
     HistoryLoaded {
         session: String,
         blocks: Vec<crate::transcript::Block>,
     },
     TreeLoaded {
         session: String,
-        entries: Vec<TreeEntry>,
+        entries: Vec<lh_core::MessageEntry>,
+        active_leaf: Option<lh_core::EntryOrdinal>,
     },
     Rewound {
         session: String,
+        prefill: Option<String>,
         result: Result<(), String>,
     },
     PlanLoaded {
@@ -153,7 +162,8 @@ pub enum EngineMessage {
     },
     ContextLoaded {
         session: String,
-        report: Result<lh_core::ContextReport, String>,
+        report: Result<Box<lh_core::ContextReport>, String>,
+        totals: Option<Box<lh_core::UsageTotals>>,
     },
     TaskOutputLoaded {
         session: String,
@@ -258,6 +268,10 @@ pub struct SessionState {
     pub model: String,
     pub read_only: bool,
     pub generation: GenerationStats,
+    pub ctx_used: Option<u64>,
+    pub ctx_window: Option<u64>,
+    pub last_cache_hit: Option<f64>,
+    pub has_request: bool,
     pub tasks: Vec<lh_core::TaskSummary>,
     pub children: Vec<lh_core::ChildSummary>,
     #[cfg(feature = "bundled")]
@@ -277,10 +291,30 @@ impl SessionState {
             model: model.to_owned(),
             read_only: false,
             generation: GenerationStats::default(),
+            ctx_used: None,
+            ctx_window: None,
+            last_cache_hit: None,
+            has_request: false,
             tasks: Vec::new(),
             children: Vec::new(),
             #[cfg(feature = "bundled")]
             sandbox_summary: None,
+        }
+    }
+
+    pub fn record_request_usage(&mut self, usage: Option<lh_core::Usage>, duration_ms: u64) {
+        self.has_request = true;
+        if let Some(usage) = usage {
+            self.generation.record(usage.output, duration_ms);
+            let total_input = usage.total_input();
+            self.ctx_used = Some(total_input.saturating_add(usage.output));
+            self.last_cache_hit = if total_input > 0 {
+                Some(usage.cache_read as f64 / total_input as f64)
+            } else {
+                None
+            };
+        } else {
+            self.last_cache_hit = None;
         }
     }
 }
@@ -293,10 +327,9 @@ pub enum Overlay {
     },
     Config(Box<ConfigSurface>),
     SessionPicker(SessionPicker),
-    ModelPicker(ModelPicker),
-    EffortPicker(EffortPicker),
+    ModelEffort(Box<ModelEffortPicker>),
     Login(LoginFlow),
-    Onboarding(crate::onboarding::OnboardingFlow),
+    Onboarding(Box<crate::onboarding::OnboardingFlow>),
     Help {
         scroll: usize,
     },
@@ -304,14 +337,12 @@ pub enum Overlay {
         diff: Diff,
         scroll: usize,
     },
-    Tree {
-        entries: Vec<TreeEntry>,
-        selection: crate::selection::Selection,
-    },
+    Tree(Box<TreeState>),
     Plan(Box<crate::plans::PlanEditor>),
     Btw(Box<crate::btw::BtwOverlay>),
     Context {
         report: Box<lh_core::ContextReport>,
+        totals: Option<lh_core::UsageTotals>,
         scroll: usize,
     },
     StudyOffer(crate::modes::StudyOffer),
@@ -332,10 +363,16 @@ pub enum Overlay {
     },
 }
 
-#[derive(Clone, Debug)]
-pub struct TreeEntry {
-    pub ordinal: lh_core::EntryOrdinal,
-    pub label: String,
+impl Overlay {
+    pub fn is_full_screen(&self) -> bool {
+        !matches!(
+            self,
+            Self::Approval { .. }
+                | Self::Trust { .. }
+                | Self::ModelEffort(_)
+                | Self::StudyOffer(_)
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -403,7 +440,9 @@ pub struct AppState {
     pub edit_mode: String,
     pub edit_apply_model: Option<String>,
     pub subagent_runner: String,
-    pub installed_extensions: Vec<String>,
+    pub subagent_general_enabled: bool,
+    pub acp_agents: Vec<AcpAgentSummary>,
+    pub extensions: Vec<ExtensionSummary>,
     pub pending_onboarding: Option<crate::onboarding::OnboardingFlow>,
     pub workspace_name: String,
     pub providers: Vec<crate::login::ProviderChoice>,
