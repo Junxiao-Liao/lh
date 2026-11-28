@@ -118,6 +118,22 @@ jobs:
       - name: Core feature E2E tests
         if: matrix.phase == 'verify' && matrix.variant == 'slim'
         run: cargo test --locked --profile ci -p lh-cli --features slim --tests
+      - name: Set release version
+        if: matrix.phase == 'build'
+        shell: bash
+        run: |
+          raw="${GITHUB_REF_NAME#release/}"
+          raw="${raw#release-}"
+          if [ "$raw" = "release" ] || [ -z "$raw" ]; then
+            tag="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          elif [ "$raw" != "$GITHUB_REF_NAME" ]; then
+            tag="$raw"
+          else
+            tag=""
+          fi
+          if [ -n "$tag" ]; then
+            echo "LH_RELEASE_VERSION=$tag" >> "$GITHUB_ENV"
+          fi
       - name: Build release binary
         if: matrix.phase == 'build'
         run: cargo build --locked --release -p lh-cli --features ${{ matrix.variant }}
@@ -161,7 +177,7 @@ jobs:
           raw="${raw#release-}"
           if [ "$raw" = "release" ] || [ -z "$raw" ]; then
             version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
-            tag="v${version}"
+            tag="${version}"
           else
             tag="$raw"
           fi

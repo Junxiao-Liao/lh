@@ -57,11 +57,12 @@ impl ReleaseEndpoints {
         }
     }
 
-    pub fn metadata_url(&self, requested_tag: Option<&str>) -> String {
-        match requested_tag {
-            Some(tag) => format!("{}/tags/{tag}", self.api_base),
-            None => format!("{}/latest", self.api_base),
-        }
+    pub fn releases_url(&self) -> String {
+        self.api_base.clone()
+    }
+
+    pub fn tag_metadata_url(&self, tag: &str) -> String {
+        format!("{}/tags/{tag}", self.api_base)
     }
 
     pub fn checksums_url(&self, tag: &str) -> String {
@@ -102,7 +103,7 @@ pub fn asset_name(variant: ReleaseVariant, target: PlatformTarget) -> String {
     format!("lh-{}-{}.{ext}", variant.as_str(), target.triple)
 }
 
-pub fn normalize_tag(raw: &str) -> Result<String, UpdateError> {
+pub fn validate_tag(raw: &str) -> Result<String, UpdateError> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.contains('/')
@@ -112,23 +113,11 @@ pub fn normalize_tag(raw: &str) -> Result<String, UpdateError> {
     {
         return Err(UpdateError::InvalidTag(raw.to_owned()));
     }
-    if trimmed.starts_with('v') {
-        Ok(trimmed.to_owned())
-    } else {
-        Ok(format!("v{trimmed}"))
-    }
-}
-
-pub fn current_release_tag(version: &str) -> String {
-    if version.starts_with('v') {
-        version.to_owned()
-    } else {
-        format!("v{version}")
-    }
+    Ok(trimmed.to_owned())
 }
 
 pub fn same_release(current_version: &str, target_tag: &str) -> bool {
-    current_version.trim().trim_start_matches('v') == target_tag.trim().trim_start_matches('v')
+    current_version.trim() == target_tag.trim()
 }
 
 pub fn is_up_to_date(current_version: &str, target_tag: &str) -> bool {
@@ -141,18 +130,163 @@ pub fn is_up_to_date(current_version: &str, target_tag: &str) -> bool {
     }
 }
 
-fn parse_semver(raw: &str) -> Option<(u64, u64, u64, bool, String)> {
-    let clean = raw.trim().trim_start_matches('v');
-    let (core, pre) = match clean.split_once('-') {
+pub fn parse_rfc3339_timestamp(raw: &str) -> Option<(i64, u32)> {
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() < 20 {
+        return None;
+    }
+    if bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !matches!(bytes[10], b'T' | b't' | b' ')
+        || bytes[13] != b':'
+        || bytes[16] != b':'
+    {
+        return None;
+    }
+    let year = trimmed.get(0..4)?.parse::<i64>().ok()?;
+    let month = trimmed.get(5..7)?.parse::<u32>().ok()?;
+    let day = trimmed.get(8..10)?.parse::<u32>().ok()?;
+    let hour = trimmed.get(11..13)?.parse::<i64>().ok()?;
+    let minute = trimmed.get(14..16)?.parse::<i64>().ok()?;
+    let second = trimmed.get(17..19)?.parse::<i64>().ok()?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&minute)
+        || !(0..=60).contains(&second)
+    {
+        return None;
+    }
+    let mut rest = trimmed.get(19..)?;
+    let nanos = if let Some(after_dot) = rest.strip_prefix('.') {
+        let digit_count = after_dot
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
+        if digit_count == 0 {
+            return None;
+        }
+        let frac_str = &after_dot[..digit_count];
+        rest = &after_dot[digit_count..];
+        parse_nanos(frac_str)?
+    } else {
+        0
+    };
+    let offset_secs = match rest {
+        "Z" | "z" => 0_i64,
+        _ => {
+            let (sign, hm) = if let Some(hm) = rest.strip_prefix('+') {
+                (1_i64, hm)
+            } else {
+                (-1_i64, rest.strip_prefix('-')?)
+            };
+            let (off_h, off_m) = hm.split_once(':')?;
+            if off_h.len() != 2 || off_m.len() != 2 {
+                return None;
+            }
+            let hours = off_h.parse::<i64>().ok()?;
+            let mins = off_m.parse::<i64>().ok()?;
+            if !(0..=23).contains(&hours) || !(0..=59).contains(&mins) {
+                return None;
+            }
+            sign * (hours * 3600 + mins * 60)
+        }
+    };
+    let days = days_from_civil(year, month, day);
+    let unix_secs = days
+        .checked_mul(86_400)?
+        .checked_add(hour * 3600 + minute * 60 + second)?
+        .checked_sub(offset_secs)?;
+    Some((unix_secs, nanos))
+}
+
+fn parse_nanos(frac: &str) -> Option<u32> {
+    let mut value = 0_u32;
+    let mut digits = 0_u32;
+    for byte in frac.bytes().take(9) {
+        if !byte.is_ascii_digit() {
+            return None;
+        }
+        value = value * 10 + u32::from(byte - b'0');
+        digits += 1;
+    }
+    for _ in digits..9 {
+        value *= 10;
+    }
+    Some(value)
+}
+
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let adjusted_year = year - i64::from(month <= 2);
+    let era = adjusted_year.div_euclid(400);
+    let yoe = adjusted_year - era * 400;
+    let m = i64::from(month);
+    let d = i64::from(day);
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum PrereleaseToken {
+    Number(u64),
+    Text(String),
+}
+
+fn parse_prerelease_tokens(raw: &str) -> Vec<PrereleaseToken> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut current_is_digit = None;
+    for ch in raw.chars() {
+        if matches!(ch, '.' | '-') {
+            if !current.is_empty() {
+                push_prerelease_token(&mut tokens, &mut current, current_is_digit == Some(true));
+                current_is_digit = None;
+            }
+            continue;
+        }
+        let is_digit = ch.is_ascii_digit();
+        if let Some(prev_is_digit) = current_is_digit
+            && prev_is_digit != is_digit
+        {
+            push_prerelease_token(&mut tokens, &mut current, prev_is_digit);
+        }
+        current.push(ch);
+        current_is_digit = Some(is_digit);
+    }
+    if !current.is_empty() {
+        push_prerelease_token(&mut tokens, &mut current, current_is_digit == Some(true));
+    }
+    tokens
+}
+
+fn push_prerelease_token(tokens: &mut Vec<PrereleaseToken>, buf: &mut String, is_digit: bool) {
+    let value = std::mem::take(buf);
+    if is_digit && let Ok(number) = value.parse::<u64>() {
+        tokens.push(PrereleaseToken::Number(number));
+    } else {
+        tokens.push(PrereleaseToken::Text(value));
+    }
+}
+
+fn parse_semver(raw: &str) -> Option<(u64, u64, u64, bool, Vec<PrereleaseToken>)> {
+    let trimmed = raw.trim();
+    let without_build = trimmed.split_once('+').map_or(trimmed, |(before, _)| before);
+    let (core, pre) = match without_build.split_once('-') {
         Some((c, p)) => (c, Some(p)),
-        None => (clean, None),
+        None => (without_build, None),
     };
     let mut parts = core.split('.');
     let major = parts.next()?.parse::<u64>().ok()?;
     let minor = parts.next()?.parse::<u64>().ok()?;
     let patch = parts.next()?.parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
     let is_stable = pre.is_none();
-    Some((major, minor, patch, is_stable, pre.unwrap_or("").to_owned()))
+    let pre_tokens = pre.map(parse_prerelease_tokens).unwrap_or_default();
+    Some((major, minor, patch, is_stable, pre_tokens))
 }
 
 pub fn find_expected_checksum(checksums_text: &str, asset: &str) -> Result<String, UpdateError> {

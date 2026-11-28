@@ -253,29 +253,38 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
 
     let mut routes = HashMap::new();
     routes.insert(
-        "/api/latest".to_owned(),
-        (200, br#"{"tag_name":"v9.9.9"}"#.to_vec()),
+        "/api".to_owned(),
+        (
+            200,
+            br#"[
+                {"tag_name":"9.9.10-draft","draft":true,"published_at":"2026-11-30T00:00:00Z"},
+                {"tag_name":"0.0.1-rc2","draft":false,"published_at":"2026-11-28T00:00:00Z"},
+                {"tag_name":"9.9.9","draft":false,"published_at":"2026-11-29T01:00:00Z"},
+                {"tag_name":"9.9.8","draft":false,"published_at":"2026-11-29T00:30:00Z"}
+            ]"#
+            .to_vec(),
+        ),
     );
     routes.insert(
-        "/api/tags/v9.9.8-badsum".to_owned(),
-        (200, br#"{"tag_name":"v9.9.8-badsum"}"#.to_vec()),
+        "/api/tags/9.9.8-badsum".to_owned(),
+        (200, br#"{"tag_name":"9.9.8-badsum"}"#.to_vec()),
     );
     routes.insert(
-        "/api/tags/v9.9.7-missing".to_owned(),
-        (200, br#"{"tag_name":"v9.9.7-missing"}"#.to_vec()),
+        "/api/tags/9.9.7-missing".to_owned(),
+        (200, br#"{"tag_name":"9.9.7-missing"}"#.to_vec()),
     );
     routes.insert(
-        "/dl/v9.9.9/SHA256SUMS.txt".to_owned(),
+        "/dl/9.9.9/SHA256SUMS.txt".to_owned(),
         (200, format!("{good_sha}  {asset}\n").into_bytes()),
     );
-    routes.insert(format!("/dl/v9.9.9/{asset}"), (200, archive.clone()));
+    routes.insert(format!("/dl/9.9.9/{asset}"), (200, archive.clone()));
     routes.insert(
-        "/dl/v9.9.8-badsum/SHA256SUMS.txt".to_owned(),
+        "/dl/9.9.8-badsum/SHA256SUMS.txt".to_owned(),
         (200, format!("{bad_sha}  {asset}\n").into_bytes()),
     );
-    routes.insert(format!("/dl/v9.9.8-badsum/{asset}"), (200, archive));
+    routes.insert(format!("/dl/9.9.8-badsum/{asset}"), (200, archive));
     routes.insert(
-        "/dl/v9.9.7-missing/SHA256SUMS.txt".to_owned(),
+        "/dl/9.9.7-missing/SHA256SUMS.txt".to_owned(),
         (200, format!("{good_sha}  {asset}\n").into_bytes()),
     );
 
@@ -301,10 +310,10 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
         String::from_utf8_lossy(&check.stderr)
     );
     let check_out = String::from_utf8_lossy(&check.stdout);
-    assert!(check_out.contains("v9.9.9") && check_out.contains(current_variant()));
+    assert!(check_out.contains("9.9.9") && check_out.contains(current_variant()));
     assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
 
-    let bad_sum = run(&["update", "--version", "v9.9.8-badsum"]);
+    let bad_sum = run(&["update", "--version", "9.9.8-badsum"]);
     assert!(!bad_sum.status.success());
     assert!(
         String::from_utf8_lossy(&bad_sum.stderr).contains("checksum mismatch"),
@@ -313,7 +322,7 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
     );
     assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
 
-    let missing_dl = run(&["update", "--version", "v9.9.7-missing"]);
+    let missing_dl = run(&["update", "--version", "9.9.7-missing"]);
     assert!(!missing_dl.status.success());
     assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
 
@@ -324,7 +333,7 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
         String::from_utf8_lossy(&applied.stderr)
     );
     let applied_out = String::from_utf8_lossy(&applied.stdout);
-    assert!(applied_out.contains("v9.9.9") && applied_out.contains(current_variant()));
+    assert!(applied_out.contains("9.9.9") && applied_out.contains(current_variant()));
     assert_eq!(fs::read(&target_bin).unwrap(), new_payload);
     fixture.assert_user_state_preserved(&state_files);
 
@@ -377,23 +386,23 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     let mut routes = HashMap::new();
     routes.insert(
         "/api/latest".to_owned(),
-        (200, br#"{"tag_name":"v0.0.1-rc2"}"#.to_vec()),
+        (200, br#"{"tag_name":"0.0.1-rc2"}"#.to_vec()),
     );
     routes.insert(
-        "/dl/v0.0.1-rc1/SHA256SUMS.txt".to_owned(),
+        "/dl/0.0.1-rc1/SHA256SUMS.txt".to_owned(),
         (200, format!("{v1_sha}  {asset}\n").into_bytes()),
     );
-    routes.insert(format!("/dl/v0.0.1-rc1/{asset}"), (200, v1_archive));
+    routes.insert(format!("/dl/0.0.1-rc1/{asset}"), (200, v1_archive));
     routes.insert(
-        "/dl/v0.0.1-rc2/SHA256SUMS.txt".to_owned(),
+        "/dl/0.0.1-rc2/SHA256SUMS.txt".to_owned(),
         (200, format!("{v2_sha}  {asset}\n").into_bytes()),
     );
-    routes.insert(format!("/dl/v0.0.1-rc2/{asset}"), (200, v2_archive.clone()));
+    routes.insert(format!("/dl/0.0.1-rc2/{asset}"), (200, v2_archive.clone()));
     routes.insert(
-        "/dl/v0.0.1-bad/SHA256SUMS.txt".to_owned(),
+        "/dl/0.0.1-bad/SHA256SUMS.txt".to_owned(),
         (200, format!("{bad_sha}  {asset}\n").into_bytes()),
     );
-    routes.insert(format!("/dl/v0.0.1-bad/{asset}"), (200, v2_archive));
+    routes.insert(format!("/dl/0.0.1-bad/{asset}"), (200, v2_archive));
 
     let server = StubReleaseServer::start(routes);
     let api_url = format!("{}/api", server.base_url);
@@ -415,7 +424,7 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     };
 
     let dir_str = fixture.bin_dir.to_str().unwrap();
-    let first = run_installer(&["--variant", "slim", "--version", "v0.0.1-rc1", "--dir", dir_str]);
+    let first = run_installer(&["--variant", "slim", "--version", "0.0.1-rc1", "--dir", dir_str]);
     assert!(
         first.status.success(),
         "install.sh v1 failed: stdout={} stderr={}",
@@ -428,7 +437,7 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     assert!(first_stdout.contains(installed_bin.to_str().unwrap()));
     assert!(first_stdout.contains(".local/share/lh"));
 
-    let bad = run_installer(&["--variant", "slim", "--version", "v0.0.1-bad", "--dir", dir_str]);
+    let bad = run_installer(&["--variant", "slim", "--version", "0.0.1-bad", "--dir", dir_str]);
     assert!(!bad.status.success());
     assert!(String::from_utf8_lossy(&bad.stderr).contains("checksum mismatch"));
     assert_eq!(fs::read(&installed_bin).unwrap(), v1_payload);

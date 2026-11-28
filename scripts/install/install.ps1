@@ -24,10 +24,7 @@ function Resolve-ReleaseTag {
         }
         return [string]$meta.tag_name
     }
-    if ($Requested.StartsWith("v")) {
-        return $Requested
-    }
-    return "v$Requested"
+    return $Requested.Trim()
 }
 
 function Assert-Checksum {

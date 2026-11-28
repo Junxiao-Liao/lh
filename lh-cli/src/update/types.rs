@@ -34,7 +34,10 @@ pub fn current_variant() -> ReleaseVariant {
 }
 
 pub fn current_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
+    match option_env!("LH_RELEASE_VERSION") {
+        Some(version) if !version.is_empty() => version,
+        _ => env!("CARGO_PKG_VERSION"),
+    }
 }
 
 pub fn version_line() -> String {

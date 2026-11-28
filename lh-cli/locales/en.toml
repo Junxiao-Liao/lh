@@ -139,7 +139,7 @@ Usage:
   lh update [--version <tag>] [--check]
 
 Options:
-  --version <tag>  Install a specific release tag (for example v0.0.1-rc1) instead of latest
+  --version <tag>  Install a specific release tag (for example 0.0.1-rc1) instead of latest
   --check          Check whether a newer release is available without downloading or replacing lh
   -h, --help       Show this help message
 

@@ -21,7 +21,7 @@ Usage:
 
 Options:
   --variant <bundled|slim>  Select release variant (Linux supports bundled and slim; macOS is slim only)
-  --version <tag>           Install a specific release tag (for example v0.0.1-rc1); defaults to latest
+  --version <tag>           Install a specific release tag (for example 0.0.1-rc1); defaults to latest
   --dir <path>              Destination directory for the lh binary (default: ~/.local/bin)
   --modify-path             Append the install directory to your shell profile if missing
   -y, --yes                 Do not prompt interactively; choose default variant automatically
@@ -189,10 +189,7 @@ choose_variant() {
 
 resolve_tag() {
   if [ "$VERSION" != "latest" ] && [ -n "$VERSION" ]; then
-    case "$VERSION" in
-      v*) TAG="$VERSION" ;;
-      *) TAG="v$VERSION" ;;
-    esac
+    TAG="$VERSION"
     return
   fi
 

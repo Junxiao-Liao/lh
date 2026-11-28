@@ -7,11 +7,13 @@ use lh_core::user_data_directory;
 
 use super::{
     archive::extract_binary,
-    fetch::{fetch_archive, fetch_checksums, fetch_release_metadata},
+    fetch::{
+        fetch_archive, fetch_checksums, fetch_latest_release_metadata, fetch_tag_release_metadata,
+    },
     plan::{
-        ReleaseEndpoints, asset_name, current_release_tag, find_expected_checksum,
-        format_uninstall_outcome, format_update_outcome, is_up_to_date, normalize_tag,
-        platform_target, same_release, verify_sha256,
+        ReleaseEndpoints, asset_name, find_expected_checksum, format_uninstall_outcome,
+        format_update_outcome, is_up_to_date, platform_target, same_release, validate_tag,
+        verify_sha256,
     },
     replace::{
         remove_executable, remove_user_data_directory, replace_executable,
@@ -33,12 +35,15 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
     );
 
     let requested_tag = match &options.version {
-        Some(raw) => Some(normalize_tag(raw)?),
+        Some(raw) => Some(validate_tag(raw)?),
         None => None,
     };
-    let metadata = fetch_release_metadata(&endpoints.metadata_url(requested_tag.as_deref()))?;
-    let target_tag = normalize_tag(&metadata.tag_name)?;
-    let current_tag = current_release_tag(current_version());
+    let metadata = match requested_tag.as_deref() {
+        Some(tag) => fetch_tag_release_metadata(&endpoints.tag_metadata_url(tag))?,
+        None => fetch_latest_release_metadata(&endpoints.releases_url())?,
+    };
+    let target_tag = validate_tag(&metadata.tag_name)?;
+    let current_tag = current_version().to_owned();
     let binary_path = resolve_target_executable()?;
     let user_data_dir = user_data_directory(home);
 
