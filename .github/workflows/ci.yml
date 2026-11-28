@@ -15,36 +15,27 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  slim-linux:
-    name: Slim (Linux)
+  ci:
+    name: ${{ matrix.name }}
     timeout-minutes: 30
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ci-slim-x86_64-unknown-linux-gnu
-          cache-on-failure: true
-      - name: Clippy slim workspace
-        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/slim --all-targets -- -D warnings
-      - name: Enforce zero comments and no unit tests
-        run: cargo test --locked --profile ci -p lh-core --test no_comments
-      - name: Core feature E2E tests
-        run: cargo test --locked --profile ci -p lh-cli --features slim --tests --no-fail-fast
-
-  bundled-linux:
-    name: Bundled (Linux)
-    timeout-minutes: 30
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: Slim (Linux)
+            variant: slim
+            run_tests: true
+          - name: Bundled (Linux)
+            variant: bundled
+            run_tests: false
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: actions/cache@v4
+        if: matrix.variant == 'bundled'
         with:
           path: ~/.microsandbox
           key: microsandbox-x86_64-unknown-linux-gnu-${{ hashFiles('Cargo.lock') }}
@@ -52,7 +43,13 @@ jobs:
             microsandbox-x86_64-unknown-linux-gnu-
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ci-bundled-x86_64-unknown-linux-gnu
+          key: ci-${{ matrix.variant }}-x86_64-unknown-linux-gnu
           cache-on-failure: true
-      - name: Clippy bundled workspace
-        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/bundled --all-targets -- -D warnings
+      - name: Clippy ${{ matrix.variant }} workspace
+        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/${{ matrix.variant }} --all-targets -- -D warnings
+      - name: Enforce zero comments and no unit tests
+        if: matrix.run_tests
+        run: cargo test --locked --profile ci -p lh-core --test no_comments
+      - name: Core feature E2E tests
+        if: matrix.run_tests
+        run: cargo test --locked --profile ci -p lh-cli --features slim --tests

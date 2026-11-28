@@ -117,11 +117,9 @@ fn swap_into_place(staged: &Path, target: &Path) -> Result<(), UpdateError> {
     let backup = parent.join(format!(".lh.old.{}", std::process::id()));
     let _ = fs::remove_file(&backup);
     let had_existing = target.exists();
-    if had_existing {
-        if let Err(error) = fs::rename(target, &backup) {
-            let _ = fs::remove_file(staged);
-            return Err(UpdateError::Replace(error.to_string()));
-        }
+    if had_existing && let Err(error) = fs::rename(target, &backup) {
+        let _ = fs::remove_file(staged);
+        return Err(UpdateError::Replace(error.to_string()));
     }
     if let Err(error) = fs::rename(staged, target) {
         let _ = fs::remove_file(staged);
