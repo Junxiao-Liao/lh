@@ -83,14 +83,14 @@ jobs:
             variant: slim
             archive: zip
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         if: matrix.phase == 'verify'
         with:
           components: clippy
       - uses: dtolnay/rust-toolchain@stable
         if: matrix.phase == 'build'
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.variant == 'bundled'
         with:
           path: ~/.microsandbox
@@ -133,7 +133,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path target/release/lh.exe -DestinationPath "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.zip" -Force
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: matrix.phase == 'build'
         with:
           name: lh-${{ matrix.variant }}-${{ matrix.target }}
@@ -146,8 +146,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
