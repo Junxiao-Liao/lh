@@ -113,6 +113,7 @@ try {
     Write-Host "Installed binary: $dest"
     Write-Host "Release: $tag ($variant)"
     Write-Host "Preserved user state: $(Join-Path $env:USERPROFILE '.local\share\lh')"
+    try { & $dest install official *> $null } catch { }
 
     $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
     $entries = if ($userPath) { $userPath -split ';' | Where-Object { $_ -ne '' } } else { @() }

@@ -1,0 +1,21 @@
+name = "openrouter"
+version = "0.1.0"
+description = "OpenRouter provider extension with attribution headers and live model catalog"
+entry = "main.lua"
+primitives = []
+kinds = []
+
+[provider]
+id = "openrouter"
+base_url = "https://openrouter.ai/api/v1"
+format = "chat-completions"
+catalog_url = "https://openrouter.ai/api/v1/models"
+catalog_reader = "openai-list"
+
+[provider.auth]
+kind = "api-key"
+env_var = "OPENROUTER_API_KEY"
+
+[provider.extra_headers]
+HTTP-Referer = "https://github.com/Junxiao-Liao/lh"
+X-Title = "lh"

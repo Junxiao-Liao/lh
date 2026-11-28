@@ -131,6 +131,30 @@ pub fn same_release(current_version: &str, target_tag: &str) -> bool {
     current_version.trim().trim_start_matches('v') == target_tag.trim().trim_start_matches('v')
 }
 
+pub fn is_up_to_date(current_version: &str, target_tag: &str) -> bool {
+    if same_release(current_version, target_tag) {
+        return true;
+    }
+    match (parse_semver(current_version), parse_semver(target_tag)) {
+        (Some(cur), Some(tgt)) => cur >= tgt,
+        _ => false,
+    }
+}
+
+fn parse_semver(raw: &str) -> Option<(u64, u64, u64, bool, String)> {
+    let clean = raw.trim().trim_start_matches('v');
+    let (core, pre) = match clean.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (clean, None),
+    };
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next()?.parse::<u64>().ok()?;
+    let is_stable = pre.is_none();
+    Some((major, minor, patch, is_stable, pre.unwrap_or("").to_owned()))
+}
+
 pub fn find_expected_checksum(checksums_text: &str, asset: &str) -> Result<String, UpdateError> {
     for line in checksums_text.lines() {
         let trimmed = line.trim();
@@ -169,7 +193,7 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str, asset: &str) -> Result<()
 
 pub fn format_update_outcome(outcome: &UpdateOutcome, user_data_dir: &Path) -> String {
     if outcome.check_only {
-        if same_release(&outcome.current_tag, &outcome.target_tag) {
+        if is_up_to_date(&outcome.current_tag, &outcome.target_tag) {
             return t!(
                 CHECK_UP_TO_DATE,
                 current = outcome.current_tag.as_str(),

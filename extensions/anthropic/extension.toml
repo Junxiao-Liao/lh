@@ -1,0 +1,20 @@
+name = "anthropic"
+version = "0.1.0"
+description = "Anthropic provider extension using the Messages API and live model catalog"
+entry = "main.lua"
+primitives = []
+kinds = []
+
+[provider]
+id = "anthropic"
+base_url = "https://api.anthropic.com/v1"
+format = "messages"
+catalog_url = "https://api.anthropic.com/v1/models"
+catalog_reader = "openai-list"
+
+[provider.auth]
+kind = "api-key"
+env_var = "ANTHROPIC_API_KEY"
+
+[provider.extra_headers]
+anthropic-version = "2023-06-01"

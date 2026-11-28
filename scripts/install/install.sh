@@ -303,6 +303,7 @@ main() {
   printf 'Installed binary: %s\n' "$dest"
   printf 'Release: %s (%s)\n' "$TAG" "$VARIANT"
   printf 'Preserved user state: %s\n' "$HOME/.local/share/lh"
+  "$dest" install official >/dev/null 2>&1 || true
 
   case ":${PATH:-}:" in
     *":$INSTALL_DIR:"*) ;;

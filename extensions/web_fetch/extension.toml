@@ -1,0 +1,18 @@
+name = "web_fetch"
+version = "0.1.0"
+description = "Fetch a web page or text document and convert HTML into readable markdown/text"
+entry = "main.lua"
+primitives = ["fetch"]
+kinds = ["tool"]
+
+[[config]]
+name = "user_agent"
+type = "string"
+default = "lh-web-fetch/0.1 (+https://github.com/Junxiao-Liao/lh)"
+description = "User-Agent header sent on HTTP requests"
+
+[[config]]
+name = "max_bytes"
+type = "integer"
+default = "262144"
+description = "Maximum response body bytes read in memory per fetch"

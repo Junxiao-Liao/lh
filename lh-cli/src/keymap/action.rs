@@ -16,6 +16,9 @@ pub enum Action {
     DeleteBackward,
     DeleteForward,
     DeleteWordBackward,
+    DeleteWordForward,
+    KillLineBackward,
+    KillLineForward,
     HistoryPrevious,
     HistoryNext,
     Undo,
@@ -32,6 +35,9 @@ pub enum Action {
     ReviewDiff,
     CycleMode,
     BackgroundTask,
+    ToggleBrief,
+    ToggleCopyMode,
+    Redraw,
 }
 
 impl Action {
@@ -52,6 +58,9 @@ impl Action {
         Action::DeleteBackward,
         Action::DeleteForward,
         Action::DeleteWordBackward,
+        Action::DeleteWordForward,
+        Action::KillLineBackward,
+        Action::KillLineForward,
         Action::HistoryPrevious,
         Action::HistoryNext,
         Action::Undo,
@@ -68,6 +77,9 @@ impl Action {
         Action::ReviewDiff,
         Action::CycleMode,
         Action::BackgroundTask,
+        Action::ToggleBrief,
+        Action::ToggleCopyMode,
+        Action::Redraw,
     ];
 
     pub fn name(self) -> &'static str {
@@ -88,6 +100,9 @@ impl Action {
             Action::DeleteBackward => "delete_backward",
             Action::DeleteForward => "delete_forward",
             Action::DeleteWordBackward => "delete_word_backward",
+            Action::DeleteWordForward => "delete_word_forward",
+            Action::KillLineBackward => "kill_line_backward",
+            Action::KillLineForward => "kill_line_forward",
             Action::HistoryPrevious => "history_previous",
             Action::HistoryNext => "history_next",
             Action::Undo => "undo",
@@ -104,6 +119,52 @@ impl Action {
             Action::ReviewDiff => "review_diff",
             Action::CycleMode => "cycle_mode",
             Action::BackgroundTask => "background_task",
+            Action::ToggleBrief => "toggle_brief",
+            Action::ToggleCopyMode => "toggle_copy_mode",
+            Action::Redraw => "redraw",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::Submit => "submit message",
+            Action::Newline => "insert newline",
+            Action::Cancel => "cancel / close / interrupt",
+            Action::Interrupt => "interrupt / clear / quit (2x)",
+            Action::Quit => "quit when composer empty",
+            Action::CursorUp => "cursor up / history",
+            Action::CursorDown => "cursor down / history",
+            Action::CursorLeft => "cursor left",
+            Action::CursorRight => "cursor right",
+            Action::CursorWordLeft => "word left",
+            Action::CursorWordRight => "word right",
+            Action::CursorHome => "start of line",
+            Action::CursorEnd => "end of line",
+            Action::DeleteBackward => "delete backward",
+            Action::DeleteForward => "delete forward",
+            Action::DeleteWordBackward => "delete word backward",
+            Action::DeleteWordForward => "delete word forward",
+            Action::KillLineBackward => "delete to line start",
+            Action::KillLineForward => "delete to line end",
+            Action::HistoryPrevious => "previous prompt history",
+            Action::HistoryNext => "next prompt history",
+            Action::Undo => "undo edit",
+            Action::Redo => "redo edit",
+            Action::ScrollUp => "scroll transcript up",
+            Action::ScrollDown => "scroll transcript down",
+            Action::PageUp => "page transcript up",
+            Action::PageDown => "page transcript down",
+            Action::NextTab => "next session tab",
+            Action::PreviousTab => "previous session tab",
+            Action::CloseTab => "close session tab",
+            Action::Complete => "accept completion",
+            Action::ToggleHelp => "toggle help",
+            Action::ReviewDiff => "review latest diff",
+            Action::CycleMode => "cycle permission mode",
+            Action::BackgroundTask => "background running command",
+            Action::ToggleBrief => "toggle full/brief output",
+            Action::ToggleCopyMode => "toggle terminal copy mode",
+            Action::Redraw => "redraw screen",
         }
     }
 

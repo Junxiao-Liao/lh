@@ -46,23 +46,39 @@ pub fn parse(text: &str) -> Diff {
     let mut diff = Diff::default();
     let mut current_file: Option<FileDiff> = None;
     let mut current_hunk: Option<Hunk> = None;
+    let mut pending_old_path: Option<String> = None;
     for line in text.lines() {
-        if let Some(path) = line.strip_prefix("+++ ") {
+        if let Some(old_path) = line.strip_prefix("--- ") {
+            pending_old_path = Some(clean_diff_path(old_path));
+        } else if let Some(new_path) = line.strip_prefix("+++ ") {
+            if let Some(hunk) = current_hunk.take()
+                && let Some(file) = current_file.as_mut()
+            {
+                file.hunks.push(hunk);
+            }
             if let Some(file) = current_file.take() {
                 diff.files.push(file);
             }
-            current_hunk = None;
+            let cleaned_new = clean_diff_path(new_path);
+            let display_path = if cleaned_new == "/dev/null" {
+                match pending_old_path.take() {
+                    Some(old) if old != "/dev/null" => format!("{old} (deleted)"),
+                    _ => cleaned_new,
+                }
+            } else {
+                pending_old_path = None;
+                cleaned_new
+            };
             current_file = Some(FileDiff {
-                path: path.trim().to_owned(),
+                path: display_path,
                 hunks: Vec::new(),
             });
-        } else if line.starts_with("--- ") {
-            continue;
         } else if line.starts_with("@@") {
             if let Some(hunk) = current_hunk.take()
-                && let Some(file) = current_file.as_mut() {
-                    file.hunks.push(hunk);
-                }
+                && let Some(file) = current_file.as_mut()
+            {
+                file.hunks.push(hunk);
+            }
             current_hunk = Some(Hunk {
                 header: line.to_owned(),
                 lines: Vec::new(),
@@ -84,11 +100,21 @@ pub fn parse(text: &str) -> Diff {
         }
     }
     if let Some(hunk) = current_hunk.take()
-        && let Some(file) = current_file.as_mut() {
-            file.hunks.push(hunk);
-        }
+        && let Some(file) = current_file.as_mut()
+    {
+        file.hunks.push(hunk);
+    }
     if let Some(file) = current_file.take() {
         diff.files.push(file);
     }
     diff
+}
+
+fn clean_diff_path(raw: &str) -> String {
+    let trimmed = raw.trim().split('\t').next().unwrap_or("").trim();
+    trimmed
+        .strip_prefix("a/")
+        .or_else(|| trimmed.strip_prefix("b/"))
+        .unwrap_or(trimmed)
+        .to_owned()
 }

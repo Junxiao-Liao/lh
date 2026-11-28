@@ -17,6 +17,7 @@ pub enum SubtaskStage {
 pub struct SubtaskFlow {
     pub stage: SubtaskStage,
     pub message: Option<String>,
+    agents_backup: Vec<CatalogEntry>,
 }
 
 pub enum SubtaskOutcome {
@@ -31,32 +32,14 @@ pub enum SubtaskOutcome {
 
 impl SubtaskFlow {
     pub fn new(agents: Vec<CatalogEntry>) -> Self {
-        let labels: Vec<String> = agents
-            .iter()
-            .map(|agent| {
-                let runner = match (&agent.harness, &agent.model) {
-                    (Some(harness), _) => format!("harness {harness}"),
-                    (None, Some(model)) => model.clone(),
-                    (None, None) => "no model configured".to_owned(),
-                };
-                if agent.harness.is_some() {
-                    format!("{} ({}) — {runner}", agent.name, agent.access.as_str())
-                } else {
-                    format!(
-                        "{} [{}] ({}) — {runner}",
-                        agent.name,
-                        agent.backend,
-                        agent.access.as_str()
-                    )
-                }
-            })
-            .collect();
+        let selection = build_agent_selection(&agents);
         Self {
             stage: SubtaskStage::SelectAgent {
-                selection: Selection::new(labels),
-                agents,
+                selection,
+                agents: agents.clone(),
             },
             message: None,
+            agents_backup: agents,
         }
     }
 
@@ -73,14 +56,35 @@ impl SubtaskFlow {
     }
 
     pub fn input(&mut self, text: &str) {
-        if let SubtaskStage::EnterTask { editor, .. } = &mut self.stage {
-            editor.insert(text);
+        match &mut self.stage {
+            SubtaskStage::SelectAgent { selection, .. } => {
+                let mut filter = selection.filter().to_owned();
+                filter.push_str(text);
+                selection.set_filter(&filter);
+            }
+            SubtaskStage::EnterTask { editor, .. } => {
+                editor.insert(text);
+            }
         }
     }
 
     pub fn backspace(&mut self) {
-        if let SubtaskStage::EnterTask { editor, .. } = &mut self.stage {
-            editor.backspace();
+        match &mut self.stage {
+            SubtaskStage::SelectAgent { selection, .. } => {
+                let mut filter = selection.filter().to_owned();
+                filter.pop();
+                selection.set_filter(&filter);
+            }
+            SubtaskStage::EnterTask { editor, .. } => {
+                editor.backspace();
+            }
+        }
+    }
+
+    pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
+        match &mut self.stage {
+            SubtaskStage::EnterTask { editor, .. } => Some(editor),
+            _ => None,
         }
     }
 
@@ -125,6 +129,45 @@ impl SubtaskFlow {
     }
 
     pub fn cancel(&mut self) -> SubtaskOutcome {
-        SubtaskOutcome::Close
+        match &self.stage {
+            SubtaskStage::SelectAgent { .. } => SubtaskOutcome::Close,
+            SubtaskStage::EnterTask { .. } => {
+                self.message = None;
+                self.stage = SubtaskStage::SelectAgent {
+                    selection: build_agent_selection(&self.agents_backup),
+                    agents: self.agents_backup.clone(),
+                };
+                SubtaskOutcome::None
+            }
+        }
     }
+}
+
+fn build_agent_selection(agents: &[CatalogEntry]) -> Selection {
+    let labels: Vec<String> = agents
+        .iter()
+        .map(|agent| {
+            let runner = match (&agent.harness, &agent.model) {
+                (Some(harness), _) => format!("harness {harness}"),
+                (None, Some(model)) => model.clone(),
+                (None, None) => "no model configured".to_owned(),
+            };
+            let disabled = if agent.enabled { "" } else { " [disabled]" };
+            if agent.harness.is_some() {
+                format!(
+                    "{} ({}) — {runner}{disabled}",
+                    agent.name,
+                    agent.access.as_str()
+                )
+            } else {
+                format!(
+                    "{} [{}] ({}) — {runner}{disabled}",
+                    agent.name,
+                    agent.backend,
+                    agent.access.as_str()
+                )
+            }
+        })
+        .collect();
+    Selection::new(labels)
 }

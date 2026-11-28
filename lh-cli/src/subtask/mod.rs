@@ -3,4 +3,4 @@ mod render;
 mod strings;
 
 pub use flow::{SubtaskFlow, SubtaskOutcome, SubtaskStage};
-pub use render::overlay_lines;
+pub use render::{footer_hint, overlay_lines};

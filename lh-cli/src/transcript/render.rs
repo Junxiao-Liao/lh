@@ -6,15 +6,18 @@ use ratatui::{
 };
 
 use super::{
-    block::{Block, ToolStatus},
-    markdown::{display_width, markdown_lines, wrap_line},
-    strings::{BACKGROUND, FULL_OUTPUT, RUNNING},
+    block::Block,
+    markdown::{display_width, render_markdown, wrap_with_joins},
+    rendered_line::RenderedLine,
+    tool_summary::render_tool,
 };
 use crate::theme::Theme;
 
+const MAX_CACHE_ENTRIES: usize = 2048;
+
 #[derive(Default)]
 pub struct RenderCache {
-    entries: HashMap<String, Vec<Line<'static>>>,
+    entries: HashMap<String, Vec<RenderedLine>>,
 }
 
 impl RenderCache {
@@ -22,121 +25,156 @@ impl RenderCache {
         Self::default()
     }
 
-    fn block_lines(&mut self, block: &Block, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-        let key = format!("{width}:{}", block.signature());
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    fn block_lines(
+        &mut self,
+        block: &Block,
+        width: usize,
+        brief_mode: bool,
+        theme: &Theme,
+    ) -> Vec<RenderedLine> {
+        if matches!(block, Block::Streaming { .. }) {
+            return render_block(block, width, brief_mode, theme);
+        }
+        let key = format!("{}:{width}:{brief_mode}:{}", theme.name, block.signature());
         if let Some(lines) = self.entries.get(&key) {
             return lines.clone();
         }
-        let lines = render_block(block, width, theme);
+        if self.entries.len() >= MAX_CACHE_ENTRIES {
+            self.entries.clear();
+        }
+        let lines = render_block(block, width, brief_mode, theme);
         self.entries.insert(key, lines.clone());
         lines
     }
+}
+
+pub struct RenderedViewport {
+    pub lines: Vec<RenderedLine>,
+    pub all_lines: Vec<RenderedLine>,
+    pub start_line: usize,
+    pub total_lines: usize,
+    pub clamped_offset: usize,
 }
 
 pub fn render_viewport(
     transcript: &super::model::Transcript,
     width: usize,
     height: usize,
+    brief_mode: bool,
     theme: &Theme,
     cache: &mut RenderCache,
-) -> Vec<Line<'static>> {
-    let blocks = transcript.blocks();
-    let rendered: Vec<Vec<Line<'static>>> = blocks
-        .iter()
-        .map(|block| cache.block_lines(block, width, theme))
-        .collect();
-    let total: usize = rendered.iter().map(Vec::len).sum();
-    let offset = transcript.scroll_offset().min(total.saturating_sub(height));
-    let end = total.saturating_sub(offset);
-    let start = end.saturating_sub(height);
-
-    let mut window = Vec::new();
-    let mut cursor = 0;
-    for lines in &rendered {
-        let block_start = cursor;
-        let block_end = cursor + lines.len();
-        if block_end > start && block_start < end {
-            let from = start.saturating_sub(block_start);
-            let to = (end - block_start).min(lines.len());
-            window.extend(lines[from..to].iter().cloned());
-        }
-        cursor = block_end;
-        if cursor >= end {
-            break;
-        }
+) -> RenderedViewport {
+    let mut all_lines = Vec::new();
+    for block in transcript.blocks() {
+        all_lines.extend(cache.block_lines(block, width, brief_mode, theme));
     }
-    while window.len() < height {
-        window.insert(0, Line::default());
+    let total_lines = all_lines.len();
+    let max_offset = total_lines.saturating_sub(height);
+    let clamped_offset = transcript.scroll_offset().min(max_offset);
+    let end = total_lines.saturating_sub(clamped_offset);
+    let start_line = end.saturating_sub(height);
+    let lines = all_lines[start_line..end].to_vec();
+    RenderedViewport {
+        lines,
+        all_lines,
+        start_line,
+        total_lines,
+        clamped_offset,
     }
-    window
 }
 
 pub fn total_lines(
     transcript: &super::model::Transcript,
     width: usize,
+    brief_mode: bool,
     theme: &Theme,
     cache: &mut RenderCache,
 ) -> usize {
     transcript
         .blocks()
         .iter()
-        .map(|block| cache.block_lines(block, width, theme).len())
+        .map(|block| cache.block_lines(block, width, brief_mode, theme).len())
         .sum()
 }
 
-fn render_block(block: &Block, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+fn render_block(
+    block: &Block,
+    width: usize,
+    brief_mode: bool,
+    theme: &Theme,
+) -> Vec<RenderedLine> {
+    let width = width.max(12);
     match block {
         Block::User { text } => {
-            let mut lines = vec![Line::from(Span::styled(
-                "> ",
-                Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
-            ))];
-            for line in wrap_line(text, width.saturating_sub(2)) {
-                lines.push(Line::from(Span::styled(
-                    format!("  {line}"),
-                    Style::default().fg(theme.text_strong),
-                )));
+            let mut lines = Vec::new();
+            let avail = width.saturating_sub(2).max(8);
+            for (index, (segment, join)) in wrap_with_joins(text, avail).into_iter().enumerate() {
+                let prefix = if index == 0 { "› " } else { "  " };
+                let line = Line::from(vec![
+                    Span::styled(
+                        prefix,
+                        Style::default()
+                            .fg(theme.accent)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(
+                        segment.clone(),
+                        Style::default()
+                            .fg(theme.text_strong)
+                            .add_modifier(Modifier::BOLD),
+                    ),
+                ]);
+                lines.push(RenderedLine::plain(line, segment, 2, join));
             }
-            lines.push(Line::default());
+            lines.push(RenderedLine::empty());
             lines
         }
-        Block::Assistant { text } => {
-            let mut lines: Vec<Line<'static>> = markdown_lines(text, width)
-                .into_iter()
-                .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text))))
-                .collect();
-            lines.push(Line::default());
+        Block::Assistant { thinking, text } => {
+            let mut lines = Vec::new();
+            if let Some(thought) = thinking
+                && !thought.trim().is_empty()
+            {
+                lines.extend(render_thinking(thought, width, brief_mode, theme));
+            }
+            if !text.is_empty() {
+                lines.extend(render_markdown(text, width, theme));
+            }
+            lines.push(RenderedLine::empty());
             lines
         }
         Block::Streaming { thinking, text } => {
-            let mut lines: Vec<Line<'static>> = Vec::new();
-            if !thinking.is_empty() {
-                for line in wrap_line(thinking, width) {
-                    lines.push(Line::from(Span::styled(
-                        line,
+            let mut lines = Vec::new();
+            if !thinking.trim().is_empty() {
+                lines.extend(render_thinking(thinking, width, brief_mode, theme));
+            }
+            if !text.is_empty() {
+                lines.extend(render_markdown(text, width, theme));
+            }
+            lines.push(RenderedLine::empty());
+            lines
+        }
+        Block::System { text } => {
+            let mut lines = Vec::new();
+            for (segment, join) in wrap_with_joins(text, width) {
+                lines.push(RenderedLine::plain(
+                    Line::from(Span::styled(
+                        segment.clone(),
                         Style::default()
                             .fg(theme.text_muted)
                             .add_modifier(Modifier::ITALIC),
-                    )));
-                }
+                    )),
+                    segment,
+                    0,
+                    join,
+                ));
             }
-            if !text.is_empty() {
-                for line in markdown_lines(text, width) {
-                    lines.push(Line::from(Span::styled(line, Style::default().fg(theme.text))));
-                }
-            }
-            lines.push(Line::default());
+            lines.push(RenderedLine::empty());
             lines
         }
-        Block::System { text } => wrap_line(text, width)
-            .into_iter()
-            .map(|line| {
-                Line::from(Span::styled(
-                    line,
-                    Style::default().fg(theme.text_muted).add_modifier(Modifier::ITALIC),
-                ))
-            })
-            .collect(),
         Block::Plan { entries } => render_plan(entries, width, theme),
         Block::Tool {
             tool_name,
@@ -146,128 +184,110 @@ fn render_block(block: &Block, width: usize, theme: &Theme) -> Vec<Line<'static>
             output,
             output_file,
             live_tail,
-            expanded,
             ..
-        } => render_tool(
-            tool_name,
-            operation,
-            *status,
-            *duration_ms,
-            output.as_deref(),
-            output_file.as_deref(),
-            live_tail.as_deref(),
-            *expanded,
-            width,
-            theme,
-        ),
+        } => {
+            let mut lines = render_tool(
+                tool_name,
+                operation,
+                *status,
+                *duration_ms,
+                output.as_deref(),
+                output_file.as_deref(),
+                live_tail.as_deref(),
+                brief_mode,
+                width,
+                theme,
+            );
+            lines.push(RenderedLine::empty());
+            lines
+        }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_tool(
-    tool_name: &str,
-    operation: &str,
-    status: ToolStatus,
-    duration_ms: u64,
-    output: Option<&str>,
-    output_file: Option<&str>,
-    live_tail: Option<&str>,
-    expanded: bool,
+fn render_thinking(
+    thinking: &str,
     width: usize,
+    brief_mode: bool,
     theme: &Theme,
-) -> Vec<Line<'static>> {
-    let (glyph, color) = status_glyph(status, theme);
-    let summary = tool_summary(tool_name, operation);
-    let duration = format_duration(duration_ms);
-    let label = if status == ToolStatus::Running {
-        format!("{glyph} {summary} · {}", rust_i18n::t!(RUNNING))
-    } else if status == ToolStatus::Background {
-        format!("{glyph} {summary} · {}", rust_i18n::t!(BACKGROUND))
-    } else {
-        format!("{glyph} {summary} · {duration}")
-    };
-    let mut lines = vec![Line::from(Span::styled(
-        truncate(&label, width),
-        Style::default().fg(color),
-    ))];
-
-    if status == ToolStatus::Running {
-        if let Some(tail) = live_tail {
-            for line in tail.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev() {
-                lines.push(Line::from(Span::styled(
-                    format!("  {}", truncate(line, width.saturating_sub(2))),
-                    Style::default().fg(theme.text_faint),
-                )));
-            }
-        }
-        return lines;
+) -> Vec<RenderedLine> {
+    let line_count = thinking.lines().count();
+    if brief_mode {
+        let summary = format!("· thought ({line_count} lines · ctrl+o full)");
+        return vec![RenderedLine::plain(
+            Line::from(Span::styled(
+                truncate(&summary, width),
+                Style::default()
+                    .fg(theme.text_faint)
+                    .add_modifier(Modifier::ITALIC),
+            )),
+            String::new(),
+            0,
+            None,
+        )];
     }
-
-    if expanded {
-        if let Some(output) = output {
-            for line in output.lines() {
-                lines.push(Line::from(Span::styled(
-                    format!("  {}", truncate(line, width.saturating_sub(2))),
-                    Style::default().fg(theme.text_muted),
-                )));
-            }
-        }
-        if let Some(path) = output_file {
-            lines.push(Line::from(Span::styled(
-                truncate(&format!("  {}", rust_i18n::t!(FULL_OUTPUT, path = path)), width),
-                Style::default().fg(theme.text_faint),
-            )));
-        }
+    let mut lines = vec![RenderedLine::plain(
+        Line::from(Span::styled(
+            "· thinking",
+            Style::default()
+                .fg(theme.text_faint)
+                .add_modifier(Modifier::ITALIC),
+        )),
+        String::new(),
+        0,
+        None,
+    )];
+    let avail = width.saturating_sub(2).max(8);
+    for (segment, join) in wrap_with_joins(thinking, avail) {
+        let line = Line::from(vec![
+            Span::styled("│ ", Style::default().fg(theme.border)),
+            Span::styled(
+                segment.clone(),
+                Style::default()
+                    .fg(theme.text_muted)
+                    .add_modifier(Modifier::ITALIC),
+            ),
+        ]);
+        lines.push(RenderedLine::plain(line, segment, 2, join));
     }
     lines
 }
 
-fn render_plan(entries: &[lh_core::PlanEntry], width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let mut lines = vec![Line::from(Span::styled(
-        truncate(&crate::plans::header(entries), width),
-        Style::default().fg(theme.text_strong).add_modifier(Modifier::BOLD),
-    ))];
+fn render_plan(
+    entries: &[lh_core::PlanEntry],
+    width: usize,
+    theme: &Theme,
+) -> Vec<RenderedLine> {
+    let header_text = crate::plans::header(entries);
+    let mut lines = vec![RenderedLine::plain(
+        Line::from(Span::styled(
+            truncate(&header_text, width),
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD),
+        )),
+        header_text,
+        0,
+        None,
+    )];
     for entry in entries {
         let style = Style::default().fg(crate::plans::status_color(entry.status, theme));
-        for (position, wrapped) in wrap_line(&crate::plans::entry_line(entry), width.saturating_sub(2))
+        let entry_text = crate::plans::entry_line(entry);
+        for (position, (wrapped, join)) in wrap_with_joins(&entry_text, width.saturating_sub(2).max(8))
             .into_iter()
             .enumerate()
         {
             let prefix = if position == 0 { "  " } else { "    " };
-            lines.push(Line::from(Span::styled(format!("{prefix}{wrapped}"), style)));
+            let gutter = prefix.len();
+            lines.push(RenderedLine::plain(
+                Line::from(Span::styled(format!("{prefix}{wrapped}"), style)),
+                wrapped,
+                gutter,
+                join,
+            ));
         }
     }
-    lines.push(Line::default());
+    lines.push(RenderedLine::empty());
     lines
-}
-
-fn status_glyph(status: ToolStatus, theme: &Theme) -> (&'static str, ratatui::style::Color) {
-    match status {
-        ToolStatus::Running => ("⧖", theme.accent),
-        ToolStatus::Background => ("⧖", theme.text_muted),
-        ToolStatus::Completed => ("✓", theme.success),
-        ToolStatus::Failed => ("✗", theme.error),
-        ToolStatus::Rejected => ("⊘", theme.warning),
-        ToolStatus::Interrupted => ("■", theme.warning),
-        ToolStatus::Unknown => ("?", theme.text_muted),
-    }
-}
-
-fn tool_summary(tool_name: &str, operation: &str) -> String {
-    if tool_name == "bash"
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(operation)
-            && let Some(command) = value.get("command").and_then(serde_json::Value::as_str) {
-                return format!("bash {command}");
-            }
-    format!("{tool_name} {}", operation.chars().take(60).collect::<String>())
-}
-
-fn format_duration(duration_ms: u64) -> String {
-    if duration_ms < 1000 {
-        format!("{duration_ms}ms")
-    } else {
-        format!("{:.1}s", duration_ms as f64 / 1000.0)
-    }
 }
 
 fn truncate(text: &str, width: usize) -> String {

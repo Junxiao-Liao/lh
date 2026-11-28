@@ -40,6 +40,7 @@ fn read_entries(array: &[Value], id_field: &str, name_field: &str) -> CatalogRea
             display_name: item
                 .get(name_field)
                 .and_then(Value::as_str)
+                .or_else(|| item.get("display_name").and_then(Value::as_str))
                 .map(str::to_owned),
             context_window: item
                 .get("context_length")

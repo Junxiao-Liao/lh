@@ -32,12 +32,21 @@ pub enum ResearchFlowOutcome {
 
 impl ResearchFlow {
     pub fn new() -> Self {
-        let depths = ResearchDepth::ALL.to_vec();
-        let labels: Vec<String> = depths.iter().copied().map(strings::depth_label).collect();
-        let mut selection = Selection::new(labels);
-        selection.move_down();
+        Self::with_depth(None)
+    }
+
+    pub fn with_depth(preselected: Option<ResearchDepth>) -> Self {
+        if let Some(depth) = preselected {
+            return Self {
+                stage: ResearchStage::EnterQuestion {
+                    depth,
+                    editor: Editor::new(),
+                },
+                message: None,
+            };
+        }
         Self {
-            stage: ResearchStage::SelectDepth { selection, depths },
+            stage: select_depth_stage(),
             message: None,
         }
     }
@@ -63,6 +72,13 @@ impl ResearchFlow {
     pub fn backspace(&mut self) {
         if let ResearchStage::EnterQuestion { editor, .. } = &mut self.stage {
             editor.backspace();
+        }
+    }
+
+    pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
+        match &mut self.stage {
+            ResearchStage::EnterQuestion { editor, .. } => Some(editor),
+            _ => None,
         }
     }
 
@@ -97,8 +113,23 @@ impl ResearchFlow {
     }
 
     pub fn cancel(&mut self) -> ResearchFlowOutcome {
-        ResearchFlowOutcome::Close
+        match &self.stage {
+            ResearchStage::SelectDepth { .. } => ResearchFlowOutcome::Close,
+            ResearchStage::EnterQuestion { .. } => {
+                self.message = None;
+                self.stage = select_depth_stage();
+                ResearchFlowOutcome::None
+            }
+        }
     }
+}
+
+fn select_depth_stage() -> ResearchStage {
+    let depths = ResearchDepth::ALL.to_vec();
+    let labels: Vec<String> = depths.iter().copied().map(strings::depth_label).collect();
+    let mut selection = Selection::new(labels);
+    selection.move_down();
+    ResearchStage::SelectDepth { selection, depths }
 }
 
 impl Default for ResearchFlow {
@@ -109,7 +140,8 @@ impl Default for ResearchFlow {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DirectResearchArgs {
-    OpenOverlay,
+    OpenOverlay(Option<ResearchDepth>),
+    MissingResumeId,
     Resume(String),
     Launch {
         depth: Option<ResearchDepth>,
@@ -120,13 +152,20 @@ pub enum DirectResearchArgs {
 pub fn parse_direct_args(args: &str) -> DirectResearchArgs {
     let trimmed = args.trim();
     if trimmed.is_empty() {
-        return DirectResearchArgs::OpenOverlay;
+        return DirectResearchArgs::OpenOverlay(None);
+    }
+    if trimmed.eq_ignore_ascii_case("resume") {
+        return DirectResearchArgs::MissingResumeId;
     }
     if let Some(rest) = trimmed.strip_prefix("resume ") {
         let run_id = rest.trim();
-        if !run_id.is_empty() {
-            return DirectResearchArgs::Resume(run_id.to_owned());
+        if run_id.is_empty() {
+            return DirectResearchArgs::MissingResumeId;
         }
+        return DirectResearchArgs::Resume(run_id.to_owned());
+    }
+    if let Some(depth) = ResearchDepth::parse(trimmed) {
+        return DirectResearchArgs::OpenOverlay(Some(depth));
     }
     if let Some((first, rest)) = trimmed.split_once(char::is_whitespace)
         && let Some(depth) = ResearchDepth::parse(first)
@@ -138,6 +177,7 @@ pub fn parse_direct_args(args: &str) -> DirectResearchArgs {
                 question: question.to_owned(),
             };
         }
+        return DirectResearchArgs::OpenOverlay(Some(depth));
     }
     DirectResearchArgs::Launch {
         depth: None,

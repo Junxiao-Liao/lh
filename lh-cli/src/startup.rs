@@ -13,7 +13,10 @@ use lh_core::{
 use tokio::sync::mpsc;
 
 use crate::{
-    app::state::{AppState, EngineMessage, Focus, SessionState},
+    app::{
+        background::resolve_provider_choices,
+        state::{AppState, EngineMessage, Focus, SessionState, Toast, ToastKind},
+    },
     approval::InteractiveAnswerer,
     config::ScopePolicy,
     engine::{ChannelEventSink, SessionBridge, now_ms},
@@ -58,6 +61,7 @@ pub struct Handles {
     pub default_model: Option<String>,
     pub thinking: f64,
     pub shared_configuration: SharedConfiguration,
+    pub extension_config_keys: Vec<String>,
 }
 
 impl Handles {
@@ -115,12 +119,17 @@ impl Handles {
         errors.extend(provider_errors.into_iter().map(|error| error.to_string()));
         let catalog = bootstrap::build_catalog_fetcher(&self.user, &extensions);
 
+        let ext_entries = bootstrap::extension_config_keys(&extensions);
+        let extension_config_keys: Vec<String> = ext_entries
+            .iter()
+            .map(|entry| entry.name().to_owned())
+            .collect();
         let mut frontend_keys = vec![
             KeyEntry::of::<KeymapOverridesKey>(),
             KeyEntry::of::<ThemeKey>(),
             KeyEntry::of::<NotificationsEnabledKey>(),
         ];
-        frontend_keys.extend(bootstrap::extension_config_keys(&extensions));
+        frontend_keys.extend(ext_entries);
         let writer = bootstrap::open_configuration_writer(
             self.project.clone(),
             self.user.clone(),
@@ -133,6 +142,7 @@ impl Handles {
         self.writer = writer;
         self.providers = providers;
         self.catalog = catalog;
+        self.extension_config_keys = extension_config_keys;
 
         for (_, bridge) in self.bridges.drain() {
             bridge.close().await;
@@ -141,7 +151,7 @@ impl Handles {
         let declarations: Vec<lh_core::ProviderDeclaration> =
             self.providers.declarations().cloned().collect();
         let provider_count = declarations.len();
-        let provider_choices = crate::app::provider_choices(&declarations);
+        let provider_choices = resolve_provider_choices(&declarations, &self.credentials).await;
         Ok(ReloadReport {
             extension_count,
             provider_count,
@@ -155,7 +165,8 @@ impl Handles {
         id: &SessionId,
         model: &str,
     ) -> Result<lh_core::SessionCapabilities, String> {
-        let reference = ModelReference::parse(model).ok_or_else(|| format!("invalid model {model}"))?;
+        let reference =
+            ModelReference::parse(model).ok_or_else(|| format!("invalid model {model}"))?;
         let (declaration, _model_id) = self
             .providers
             .resolve_model(&reference)
@@ -246,11 +257,14 @@ impl Handles {
 pub async fn initialize(
     engine_tx: mpsc::UnboundedSender<EngineMessage>,
     explicit_extensions: Vec<PathBuf>,
+    alt_screen: bool,
 ) -> Result<(AppState, Handles), String> {
     let start = std::env::current_dir().map_err(|error| error.to_string())?;
-    let workspace_root = lh_core::resolve_workspace_root(&start).map_err(|error| error.to_string())?;
+    let workspace_root =
+        lh_core::resolve_workspace_root(&start).map_err(|error| error.to_string())?;
     lh_core::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
     let home = paths::home();
+    let _ = crate::ext::ensure_auto_installed(&home);
 
     let project = bootstrap::open_project_database(&workspace_root);
     let user = bootstrap::open_user_database(&home);
@@ -272,18 +286,24 @@ pub async fn initialize(
     let catalog = bootstrap::build_catalog_fetcher(&user, &extensions);
     let login = bootstrap::build_openai_login(credentials.clone());
 
+    let ext_entries = bootstrap::extension_config_keys(&extensions);
+    let extension_config_keys: Vec<String> = ext_entries
+        .iter()
+        .map(|entry| entry.name().to_owned())
+        .collect();
     let mut frontend_keys = vec![
         KeyEntry::of::<KeymapOverridesKey>(),
         KeyEntry::of::<ThemeKey>(),
         KeyEntry::of::<NotificationsEnabledKey>(),
     ];
-    frontend_keys.extend(bootstrap::extension_config_keys(&extensions));
+    frontend_keys.extend(ext_entries);
     let writer = bootstrap::open_configuration_writer(project.clone(), user.clone(), frontend_keys)
         .await
         .map_err(|error| error.to_string())?;
     let shared_configuration = SharedConfiguration::new(writer.configuration().clone());
     let configuration = writer.configuration();
-    let default_model = ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
+    let default_model =
+        ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
     let thinking = ThinkingKey::resolve(configuration).as_f64();
     let mode = ApprovalModeKey::resolve(configuration)
         .resolved_for_variant(cfg!(feature = "bundled"))
@@ -299,12 +319,14 @@ pub async fn initialize(
     let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
     let notifications_enabled = NotificationsEnabledKey::resolve(configuration);
 
-    let declarations: Vec<lh_core::ProviderDeclaration> = providers.declarations().cloned().collect();
-    let providers_choices = crate::app::provider_choices(&declarations);
+    let declarations: Vec<lh_core::ProviderDeclaration> =
+        providers.declarations().cloned().collect();
+    let providers_choices = resolve_provider_choices(&declarations, &credentials).await;
     let current_provider = default_model
         .as_deref()
         .and_then(|model| model.split('/').next())
-        .unwrap_or("openrouter")
+        .or_else(|| providers_choices.first().map(|choice| choice.id.as_str()))
+        .unwrap_or("")
         .to_owned();
     let workspace_name = workspace_root
         .file_name()
@@ -312,11 +334,15 @@ pub async fn initialize(
         .unwrap_or_else(|| "workspace".to_owned());
 
     let session_id = format!("s-{}", now_ms().0);
-    let model_label = default_model.clone().unwrap_or_else(|| "no model".to_owned());
+    let model_label = default_model
+        .clone()
+        .unwrap_or_else(|| "no model".to_owned());
     let mut tabs = crate::sessions::Tabs::new();
     tabs.open(&session_id, "");
     let mut sessions = HashMap::new();
     sessions.insert(session_id.clone(), SessionState::new(&session_id, &model_label));
+
+    let toast = theme_diagnostic.map(|message| Toast::temporary(message, ToastKind::Warning, 6000));
 
     let state = AppState {
         tabs,
@@ -331,9 +357,15 @@ pub async fn initialize(
         width: 80,
         height: 24,
         running: true,
-        status_message: theme_diagnostic,
+        toast,
+        brief_mode: false,
+        copy_mode: false,
+        alt_screen,
+        tick: 0,
         last_notification_ms: None,
         last_empty_esc_ms: None,
+        last_ctrl_c_ms: None,
+        drag_selection: None,
         scope_policy: ScopePolicy::new(),
         mode,
         study: crate::modes::StudyPhase::Idle,
@@ -368,6 +400,7 @@ pub async fn initialize(
         default_model,
         thinking,
         shared_configuration,
+        extension_config_keys,
     };
     Ok((state, handles))
 }

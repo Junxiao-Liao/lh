@@ -8,8 +8,9 @@
 - **Prefer project level storage:** settings, sessions, plans, and memories live under `.agents/` per project; user defaults, credentials, and user extensions live in `~/.local/share/lh/`.
 - **Optional Linux microVM sandbox (`bundled` vs `slim`):** `bundled` isolates shell/file execution and mediated egress in a KVM [microsandbox](https://github.com/microsandbox/microsandbox) VM; `slim` runs directly on the host (Linux, macOS, Windows).
 - **[ACP](https://agentclientprotocol.com/) compatible:** serves Agent Client Protocol v1 and v2 over stdio (`lh acp`) and can delegate to external ACP agents.
-- **Permission modes (`Shift+Tab`):** `manual`, `allow_edits`, `auto`, and `yolo`.
-- **[Lua](https://www.lua.org/) extension system:** add custom providers, tools, and deterministic workflows in Lua (`lh install`, `lh ext`, `/reload`), with no MCP layer.
+- **Permission modes (`Shift+Tab`):** `manual`, `allow_edits`, `auto`, `more_auto`, and `yolo`.
+- **[Lua](https://www.lua.org/) extension system:** official provider (`openrouter`, `openai`, `anthropic`, `gemini`) and web (`web_fetch`, `web_search`) extensions ship under `extensions/`, auto-install on first launch (or via `lh install official`), and support live overrides and custom workflows (`lh install`, `lh ext`, `/reload`), with no MCP layer.
+- **Terminal-native TUI:** inherits your terminal palette by default (`theme = "auto"`), renders rich Markdown and inline diffs, supports drag-select auto-copy of exact underlying Markdown (`Ctrl+S` toggles native terminal Copy Mode), unified `Ctrl+O` full/brief output toggle, inline `/` and `@` fuzzy completion, and `--no-alt-screen` inline fallback.
 
 ## Install
 
@@ -60,13 +61,13 @@ lh uninstall
 
 | Command | Purpose |
 |---|---|
-| `lh [-e <path>]...` | Start the interactive TUI (optionally load dev extensions for this run) |
+| `lh [-e <path>]... [--no-alt-screen] [<prompt>]` | Start the interactive TUI (optional dev extensions, inline mode, or initial prompt) |
 | `lh resume [--last \| <id>] [-e <path>]...` | Open the TUI session picker, or resume the latest / given session |
-| `lh exec [options] [<prompt>]` | Run one prompt headlessly (`--json`, `--jsonl`, `--session`, `--allow-mutations`) |
+| `lh exec [options] [<prompt>]` | Run one prompt headlessly (`--model`, `-e`, `--json`, `--jsonl`, `--quiet`, `--session`, `--allow-mutations`; merges piped stdin) |
 | `lh acp` | Serve the [Agent Client Protocol](https://agentclientprotocol.com/) (v1 and v2) over stdio |
 | `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant |
-| `lh uninstall` | Remove the `lh` binary while preserving user state and sessions |
-| `lh install <source> [-l]` | Install an extension from git or a local directory (`-l` for project scope) |
+| `lh uninstall [-y\|--yes]` | Remove the `lh` binary while preserving user state and sessions |
+| `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
 | `lh list` | List installed and overridden user/project extensions |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
 | `lh ext <copy\|sync\|diff\|revert>` | Override, sync, diff, or revert extensions |

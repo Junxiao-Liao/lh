@@ -17,6 +17,7 @@ pub enum Block {
         text: String,
     },
     Assistant {
+        thinking: Option<String>,
         text: String,
     },
     Streaming {
@@ -32,7 +33,6 @@ pub enum Block {
         output: Option<String>,
         output_file: Option<String>,
         live_tail: Option<String>,
-        expanded: bool,
     },
     System {
         text: String,
@@ -46,21 +46,26 @@ impl Block {
     pub fn signature(&self) -> String {
         match self {
             Block::User { text } => format!("u:{text}"),
-            Block::Assistant { text } => format!("a:{text}"),
+            Block::Assistant { thinking, text } => format!(
+                "a:{}:{text}",
+                thinking.as_deref().unwrap_or("")
+            ),
             Block::Streaming { thinking, text } => format!("st:{thinking}:{text}"),
             Block::System { text } => format!("s:{text}"),
             Block::Plan { entries } => format!("p:{entries:?}"),
             Block::Tool {
                 call_id,
+                tool_name,
+                operation,
                 status,
                 duration_ms,
                 output,
+                output_file,
                 live_tail,
-                expanded,
-                ..
             } => format!(
-                "t:{call_id}:{status:?}:{duration_ms}:{expanded}:{}:{}",
+                "t:{call_id}:{tool_name}:{operation}:{status:?}:{duration_ms}:{}:{}:{}",
                 output.as_deref().unwrap_or(""),
+                output_file.as_deref().unwrap_or(""),
                 live_tail.as_deref().unwrap_or("")
             ),
         }

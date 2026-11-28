@@ -1,19 +1,25 @@
 use std::time::Duration;
 
-use lh_core::{EntryKind, MessageEntry, ToolCall, ToolResult, WriteScope};
+use lh_core::WriteScope;
 use ratatui::{Terminal, backend::Backend};
 use tokio::sync::mpsc;
 
-use super::{effect::Effect, state::*, update::{Event, update}};
+use super::{
+    background,
+    effect::Effect,
+    state::*,
+    update::{Event, update},
+};
 use crate::{
-    config::{self, KeyRow},
+    config,
     engine::now_ms,
-    login, models, notifications, render,
+    login, notifications,
+    render::{self, RenderMetrics},
     sessions,
     startup::Handles,
-    terminal::Input,
+    terminal::{self, Input, MouseAction, MouseInput},
     theme,
-    transcript::{Block, RenderCache, ToolStatus},
+    transcript::{Block, DragSelection, RenderCache, extract_markdown},
 };
 
 const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
@@ -21,6 +27,7 @@ const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
     None => std::num::NonZeroU16::MIN,
 };
 
+#[allow(clippy::too_many_arguments)]
 pub async fn run<B: Backend>(
     terminal: &mut Terminal<B>,
     mut state: AppState,
@@ -28,33 +35,164 @@ pub async fn run<B: Backend>(
     mut input_rx: mpsc::UnboundedReceiver<Input>,
     mut engine_rx: mpsc::UnboundedReceiver<EngineMessage>,
     resume: Option<crate::ext::ResumeTarget>,
+    initial_prompt: Option<String>,
+    mut on_mouse_capture: impl FnMut(bool),
 ) -> Result<(), String> {
     if let Some(target) = resume {
         apply_startup_resume(target, &mut state, &mut handles).await;
     }
+    if let Some(prompt) = initial_prompt
+        && !prompt.trim().is_empty()
+    {
+        if let Some(session) = state.active_session_mut() {
+            session.composer.set_text(&prompt);
+        }
+        let effects = super::update::submit_composer(&mut state);
+        execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
+    }
+
     let mut cache = RenderCache::new();
-    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    let mut active_tick = tokio::time::interval(Duration::from_millis(120));
+    let mut idle_tick = tokio::time::interval(Duration::from_millis(1000));
+    let mut needs_redraw = true;
+    let mut last_metrics: Option<RenderMetrics> = None;
+
     while state.running {
-        terminal
-            .draw(|frame| render::draw(frame, &state, &mut cache))
-            .map_err(|error| error.to_string())?;
+        if needs_redraw {
+            let mut metrics_slot = None;
+            terminal
+                .draw(|frame| {
+                    metrics_slot = Some(render::draw(frame, &state, &mut cache));
+                })
+                .map_err(|error| error.to_string())?;
+            if let Some(metrics) = metrics_slot {
+                if let Some(session) = state.active_session_mut() {
+                    session
+                        .transcript
+                        .clamp_scroll(metrics.total_lines, metrics.transcript_area.height as usize);
+                }
+                last_metrics = Some(metrics);
+            }
+            needs_redraw = false;
+        }
+
+        let is_busy = state.toast.is_some()
+            || state
+                .active_session()
+                .is_some_and(|session| session.running_turn);
+
         let event = tokio::select! {
             Some(input) = input_rx.recv() => Event::Input(input),
             Some(message) = engine_rx.recv() => Event::Engine(message),
-            _ = tick.tick() => Event::Tick,
+            _ = active_tick.tick(), if is_busy => Event::Tick,
+            _ = idle_tick.tick(), if !is_busy => Event::Tick,
         };
-        if let Event::Engine(EngineMessage::SessionOpened(opened)) = event {
-            let SessionOpened { id, result, after } = *opened;
-            finish_session_open(id, result, after, &mut state, &mut handles).await;
+
+        if let Event::Input(Input::Mouse(mouse)) = &event
+            && state.overlay.is_none()
+            && matches!(mouse.action, MouseAction::Down | MouseAction::Drag | MouseAction::Up)
+        {
+            if let Some(metrics) = &last_metrics {
+                let copy_effect = handle_transcript_drag(&mut state, *mouse, metrics);
+                if let Some(effect) = copy_effect {
+                    execute_one(effect, &mut state, &mut handles, &mut on_mouse_capture).await;
+                }
+            }
+            needs_redraw = true;
             continue;
         }
+
+        if let Event::Engine(EngineMessage::SessionOpened(opened)) = event {
+            let SessionOpened { id, result, after } = *opened;
+            finish_session_open(id, result, after, &mut state, &mut handles, &mut on_mouse_capture)
+                .await;
+            needs_redraw = true;
+            continue;
+        }
+
+        let had_toast = state.toast.is_some();
+        let is_tick = matches!(event, Event::Tick);
         let effects = update(&mut state, event);
-        execute(effects, &mut state, &mut handles).await;
+        let force_clear = effects.iter().any(|effect| matches!(effect, Effect::Redraw));
+        if force_clear {
+            cache.clear();
+            let _ = terminal.clear();
+        }
+        execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
+
+        if !is_tick || is_busy || had_toast != state.toast.is_some() {
+            needs_redraw = true;
+        }
     }
     for bridge in handles.bridges.values() {
         bridge.close().await;
     }
     Ok(())
+}
+
+fn handle_transcript_drag(
+    state: &mut AppState,
+    mouse: MouseInput,
+    metrics: &RenderMetrics,
+) -> Option<Effect> {
+    let area = metrics.transcript_area;
+    if area.height == 0 || metrics.all_lines.is_empty() {
+        return None;
+    }
+    let inside = mouse.row >= area.y
+        && mouse.row < area.y + area.height
+        && mouse.column >= area.x
+        && mouse.column < area.x + area.width;
+
+    match mouse.action {
+        MouseAction::Down => {
+            if !inside {
+                state.drag_selection = None;
+                return None;
+            }
+            let rel_row = (mouse.row - area.y) as usize;
+            let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
+            let col = (mouse.column - area.x) as usize;
+            state.drag_selection = Some(DragSelection::start(abs_line, col));
+            None
+        }
+        MouseAction::Drag => {
+            let sel = state.drag_selection.as_mut()?;
+            if !sel.dragging {
+                return None;
+            }
+            let clamped_row = mouse.row.clamp(area.y, area.y + area.height - 1);
+            let clamped_col = mouse.column.clamp(area.x, area.x + area.width - 1);
+            let rel_row = (clamped_row - area.y) as usize;
+            let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
+            let col = (clamped_col - area.x) as usize;
+            sel.update(abs_line, col);
+            None
+        }
+        MouseAction::Up => {
+            let mut sel = state.drag_selection.take()?;
+            if !sel.dragging {
+                return None;
+            }
+            let clamped_row = mouse.row.clamp(area.y, area.y + area.height - 1);
+            let clamped_col = mouse.column.clamp(area.x, area.x + area.width - 1);
+            let rel_row = (clamped_row - area.y) as usize;
+            let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
+            let col = (clamped_col - area.x) as usize;
+            sel.finish(abs_line, col);
+            if let Some(markdown) = extract_markdown(&metrics.all_lines, &sel) {
+                let lines = markdown.lines().count().max(1);
+                let chars = markdown.chars().count();
+                state.set_toast(
+                    format!("copied selection ({lines} lines, {chars} chars)"),
+                    ToastKind::Success,
+                );
+                return Some(Effect::Copy { text: markdown });
+            }
+            None
+        }
+        _ => None,
+    }
 }
 
 async fn apply_startup_resume(
@@ -65,29 +203,33 @@ async fn apply_startup_resume(
     match target {
         crate::ext::ResumeTarget::Picker => {
             let listings = sessions::load(&handles.workspace_root).await;
-            state.overlay = Some(Overlay::SessionPicker(sessions::SessionPicker::new(listings)));
+            state.overlay = Some(Overlay::SessionPicker(sessions::SessionPicker::new(
+                listings,
+            )));
         }
         crate::ext::ResumeTarget::Last => {
             let listings = sessions::load(&handles.workspace_root).await;
             match listings.first() {
                 Some(listing) => {
+                    let mut noop = |_| {};
                     execute_one(
                         Effect::OpenSession {
                             id: listing.id.as_str().to_owned(),
                         },
                         state,
                         handles,
+                        &mut noop,
                     )
                     .await;
                 }
                 None => {
-                    state.status_message =
-                        Some(rust_i18n::t!("app.no_sessions_to_resume").to_string());
+                    state.set_toast(rust_i18n::t!("app.no_sessions_to_resume"), ToastKind::Info);
                 }
             }
         }
         crate::ext::ResumeTarget::Session(id) => {
-            execute_one(Effect::OpenSession { id }, state, handles).await;
+            let mut noop = |_| {};
+            execute_one(Effect::OpenSession { id }, state, handles, &mut noop).await;
         }
     }
 }
@@ -98,6 +240,7 @@ async fn finish_session_open(
     after: PendingSessionAction,
     state: &mut AppState,
     handles: &mut Handles,
+    on_mouse_capture: &mut impl FnMut(bool),
 ) {
     match result {
         Ok(bridge) => {
@@ -141,7 +284,7 @@ async fn finish_session_open(
                 },
                 PendingSessionAction::Reloaded => return,
             };
-            Box::pin(execute_one(follow_up, state, handles)).await;
+            Box::pin(execute_one(follow_up, state, handles, on_mouse_capture)).await;
         }
         Err(error) => match after {
             PendingSessionAction::OpenHistory => match open_read_only(handles, &id).await {
@@ -152,10 +295,10 @@ async fn finish_session_open(
                         model,
                     });
                 }
-                Err(_) => state.status_message = Some(error),
+                Err(_) => state.set_toast(error, ToastKind::Error),
             },
             PendingSessionAction::LoadMemoryPresence => {
-                state.status_message = Some(error);
+                state.set_toast(error, ToastKind::Error);
                 state.study = crate::modes::StudyPhase::Idle;
             }
             PendingSessionAction::SideRequest { .. } => {
@@ -164,12 +307,18 @@ async fn finish_session_open(
                     result: Err(error),
                 });
             }
-            PendingSessionAction::Submit { .. }
-            | PendingSessionAction::RunSubtask { .. }
+            PendingSessionAction::Submit { text } => {
+                let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
+                    session: id,
+                    text,
+                    error,
+                });
+            }
+            PendingSessionAction::RunSubtask { .. }
             | PendingSessionAction::RunWorkflow { .. }
             | PendingSessionAction::RunResearch { .. }
             | PendingSessionAction::Reloaded => {
-                state.status_message = Some(error);
+                state.set_toast(error, ToastKind::Error);
             }
         },
     }
@@ -191,31 +340,47 @@ fn spawn_session_open(
             pending.engine_tx.clone(),
         )
         .await;
-        let _ = pending.engine_tx.send(EngineMessage::SessionOpened(Box::new(
-            SessionOpened {
+        let _ = pending
+            .engine_tx
+            .send(EngineMessage::SessionOpened(Box::new(SessionOpened {
                 id: open_id,
                 result,
                 after,
-            },
-        )));
+            })));
     });
     Ok(())
 }
 
-async fn execute(effects: Vec<Effect>, state: &mut AppState, handles: &mut Handles) {
+async fn execute(
+    effects: Vec<Effect>,
+    state: &mut AppState,
+    handles: &mut Handles,
+    on_mouse_capture: &mut impl FnMut(bool),
+) {
     for effect in effects {
-        execute_one(effect, state, handles).await;
+        execute_one(effect, state, handles, on_mouse_capture).await;
     }
 }
 
-async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles) {
+async fn execute_one(
+    effect: Effect,
+    state: &mut AppState,
+    handles: &mut Handles,
+    on_mouse_capture: &mut impl FnMut(bool),
+) {
     match effect {
         Effect::Submit { session, text } => {
             if !handles.bridges.contains_key(&session) {
-                if let Err(error) =
-                    spawn_session_open(&session, PendingSessionAction::Submit { text }, handles)
-                {
-                    state.status_message = Some(error);
+                if let Err(error) = spawn_session_open(
+                    &session,
+                    PendingSessionAction::Submit { text: text.clone() },
+                    handles,
+                ) {
+                    let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
+                        session,
+                        text,
+                        error,
+                    });
                 }
                 return;
             }
@@ -224,7 +389,11 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                     session_state.turn_started_ms = Some(now_ms().0);
                 }
                 if let Err(error) = bridge.submit(&text).await {
-                    state.status_message = Some(error);
+                    let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
+                        session,
+                        text,
+                        error,
+                    });
                 }
             }
         }
@@ -246,18 +415,40 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                                 model,
                             });
                         }
-                        Err(_) => state.status_message = Some(error),
+                        Err(_) => state.set_toast(error, ToastKind::Error),
                     }
                 }
                 return;
             }
-            let blocks = load_history(handles, &id).await;
-            let model = handles.default_model.clone().unwrap_or_else(|| "no model".to_owned());
+            let blocks = match handles.bridges.get(&id) {
+                Some(bridge) => background::load_history_blocks(bridge.runner()).await,
+                None => Vec::new(),
+            };
+            let title = blocks
+                .iter()
+                .find_map(|block| match block {
+                    Block::User { text } => {
+                        let first = text.lines().next().unwrap_or("").trim();
+                        if first.chars().count() <= 32 {
+                            Some(first.to_owned())
+                        } else {
+                            let prefix: String = first.chars().take(31).collect();
+                            Some(format!("{prefix}…"))
+                        }
+                    }
+                    _ => None,
+                })
+                .unwrap_or_default();
+            let model = handles
+                .default_model
+                .clone()
+                .unwrap_or_else(|| "no model".to_owned());
             let session_state = state
                 .sessions
                 .entry(id.clone())
                 .or_insert_with(|| SessionState::new(&id, &model));
-            session_state.transcript = crate::transcript::Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
+            session_state.transcript =
+                crate::transcript::Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
             for block in blocks {
                 session_state.transcript.push(block);
             }
@@ -269,16 +460,28 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 if let Ok(totals) = bridge.runner().usage_totals().await {
                     session_state.generation = GenerationStats::from_totals(totals);
                 }
-                session_state.tasks = bridge.runner().background_tasks().await.unwrap_or_default();
+                session_state.tasks = bridge
+                    .runner()
+                    .background_tasks()
+                    .await
+                    .unwrap_or_default();
                 session_state.children = bridge.runner().children().await;
             }
-            state.tabs.open(&id, "");
+            state.tabs.open(&id, &title);
             state.overlay = None;
+        }
+        Effect::ReloadHistory { session } => {
+            background::spawn_reload_history(handles, session);
         }
         Effect::NewSession => {
             let id = format!("s-{}", now_ms().0);
-            let model = handles.default_model.clone().unwrap_or_else(|| "no model".to_owned());
-            state.sessions.insert(id.clone(), SessionState::new(&id, &model));
+            let model = handles
+                .default_model
+                .clone()
+                .unwrap_or_else(|| "no model".to_owned());
+            state
+                .sessions
+                .insert(id.clone(), SessionState::new(&id, &model));
             state.tabs.open(&id, "");
             state.overlay = None;
         }
@@ -287,7 +490,12 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 bridge.close().await;
             }
             state.sessions.remove(&id);
-            if let Some(index) = state.tabs.entries().iter().position(|entry| entry.id == id) {
+            if let Some(index) = state
+                .tabs
+                .entries()
+                .iter()
+                .position(|entry| entry.id == id)
+            {
                 state.tabs.close(index);
             }
             if state.tabs.is_empty() {
@@ -309,7 +517,7 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
         }
         Effect::WriteSetting { key, value, scope } => {
             if let Err(error) = handles.writer.set(&key, &value, scope, now_ms()).await {
-                state.status_message = Some(error.to_string());
+                state.set_toast(error.to_string(), ToastKind::Error);
             }
             refresh_config_state(state, handles);
         }
@@ -320,7 +528,7 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 .await
             {
                 Ok(()) => state.auto_study = lh_core::AutoStudy::Never,
-                Err(error) => state.status_message = Some(error.to_string()),
+                Err(error) => state.set_toast(error.to_string(), ToastKind::Error),
             }
         }
         Effect::LoadMemoryPresence { session } => {
@@ -330,7 +538,7 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                     PendingSessionAction::LoadMemoryPresence,
                     handles,
                 ) {
-                    state.status_message = Some(error);
+                    state.set_toast(error, ToastKind::Error);
                     state.study = crate::modes::StudyPhase::Idle;
                 }
                 return;
@@ -339,14 +547,19 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 Some(bridge) => bridge.runner().has_memory_entries().await,
                 None => false,
             };
-            let _ = handles.engine_tx.send(EngineMessage::MemoryPresence { session, present });
+            let _ = handles
+                .engine_tx
+                .send(EngineMessage::MemoryPresence { session, present });
         }
         Effect::ResetConfig { key, scope } => {
             let result = handles
                 .writer
                 .reset(&key, scope)
                 .await
-                .map(|_| rust_i18n::t!("config.saved", key = key.as_str(), scope = scope.as_str()).to_string())
+                .map(|_| {
+                    rust_i18n::t!("config.saved", key = key.as_str(), scope = scope.as_str())
+                        .to_string()
+                })
                 .map_err(|error| error.to_string());
             refresh_config_state(state, handles);
             let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
@@ -363,118 +576,128 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             let _ = handles.engine_tx.send(EngineMessage::GrantRevoked(result));
         }
         Effect::StoreApiKey { provider, key } => {
-            let result = login::store_api_key(&handles.credentials, &provider, &key, now_ms()).await;
-            let _ = handles.engine_tx.send(EngineMessage::CredentialDone { provider, result });
+            background::spawn_store_api_key(handles, provider, key);
         }
         Effect::RemoveCredential { provider, method } => {
-            let result = login::remove(&handles.credentials, &provider, &method).await;
-            let _ = handles.engine_tx.send(EngineMessage::CredentialDone { provider, result });
+            background::spawn_remove_credential(handles, provider, method);
+        }
+        Effect::RefreshProviders => {
+            background::spawn_refresh_providers(handles);
         }
         Effect::BeginSubscription { provider, method } => {
             let saved = login::saved_tokens(&handles.credentials, &provider, &method).await;
             match login::begin_subscription(&handles.login, saved.as_ref()).await {
                 Ok(attempt) => {
                     let url = attempt.authorize_url.clone();
-                    let _ = handles.engine_tx.send(EngineMessage::SubscriptionUrl { provider: provider.clone(), url: Ok(url) });
+                    let _ = handles.engine_tx.send(EngineMessage::SubscriptionUrl {
+                        provider: provider.clone(),
+                        url: Ok(url),
+                    });
                     let login_handle = handles.login.clone();
                     let engine_tx = handles.engine_tx.clone();
                     tokio::spawn(async move {
-                        let result = login::complete_subscription(&login_handle, attempt, &provider, now_ms()).await;
-                        let _ = engine_tx.send(EngineMessage::SubscriptionDone { provider, result });
+                        let result =
+                            login::complete_subscription(&login_handle, attempt, &provider, now_ms())
+                                .await;
+                        let _ =
+                            engine_tx.send(EngineMessage::SubscriptionDone { provider, result });
                     });
                 }
                 Err(error) => {
-                    let _ = handles.engine_tx.send(EngineMessage::SubscriptionUrl { provider, url: Err(error) });
+                    let _ = handles.engine_tx.send(EngineMessage::SubscriptionUrl {
+                        provider,
+                        url: Err(error),
+                    });
                 }
             }
         }
-        Effect::SetModel { session, reference } => {
-            let result = match handles.bridges.get(&session) {
-                Some(bridge) => bridge.runner().set_model(&reference, now_ms()).await.map_err(|error| error.to_string()),
+        Effect::SetModel {
+            session,
+            reference,
+            scope,
+        } => {
+            let config_res = handles
+                .writer
+                .set("model", &reference, scope, now_ms())
+                .await
+                .map_err(|error| error.to_string());
+            let session_res = match handles.bridges.get(&session) {
+                Some(bridge) => bridge
+                    .runner()
+                    .set_model(&reference, now_ms())
+                    .await
+                    .map_err(|error| error.to_string()),
                 None => Ok(()),
             };
+            let result = config_res.and(session_res);
             if result.is_ok() {
+                refresh_config_state(state, handles);
                 handles.default_model = Some(reference.clone());
                 state.current_provider = reference.split('/').next().unwrap_or("").to_owned();
                 if let Some(session_state) = state.sessions.get_mut(&session) {
                     session_state.model = reference.clone();
                 }
             }
-            let _ = handles.engine_tx.send(EngineMessage::ModelSet(result));
+            let _ = handles.engine_tx.send(EngineMessage::ModelSet {
+                reference,
+                scope,
+                result,
+            });
         }
-        Effect::LoadModels { provider } => {
-            let models = match handles.providers.get(&provider) {
-                Some(declaration) => {
-                    models::load_models(&handles.catalog, declaration, &handles.credentials, now_ms()).await
-                }
-                None => Err(format!("unknown provider {provider}")),
-            };
-            let _ = handles.engine_tx.send(EngineMessage::ModelsLoaded { provider, models });
+        Effect::LoadModels { provider_filter } => {
+            background::spawn_load_models(handles, provider_filter);
         }
         Effect::LoadSessions => {
-            let listings = sessions::load(&handles.workspace_root).await;
-            let _ = handles.engine_tx.send(EngineMessage::SessionsLoaded(listings));
+            background::spawn_load_sessions(handles);
         }
         Effect::LoadConfig => {
-            let keys = config_keys(handles);
-            let grants = match active_session_grants(handles, state) {
-                Some(session_grants) => {
-                    config::load_grants(
-                        &handles.project_grants,
-                        &handles.project_trust,
-                        &session_grants,
-                    )
-                    .await
-                }
-                None => {
-                    config::load_project_grants(&handles.project_grants, &handles.project_trust)
-                        .await
-                }
-            };
-            #[cfg(feature = "bundled")]
-            let sandbox_range = match state.tabs.active_id().and_then(|id| handles.bridges.get(id)) {
-                Some(bridge) => Some(bridge.runner().sandbox_range().await.full_lines()),
-                None => None,
-            };
-            #[cfg(not(feature = "bundled"))]
-            let sandbox_range = None;
-            let _ = handles.engine_tx.send(EngineMessage::ConfigLoaded { keys, grants, sandbox_range });
+            background::spawn_load_config(handles, state);
         }
         Effect::LoadTree { session } => {
-            let entries = load_tree(handles, &session).await;
-            let _ = handles.engine_tx.send(EngineMessage::TreeLoaded { session, entries });
+            background::spawn_load_tree(handles, session);
         }
         Effect::Rewind { session, ordinal } => {
             let result = match handles.bridges.get(&session) {
-                Some(bridge) => bridge.runner().set_active_leaf(Some(ordinal), now_ms()).await.map_err(|error| error.to_string()),
+                Some(bridge) => bridge
+                    .runner()
+                    .set_active_leaf(Some(ordinal), now_ms())
+                    .await
+                    .map_err(|error| error.to_string()),
                 None => Err("no active session".to_owned()),
             };
-            let _ = handles.engine_tx.send(EngineMessage::Rewound(result));
+            let _ = handles
+                .engine_tx
+                .send(EngineMessage::Rewound { session, result });
         }
         Effect::LoadPlan { session } => {
-            let entries = match handles.bridges.get(&session) {
-                Some(bridge) => bridge.runner().plan().await.unwrap_or_default(),
-                None => Vec::new(),
-            };
-            let _ = handles.engine_tx.send(EngineMessage::PlanLoaded { session, entries });
+            background::spawn_load_plan(handles, session);
         }
         Effect::WritePlan { session, entries } => {
             let result = match handles.bridges.get(&session) {
-                Some(bridge) => bridge.runner().set_plan(entries, now_ms()).await.map_err(|error| error.to_string()),
+                Some(bridge) => bridge
+                    .runner()
+                    .set_plan(entries, now_ms())
+                    .await
+                    .map_err(|error| error.to_string()),
                 None => Err("no active session".to_owned()),
             };
             let _ = handles.engine_tx.send(EngineMessage::PlanWritten(result));
         }
-        Effect::SideRequest { session, question, cancel } => {
+        Effect::SideRequest {
+            session,
+            question,
+            cancel,
+        } => {
             if !handles.bridges.contains_key(&session) {
                 if let Err(error) = spawn_session_open(
                     &session,
                     PendingSessionAction::SideRequest { question, cancel },
                     handles,
                 ) {
-                    let _ = handles
-                        .engine_tx
-                        .send(EngineMessage::BtwFinished { session, result: Err(error) });
+                    let _ = handles.engine_tx.send(EngineMessage::BtwFinished {
+                        session,
+                        result: Err(error),
+                    });
                 }
                 return;
             }
@@ -489,7 +712,10 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             tokio::spawn(async move {
                 while let Some(event) = delta_rx.recv().await {
                     if let lh_core::ModelStreamEvent::TextDelta(text) = event {
-                        let _ = forward_tx.send(EngineMessage::BtwDelta { session: forward_session.clone(), text });
+                        let _ = forward_tx.send(EngineMessage::BtwDelta {
+                            session: forward_session.clone(),
+                            text,
+                        });
                     }
                 }
             });
@@ -503,50 +729,28 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             });
         }
         Effect::LoadContext { session } => {
-            let report = match handles.bridges.get(&session) {
-                Some(bridge) => bridge.runner().context_report().await.map_err(|error| error.to_string()),
-                None => Err("no active session".to_owned()),
-            };
-            let _ = handles.engine_tx.send(EngineMessage::ContextLoaded { session, report });
+            background::spawn_load_context(handles, session);
         }
-        Effect::RequestCompaction { session, instructions } => {
-            let result = match handles.bridges.get(&session) {
-                Some(bridge) => {
-                    let mut clock = now_ms;
-                    bridge.runner().request_compaction(instructions, &mut clock).await.map_err(|error| error.to_string())
-                }
-                None => Err("no active session".to_owned()),
-            };
-            let _ = handles.engine_tx.send(EngineMessage::CompactionRequested { session, result });
+        Effect::RequestCompaction {
+            session,
+            instructions,
+        } => {
+            background::spawn_request_compaction(handles, session, instructions);
         }
         Effect::LoadFiles { prefix } => {
-            let files = crate::composer::complete_files(&handles.workspace_root, &prefix, 50);
-            let _ = handles.engine_tx.send(EngineMessage::FilesLoaded(files));
+            background::spawn_load_files(handles, prefix);
         }
         Effect::BackgroundCommand { session } => {
             if let Some(bridge) = handles.bridges.get(&session) {
                 let detached = bridge.runner().background_foreground_command()
                     || bridge.runner().background_foreground_subtask();
                 if !detached {
-                    state.status_message = Some(rust_i18n::t!("app.no_running_command").to_string());
+                    state.set_toast(rust_i18n::t!("app.no_running_command"), ToastKind::Info);
                 }
             }
         }
         Effect::LoadTaskOutput { session, task_id } => {
-            let output = match handles.bridges.get(&session) {
-                Some(bridge) => bridge
-                    .runner()
-                    .task_output(&task_id, 0)
-                    .await
-                    .map(|query| query.output)
-                    .map_err(|error| error.to_string()),
-                None => Err("no active session".to_owned()),
-            };
-            let _ = handles.engine_tx.send(EngineMessage::TaskOutputLoaded {
-                session,
-                task_id: task_id.as_str().to_owned(),
-                output,
-            });
+            background::spawn_load_task_output(handles, session, task_id);
         }
         Effect::EnsureTurn { session } => {
             if let Some(bridge) = handles.bridges.get(&session) {
@@ -557,17 +761,32 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             let _ = notifications::emit(&message);
         }
         Effect::Copy { text } => {
-            let _ = copy_osc52(&text);
+            let _ = terminal::copy_text(&text);
         }
-        Effect::LoadAgents => {
+        Effect::SetMouseCapture(enabled) => {
+            on_mouse_capture(enabled);
+        }
+        Effect::Redraw => {}
+        Effect::LoadAgents { direct_args } => {
             let agents = lh_core::all_catalog_entries(&handles.shared_configuration.get());
-            let _ = handles.engine_tx.send(EngineMessage::AgentsLoaded(agents));
+            let _ = handles.engine_tx.send(EngineMessage::AgentsLoaded {
+                agents,
+                direct_args,
+            });
         }
-        Effect::LoadWorkflows => {
+        Effect::LoadWorkflows { direct_args } => {
             let files = lh_core::discover_workflows(&handles.home, &handles.workspace_root);
-            let _ = handles.engine_tx.send(EngineMessage::WorkflowsLoaded(files));
+            let _ = handles.engine_tx.send(EngineMessage::WorkflowsLoaded {
+                files,
+                direct_args,
+            });
         }
-        Effect::RunSubtask { session, backend, agent, task } => {
+        Effect::RunSubtask {
+            session,
+            backend,
+            agent,
+            task,
+        } => {
             if !handles.bridges.contains_key(&session) {
                 if let Err(error) = spawn_session_open(
                     &session,
@@ -578,7 +797,7 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                     },
                     handles,
                 ) {
-                    state.status_message = Some(error);
+                    state.set_toast(error, ToastKind::Error);
                 }
                 return;
             }
@@ -605,7 +824,13 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 let _ = tx.send(EngineMessage::SubtaskFinished { session, result });
             });
         }
-        Effect::RunWorkflow { session, name, path, origin, arguments } => {
+        Effect::RunWorkflow {
+            session,
+            name,
+            path,
+            origin,
+            arguments,
+        } => {
             if !handles.bridges.contains_key(&session) {
                 if let Err(error) = spawn_session_open(
                     &session,
@@ -617,7 +842,7 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                     },
                     handles,
                 ) {
-                    state.status_message = Some(error);
+                    state.set_toast(error, ToastKind::Error);
                 }
                 return;
             }
@@ -626,7 +851,11 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             };
             let runner = std::sync::Arc::clone(bridge.runner());
             let tx = handles.engine_tx.clone();
-            let file = lh_core::WorkflowFile { name: name.clone(), path, origin };
+            let file = lh_core::WorkflowFile {
+                name: name.clone(),
+                path,
+                origin,
+            };
             let source = match lh_core::read_workflow_source(&file) {
                 Ok(source) => source,
                 Err(error) => {
@@ -639,16 +868,33 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
             };
             let trust_store = handles.project_trust.clone();
             let (arguments, budget_tokens) = parse_workflow_arguments(&arguments);
-            state.status_message = Some(rust_i18n::t!("app.workflow_progress", name = name.as_str(), phase = "").to_string());
+            state.set_sticky_toast(
+                rust_i18n::t!("app.workflow_progress", name = name.as_str(), phase = ""),
+                ToastKind::Info,
+            );
             tokio::spawn(async move {
                 if origin == lh_core::WorkflowOrigin::Project {
-                    let decider = crate::engine::InteractiveTrustDecider { engine_tx: tx.clone() };
-                    match lh_core::ensure_workflow_trusted(&trust_store, &decider, &name, &source, now_ms()).await {
+                    let decider = crate::engine::InteractiveTrustDecider {
+                        engine_tx: tx.clone(),
+                    };
+                    match lh_core::ensure_workflow_trusted(
+                        &trust_store,
+                        &decider,
+                        &name,
+                        &source,
+                        now_ms(),
+                    )
+                    .await
+                    {
                         Ok(true) => {}
                         Ok(false) => {
                             let _ = tx.send(EngineMessage::WorkflowFinished {
                                 session,
-                                result: Err(rust_i18n::t!("app.workflow_trust_refused", name = name.as_str()).to_string()),
+                                result: Err(rust_i18n::t!(
+                                    "app.workflow_trust_refused",
+                                    name = name.as_str()
+                                )
+                                .to_string()),
                             });
                             return;
                         }
@@ -662,7 +908,15 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                     }
                 }
                 let result = runner
-                    .run_workflow(&name, origin, &source, arguments, budget_tokens, None, now_ms())
+                    .run_workflow(
+                        &name,
+                        origin,
+                        &source,
+                        arguments,
+                        budget_tokens,
+                        None,
+                        now_ms(),
+                    )
                     .await
                     .map_err(|error| error.to_string());
                 let _ = tx.send(EngineMessage::WorkflowFinished { session, result });
@@ -675,7 +929,7 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                     PendingSessionAction::RunResearch { launch },
                     handles,
                 ) {
-                    state.status_message = Some(error);
+                    state.set_toast(error, ToastKind::Error);
                 }
                 return;
             }
@@ -693,18 +947,16 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                 let _ = tx.send(EngineMessage::ResearchFinished { session, result });
             });
         }
-        Effect::OpenChildSession { id } => {
-            match open_read_only(handles, &id).await {
-                Ok((blocks, model)) => {
-                    let _ = handles.engine_tx.send(EngineMessage::ReadOnlyLoaded {
-                        session: id,
-                        blocks,
-                        model,
-                    });
-                }
-                Err(error) => state.status_message = Some(error),
+        Effect::OpenChildSession { id } => match open_read_only(handles, &id).await {
+            Ok((blocks, model)) => {
+                let _ = handles.engine_tx.send(EngineMessage::ReadOnlyLoaded {
+                    session: id,
+                    blocks,
+                    model,
+                });
             }
-        }
+            Err(error) => state.set_toast(error, ToastKind::Error),
+        },
         Effect::ReloadExtensions => {
             let active_id = state
                 .tabs
@@ -727,21 +979,26 @@ async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles
                             session.transcript.push(Block::System { text: error });
                         }
                     }
-                    state.status_message = Some(
-                        rust_i18n::t!("app.reloaded", extensions = report.extension_count, providers = report.provider_count)
-                            .to_string(),
+                    state.set_toast(
+                        rust_i18n::t!(
+                            "app.reloaded",
+                            extensions = report.extension_count,
+                            providers = report.provider_count
+                        ),
+                        ToastKind::Success,
                     );
                     if had_active_bridge
                         && let Some(id) = active_id
                         && let Err(error) =
                             spawn_session_open(&id, PendingSessionAction::Reloaded, handles)
                     {
-                        state.status_message = Some(error);
+                        state.set_toast(error, ToastKind::Error);
                     }
                 }
                 Err(error) => {
-                    state.status_message = Some(
-                        rust_i18n::t!("app.reload_failed", detail = error.as_str()).to_string(),
+                    state.set_toast(
+                        rust_i18n::t!("app.reload_failed", detail = error.as_str()),
+                        ToastKind::Error,
                     );
                 }
             }
@@ -765,7 +1022,9 @@ fn parse_workflow_arguments(text: &str) -> (serde_json::Value, Option<u64>) {
             .and_then(serde_json::Value::as_u64)
             .filter(|budget| *budget > 0);
         if budget.is_some() {
-            value.as_object_mut().map(|object| object.remove("budget_tokens"));
+            value
+                .as_object_mut()
+                .map(|object| object.remove("budget_tokens"));
         }
         return (value, budget);
     }
@@ -792,10 +1051,13 @@ async fn open_read_only(handles: &Handles, id: &str) -> Result<(Vec<Block>, Stri
         after = Some(page[page.len() - 1].ordinal);
         entries.extend(page);
     }
-    let model = metadata
-        .model
-        .unwrap_or_else(|| handles.default_model.clone().unwrap_or_else(|| "no model".to_owned()));
-    Ok((entries_to_blocks(&entries), model))
+    let model = metadata.model.unwrap_or_else(|| {
+        handles
+            .default_model
+            .clone()
+            .unwrap_or_else(|| "no model".to_owned())
+    });
+    Ok((background::entries_to_blocks(&entries), model))
 }
 
 pub async fn write_config_key(
@@ -812,9 +1074,7 @@ pub async fn write_config_key(
     writer
         .set(key, value, scope, now)
         .await
-        .map(|_| {
-            rust_i18n::t!("config.saved", key = key, scope = scope.as_str()).to_string()
-        })
+        .map(|_| rust_i18n::t!("config.saved", key = key, scope = scope.as_str()).to_string())
         .map_err(|error| error.to_string())
 }
 
@@ -827,7 +1087,7 @@ pub fn refresh_theme_from_config(
     let (new_theme, diagnostic) = theme::active_theme(workspace_root, &configured);
     state.theme = new_theme;
     if let Some(message) = diagnostic {
-        state.status_message = Some(message);
+        state.set_toast(message, ToastKind::Warning);
     }
 }
 
@@ -844,10 +1104,10 @@ fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
         .resolved_for_variant(cfg!(feature = "bundled"))
         .as_str()
         .to_owned();
-    state.reviewer_model_configured =
-        lh_core::ReviewerModelKey::resolve(configuration).is_some();
+    state.reviewer_model_configured = lh_core::ReviewerModelKey::resolve(configuration).is_some();
     refresh_theme_from_config(state, &handles.workspace_root, configuration);
-    state.notifications_enabled = crate::notifications::NotificationsEnabledKey::resolve(configuration);
+    state.notifications_enabled =
+        crate::notifications::NotificationsEnabledKey::resolve(configuration);
     state.keymap = crate::keymap::Keymap::defaults()
         .with_overrides(&crate::keymap::KeymapOverridesKey::resolve(configuration));
     if let Some(reference) = lh_core::ModelKey::resolve(configuration) {
@@ -858,224 +1118,10 @@ fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
     state.thinking = thinking;
 }
 
-fn config_keys(handles: &Handles) -> Vec<KeyRow> {
-    let configuration = handles.writer.configuration();
-    let names = [
-        "approval.mode",
-        "approval.reviewer.model",
-        "approval.reviewer.effort",
-        "model",
-        "thinking",
-        "theme",
-        "notifications.enabled",
-        "keymap.overrides",
-        "subagents.backend",
-        "subagents.default_model",
-        "subagents.models.explore",
-        "subagents.models.general",
-        "subagents.general.enabled",
-        "subagents.max_concurrent",
-        "workflows.backend",
-        "workflows.default_model",
-        "research.search_tools",
-        "research.fetch_tools",
-        "research.default_depth",
-        "research.parallel",
-        "research.model",
-        "debug_log.max_bytes",
-        "debug_log.max_files",
-    ];
-    let mut rows: Vec<KeyRow> = names
-        .iter()
-        .map(|name| KeyRow {
-            name: name.to_string(),
-            value: configuration.resolved_text(name).unwrap_or("").to_owned(),
-            source: configuration.source(name),
-            options: (*name == "theme")
-                .then(|| theme::available_themes(&handles.workspace_root)),
-        })
-        .collect();
-    for (name, value, source) in configuration.resolved_under(lh_core::EXTERNAL_PREFIX) {
-        rows.push(KeyRow {
-            name: name.to_owned(),
-            value: value.to_owned(),
-            source,
-            options: None,
-        });
-    }
-    rows.push(KeyRow {
-        name: crate::config::ADD_KEY_ROW.to_owned(),
-        value: String::new(),
-        source: None,
-        options: None,
-    });
-    rows
-}
-
 fn active_session_grants(handles: &Handles, state: &AppState) -> Option<lh_core::SessionGrants> {
     let id = state.tabs.active_id()?;
-    handles.bridges.get(id).map(|bridge| bridge.runner().session_grants())
-}
-
-async fn load_history(handles: &Handles, id: &str) -> Vec<Block> {
-    let Some(bridge) = handles.bridges.get(id) else {
-        return Vec::new();
-    };
-    let mut entries = Vec::new();
-    let mut after = None;
-    loop {
-        let Ok(page) = bridge.runner().history_page(after, PAGE_SIZE).await else {
-            break;
-        };
-        if page.is_empty() {
-            break;
-        }
-        after = Some(page[page.len() - 1].ordinal);
-        entries.extend(page);
-    }
-    entries_to_blocks(&entries)
-}
-
-async fn load_tree(handles: &Handles, id: &str) -> Vec<TreeEntry> {
-    let Some(bridge) = handles.bridges.get(id) else {
-        return Vec::new();
-    };
-    let mut entries = Vec::new();
-    let mut after = None;
-    loop {
-        let Ok(page) = bridge.runner().history_page(after, PAGE_SIZE).await else {
-            break;
-        };
-        if page.is_empty() {
-            break;
-        }
-        after = Some(page[page.len() - 1].ordinal);
-        entries.extend(page);
-    }
-    entries
-        .iter()
-        .filter_map(|entry| match entry.kind {
-            EntryKind::UserMessage | EntryKind::AssistantMessage => {
-                let text = serde_json::from_str::<String>(&entry.payload).unwrap_or_default();
-                let label: String = text.chars().take(60).collect();
-                Some(TreeEntry { ordinal: entry.ordinal, label })
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
-    let mut blocks: Vec<Block> = Vec::new();
-    for entry in entries {
-        match entry.kind {
-            EntryKind::UserMessage => {
-                if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
-                    if lh_core::is_task_notification(&text) {
-                        blocks.push(Block::System { text });
-                    } else {
-                        blocks.push(Block::User { text });
-                    }
-                }
-            }
-            EntryKind::AssistantMessage => {
-                if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
-                    blocks.push(Block::Assistant { text });
-                }
-            }
-            EntryKind::ToolCall => {
-                if let Ok(call) = serde_json::from_str::<ToolCall>(&entry.payload) {
-                    blocks.push(Block::Tool {
-                        call_id: call.call_id,
-                        tool_name: call.tool_name,
-                        operation: call.arguments,
-                        status: ToolStatus::Unknown,
-                        duration_ms: 0,
-                        output: None,
-                        output_file: None,
-                        live_tail: None,
-                        expanded: false,
-                    });
-                }
-            }
-            EntryKind::ToolResult => {
-                if let Ok(result) = serde_json::from_str::<ToolResult>(&entry.payload)
-                    && let Some(Block::Tool { status, output, output_file, .. }) = blocks
-                        .iter_mut()
-                        .rev()
-                        .find(|block| block.tool_call_id() == Some(result.call_id.as_str()))
-                    {
-                        *status = reload_status(&result);
-                        let text = result.bounded_output.clone();
-                        *output = text.map(|text| append_child_facts(text, &result));
-                        *output_file = result.output_file.map(|file| file.path);
-                    }
-            }
-            EntryKind::SubtaskReport => {
-                if let Ok(report) = lh_core::payload_subtask_report(&entry.payload) {
-                    blocks.push(Block::System { text: lh_core::render_subtask_report(&report) });
-                }
-            }
-            _ => {}
-        }
-    }
-    blocks
-}
-
-fn append_child_facts(text: String, result: &ToolResult) -> String {
-    match &result.child {
-        Some(child) => format!(
-            "{text}\n[subagent {} {}: child {}]",
-            child.agent,
-            child.status.as_str(),
-            child.child_id.as_str()
-        ),
-        None => text,
-    }
-}
-
-fn reload_status(result: &ToolResult) -> ToolStatus {
-    use lh_core::{ExecutionOutcome, Termination};
-    if matches!(result.termination, Some(Termination::Interrupted)) {
-        return ToolStatus::Interrupted;
-    }
-    match result.execution_outcome {
-        ExecutionOutcome::Completed => ToolStatus::Completed,
-        ExecutionOutcome::Running => ToolStatus::Background,
-        ExecutionOutcome::Failed => ToolStatus::Failed,
-        ExecutionOutcome::Rejected => ToolStatus::Rejected,
-        ExecutionOutcome::Unknown => ToolStatus::Unknown,
-    }
-}
-
-fn copy_osc52(text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let encoded = base64_encode(text.as_bytes());
-    let mut stdout = std::io::stdout();
-    write!(stdout, "\x1b]52;c;{encoded}\x1b\\")?;
-    stdout.flush()
-}
-
-fn base64_encode(data: &[u8]) -> String {
-    const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut result = String::new();
-    for chunk in data.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
-        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        result.push(TABLE[(triple >> 18) as usize & 63] as char);
-        result.push(TABLE[(triple >> 12) as usize & 63] as char);
-        if chunk.len() > 1 {
-            result.push(TABLE[(triple >> 6) as usize & 63] as char);
-        } else {
-            result.push('=');
-        }
-        if chunk.len() > 2 {
-            result.push(TABLE[triple as usize & 63] as char);
-        } else {
-            result.push('=');
-        }
-    }
-    result
+    handles
+        .bridges
+        .get(id)
+        .map(|bridge| bridge.runner().session_grants())
 }

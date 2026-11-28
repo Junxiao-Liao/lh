@@ -1,0 +1,17 @@
+name = "gemini"
+version = "0.1.0"
+description = "Google Gemini provider extension with live model catalog reader"
+entry = "main.lua"
+primitives = []
+kinds = ["catalog-reader"]
+
+[provider]
+id = "gemini"
+base_url = "https://generativelanguage.googleapis.com/v1beta"
+format = "gemini"
+catalog_url = "https://generativelanguage.googleapis.com/v1beta/models"
+catalog_reader = "gemini-list"
+
+[provider.auth]
+kind = "api-key"
+env_var = "GEMINI_API_KEY"

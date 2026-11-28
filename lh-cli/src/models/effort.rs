@@ -89,3 +89,15 @@ pub fn parse_effort_arg(raw: &str) -> Option<(String, String)> {
     }
     None
 }
+
+pub fn effort_label(thinking: f64) -> &'static str {
+    EFFORT_PRESETS
+        .iter()
+        .min_by(|a, b| {
+            let da = a.value.parse::<f64>().unwrap_or(0.0) - thinking;
+            let db = b.value.parse::<f64>().unwrap_or(0.0) - thinking;
+            da.abs().total_cmp(&db.abs())
+        })
+        .map(|preset| preset.name)
+        .unwrap_or("medium")
+}

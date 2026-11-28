@@ -20,10 +20,10 @@
 "command.config" = "read and edit configuration and grants"
 "command.new" = "start a new session"
 "command.resume" = "open a previous session (or /resume <id>)"
-"command.tree" = "rewind the conversation to an earlier entry (or Esc Esc)"
+"command.tree" = "rewind the conversation to an earlier message (or Esc Esc)"
 "command.plan" = "edit the session plan checklist"
 "command.btw" = "ask a side question without interrupting the turn"
-"command.compact" = "compact the conversation context at the next boundary"
+"command.compact" = "compact the conversation context"
 "command.context" = "show the next request's sections and free space"
 "command.help" = "show commands and keybindings"
 "command.copy" = "copy the last assistant message"
@@ -37,7 +37,7 @@
 "approval.deny" = "deny"
 "approval.runs_host" = "runs on: host"
 "approval.runs_sandbox" = "runs in: sandbox"
-"approval.no_reason" = "the reviewer asked for a decision"
+"approval.no_reason" = "confirmation required"
 "config.scope_required" = "choose project or global scope before writing configuration"
 "config.title" = "config"
 "config.keys_view" = "keys"
@@ -61,6 +61,7 @@
 "login.enter_key" = "enter the API key for %{provider} (Enter to save)"
 "login.subscription_url" = "open this URL to sign in, then return here"
 "login.signed_in" = "signed in to %{provider}"
+"login.stored" = "saved API key for %{provider}"
 "login.removed" = "removed the credential for %{provider}"
 "login.failed" = "login failed: %{detail}"
 "help.commands" = "commands"
@@ -72,14 +73,14 @@
 "app.no_session" = "no active session"
 "app.no_sessions_to_resume" = "no previous sessions to resume"
 "app.tree_busy" = "cannot rewind the conversation while a turn runs"
-"app.plan_read_only" = "the plan is parent-only; this session is read-only"
+"app.plan_read_only" = "this session is read-only; the plan cannot be edited here"
 "app.no_diff" = "no tool result contains a diff to review"
 "app.no_running_command" = "no running command to background"
 "app.compacted" = "context compacted; the original records remain in the session store"
 "app.compaction_failed" = "compaction kept the prior context: %{message}"
 "app.memory_rebuild_failed" = "memory index rebuild failed: %{message}"
-"app.compaction_pending" = "compaction will apply at the next completed interaction boundary"
-"app.nothing_to_compact" = "nothing to compact: the kept tail already fits the budget"
+"app.compaction_pending" = "compaction will apply after the current turn completes"
+"app.nothing_to_compact" = "nothing to compact: recent conversation already fits the budget"
 "btw.title" = "btw · side question"
 "btw.pending" = "thinking..."
 "btw.cancelled" = "cancelled; usage spent so far is recorded"
@@ -109,25 +110,26 @@
 lh - a lightweight agent harness
 
 Usage:
-  lh [-e <path>]...                    Start the full-screen interactive TUI (requires a terminal)
-  lh resume [--last | <id>] [-e <path>]...  Resume a previous session in the TUI (picker by default)
-  lh exec [options] [<prompt>]         Run one prompt headlessly without the TUI
-  lh acp                               Run the Agent Client Protocol server over stdio
-  lh update [--version <tag>] [--check] Update lh to the latest (or specified) release for this variant
-  lh uninstall                         Remove the lh binary while preserving user state and sessions
-  lh install <source> [-l|--local]     Install an extension from git or a local directory
-  lh list                              List installed and overridden user/project extensions
-  lh remove <name|source> [-l|--local] Remove an installed extension
-  lh ext <subcommand> [options]        Copy/override, sync, diff, or revert extensions
-  lh help [command]                    Show detailed help for any command
+  lh [-e <path>]... [--no-alt-screen] [<prompt>]   Start the interactive TUI (optionally send an initial prompt)
+  lh resume [--last | <id>] [-e <path>]...         Resume a previous session in the TUI (picker by default)
+  lh exec [options] [<prompt>]                     Run one prompt headlessly without the TUI
+  lh acp                                           Run the Agent Client Protocol server over stdio
+  lh update [--version <tag>] [--check]            Update lh to the latest (or specified) release for this variant
+  lh uninstall [-y|--yes]                          Remove the lh binary while preserving user state and sessions
+  lh install <source|official[:name]> [-l|--local] Install an extension from official pack, git, or a local directory
+  lh list                                          List installed and overridden user/project extensions
+  lh remove <name|source> [-l|--local]             Remove an installed extension
+  lh ext <subcommand> [options]                    Copy/override, sync, diff, or revert extensions
+  lh help [command]                                Show detailed help for any command
 
 Options:
-  -e, --ext, --extension <path>  Load an explicit development extension for this TUI run (repeatable, not persisted)
+  -e, --ext, --extension <path>  Load an explicit development extension for this run (repeatable, not persisted)
+  --no-alt-screen                Render the TUI inline without entering the alternate screen
   -V, --version                  Print the lh version and release variant
   -h, --help                     Show this help message
 
 Extension authoring:
-  Ask lh inside the TUI to create or customize extensions; lh loads its built-in extension-authoring skill, verifies its work, and `/reload` activates changes live.
+  Official provider and web extensions auto-install on first run (`lh install official`). Ask lh inside the TUI to create or customize extensions and run `/reload` to activate changes live.
 
 Run `lh <command> --help` for detailed usage, options and examples."""
 "cli.update_usage" = """
@@ -147,9 +149,10 @@ Behavior:
 lh uninstall - remove the installed lh binary while preserving user state
 
 Usage:
-  lh uninstall
+  lh uninstall [-y|--yes]
 
 Options:
+  -y, --yes   Skip interactive confirmation prompt
   -h, --help  Show this help message
 
 Behavior:
@@ -169,21 +172,22 @@ Behavior:
 "update.error.replace" = "failed to replace executable: %{detail}"
 "update.error.uninstall" = "failed to remove executable: %{detail}"
 "models.title" = "models (%{provider})"
-"models.search_hint" = "Type to search %{count} models (for example claude, gpt, gemini); Up/Down move, Enter selects, Esc cancels."
+"models.search_hint" = "Type to fuzzy-search %{count} models (for example sonnet, gpt-4o, gemini). Tab switches save scope."
 "models.no_matches" = "No models match '%{query}'. Keep typing or press Backspace to broaden the search."
 "models.effort_title" = "reasoning effort / thinking"
-"models.effort_hint" = "Up/Down move, Enter applies globally, Esc cancels (or run /effort <off|low|medium|high|max|0..1>)."
+"models.effort_hint" = "up/down move · enter apply · esc cancel (or /effort <off|low|medium|high|max|0..1>)"
 "models.effort_set" = "reasoning effort: %{label} (%{value})"
 "models.effort_invalid" = "invalid effort %{value}: expected off, low, medium, high, max, or a number from 0 to 1"
 "cli.resume_usage" = """
 lh resume - resume a previous session in the interactive TUI
 
 Usage:
-  lh resume [--last | <id>] [-e <path>]...
+  lh resume [--last | <id>] [-e <path>]... [--no-alt-screen]
 
 Options:
   --last                         Resume the most recently updated session in this workspace
   -e, --ext, --extension <path>  Load an explicit development extension for this TUI run (repeatable, not persisted)
+  --no-alt-screen                Render the TUI inline without entering the alternate screen
   -h, --help                     Show this help message
 
 Behavior:
@@ -192,24 +196,27 @@ Behavior:
 lh exec - run one prompt headlessly without the interactive TUI
 
 Usage:
-  lh exec [--json | --jsonl] [--session <id>] [--allow-mutations] [<prompt>]
+  lh exec [--json | --jsonl] [--session <id>] [--model <provider/model>] [-e <path>]... [--allow-mutations] [-q|--quiet] [<prompt>]
 
 Input:
-  Provide the prompt as a positional argument or on piped stdin, never both.
+  Provide the prompt as a positional argument, on piped stdin, or both (piped stdin is appended as a <stdin> block).
 
 Options:
-  --json             Print one final JSON summary object to stdout
-  --jsonl            Stream newline-delimited JSON events followed by the final result
-  --session <id>     Resume an existing parent session (rejects child session IDs)
-  --allow-mutations  Permit workspace mutations for this run without persisting grants
-  -h, --help         Show this help message
+  --json                         Print one final JSON summary object to stdout
+  --jsonl                        Stream newline-delimited JSON events followed by the final result
+  --session <id>                 Resume an existing parent session (rejects child session IDs)
+  --model <provider/model>       Override the configured model for this run
+  -e, --ext, --extension <path>  Load an explicit extension for this run (repeatable)
+  --allow-mutations              Permit workspace mutations for this run without persisting grants
+  -q, --quiet                    Suppress tool progress diagnostics on stderr
+  -h, --help                     Show this help message
 
 Exit codes:
   0  Completed successfully
   1  Provider, runtime or tool failure
   2  Invalid invocation or configuration
   3  Approval required or user input missing
-  4  Interrupted or cancelled"""
+  4  Interrupted or canceled"""
 "cli.acp_usage" = """
 lh acp - serve the Agent Client Protocol (v1 and v2) over stdio
 
@@ -248,13 +255,13 @@ Creating new extensions:
 
 Run `lh ext <subcommand> --help` for detailed usage and examples."""
 "ext.install_usage" = """
-lh install - install an extension snapshot from git or a local directory
+lh install - install an extension from the official pack, git, or a local directory
 
 Usage:
   lh install <source> [-l|--local]
 
 Arguments:
-  <source>  A git shorthand (`git:host/user/repo[@ref]`), explicit git URL (`https://`, `ssh://`, `git://`, `git@`, `file://`, optional `@ref`), or local directory path.
+  <source>  `official` (or `official:<name>` for openrouter/openai/anthropic/gemini/web_fetch/web_search), a git shorthand (`git:host/user/repo[@ref]`), explicit git URL (`https://`, `ssh://`, `git://`, `git@`, `file://`, optional `@ref`), or local directory path.
 
 Options:
   -l, --local  Install into project scope (.agents/extensions/) instead of user scope (~/.local/share/lh/extensions/). Project extensions require one-time interactive trust and cannot declare [provider].
@@ -264,6 +271,8 @@ Behavior:
   Copies a self-contained snapshot with `.git` stripped and symlinks refused, validates `extension.toml` as data without executing any Lua code, and records provenance so `lh ext sync` can update it later.
 
 Examples:
+  lh install official
+  lh install official:web_search
   lh install git:github.com/acme/tavily-ext@v1.0.0
   lh install ./my-local-extension -l"""
 "ext.list_usage" = """
@@ -376,7 +385,7 @@ Options:
 "modes.offer_never" = "never in this project - switch to auto and stop offering"
 "modes.study_prompt" = "Study this project before auto mode activates. Survey the repository and AGENTS.md, ask me a few targeted questions about what matters, conventions and known risks (I may skip or steer), and record durable entries with the memory tool. Finish by summarizing what you learned."
 "modes.switched" = "permission mode: %{mode}"
-"modes.study_started" = "studying the project; auto activates when a turn ends with memory entries (Esc cancels)"
+"modes.study_started" = "studying the project; auto activates when a turn ends with memory entries (Esc or Ctrl+C cancels)"
 "modes.study_completed" = "study complete; permission mode: auto"
 "modes.study_canceled" = "study canceled; permission mode unchanged"
 "modes.study_no_entries" = "no memory entries yet; the study pass continues"
@@ -410,7 +419,7 @@ Options:
 "subtask.title" = "New subtask"
 "subtask.agent_hint" = "Choose an agent (Enter), then write the task brief."
 "subtask.task_hint" = "Task brief for %{agent} — it sees none of this conversation. Enter launches."
-"subtask.disabled" = "agent %{agent} is disabled; enable it with /config (subagents.general.enabled)"
+"subtask.disabled" = "agent %{agent} is disabled; enable it with /config"
 "subtask.empty_task" = "write a task brief before launching"
 
 "workflow.title" = "Run workflow"

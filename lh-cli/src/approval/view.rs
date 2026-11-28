@@ -10,6 +10,7 @@ use crate::selection::Selection;
 pub struct ApprovalView {
     pub title: String,
     pub action_line: String,
+    pub location: ExecutionLocation,
     pub location_line: String,
     pub reason_line: String,
     pub review_body: Option<String>,
@@ -39,10 +40,13 @@ impl ApprovalView {
         labels.push(t!(DENY).to_string());
         options.push(Answer::Reject);
 
-        let mut selection = Selection::new(labels);
-        for _ in 0..selection.len().saturating_sub(1) {
-            selection.move_down();
-        }
+        let numbered_labels: Vec<String> = labels
+            .iter()
+            .enumerate()
+            .map(|(index, label)| format!("[{}] {label}", index + 1))
+            .collect();
+        let mut selection = Selection::new(numbered_labels);
+        selection.select_position(selection.len().saturating_sub(1));
 
         let location_line = match request.location {
             ExecutionLocation::Host => t!(RUNS_HOST).to_string(),
@@ -54,15 +58,15 @@ impl ApprovalView {
             request.reason.clone()
         };
         let review_body = match &request.action {
-            Action::WorkflowScript(script) => Some(bounded_script(&script.script)),
-            Action::ExternalPermission(permission) => {
-                Some(bounded_script(&permission.description))
-            }
+            Action::WorkflowScript(script) => Some(bounded_body(&script.script, 60)),
+            Action::ExternalPermission(permission) => Some(bounded_body(&permission.description, 60)),
+            Action::MemoryWrite(write) => Some(bounded_body(&write.entry_text, 40)),
             _ => None,
         };
         Self {
             title: t!(TITLE, kind = request.action.kind()).to_string(),
             action_line: action_line(&request.action),
+            location: request.location,
             location_line,
             reason_line,
             review_body,
@@ -76,6 +80,19 @@ impl ApprovalView {
             .selected_index()
             .and_then(|index| self.options.get(index).copied())
             .unwrap_or(Answer::Reject)
+    }
+
+    pub fn quick_answer(&self, ch: char) -> Option<Answer> {
+        let lower = ch.to_ascii_lowercase();
+        if lower == 'n' {
+            return Some(Answer::Reject);
+        }
+        if let Some(digit) = lower.to_digit(10)
+            && digit >= 1
+        {
+            return self.options.get((digit - 1) as usize).copied();
+        }
+        None
     }
 }
 
@@ -125,13 +142,12 @@ fn action_line(action: &Action) -> String {
         }
     }
 }
-const SCRIPT_BODY_LINES: usize = 16;
 
-fn bounded_script(script: &str) -> String {
-    let lines: Vec<&str> = script.lines().collect();
-    let mut body = lines[..lines.len().min(SCRIPT_BODY_LINES)].join("\n");
-    if lines.len() > SCRIPT_BODY_LINES {
-        body.push_str(&format!("\n… {} more lines", lines.len() - SCRIPT_BODY_LINES));
+fn bounded_body(text: &str, max_lines: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut body = lines[..lines.len().min(max_lines)].join("\n");
+    if lines.len() > max_lines {
+        body.push_str(&format!("\n… {} more lines", lines.len() - max_lines));
     }
     body
 }

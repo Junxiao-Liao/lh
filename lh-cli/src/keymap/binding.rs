@@ -70,8 +70,10 @@ fn apply_modifiers(base: Key, ctrl: bool, alt: bool, shift: bool) -> Key {
             }
         }
         Key::Enter if alt => Key::AltEnter,
+        Key::Enter if shift => Key::ShiftEnter,
         Key::Tab if shift => Key::BackTab,
         Key::Backspace if ctrl => Key::CtrlBackspace,
+        Key::Backspace if alt => Key::AltBackspace,
         Key::Up if ctrl => Key::CtrlUp,
         Key::Up if shift => Key::ShiftUp,
         Key::Down if ctrl => Key::CtrlDown,
@@ -93,10 +95,12 @@ pub fn format(key: Key) -> String {
         Key::Ctrl(character) => format!("ctrl+{character}"),
         Key::Alt(character) => format!("alt+{character}"),
         Key::Enter => "enter".to_owned(),
+        Key::ShiftEnter => "shift+enter".to_owned(),
         Key::AltEnter => "alt+enter".to_owned(),
         Key::Esc => "esc".to_owned(),
         Key::Backspace => "backspace".to_owned(),
         Key::CtrlBackspace => "ctrl+backspace".to_owned(),
+        Key::AltBackspace => "alt+backspace".to_owned(),
         Key::Delete => "delete".to_owned(),
         Key::Tab => "tab".to_owned(),
         Key::BackTab => "shift+tab".to_owned(),

@@ -11,7 +11,9 @@ pub fn render(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     for file in &diff.files {
         lines.push(Line::from(Span::styled(
             truncate(&file.path, width),
-            Style::default().fg(theme.text_strong).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD),
         )));
         for hunk in &file.hunks {
             lines.push(Line::from(Span::styled(
@@ -41,7 +43,9 @@ pub fn render(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
 
 fn next_is_pair(lines: &[DiffLine], index: usize) -> bool {
     lines[index].kind == LineKind::Remove
-        && lines.get(index + 1).is_some_and(|next| next.kind == LineKind::Add)
+        && lines
+            .get(index + 1)
+            .is_some_and(|next| next.kind == LineKind::Add)
 }
 
 fn render_line(
@@ -58,15 +62,24 @@ fn render_line(
     let text = truncate(&line.text, width.saturating_sub(2));
     let base = Style::default().fg(color);
     let mut spans = vec![Span::styled(format!("{gutter} "), base)];
+    let characters: Vec<char> = text.chars().collect();
     match emphasis {
-        Some((start, end)) if start < end && end <= text.chars().count() => {
-            let characters: Vec<char> = text.chars().collect();
-            let before: String = characters[..start].iter().collect();
-            let middle: String = characters[start..end].iter().collect();
-            let after: String = characters[end..].iter().collect();
-            spans.push(Span::styled(before, base));
-            spans.push(Span::styled(middle, base.add_modifier(Modifier::BOLD).add_modifier(Modifier::UNDERLINED)));
-            spans.push(Span::styled(after, base));
+        Some((start, end)) if start < characters.len() => {
+            let clamped_end = end.min(characters.len());
+            if start < clamped_end {
+                let before: String = characters[..start].iter().collect();
+                let middle: String = characters[start..clamped_end].iter().collect();
+                let after: String = characters[clamped_end..].iter().collect();
+                spans.push(Span::styled(before, base));
+                spans.push(Span::styled(
+                    middle,
+                    base.add_modifier(Modifier::BOLD)
+                        .add_modifier(Modifier::UNDERLINED),
+                ));
+                spans.push(Span::styled(after, base));
+            } else {
+                spans.push(Span::styled(text, base));
+            }
         }
         _ => spans.push(Span::styled(text, base)),
     }
@@ -77,7 +90,10 @@ fn changed_spans(old: &str, new: &str) -> ((usize, usize), (usize, usize)) {
     let old_chars: Vec<char> = old.chars().collect();
     let new_chars: Vec<char> = new.chars().collect();
     let mut prefix = 0;
-    while prefix < old_chars.len() && prefix < new_chars.len() && old_chars[prefix] == new_chars[prefix] {
+    while prefix < old_chars.len()
+        && prefix < new_chars.len()
+        && old_chars[prefix] == new_chars[prefix]
+    {
         prefix += 1;
     }
     let mut suffix = 0;

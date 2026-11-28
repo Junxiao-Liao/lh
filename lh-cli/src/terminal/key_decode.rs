@@ -1,6 +1,8 @@
-use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 
-use super::key::{Input, Key};
+use super::key::{Input, Key, MouseAction, MouseInput};
 
 pub fn decode(event: Event) -> Option<Input> {
     match event {
@@ -9,8 +11,24 @@ pub fn decode(event: Event) -> Option<Input> {
         Event::Resize(width, height) => Some(Input::Resize(width, height)),
         Event::FocusGained => Some(Input::Focus(true)),
         Event::FocusLost => Some(Input::Focus(false)),
-        Event::Mouse(_) => None,
+        Event::Mouse(mouse) => decode_mouse(mouse).map(Input::Mouse),
     }
+}
+
+fn decode_mouse(mouse: MouseEvent) -> Option<MouseInput> {
+    let action = match mouse.kind {
+        MouseEventKind::Down(MouseButton::Left) => MouseAction::Down,
+        MouseEventKind::Drag(MouseButton::Left) => MouseAction::Drag,
+        MouseEventKind::Up(MouseButton::Left) => MouseAction::Up,
+        MouseEventKind::ScrollUp => MouseAction::ScrollUp,
+        MouseEventKind::ScrollDown => MouseAction::ScrollDown,
+        _ => return None,
+    };
+    Some(MouseInput {
+        action,
+        column: mouse.column,
+        row: mouse.row,
+    })
 }
 
 fn decode_key(key: KeyEvent) -> Option<Key> {
@@ -34,6 +52,8 @@ fn decode_key(key: KeyEvent) -> Option<Key> {
         KeyCode::Enter => {
             if alt {
                 Key::AltEnter
+            } else if shift {
+                Key::ShiftEnter
             } else {
                 Key::Enter
             }
@@ -42,6 +62,8 @@ fn decode_key(key: KeyEvent) -> Option<Key> {
         KeyCode::Backspace => {
             if ctrl {
                 Key::CtrlBackspace
+            } else if alt {
+                Key::AltBackspace
             } else {
                 Key::Backspace
             }

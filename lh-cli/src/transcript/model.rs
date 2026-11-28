@@ -34,7 +34,17 @@ impl Transcript {
             let excess = self.blocks.len() - self.limit;
             self.blocks.drain(..excess);
         }
+    }
+
+    pub fn push_user(&mut self, text: String) {
+        self.push(Block::User { text });
         self.scroll_offset = 0;
+    }
+
+    pub fn pop_last_user_if(&mut self, text: &str) {
+        if matches!(self.blocks.last(), Some(Block::User { text: last }) if last == text) {
+            self.blocks.pop();
+        }
     }
 
     pub fn assistant_text_delta(&mut self, delta: &str) {
@@ -49,7 +59,6 @@ impl Transcript {
                 text: delta.to_owned(),
             });
         }
-        self.scroll_offset = 0;
     }
 
     pub fn assistant_thinking_delta(&mut self, delta: &str) {
@@ -64,7 +73,6 @@ impl Transcript {
                 text: String::new(),
             });
         }
-        self.scroll_offset = 0;
     }
 
     pub fn clear_streaming(&mut self) {
@@ -73,12 +81,32 @@ impl Transcript {
         }
     }
 
+    pub fn flush_streaming_before_tool(&mut self) {
+        if let Some(Block::Streaming { thinking, text }) = self.blocks.last().cloned() {
+            self.blocks.pop();
+            if !thinking.trim().is_empty() || !text.trim().is_empty() {
+                let kept_thinking = (!thinking.trim().is_empty()).then_some(thinking);
+                self.push(Block::Assistant {
+                    thinking: kept_thinking,
+                    text,
+                });
+            }
+        }
+    }
+
     pub fn commit_assistant_message(&mut self, text: String) {
+        let thinking = match self.blocks.last() {
+            Some(Block::Streaming { thinking, .. }) if !thinking.trim().is_empty() => {
+                Some(thinking.clone())
+            }
+            _ => None,
+        };
         self.clear_streaming();
-        self.push(Block::Assistant { text });
+        self.push(Block::Assistant { thinking, text });
     }
 
     pub fn tool_started(&mut self, call_id: &str, tool_name: &str, operation: &str) {
+        self.flush_streaming_before_tool();
         self.push(Block::Tool {
             call_id: call_id.to_owned(),
             tool_name: tool_name.to_owned(),
@@ -88,7 +116,6 @@ impl Transcript {
             output: None,
             output_file: None,
             live_tail: None,
-            expanded: false,
         });
     }
 
@@ -121,12 +148,6 @@ impl Transcript {
             *slot_output = output;
             *slot_file = output_file;
             *live_tail = None;
-        }
-    }
-
-    pub fn toggle_expand(&mut self, index: usize) {
-        if let Some(Block::Tool { expanded, .. }) = self.blocks.get_mut(index) {
-            *expanded = !*expanded;
         }
     }
 
@@ -168,7 +189,7 @@ impl Transcript {
 
     pub fn last_assistant_text(&self) -> Option<&str> {
         self.blocks.iter().rev().find_map(|block| match block {
-            Block::Assistant { text } => Some(text.as_str()),
+            Block::Assistant { text, .. } if !text.is_empty() => Some(text.as_str()),
             _ => None,
         })
     }

@@ -10,16 +10,50 @@ use crate::{
     diff::Diff,
     keymap::Keymap,
     login::LoginFlow,
-    models::{EffortPicker, ModelPicker},
+    models::{EffortPicker, LoadedModelCatalog, ModelPicker},
     sessions::{SessionPicker, Tabs},
     theme::Theme,
-    transcript::Transcript,
+    transcript::{DragSelection, Transcript},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     Transcript,
     Composer,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToastKind {
+    Info,
+    Success,
+    Warning,
+    Error,
+}
+
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub text: String,
+    pub kind: ToastKind,
+    pub expires_at_ms: Option<u64>,
+}
+
+impl Toast {
+    pub fn temporary(text: impl Into<String>, kind: ToastKind, duration_ms: u64) -> Self {
+        let now = crate::engine::now_ms().0.max(0) as u64;
+        Self {
+            text: text.into(),
+            kind,
+            expires_at_ms: Some(now.saturating_add(duration_ms)),
+        }
+    }
+
+    pub fn sticky(text: impl Into<String>, kind: ToastKind) -> Self {
+        Self {
+            text: text.into(),
+            kind,
+            expires_at_ms: None,
+        }
+    }
 }
 
 pub enum EngineMessage {
@@ -37,10 +71,7 @@ pub enum EngineMessage {
         answer: oneshot::Sender<Answer>,
     },
     SessionsLoaded(Vec<lh_core::SessionListing>),
-    ModelsLoaded {
-        provider: String,
-        models: Result<Vec<lh_core::ModelEntry>, String>,
-    },
+    ModelsLoaded(LoadedModelCatalog),
     ConfigLoaded {
         keys: Vec<crate::config::KeyRow>,
         grants: Vec<crate::config::GrantEntry>,
@@ -54,13 +85,22 @@ pub enum EngineMessage {
         provider: String,
         result: Result<(), String>,
     },
-    CredentialDone {
+    CredentialStored {
         provider: String,
         result: Result<(), String>,
     },
+    CredentialRemoved {
+        provider: String,
+        result: Result<(), String>,
+    },
+    ProvidersRefreshed(Vec<crate::login::ProviderChoice>),
     ConfigWritten(Result<String, String>),
     GrantRevoked(Result<(), String>),
-    ModelSet(Result<(), String>),
+    ModelSet {
+        reference: String,
+        scope: lh_core::WriteScope,
+        result: Result<(), String>,
+    },
     HistoryLoaded {
         session: String,
         blocks: Vec<crate::transcript::Block>,
@@ -69,7 +109,10 @@ pub enum EngineMessage {
         session: String,
         entries: Vec<TreeEntry>,
     },
-    Rewound(Result<(), String>),
+    Rewound {
+        session: String,
+        result: Result<(), String>,
+    },
     PlanLoaded {
         session: String,
         entries: Vec<lh_core::PlanEntry>,
@@ -101,8 +144,14 @@ pub enum EngineMessage {
         session: String,
         present: bool,
     },
-    AgentsLoaded(Vec<lh_core::CatalogEntry>),
-    WorkflowsLoaded(Vec<lh_core::WorkflowFile>),
+    AgentsLoaded {
+        agents: Vec<lh_core::CatalogEntry>,
+        direct_args: Option<String>,
+    },
+    WorkflowsLoaded {
+        files: Vec<lh_core::WorkflowFile>,
+        direct_args: Option<String>,
+    },
     SubtaskFinished {
         session: String,
         result: Result<Box<lh_core::SubtaskOutcome>, String>,
@@ -126,6 +175,11 @@ pub enum EngineMessage {
         answer: oneshot::Sender<bool>,
     },
     SessionOpened(Box<SessionOpened>),
+    SubmitFailed {
+        session: String,
+        text: String,
+        error: String,
+    },
 }
 
 pub struct SessionOpened {
@@ -210,20 +264,36 @@ pub enum Overlay {
     Approval {
         view: ApprovalView,
         answer: oneshot::Sender<Answer>,
+        scroll: usize,
     },
     Config(Box<ConfigSurface>),
     SessionPicker(SessionPicker),
     ModelPicker(ModelPicker),
     EffortPicker(EffortPicker),
     Login(LoginFlow),
-    Help,
-    Diff { diff: Diff, scroll: usize },
-    Tree { entries: Vec<TreeEntry>, selection: crate::selection::Selection },
+    Help {
+        scroll: usize,
+    },
+    Diff {
+        diff: Diff,
+        scroll: usize,
+    },
+    Tree {
+        entries: Vec<TreeEntry>,
+        selection: crate::selection::Selection,
+    },
     Plan(Box<crate::plans::PlanEditor>),
     Btw(Box<crate::btw::BtwOverlay>),
-    Context { report: Box<lh_core::ContextReport>, scroll: usize },
+    Context {
+        report: Box<lh_core::ContextReport>,
+        scroll: usize,
+    },
     StudyOffer(crate::modes::StudyOffer),
-    TaskOutput { task_id: String, output: Option<String>, scroll: usize },
+    TaskOutput {
+        task_id: String,
+        output: Option<String>,
+        scroll: usize,
+    },
     Subtask(crate::subtask::SubtaskFlow),
     Workflow(crate::workflows::WorkflowFlow),
     Research(crate::research::ResearchFlow),
@@ -232,6 +302,7 @@ pub enum Overlay {
         summary: String,
         answer: oneshot::Sender<bool>,
         selection: crate::selection::Selection,
+        scroll: usize,
     },
 }
 
@@ -286,9 +357,15 @@ pub struct AppState {
     pub width: u16,
     pub height: u16,
     pub running: bool,
-    pub status_message: Option<String>,
+    pub toast: Option<Toast>,
+    pub brief_mode: bool,
+    pub copy_mode: bool,
+    pub alt_screen: bool,
+    pub tick: u64,
     pub last_notification_ms: Option<u64>,
     pub last_empty_esc_ms: Option<u64>,
+    pub last_ctrl_c_ms: Option<u64>,
+    pub drag_selection: Option<DragSelection>,
     pub scope_policy: crate::config::ScopePolicy,
     pub mode: String,
     pub study: crate::modes::StudyPhase,
@@ -309,5 +386,25 @@ impl AppState {
     pub fn active_session_mut(&mut self) -> Option<&mut SessionState> {
         let id = self.tabs.active_id()?.to_owned();
         self.sessions.get_mut(&id)
+    }
+
+    pub fn set_toast(&mut self, text: impl Into<String>, kind: ToastKind) {
+        self.toast = Some(Toast::temporary(text, kind, 4500));
+    }
+
+    pub fn set_sticky_toast(&mut self, text: impl Into<String>, kind: ToastKind) {
+        self.toast = Some(Toast::sticky(text, kind));
+    }
+
+    pub fn clear_expired_toast(&mut self) {
+        let now = crate::engine::now_ms().0.max(0) as u64;
+        if self
+            .toast
+            .as_ref()
+            .and_then(|toast| toast.expires_at_ms)
+            .is_some_and(|exp| now >= exp)
+        {
+            self.toast = None;
+        }
     }
 }

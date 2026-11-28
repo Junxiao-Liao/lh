@@ -1,3 +1,5 @@
+use super::paste_chips::PasteChips;
+
 #[derive(Clone, Debug)]
 struct Snapshot {
     lines: Vec<String>,
@@ -13,6 +15,7 @@ pub struct Editor {
     draft: Option<String>,
     undo: Vec<Snapshot>,
     redo: Vec<Snapshot>,
+    chips: PasteChips,
 }
 
 impl Default for Editor {
@@ -31,6 +34,7 @@ impl Editor {
             draft: None,
             undo: Vec::new(),
             redo: Vec::new(),
+            chips: PasteChips::new(),
         }
     }
 
@@ -46,6 +50,10 @@ impl Editor {
         self.lines.join("\n")
     }
 
+    pub fn expanded_text(&self) -> String {
+        self.chips.expand(&self.text())
+    }
+
     pub fn is_empty(&self) -> bool {
         self.lines.iter().all(|line| line.is_empty())
     }
@@ -56,7 +64,10 @@ impl Editor {
         } else {
             text.split('\n').map(str::to_owned).collect()
         };
-        self.cursor = (self.lines.len() - 1, self.lines.last().map(|l| l.chars().count()).unwrap_or(0));
+        self.cursor = (
+            self.lines.len() - 1,
+            self.lines.last().map(|l| l.chars().count()).unwrap_or(0),
+        );
     }
 
     pub fn clear(&mut self) {
@@ -64,17 +75,43 @@ impl Editor {
         self.cursor = (0, 0);
         self.history_index = None;
         self.draft = None;
+        self.chips.clear();
+    }
+
+    pub fn clear_undoable(&mut self) {
+        if self.is_empty() {
+            return;
+        }
+        self.snapshot();
+        self.lines = vec![String::new()];
+        self.cursor = (0, 0);
+        self.history_index = None;
+        self.draft = None;
     }
 
     pub fn submit(&mut self) -> String {
-        let text = self.text();
-        if !text.is_empty() {
-            self.history.push(text.clone());
+        let raw = self.text();
+        let expanded = self.chips.expand(&raw);
+        if !expanded.is_empty() && self.history.last().map(String::as_str) != Some(&expanded) {
+            self.history.push(expanded.clone());
         }
         self.clear();
         self.undo.clear();
         self.redo.clear();
-        text
+        expanded
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        if PasteChips::should_collapse(&normalized) {
+            let token = self.chips.register(&normalized);
+            self.insert(&token);
+        } else {
+            self.insert(&normalized);
+        }
     }
 
     pub fn insert(&mut self, text: &str) {
@@ -101,27 +138,38 @@ impl Editor {
         self.newline_inner();
     }
 
-    pub fn backspace(&mut self) {
+    pub fn replace_line_range(&mut self, line_index: usize, start_char: usize, end_char: usize, replacement: &str) {
+        let Some(line) = self.lines.get(line_index) else {
+            return;
+        };
+        let chars: Vec<char> = line.chars().collect();
+        let clamped_start = start_char.min(chars.len());
+        let clamped_end = end_char.min(chars.len()).max(clamped_start);
         self.snapshot();
+        let mut updated: String = chars[..clamped_start].iter().collect();
+        updated.push_str(replacement);
+        let new_offset = clamped_start + replacement.chars().count();
+        updated.extend(chars[clamped_end..].iter());
+        self.lines[line_index] = updated;
+        self.cursor = (line_index, new_offset);
+    }
+
+    pub fn backspace(&mut self) {
         let (line, offset) = self.cursor;
-        if offset > 0 {
-            let characters: Vec<char> = self.lines[line].chars().collect();
-            let mut removed = characters.clone();
-            removed.remove(offset - 1);
-            self.lines[line] = removed.into_iter().collect();
-            self.cursor.1 -= 1;
-        } else if line > 0 {
-            let current = self.lines.remove(line);
-            let previous_len = self.lines[line - 1].chars().count();
-            self.lines[line - 1].push_str(&current);
-            self.cursor = (line - 1, previous_len);
+        if offset == 0 && line == 0 {
+            return;
         }
+        self.snapshot();
+        self.backspace_inner();
     }
 
     pub fn delete_forward(&mut self) {
-        self.snapshot();
         let (line, offset) = self.cursor;
         let characters: Vec<char> = self.lines[line].chars().collect();
+        if offset == characters.len() && line + 1 >= self.lines.len() {
+            return;
+        }
+        self.snapshot();
         if offset < characters.len() {
             let mut removed = characters;
             removed.remove(offset);
@@ -133,23 +181,60 @@ impl Editor {
     }
 
     pub fn delete_word_backward(&mut self) {
-        self.snapshot();
         let (line, offset) = self.cursor;
+        if offset == 0 && line == 0 {
+            return;
+        }
+        self.snapshot();
         if offset == 0 {
             self.backspace_inner();
             return;
         }
         let characters: Vec<char> = self.lines[line].chars().collect();
-        let mut start = offset;
-        while start > 0 && characters[start - 1] == ' ' {
-            start -= 1;
-        }
-        while start > 0 && characters[start - 1] != ' ' {
-            start -= 1;
-        }
-        let kept: String = characters[..start].iter().chain(characters[offset..].iter()).collect();
+        let start = word_boundary_left(&characters, offset);
+        let kept: String = characters[..start]
+            .iter()
+            .chain(characters[offset..].iter())
+            .collect();
         self.lines[line] = kept;
         self.cursor.1 = start;
+    }
+
+    pub fn delete_word_forward(&mut self) {
+        let (line, offset) = self.cursor;
+        let characters: Vec<char> = self.lines[line].chars().collect();
+        if offset >= characters.len() {
+            self.delete_forward();
+            return;
+        }
+        self.snapshot();
+        let end = word_boundary_right(&characters, offset);
+        let kept: String = characters[..offset]
+            .iter()
+            .chain(characters[end..].iter())
+            .collect();
+        self.lines[line] = kept;
+    }
+
+    pub fn kill_to_start(&mut self) {
+        let (line, offset) = self.cursor;
+        if offset == 0 {
+            return;
+        }
+        self.snapshot();
+        let characters: Vec<char> = self.lines[line].chars().collect();
+        self.lines[line] = characters[offset..].iter().collect();
+        self.cursor.1 = 0;
+    }
+
+    pub fn kill_to_end(&mut self) {
+        let (line, offset) = self.cursor;
+        let characters: Vec<char> = self.lines[line].chars().collect();
+        if offset >= characters.len() {
+            return;
+        }
+        self.snapshot();
+        self.lines[line] = characters[..offset].iter().collect();
     }
 
     pub fn move_left(&mut self) {
@@ -191,14 +276,7 @@ impl Editor {
             return;
         }
         let characters: Vec<char> = self.lines[line].chars().collect();
-        let mut start = offset;
-        while start > 0 && characters[start - 1] == ' ' {
-            start -= 1;
-        }
-        while start > 0 && characters[start - 1] != ' ' {
-            start -= 1;
-        }
-        self.cursor.1 = start;
+        self.cursor.1 = word_boundary_left(&characters, offset);
     }
 
     pub fn move_word_right(&mut self) {
@@ -208,14 +286,7 @@ impl Editor {
             self.move_right();
             return;
         }
-        let mut end = offset;
-        while end < characters.len() && characters[end] != ' ' {
-            end += 1;
-        }
-        while end < characters.len() && characters[end] == ' ' {
-            end += 1;
-        }
-        self.cursor.1 = end;
+        self.cursor.1 = word_boundary_right(&characters, offset);
     }
 
     pub fn move_home(&mut self) {
@@ -232,6 +303,10 @@ impl Editor {
 
     pub fn at_last_line(&self) -> bool {
         self.cursor.0 == self.lines.len() - 1
+    }
+
+    pub fn is_single_line(&self) -> bool {
+        self.lines.len() == 1
     }
 
     pub fn history_previous(&mut self) {
@@ -333,4 +408,40 @@ impl Editor {
         self.lines = snapshot.lines;
         self.cursor = snapshot.cursor;
     }
+}
+
+fn is_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
+}
+
+fn word_boundary_left(characters: &[char], offset: usize) -> usize {
+    let mut pos = offset;
+    while pos > 0 && characters[pos - 1].is_whitespace() {
+        pos -= 1;
+    }
+    if pos == 0 {
+        return 0;
+    }
+    let want_word = is_word_char(characters[pos - 1]);
+    while pos > 0 && !characters[pos - 1].is_whitespace() && is_word_char(characters[pos - 1]) == want_word {
+        pos -= 1;
+    }
+    pos
+}
+
+fn word_boundary_right(characters: &[char], offset: usize) -> usize {
+    let mut pos = offset;
+    if pos < characters.len() && !characters[pos].is_whitespace() {
+        let want_word = is_word_char(characters[pos]);
+        while pos < characters.len()
+            && !characters[pos].is_whitespace()
+            && is_word_char(characters[pos]) == want_word
+        {
+            pos += 1;
+        }
+    }
+    while pos < characters.len() && characters[pos].is_whitespace() {
+        pos += 1;
+    }
+    pos
 }

@@ -4,10 +4,12 @@ pub enum Key {
     Ctrl(char),
     Alt(char),
     Enter,
+    ShiftEnter,
     AltEnter,
     Esc,
     Backspace,
     CtrlBackspace,
+    AltBackspace,
     Delete,
     Tab,
     BackTab,
@@ -32,10 +34,27 @@ pub enum Key {
     Function(u8),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseAction {
+    Down,
+    Drag,
+    Up,
+    ScrollUp,
+    ScrollDown,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MouseInput {
+    pub action: MouseAction,
+    pub column: u16,
+    pub row: u16,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Input {
     Key(Key),
     Paste(String),
+    Mouse(MouseInput),
     Resize(u16, u16),
     Focus(bool),
 }

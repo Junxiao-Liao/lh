@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExecOutputMode {
     Text,
@@ -11,6 +13,9 @@ pub struct ExecOptions {
     pub session: Option<String>,
     pub allow_mutations: bool,
     pub prompt: Option<String>,
+    pub model: Option<String>,
+    pub explicit_extensions: Vec<PathBuf>,
+    pub quiet: bool,
 }
 
 pub mod exit_code {

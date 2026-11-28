@@ -48,7 +48,9 @@ pub struct UpdateOptions {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct UninstallOptions {}
+pub struct UninstallOptions {
+    pub yes: bool,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseMetadata {

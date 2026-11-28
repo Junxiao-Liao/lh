@@ -97,17 +97,17 @@ fn init_git_extension(dir: &Path, name: &str, version: &str) -> String {
 fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
     let fixture = CliFixture::new("help");
     let cases: &[(&[&str], &[&str])] = &[
-        (&["--help"], &["resume", "install", "list", "remove", "ext", "exec", "acp", "update", "uninstall", "--version", "/reload"]),
+        (&["--help"], &["resume", "install", "list", "remove", "ext", "exec", "acp", "update", "uninstall", "--version", "--no-alt-screen", "/reload"]),
         (&["-h"], &["Usage:", "Options:"]),
         (&["help"], &["Usage:", "resume", "install", "update", "uninstall"]),
         (&["help", "resume"], &["lh resume", "--last", "--extension"]),
         (&["resume", "--help"], &["lh resume", "--last", "session picker"]),
         (&["update", "--help"], &["lh update", "--version", "--check", "SHA256SUMS.txt"]),
-        (&["uninstall", "-h"], &["lh uninstall", "preserves", "sandbox"]),
-        (&["install", "--help"], &["lh install", "--local", "Examples:"]),
+        (&["uninstall", "-h"], &["lh uninstall", "--yes", "preserves", "sandbox"]),
+        (&["install", "--help"], &["lh install", "--local", "official", "Examples:"]),
         (&["list", "-h"], &["lh list", "shadowed", "recorded install source"]),
         (&["remove", "--help"], &["lh remove", "--local", "revert"]),
-        (&["exec", "-h"], &["lh exec", "--json", "--jsonl", "--allow-mutations", "--help"]),
+        (&["exec", "-h"], &["lh exec", "--json", "--jsonl", "--model", "--quiet", "--allow-mutations", "--help"]),
         (&["acp", "-h"], &["lh acp", "Agent Client Protocol", "--help"]),
         (&["ext", "--help"], &["copy", "sync", "diff", "revert", "Precedence"]),
         (&["ext", "copy", "-h"], &["lh ext copy", "--as", "extensions-overrides"]),
@@ -292,4 +292,55 @@ fn ext_new_and_ext_check_are_absent() {
     let conflict = fixture.run_lh(&["resume", "--last", "s-123"]);
     assert!(!conflict.status.success());
     assert_eq!(conflict.status.code(), Some(2));
+}
+
+#[test]
+fn install_official_extensions_and_non_tty_tui_guard() {
+    let fixture = CliFixture::new("official");
+
+    let non_tty = fixture.run_lh(&[]);
+    assert_eq!(non_tty.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&non_tty.stderr);
+    assert!(stderr.contains("lh exec"), "non-tty guard should suggest lh exec: {stderr}");
+
+    let install_all = fixture.run_lh(&["install", "official"]);
+    assert!(
+        install_all.status.success(),
+        "install official failed: {}",
+        String::from_utf8_lossy(&install_all.stderr)
+    );
+    let listed = fixture.run_lh(&["list"]);
+    assert!(listed.status.success());
+    let listed_out = String::from_utf8_lossy(&listed.stdout);
+    for name in ["openrouter", "openai", "anthropic", "gemini", "web_fetch", "web_search"] {
+        assert!(listed_out.contains(name), "expected official extension {name} in:\n{listed_out}");
+        assert!(
+            fixture
+                .home
+                .join(format!(".local/share/lh/extensions/{name}/extension.toml"))
+                .is_file()
+        );
+    }
+
+    let remove_one = fixture.run_lh(&["remove", "web_search"]);
+    assert!(remove_one.status.success());
+    assert!(
+        !fixture
+            .home
+            .join(".local/share/lh/extensions/web_search/extension.toml")
+            .exists()
+    );
+
+    let install_one = fixture.run_lh(&["install", "official:web_search"]);
+    assert!(
+        install_one.status.success(),
+        "install official:web_search failed: {}",
+        String::from_utf8_lossy(&install_one.stderr)
+    );
+    assert!(
+        fixture
+            .home
+            .join(".local/share/lh/extensions/web_search/extension.toml")
+            .is_file()
+    );
 }

@@ -65,6 +65,25 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
     let output = strip_ansi(&pty.read_for(Duration::from_millis(800)));
     assert!(output.contains("lh"), "header renders: {output:?}");
     assert!(output.contains('>'), "composer prompt renders: {output:?}");
+    assert!(
+        output.contains("/login") || output.contains("/model"),
+        "welcome onboarding cue renders: {output:?}"
+    );
+    for name in ["openrouter", "openai", "anthropic", "gemini", "web_fetch", "web_search"] {
+        assert!(
+            fixture
+                .home
+                .join(format!(".local/share/lh/extensions/{name}/extension.toml"))
+                .is_file(),
+            "first-run TUI auto-installs official extension {name}"
+        );
+    }
+    assert!(
+        fixture
+            .home
+            .join(".local/share/lh/.official-extensions-seeded")
+            .is_file()
+    );
 }
 
 #[test]
@@ -125,4 +144,30 @@ fn typing_reaches_the_composer() {
     pty.write("hello world").unwrap();
     let output = visible(&pty.read_for(Duration::from_millis(400)));
     assert!(output.contains("helloworld"), "typed text echoes: {output:?}");
+}
+
+#[test]
+fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("brief-model");
+    let mut pty = fixture.spawn();
+    pty.read_for(Duration::from_millis(600));
+    pty.write("\x0f").unwrap();
+    let brief_out = strip_ansi(&pty.read_for(Duration::from_millis(400)));
+    assert!(brief_out.contains("brief"), "Ctrl+O enables brief mode: {brief_out:?}");
+    pty.write("\x0f").unwrap();
+    pty.read_for(Duration::from_millis(250));
+    pty.write("/model\r").unwrap();
+    let model_out = strip_ansi(&pty.read_for(Duration::from_millis(500)));
+    assert!(
+        model_out.contains("model") || model_out.contains("project"),
+        "/model opens picker overlay: {model_out:?}"
+    );
+    pty.write("sonnet").unwrap();
+    pty.read_for(Duration::from_millis(200));
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(200));
+    pty.write("ok").unwrap();
+    let after = visible(&pty.read_for(Duration::from_millis(300)));
+    assert!(after.contains("ok"), "composer regains focus after closing /model: {after:?}");
 }

@@ -1,4 +1,3 @@
-mod bundled;
 pub mod catalog;
 mod complete;
 pub mod credentials;

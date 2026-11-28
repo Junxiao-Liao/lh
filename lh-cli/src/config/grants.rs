@@ -94,12 +94,20 @@ pub fn trust_label(record: &TrustRecord) -> String {
 
 pub fn grant_label(columns: &GrantColumns) -> String {
     match columns.kind {
-        GrantKind::Command => format!(
-            "command: {} {} ({})",
-            columns.program.as_deref().unwrap_or(""),
-            columns.argument_prefix.as_deref().unwrap_or(""),
-            columns.path_scope.as_deref().unwrap_or("")
-        ),
+        GrantKind::Command => {
+            let program = columns.program.as_deref().unwrap_or("").trim();
+            let prefix = columns.argument_prefix.as_deref().unwrap_or("").trim();
+            let path = columns.path_scope.as_deref().unwrap_or("").trim();
+            let mut label = format!("command: {program}");
+            if !prefix.is_empty() {
+                label.push(' ');
+                label.push_str(prefix);
+            }
+            if !path.is_empty() {
+                label.push_str(&format!(" ({path})"));
+            }
+            label
+        }
         GrantKind::Path => format!("path: {}", columns.path_scope.as_deref().unwrap_or("")),
         GrantKind::PathWrite => format!(
             "path-write: {}",

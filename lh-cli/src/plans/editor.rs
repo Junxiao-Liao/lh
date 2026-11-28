@@ -1,7 +1,7 @@
 use lh_core::{PlanEntry, PlanEntryPriority, PlanEntryStatus};
 use rust_i18n::t;
 
-use super::strings::{EMPTY_CONTENT, NEW_ENTRY};
+use super::strings::EMPTY_CONTENT;
 use crate::composer::Editor;
 
 #[derive(Clone, Debug)]
@@ -15,6 +15,7 @@ pub struct PlanEditor {
     pub entries: Vec<PlanEntry>,
     pub selected: usize,
     pub edit: Option<Editor>,
+    pub editing_new: bool,
     pub message: Option<String>,
 }
 
@@ -24,12 +25,16 @@ impl PlanEditor {
             entries,
             selected: 0,
             edit: None,
+            editing_new: false,
             message: None,
         }
     }
 
     pub fn move_up(&mut self) {
-        self.selected = self.selected.checked_sub(1).unwrap_or(self.entries.len().saturating_sub(1));
+        self.selected = self
+            .selected
+            .checked_sub(1)
+            .unwrap_or(self.entries.len().saturating_sub(1));
     }
 
     pub fn move_down(&mut self) {
@@ -43,13 +48,14 @@ impl PlanEditor {
             let mut editor = Editor::new();
             editor.set_text(&entry.content);
             self.edit = Some(editor);
+            self.editing_new = false;
             self.message = None;
         }
     }
 
     pub fn edit_input(&mut self, text: &str) {
         if let Some(editor) = &mut self.edit {
-            editor.insert(text);
+            editor.insert(&text.replace(['\r', '\n'], " "));
         }
     }
 
@@ -59,22 +65,33 @@ impl PlanEditor {
         }
     }
 
+    pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
+        self.edit.as_mut()
+    }
+
     pub fn confirm_edit(&mut self) -> PlanOutcome {
         let Some(editor) = self.edit.take() else {
             return PlanOutcome::None;
         };
-        let content = editor.text();
-        if content.trim().is_empty() {
+        let content = editor.text().trim().to_owned();
+        if content.is_empty() {
             self.message = Some(t!(EMPTY_CONTENT).to_string());
             self.edit = Some(editor);
             return PlanOutcome::None;
         }
+        self.editing_new = false;
         self.entries[self.selected].content = content;
         self.write()
     }
 
     pub fn cancel(&mut self) -> PlanOutcome {
         if self.edit.take().is_some() {
+            if self.editing_new && self.selected < self.entries.len() {
+                self.entries.remove(self.selected);
+                self.selected = self.selected.min(self.entries.len().saturating_sub(1));
+            }
+            self.editing_new = false;
+            self.message = None;
             PlanOutcome::None
         } else {
             PlanOutcome::Close
@@ -107,7 +124,7 @@ impl PlanEditor {
 
     pub fn add_entry(&mut self) -> PlanOutcome {
         let entry = PlanEntry {
-            content: t!(NEW_ENTRY).to_string(),
+            content: String::new(),
             priority: PlanEntryPriority::Medium,
             status: PlanEntryStatus::Pending,
         };
@@ -118,7 +135,10 @@ impl PlanEditor {
         };
         self.entries.insert(position, entry);
         self.selected = position;
-        self.write()
+        self.edit = Some(Editor::new());
+        self.editing_new = true;
+        self.message = None;
+        PlanOutcome::None
     }
 
     pub fn remove_entry(&mut self) -> PlanOutcome {

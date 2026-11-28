@@ -30,6 +30,7 @@ struct MockLlmServer {
     shutdown: Arc<AtomicBool>,
     #[cfg_attr(not(unix), allow(dead_code))]
     request_seen: Arc<AtomicBool>,
+    requests: Arc<Mutex<Vec<String>>>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
@@ -40,10 +41,12 @@ impl MockLlmServer {
         listener.set_nonblocking(true).unwrap();
         let shutdown = Arc::new(AtomicBool::new(false));
         let request_seen = Arc::new(AtomicBool::new(false));
+        let requests = Arc::new(Mutex::new(Vec::new()));
         let queue = Arc::new(Mutex::new(VecDeque::from(turns)));
         let review_text = Arc::new(review_reply.to_owned());
         let flag = Arc::clone(&shutdown);
         let seen = Arc::clone(&request_seen);
+        let req_log = Arc::clone(&requests);
         let handle = thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
@@ -51,7 +54,8 @@ impl MockLlmServer {
                         let queue = Arc::clone(&queue);
                         let review_text = Arc::clone(&review_text);
                         let seen = Arc::clone(&seen);
-                        thread::spawn(move || serve_http(stream, &queue, &review_text, &seen));
+                        let req_log = Arc::clone(&req_log);
+                        thread::spawn(move || serve_http(stream, &queue, &review_text, &seen, &req_log));
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(10));
@@ -64,12 +68,17 @@ impl MockLlmServer {
             port,
             shutdown,
             request_seen,
+            requests,
             handle: Some(handle),
         }
     }
 
     fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn recorded_requests(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
     }
 
     #[cfg_attr(not(unix), allow(dead_code))]
@@ -99,6 +108,7 @@ fn serve_http(
     queue: &Mutex<VecDeque<MockTurnReply>>,
     review_text: &str,
     request_seen: &AtomicBool,
+    requests: &Mutex<Vec<String>>,
 ) {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -136,6 +146,7 @@ fn serve_http(
         .unwrap_or(&[]);
     let body: Value = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
     let body_str = body.to_string();
+    requests.lock().unwrap().push(body_str.clone());
     let is_reviewer = body_str.contains("command approval reviewer");
     if is_reviewer {
         let payload = serde_json::json!({
@@ -340,9 +351,6 @@ fn exec_rejects_invalid_prompt_combinations_and_missing_credentials_before_turn(
     let parsed: Value = serde_json::from_slice(&empty.stdout).unwrap();
     assert_eq!(parsed["status"], "invalid");
 
-    let both = fixture.run_exec(&["--json", "arg prompt"], Some("stdin prompt"), &[]);
-    assert_eq!(both.status.code(), Some(2));
-
     let conflict = fixture.run_exec(&["--json", "--jsonl", "hi"], None, &[]);
     assert_eq!(conflict.status.code(), Some(2));
 
@@ -356,6 +364,13 @@ fn exec_rejects_invalid_prompt_combinations_and_missing_credentials_before_turn(
     assert_eq!(no_cred.status.code(), Some(2));
     let parsed: Value = serde_json::from_slice(&no_cred.stdout).unwrap();
     assert_eq!(parsed["status"], "invalid");
+    assert!(
+        parsed["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("LH_TEST_MISSING_CRED"),
+        "missing credential error should include env var hint: {parsed}"
+    );
 
     let missing_session = fixture.run_exec(
         &["--json", "--session", "does-not-exist", "hello"],
@@ -375,6 +390,10 @@ fn exec_runs_read_only_task_via_arg_and_stdin_with_text_json_and_jsonl() {
     fs::write(fixture.root.join("note.txt"), "alpha line\n").unwrap();
     let server = MockLlmServer::start(
         vec![
+            MockTurnReply::Text {
+                text: "Merged ok.".to_owned(),
+                delay_ms: 0,
+            },
             MockTurnReply::ToolCall {
                 call_id: "c1".to_owned(),
                 name: "read".to_owned(),
@@ -396,6 +415,20 @@ fn exec_runs_read_only_task_via_arg_and_stdin_with_text_json_and_jsonl() {
         "ALLOW",
     );
     fixture.install_mock_provider(&server.base_url(), "[provider.auth]\nkind = \"none\"\n");
+
+    let merged_out = fixture.run_exec(
+        &["--quiet", "--model", "mock/m1", "Summarize"],
+        Some("piped content"),
+        &[],
+    );
+    assert_eq!(merged_out.status.code(), Some(0));
+    assert!(merged_out.stderr.is_empty());
+    let reqs = server.recorded_requests();
+    assert!(
+        reqs.iter().any(|r| r.contains("Summarize") && r.contains("<stdin>") && r.contains("piped content")),
+        "expected positional prompt and stdin to merge: {reqs:?}"
+    );
+
     fixture.configure_model("mock/m1");
 
     let text_out = fixture.run_exec(&["Read note.txt"], None, &[]);

@@ -1,78 +1,67 @@
+use lh_core::ExecutionLocation;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
 
 use super::view::ApprovalView;
-use crate::theme::Theme;
+use crate::{theme::Theme, transcript::wrap_line};
 
 pub fn render(view: &ApprovalView, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let inner = width.saturating_sub(2);
-    let border = Style::default().fg(theme.border_focus);
+    let width = width.max(16);
     let mut lines = Vec::new();
-    let title = format!(" {} ", view.title);
-    let mut top = String::from("╭");
-    top.push_str(&title);
-    while top.chars().count() < width.saturating_sub(1) {
-        top.push('─');
-    }
-    top.push('╮');
-    lines.push(Line::from(Span::styled(top, border)));
 
-    for text in [&view.action_line, &view.location_line, &view.reason_line] {
-        lines.push(box_line(text, inner, Style::default().fg(theme.text), theme));
+    for wrapped in wrap_line(&view.action_line, width) {
+        lines.push(Line::from(Span::styled(
+            wrapped,
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD),
+        )));
     }
+
+    let loc_color = match view.location {
+        ExecutionLocation::Sandbox => theme.success,
+        ExecutionLocation::Host => theme.warning,
+    };
+    lines.push(Line::from(vec![
+        Span::styled(
+            view.location_line.clone(),
+            Style::default().fg(loc_color).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled("  ·  ", Style::default().fg(theme.text_faint)),
+        Span::styled(
+            view.reason_line.clone(),
+            Style::default().fg(theme.text_muted),
+        ),
+    ]));
+
     if let Some(body) = &view.review_body {
-        lines.push(box_line("", inner, Style::default(), theme));
-        for line in body.lines() {
-            lines.push(box_line(
-                &format!("  {line}"),
-                inner,
-                Style::default().fg(theme.text_muted),
-                theme,
-            ));
+        lines.push(Line::default());
+        for raw_line in body.lines() {
+            for wrapped in wrap_line(raw_line, width.saturating_sub(2).max(8)) {
+                lines.push(Line::from(vec![
+                    Span::styled("│ ", Style::default().fg(theme.border)),
+                    Span::styled(wrapped, Style::default().fg(theme.text_muted)),
+                ]));
+            }
         }
     }
-    lines.push(box_line("", inner, Style::default(), theme));
+
+    lines.push(Line::default());
 
     let focused = view.selection.selected_position();
     for (position, (_, label)) in view.selection.visible().into_iter().enumerate() {
         let is_focused = position == focused;
-        let marker = if is_focused { "> " } else { "  " };
+        let marker = if is_focused { "› " } else { "  " };
         let style = if is_focused {
-            Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(theme.text)
         };
-        lines.push(box_line(&format!("{marker}{label}"), inner, style, theme));
+        lines.push(Line::from(Span::styled(format!("{marker}{label}"), style)));
     }
-
-    let mut bottom = String::from("╰");
-    while bottom.chars().count() < width.saturating_sub(1) {
-        bottom.push('─');
-    }
-    bottom.push('╯');
-    lines.push(Line::from(Span::styled(bottom, border)));
     lines
-}
-
-fn box_line(text: &str, inner: usize, style: Style, theme: &Theme) -> Line<'static> {
-    let border = Style::default().fg(theme.border_focus);
-    let truncated = truncate(text, inner.saturating_sub(2));
-    let padding = inner.saturating_sub(truncated.chars().count() + 2);
-    Line::from(vec![
-        Span::styled("│ ", border),
-        Span::styled(truncated, style),
-        Span::styled(" ".repeat(padding), style),
-        Span::styled(" │", border),
-    ])
-}
-
-fn truncate(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return text.to_owned();
-    }
-    let mut result: String = text.chars().take(width.saturating_sub(1)).collect();
-    result.push('…');
-    result
 }

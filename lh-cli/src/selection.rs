@@ -1,3 +1,5 @@
+use crate::fuzzy::filter_ranked;
+
 #[derive(Clone, Debug)]
 pub struct Selection {
     items: Vec<String>,
@@ -19,14 +21,7 @@ impl Selection {
 
     pub fn set_filter(&mut self, filter: &str) {
         self.filter = filter.to_owned();
-        let needle = filter.to_ascii_lowercase();
-        self.filtered = self
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| needle.is_empty() || item.to_ascii_lowercase().contains(&needle))
-            .map(|(index, _)| index)
-            .collect();
+        self.filtered = filter_ranked(&self.items, filter);
         self.selected = 0;
     }
 
@@ -44,12 +39,39 @@ impl Selection {
         self.selected = (self.selected + 1) % self.filtered.len();
     }
 
+    pub fn move_page_up(&mut self, page: usize) {
+        if self.filtered.is_empty() {
+            return;
+        }
+        self.selected = self.selected.saturating_sub(page.max(1));
+    }
+
+    pub fn move_page_down(&mut self, page: usize) {
+        if self.filtered.is_empty() {
+            return;
+        }
+        let last = self.filtered.len() - 1;
+        self.selected = (self.selected + page.max(1)).min(last);
+    }
+
+    pub fn select_position(&mut self, position: usize) {
+        if self.filtered.is_empty() {
+            self.selected = 0;
+        } else {
+            self.selected = position.min(self.filtered.len() - 1);
+        }
+    }
+
     pub fn filter(&self) -> &str {
         &self.filter
     }
 
     pub fn len(&self) -> usize {
         self.filtered.len()
+    }
+
+    pub fn total_len(&self) -> usize {
+        self.items.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -61,6 +83,25 @@ impl Selection {
             .iter()
             .map(|index| (*index, self.items[*index].as_str()))
             .collect()
+    }
+
+    pub fn window(&self, max_rows: usize) -> (usize, Vec<(usize, &str)>) {
+        if max_rows == 0 || self.filtered.is_empty() {
+            return (0, Vec::new());
+        }
+        let len = self.filtered.len();
+        let count = len.min(max_rows);
+        let start = if len <= count {
+            0
+        } else {
+            let half = count / 2;
+            self.selected.saturating_sub(half).min(len - count)
+        };
+        let slice = self.filtered[start..start + count]
+            .iter()
+            .map(|index| (*index, self.items[*index].as_str()))
+            .collect();
+        (start, slice)
     }
 
     pub fn selected_position(&self) -> usize {

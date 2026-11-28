@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::{bundled, formats};
+use super::formats;
 use crate::provider::{ModelReference, ProviderDeclaration, ProviderError};
 
 pub const DECISIONS_FORMAT: &str = "decisions";
@@ -13,8 +13,6 @@ pub struct ProviderSet {
 impl ProviderSet {
     pub fn new(user_declarations: Vec<ProviderDeclaration>) -> (Self, Vec<ProviderError>) {
         let mut declarations = HashMap::new();
-        let bundled = bundled::openrouter();
-        declarations.insert(bundled.id.clone(), bundled);
         let mut errors = Vec::new();
         for declaration in user_declarations {
             if formats::resolve(&declaration.format).is_none()

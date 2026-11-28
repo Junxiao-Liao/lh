@@ -24,7 +24,7 @@ impl ConfigurationKey for ThemeKey {
     }
 
     fn default_text() -> Option<&'static str> {
-        Some("dark")
+        Some("auto")
     }
 
     fn invalid_message(value: &str) -> String {
@@ -36,7 +36,7 @@ impl ThemeKey {
     pub fn resolve(configuration: &Configuration) -> String {
         configuration
             .resolved_text(Self::NAME)
-            .unwrap_or("dark")
+            .unwrap_or("auto")
             .to_owned()
     }
 }

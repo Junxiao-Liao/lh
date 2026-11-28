@@ -40,6 +40,8 @@ pub enum CliCommand {
     Tui {
         explicit_extensions: Vec<PathBuf>,
         resume: Option<ResumeTarget>,
+        alt_screen: bool,
+        initial_prompt: Option<String>,
     },
     Help(HelpTopic),
     Version,
@@ -82,6 +84,7 @@ pub enum CliParseError {
     UnknownOption(String),
     MissingValue(String),
     UnexpectedArgument(String),
+    ConflictingOptions(String),
 }
 
 impl std::fmt::Display for CliParseError {
@@ -98,6 +101,7 @@ impl std::fmt::Display for CliParseError {
             }
             Self::MissingValue(item) => t!(MISSING_VALUE, item = item.as_str()).to_string(),
             Self::UnexpectedArgument(arg) => t!(UNEXPECTED_ARG, arg = arg.as_str()).to_string(),
+            Self::ConflictingOptions(detail) => detail.clone(),
         };
         formatter.write_str(&text)
     }
@@ -106,28 +110,116 @@ impl std::fmt::Display for CliParseError {
 impl std::error::Error for CliParseError {}
 
 pub fn parse_args(args: &[String]) -> Result<CliCommand, CliParseError> {
-    let Some(first) = args.first().map(String::as_str) else {
-        return Ok(CliCommand::Tui {
-            explicit_extensions: Vec::new(),
-            resume: None,
-        });
-    };
-    match first {
-        "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::Main)),
-        "-V" | "--version" => Ok(CliCommand::Version),
-        "help" => parse_help(&args[1..]),
-        "resume" => parse_resume(&args[1..]),
-        "exec" => parse_exec(&args[1..]),
-        "acp" => parse_acp(&args[1..]),
-        "update" => parse_update(&args[1..]),
-        "uninstall" => parse_uninstall(&args[1..]),
-        "install" => parse_install(&args[1..]),
-        "list" => parse_list(&args[1..]),
-        "remove" => parse_remove(&args[1..]),
-        "ext" => parse_ext(&args[1..]),
-        option if option.starts_with('-') => parse_tui_flags(args),
-        other => Err(CliParseError::UnknownSubcommand(other.to_owned())),
+    let mut explicit_extensions = Vec::new();
+    let mut alt_screen = true;
+    let mut index = 0usize;
+
+    while index < args.len() {
+        let arg = args[index].as_str();
+        match arg {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Main)),
+            "-V" | "--version" => return Ok(CliCommand::Version),
+            "--no-alt-screen" => {
+                alt_screen = false;
+                index += 1;
+            }
+            "-e" | "--ext" | "--extension" => {
+                let value = take_option_value(args, index, arg)?;
+                explicit_extensions.push(PathBuf::from(value));
+                index += 2;
+            }
+            other if other.starts_with("--ext=") || other.starts_with("--extension=") => {
+                let value = split_inline_value(other)?;
+                explicit_extensions.push(PathBuf::from(value));
+                index += 1;
+            }
+            "--" => {
+                let rest = &args[index + 1..];
+                if rest.len() > 1 {
+                    return Err(CliParseError::UnexpectedArgument(rest[1].clone()));
+                }
+                return Ok(CliCommand::Tui {
+                    explicit_extensions,
+                    resume: None,
+                    alt_screen,
+                    initial_prompt: rest.first().cloned(),
+                });
+            }
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            subcommand => {
+                let rest = &args[index + 1..];
+                return match subcommand {
+                    "help" => parse_help(rest),
+                    "resume" => parse_resume(rest, explicit_extensions, alt_screen),
+                    "exec" => parse_exec(rest, explicit_extensions),
+                    "acp" => parse_acp(rest),
+                    "update" => parse_update(rest),
+                    "uninstall" => parse_uninstall(rest),
+                    "install" => parse_install(rest),
+                    "list" => parse_list(rest),
+                    "remove" => parse_remove(rest),
+                    "ext" => parse_ext(rest),
+                    prompt => {
+                        parse_tui_tail(rest, explicit_extensions, alt_screen, Some(prompt.to_owned()))
+                    }
+                };
+            }
+        }
     }
+
+    Ok(CliCommand::Tui {
+        explicit_extensions,
+        resume: None,
+        alt_screen,
+        initial_prompt: None,
+    })
+}
+
+fn parse_tui_tail(
+    args: &[String],
+    mut explicit_extensions: Vec<PathBuf>,
+    mut alt_screen: bool,
+    mut initial_prompt: Option<String>,
+) -> Result<CliCommand, CliParseError> {
+    let mut index = 0usize;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        match arg {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Main)),
+            "--no-alt-screen" => {
+                alt_screen = false;
+                index += 1;
+            }
+            "-e" | "--ext" | "--extension" => {
+                let value = take_option_value(args, index, arg)?;
+                explicit_extensions.push(PathBuf::from(value));
+                index += 2;
+            }
+            other if other.starts_with("--ext=") || other.starts_with("--extension=") => {
+                let value = split_inline_value(other)?;
+                explicit_extensions.push(PathBuf::from(value));
+                index += 1;
+            }
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if initial_prompt.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                initial_prompt = Some(other.to_owned());
+                index += 1;
+            }
+        }
+    }
+    Ok(CliCommand::Tui {
+        explicit_extensions,
+        resume: None,
+        alt_screen,
+        initial_prompt,
+    })
 }
 
 fn parse_help(args: &[String]) -> Result<CliCommand, CliParseError> {
@@ -155,12 +247,17 @@ fn parse_help(args: &[String]) -> Result<CliCommand, CliParseError> {
     }
 }
 
-fn parse_exec(args: &[String]) -> Result<CliCommand, CliParseError> {
+fn parse_exec(
+    args: &[String],
+    mut explicit_extensions: Vec<PathBuf>,
+) -> Result<CliCommand, CliParseError> {
     let mut output = ExecOutputMode::Text;
     let mut saw_json = false;
     let mut saw_jsonl = false;
     let mut session: Option<String> = None;
+    let mut model: Option<String> = None;
     let mut allow_mutations = false;
+    let mut quiet = false;
     let mut prompt: Option<String> = None;
     let mut index = 0;
     while index < args.len() {
@@ -169,7 +266,9 @@ fn parse_exec(args: &[String]) -> Result<CliCommand, CliParseError> {
             "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Exec)),
             "--json" => {
                 if saw_jsonl {
-                    return Err(CliParseError::UnexpectedArgument("--json".to_owned()));
+                    return Err(CliParseError::ConflictingOptions(
+                        "--json and --jsonl cannot be used together".to_owned(),
+                    ));
                 }
                 saw_json = true;
                 output = ExecOutputMode::Json;
@@ -177,7 +276,9 @@ fn parse_exec(args: &[String]) -> Result<CliCommand, CliParseError> {
             }
             "--jsonl" => {
                 if saw_json {
-                    return Err(CliParseError::UnexpectedArgument("--jsonl".to_owned()));
+                    return Err(CliParseError::ConflictingOptions(
+                        "--json and --jsonl cannot be used together".to_owned(),
+                    ));
                 }
                 saw_jsonl = true;
                 output = ExecOutputMode::Jsonl;
@@ -187,15 +288,35 @@ fn parse_exec(args: &[String]) -> Result<CliCommand, CliParseError> {
                 allow_mutations = true;
                 index += 1;
             }
+            "-q" | "--quiet" => {
+                quiet = true;
+                index += 1;
+            }
             "--session" => {
-                let Some(value) = args.get(index + 1) else {
-                    return Err(CliParseError::MissingValue("--session".to_owned()));
-                };
-                if value.starts_with('-') {
-                    return Err(CliParseError::MissingValue("--session".to_owned()));
-                }
-                session = Some(value.clone());
+                session = Some(take_option_value(args, index, "--session")?);
                 index += 2;
+            }
+            other if other.starts_with("--session=") => {
+                session = Some(split_inline_value(other)?);
+                index += 1;
+            }
+            "--model" => {
+                model = Some(take_option_value(args, index, "--model")?);
+                index += 2;
+            }
+            other if other.starts_with("--model=") => {
+                model = Some(split_inline_value(other)?);
+                index += 1;
+            }
+            "-e" | "--ext" | "--extension" => {
+                let value = take_option_value(args, index, arg)?;
+                explicit_extensions.push(PathBuf::from(value));
+                index += 2;
+            }
+            other if other.starts_with("--ext=") || other.starts_with("--extension=") => {
+                let value = split_inline_value(other)?;
+                explicit_extensions.push(PathBuf::from(value));
+                index += 1;
             }
             "--" => {
                 let rest = &args[index + 1..];
@@ -227,6 +348,9 @@ fn parse_exec(args: &[String]) -> Result<CliCommand, CliParseError> {
         session,
         allow_mutations,
         prompt,
+        model,
+        explicit_extensions,
+        quiet,
     }))
 }
 
@@ -253,21 +377,11 @@ fn parse_update(args: &[String]) -> Result<CliCommand, CliParseError> {
                 index += 1;
             }
             "--version" => {
-                let Some(value) = args.get(index + 1) else {
-                    return Err(CliParseError::MissingValue("--version".to_owned()));
-                };
-                if value.starts_with('-') {
-                    return Err(CliParseError::MissingValue("--version".to_owned()));
-                }
-                version = Some(value.clone());
+                version = Some(take_option_value(args, index, "--version")?);
                 index += 2;
             }
             other if other.starts_with("--version=") => {
-                let value = &other["--version=".len()..];
-                if value.is_empty() {
-                    return Err(CliParseError::MissingValue("--version".to_owned()));
-                }
-                version = Some(value.to_owned());
+                version = Some(split_inline_value(other)?);
                 index += 1;
             }
             other if other.starts_with('-') => {
@@ -283,18 +397,25 @@ fn parse_update(args: &[String]) -> Result<CliCommand, CliParseError> {
 }
 
 fn parse_uninstall(args: &[String]) -> Result<CliCommand, CliParseError> {
-    if let Some(first) = args.first() {
-        return match first.as_str() {
-            "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::Uninstall)),
-            other if other.starts_with('-') => Err(CliParseError::UnknownOption(other.to_owned())),
-            other => Err(CliParseError::UnexpectedArgument(other.to_owned())),
-        };
+    let mut yes = false;
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Uninstall)),
+            "-y" | "--yes" => yes = true,
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => return Err(CliParseError::UnexpectedArgument(other.to_owned())),
+        }
     }
-    Ok(CliCommand::Uninstall(UninstallOptions {}))
+    Ok(CliCommand::Uninstall(UninstallOptions { yes }))
 }
 
-fn parse_resume(args: &[String]) -> Result<CliCommand, CliParseError> {
-    let mut explicit_extensions = Vec::new();
+fn parse_resume(
+    args: &[String],
+    mut explicit_extensions: Vec<PathBuf>,
+    mut alt_screen: bool,
+) -> Result<CliCommand, CliParseError> {
     let mut last = false;
     let mut session: Option<String> = None;
     let mut index = 0;
@@ -302,6 +423,10 @@ fn parse_resume(args: &[String]) -> Result<CliCommand, CliParseError> {
         let arg = args[index].as_str();
         match arg {
             "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Resume)),
+            "--no-alt-screen" => {
+                alt_screen = false;
+                index += 1;
+            }
             "--last" => {
                 if session.is_some() {
                     return Err(CliParseError::UnexpectedArgument(arg.to_owned()));
@@ -310,14 +435,14 @@ fn parse_resume(args: &[String]) -> Result<CliCommand, CliParseError> {
                 index += 1;
             }
             "-e" | "--ext" | "--extension" => {
-                let Some(value) = args.get(index + 1) else {
-                    return Err(CliParseError::MissingValue(arg.to_owned()));
-                };
-                if value.starts_with('-') {
-                    return Err(CliParseError::MissingValue(arg.to_owned()));
-                }
+                let value = take_option_value(args, index, arg)?;
                 explicit_extensions.push(PathBuf::from(value));
                 index += 2;
+            }
+            other if other.starts_with("--ext=") || other.starts_with("--extension=") => {
+                let value = split_inline_value(other)?;
+                explicit_extensions.push(PathBuf::from(value));
+                index += 1;
             }
             other if other.starts_with('-') => {
                 return Err(CliParseError::UnknownOption(other.to_owned()));
@@ -341,35 +466,8 @@ fn parse_resume(args: &[String]) -> Result<CliCommand, CliParseError> {
     Ok(CliCommand::Tui {
         explicit_extensions,
         resume: Some(target),
-    })
-}
-
-fn parse_tui_flags(args: &[String]) -> Result<CliCommand, CliParseError> {
-    let mut explicit_extensions = Vec::new();
-    let mut index = 0;
-    while index < args.len() {
-        let arg = args[index].as_str();
-        match arg {
-            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Main)),
-            "-e" | "--ext" | "--extension" => {
-                let Some(value) = args.get(index + 1) else {
-                    return Err(CliParseError::MissingValue(arg.to_owned()));
-                };
-                if value.starts_with('-') {
-                    return Err(CliParseError::MissingValue(arg.to_owned()));
-                }
-                explicit_extensions.push(PathBuf::from(value));
-                index += 2;
-            }
-            other if other.starts_with('-') => {
-                return Err(CliParseError::UnknownOption(other.to_owned()));
-            }
-            other => return Err(CliParseError::UnexpectedArgument(other.to_owned())),
-        }
-    }
-    Ok(CliCommand::Tui {
-        explicit_extensions,
-        resume: None,
+        alt_screen,
+        initial_prompt: None,
     })
 }
 
@@ -470,14 +568,12 @@ fn parse_ext_copy(args: &[String]) -> Result<CliCommand, CliParseError> {
                 index += 1;
             }
             "--as" => {
-                let Some(value) = args.get(index + 1) else {
-                    return Err(CliParseError::MissingValue("--as".to_owned()));
-                };
-                if value.starts_with('-') {
-                    return Err(CliParseError::MissingValue("--as".to_owned()));
-                }
-                as_name = Some(value.clone());
+                as_name = Some(take_option_value(args, index, "--as")?);
                 index += 2;
+            }
+            other if other.starts_with("--as=") => {
+                as_name = Some(split_inline_value(other)?);
+                index += 1;
             }
             other if other.starts_with('-') => {
                 return Err(CliParseError::UnknownOption(other.to_owned()));
@@ -568,4 +664,24 @@ fn parse_ext_revert(args: &[String]) -> Result<CliCommand, CliParseError> {
         return Err(CliParseError::MissingValue("ext revert <name>".to_owned()));
     };
     Ok(CliCommand::ExtRevert { name, scope })
+}
+
+fn take_option_value(args: &[String], index: usize, flag: &str) -> Result<String, CliParseError> {
+    let Some(value) = args.get(index + 1) else {
+        return Err(CliParseError::MissingValue(flag.to_owned()));
+    };
+    if value.starts_with('-') {
+        return Err(CliParseError::MissingValue(flag.to_owned()));
+    }
+    Ok(value.clone())
+}
+
+fn split_inline_value(arg: &str) -> Result<String, CliParseError> {
+    let Some((flag, value)) = arg.split_once('=') else {
+        return Err(CliParseError::UnknownOption(arg.to_owned()));
+    };
+    if value.is_empty() {
+        return Err(CliParseError::MissingValue(flag.to_owned()));
+    }
+    Ok(value.to_owned())
 }

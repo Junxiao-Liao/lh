@@ -5,26 +5,78 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
-    strings::{CHOICE_PROMPT, EDIT_PROMPT, EMPTY, GRANTS_VIEW, KEYS_VIEW, SCOPE_PROMPT, TITLE},
+    strings::{CHOICE_PROMPT, EDIT_PROMPT, EMPTY, GRANTS_VIEW, KEYS_VIEW},
     surface::{ConfigEdit, ConfigSurface, ConfigView},
 };
-use crate::theme::Theme;
+use crate::{render::selection_lines_windowed, theme::Theme};
 
-pub fn render(surface: &ConfigSurface, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+pub fn footer_hint(surface: &ConfigSurface) -> String {
+    match &surface.edit {
+        Some(ConfigEdit::NewKey { .. }) | Some(ConfigEdit::Value { .. }) => {
+            format!(
+                "enter save ({}) · ctrl+s switch scope · esc back",
+                surface.target_scope.as_str()
+            )
+        }
+        Some(ConfigEdit::Choice { .. }) => {
+            format!(
+                "type filter · up/down choose · enter save ({}) · esc back",
+                surface.target_scope.as_str()
+            )
+        }
+        Some(ConfigEdit::ConfirmRevoke(_)) => "enter confirm revoke · esc cancel".to_owned(),
+        None => match surface.view {
+            ConfigView::Keys => format!(
+                "type filter · enter edit · ctrl+r reset · ctrl+s scope [{}] · tab grants · esc close",
+                surface.target_scope.as_str()
+            ),
+            ConfigView::Grants => {
+                "type filter · enter revoke · tab keys · esc close".to_owned()
+            }
+        },
+    }
+}
+
+pub fn render(
+    surface: &ConfigSurface,
+    width: usize,
+    list_budget: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
-    let view_label = match surface.view {
-        ConfigView::Keys => t!(KEYS_VIEW),
-        ConfigView::Grants => t!(GRANTS_VIEW),
+    let keys_style = if surface.view == ConfigView::Keys {
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(theme.text_muted)
     };
-    lines.push(Line::from(Span::styled(
-        format!("{} · {view_label}", t!(TITLE)),
-        Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
-    )));
+    let grants_style = if surface.view == ConfigView::Grants {
+        Style::default()
+            .fg(theme.accent)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(theme.text_muted)
+    };
+    lines.push(Line::from(vec![
+        Span::styled(t!(KEYS_VIEW).to_string(), keys_style),
+        Span::styled("  │  ", Style::default().fg(theme.border)),
+        Span::styled(t!(GRANTS_VIEW).to_string(), grants_style),
+        Span::styled("    save scope: ", Style::default().fg(theme.text_faint)),
+        Span::styled(
+            surface.target_scope.as_str().to_owned(),
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]));
 
     if let Some(range) = &surface.sandbox_range {
         lines.push(Line::from(Span::styled(
             t!(super::strings::SANDBOX_RANGE).to_string(),
-            Style::default().fg(theme.text_muted).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(theme.text_muted)
+                .add_modifier(Modifier::BOLD),
         )));
         for line in range {
             lines.push(Line::from(Span::styled(
@@ -33,6 +85,7 @@ pub fn render(surface: &ConfigSurface, width: usize, theme: &Theme) -> Vec<Line<
             )));
         }
     }
+    lines.push(Line::default());
 
     match &surface.edit {
         Some(ConfigEdit::NewKey { editor }) => {
@@ -40,20 +93,22 @@ pub fn render(surface: &ConfigSurface, width: usize, theme: &Theme) -> Vec<Line<
                 t!(super::strings::NEW_KEY_PROMPT).to_string(),
                 Style::default().fg(theme.text_muted),
             )));
-            lines.push(Line::from(Span::styled(
-                format!("> {}", editor.text()),
-                Style::default().fg(theme.text),
-            )));
+            lines.push(Line::from(vec![
+                Span::styled("> ", Style::default().fg(theme.accent)),
+                Span::styled(editor.text(), Style::default().fg(theme.text_strong)),
+                Span::styled("_", Style::default().fg(theme.accent)),
+            ]));
         }
         Some(ConfigEdit::Value { key, editor }) => {
             lines.push(Line::from(Span::styled(
                 t!(EDIT_PROMPT, key = key.as_str()).to_string(),
                 Style::default().fg(theme.text_muted),
             )));
-            lines.push(Line::from(Span::styled(
-                format!("> {}", editor.text()),
-                Style::default().fg(theme.text),
-            )));
+            lines.push(Line::from(vec![
+                Span::styled("> ", Style::default().fg(theme.accent)),
+                Span::styled(editor.text(), Style::default().fg(theme.text_strong)),
+                Span::styled("_", Style::default().fg(theme.accent)),
+            ]));
         }
         Some(ConfigEdit::Choice { key, selection }) => {
             lines.push(Line::from(Span::styled(
@@ -62,85 +117,63 @@ pub fn render(surface: &ConfigSurface, width: usize, theme: &Theme) -> Vec<Line<
             )));
             if !selection.filter().is_empty() {
                 lines.push(Line::from(Span::styled(
-                    format!("/ {}", selection.filter()),
-                    Style::default().fg(theme.text_faint),
+                    format!("filter: {}_", selection.filter()),
+                    Style::default().fg(theme.text_strong),
                 )));
             }
-            let focused = selection.selected_position();
-            for (position, (_, label)) in selection.visible().into_iter().enumerate() {
-                lines.push(selection_line(label, position == focused, theme));
-            }
+            lines.extend(selection_lines_windowed(selection, list_budget, theme));
         }
-        Some(ConfigEdit::Scope { key, selection, .. }) => {
+        Some(ConfigEdit::ConfirmRevoke(entry)) => {
             lines.push(Line::from(Span::styled(
-                t!(SCOPE_PROMPT, key = key.as_str()).to_string(),
-                Style::default().fg(theme.text_muted),
+                "Revoke this grant?",
+                Style::default()
+                    .fg(theme.warning)
+                    .add_modifier(Modifier::BOLD),
             )));
-            let focused = selection.selected_position();
-            for (position, (_, label)) in selection.visible().into_iter().enumerate() {
-                lines.push(selection_line(label, position == focused, theme));
-            }
+            lines.push(Line::from(Span::styled(
+                format!(
+                    "  [{}] {}",
+                    super::grants::scope_label(entry.scope),
+                    entry.label
+                ),
+                Style::default().fg(theme.text_strong),
+            )));
         }
         None => {
-            let (labels, focused) = match surface.view {
-                ConfigView::Keys => {
-                    let labels: Vec<String> = surface
-                        .keys
-                        .iter()
-                        .map(|row| {
-                            let source = row
-                                .source
-                                .map(|scope| scope.as_str())
-                                .unwrap_or("default");
-                            format!("{} = {} ({source})", row.name, row.value)
-                        })
-                        .collect();
-                    (labels, surface.key_selection.selected_position())
-                }
-                ConfigView::Grants => {
-                    let labels: Vec<String> = surface
-                        .grants
-                        .iter()
-                        .map(|entry| {
-                            format!(
-                                "[{}] {}",
-                                super::grants::scope_label(entry.scope),
-                                entry.label
-                            )
-                        })
-                        .collect();
-                    (labels, surface.grant_selection.selected_position())
-                }
+            let selection = match surface.view {
+                ConfigView::Keys => &surface.key_selection,
+                ConfigView::Grants => &surface.grant_selection,
             };
-            if labels.is_empty() {
+            if !selection.filter().is_empty() {
+                lines.push(Line::from(Span::styled(
+                    format!("filter: {}_", selection.filter()),
+                    Style::default().fg(theme.text_strong),
+                )));
+            }
+            if selection.is_empty() {
                 lines.push(Line::from(Span::styled(
                     t!(EMPTY).to_string(),
                     Style::default().fg(theme.text_faint),
                 )));
-            }
-            for (position, label) in labels.into_iter().enumerate() {
-                lines.push(selection_line(&truncate(&label, width), position == focused, theme));
+            } else {
+                lines.extend(selection_lines_windowed(selection, list_budget, theme));
             }
         }
     }
 
     if let Some(message) = &surface.message {
+        lines.push(Line::default());
+        let color = if surface.message_is_error {
+            theme.error
+        } else {
+            theme.success
+        };
         lines.push(Line::from(Span::styled(
             truncate(message, width),
-            Style::default().fg(theme.warning),
+            Style::default().fg(color),
         )));
     }
     lines
-}
-
-fn selection_line(label: &str, focused: bool, theme: &Theme) -> Line<'static> {
-    let marker = if focused { "> " } else { "  " };
-    let style = if focused {
-        Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(theme.text)
-    };
-    Line::from(Span::styled(format!("{marker}{label}"), style))
 }
 
 fn truncate(text: &str, width: usize) -> String {

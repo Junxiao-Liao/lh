@@ -1,7 +1,3 @@
-pub fn title() -> String {
-    rust_i18n::t!("research.title").to_string()
-}
-
 pub fn select_depth_hint() -> String {
     rust_i18n::t!("research.select_depth").to_string()
 }

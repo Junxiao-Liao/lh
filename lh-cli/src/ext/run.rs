@@ -20,6 +20,14 @@ pub async fn run_cli_command(
     match command {
         CliCommand::Install { source, scope } => {
             let workspace_root = workspace_for_scope(cwd, scope)?;
+            if let Some(official_name) = super::official::parse_official_spec(&source) {
+                return super::official::install_official(
+                    &workspace_root,
+                    home,
+                    scope,
+                    official_name,
+                );
+            }
             let user = bootstrap::open_user_database(home);
             let project = bootstrap::open_project_database(&workspace_root);
             let record = bootstrap::install_extension(

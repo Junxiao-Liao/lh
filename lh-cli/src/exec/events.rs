@@ -9,15 +9,17 @@ use super::{
 
 pub struct HeadlessEventSink {
     output_mode: ExecOutputMode,
+    quiet: bool,
     secrets: Arc<Vec<String>>,
     stdout_lock: Mutex<()>,
     stderr_lock: Mutex<()>,
 }
 
 impl HeadlessEventSink {
-    pub fn new(output_mode: ExecOutputMode, secrets: Arc<Vec<String>>) -> Self {
+    pub fn new(output_mode: ExecOutputMode, quiet: bool, secrets: Arc<Vec<String>>) -> Self {
         Self {
             output_mode,
+            quiet,
             secrets,
             stdout_lock: Mutex::new(()),
             stderr_lock: Mutex::new(()),
@@ -39,6 +41,9 @@ impl HeadlessEventSink {
     }
 
     pub fn emit_diagnostic(&self, message: &str) {
+        if self.quiet {
+            return;
+        }
         let clean = redact_text(&strip_ansi(message), &self.secrets);
         let _guard = self
             .stderr_lock

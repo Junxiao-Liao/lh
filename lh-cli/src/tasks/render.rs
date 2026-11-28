@@ -6,7 +6,7 @@ use ratatui::{
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use super::strings::{FOOTER_HINT, OUTPUT_EMPTY, OUTPUT_HINT, OUTPUT_TITLE};
+use super::strings::{FOOTER_HINT, OUTPUT_EMPTY};
 use crate::theme::Theme;
 
 fn truncate(text: &str, width: usize) -> String {
@@ -49,18 +49,20 @@ fn status_glyph(state: TaskState) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn footer_lines(
     tasks: &[TaskSummary],
     children: &[lh_core::ChildSummary],
     selection: usize,
     focused: bool,
     width: usize,
+    max_height: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
+    let mut all_lines = Vec::new();
     for (index, task) in tasks.iter().enumerate() {
         let selected = focused && index == selection;
-        let marker = if selected { "> " } else { "  " };
+        let marker = if selected { "› " } else { "  " };
         let glyph = status_glyph(task.state);
         let color = status_color(task.state, theme);
         let text = if width < 40 {
@@ -78,12 +80,12 @@ pub fn footer_lines(
         } else {
             Style::default().fg(color)
         };
-        lines.push(Line::from(Span::styled(truncate(&text, width), style)));
+        all_lines.push(Line::from(Span::styled(truncate(&text, width), style)));
     }
     for (index, child) in children.iter().enumerate() {
         let index = tasks.len() + index;
         let selected = focused && index == selection;
-        let marker = if selected { "> " } else { "  " };
+        let marker = if selected { "› " } else { "  " };
         let glyph = status_glyph(child.state);
         let color = status_color(child.state, theme);
         let text = if width < 40 {
@@ -102,34 +104,52 @@ pub fn footer_lines(
         } else {
             Style::default().fg(color)
         };
-        lines.push(Line::from(Span::styled(truncate(&text, width), style)));
+        all_lines.push(Line::from(Span::styled(truncate(&text, width), style)));
     }
+
+    let item_budget = if focused {
+        max_height.saturating_sub(1).max(1)
+    } else {
+        max_height.max(1)
+    };
+    let len = all_lines.len();
+    let start = if len <= item_budget {
+        0
+    } else {
+        selection
+            .saturating_sub(item_budget / 2)
+            .min(len - item_budget)
+    };
+    let mut visible: Vec<Line<'static>> = all_lines
+        .into_iter()
+        .skip(start)
+        .take(item_budget)
+        .collect();
     if focused {
-        lines.push(Line::from(Span::styled(
+        visible.push(Line::from(Span::styled(
             truncate(&t!(FOOTER_HINT), width),
             Style::default().fg(theme.text_faint),
         )));
     }
-    lines
+    visible
 }
 
 pub fn output_lines(
-    task_id: &str,
+    _task_id: &str,
     output: Option<&str>,
     width: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let mut lines = vec![Line::from(Span::styled(
-        truncate(&t!(OUTPUT_TITLE, task_id = task_id), width),
-        Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
-    ))];
+    let mut lines = Vec::new();
     match output.filter(|text| !text.is_empty()) {
         Some(text) => {
             for line in text.lines() {
-                lines.push(Line::from(Span::styled(
-                    truncate(&format!("  {line}"), width),
-                    Style::default().fg(theme.text),
-                )));
+                for wrapped in crate::transcript::wrap_line(line, width.max(12)) {
+                    lines.push(Line::from(Span::styled(
+                        wrapped,
+                        Style::default().fg(theme.text),
+                    )));
+                }
             }
         }
         None => lines.push(Line::from(Span::styled(
@@ -137,10 +157,5 @@ pub fn output_lines(
             Style::default().fg(theme.text_muted),
         ))),
     }
-    lines.push(Line::default());
-    lines.push(Line::from(Span::styled(
-        truncate(&t!(OUTPUT_HINT), width),
-        Style::default().fg(theme.text_faint),
-    )));
     lines
 }

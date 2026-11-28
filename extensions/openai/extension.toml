@@ -1,0 +1,17 @@
+name = "openai"
+version = "0.1.0"
+description = "OpenAI provider extension using the Responses API and live model catalog"
+entry = "main.lua"
+primitives = []
+kinds = []
+
+[provider]
+id = "openai"
+base_url = "https://api.openai.com/v1"
+format = "responses"
+catalog_url = "https://api.openai.com/v1/models"
+catalog_reader = "openai-list"
+
+[provider.auth]
+kind = "api-key"
+env_var = "OPENAI_API_KEY"

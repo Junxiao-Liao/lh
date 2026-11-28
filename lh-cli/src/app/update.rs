@@ -1,21 +1,21 @@
-use lh_core::{Answer, ApprovalMode, AutoStudy, SessionEvent, ToolOutcome, WriteScope};
+use lh_core::{ApprovalMode, AutoStudy, SessionEvent, ToolOutcome, WriteScope};
 use rust_i18n::t;
 
-use super::{effect::Effect, state::*};
+use super::{effect::Effect, overlay_input, state::*};
 use crate::{
     commands,
-    composer::{Menu, MenuKind},
-    config::{ConfigOutcome, ScopeChoice},
+    composer::{Menu, MenuKind, detect_trigger},
     keymap::Action,
-    login::{LoginOutcome, ProviderChoice},
-    modes::{self, StudyChoice, StudyPhase, strings as mode_strings},
+    login::ProviderChoice,
+    modes::{self, StudyPhase, strings as mode_strings},
     notifications::{self, NoticeKind},
     selection::Selection,
-    terminal::{Input, Key},
+    terminal::{Input, Key, MouseAction},
     transcript::{Block, ToolStatus},
 };
 
 const DOUBLE_ESC_WINDOW_MS: u64 = 500;
+const DOUBLE_CTRL_C_WINDOW_MS: u64 = 2000;
 
 pub enum Event {
     Input(Input),
@@ -27,16 +27,22 @@ pub fn update(state: &mut AppState, event: Event) -> Vec<Effect> {
     match event {
         Event::Engine(message) => handle_engine(state, message),
         Event::Input(input) => handle_input(state, input),
-        Event::Tick => Vec::new(),
+        Event::Tick => {
+            state.tick = state.tick.wrapping_add(1);
+            state.clear_expired_toast();
+            Vec::new()
+        }
     }
 }
 
 fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
     match message {
-        EngineMessage::Session { session, event } => {
-            apply_session_event(state, &session, event)
-        }
-        EngineMessage::TurnFinished { session, outcome, sandbox_summary } => {
+        EngineMessage::Session { session, event } => apply_session_event(state, &session, event),
+        EngineMessage::TurnFinished {
+            session,
+            outcome,
+            sandbox_summary,
+        } => {
             if let Some(session_state) = state.sessions.get_mut(&session) {
                 session_state.running_turn = false;
                 session_state.turn_started_ms = None;
@@ -50,18 +56,23 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 session_state.transcript.clear_streaming();
                 match &outcome {
                     TurnOutcome::Failed(error) => {
-                        session_state.transcript.push(Block::System { text: error.clone() });
-                    }
-                    TurnOutcome::Interrupted => {
                         session_state
                             .transcript
-                            .push(Block::System { text: t!("app.interrupted").to_string() });
+                            .push(Block::System { text: error.clone() });
+                    }
+                    TurnOutcome::Interrupted => {
+                        session_state.transcript.push(Block::System {
+                            text: t!("app.interrupted").to_string(),
+                        });
                     }
                     TurnOutcome::Completed(_) => {}
                 }
             }
-            let mut effects =
-                notify(state, NoticeKind::TurnComplete, t!("notifications.turn_complete").to_string());
+            let mut effects = notify(
+                state,
+                NoticeKind::TurnComplete,
+                t!("notifications.turn_complete").to_string(),
+            );
             let ensure_session = session.clone();
             if let StudyPhase::Learning { session: studying } = &state.study
                 && studying == &session
@@ -72,48 +83,112 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                     }
                     TurnOutcome::Interrupted | TurnOutcome::Failed(_) => {
                         state.study = StudyPhase::Idle;
-                        state.status_message =
-                            Some(t!(mode_strings::STUDY_CANCELED).to_string());
+                        state.set_toast(t!(mode_strings::STUDY_CANCELED), ToastKind::Warning);
                     }
                 }
             }
-            effects.push(Effect::EnsureTurn { session: ensure_session });
+            effects.push(Effect::EnsureTurn {
+                session: ensure_session,
+            });
             effects
+        }
+        EngineMessage::SubmitFailed {
+            session,
+            text,
+            error,
+        } => {
+            if let Some(session_state) = state.sessions.get_mut(&session) {
+                session_state.queued = session_state.queued.saturating_sub(1);
+                session_state.transcript.pop_last_user_if(&text);
+            }
+            state.set_toast(error, ToastKind::Error);
+            Vec::new()
         }
         EngineMessage::Approval { request, answer } => {
             let view = crate::approval::ApprovalView::new(&request);
-            state.overlay = Some(Overlay::Approval { view, answer });
-            notify(state, NoticeKind::ActionRequired, t!("notifications.action_required").to_string())
+            state.overlay = Some(Overlay::Approval {
+                view,
+                answer,
+                scroll: 0,
+            });
+            notify(
+                state,
+                NoticeKind::ActionRequired,
+                t!("notifications.action_required").to_string(),
+            )
         }
         EngineMessage::SessionsLoaded(listings) => {
-            state.overlay = Some(Overlay::SessionPicker(crate::sessions::SessionPicker::new(listings)));
+            state.overlay = Some(Overlay::SessionPicker(crate::sessions::SessionPicker::new(
+                listings,
+            )));
             Vec::new()
         }
-        EngineMessage::AgentsLoaded(agents) => {
+        EngineMessage::AgentsLoaded {
+            agents,
+            direct_args,
+        } => {
+            if let Some(args) = direct_args
+                && let Some((agent_name, task)) = split_first_token(&args)
+                && !task.is_empty()
+                && let Some(found) = agents
+                    .iter()
+                    .find(|entry| entry.name.eq_ignore_ascii_case(agent_name))
+            {
+                if !found.enabled {
+                    state.set_toast(
+                        t!("subtask.disabled", agent = found.name.as_str()),
+                        ToastKind::Warning,
+                    );
+                    return Vec::new();
+                }
+                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                return vec![Effect::RunSubtask {
+                    session,
+                    backend: found.backend.clone(),
+                    agent: found.name.clone(),
+                    task: task.to_owned(),
+                }];
+            }
             state.overlay = Some(Overlay::Subtask(crate::subtask::SubtaskFlow::new(agents)));
             Vec::new()
         }
-        EngineMessage::WorkflowsLoaded(files) => {
+        EngineMessage::WorkflowsLoaded { files, direct_args } => {
+            if let Some(args) = direct_args
+                && let Some((workflow_name, rest)) = split_first_token(&args)
+                && let Some(found) = files
+                    .iter()
+                    .find(|file| file.name.eq_ignore_ascii_case(workflow_name))
+            {
+                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                return vec![Effect::RunWorkflow {
+                    session,
+                    name: found.name.clone(),
+                    path: found.path.clone(),
+                    origin: found.origin,
+                    arguments: rest.to_owned(),
+                }];
+            }
             state.overlay = Some(Overlay::Workflow(crate::workflows::WorkflowFlow::new(files)));
             Vec::new()
         }
         EngineMessage::SubtaskFinished { session, result } => {
             match result.map(|outcome| *outcome) {
                 Ok(lh_core::SubtaskOutcome::Pending) => {
-                    state.status_message = Some(t!("app.subtask_pending").to_string());
+                    state.set_toast(t!("app.subtask_pending"), ToastKind::Info);
                 }
                 Ok(lh_core::SubtaskOutcome::Recorded(_)) => {
-                    state.status_message = Some(t!("app.subtask_done").to_string());
+                    state.set_toast(t!("app.subtask_done"), ToastKind::Success);
                 }
                 Ok(lh_core::SubtaskOutcome::Detached(child)) => {
-                    state.status_message = Some(
-                        t!("app.subtask_detached", child_id = child.child_id.as_str()).to_string(),
+                    state.set_toast(
+                        t!("app.subtask_detached", child_id = child.child_id.as_str()),
+                        ToastKind::Info,
                     );
                 }
                 Ok(lh_core::SubtaskOutcome::Refused(reason)) => {
-                    state.status_message = Some(reason);
+                    state.set_toast(reason, ToastKind::Warning);
                 }
-                Err(error) => state.status_message = Some(error),
+                Err(error) => state.set_toast(error, ToastKind::Error),
             }
             let _ = session;
             Vec::new()
@@ -123,18 +198,19 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 match result {
                     Ok(outcome) => {
                         session_state.transcript.push(Block::System {
-                            text: t!("app.workflow_result",
+                            text: t!(
+                                "app.workflow_result",
                                 name = outcome.run_id.as_str(),
                                 state = outcome.state.as_str(),
                                 result = outcome.result.as_deref().unwrap_or("")
                             )
                             .to_string(),
                         });
-                        state.status_message = None;
+                        state.toast = None;
                     }
                     Err(error) => {
                         session_state.transcript.push(Block::System { text: error });
-                        state.status_message = None;
+                        state.toast = None;
                     }
                 }
             }
@@ -146,7 +222,8 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                     Ok(outcome) => {
                         let outcome = *outcome;
                         session_state.transcript.push(Block::System {
-                            text: t!("app.research_result",
+                            text: t!(
+                                "app.research_result",
                                 run_id = outcome.run_id.as_str(),
                                 state = outcome.state.as_str(),
                                 stop_reason = outcome.stop_reason.as_str(),
@@ -154,33 +231,43 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                             )
                             .to_string(),
                         });
-                        state.status_message = None;
+                        state.toast = None;
                     }
                     Err(error) => {
                         session_state.transcript.push(Block::System { text: error });
-                        state.status_message = None;
+                        state.toast = None;
                     }
                 }
             }
             Vec::new()
         }
-        EngineMessage::ReadOnlyLoaded { session, blocks, model } => {
+        EngineMessage::ReadOnlyLoaded {
+            session,
+            blocks,
+            model,
+        } => {
+            let title = first_user_title(&blocks);
             let session_state = state
                 .sessions
                 .entry(session.clone())
                 .or_insert_with(|| SessionState::new(&session, &model));
             session_state.read_only = true;
             session_state.model = model;
-            session_state.transcript = crate::transcript::Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
+            session_state.transcript =
+                crate::transcript::Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
             for block in blocks {
                 session_state.transcript.push(block);
             }
-            state.tabs.open(&session, "");
+            state.tabs.open(&session, &title);
             state.overlay = None;
             Vec::new()
         }
-        EngineMessage::TrustPrompt { name, summary, answer } => {
-            let mut selection = crate::selection::Selection::new(vec![
+        EngineMessage::TrustPrompt {
+            name,
+            summary,
+            answer,
+        } => {
+            let mut selection = Selection::new(vec![
                 t!("app.trust_allow").to_string(),
                 t!("app.trust_deny").to_string(),
             ]);
@@ -190,27 +277,58 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 summary,
                 answer,
                 selection,
+                scroll: 0,
             });
-            notify(state, NoticeKind::ActionRequired, t!("notifications.action_required").to_string())
+            notify(
+                state,
+                NoticeKind::ActionRequired,
+                t!("notifications.action_required").to_string(),
+            )
         }
         EngineMessage::SessionOpened(_) => Vec::new(),
-        EngineMessage::ModelsLoaded { provider, models } => {
-            match models {
-                Ok(models) => {
-                    state.overlay = Some(Overlay::ModelPicker(crate::models::ModelPicker::new(&provider, models)));
-                }
-                Err(error) => state.status_message = Some(error),
+        EngineMessage::ModelsLoaded(catalog) => {
+            let active_model = state
+                .active_session()
+                .map(|session| session.model.clone())
+                .filter(|model| model != "no model" && !model.is_empty());
+            let (existing_filter, existing_scope) = match &state.overlay {
+                Some(Overlay::ModelPicker(existing)) => (
+                    existing.selection.filter().to_owned(),
+                    Some(existing.scope),
+                ),
+                _ => (String::new(), None),
+            };
+            let mut picker = crate::models::ModelPicker::new(
+                active_model,
+                catalog.providers,
+                catalog.warnings,
+                catalog.entries,
+            );
+            if let Some(scope) = existing_scope {
+                picker.scope = scope;
             }
+            if !existing_filter.is_empty() {
+                picker.set_filter(&existing_filter);
+            }
+            state.overlay = Some(Overlay::ModelPicker(picker));
             Vec::new()
         }
-        EngineMessage::ConfigLoaded { keys, grants, sandbox_range } => {
-            let previous_message = match &mut state.overlay {
-                Some(Overlay::Config(existing)) => existing.message.take(),
-                _ => None,
-            };
-            let mut surface = crate::config::ConfigSurface::new(keys, grants, sandbox_range);
-            surface.message = previous_message;
-            state.overlay = Some(Overlay::Config(Box::new(surface)));
+        EngineMessage::ConfigLoaded {
+            keys,
+            grants,
+            sandbox_range,
+        } => {
+            if let Some(Overlay::Config(existing)) = &mut state.overlay {
+                existing.refresh(keys, grants, sandbox_range);
+            } else {
+                let surface = crate::config::ConfigSurface::new(
+                    keys,
+                    grants,
+                    sandbox_range,
+                    WriteScope::Project,
+                );
+                state.overlay = Some(Overlay::Config(Box::new(surface)));
+            }
             Vec::new()
         }
         EngineMessage::SubscriptionUrl { provider, url } => {
@@ -223,75 +341,168 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 Err(error) => {
                     if let Some(Overlay::Login(flow)) = &mut state.overlay {
                         flow.message = Some(t!("login.failed", detail = error).to_string());
+                        flow.message_is_error = true;
                     }
                 }
             }
             Vec::new()
         }
         EngineMessage::SubscriptionDone { provider, result } => {
-            if let Some(Overlay::Login(flow)) = &mut state.overlay {
-                flow.message = Some(match result {
-                    Ok(()) => t!("login.signed_in", provider = provider.as_str()).to_string(),
-                    Err(error) => t!("login.failed", detail = error).to_string(),
-                });
+            let mut effects = Vec::new();
+            if let Ok(()) = &result {
+                state.current_provider = provider.clone();
+                effects.push(Effect::RefreshProviders);
             }
-            Vec::new()
+            if let Some(Overlay::Login(flow)) = &mut state.overlay {
+                match result {
+                    Ok(()) => {
+                        flow.message =
+                            Some(t!("login.signed_in", provider = provider.as_str()).to_string());
+                        flow.message_is_error = false;
+                    }
+                    Err(error) => {
+                        flow.message = Some(t!("login.failed", detail = error).to_string());
+                        flow.message_is_error = true;
+                    }
+                }
+            }
+            effects
         }
-        EngineMessage::CredentialDone { provider, result } => {
-            if let Some(Overlay::Login(flow)) = &mut state.overlay {
-                flow.message = Some(match result {
-                    Ok(()) => t!("login.removed", provider = provider.as_str()).to_string(),
-                    Err(error) => t!("login.failed", detail = error).to_string(),
-                });
+        EngineMessage::CredentialStored { provider, result } => {
+            let mut effects = Vec::new();
+            match result {
+                Ok(()) => {
+                    state.current_provider = provider.clone();
+                    state.overlay = None;
+                    state.set_toast(
+                        t!("login.stored", provider = provider.as_str()),
+                        ToastKind::Success,
+                    );
+                    effects.push(Effect::RefreshProviders);
+                }
+                Err(error) => {
+                    if let Some(Overlay::Login(flow)) = &mut state.overlay {
+                        flow.message = Some(t!("login.failed", detail = error).to_string());
+                        flow.message_is_error = true;
+                    } else {
+                        state.set_toast(error, ToastKind::Error);
+                    }
+                }
             }
+            effects
+        }
+        EngineMessage::CredentialRemoved { provider, result } => {
+            let mut effects = Vec::new();
+            match result {
+                Ok(()) => {
+                    state.overlay = None;
+                    state.set_toast(
+                        t!("login.removed", provider = provider.as_str()),
+                        ToastKind::Success,
+                    );
+                    effects.push(Effect::RefreshProviders);
+                }
+                Err(error) => {
+                    if let Some(Overlay::Login(flow)) = &mut state.overlay {
+                        flow.message = Some(t!("login.failed", detail = error).to_string());
+                        flow.message_is_error = true;
+                    } else {
+                        state.set_toast(error, ToastKind::Error);
+                    }
+                }
+            }
+            effects
+        }
+        EngineMessage::ProvidersRefreshed(choices) => {
+            state.providers = choices;
             Vec::new()
         }
         EngineMessage::ConfigWritten(result) => {
             if let Some(Overlay::Config(surface)) = &mut state.overlay {
-                surface.message = Some(match result {
-                    Ok(message) => message,
-                    Err(error) => t!("config.write_failed", detail = error).to_string(),
-                });
+                match result {
+                    Ok(message) => {
+                        surface.message = Some(message);
+                        surface.message_is_error = false;
+                    }
+                    Err(error) => {
+                        surface.message = Some(t!("config.write_failed", detail = error).to_string());
+                        surface.message_is_error = true;
+                    }
+                }
             }
             vec![Effect::LoadConfig]
         }
         EngineMessage::GrantRevoked(result) => {
             if let Some(Overlay::Config(surface)) = &mut state.overlay {
-                surface.message = Some(match result {
-                    Ok(()) => t!("config.revoked").to_string(),
-                    Err(error) => t!("config.revoke_failed", detail = error).to_string(),
-                });
+                match result {
+                    Ok(()) => {
+                        surface.message = Some(t!("config.revoked").to_string());
+                        surface.message_is_error = false;
+                    }
+                    Err(error) => {
+                        surface.message =
+                            Some(t!("config.revoke_failed", detail = error).to_string());
+                        surface.message_is_error = true;
+                    }
+                }
             }
             vec![Effect::LoadConfig]
         }
-        EngineMessage::ModelSet(result) => {
-            if let Err(error) = result {
-                state.status_message = Some(error);
+        EngineMessage::ModelSet {
+            reference,
+            scope,
+            result,
+        } => {
+            match result {
+                Ok(()) => {
+                    state.set_toast(
+                        format!("model set to {reference} (saved to {})", scope.as_str()),
+                        ToastKind::Success,
+                    );
+                }
+                Err(error) => state.set_toast(error, ToastKind::Error),
             }
             Vec::new()
         }
         EngineMessage::HistoryLoaded { session, blocks } => {
+            let title = first_user_title(&blocks);
             if let Some(session_state) = state.sessions.get_mut(&session) {
+                session_state.transcript =
+                    crate::transcript::Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
                 for block in blocks {
                     session_state.transcript.push(block);
                 }
             }
+            if !title.is_empty() {
+                state.tabs.set_title(&session, &title);
+            }
             Vec::new()
         }
         EngineMessage::TreeLoaded { entries, .. } => {
+            if entries.is_empty() {
+                state.set_toast("no conversation turns to rewind", ToastKind::Info);
+                return Vec::new();
+            }
             let labels = entries.iter().map(|entry| entry.label.clone()).collect();
-            state.overlay = Some(Overlay::Tree { entries, selection: Selection::new(labels) });
+            let mut selection = Selection::new(labels);
+            selection.select_position(selection.len().saturating_sub(1));
+            state.overlay = Some(Overlay::Tree { entries, selection });
             Vec::new()
         }
-        EngineMessage::Rewound(result) => {
-            state.status_message = Some(match result {
-                Ok(()) => t!("app.rewound").to_string(),
-                Err(error) => error,
-            });
-            Vec::new()
-        }
+        EngineMessage::Rewound { session, result } => match result {
+            Ok(()) => {
+                state.set_toast(t!("app.rewound"), ToastKind::Success);
+                vec![Effect::ReloadHistory { session }]
+            }
+            Err(error) => {
+                state.set_toast(error, ToastKind::Error);
+                Vec::new()
+            }
+        },
         EngineMessage::PlanLoaded { entries, .. } => {
-            state.overlay = Some(Overlay::Plan(Box::new(crate::plans::PlanEditor::new(entries))));
+            state.overlay = Some(Overlay::Plan(Box::new(crate::plans::PlanEditor::new(
+                entries,
+            ))));
             Vec::new()
         }
         EngineMessage::PlanWritten(result) => {
@@ -299,7 +510,7 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 if let Some(Overlay::Plan(editor)) = &mut state.overlay {
                     editor.message = Some(error);
                 } else {
-                    state.status_message = Some(error);
+                    state.set_toast(error, ToastKind::Error);
                 }
             }
             Vec::new()
@@ -317,7 +528,9 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 && let Ok(answer) = &result
                 && let Some(usage) = answer.usage
             {
-                session_state.generation.record(usage.output, answer.duration_ms);
+                session_state
+                    .generation
+                    .record(usage.output, answer.duration_ms);
             }
             if state.tabs.active_id() == Some(session.as_str())
                 && let Some(Overlay::Btw(overlay)) = &mut state.overlay
@@ -332,68 +545,83 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
         EngineMessage::ContextLoaded { report, .. } => {
             match report {
                 Ok(report) => {
-                    state.overlay = Some(Overlay::Context { report: Box::new(report), scroll: 0 });
+                    state.overlay = Some(Overlay::Context {
+                        report: Box::new(report),
+                        scroll: 0,
+                    });
                 }
-                Err(error) => state.status_message = Some(error),
+                Err(error) => state.set_toast(error, ToastKind::Error),
             }
             Vec::new()
         }
-        EngineMessage::TaskOutputLoaded { session, task_id, output } => {
+        EngineMessage::TaskOutputLoaded {
+            session,
+            task_id,
+            output,
+        } => {
             if state.tabs.active_id() == Some(session.as_str()) {
                 match output {
                     Ok(output) => {
-                        state.overlay = Some(Overlay::TaskOutput { task_id, output, scroll: 0 });
+                        state.overlay = Some(Overlay::TaskOutput {
+                            task_id,
+                            output,
+                            scroll: 0,
+                        });
                     }
-                    Err(error) => state.status_message = Some(error),
+                    Err(error) => state.set_toast(error, ToastKind::Error),
                 }
             }
             Vec::new()
         }
         EngineMessage::CompactionRequested { result, .. } => {
-            state.status_message = Some(match result {
-                Ok(lh_core::CompactionOutcome::Pending) => t!("app.compaction_pending").to_string(),
-                Ok(lh_core::CompactionOutcome::NothingToCompact) => t!("app.nothing_to_compact").to_string(),
-                Ok(lh_core::CompactionOutcome::Failed { reason }) => reason,
-                Ok(lh_core::CompactionOutcome::Compacted { .. }) => return Vec::new(),
-                Err(error) => error,
-            });
+            match result {
+                Ok(lh_core::CompactionOutcome::Pending) => {
+                    state.set_toast(t!("app.compaction_pending"), ToastKind::Info);
+                }
+                Ok(lh_core::CompactionOutcome::NothingToCompact) => {
+                    state.set_toast(t!("app.nothing_to_compact"), ToastKind::Info);
+                }
+                Ok(lh_core::CompactionOutcome::Failed { reason }) => {
+                    state.set_toast(reason, ToastKind::Error);
+                }
+                Ok(lh_core::CompactionOutcome::Compacted { .. }) => {}
+                Err(error) => state.set_toast(error, ToastKind::Error),
+            }
             Vec::new()
         }
-        EngineMessage::MemoryPresence { session, present } => {
-            match state.study.clone() {
-                StudyPhase::Checking { session: checking } if checking == session => {
-                    if modes::study_required(ApprovalMode::Auto, present, state.auto_study) {
-                        state.study = StudyPhase::Offering { session: session.clone() };
-                        state.overlay =
-                            Some(Overlay::StudyOffer(modes::StudyOffer::new(session)));
-                        Vec::new()
-                    } else {
-                        state.study = StudyPhase::Idle;
-                        vec![write_mode(state, ApprovalMode::Auto)]
-                    }
+        EngineMessage::MemoryPresence { session, present } => match state.study.clone() {
+            StudyPhase::Checking { session: checking } if checking == session => {
+                if modes::study_required(ApprovalMode::Auto, present, state.auto_study) {
+                    state.study = StudyPhase::Offering {
+                        session: session.clone(),
+                    };
+                    state.overlay = Some(Overlay::StudyOffer(modes::StudyOffer::new(session)));
+                    Vec::new()
+                } else {
+                    state.study = StudyPhase::Idle;
+                    vec![write_mode(state, ApprovalMode::Auto)]
                 }
-                StudyPhase::Learning { session: studying } if studying == session => {
-                    if present {
-                        state.study = StudyPhase::Idle;
-                        let effect = write_mode(state, ApprovalMode::Auto);
-                        state.status_message =
-                            Some(t!(mode_strings::STUDY_COMPLETED).to_string());
-                        vec![effect]
-                    } else {
-                        state.status_message =
-                            Some(t!(mode_strings::STUDY_NO_ENTRIES).to_string());
-                        Vec::new()
-                    }
-                }
-                _ => Vec::new(),
             }
-        }
+            StudyPhase::Learning { session: studying } if studying == session => {
+                if present {
+                    state.study = StudyPhase::Idle;
+                    let effect = write_mode(state, ApprovalMode::Auto);
+                    state.set_toast(t!(mode_strings::STUDY_COMPLETED), ToastKind::Success);
+                    vec![effect]
+                } else {
+                    state.set_toast(t!(mode_strings::STUDY_NO_ENTRIES), ToastKind::Warning);
+                    Vec::new()
+                }
+            }
+            _ => Vec::new(),
+        },
         EngineMessage::FilesLoaded(files) => {
             if let Some(session) = state.active_session_mut()
-                && let Some(menu) = session.menu.as_mut()
-                    && menu.kind == MenuKind::Files {
-                        menu.selection = Selection::new(files);
-                    }
+                && let Some(trigger) = detect_trigger(&session.composer)
+                && trigger.kind == MenuKind::Files
+            {
+                session.menu = Some(Menu::files(files, &trigger));
+            }
             Vec::new()
         }
     }
@@ -408,15 +636,17 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
         SessionEvent::TurnStarted => {
             session_state.running_turn = true;
         }
-        SessionEvent::RequestCompleted { usage, duration_ms, .. } => {
+        SessionEvent::RequestCompleted {
+            usage, duration_ms, ..
+        } => {
             if let Some(usage) = usage {
                 session_state.generation.record(usage.output, duration_ms);
             }
         }
         SessionEvent::CompactionCompleted { .. } => {
-            session_state
-                .transcript
-                .push(Block::System { text: t!("app.compacted").to_string() });
+            session_state.transcript.push(Block::System {
+                text: t!("app.compacted").to_string(),
+            });
         }
         SessionEvent::CompactionFailed { message } => {
             session_state.transcript.push(Block::System {
@@ -433,14 +663,33 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
         SessionEvent::AssistantMessage { text, .. } => {
             session_state.transcript.commit_assistant_message(text);
         }
-        SessionEvent::ToolCallStarted { call_id, tool_name, operation, .. } => {
-            session_state.transcript.clear_streaming();
-            session_state.transcript.tool_started(&call_id, &tool_name, &operation);
+        SessionEvent::ToolCallStarted {
+            call_id,
+            tool_name,
+            operation,
+            ..
+        } => {
+            session_state
+                .transcript
+                .tool_started(&call_id, &tool_name, &operation);
         }
-        SessionEvent::ToolProgress { call_id, output_tail } => {
-            session_state.transcript.tool_progress(&call_id, &output_tail);
+        SessionEvent::ToolProgress {
+            call_id,
+            output_tail,
+        } => {
+            session_state
+                .transcript
+                .tool_progress(&call_id, &output_tail);
         }
-        SessionEvent::ToolResultStored { call_id, tool_name, outcome, bounded_output, output_file, duration_ms, .. } => {
+        SessionEvent::ToolResultStored {
+            call_id,
+            tool_name,
+            outcome,
+            bounded_output,
+            output_file,
+            duration_ms,
+            ..
+        } => {
             if tool_name == "memory"
                 && matches!(outcome, ToolOutcome::Completed)
                 && let Some(notice) = &bounded_output
@@ -468,43 +717,70 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
         }
         SessionEvent::BackgroundTaskStarted { task } => {
             upsert_task(&mut session_state.tasks, task);
-            state.footer.clamp(session_state.tasks.len());
+            state.footer.clamp(footer_count(session_state));
         }
         SessionEvent::BackgroundTaskUpdated { task } => {
             upsert_task(&mut session_state.tasks, task);
-            state.footer.clamp(session_state.tasks.len());
+            state.footer.clamp(footer_count(session_state));
         }
         SessionEvent::BackgroundTaskCompleted { task, notification } => {
-            session_state.tasks.retain(|existing| existing.task_id != task.task_id);
-            state.footer.clamp(session_state.tasks.len());
+            session_state
+                .tasks
+                .retain(|existing| existing.task_id != task.task_id);
+            state.footer.clamp(footer_count(session_state));
             if !notification.is_empty() {
-                session_state.transcript.push(Block::System { text: notification });
+                session_state
+                    .transcript
+                    .push(Block::System { text: notification });
             }
-            effects.push(Effect::EnsureTurn { session: session.to_owned() });
+            effects.push(Effect::EnsureTurn {
+                session: session.to_owned(),
+            });
         }
         SessionEvent::BackgroundTaskStalled { task, notification } => {
-            session_state.transcript.push(Block::System { text: notification });
+            session_state
+                .transcript
+                .push(Block::System { text: notification });
             let _ = task;
-            effects.push(Effect::EnsureTurn { session: session.to_owned() });
+            effects.push(Effect::EnsureTurn {
+                session: session.to_owned(),
+            });
         }
         SessionEvent::SystemNotice { message } => {
-            session_state.transcript.push(Block::System { text: message });
+            session_state
+                .transcript
+                .push(Block::System { text: message });
         }
         SessionEvent::ChildStarted { child } | SessionEvent::ChildUpdated { child } => {
             upsert_child(&mut session_state.children, child);
             state.footer.clamp(footer_count(session_state));
         }
-        SessionEvent::ChildCompleted { child, notification } => {
-            session_state.children.retain(|existing| existing.child_id != child.child_id);
+        SessionEvent::ChildCompleted {
+            child,
+            notification,
+        } => {
+            session_state
+                .children
+                .retain(|existing| existing.child_id != child.child_id);
             state.footer.clamp(footer_count(session_state));
             if !notification.is_empty() {
-                session_state.transcript.push(Block::System { text: notification });
-                effects.push(Effect::EnsureTurn { session: session.to_owned() });
+                session_state
+                    .transcript
+                    .push(Block::System { text: notification });
+                effects.push(Effect::EnsureTurn {
+                    session: session.to_owned(),
+                });
             }
         }
-        SessionEvent::SubtaskReportStored { agent, status, report, .. } => {
+        SessionEvent::SubtaskReportStored {
+            agent,
+            status,
+            report,
+            ..
+        } => {
             session_state.transcript.push(Block::System {
-                text: t!("app.subtask_report",
+                text: t!(
+                    "app.subtask_report",
                     agent = agent.as_str(),
                     status = status.as_str(),
                     report = report.as_str()
@@ -513,39 +789,52 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
             });
         }
         SessionEvent::WorkflowStarted { workflow } | SessionEvent::WorkflowUpdated { workflow } => {
-            state.status_message = Some(
+            state.set_sticky_toast(
                 t!(
                     "app.workflow_progress",
                     name = workflow.name.as_str(),
                     phase = workflow.phase.as_deref().unwrap_or("")
-                )
-                .to_string(),
+                ),
+                ToastKind::Info,
             );
         }
-        SessionEvent::WorkflowCompleted { workflow, notification } => {
-            state.status_message = None;
+        SessionEvent::WorkflowCompleted {
+            workflow,
+            notification,
+        } => {
+            state.toast = None;
             if !notification.is_empty() {
-                session_state.transcript.push(Block::System { text: notification });
-                effects.push(Effect::EnsureTurn { session: session.to_owned() });
+                session_state
+                    .transcript
+                    .push(Block::System { text: notification });
+                effects.push(Effect::EnsureTurn {
+                    session: session.to_owned(),
+                });
             }
             let _ = workflow;
         }
         SessionEvent::ResearchStarted { research } | SessionEvent::ResearchUpdated { research } => {
-            state.status_message = Some(
-                t!("app.research_progress",
+            state.set_sticky_toast(
+                t!(
+                    "app.research_progress",
                     run_id = research.run_id.as_str(),
                     depth = research.depth.as_str(),
                     phase = research.phase.as_deref().unwrap_or(""),
                     spent = research.tokens_spent,
                     budget = research.token_budget
-                )
-                .to_string(),
+                ),
+                ToastKind::Info,
             );
         }
-        SessionEvent::ResearchCompleted { research, notification } => {
-            state.status_message = None;
+        SessionEvent::ResearchCompleted {
+            research,
+            notification,
+        } => {
+            state.toast = None;
             if !notification.is_empty() {
-                session_state.transcript.push(Block::System { text: notification });
+                session_state
+                    .transcript
+                    .push(Block::System { text: notification });
             }
             let _ = research;
         }
@@ -554,7 +843,10 @@ fn apply_session_event(state: &mut AppState, session: &str, event: SessionEvent)
 }
 
 fn upsert_child(children: &mut Vec<lh_core::ChildSummary>, child: lh_core::ChildSummary) {
-    if let Some(existing) = children.iter_mut().find(|existing| existing.child_id == child.child_id) {
+    if let Some(existing) = children
+        .iter_mut()
+        .find(|existing| existing.child_id == child.child_id)
+    {
         *existing = child;
     } else {
         children.push(child);
@@ -566,7 +858,10 @@ pub fn footer_count(session: &SessionState) -> usize {
 }
 
 fn upsert_task(tasks: &mut Vec<lh_core::TaskSummary>, task: lh_core::TaskSummary) {
-    if let Some(existing) = tasks.iter_mut().find(|existing| existing.task_id == task.task_id) {
+    if let Some(existing) = tasks
+        .iter_mut()
+        .find(|existing| existing.task_id == task.task_id)
+    {
         *existing = task;
     } else {
         tasks.push(task);
@@ -597,16 +892,45 @@ fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
         }
         Input::Paste(text) => {
             state.last_empty_esc_ms = None;
-            if state.overlay.is_none()
-                && let Some(session) = state.active_session_mut() {
-                    session.composer.insert(&text);
-                }
+            state.last_ctrl_c_ms = None;
+            if state.overlay.is_some() {
+                return overlay_input::handle_overlay_paste(state, &text);
+            }
+            if let Some(session) = state.active_session_mut() {
+                session.composer.paste(&text);
+                return sync_inline_menu(state);
+            }
             Vec::new()
         }
-        Input::Key(key) => {
+        Input::Mouse(mouse) => {
             if state.overlay.is_some() {
+                return overlay_input::handle_overlay_mouse(state, mouse.action);
+            }
+            match mouse.action {
+                MouseAction::ScrollUp => {
+                    if let Some(session) = state.active_session_mut() {
+                        session.transcript.scroll_up(3);
+                    }
+                    Vec::new()
+                }
+                MouseAction::ScrollDown => {
+                    if let Some(session) = state.active_session_mut() {
+                        session.transcript.scroll_down(3);
+                    }
+                    Vec::new()
+                }
+                MouseAction::Down | MouseAction::Drag | MouseAction::Up => Vec::new(),
+            }
+        }
+        Input::Key(key) => {
+            if key != Key::Esc {
                 state.last_empty_esc_ms = None;
-                handle_overlay(state, key)
+            }
+            if !matches!(state.keymap.resolve(key), Some(Action::Interrupt)) {
+                state.last_ctrl_c_ms = None;
+            }
+            if state.overlay.is_some() {
+                overlay_input::handle_overlay(state, key)
             } else {
                 handle_composer(state, key)
             }
@@ -614,497 +938,9 @@ fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
     }
 }
 
-fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
-    let action = state.keymap.resolve(key);
-    match state.overlay.take() {
-        Some(Overlay::Approval { mut view, answer }) => {
-            match key {
-                Key::Up => view.selection.move_up(),
-                Key::Down => view.selection.move_down(),
-                Key::Enter => {
-                    let _ = answer.send(view.answer());
-                    return Vec::new();
-                }
-                Key::Esc => {
-                    let _ = answer.send(Answer::Reject);
-                    return Vec::new();
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::Approval { view, answer });
-            Vec::new()
-        }
-        Some(Overlay::Subtask(mut flow)) => {
-            match key {
-                Key::Esc => return Vec::new(),
-                Key::Up => flow.move_up(),
-                Key::Down => flow.move_down(),
-                Key::Backspace => flow.backspace(),
-                Key::Char(character) => flow.input(&character.to_string()),
-                Key::Enter => {
-                    return match flow.confirm() {
-                        crate::subtask::SubtaskOutcome::Launch { backend, agent, task } => {
-                            let session = state.tabs.active_id().unwrap_or("").to_owned();
-                            vec![Effect::RunSubtask { session, backend, agent, task }]
-                        }
-                        crate::subtask::SubtaskOutcome::Close => Vec::new(),
-                        crate::subtask::SubtaskOutcome::None => {
-                            state.overlay = Some(Overlay::Subtask(flow));
-                            Vec::new()
-                        }
-                    };
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::Subtask(flow));
-            Vec::new()
-        }
-        Some(Overlay::Workflow(mut flow)) => {
-            match key {
-                Key::Esc => return Vec::new(),
-                Key::Up => flow.move_up(),
-                Key::Down => flow.move_down(),
-                Key::Backspace => flow.backspace(),
-                Key::Char(character) => flow.input(&character.to_string()),
-                Key::Enter => {
-                    return match flow.confirm() {
-                        crate::workflows::WorkflowOutcome::Launch { file, arguments } => {
-                            let session = state.tabs.active_id().unwrap_or("").to_owned();
-                            vec![Effect::RunWorkflow {
-                                session,
-                                name: file.name,
-                                path: file.path,
-                                origin: file.origin,
-                                arguments,
-                            }]
-                        }
-                        crate::workflows::WorkflowOutcome::Close => Vec::new(),
-                        crate::workflows::WorkflowOutcome::None => {
-                            state.overlay = Some(Overlay::Workflow(flow));
-                            Vec::new()
-                        }
-                    };
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::Workflow(flow));
-            Vec::new()
-        }
-        Some(Overlay::Research(mut flow)) => {
-            match key {
-                Key::Esc => return Vec::new(),
-                Key::Up => flow.move_up(),
-                Key::Down => flow.move_down(),
-                Key::Backspace => flow.backspace(),
-                Key::Char(character) => flow.input(&character.to_string()),
-                Key::Enter => {
-                    return match flow.confirm() {
-                        crate::research::ResearchFlowOutcome::Launch { depth, question } => {
-                            let session = state.tabs.active_id().unwrap_or("").to_owned();
-                            let context_brief = state
-                                .active_session()
-                                .and_then(|s| s.transcript.last_assistant_text())
-                                .map(str::to_owned);
-                            vec![Effect::RunResearch {
-                                session,
-                                launch: Box::new(lh_core::ResearchLaunch {
-                                    resume: None,
-                                    question: Some(question),
-                                    depth: Some(depth),
-                                    context_brief,
-                                    parent_session_id: None,
-                                    parallel: None,
-                                    token_budget: None,
-                                    search_tools: None,
-                                    fetch_tools: None,
-                                }),
-                            }]
-                        }
-                        crate::research::ResearchFlowOutcome::Close => Vec::new(),
-                        crate::research::ResearchFlowOutcome::None => {
-                            state.overlay = Some(Overlay::Research(flow));
-                            Vec::new()
-                        }
-                    };
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::Research(flow));
-            Vec::new()
-        }
-        Some(Overlay::Trust { name, summary, answer, mut selection }) => {
-            match key {
-                Key::Up => selection.move_up(),
-                Key::Down => selection.move_down(),
-                Key::Enter => {
-                    let _ = answer.send(selection.selected_index() == Some(0));
-                    return Vec::new();
-                }
-                Key::Esc => {
-                    let _ = answer.send(false);
-                    return Vec::new();
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::Trust { name, summary, answer, selection });
-            Vec::new()
-        }
-        Some(Overlay::Help) => {
-            if matches!(key, Key::Esc | Key::Enter) {
-                Vec::new()
-            } else {
-                state.overlay = Some(Overlay::Help);
-                Vec::new()
-            }
-        }
-        Some(Overlay::Diff { diff, mut scroll }) => {
-            match action {
-                Some(Action::ScrollUp) | Some(Action::CursorUp) => scroll = scroll.saturating_sub(1),
-                Some(Action::ScrollDown) | Some(Action::CursorDown) => scroll += 1,
-                _ => {}
-            }
-            if matches!(key, Key::Esc) {
-                Vec::new()
-            } else {
-                state.overlay = Some(Overlay::Diff { diff, scroll });
-                Vec::new()
-            }
-        }
-        Some(Overlay::SessionPicker(mut picker)) => {
-            match key {
-                Key::Esc => return Vec::new(),
-                Key::Up => picker.move_up(),
-                Key::Down => picker.move_down(),
-                Key::Enter => {
-                    if let Some(listing) = picker.selected() {
-                        let id = listing.id.as_str().to_owned();
-                        return vec![Effect::OpenSession { id }];
-                    }
-                }
-                Key::Char(character) => {
-                    let mut filter = picker.selection.filter().to_owned();
-                    filter.push(character);
-                    picker.set_filter(&filter);
-                }
-                Key::Backspace => {
-                    let mut filter = picker.selection.filter().to_owned();
-                    filter.pop();
-                    picker.set_filter(&filter);
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::SessionPicker(picker));
-            Vec::new()
-        }
-        Some(Overlay::ModelPicker(mut picker)) => {
-            match key {
-                Key::Esc => return Vec::new(),
-                Key::Up => picker.move_up(),
-                Key::Down => picker.move_down(),
-                Key::Enter => {
-                    if let Some(reference) = picker.selected_reference() {
-                        let session = state.tabs.active_id().unwrap_or("").to_owned();
-                        state.overlay = None;
-                        return vec![Effect::SetModel { session, reference }];
-                    }
-                }
-                Key::Char(character) => {
-                    let mut filter = picker.selection.filter().to_owned();
-                    filter.push(character);
-                    picker.set_filter(&filter);
-                }
-                Key::Backspace => {
-                    let mut filter = picker.selection.filter().to_owned();
-                    filter.pop();
-                    picker.set_filter(&filter);
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::ModelPicker(picker));
-            Vec::new()
-        }
-        Some(Overlay::EffortPicker(mut picker)) => {
-            match key {
-                Key::Esc => return Vec::new(),
-                Key::Up => picker.move_up(),
-                Key::Down => picker.move_down(),
-                Key::Enter => {
-                    if let Some((label, value)) = picker.selected_value() {
-                        state.status_message = Some(
-                            t!("models.effort_set", label = label, value = value).to_string(),
-                        );
-                        return vec![Effect::WriteSetting {
-                            key: "thinking".to_owned(),
-                            value: value.to_owned(),
-                            scope: WriteScope::Global,
-                        }];
-                    }
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::EffortPicker(picker));
-            Vec::new()
-        }
-        Some(Overlay::Tree { entries, mut selection }) => {
-            match key {
-                Key::Esc => return Vec::new(),
-                Key::Up => selection.move_up(),
-                Key::Down => selection.move_down(),
-                Key::Enter => {
-                    if let Some(index) = selection.selected_index() {
-                        let ordinal = entries[index].ordinal;
-                        let session = state.tabs.active_id().unwrap_or("").to_owned();
-                        return vec![Effect::Rewind { session, ordinal }];
-                    }
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::Tree { entries, selection });
-            Vec::new()
-        }
-        Some(Overlay::StudyOffer(mut offer)) => {
-            match key {
-                Key::Esc => {
-                    state.study = StudyPhase::Idle;
-                    return Vec::new();
-                }
-                Key::Up => offer.selection.move_up(),
-                Key::Down => offer.selection.move_down(),
-                Key::Enter => {
-                    let choice = offer.choice();
-                    let session = offer.session.clone();
-                    return match choice {
-                        StudyChoice::Learn => start_study(state, session),
-                        StudyChoice::NotNow => {
-                            state.study = StudyPhase::Idle;
-                            vec![write_mode(state, ApprovalMode::Auto)]
-                        }
-                        StudyChoice::Never => {
-                            state.study = StudyPhase::Idle;
-                            vec![
-                                Effect::DismissAutoStudy,
-                                write_mode(state, ApprovalMode::Auto),
-                            ]
-                        }
-                    };
-                }
-                _ => {}
-            }
-            state.overlay = Some(Overlay::StudyOffer(offer));
-            Vec::new()
-        }
-        Some(Overlay::Config(surface)) => handle_config(state, *surface, key, action),
-        Some(Overlay::Login(flow)) => handle_login(state, flow, key),
-        Some(Overlay::Plan(editor)) => handle_plan(state, *editor, key),
-        Some(Overlay::Btw(mut overlay)) => {
-            match key {
-                Key::Esc => {
-                    overlay.close();
-                    return Vec::new();
-                }
-                Key::Enter => return Vec::new(),
-                Key::Up => overlay.scroll_up(),
-                Key::Down => overlay.scroll_down(),
-                _ => {}
-            }
-            state.overlay = Some(Overlay::Btw(overlay));
-            Vec::new()
-        }
-        Some(Overlay::Context { report, mut scroll }) => {
-            match key {
-                Key::Esc | Key::Enter => return Vec::new(),
-                Key::Up => scroll = scroll.saturating_sub(1),
-                Key::Down => scroll += 1,
-                _ => {}
-            }
-            state.overlay = Some(Overlay::Context { report, scroll });
-            Vec::new()
-        }
-        Some(Overlay::TaskOutput { task_id, output, mut scroll }) => {
-            match key {
-                Key::Esc | Key::Enter => return Vec::new(),
-                Key::Up => scroll = scroll.saturating_sub(1),
-                Key::Down => scroll += 1,
-                _ => {}
-            }
-            state.overlay = Some(Overlay::TaskOutput { task_id, output, scroll });
-            Vec::new()
-        }
-        None => Vec::new(),
-    }
-}
-
-fn handle_plan(state: &mut AppState, mut editor: crate::plans::PlanEditor, key: Key) -> Vec<Effect> {
-    if editor.edit.is_some() {
-        match key {
-            Key::Esc => {
-                editor.cancel();
-                state.overlay = Some(Overlay::Plan(Box::new(editor)));
-                return Vec::new();
-            }
-            Key::Enter => {
-                let outcome = editor.confirm_edit();
-                return finish_plan(state, editor, outcome);
-            }
-            Key::Backspace => editor.edit_backspace(),
-            Key::Char(character) => editor.edit_input(&character.to_string()),
-            _ => {}
-        }
-        state.overlay = Some(Overlay::Plan(Box::new(editor)));
-        return Vec::new();
-    }
-    let outcome = match key {
-        Key::Esc => editor.cancel(),
-        Key::Up => {
-            editor.move_up();
-            crate::plans::PlanOutcome::None
-        }
-        Key::Down => {
-            editor.move_down();
-            crate::plans::PlanOutcome::None
-        }
-        Key::Enter => {
-            editor.start_edit();
-            crate::plans::PlanOutcome::None
-        }
-        Key::Char(' ') => editor.cycle_status(),
-        Key::Char('p') => editor.cycle_priority(),
-        Key::Char('a') => editor.add_entry(),
-        Key::Char('d') => editor.remove_entry(),
-        _ => crate::plans::PlanOutcome::None,
-    };
-    finish_plan(state, editor, outcome)
-}
-
-fn finish_plan(state: &mut AppState, editor: crate::plans::PlanEditor, outcome: crate::plans::PlanOutcome) -> Vec<Effect> {
-    match outcome {
-        crate::plans::PlanOutcome::Write(entries) => {
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
-            state.overlay = Some(Overlay::Plan(Box::new(editor)));
-            vec![Effect::WritePlan { session, entries }]
-        }
-        crate::plans::PlanOutcome::Close => Vec::new(),
-        crate::plans::PlanOutcome::None => {
-            state.overlay = Some(Overlay::Plan(Box::new(editor)));
-            Vec::new()
-        }
-    }
-}
-
-fn handle_config(state: &mut AppState, mut surface: crate::config::ConfigSurface, key: Key, action: Option<Action>) -> Vec<Effect> {
-    if surface.edit.is_some() {
-        match key {
-            Key::Esc => {
-                surface.cancel();
-                state.overlay = Some(Overlay::Config(Box::new(surface)));
-                return Vec::new();
-            }
-            Key::Enter => {
-                let outcome = match &surface.edit {
-                    Some(crate::config::ConfigEdit::NewKey { .. })
-                    | Some(crate::config::ConfigEdit::Value { .. })
-                    | Some(crate::config::ConfigEdit::Choice { .. }) => {
-                        surface.confirm_value(state.scope_policy.remembered())
-                    }
-                    Some(crate::config::ConfigEdit::Scope { .. }) => surface.confirm_scope(),
-                    None => ConfigOutcome::None,
-                };
-                return finish_config(state, surface, outcome);
-            }
-            Key::Up => surface.move_up(),
-            Key::Down => surface.move_down(),
-            Key::Backspace => surface.edit_backspace(),
-            Key::Char(character) => surface.edit_input(&character.to_string()),
-            _ => {}
-        }
-        state.overlay = Some(Overlay::Config(Box::new(surface)));
-        return Vec::new();
-    }
-    match key {
-        Key::Esc => return Vec::new(),
-        Key::Tab => surface.switch_view(),
-        Key::Up => surface.move_up(),
-        Key::Down => surface.move_down(),
-        Key::Enter => {
-            let outcome = match surface.view {
-                crate::config::ConfigView::Keys => {
-                    surface.start_edit();
-                    ConfigOutcome::None
-                }
-                crate::config::ConfigView::Grants => surface.revoke_selected(),
-            };
-            return finish_config(state, surface, outcome);
-        }
-        _ => {
-            let _ = action;
-        }
-    }
-    state.overlay = Some(Overlay::Config(Box::new(surface)));
-    Vec::new()
-}
-
-fn finish_config(state: &mut AppState, mut surface: crate::config::ConfigSurface, outcome: ConfigOutcome) -> Vec<Effect> {
-    match outcome {
-        ConfigOutcome::Write { key, value, scope } => {
-            let _ = state.scope_policy.resolve(match scope {
-                lh_core::WriteScope::Project => ScopeChoice::Project,
-                lh_core::WriteScope::Global => ScopeChoice::Global,
-            });
-            state.overlay = Some(Overlay::Config(Box::new(surface)));
-            vec![Effect::WriteConfig { key, value, scope }]
-        }
-        ConfigOutcome::Revoke(entry) => {
-            state.overlay = Some(Overlay::Config(Box::new(surface)));
-            vec![Effect::RevokeGrant(entry)]
-        }
-        ConfigOutcome::Close => Vec::new(),
-        ConfigOutcome::None => {
-            surface.message = None;
-            state.overlay = Some(Overlay::Config(Box::new(surface)));
-            Vec::new()
-        }
-    }
-}
-
-fn handle_login(state: &mut AppState, mut flow: crate::login::LoginFlow, key: Key) -> Vec<Effect> {
-    match key {
-        Key::Esc => return Vec::new(),
-        Key::Up => flow.move_up(),
-        Key::Down => flow.move_down(),
-        Key::Backspace => flow.backspace(),
-        Key::Char(character) => flow.input(&character.to_string()),
-        Key::Enter => {
-            let outcome = flow.confirm();
-            return match outcome {
-                LoginOutcome::StoreKey { provider_id, key } => {
-                    state.overlay = Some(Overlay::Login(flow));
-                    vec![Effect::StoreApiKey { provider: provider_id, key }]
-                }
-                LoginOutcome::Remove { provider_id, method } => {
-                    vec![Effect::RemoveCredential { provider: provider_id, method }]
-                }
-                LoginOutcome::BeginSubscription { provider_id, method } => {
-                    state.overlay = Some(Overlay::Login(flow));
-                    vec![Effect::BeginSubscription { provider: provider_id, method }]
-                }
-                LoginOutcome::Close => Vec::new(),
-                LoginOutcome::None => {
-                    state.overlay = Some(Overlay::Login(flow));
-                    Vec::new()
-                }
-            };
-        }
-        _ => {}
-    }
-    state.overlay = Some(Overlay::Login(flow));
-    Vec::new()
-}
-
 fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
-    if key != Key::Esc {
-        state.last_empty_esc_ms = None;
-    }
     let action = state.keymap.resolve(key);
+
     if state.footer.focused {
         state.last_empty_esc_ms = None;
         let count = state.active_session().map(footer_count).unwrap_or(0);
@@ -1132,7 +968,7 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
                         }),
                         None => session_state
                             .children
-                            .get(selection - session_state.tasks.len())
+                            .get(selection.saturating_sub(session_state.tasks.len()))
                             .map(|child| Effect::OpenChildSession {
                                 id: child.child_id.as_str().to_owned(),
                             }),
@@ -1143,52 +979,95 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
             _ => state.footer.exit(),
         }
     }
+
+    if let Some(Action::ToggleCopyMode) = action {
+        if state.alt_screen {
+            state.copy_mode = !state.copy_mode;
+            if state.copy_mode {
+                state.drag_selection = None;
+                state.set_toast(
+                    "Copy Mode on (native terminal selection enabled; press Ctrl+S to exit)",
+                    ToastKind::Info,
+                );
+                return vec![Effect::SetMouseCapture(false)];
+            }
+            state.set_toast("Copy Mode off", ToastKind::Info);
+            return vec![Effect::SetMouseCapture(true)];
+        }
+        return Vec::new();
+    }
+
+    if let Some(Action::ToggleBrief) = action {
+        state.brief_mode = !state.brief_mode;
+        let label = if state.brief_mode {
+            "brief mode (thinking & tools collapsed)"
+        } else {
+            "full mode (thinking & tools expanded)"
+        };
+        state.set_toast(label, ToastKind::Info);
+        return Vec::new();
+    }
+
+    if let Some(Action::Redraw) = action {
+        return vec![Effect::Redraw];
+    }
+
     if let Some(Action::BackgroundTask) = action {
         let session = state.tabs.active_id().unwrap_or("").to_owned();
         return vec![Effect::BackgroundCommand { session }];
     }
+
     if let Some(Action::Quit) = action
-        && state.active_session().is_some_and(|session| session.composer.is_empty()) {
-            return vec![Effect::Quit];
-        }
-    if let Some(Action::Interrupt) = action {
-        let session = state.tabs.active_id().unwrap_or("").to_owned();
-        if let StudyPhase::Learning { session: studying } = &state.study
-            && studying == &session
-        {
-            state.study = StudyPhase::Idle;
-            state.status_message = Some(t!(mode_strings::STUDY_CANCELED).to_string());
-        }
-        return vec![Effect::Interrupt { session }];
+        && state
+            .active_session()
+            .is_some_and(|session| session.composer.is_empty())
+    {
+        return vec![Effect::Quit];
     }
+
+    if let Some(Action::Interrupt) = action {
+        return handle_ctrl_c(state);
+    }
+
     if let Some(Action::CycleMode) = action {
         return cycle_mode(state);
     }
+
     if let Some(Action::ToggleHelp) = action {
-        state.overlay = Some(Overlay::Help);
+        state.overlay = Some(Overlay::Help { scroll: 0 });
         return Vec::new();
     }
+
     if let Some(Action::ReviewDiff) = action {
         let diff = state.active_session().and_then(|session| {
-            session.transcript.blocks().iter().rev().find_map(|block| match block {
-                Block::Tool { output: Some(output), .. } if crate::diff::is_unified_diff(output) => {
-                    Some(crate::diff::parse(output))
-                }
-                _ => None,
-            })
+            session
+                .transcript
+                .blocks()
+                .iter()
+                .rev()
+                .find_map(|block| match block {
+                    Block::Tool {
+                        output: Some(output),
+                        ..
+                    } if crate::diff::is_unified_diff(output) => Some(crate::diff::parse(output)),
+                    _ => None,
+                })
         });
         match diff {
             Some(diff) => state.overlay = Some(Overlay::Diff { diff, scroll: 0 }),
-            None => state.status_message = Some(t!("app.no_diff").to_string()),
+            None => state.set_toast(t!("app.no_diff"), ToastKind::Info),
         }
         return Vec::new();
     }
+
     if let Some(Action::NextTab) = action {
         state.tabs.next();
+        state.drag_selection = None;
         return Vec::new();
     }
     if let Some(Action::PreviousTab) = action {
         state.tabs.previous();
+        state.drag_selection = None;
         return Vec::new();
     }
     if let Some(Action::CloseTab) = action {
@@ -1198,6 +1077,7 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
 
     if matches!(action, Some(Action::CursorDown))
         && let Some(session) = state.active_session()
+        && session.menu.is_none()
         && session.composer.is_empty()
         && session.composer.at_last_line()
         && footer_count(session) > 0
@@ -1207,119 +1087,228 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         return Vec::new();
     }
 
+    if state
+        .active_session()
+        .is_some_and(|session| session.menu.is_some())
+        && let Some(effects) = handle_active_menu_key(state, key, action)
+    {
+        return effects;
+    }
+
+    if matches!(action, Some(Action::Submit)) {
+        return submit_composer(state);
+    }
+
+    if matches!(action, Some(Action::Cancel)) {
+        return handle_escape(state);
+    }
+
+    if let Key::Char(character) = key {
+        if let Some(session) = state.active_session_mut() {
+            session.composer.insert_char(character);
+        }
+        return sync_inline_menu(state);
+    }
+
+    if let Some(session) = state.active_session_mut() {
+        apply_editor_action(session, action);
+    }
+    sync_inline_menu(state)
+}
+
+fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
+    if state
+        .active_session()
+        .is_some_and(|session| session.menu.is_some())
+    {
+        if let Some(session) = state.active_session_mut() {
+            session.menu = None;
+        }
+        return Vec::new();
+    }
+    let running = state
+        .active_session()
+        .is_some_and(|session| session.running_turn);
+    if running {
+        let session = state.tabs.active_id().unwrap_or("").to_owned();
+        if let StudyPhase::Learning { session: studying } = &state.study
+            && studying == &session
+        {
+            state.study = StudyPhase::Idle;
+            state.set_toast(t!(mode_strings::STUDY_CANCELED), ToastKind::Warning);
+        }
+        return vec![Effect::Interrupt { session }];
+    }
+    let has_draft = state
+        .active_session()
+        .is_some_and(|session| !session.composer.is_empty());
+    if has_draft {
+        if let Some(session) = state.active_session_mut() {
+            session.composer.clear_undoable();
+        }
+        state.set_toast("draft cleared (ctrl+z to undo)", ToastKind::Info);
+        return Vec::new();
+    }
+    let now = crate::engine::now_ms().0.max(0) as u64;
+    if state
+        .last_ctrl_c_ms
+        .is_some_and(|prev| now.saturating_sub(prev) <= DOUBLE_CTRL_C_WINDOW_MS)
+    {
+        state.last_ctrl_c_ms = None;
+        return vec![Effect::Quit];
+    }
+    state.last_ctrl_c_ms = Some(now);
+    state.set_toast("press Ctrl+C again to quit", ToastKind::Info);
+    Vec::new()
+}
+
+fn handle_escape(state: &mut AppState) -> Vec<Effect> {
+    if state.drag_selection.take().is_some() {
+        return Vec::new();
+    }
+    let running = state
+        .active_session()
+        .is_some_and(|session| session.running_turn);
+    if running {
+        let session = state.tabs.active_id().unwrap_or("").to_owned();
+        if let StudyPhase::Learning { session: studying } = &state.study
+            && studying == &session
+        {
+            state.study = StudyPhase::Idle;
+            state.set_toast(t!(mode_strings::STUDY_CANCELED), ToastKind::Warning);
+        }
+        return vec![Effect::Interrupt { session }];
+    }
+    let empty_composer = state
+        .active_session()
+        .is_some_and(|session| session.composer.is_empty());
+    if !empty_composer {
+        return Vec::new();
+    }
+    let now = crate::engine::now_ms().0.max(0) as u64;
+    if state
+        .last_empty_esc_ms
+        .is_some_and(|previous| now.saturating_sub(previous) <= DOUBLE_ESC_WINDOW_MS)
+    {
+        state.last_empty_esc_ms = None;
+        return execute_command(state, "tree", "");
+    }
+    state.last_empty_esc_ms = Some(now);
+    Vec::new()
+}
+
+fn handle_active_menu_key(
+    state: &mut AppState,
+    key: Key,
+    action: Option<Action>,
+) -> Option<Vec<Effect>> {
+    let menu_has_items = state
+        .active_session()
+        .and_then(|s| s.menu.as_ref())
+        .is_some_and(|menu| !menu.selection.is_empty());
+    match (key, action) {
+        (Key::Esc, _) | (_, Some(Action::Cancel)) => {
+            if let Some(session) = state.active_session_mut() {
+                session.menu = None;
+            }
+            Some(Vec::new())
+        }
+        (Key::Up, _) if menu_has_items => {
+            if let Some(menu) = state.active_session_mut().and_then(|s| s.menu.as_mut()) {
+                menu.selection.move_up();
+            }
+            Some(Vec::new())
+        }
+        (Key::Down, _) if menu_has_items => {
+            if let Some(menu) = state.active_session_mut().and_then(|s| s.menu.as_mut()) {
+                menu.selection.move_down();
+            }
+            Some(Vec::new())
+        }
+        (Key::Tab, _) | (_, Some(Action::Complete)) if menu_has_items => {
+            Some(accept_menu_item(state, false))
+        }
+        (Key::Enter, _) | (_, Some(Action::Submit)) if menu_has_items => {
+            Some(accept_menu_item(state, true))
+        }
+        _ => None,
+    }
+}
+
+fn accept_menu_item(state: &mut AppState, execute_if_command: bool) -> Vec<Effect> {
     let Some(session) = state.active_session_mut() else {
         return Vec::new();
     };
-
-    if session.menu.is_some() {
-        state.last_empty_esc_ms = None;
-        return handle_menu(state, key);
-    }
-
-    match key {
-        Key::Char('/') if session.composer.is_empty() => {
-            session.menu = Some(Menu::commands(commands::names()));
-            Vec::new()
-        }
-        Key::Char('@') if session.composer.is_empty() => {
-            session.menu = Some(Menu::files(Vec::new()));
-            vec![Effect::LoadFiles { prefix: String::new() }]
-        }
-        Key::Char(character) => {
-            session.composer.insert_char(character);
-            Vec::new()
-        }
-        Key::Enter => submit_composer(state),
-        Key::Esc => {
-            if !session.composer.is_empty() {
+    let Some(menu) = session.menu.take() else {
+        return Vec::new();
+    };
+    let Some(selected) = menu.selection.selected_item().map(str::to_owned) else {
+        return Vec::new();
+    };
+    match menu.kind {
+        MenuKind::Commands => {
+            let cmd_name = selected
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_start_matches('/')
+                .to_owned();
+            let wants_args = commands::find(&cmd_name)
+                .is_some_and(|cmd| cmd.args == commands::ArgShape::Text);
+            if execute_if_command && !wants_args {
                 session.composer.clear();
-                state.last_empty_esc_ms = None;
-                return Vec::new();
+                return execute_command(state, &cmd_name, "");
             }
-            let now = crate::engine::now_ms().0 as u64;
-            if state
-                .last_empty_esc_ms
-                .is_some_and(|previous| now.saturating_sub(previous) <= DOUBLE_ESC_WINDOW_MS)
-            {
-                state.last_empty_esc_ms = None;
-                return execute_command(state, "tree", "");
-            }
-            state.last_empty_esc_ms = Some(now);
+            session.composer.replace_line_range(
+                menu.line_index,
+                menu.start_char,
+                menu.end_char,
+                &format!("/{cmd_name} "),
+            );
             Vec::new()
         }
-        _ => {
-            apply_editor_action(session, action);
+        MenuKind::Files => {
+            session.composer.replace_line_range(
+                menu.line_index,
+                menu.start_char,
+                menu.end_char,
+                &format!("{selected} "),
+            );
             Vec::new()
         }
     }
 }
 
-fn handle_menu(state: &mut AppState, key: Key) -> Vec<Effect> {
+fn sync_inline_menu(state: &mut AppState) -> Vec<Effect> {
     let Some(session) = state.active_session_mut() else {
         return Vec::new();
     };
-    let Some(menu) = session.menu.as_mut() else {
+    let Some(trigger) = detect_trigger(&session.composer) else {
+        session.menu = None;
         return Vec::new();
     };
-    match key {
-        Key::Esc => {
-            session.menu = None;
-            Vec::new()
-        }
-        Key::Up => {
-            menu.selection.move_up();
-            Vec::new()
-        }
-        Key::Down => {
-            menu.selection.move_down();
-            Vec::new()
-        }
-        Key::Backspace => {
-            let mut filter = menu.selection.filter().to_owned();
-            filter.pop();
-            if filter.is_empty() && menu.kind == MenuKind::Commands {
-                session.menu = None;
+    match trigger.kind {
+        MenuKind::Commands => {
+            if let Some(menu) = session.menu.as_mut()
+                && menu.kind == MenuKind::Commands
+            {
+                menu.update_trigger(&trigger);
             } else {
-                menu.set_filter(&filter);
+                session.menu = Some(Menu::commands(commands::names(), &trigger));
             }
             Vec::new()
         }
-        Key::Char(character) => {
-            let mut filter = menu.selection.filter().to_owned();
-            filter.push(character);
-            menu.set_filter(&filter);
-            Vec::new()
-        }
-        Key::Enter => {
-            let kind = menu.kind;
-            let selected = menu.selection.selected_item().map(str::to_owned);
-            session.menu = None;
-            match (kind, selected) {
-                (MenuKind::Commands, Some(name)) => {
-                    let name = name
-                        .split_whitespace()
-                        .next()
-                        .unwrap_or("")
-                        .trim_start_matches('/')
-                        .to_owned();
-                    session.composer.clear();
-                    if commands::find(&name)
-                        .is_some_and(|command| command.args == commands::ArgShape::Text)
-                    {
-                        session.composer.insert(&format!("/{name} "));
-                        Vec::new()
-                    } else {
-                        execute_command(state, &name, "")
-                    }
-                }
-                (MenuKind::Files, Some(path)) => {
-                    session.composer.insert(&path);
-                    Vec::new()
-                }
-                _ => Vec::new(),
+        MenuKind::Files => {
+            let prefix = trigger.query.clone();
+            if let Some(menu) = session.menu.as_mut()
+                && menu.kind == MenuKind::Files
+            {
+                menu.update_trigger(&trigger);
+            } else {
+                session.menu = Some(Menu::files(Vec::new(), &trigger));
             }
+            vec![Effect::LoadFiles { prefix }]
         }
-        _ => Vec::new(),
     }
 }
 
@@ -1333,19 +1322,22 @@ fn apply_editor_action(session: &mut SessionState, action: Option<Action>) {
         Action::DeleteBackward => editor.backspace(),
         Action::DeleteForward => editor.delete_forward(),
         Action::DeleteWordBackward => editor.delete_word_backward(),
+        Action::DeleteWordForward => editor.delete_word_forward(),
+        Action::KillLineBackward => editor.kill_to_start(),
+        Action::KillLineForward => editor.kill_to_end(),
         Action::CursorLeft => editor.move_left(),
         Action::CursorRight => editor.move_right(),
         Action::CursorUp => {
-            if editor.at_first_line() {
+            if editor.is_single_line() {
                 editor.history_previous();
-            } else {
+            } else if !editor.at_first_line() {
                 editor.move_up();
             }
         }
         Action::CursorDown => {
-            if editor.at_last_line() {
+            if editor.is_single_line() {
                 editor.history_next();
-            } else {
+            } else if !editor.at_last_line() {
                 editor.move_down();
             }
         }
@@ -1365,37 +1357,44 @@ fn apply_editor_action(session: &mut SessionState, action: Option<Action>) {
     }
 }
 
-fn submit_composer(state: &mut AppState) -> Vec<Effect> {
+pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
     let Some(session) = state.active_session_mut() else {
         return Vec::new();
     };
-    let text = session.composer.text();
-    if text.trim().is_empty() {
+    session.menu = None;
+    let raw = session.composer.text();
+    if raw.trim().is_empty() {
         return Vec::new();
     }
-    if let Some(invocation) = commands::parse(&text) {
+    if let Some(invocation) = commands::parse(&raw) {
         session.composer.clear();
         return execute_command(state, &invocation.name, &invocation.args);
     }
     if session.read_only {
         session.composer.clear();
+        state.set_toast("read-only session: cannot send messages", ToastKind::Warning);
         return Vec::new();
     }
     let id = session.id.clone();
-    session.composer.submit();
+    let text = session.composer.submit();
+    let is_first_prompt = session.transcript.is_empty();
     session.queued += 1;
-    session.transcript.push(Block::User { text: text.clone() });
+    session.transcript.push_user(text.clone());
+    if is_first_prompt {
+        let title = make_session_title(&text);
+        state.tabs.set_title(&id, &title);
+    }
     vec![Effect::Submit { session: id, text }]
 }
 
-fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> {
+pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> {
     let Some(command) = commands::find(name) else {
-        state.status_message = Some(t!("command.unknown", name = name).to_string());
+        state.set_toast(t!("command.unknown", name = name), ToastKind::Warning);
         return Vec::new();
     };
     match command.name {
         "help" => {
-            state.overlay = Some(Overlay::Help);
+            state.overlay = Some(Overlay::Help { scroll: 0 });
             Vec::new()
         }
         "config" => vec![Effect::LoadConfig],
@@ -1409,16 +1408,22 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
         }
         "new" => vec![Effect::NewSession],
         "tree" => {
-            if state.active_session().is_some_and(|session| session.running_turn) {
-                state.status_message = Some(t!("app.tree_busy").to_string());
+            if state
+                .active_session()
+                .is_some_and(|session| session.running_turn)
+            {
+                state.set_toast(t!("app.tree_busy"), ToastKind::Warning);
                 return Vec::new();
             }
             let session = state.tabs.active_id().unwrap_or("").to_owned();
             vec![Effect::LoadTree { session }]
         }
         "plan" => {
-            if state.active_session().is_some_and(|session| session.read_only) {
-                state.status_message = Some(t!("app.plan_read_only").to_string());
+            if state
+                .active_session()
+                .is_some_and(|session| session.read_only)
+            {
+                state.set_toast(t!("app.plan_read_only"), ToastKind::Warning);
                 return Vec::new();
             }
             let session = state.tabs.active_id().unwrap_or("").to_owned();
@@ -1426,13 +1431,20 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
         }
         "btw" => {
             if args.trim().is_empty() {
-                state.status_message = Some(t!(crate::btw::EMPTY_QUESTION).to_string());
+                state.set_toast(t!(crate::btw::EMPTY_QUESTION), ToastKind::Warning);
                 return Vec::new();
             }
             let session = state.tabs.active_id().unwrap_or("").to_owned();
             let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            state.overlay = Some(Overlay::Btw(Box::new(crate::btw::BtwOverlay::new(args, std::sync::Arc::clone(&cancel)))));
-            vec![Effect::SideRequest { session, question: args.to_owned(), cancel }]
+            state.overlay = Some(Overlay::Btw(Box::new(crate::btw::BtwOverlay::new(
+                args,
+                std::sync::Arc::clone(&cancel),
+            ))));
+            vec![Effect::SideRequest {
+                session,
+                question: args.to_owned(),
+                cancel,
+            }]
         }
         "context" => {
             let session = state.tabs.active_id().unwrap_or("").to_owned();
@@ -1444,12 +1456,30 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
         }
         "compact" => {
             let session = state.tabs.active_id().unwrap_or("").to_owned();
-            let instructions = if args.trim().is_empty() { None } else { Some(args.to_owned()) };
-            vec![Effect::RequestCompaction { session, instructions }]
+            let instructions = if args.trim().is_empty() {
+                None
+            } else {
+                Some(args.to_owned())
+            };
+            vec![Effect::RequestCompaction {
+                session,
+                instructions,
+            }]
         }
         "model" => {
-            let provider = state.current_provider.clone();
-            vec![Effect::LoadModels { provider }]
+            let trimmed = args.trim();
+            let provider_filter = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+            let active_model = state
+                .active_session()
+                .map(|session| session.model.clone())
+                .filter(|model| model != "no model" && !model.is_empty());
+            let provider_names: Vec<String> =
+                state.providers.iter().map(|p| p.id.clone()).collect();
+            state.overlay = Some(Overlay::ModelPicker(crate::models::ModelPicker::loading(
+                active_model,
+                provider_names,
+            )));
+            vec![Effect::LoadModels { provider_filter }]
         }
         "effort" => {
             let trimmed = args.trim();
@@ -1459,105 +1489,134 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
                 )));
                 Vec::new()
             } else if let Some((label, value)) = crate::models::parse_effort_arg(trimmed) {
-                state.status_message = Some(
-                    t!("models.effort_set", label = label.as_str(), value = value.as_str())
-                        .to_string(),
+                state.set_toast(
+                    t!("models.effort_set", label = label.as_str(), value = value.as_str()),
+                    ToastKind::Success,
                 );
                 vec![Effect::WriteSetting {
                     key: "thinking".to_owned(),
                     value,
-                    scope: WriteScope::Global,
+                    scope: WriteScope::Project,
                 }]
             } else {
-                state.status_message = Some(
-                    t!("models.effort_invalid", value = trimmed).to_string(),
-                );
+                state.set_toast(t!("models.effort_invalid", value = trimmed), ToastKind::Warning);
                 Vec::new()
             }
         }
         "login" => {
-            state.overlay = Some(Overlay::Login(crate::login::LoginFlow::new(state.providers.clone(), false)));
+            state.overlay = Some(Overlay::Login(crate::login::LoginFlow::new(
+                state.providers.clone(),
+                false,
+            )));
             Vec::new()
         }
         "logout" => {
-            state.overlay = Some(Overlay::Login(crate::login::LoginFlow::new(state.providers.clone(), true)));
+            state.overlay = Some(Overlay::Login(crate::login::LoginFlow::new(
+                state.providers.clone(),
+                true,
+            )));
             Vec::new()
         }
         "copy" => {
-            let text = state.active_session().and_then(|session| session.transcript.last_assistant_text()).map(str::to_owned);
+            let text = state
+                .active_session()
+                .and_then(|session| session.transcript.last_assistant_text())
+                .map(str::to_owned);
             match text {
-                Some(text) => vec![Effect::Copy { text }],
+                Some(text) => {
+                    let lines = text.lines().count().max(1);
+                    state.set_toast(
+                        format!("copied last reply ({lines} lines)"),
+                        ToastKind::Success,
+                    );
+                    vec![Effect::Copy { text }]
+                }
                 None => {
-                    state.status_message = Some(t!("app.nothing_to_copy").to_string());
+                    state.set_toast(t!("app.nothing_to_copy"), ToastKind::Info);
                     Vec::new()
                 }
             }
         }
-        "subtask" => vec![Effect::LoadAgents],
-        "workflow" => vec![Effect::LoadWorkflows],
+        "subtask" => {
+            let direct_args = (!args.trim().is_empty()).then(|| args.trim().to_owned());
+            vec![Effect::LoadAgents { direct_args }]
+        }
+        "workflow" => {
+            let direct_args = (!args.trim().is_empty()).then(|| args.trim().to_owned());
+            vec![Effect::LoadWorkflows { direct_args }]
+        }
         "reload" => {
-            if state.sessions.values().any(|session| session.running_turn) {
-                state.status_message = Some(t!("app.reload_busy").to_string());
+            if state
+                .sessions
+                .values()
+                .any(|session| session.running_turn)
+            {
+                state.set_toast(t!("app.reload_busy"), ToastKind::Warning);
                 return Vec::new();
             }
             vec![Effect::ReloadExtensions]
         }
-        "research" => {
-            match crate::research::parse_direct_args(args) {
-                crate::research::DirectResearchArgs::OpenOverlay => {
-                    state.overlay = Some(Overlay::Research(crate::research::ResearchFlow::new()));
-                    Vec::new()
-                }
-                crate::research::DirectResearchArgs::Resume(raw_id) => {
-                    match lh_core::ResearchRunId::new(raw_id.clone()) {
-                        Ok(run_id) => {
-                            let session = state.tabs.active_id().unwrap_or("").to_owned();
-                            vec![Effect::RunResearch {
-                                session,
-                                launch: Box::new(lh_core::ResearchLaunch {
-                                    resume: Some(run_id),
-                                    question: None,
-                                    depth: None,
-                                    context_brief: None,
-                                    parent_session_id: None,
-                                    parallel: None,
-                                    token_budget: None,
-                                    search_tools: None,
-                                    fetch_tools: None,
-                                }),
-                            }]
-                        }
-                        Err(_) => {
-                            state.status_message = Some(
-                                t!("research.invalid_run_id", run_id = raw_id.as_str()).to_string(),
-                            );
-                            Vec::new()
-                        }
+        "research" => match crate::research::parse_direct_args(args) {
+            crate::research::DirectResearchArgs::OpenOverlay(depth) => {
+                state.overlay = Some(Overlay::Research(
+                    crate::research::ResearchFlow::with_depth(depth),
+                ));
+                Vec::new()
+            }
+            crate::research::DirectResearchArgs::MissingResumeId => {
+                state.set_toast("usage: /research resume <run-id>", ToastKind::Warning);
+                Vec::new()
+            }
+            crate::research::DirectResearchArgs::Resume(raw_id) => {
+                match lh_core::ResearchRunId::new(raw_id.clone()) {
+                    Ok(run_id) => {
+                        let session = state.tabs.active_id().unwrap_or("").to_owned();
+                        vec![Effect::RunResearch {
+                            session,
+                            launch: Box::new(lh_core::ResearchLaunch {
+                                resume: Some(run_id),
+                                question: None,
+                                depth: None,
+                                context_brief: None,
+                                parent_session_id: None,
+                                parallel: None,
+                                token_budget: None,
+                                search_tools: None,
+                                fetch_tools: None,
+                            }),
+                        }]
+                    }
+                    Err(_) => {
+                        state.set_toast(
+                            t!("research.invalid_run_id", run_id = raw_id.as_str()),
+                            ToastKind::Warning,
+                        );
+                        Vec::new()
                     }
                 }
-                crate::research::DirectResearchArgs::Launch { depth, question } => {
-                    let session = state.tabs.active_id().unwrap_or("").to_owned();
-                    let context_brief = state
-                        .active_session()
-                        .and_then(|s| s.transcript.last_assistant_text())
-                        .map(str::to_owned);
-                    vec![Effect::RunResearch {
-                        session,
-                        launch: Box::new(lh_core::ResearchLaunch {
-                            resume: None,
-                            question: Some(question),
-                            depth,
-                            context_brief,
-                            parent_session_id: None,
-                            parallel: None,
-                            token_budget: None,
-                            search_tools: None,
-                            fetch_tools: None,
-                        }),
-                    }]
-                }
             }
-        }
+            crate::research::DirectResearchArgs::Launch { depth, question } => {
+                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                let context_brief = state
+                    .active_session()
+                    .and_then(|s| s.transcript.last_assistant_text())
+                    .map(str::to_owned);
+                vec![Effect::RunResearch {
+                    session,
+                    launch: Box::new(lh_core::ResearchLaunch {
+                        resume: None,
+                        question: Some(question),
+                        depth,
+                        context_brief,
+                        parent_session_id: None,
+                        parallel: None,
+                        token_budget: None,
+                        search_tools: None,
+                        fetch_tools: None,
+                    }),
+                }]
+            }
+        },
         _ => Vec::new(),
     }
 }
@@ -1565,9 +1624,11 @@ fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> 
 fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
     let mut effects = Vec::new();
     if let StudyPhase::Learning { session } = &state.study {
-        effects.push(Effect::Interrupt { session: session.clone() });
+        effects.push(Effect::Interrupt {
+            session: session.clone(),
+        });
         state.study = StudyPhase::Idle;
-        state.status_message = Some(t!(mode_strings::STUDY_CANCELED).to_string());
+        state.set_toast(t!(mode_strings::STUDY_CANCELED), ToastKind::Warning);
     }
     let current = ApprovalMode::parse(&state.mode).unwrap_or_default();
     let next = modes::next(current, cfg!(feature = "bundled"));
@@ -1576,14 +1637,16 @@ fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
     };
     if next == ApprovalMode::Auto {
         if !state.reviewer_model_configured {
-            state.status_message = Some(t!(mode_strings::NEEDS_REVIEWER_MODEL).to_string());
+            state.set_toast(t!(mode_strings::NEEDS_REVIEWER_MODEL), ToastKind::Warning);
             return effects;
         }
         if state.auto_study == AutoStudy::Never {
             effects.push(write_mode(state, ApprovalMode::Auto));
             return effects;
         }
-        state.study = StudyPhase::Checking { session: session.clone() };
+        state.study = StudyPhase::Checking {
+            session: session.clone(),
+        };
         effects.push(Effect::LoadMemoryPresence { session });
         return effects;
     }
@@ -1591,27 +1654,39 @@ fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
     effects
 }
 
-fn start_study(state: &mut AppState, session: String) -> Vec<Effect> {
+pub(crate) fn start_study(state: &mut AppState, session: String) -> Vec<Effect> {
     if !state.reviewer_model_configured {
-        state.status_message = Some(t!(mode_strings::NEEDS_REVIEWER_MODEL).to_string());
+        state.set_toast(t!(mode_strings::NEEDS_REVIEWER_MODEL), ToastKind::Warning);
         return Vec::new();
     }
-    if state.sessions.get(&session).is_some_and(|session| session.running_turn) {
-        state.status_message = Some(t!(mode_strings::STUDY_BUSY).to_string());
+    if state
+        .sessions
+        .get(&session)
+        .is_some_and(|session| session.running_turn)
+    {
+        state.set_toast(t!(mode_strings::STUDY_BUSY), ToastKind::Warning);
         return Vec::new();
     }
-    state.study = StudyPhase::Learning { session: session.clone() };
+    state.study = StudyPhase::Learning {
+        session: session.clone(),
+    };
     let prompt = modes::prompt();
     if let Some(session_state) = state.sessions.get_mut(&session) {
-        session_state.transcript.push(Block::User { text: prompt.clone() });
+        session_state.transcript.push_user(prompt.clone());
         session_state.queued += 1;
     }
-    state.status_message = Some(t!(mode_strings::STUDY_STARTED).to_string());
-    vec![Effect::Submit { session, text: prompt }]
+    state.set_toast(t!(mode_strings::STUDY_STARTED), ToastKind::Info);
+    vec![Effect::Submit {
+        session,
+        text: prompt,
+    }]
 }
 
-fn write_mode(state: &mut AppState, mode: ApprovalMode) -> Effect {
-    state.status_message = Some(t!(mode_strings::SWITCHED, mode = mode.as_str()).to_string());
+pub(crate) fn write_mode(state: &mut AppState, mode: ApprovalMode) -> Effect {
+    state.set_toast(
+        t!(mode_strings::SWITCHED, mode = mode.as_str()),
+        ToastKind::Info,
+    );
     Effect::WriteSetting {
         key: "approval.mode".to_owned(),
         value: mode.as_str().to_owned(),
@@ -1620,9 +1695,14 @@ fn write_mode(state: &mut AppState, mode: ApprovalMode) -> Effect {
 }
 
 fn notify(state: &mut AppState, kind: NoticeKind, message: String) -> Vec<Effect> {
-    let now = crate::engine::now_ms().0 as u64;
+    let now = crate::engine::now_ms().0.max(0) as u64;
     let _ = kind;
-    if notifications::should_notify(state.notifications_enabled, state.terminal_focused, state.last_notification_ms, now) {
+    if notifications::should_notify(
+        state.notifications_enabled,
+        state.terminal_focused,
+        state.last_notification_ms,
+        now,
+    ) {
         state.last_notification_ms = Some(now);
         vec![Effect::Notify { message }]
     } else {
@@ -1637,8 +1717,40 @@ pub fn provider_choices(declarations: &[lh_core::ProviderDeclaration]) -> Vec<Pr
             id: declaration.id.clone(),
             method: declaration.auth.method_name().to_owned(),
             is_login: declaration.auth.is_login(),
+            configured: declaration.auth.is_none(),
         })
         .collect();
     choices.sort_by(|left, right| left.id.cmp(&right.id));
     choices
+}
+
+fn split_first_token(text: &str) -> Option<(&str, &str)> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    match trimmed.split_once(char::is_whitespace) {
+        Some((first, rest)) => Some((first, rest.trim())),
+        None => Some((trimmed, "")),
+    }
+}
+
+fn make_session_title(text: &str) -> String {
+    let first_line = text.lines().next().unwrap_or("").trim();
+    if first_line.chars().count() <= 32 {
+        first_line.to_owned()
+    } else {
+        let prefix: String = first_line.chars().take(31).collect();
+        format!("{prefix}…")
+    }
+}
+
+fn first_user_title(blocks: &[Block]) -> String {
+    blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::User { text } => Some(make_session_title(text)),
+            _ => None,
+        })
+        .unwrap_or_default()
 }

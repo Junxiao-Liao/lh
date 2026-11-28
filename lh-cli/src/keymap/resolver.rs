@@ -50,17 +50,18 @@ impl Keymap {
                 continue;
             };
             if let Some(existing) = self.bindings.get(&key)
-                && *existing != action {
-                    self.diagnostics.push(
-                        t!(
-                            CONFLICT,
-                            binding = text,
-                            action = existing.name()
-                        )
-                        .to_string(),
-                    );
-                    continue;
-                }
+                && *existing != action
+            {
+                self.diagnostics.push(
+                    t!(
+                        CONFLICT,
+                        binding = text,
+                        action = existing.name()
+                    )
+                    .to_string(),
+                );
+                continue;
+            }
             self.bindings.retain(|_, bound| *bound != action);
             self.bindings.insert(key, action);
         }
@@ -71,11 +72,26 @@ impl Keymap {
         self.bindings.get(&key).copied()
     }
 
-    pub fn binding_for(&self, action: Action) -> Option<Key> {
-        self.bindings
+    pub fn bindings_for(&self, action: Action) -> Vec<String> {
+        let mut formatted: Vec<String> = self
+            .bindings
             .iter()
-            .find(|(_, bound)| **bound == action)
-            .map(|(key, _)| *key)
+            .filter(|(_, bound)| **bound == action)
+            .map(|(key, _)| binding::format(*key))
+            .collect();
+        formatted.sort();
+        formatted
+    }
+
+    pub fn binding_for(&self, action: Action) -> Option<Key> {
+        let mut keys: Vec<(String, Key)> = self
+            .bindings
+            .iter()
+            .filter(|(_, bound)| **bound == action)
+            .map(|(key, _)| (binding::format(*key), *key))
+            .collect();
+        keys.sort_by(|left, right| left.0.cmp(&right.0));
+        keys.into_iter().next().map(|(_, key)| key)
     }
 
     pub fn diagnostics(&self) -> &[String] {
@@ -85,6 +101,7 @@ impl Keymap {
 
 const DEFAULT_BINDINGS: &[(Key, Action)] = &[
     (Key::Enter, Action::Submit),
+    (Key::ShiftEnter, Action::Newline),
     (Key::Ctrl('j'), Action::Newline),
     (Key::AltEnter, Action::Newline),
     (Key::Esc, Action::Cancel),
@@ -106,6 +123,10 @@ const DEFAULT_BINDINGS: &[(Key, Action)] = &[
     (Key::Delete, Action::DeleteForward),
     (Key::Ctrl('w'), Action::DeleteWordBackward),
     (Key::CtrlBackspace, Action::DeleteWordBackward),
+    (Key::AltBackspace, Action::DeleteWordBackward),
+    (Key::Alt('d'), Action::DeleteWordForward),
+    (Key::Ctrl('u'), Action::KillLineBackward),
+    (Key::Ctrl('k'), Action::KillLineForward),
     (Key::Ctrl('p'), Action::HistoryPrevious),
     (Key::Ctrl('n'), Action::HistoryNext),
     (Key::Ctrl('z'), Action::Undo),
@@ -124,4 +145,7 @@ const DEFAULT_BINDINGS: &[(Key, Action)] = &[
     (Key::Function(1), Action::ToggleHelp),
     (Key::Ctrl('r'), Action::ReviewDiff),
     (Key::Ctrl('b'), Action::BackgroundTask),
+    (Key::Ctrl('o'), Action::ToggleBrief),
+    (Key::Ctrl('s'), Action::ToggleCopyMode),
+    (Key::Ctrl('l'), Action::Redraw),
 ];

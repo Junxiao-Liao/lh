@@ -111,7 +111,7 @@ pub async fn run(options: ExecOptions) -> i32 {
         &workspace_root,
         &home,
         &project,
-        &[],
+        &options.explicit_extensions,
         &FailClosedTrust,
         Arc::new(AtomicBool::new(false)),
         now_ms(),
@@ -146,8 +146,12 @@ pub async fn run(options: ExecOptions) -> i32 {
     let configuration = writer.configuration().clone();
     let shared_configuration = SharedConfiguration::new(configuration.clone());
 
-    let model = match ModelKey::resolve(&configuration) {
-        Some(reference) => reference.as_str().to_owned(),
+    let model = match options
+        .model
+        .clone()
+        .or_else(|| ModelKey::resolve(&configuration).map(|reference| reference.as_str().to_owned()))
+    {
+        Some(reference) => reference,
         None => {
             return emit_preflight_error(
                 &options,
@@ -337,6 +341,7 @@ pub async fn run(options: ExecOptions) -> i32 {
     let asker = Arc::new(HeadlessAsker::new(Arc::clone(&secrets)));
     let events = Arc::new(HeadlessEventSink::new(
         options.output,
+        options.quiet,
         Arc::clone(&secrets),
     ));
 
@@ -593,7 +598,13 @@ fn resolve_prompt(arg_prompt: Option<&str>) -> Result<String, String> {
         }
     };
     match (arg_prompt, piped_text) {
-        (Some(_), Some(_)) => Err(t!(strings::EXEC_PROMPT_BOTH).to_string()),
+        (Some(arg), Some(piped)) => {
+            if arg.trim().is_empty() {
+                Ok(piped)
+            } else {
+                Ok(format!("{arg}\n\n<stdin>\n{piped}\n</stdin>"))
+            }
+        }
         (None, None) => Err(t!(strings::EXEC_PROMPT_MISSING).to_string()),
         (Some(arg), None) => {
             if arg.trim().is_empty() {
@@ -645,17 +656,20 @@ async fn preflight_credential(
         .get(&declaration.id, declaration.auth.method_name())
         .await
         .map_err(|error| error.to_string())?;
-    let env = declaration
-        .auth
-        .env_var_name(&declaration.id)
-        .and_then(|name| std::env::var(name).ok());
+    let env_name = declaration.auth.env_var_name(&declaration.id);
+    let env = env_name.as_deref().and_then(|name| std::env::var(name).ok());
     if let Some(ref val) = env
         && !val.trim().is_empty()
     {
         secret_list.push(val.clone());
     }
-    let credential = resolve_credential(&declaration.auth, stored, env)
-        .ok_or_else(|| t!(strings::EXEC_MISSING_CREDENTIAL, provider = declaration.id.as_str()).to_string())?;
+    let credential = resolve_credential(&declaration.auth, stored, env).ok_or_else(|| {
+        let base = t!(strings::EXEC_MISSING_CREDENTIAL, provider = declaration.id.as_str()).to_string();
+        match env_name {
+            Some(var) => format!("{base} (run /login or set {var})"),
+            None => base,
+        }
+    })?;
     match credential {
         Credential::ApiKey { api_key } => secret_list.push(api_key.expose().to_owned()),
         Credential::Login(tokens) => {

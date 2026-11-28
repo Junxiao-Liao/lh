@@ -102,7 +102,7 @@ async fn execute_command(
             let mut clock = now_ms;
             match runner.request_compaction(instructions, &mut clock).await {
                 Ok(outcome) => SlashDisposition::Handled {
-                    output: format!("compaction result: {outcome:?}"),
+                    output: format_compaction_outcome(outcome),
                 },
                 Err(error) => SlashDisposition::Failed {
                     message: error.to_string(),
@@ -236,17 +236,36 @@ async fn execute_command(
                 },
             }
         }
-        "workflow" => usage_failure(name),
         "help" => {
+            let acp_supported = [
+                "session", "plan", "context", "compact", "btw", "tree", "research", "subtask",
+                "help",
+            ];
             let lines: Vec<String> = registry()
                 .into_iter()
+                .filter(|command| acp_supported.contains(&command.name))
                 .map(|command| format!("/{} - {}", command.name, t!(command.description_key)))
                 .collect();
             SlashDisposition::Handled {
                 output: lines.join("\n"),
             }
         }
-        _ => usage_failure(name),
+        other => SlashDisposition::Failed {
+            message: format!("/{other} is only available in the interactive TUI"),
+        },
+    }
+}
+
+fn format_compaction_outcome(outcome: lh_core::CompactionOutcome) -> String {
+    match outcome {
+        lh_core::CompactionOutcome::Pending => {
+            "compaction scheduled for the next turn".to_owned()
+        }
+        lh_core::CompactionOutcome::NothingToCompact => {
+            "nothing to compact: recent conversation already fits the context budget".to_owned()
+        }
+        lh_core::CompactionOutcome::Compacted { .. } => "context compacted".to_owned(),
+        lh_core::CompactionOutcome::Failed { reason } => format!("compaction failed: {reason}"),
     }
 }
 

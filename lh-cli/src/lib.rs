@@ -19,6 +19,7 @@ pub mod diff;
 pub mod engine;
 pub mod exec;
 pub mod ext;
+pub mod fuzzy;
 pub mod help;
 pub mod keymap;
 pub mod layout;
