@@ -12,6 +12,7 @@ jsonschema = "0.62.0"
 jsonwebtoken = "9"
 microsandbox = { version = "0.7.16", default-features = false, features = ["local", "net", "download-binaries"], optional = true }
 mlua = { version = "0.12.2", features = ["lua54", "vendored", "async", "send"] }
+process-wrap = { version = "10", default-features = false, features = ["std", "process-group", "job-object", "creation-flags"] }
 rand = "0.8"
 rust-i18n = "4"
 serde = { version = "1.0", features = ["derive"] }
@@ -30,15 +31,8 @@ uuid = { version = "1", features = ["v4"] }
 [features]
 sandbox = ["dep:microsandbox"]
 
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
-    "Win32_Foundation",
-    "Win32_System_JobObjects",
-    "Win32_System_Threading",
-] }
+windows = { version = "0.62", features = ["Win32_System_Threading"] }
 
 [lints]
 workspace = true

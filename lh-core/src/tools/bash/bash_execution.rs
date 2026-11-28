@@ -1,7 +1,7 @@
 use std::{
     io::Read,
     path::{Path, PathBuf},
-    process::{Child, Command, ExitStatus, Stdio},
+    process::{Command, ExitStatus, Stdio},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -10,6 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+use process_wrap::std::ChildWrapper;
+
 use super::super::results::{OutputLimits, OutputSpool, OutputTail};
 use super::{
     bash_capture::OutputCapture,
@@ -17,7 +19,7 @@ use super::{
         PlatformShell, is_missing_pwsh_spawn, minimal_environment_keys, pwsh_missing_error_io,
         shell_invocation,
     },
-    process_tree::{ProcessTree, configure_command, signaled_exit},
+    process_tree::{signaled_exit, spawn_in_process_tree},
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
@@ -64,8 +66,7 @@ pub struct RawRun {
 pub type ProgressFn = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct HostCommand {
-    child: Child,
-    tree: ProcessTree,
+    child: Box<dyn ChildWrapper>,
     capture: Arc<Mutex<OutputCapture>>,
     terminate: Arc<AtomicBool>,
     limits: OutputLimits,
@@ -85,8 +86,7 @@ impl HostCommand {
 
     pub fn wait(mut self, timeout: Option<Duration>, interrupt: &AtomicBool) -> RawRun {
         let exit = wait_for_exit(
-            &mut self.child,
-            &self.tree,
+            self.child.as_mut(),
             timeout,
             interrupt,
             &self.terminate,
@@ -113,15 +113,14 @@ pub fn spawn_command(
     spool: Option<OutputSpool>,
     progress: ProgressFn,
 ) -> std::io::Result<HostCommand> {
-    let (mut child, tree) = spawn(command, working_directory, environment)?;
+    let mut child = spawn(command, working_directory, environment)?;
     let capture = Arc::new(Mutex::new(match spool {
         Some(spool) => OutputCapture::with_spool(limits, spool),
         None => OutputCapture::new(limits),
     }));
-    let pipes = spawn_readers(&mut child, Arc::clone(&capture), spool_path, progress);
+    let pipes = spawn_readers(child.as_mut(), Arc::clone(&capture), spool_path, progress);
     Ok(HostCommand {
         child,
-        tree,
         capture,
         terminate: Arc::new(AtomicBool::new(false)),
         limits,
@@ -171,10 +170,9 @@ fn spawn(
     command: &str,
     working_directory: &Path,
     environment: CommandEnvironment,
-) -> std::io::Result<(Child, ProcessTree)> {
+) -> std::io::Result<Box<dyn ChildWrapper>> {
     let shell = PlatformShell::current();
     let (program, args) = shell_invocation(shell, command);
-    let mut tree = ProcessTree::new()?;
     let mut builder = Command::new(program);
     builder
         .args(args)
@@ -183,30 +181,23 @@ fn spawn(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     environment.apply(&mut builder, shell);
-    configure_command(&mut builder);
-    let mut child = builder.spawn().map_err(|error| {
+    spawn_in_process_tree(builder).map_err(|error| {
         if is_missing_pwsh_spawn(shell, &error) {
             pwsh_missing_error_io()
         } else {
             error
         }
-    })?;
-    if let Err(error) = tree.attach(&child) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(error);
-    }
-    Ok((child, tree))
+    })
 }
 
 fn spawn_readers(
-    child: &mut Child,
+    child: &mut dyn ChildWrapper,
     capture: Arc<Mutex<OutputCapture>>,
     spool_path: &Path,
     progress: ProgressFn,
 ) -> u8 {
     let mut pipes = 0;
-    if let Some(stream) = child.stdout.take() {
+    if let Some(stream) = child.stdout().take() {
         pipes += 1;
         spawn_reader(
             stream,
@@ -215,7 +206,7 @@ fn spawn_readers(
             Arc::clone(&progress),
         );
     }
-    if let Some(stream) = child.stderr.take() {
+    if let Some(stream) = child.stderr().take() {
         pipes += 1;
         spawn_reader(stream, Arc::clone(&capture), spool_path.to_path_buf(), progress);
     }
@@ -253,8 +244,7 @@ fn spawn_reader(
 }
 
 fn wait_for_exit(
-    child: &mut Child,
-    tree: &ProcessTree,
+    child: &mut dyn ChildWrapper,
     timeout: Option<Duration>,
     interrupt: &AtomicBool,
     terminate: &AtomicBool,
@@ -265,18 +255,18 @@ fn wait_for_exit(
             Ok(Some(status)) => return exited(status),
             Ok(None) => {}
             Err(_) => {
-                tree.kill(child);
+                let _ = child.start_kill();
                 let _ = child.wait();
                 return RawExit::Unobserved;
             }
         }
         if interrupt.load(Ordering::Relaxed) || terminate.load(Ordering::Relaxed) {
-            tree.kill(child);
+            let _ = child.start_kill();
             let _ = child.wait();
             return RawExit::Interrupted { started: true };
         }
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            tree.kill(child);
+            let _ = child.start_kill();
             let _ = child.wait();
             return RawExit::TimedOut {
                 seconds: timeout.map(|timeout| timeout.as_secs()).unwrap_or(0),

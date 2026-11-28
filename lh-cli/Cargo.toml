@@ -29,12 +29,14 @@ slim = []
 
 [target.'cfg(unix)'.dependencies]
 flate2 = "1"
-libc = "0.2"
 tar = "0.4"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "process"] }
 turso = "0.7"
+
+[target.'cfg(unix)'.dev-dependencies]
+nix = { version = "0.31", default-features = false, features = ["fs", "signal", "term"] }
 
 [lints]
 workspace = true

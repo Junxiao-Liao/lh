@@ -1,50 +1,46 @@
 use std::{
-    io,
-    os::unix::io::FromRawFd,
-    os::unix::process::CommandExt,
+    fs::File,
+    io::{self, Read, Write},
     path::Path,
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
 };
 
+use nix::{
+    fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
+    pty::{Winsize, openpty},
+};
+
 pub struct Pty {
-    master: i32,
+    master: File,
     child: Child,
 }
 
 impl Pty {
     pub fn spawn(program: &str, envs: &[(&str, &str)], cwd: &Path) -> io::Result<Pty> {
-        let mut master: i32 = 0;
-        let mut slave: i32 = 0;
-        let mut winsize = libc::winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
-        let result = unsafe {
-            libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), &raw mut winsize)
-        };
-        if result != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        unsafe {
-            let flags = libc::fcntl(master, libc::F_GETFL);
-            libc::fcntl(master, libc::F_SETFL, flags | libc::O_NONBLOCK);
-        }
-        let stdin = unsafe { Stdio::from_raw_fd(libc::dup(slave)) };
-        let stdout = unsafe { Stdio::from_raw_fd(libc::dup(slave)) };
-        let stderr = unsafe { Stdio::from_raw_fd(libc::dup(slave)) };
-        let tty = slave;
+        let winsize = Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
+        let pty = openpty(&winsize, None).map_err(io::Error::from)?;
+        let flags = OFlag::from_bits_truncate(
+            fcntl(&pty.master, FcntlArg::F_GETFL).map_err(io::Error::from)?,
+        );
+        fcntl(&pty.master, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK))
+            .map_err(io::Error::from)?;
+        fcntl(&pty.master, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC)).map_err(io::Error::from)?;
+        fcntl(&pty.slave, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC)).map_err(io::Error::from)?;
+
+        let stdin = Stdio::from(pty.slave.try_clone()?);
+        let stdout = Stdio::from(pty.slave.try_clone()?);
+        let stderr = Stdio::from(pty.slave);
         let mut command = Command::new(program);
         command.current_dir(cwd).stdin(stdin).stdout(stdout).stderr(stderr);
         for (key, value) in envs {
             command.env(key, value);
         }
-        let child = unsafe {
-            command.pre_exec(move || {
-                libc::setsid();
-                libc::ioctl(tty, libc::TIOCSCTTY as _, 0);
-                Ok(())
-            }).spawn()?
-        };
-        unsafe { libc::close(slave); }
-        Ok(Pty { master, child })
+        let child = command.spawn()?;
+        Ok(Pty {
+            master: File::from(pty.master),
+            child,
+        })
     }
 
     pub fn pid(&self) -> u32 {
@@ -52,19 +48,16 @@ impl Pty {
     }
 
     pub fn write(&mut self, data: &str) {
-        let bytes = data.as_bytes();
-        unsafe { libc::write(self.master, bytes.as_ptr() as *const _, bytes.len()); }
+        let _ = self.master.write_all(data.as_bytes());
     }
 
     fn read_available(&mut self) -> Vec<u8> {
         let mut output = Vec::new();
         let mut buffer = [0u8; 8192];
         loop {
-            let read = unsafe { libc::read(self.master, buffer.as_mut_ptr() as *mut _, buffer.len()) };
-            if read > 0 {
-                output.extend_from_slice(&buffer[..read as usize]);
-            } else {
-                break;
+            match self.master.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => output.extend_from_slice(&buffer[..read]),
             }
         }
         output
@@ -101,7 +94,6 @@ impl Pty {
 impl Drop for Pty {
     fn drop(&mut self) {
         self.kill();
-        unsafe { libc::close(self.master); }
     }
 }
 

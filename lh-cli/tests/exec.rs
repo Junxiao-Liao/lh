@@ -614,9 +614,11 @@ fn exec_interrupt_and_secret_redaction_work_cleanly() {
 
     server.wait_for_request(Duration::from_secs(10));
     thread::sleep(Duration::from_millis(50));
-    unsafe {
-        libc::kill(child.id() as libc::pid_t, libc::SIGINT);
-    }
+    nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(child.id() as i32),
+        nix::sys::signal::Signal::SIGINT,
+    )
+    .unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(4));
     let stdout = String::from_utf8_lossy(&output.stdout);

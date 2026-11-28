@@ -1,17 +1,14 @@
 use std::{
     io,
-    process::{Child, Command, ExitStatus},
+    process::{Command, ExitStatus},
 };
+
+use process_wrap::std::{ChildWrapper, CommandWrap};
 
 use super::{
     bash_execution::RawExit,
     platform_shell::PlatformShellError,
 };
-
-#[cfg(unix)]
-pub(crate) use unix_platform::{ProcessTree, configure_command, signaled_exit};
-#[cfg(windows)]
-pub(crate) use windows_platform::{ProcessTree, configure_command, signaled_exit};
 
 pub fn verify_platform_shell() -> Result<(), PlatformShellError> {
     #[cfg(not(windows))]
@@ -62,129 +59,35 @@ pub fn verify_platform_shell() -> Result<(), PlatformShellError> {
     }
 }
 
-#[cfg(unix)]
-mod unix_platform {
-    use std::os::unix::process::{CommandExt, ExitStatusExt};
-
-    use super::*;
-
-    pub(crate) struct ProcessTree {
-        pgid: Option<i32>,
+pub(crate) fn spawn_in_process_tree(builder: Command) -> io::Result<Box<dyn ChildWrapper>> {
+    let mut wrapped = CommandWrap::from(builder);
+    #[cfg(unix)]
+    {
+        use process_wrap::std::ProcessGroup;
+        wrapped.wrap(ProcessGroup::leader());
     }
-
-    impl ProcessTree {
-        pub(crate) fn new() -> io::Result<Self> {
-            Ok(Self { pgid: None })
-        }
-
-        pub(crate) fn attach(&mut self, child: &Child) -> io::Result<()> {
-            self.pgid = Some(child.id() as i32);
-            Ok(())
-        }
-
-        pub(crate) fn kill(&self, _child: &mut Child) {
-            if let Some(pgid) = self.pgid {
-                unsafe {
-                    libc::killpg(pgid, libc::SIGKILL);
-                }
-            }
-        }
+    #[cfg(windows)]
+    {
+        use process_wrap::std::{CreationFlags, JobObject};
+        use windows::Win32::System::Threading::CREATE_NO_WINDOW;
+        wrapped.wrap(CreationFlags(CREATE_NO_WINDOW));
+        wrapped.wrap(JobObject);
     }
+    wrapped.spawn()
+}
 
-    pub(crate) fn configure_command(builder: &mut Command) {
-        builder.process_group(0);
-    }
-
-    pub(crate) fn signaled_exit(status: &ExitStatus) -> RawExit {
+pub(crate) fn signaled_exit(status: &ExitStatus) -> RawExit {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
         match status.signal() {
             Some(signal) => RawExit::Signaled { signal },
             None => RawExit::Unobserved,
         }
     }
-}
-
-#[cfg(windows)]
-mod windows_platform {
-    use std::os::windows::{
-        io::{AsRawHandle, FromRawHandle, OwnedHandle},
-        process::CommandExt,
-    };
-
-    use windows_sys::Win32::{
-        Foundation::HANDLE,
-        System::{
-            JobObjects::{
-                AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-                JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-                SetInformationJobObject, TerminateJobObject,
-            },
-            Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED},
-        },
-    };
-
-    use super::*;
-
-    #[link(name = "ntdll")]
-    unsafe extern "system" {
-        fn NtResumeProcess(process_handle: HANDLE) -> i32;
-    }
-
-    pub(crate) struct ProcessTree {
-        job: OwnedHandle,
-    }
-
-    impl ProcessTree {
-        pub(crate) fn new() -> io::Result<Self> {
-            let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-            if handle.is_null() {
-                return Err(io::Error::last_os_error());
-            }
-            let job = unsafe { OwnedHandle::from_raw_handle(handle) };
-            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let configured = unsafe {
-                SetInformationJobObject(
-                    job.as_raw_handle(),
-                    JobObjectExtendedLimitInformation,
-                    (&raw const limits).cast(),
-                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-                )
-            };
-            if configured == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(Self { job })
-        }
-
-        pub(crate) fn attach(&mut self, child: &Child) -> io::Result<()> {
-            let process = child.as_raw_handle();
-            if unsafe { AssignProcessToJobObject(self.job.as_raw_handle(), process) } == 0 {
-                let error = io::Error::last_os_error();
-                let _ = unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) };
-                return Err(error);
-            }
-            let status = unsafe { NtResumeProcess(process) };
-            if status < 0 {
-                let _ = unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) };
-                return Err(io::Error::other(format!(
-                    "failed to resume child process: NTSTATUS {status:#x}"
-                )));
-            }
-            Ok(())
-        }
-
-        pub(crate) fn kill(&self, child: &mut Child) {
-            if unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) } == 0 {
-                let _ = child.kill();
-            }
-        }
-    }
-
-    pub(crate) fn configure_command(builder: &mut Command) {
-        builder.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
-    }
-
-    pub(crate) fn signaled_exit(_: &ExitStatus) -> RawExit {
+    #[cfg(not(unix))]
+    {
+        let _ = status;
         RawExit::Unobserved
     }
 }
