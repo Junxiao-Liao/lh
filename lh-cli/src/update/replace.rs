@@ -97,6 +97,28 @@ pub fn remove_user_data_directory(directory: &Path) -> Result<bool, UpdateError>
     Ok(true)
 }
 
+pub fn directory_size_bytes(path: &Path) -> u64 {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.file_type().is_symlink() {
+        return 0;
+    }
+    if meta.is_file() {
+        return meta.len();
+    }
+    if !meta.is_dir() {
+        return 0;
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return 0;
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|entry| directory_size_bytes(&entry.path()))
+        .fold(0u64, u64::saturating_add)
+}
+
 #[cfg(unix)]
 fn set_executable_permissions(path: &Path) -> Result<(), UpdateError> {
     use std::os::unix::fs::PermissionsExt;

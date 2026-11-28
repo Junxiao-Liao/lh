@@ -11,6 +11,7 @@ pub mod acp;
 pub mod app;
 pub mod approval;
 pub mod btw;
+pub mod cli_ui;
 pub mod commands;
 pub mod composer;
 pub mod config;

@@ -333,7 +333,18 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
         String::from_utf8_lossy(&applied.stderr)
     );
     let applied_out = String::from_utf8_lossy(&applied.stdout);
+    let applied_err = String::from_utf8_lossy(&applied.stderr);
     assert!(applied_out.contains("9.9.9") && applied_out.contains(current_variant()));
+    for stage in ["[1/4]", "[2/4]", "[3/4]", "[4/4]"] {
+        assert!(
+            applied_err.contains(stage),
+            "expected {stage} stage on update stderr, got:\n{applied_err}"
+        );
+    }
+    assert!(
+        !applied_err.contains('\r'),
+        "non-TTY update stderr must not emit carriage-return progress redraws:\n{applied_err}"
+    );
     assert_eq!(fs::read(&target_bin).unwrap(), new_payload);
     fixture.assert_user_state_preserved(&state_files);
 
@@ -450,4 +461,109 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     );
     assert_eq!(fs::read(&installed_bin).unwrap(), v2_payload);
     fixture.assert_user_state_preserved(&state_files);
+
+    let traversal = run_installer(&["--variant", "slim", "--version", "../evil", "--dir", dir_str]);
+    assert!(!traversal.status.success());
+    assert!(
+        String::from_utf8_lossy(&traversal.stderr).contains("invalid release tag"),
+        "expected invalid release tag error, got: {}",
+        String::from_utf8_lossy(&traversal.stderr)
+    );
+
+    let insecure_api = Command::new("sh")
+        .arg(&install_script)
+        .args(["--variant", "slim", "--dir", dir_str])
+        .env_clear()
+        .env("PATH", minimal_path)
+        .env("HOME", &fixture.home)
+        .env("LH_NON_INTERACTIVE", "1")
+        .env("LH_RELEASE_API_URL", "http://example.com/api")
+        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
+        .output()
+        .unwrap();
+    assert!(!insecure_api.status.success());
+    assert!(
+        String::from_utf8_lossy(&insecure_api.stderr).contains("HTTPS is required"),
+        "expected HTTPS enforcement error, got: {}",
+        String::from_utf8_lossy(&insecure_api.stderr)
+    );
+
+    let no_modify_home = fixture.base.join("home-no-modify");
+    fs::create_dir_all(&no_modify_home).unwrap();
+    let no_modify = Command::new("sh")
+        .arg(&install_script)
+        .args([
+            "--variant",
+            "slim",
+            "--version",
+            "0.0.1-rc1",
+            "--dir",
+            dir_str,
+            "--no-modify-path",
+        ])
+        .env_clear()
+        .env("PATH", minimal_path)
+        .env("HOME", &no_modify_home)
+        .env("SHELL", "/bin/sh")
+        .env("LH_NON_INTERACTIVE", "1")
+        .env("LH_RELEASE_API_URL", &api_url)
+        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
+        .output()
+        .unwrap();
+    assert!(
+        no_modify.status.success(),
+        "install.sh --no-modify-path failed: {}",
+        String::from_utf8_lossy(&no_modify.stderr)
+    );
+    assert!(!no_modify_home.join(".profile").exists());
+
+    let quoted_home = fixture.base.join("home-quoted");
+    let quoted_bin = fixture.base.join("bin'quoted");
+    fs::create_dir_all(&quoted_home).unwrap();
+    let quoted_bin_str = quoted_bin.to_str().unwrap();
+    let modify = Command::new("sh")
+        .arg(&install_script)
+        .args([
+            "--variant",
+            "slim",
+            "--version",
+            "0.0.1-rc1",
+            "--dir",
+            quoted_bin_str,
+            "--modify-path",
+        ])
+        .env_clear()
+        .env("PATH", minimal_path)
+        .env("HOME", &quoted_home)
+        .env("SHELL", "/bin/sh")
+        .env("LH_NON_INTERACTIVE", "1")
+        .env("LH_RELEASE_API_URL", &api_url)
+        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
+        .output()
+        .unwrap();
+    assert!(
+        modify.status.success(),
+        "install.sh --modify-path failed: {}",
+        String::from_utf8_lossy(&modify.stderr)
+    );
+    let profile_path = quoted_home.join(".profile");
+    let profile_text = fs::read_to_string(&profile_path).unwrap();
+    assert!(profile_text.contains("# >>> lh path >>>"));
+    assert!(profile_text.contains("bin'\\''quoted"));
+    let sourced = Command::new("sh")
+        .args(["-c", ". \"$HOME/.profile\" && command -v lh"])
+        .env_clear()
+        .env("PATH", minimal_path)
+        .env("HOME", &quoted_home)
+        .output()
+        .unwrap();
+    assert!(
+        sourced.status.success(),
+        "sourcing modified .profile failed: {}",
+        String::from_utf8_lossy(&sourced.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&sourced.stdout).trim(),
+        quoted_bin.join("lh").to_str().unwrap()
+    );
 }

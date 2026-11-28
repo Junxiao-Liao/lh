@@ -3,6 +3,8 @@ use std::path::Path;
 use rust_i18n::t;
 use sha2::{Digest, Sha256};
 
+use crate::cli_ui;
+
 use super::{
     strings::{
         CHECK_AVAILABLE, CHECK_UP_TO_DATE, UNINSTALLED, UNINSTALLED_PURGED, UPDATED, UP_TO_DATE,
@@ -325,33 +327,40 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str, asset: &str) -> Result<()
     Ok(())
 }
 
-pub fn format_update_outcome(outcome: &UpdateOutcome, user_data_dir: &Path) -> String {
+pub fn format_update_outcome(
+    outcome: &UpdateOutcome,
+    user_data_dir: &Path,
+    styled: bool,
+) -> String {
     if outcome.check_only {
         if is_up_to_date(&outcome.current_tag, &outcome.target_tag) {
-            return t!(
+            let text = t!(
                 CHECK_UP_TO_DATE,
                 current = outcome.current_tag.as_str(),
                 variant = outcome.variant.as_str()
             )
             .to_string();
+            return cli_ui::format_ok(&text, styled);
         }
-        return t!(
+        let text = t!(
             CHECK_AVAILABLE,
             current = outcome.current_tag.as_str(),
             target = outcome.target_tag.as_str(),
             variant = outcome.variant.as_str()
         )
         .to_string();
+        return cli_ui::format_note(&text, styled);
     }
     if !outcome.updated {
-        return t!(
+        let text = t!(
             UP_TO_DATE,
             current = outcome.current_tag.as_str(),
             variant = outcome.variant.as_str()
         )
         .to_string();
+        return cli_ui::format_ok(&text, styled);
     }
-    t!(
+    let text = t!(
         UPDATED,
         current = outcome.current_tag.as_str(),
         target = outcome.target_tag.as_str(),
@@ -359,21 +368,67 @@ pub fn format_update_outcome(outcome: &UpdateOutcome, user_data_dir: &Path) -> S
         path = outcome.binary_path.display().to_string(),
         state = user_data_dir.display().to_string()
     )
-    .to_string()
+    .to_string();
+    format_first_line_ok(&text, styled)
 }
 
-pub fn format_uninstall_outcome(outcome: &UninstallOutcome) -> String {
+pub fn format_uninstall_plan(
+    binary_path: &Path,
+    user_data_dir: &Path,
+    user_data_bytes: Option<u64>,
+    styled: bool,
+) -> String {
+    let heading = cli_ui::format_heading("Uninstall plan:", styled);
+    let data_status = match user_data_bytes {
+        Some(bytes) => format!(
+            "{} ({})",
+            user_data_dir.display(),
+            cli_ui::format_bytes(bytes)
+        ),
+        None => format!("{} (not present)", user_data_dir.display()),
+    };
+    let lines = [
+        heading,
+        format!("  Binary to remove: {}", binary_path.display()),
+        format!("  User data directory: {data_status} -- kept by default unless confirmed / --remove-data"),
+        "  Project .agents/ directories: untouched".to_owned(),
+    ];
+    lines.join("\n")
+}
+
+pub fn format_uninstall_outcome(outcome: &UninstallOutcome, styled: bool) -> String {
     let key = if outcome.removed_user_data {
         UNINSTALLED_PURGED
     } else {
         UNINSTALLED
     };
-    t!(
+    let base = t!(
         key,
         binary = outcome.removed_binary.display().to_string(),
         state = outcome.user_data_directory.display().to_string()
     )
-    .to_string()
+    .to_string();
+    let mut out = format_first_line_ok(&base, styled);
+    if let Some(bin_dir) = outcome
+        .removed_binary
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+    {
+        let reminder = format!(
+            "If you added {} to PATH in your shell profile, you can remove the \"# >>> lh path >>>\" block.",
+            bin_dir.display()
+        );
+        out.push('\n');
+        out.push_str(&cli_ui::format_note(&reminder, styled));
+    }
+    out
+}
+
+fn format_first_line_ok(text: &str, styled: bool) -> String {
+    match text.split_once('\n') {
+        Some((first, rest)) => format!("{}\n{rest}", cli_ui::format_ok(first, styled)),
+        None => cli_ui::format_ok(text, styled),
+    }
 }
 
 fn hex_encode(bytes: &[u8]) -> String {

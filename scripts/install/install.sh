@@ -8,9 +8,10 @@ DOWNLOAD_BASE="${LH_RELEASE_DOWNLOAD_URL:-https://github.com/$REPO/releases/down
 VERSION="${LH_VERSION:-latest}"
 VARIANT="${LH_VARIANT:-}"
 INSTALL_DIR="${LH_INSTALL_DIR:-$HOME/.local/bin}"
-MODIFY_PATH=0
+MODIFY_PATH="ask"
 NON_INTERACTIVE="${LH_NON_INTERACTIVE:-0}"
 TMP_DIR=""
+STAGED_BIN=""
 
 usage() {
   cat <<'EOF'
@@ -24,7 +25,8 @@ Options:
   --version <tag>           Install a specific release tag (for example 0.0.1-rc1); defaults to latest
   --dir <path>              Destination directory for the lh binary (default: ~/.local/bin)
   --modify-path             Append the install directory to your shell profile if missing
-  -y, --yes                 Do not prompt interactively; choose default variant automatically
+  --no-modify-path          Do not modify your shell profile even when interactive
+  -y, --yes                 Do not prompt interactively; choose default variant and skip PATH edit
   -h, --help                Show this help message
 
 Environment:
@@ -38,6 +40,9 @@ EOF
 }
 
 cleanup() {
+  if [ -n "$STAGED_BIN" ] && [ -e "$STAGED_BIN" ]; then
+    rm -f "$STAGED_BIN"
+  fi
   if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
     rm -rf "$TMP_DIR"
   fi
@@ -48,6 +53,60 @@ trap cleanup EXIT INT TERM
 fail() {
   printf 'lh install: %s\n' "$1" >&2
   exit 1
+}
+
+validate_install_dir() {
+  dir="$1"
+  [ -n "$dir" ] || fail "install directory must not be empty"
+  nl="$(printf '\n_')"
+  nl="${nl%_}"
+  cr="$(printf '\r')"
+  case "$dir" in
+    *"$nl"*|*"$cr"*) fail "install directory must not contain newline or carriage return characters" ;;
+  esac
+}
+
+validate_tag() {
+  tag="$1"
+  [ -n "$tag" ] || fail "release tag must not be empty"
+  case "$tag" in
+    -*|.*|*..*|*[!A-Za-z0-9._-]*) fail "invalid release tag: $tag" ;;
+  esac
+}
+
+validate_url() {
+  url="$1"
+  case "$url" in
+    https://?*)
+      URL_SCHEME="https"
+      ;;
+    http://127.0.0.1:*|http://127.0.0.1/*|http://127.0.0.1|\
+    http://localhost:*|http://localhost/*|http://localhost|\
+    'http://[::1]:'*|'http://[::1]/'*|'http://[::1]')
+      URL_SCHEME="http-local"
+      ;;
+    *)
+      fail "refusing insecure or unsupported URL: $url (HTTPS is required)"
+      ;;
+  esac
+}
+
+escape_single_quotes() {
+  rest="$1"
+  out=""
+  while :; do
+    case "$rest" in
+      *"'"*)
+        out="${out}${rest%%"'"*}'\\''"
+        rest="${rest#*"'"}"
+        ;;
+      *)
+        out="${out}${rest}"
+        break
+        ;;
+    esac
+  done
+  printf '%s' "$out"
 }
 
 parse_args() {
@@ -81,7 +140,11 @@ parse_args() {
         shift
         ;;
       --modify-path)
-        MODIFY_PATH=1
+        MODIFY_PATH="yes"
+        shift
+        ;;
+      --no-modify-path)
+        MODIFY_PATH="no"
         shift
         ;;
       -y|--yes|--non-interactive)
@@ -101,26 +164,111 @@ parse_args() {
 
 download_text() {
   url="$1"
+  validate_url "$url"
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL -H "Accept: application/vnd.github+json" -H "User-Agent: lh-installer" "$url"
+    if [ "$URL_SCHEME" = "https" ]; then
+      curl -fsSL --proto '=https' --tlsv1.2 -H "Accept: application/vnd.github+json" -H "User-Agent: lh-installer" "$url"
+    else
+      curl -fsSL -H "Accept: application/vnd.github+json" -H "User-Agent: lh-installer" "$url"
+    fi
     return
   fi
   if command -v wget >/dev/null 2>&1; then
-    wget -qO - --header="Accept: application/vnd.github+json" --header="User-Agent: lh-installer" "$url"
+    if [ "$URL_SCHEME" = "https" ]; then
+      wget -qO - --https-only --secure-protocol=TLSv1_2 --header="Accept: application/vnd.github+json" --header="User-Agent: lh-installer" "$url"
+    else
+      wget -qO - --header="Accept: application/vnd.github+json" --header="User-Agent: lh-installer" "$url"
+    fi
     return
   fi
   fail "curl or wget is required to download lh"
 }
 
+probe_content_length() {
+  url="$1"
+  validate_url "$url"
+  headers=""
+  if command -v curl >/dev/null 2>&1; then
+    if [ "$URL_SCHEME" = "https" ]; then
+      headers="$(curl -fsSLI --proto '=https' --tlsv1.2 -H "User-Agent: lh-installer" "$url" 2>/dev/null || true)"
+    else
+      headers="$(curl -fsSLI -H "User-Agent: lh-installer" "$url" 2>/dev/null || true)"
+    fi
+  elif command -v wget >/dev/null 2>&1; then
+    if [ "$URL_SCHEME" = "https" ]; then
+      headers="$(wget --spider -S --https-only --secure-protocol=TLSv1_2 --header="User-Agent: lh-installer" "$url" 2>&1 || true)"
+    else
+      headers="$(wget --spider -S --header="User-Agent: lh-installer" "$url" 2>&1 || true)"
+    fi
+  fi
+  [ -n "$headers" ] || return 0
+  printf '%s\n' "$headers" | awk '
+    {
+      line = tolower($0)
+      sub(/^[ \t]+/, "", line)
+      if (line ~ /^content-length:[ \t]*[0-9]+/) {
+        sub(/^content-length:[ \t]*/, "", line)
+        sub(/[^0-9].*$/, "", line)
+        val = line
+      }
+    }
+    END {
+      if (val != "") print val
+    }
+  '
+}
+
+format_bytes() {
+  bytes="$1"
+  case "$bytes" in
+    ""|*[!0-9]*) return 0 ;;
+  esac
+  awk -v b="$bytes" 'BEGIN {
+    if (b >= 1048576) {
+      printf "%.1f MB", b / 1048576
+    } else if (b >= 1024) {
+      printf "%.0f KB", b / 1024
+    } else {
+      printf "%d B", b
+    }
+  }'
+}
+
 download_file() {
   url="$1"
   output="$2"
+  use_progress="${3:-0}"
+  validate_url "$url"
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL -H "User-Agent: lh-installer" "$url" -o "$output"
+    if [ "$use_progress" = "1" ] && [ -t 2 ] && [ "$NON_INTERACTIVE" != "1" ]; then
+      if [ "$URL_SCHEME" = "https" ]; then
+        curl -fSL --progress-bar --proto '=https' --tlsv1.2 -H "User-Agent: lh-installer" "$url" -o "$output"
+      else
+        curl -fSL --progress-bar -H "User-Agent: lh-installer" "$url" -o "$output"
+      fi
+    else
+      if [ "$URL_SCHEME" = "https" ]; then
+        curl -fsSL --proto '=https' --tlsv1.2 -H "User-Agent: lh-installer" "$url" -o "$output"
+      else
+        curl -fsSL -H "User-Agent: lh-installer" "$url" -o "$output"
+      fi
+    fi
     return
   fi
   if command -v wget >/dev/null 2>&1; then
-    wget -qO "$output" --header="User-Agent: lh-installer" "$url"
+    if [ "$use_progress" = "1" ] && [ -t 2 ] && [ "$NON_INTERACTIVE" != "1" ] && wget --help 2>&1 | grep -F -- '--show-progress' >/dev/null 2>&1; then
+      if [ "$URL_SCHEME" = "https" ]; then
+        wget --show-progress -qO "$output" --https-only --secure-protocol=TLSv1_2 --header="User-Agent: lh-installer" "$url"
+      else
+        wget --show-progress -qO "$output" --header="User-Agent: lh-installer" "$url"
+      fi
+    else
+      if [ "$URL_SCHEME" = "https" ]; then
+        wget -qO "$output" --https-only --secure-protocol=TLSv1_2 --header="User-Agent: lh-installer" "$url"
+      else
+        wget -qO "$output" --header="User-Agent: lh-installer" "$url"
+      fi
+    fi
     return
   fi
   fail "curl or wget is required to download lh"
@@ -190,12 +338,24 @@ choose_variant() {
 resolve_tag() {
   if [ "$VERSION" != "latest" ] && [ -n "$VERSION" ]; then
     TAG="$VERSION"
+    validate_tag "$TAG"
     return
   fi
 
   metadata="$(download_text "$API_BASE/latest")" || fail "failed to fetch latest release metadata from $API_BASE/latest"
-  TAG="$(printf '%s' "$metadata" | tr '\n' ' ' | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  TAG="$(printf '%s' "$metadata" | tr '\n\r' '  ' | awk '
+    {
+      if (match($0, /"tag_name"[ \t]*:[ \t]*"[^"]*"/)) {
+        s = substr($0, RSTART, RLENGTH)
+        sub(/^"tag_name"[ \t]*:[ \t]*"/, "", s)
+        sub(/"$/, "", s)
+        print s
+        exit
+      }
+    }
+  ')"
   [ -n "$TAG" ] || fail "could not determine latest release tag from $API_BASE/latest"
+  validate_tag "$TAG"
 }
 
 sha256_file() {
@@ -235,20 +395,32 @@ verify_checksum() {
   fi
 }
 
-append_path_profile() {
-  install_dir="$1"
+detect_shell_profile() {
   shell_name="$(basename "${SHELL:-sh}")"
   case "$shell_name" in
-    zsh) profile="$HOME/.zshrc" ;;
+    zsh) printf '%s\n' "$HOME/.zshrc" ;;
     bash)
       if [ -f "$HOME/.bashrc" ]; then
-        profile="$HOME/.bashrc"
+        printf '%s\n' "$HOME/.bashrc"
       else
-        profile="$HOME/.bash_profile"
+        printf '%s\n' "$HOME/.bash_profile"
       fi
       ;;
-    *) profile="$HOME/.profile" ;;
+    *) printf '%s\n' "$HOME/.profile" ;;
   esac
+}
+
+print_manual_path_hint() {
+  install_dir="$1"
+  escaped_dir="$(escape_single_quotes "$install_dir")"
+  printf 'Add %s to PATH to run lh directly:\n' "$install_dir"
+  printf "  export PATH='%s':\"\$PATH\"\n" "$escaped_dir"
+}
+
+append_path_profile() {
+  install_dir="$1"
+  profile="$2"
+  escaped_dir="$(escape_single_quotes "$install_dir")"
 
   marker_begin="# >>> lh path >>>"
   marker_end="# <<< lh path <<<"
@@ -259,17 +431,54 @@ append_path_profile() {
 
   {
     printf '\n%s\n' "$marker_begin"
-    printf 'export PATH="%s:$PATH"\n' "$install_dir"
+    printf "export PATH='%s':\"\$PATH\"\n" "$escaped_dir"
     printf '%s\n' "$marker_end"
   } >>"$profile"
   printf 'Updated shell profile: %s\n' "$profile"
 }
 
+configure_path() {
+  install_dir="$1"
+  case ":${PATH:-}:" in
+    *":$install_dir:"*) return 0 ;;
+  esac
+
+  profile="$(detect_shell_profile)"
+  case "$MODIFY_PATH" in
+    yes)
+      append_path_profile "$install_dir" "$profile"
+      ;;
+    no)
+      print_manual_path_hint "$install_dir"
+      ;;
+    ask)
+      if [ "$NON_INTERACTIVE" != "1" ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
+        printf 'Add %s to your PATH in %s? [Y/n] ' "$install_dir" "$profile" >/dev/tty
+        if IFS= read -r path_choice </dev/tty; then
+          case "$path_choice" in
+            ""|y|Y|yes|YES)
+              append_path_profile "$install_dir" "$profile"
+              ;;
+            *)
+              print_manual_path_hint "$install_dir"
+              ;;
+          esac
+          return 0
+        fi
+      fi
+      print_manual_path_hint "$install_dir"
+      ;;
+  esac
+}
+
 main() {
   parse_args "$@"
+  validate_install_dir "$INSTALL_DIR"
   command -v tar >/dev/null 2>&1 || fail "tar is required to extract the release archive"
   detect_platform
   choose_variant
+
+  printf '[1/4] Resolving release version...\n'
   resolve_tag
 
   asset="lh-${VARIANT}-${TARGET}.tar.gz"
@@ -282,37 +491,45 @@ main() {
   extract_dir="$TMP_DIR/extract"
   mkdir -p "$extract_dir"
 
-  printf 'Downloading lh %s (%s, %s)...\n' "$TAG" "$VARIANT" "$TARGET"
-  download_file "$sums_url" "$sums_path" || fail "failed to download $sums_url"
-  download_file "$asset_url" "$archive_path" || fail "failed to download $asset_url"
+  size_bytes="$(probe_content_length "$asset_url")"
+  size_label="$(format_bytes "$size_bytes")"
+  if [ -n "$size_label" ]; then
+    printf '[2/4] Downloading lh %s (%s, %s)...\n' "$TAG" "$VARIANT" "$size_label"
+  else
+    printf '[2/4] Downloading lh %s (%s)...\n' "$TAG" "$VARIANT"
+  fi
+  download_file "$sums_url" "$sums_path" 0 || fail "failed to download $sums_url"
+  download_file "$asset_url" "$archive_path" 1 || fail "failed to download $asset_url"
+
+  printf '[3/4] Verifying SHA-256 checksum...\n'
   verify_checksum "$sums_path" "$asset" "$archive_path"
 
+  printf '[4/4] Installing binary and official extensions...\n'
   tar -xzf "$archive_path" -C "$extract_dir" || fail "failed to extract $asset"
   [ -f "$extract_dir/lh" ] && [ ! -L "$extract_dir/lh" ] || fail "archive $asset did not contain a regular lh binary"
 
   mkdir -p "$INSTALL_DIR"
-  staged="$INSTALL_DIR/.lh.new.$$"
+  STAGED_BIN="$(mktemp "$INSTALL_DIR/.lh.new.XXXXXX")"
   dest="$INSTALL_DIR/lh"
-  cp "$extract_dir/lh" "$staged"
-  chmod 755 "$staged"
-  mv -f "$staged" "$dest"
+  cp "$extract_dir/lh" "$STAGED_BIN"
+  chmod 755 "$STAGED_BIN"
+  mv -f "$STAGED_BIN" "$dest"
+  STAGED_BIN=""
 
   printf 'Installed binary: %s\n' "$dest"
   printf 'Release: %s (%s)\n' "$TAG" "$VARIANT"
   printf 'Preserved user state: %s\n' "$HOME/.local/share/lh"
-  "$dest" install official >/dev/null 2>&1 || true
+  printf 'Initializing official extensions...\n'
+  if ! official_out="$("$dest" install official 2>&1)"; then
+    printf 'lh install: warning: `lh install official` failed (non-fatal):\n' >&2
+    if [ -n "$official_out" ]; then
+      printf '%s\n' "$official_out" >&2
+    fi
+  elif [ -n "$official_out" ]; then
+    printf '%s\n' "$official_out"
+  fi
 
-  case ":${PATH:-}:" in
-    *":$INSTALL_DIR:"*) ;;
-    *)
-      if [ "$MODIFY_PATH" = "1" ]; then
-        append_path_profile "$INSTALL_DIR"
-      else
-        printf 'Add %s to PATH to run lh directly:\n' "$INSTALL_DIR"
-        printf '  export PATH="%s:$PATH"\n' "$INSTALL_DIR"
-      fi
-      ;;
-  esac
+  configure_path "$INSTALL_DIR"
 
   printf 'Update later with `lh update`; remove binary with `lh uninstall`.\n'
 }

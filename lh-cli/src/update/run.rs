@@ -1,22 +1,26 @@
 use std::{
     io::{IsTerminal, Write},
     path::Path,
+    time::{Duration, Instant},
 };
 
 use lh_core::user_data_directory;
 
+use crate::cli_ui;
+
 use super::{
     archive::extract_binary,
     fetch::{
-        fetch_archive, fetch_checksums, fetch_latest_release_metadata, fetch_tag_release_metadata,
+        fetch_archive_with_progress, fetch_checksums, fetch_latest_release_metadata,
+        fetch_tag_release_metadata,
     },
     plan::{
         ReleaseEndpoints, asset_name, find_expected_checksum, format_uninstall_outcome,
-        format_update_outcome, is_up_to_date, platform_target, same_release, validate_tag,
-        verify_sha256,
+        format_uninstall_plan, format_update_outcome, is_up_to_date, platform_target,
+        same_release, validate_tag, verify_sha256,
     },
     replace::{
-        remove_executable, remove_user_data_directory, replace_executable,
+        directory_size_bytes, remove_executable, remove_user_data_directory, replace_executable,
         resolve_target_executable,
     },
     types::{
@@ -24,6 +28,8 @@ use super::{
         current_variant, current_version,
     },
 };
+
+const PROGRESS_REDRAW_INTERVAL: Duration = Duration::from_millis(50);
 
 pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, UpdateError> {
     let variant = current_variant();
@@ -33,11 +39,23 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
         std::env::var("LH_RELEASE_API_URL").ok().as_deref(),
         std::env::var("LH_RELEASE_DOWNLOAD_URL").ok().as_deref(),
     );
+    let stderr_is_tty = std::io::stderr().is_terminal();
+    let stderr_styled = cli_ui::colors_enabled(stderr_is_tty);
+    let stdout_styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
 
     let requested_tag = match &options.version {
         Some(raw) => Some(validate_tag(raw)?),
         None => None,
     };
+    let check_label = match requested_tag.as_deref() {
+        Some(tag) => format!("Checking release {tag}"),
+        None => "Checking latest release".to_owned(),
+    };
+    let total_stages = if options.check_only { 1 } else { 4 };
+    eprintln!(
+        "{}",
+        cli_ui::format_stage(1, total_stages, &check_label, stderr_styled)
+    );
     let metadata = match requested_tag.as_deref() {
         Some(tag) => fetch_tag_release_metadata(&endpoints.tag_metadata_url(tag))?,
         None => fetch_latest_release_metadata(&endpoints.releases_url())?,
@@ -61,17 +79,69 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
             updated: false,
             check_only: options.check_only,
         };
-        return Ok(format_update_outcome(&outcome, &user_data_dir));
+        return Ok(format_update_outcome(
+            &outcome,
+            &user_data_dir,
+            stdout_styled,
+        ));
     }
 
     let asset = asset_name(variant, target);
-    eprintln!("Downloading {asset} ({target_tag})...");
     let checksums_text = fetch_checksums(&endpoints.checksums_url(&target_tag))?;
     let expected_sha256 = find_expected_checksum(&checksums_text, &asset)?;
-    let archive_bytes = fetch_archive(&endpoints.asset_url(&target_tag, &asset))?;
-    eprintln!("Verifying SHA256 checksum ({} bytes)...", archive_bytes.len());
+
+    let mut announced = false;
+    let mut printed_progress = false;
+    let mut last_draw: Option<Instant> = None;
+    let archive_result = fetch_archive_with_progress(
+        &endpoints.asset_url(&target_tag, &asset),
+        &mut |downloaded, total| {
+            if !announced {
+                announced = true;
+                let label = match total {
+                    Some(bytes) => format!(
+                        "Downloading lh {target_tag} ({}, {})",
+                        variant.as_str(),
+                        cli_ui::format_bytes(bytes)
+                    ),
+                    None => format!("Downloading lh {target_tag} ({})", variant.as_str()),
+                };
+                eprintln!("{}", cli_ui::format_stage(2, 4, &label, stderr_styled));
+            }
+            if !stderr_is_tty {
+                return;
+            }
+            let finished = total.is_some_and(|total_bytes| downloaded >= total_bytes);
+            let due = last_draw
+                .is_none_or(|previous| previous.elapsed() >= PROGRESS_REDRAW_INTERVAL);
+            if finished || due {
+                let bar = cli_ui::format_progress_bar(downloaded, total, 24, stderr_styled);
+                if stderr_styled {
+                    eprint!("\r\x1b[K  {bar}");
+                } else {
+                    eprint!("\r  {bar}   ");
+                }
+                let _ = std::io::stderr().flush();
+                printed_progress = true;
+                last_draw = Some(Instant::now());
+            }
+        },
+    );
+    if printed_progress {
+        eprintln!();
+    }
+    let archive_bytes = archive_result?;
+
+    eprintln!(
+        "{}",
+        cli_ui::format_stage(3, 4, "Verifying SHA-256 checksum", stderr_styled)
+    );
     verify_sha256(&archive_bytes, &expected_sha256, &asset)?;
 
+    eprintln!(
+        "{}",
+        cli_ui::format_stage(4, 4, "Replacing binary", stderr_styled)
+    );
     let binary_bytes = extract_binary(&archive_bytes, target.format, target.binary_name)?;
     replace_executable(&binary_path, &binary_bytes)?;
 
@@ -83,26 +153,43 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
         updated: true,
         check_only: false,
     };
-    Ok(format_update_outcome(&outcome, &user_data_dir))
+    Ok(format_update_outcome(
+        &outcome,
+        &user_data_dir,
+        stdout_styled,
+    ))
 }
 
 pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, UpdateError> {
     let binary_path = resolve_target_executable()?;
     let user_data_dir = user_data_directory(home);
     let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
-    if !options.yes
-        && interactive
-        && !prompt_yes_no(&format!("Remove binary {}? [y/N] ", binary_path.display()))
-    {
-        return Ok("uninstall canceled; binary unchanged".to_owned());
+    let stderr_styled = cli_ui::colors_enabled(std::io::stderr().is_terminal());
+    let stdout_styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
+    let user_data_bytes = user_data_dir
+        .exists()
+        .then(|| directory_size_bytes(&user_data_dir));
+
+    if !options.yes && interactive {
+        eprintln!(
+            "{}",
+            format_uninstall_plan(&binary_path, &user_data_dir, user_data_bytes, stderr_styled)
+        );
+        if !prompt_yes_no(&format!("Remove binary {}? [y/N] ", binary_path.display())) {
+            return Ok("uninstall canceled; binary unchanged".to_owned());
+        }
     }
     let remove_data = if options.remove_data {
         true
-    } else if !options.yes && interactive && user_data_dir.exists() {
-        prompt_yes_no(&format!(
-            "Also remove user-space files in {} (config, credentials, extensions, cache)? [y/N] ",
-            user_data_dir.display()
-        ))
+    } else if !options.yes && interactive {
+        match user_data_bytes {
+            Some(bytes) => prompt_yes_no(&format!(
+                "Also remove user data in {} ({})? [y/N] ",
+                user_data_dir.display(),
+                cli_ui::format_bytes(bytes)
+            )),
+            None => false,
+        }
     } else {
         false
     };
@@ -117,7 +204,7 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
         user_data_directory: user_data_dir,
         removed_user_data,
     };
-    Ok(format_uninstall_outcome(&outcome))
+    Ok(format_uninstall_outcome(&outcome, stdout_styled))
 }
 
 fn prompt_yes_no(prompt: &str) -> bool {

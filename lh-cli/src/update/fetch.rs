@@ -82,8 +82,11 @@ pub fn fetch_checksums(url: &str) -> Result<String, UpdateError> {
         .map_err(UpdateError::Download)
 }
 
-pub fn fetch_archive(url: &str) -> Result<Vec<u8>, UpdateError> {
-    http_get_bytes(url, DOWNLOAD_TIMEOUT_SECS, MAX_ARCHIVE_BYTES, None)
+pub fn fetch_archive_with_progress<F>(url: &str, on_progress: &mut F) -> Result<Vec<u8>, UpdateError>
+where
+    F: FnMut(u64, Option<u64>),
+{
+    http_get_bytes(url, DOWNLOAD_TIMEOUT_SECS, MAX_ARCHIVE_BYTES, None, Some(on_progress))
         .map_err(UpdateError::Download)
 }
 
@@ -93,7 +96,7 @@ fn http_get_text(
     max_bytes: usize,
     accept: Option<&str>,
 ) -> Result<String, String> {
-    let bytes = http_get_bytes(url, timeout_secs, max_bytes, accept)?;
+    let bytes = http_get_bytes(url, timeout_secs, max_bytes, accept, None)?;
     String::from_utf8(bytes).map_err(|error| format!("{url}: invalid UTF-8 response: {error}"))
 }
 
@@ -102,6 +105,7 @@ fn http_get_bytes(
     timeout_secs: u64,
     max_bytes: usize,
     accept: Option<&str>,
+    mut on_progress: Option<&mut dyn FnMut(u64, Option<u64>)>,
 ) -> Result<Vec<u8>, String> {
     let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
@@ -120,6 +124,15 @@ fn http_get_bytes(
     if !(200..300).contains(&status) {
         return Err(format!("{url}: HTTP {status}"));
     }
+    let total_bytes = response
+        .headers()
+        .get("content-length")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|text| text.trim().parse::<u64>().ok())
+        .filter(|&value| value > 0);
+    if let Some(callback) = on_progress.as_deref_mut() {
+        callback(0, total_bytes);
+    }
     let mut reader = response.into_body().into_reader();
     let mut out = Vec::new();
     let mut chunk = [0u8; 16 * 1024];
@@ -136,6 +149,9 @@ fn http_get_bytes(
             ));
         }
         out.extend_from_slice(&chunk[..count]);
+        if let Some(callback) = on_progress.as_deref_mut() {
+            callback(out.len() as u64, total_bytes);
+        }
     }
     Ok(out)
 }

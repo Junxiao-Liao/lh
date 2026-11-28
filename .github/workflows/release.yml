@@ -4,6 +4,14 @@ on:
   push:
     branches: ['release*', 'release/**']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and publish (required for manual dispatch, e.g. 0.0.1-rc5)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -83,21 +91,21 @@ jobs:
             variant: slim
             archive: zip
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: matrix.phase == 'verify'
         with:
           components: clippy
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: matrix.phase == 'build'
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: matrix.variant == 'bundled'
         with:
           path: ~/.microsandbox
           key: microsandbox-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             microsandbox-${{ matrix.target }}-
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.cache_prefix }}-${{ matrix.variant }}-${{ matrix.target }}
           cache-on-failure: true
@@ -121,19 +129,32 @@ jobs:
       - name: Set release version
         if: matrix.phase == 'build'
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          raw="${GITHUB_REF_NAME#release/}"
-          raw="${raw#release-}"
-          if [ "$raw" = "release" ] || [ -z "$raw" ]; then
-            tag="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
-          elif [ "$raw" != "$GITHUB_REF_NAME" ]; then
-            tag="$raw"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$INPUT_TAG"
           else
-            tag=""
+            raw="${GITHUB_REF_NAME#release/}"
+            raw="${raw#release-}"
+            if [ "$raw" = "release" ] || [ -z "$raw" ]; then
+              tag="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+            elif [ "$raw" != "$GITHUB_REF_NAME" ]; then
+              tag="$raw"
+            else
+              tag=""
+            fi
           fi
-          if [ -n "$tag" ]; then
-            echo "LH_RELEASE_VERSION=$tag" >> "$GITHUB_ENV"
+          if [ -z "$tag" ]; then
+            echo "Release tag is empty" >&2
+            exit 1
           fi
+          if [[ ! "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || [[ "$tag" == *".."* ]] || [ "$tag" = "main" ] || [ "$tag" = "master" ] || [ "$tag" = "HEAD" ]; then
+            echo "Invalid release tag: $tag" >&2
+            exit 1
+          fi
+          echo "LH_RELEASE_VERSION=$tag" >> "$GITHUB_ENV"
       - name: Build release binary
         if: matrix.phase == 'build'
         run: cargo build --locked --release -p lh-cli --features ${{ matrix.variant }}
@@ -149,7 +170,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path target/release/lh.exe -DestinationPath "dist/lh-${{ matrix.variant }}-${{ matrix.target }}.zip" -Force
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.phase == 'build'
         with:
           name: lh-${{ matrix.variant }}-${{ matrix.target }}
@@ -161,31 +182,57 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
+      - name: Prepare release artifacts and validate tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$INPUT_TAG"
+          else
+            raw="${GITHUB_REF_NAME#release/}"
+            raw="${raw#release-}"
+            if [ "$raw" = "release" ] || [ -z "$raw" ]; then
+              tag="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+            elif [ "$raw" != "$GITHUB_REF_NAME" ]; then
+              tag="$raw"
+            else
+              tag=""
+            fi
+          fi
+          if [ -z "$tag" ]; then
+            echo "Release tag is empty" >&2
+            exit 1
+          fi
+          if [[ ! "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || [[ "$tag" == *".."* ]] || [ "$tag" = "main" ] || [ "$tag" = "master" ] || [ "$tag" = "HEAD" ]; then
+            echo "Invalid release tag: $tag" >&2
+            exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; refusing to overwrite an immutable release" >&2
+            exit 1
+          fi
+          cp scripts/install/install.sh scripts/install/install.ps1 dist/
+          (cd dist && sha256sum lh-* install.sh install.ps1 | sort -k2 > SHA256SUMS.txt)
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'dist/*'
       - name: Publish GitHub release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd dist && sha256sum lh-* | sort -k2 > SHA256SUMS.txt)
-          cp scripts/install/install.sh scripts/install/install.ps1 dist/
-          raw="${GITHUB_REF_NAME#release/}"
-          raw="${raw#release-}"
-          if [ "$raw" = "release" ] || [ -z "$raw" ]; then
-            version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
-            tag="${version}"
-          else
-            tag="$raw"
-          fi
-          notes_ref="${GITHUB_REF_NAME:-$tag}"
-          notes="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$notes_ref" -f target_commitish="$GITHUB_SHA" --jq .body)"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/* --clobber
-            gh release edit "$tag" --draft=false --latest --notes "$notes" --target "$GITHUB_SHA"
-          else
-            gh release create "$tag" dist/* --latest --title "$tag" --notes "$notes" --target "$GITHUB_SHA"
-          fi
+          notes="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" -f tag_name="$RELEASE_TAG" -f target_commitish="$GITHUB_SHA" --jq .body)"
+          gh release create "$RELEASE_TAG" dist/* --latest --title "$RELEASE_TAG" --notes "$notes" --target "$GITHUB_SHA"

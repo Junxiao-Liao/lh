@@ -1,6 +1,8 @@
-use std::{fs, path::Path};
+use std::{fs, io::IsTerminal, path::Path};
 
 use lh_core::InstallScope;
+
+use crate::cli_ui;
 
 pub struct OfficialExtension {
     pub name: &'static str,
@@ -105,15 +107,17 @@ pub fn install_official(
             vec![found]
         }
     };
+    let styled = cli_ui::colors_enabled(std::io::stdout().is_terminal());
     let mut lines = Vec::new();
     for extension in selected {
         let dir = target_root.join(extension.name);
         write_extension_files(&dir, extension)?;
-        lines.push(format!(
+        let line = format!(
             "installed official extension {} -> {}",
             extension.name,
             dir.display()
-        ));
+        );
+        lines.push(cli_ui::format_ok(&line, styled));
     }
     if scope == InstallScope::User {
         let data_dir = lh_core::user_data_directory(home);
