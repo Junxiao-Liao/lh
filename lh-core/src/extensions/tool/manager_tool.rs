@@ -139,7 +139,7 @@ impl Tool for ExtensionManagerTool {
             "entry_content".to_owned(),
             json!({
                 "type": "string",
-                "description": "Full Lua source contents for the manifest's entry file in create."
+                "description": "Full Lua source contents for the manifest's entry file in create (required when the manifest sets entry; omitted for TOML-only extensions)."
             }),
         );
         properties.insert(
@@ -325,9 +325,6 @@ impl ExtensionManagerTool {
         let Some(manifest_text) = args.get("manifest").and_then(Value::as_str) else {
             return rejected(call, "create requires manifest (extension.toml text)".to_owned());
         };
-        let Some(entry_content) = args.get("entry_content").and_then(Value::as_str) else {
-            return rejected(call, "create requires entry_content (Lua source text)".to_owned());
-        };
         let parsed_manifest = match manifest::parse(manifest_text) {
             Ok(parsed) => parsed,
             Err(error) => return rejected(call, format!("invalid manifest: {error}")),
@@ -347,9 +344,34 @@ impl ExtensionManagerTool {
                 format!("project extension {name} may not declare a provider"),
             );
         }
-        if let Err(message) = validate_relative_path(&parsed_manifest.entry) {
-            return rejected(call, message);
-        }
+        let entry_to_write = match &parsed_manifest.entry {
+            Some(entry_rel) => {
+                let Some(entry_content) = args.get("entry_content").and_then(Value::as_str) else {
+                    return rejected(
+                        call,
+                        "create requires entry_content (Lua source text) when manifest sets entry"
+                            .to_owned(),
+                    );
+                };
+                if let Err(message) = validate_relative_path(entry_rel) {
+                    return rejected(call, message);
+                }
+                Some((entry_rel.as_str(), entry_content))
+            }
+            None => {
+                if let Some(val) = args.get("entry_content")
+                    && !val.is_null()
+                    && val.as_str().is_none_or(|text| !text.is_empty())
+                {
+                    return rejected(
+                        call,
+                        "entry_content must be omitted for TOML-only extensions without entry"
+                            .to_owned(),
+                    );
+                }
+                None
+            }
+        };
         let mut extra_files: Vec<(String, String)> = Vec::new();
         if let Some(files_val) = args.get("files") {
             let Some(map) = files_val.as_object() else {
@@ -405,11 +427,13 @@ impl ExtensionManagerTool {
         let write_result = (|| -> Result<(), String> {
             fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
             fs::write(staging.join("extension.toml"), manifest_text).map_err(|e| e.to_string())?;
-            let entry_path = staging.join(&parsed_manifest.entry);
-            if let Some(parent) = entry_path.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            if let Some((entry_rel, entry_content)) = entry_to_write {
+                let entry_path = staging.join(entry_rel);
+                if let Some(parent) = entry_path.parent() {
+                    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                fs::write(&entry_path, entry_content).map_err(|e| e.to_string())?;
             }
-            fs::write(&entry_path, entry_content).map_err(|e| e.to_string())?;
             for (rel, text) in &extra_files {
                 let path = staging.join(rel);
                 if let Some(parent) = path.parent() {

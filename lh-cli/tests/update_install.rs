@@ -179,8 +179,15 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
-#[cfg(unix)]
 fn build_archive(payload: &[u8], _temp_dir: &Path) -> Vec<u8> {
+    if cfg!(windows) {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        writer
+            .start_file("lh.exe", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(payload).unwrap();
+        return writer.finish().unwrap().into_inner();
+    }
     let mut tar_bytes = Vec::new();
     {
         let mut builder = tar::Builder::new(&mut tar_bytes);
@@ -194,28 +201,6 @@ fn build_archive(payload: &[u8], _temp_dir: &Path) -> Vec<u8> {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     encoder.write_all(&tar_bytes).unwrap();
     encoder.finish().unwrap()
-}
-
-#[cfg(windows)]
-fn build_archive(payload: &[u8], temp_dir: &Path) -> Vec<u8> {
-    let exe = temp_dir.join("lh.exe");
-    let zip = temp_dir.join("pkg.zip");
-    fs::write(&exe, payload).unwrap();
-    let script = format!(
-        "Compress-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-        exe.display().to_string().replace('\'', "''"),
-        zip.display().to_string().replace('\'', "''")
-    );
-    let out = Command::new("pwsh")
-        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "Compress-Archive failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    fs::read(&zip).unwrap()
 }
 
 fn target_binary_name() -> &'static str {
@@ -335,7 +320,7 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
     let applied_out = String::from_utf8_lossy(&applied.stdout);
     let applied_err = String::from_utf8_lossy(&applied.stderr);
     assert!(applied_out.contains("9.9.9") && applied_out.contains(current_variant()));
-    for stage in ["[1/4]", "[2/4]", "[3/4]", "[4/4]"] {
+    for stage in ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"] {
         assert!(
             applied_err.contains(stage),
             "expected {stage} stage on update stderr, got:\n{applied_err}"
@@ -566,4 +551,175 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
         String::from_utf8_lossy(&sourced.stdout).trim(),
         quoted_bin.join("lh").to_str().unwrap()
     );
+}
+
+fn seed_legacy_agy(ext_dir: &Path) {
+    let agy_dir = ext_dir.join("agy");
+    fs::create_dir_all(&agy_dir).unwrap();
+    fs::write(
+        agy_dir.join("extension.toml"),
+        concat!(
+            "name = \"agy\"\n",
+            "version = \"0.1.0\"\n",
+            "description = \"Antigravity CLI coding agent over ACP\"\n",
+            "entry = \"main.lua\"\n",
+            "primitives = []\n",
+            "kinds = []\n",
+            "\n",
+            "[acp_agent]\n",
+            "name = \"agy\"\n",
+            "command = \"agy\"\n",
+            "args = [\"acp\"]\n",
+            "description = \"Antigravity CLI coding agent over ACP\"\n",
+            "install_hint = \"Install agy CLI so `agy acp` is on PATH\"\n",
+            "default_enabled = false\n",
+        ),
+    )
+    .unwrap();
+    fs::write(agy_dir.join("main.lua"), "return {}\n").unwrap();
+}
+
+#[test]
+fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
+    let fixture_a = UpdateFixture::new("official-current");
+    let data_dir_a = lh_core::user_data_directory(&fixture_a.home);
+    let ext_dir_a = data_dir_a.join("extensions");
+    fs::create_dir_all(&ext_dir_a).unwrap();
+    let sentinel_a = data_dir_a.join(".official-extensions-seeded");
+    fs::write(&sentinel_a, "1\nclaude\nagy\n").unwrap();
+    seed_legacy_agy(&ext_dir_a);
+    let openai_dir = ext_dir_a.join("openai");
+    fs::create_dir_all(&openai_dir).unwrap();
+    let edited_openai = concat!(
+        "name = \"openai\"\n",
+        "version = \"0.1.0\"\n",
+        "description = \"Custom local OpenAI description\"\n",
+        "primitives = []\n",
+        "kinds = []\n",
+    );
+    fs::write(openai_dir.join("extension.toml"), edited_openai).unwrap();
+
+    let current_ver = env!("CARGO_PKG_VERSION");
+    let mut routes_a = HashMap::new();
+    routes_a.insert(
+        "/api".to_owned(),
+        (
+            200,
+            format!(
+                r#"[{{"tag_name":"{current_ver}","draft":false,"published_at":"2026-11-29T01:00:00Z"}}]"#
+            )
+            .into_bytes(),
+        ),
+    );
+    let server_a = StubReleaseServer::start(routes_a);
+    let api_url_a = format!("{}/api", server_a.base_url);
+    let dl_url_a = format!("{}/dl", server_a.base_url);
+    let target_bin_a = fixture_a.bin_dir.join(target_binary_name());
+    fs::write(&target_bin_a, b"current-lh-binary").unwrap();
+
+    let check = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["update", "--check"])
+        .env("HOME", &fixture_a.home)
+        .env("LH_RELEASE_API_URL", &api_url_a)
+        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url_a)
+        .env("LH_UPDATE_TARGET_BIN", &target_bin_a)
+        .output()
+        .unwrap();
+    assert!(
+        check.status.success(),
+        "update --check failed: {}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    assert!(ext_dir_a.join("agy").join("main.lua").is_file());
+    assert!(!ext_dir_a.join("codex").exists());
+    assert_eq!(fs::read_to_string(&sentinel_a).unwrap(), "1\nclaude\nagy\n");
+
+    let current_update = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["update"])
+        .env("HOME", &fixture_a.home)
+        .env("LH_RELEASE_API_URL", &api_url_a)
+        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url_a)
+        .env("LH_UPDATE_TARGET_BIN", &target_bin_a)
+        .output()
+        .unwrap();
+    assert!(
+        current_update.status.success(),
+        "up-to-date update failed: {}",
+        String::from_utf8_lossy(&current_update.stderr)
+    );
+    let current_out = String::from_utf8_lossy(&current_update.stdout);
+    let agy_manifest_a = fs::read_to_string(ext_dir_a.join("agy").join("extension.toml")).unwrap();
+    assert!(!agy_manifest_a.contains("entry = \"main.lua\""));
+    assert!(!ext_dir_a.join("agy").join("main.lua").exists());
+    assert!(ext_dir_a.join("codex").join("extension.toml").is_file());
+    assert!(!ext_dir_a.join("codex").join("main.lua").exists());
+    assert!(!ext_dir_a.join("web_search").exists());
+    assert_eq!(
+        fs::read_to_string(openai_dir.join("extension.toml")).unwrap(),
+        edited_openai
+    );
+    assert!(
+        current_out.contains("openai"),
+        "expected skipped openai notice in:\n{current_out}"
+    );
+    assert!(
+        fs::read_to_string(&sentinel_a)
+            .unwrap()
+            .trim_start()
+            .starts_with('{')
+    );
+
+    let fixture_b = UpdateFixture::new("official-upgrade");
+    let data_dir_b = lh_core::user_data_directory(&fixture_b.home);
+    let ext_dir_b = data_dir_b.join("extensions");
+    fs::create_dir_all(&ext_dir_b).unwrap();
+    fs::write(data_dir_b.join(".official-extensions-seeded"), "agy\n").unwrap();
+    seed_legacy_agy(&ext_dir_b);
+
+    let target_bin_b = fixture_b.bin_dir.join(target_binary_name());
+    fs::write(&target_bin_b, b"original-lh-binary").unwrap();
+    let real_bin_bytes = fs::read(env!("CARGO_BIN_EXE_lh")).unwrap();
+    let asset = current_asset_name();
+    let archive = build_archive(&real_bin_bytes, &fixture_b.base);
+    let sha = sha256_hex(&archive);
+
+    let mut routes_b = HashMap::new();
+    routes_b.insert(
+        "/api".to_owned(),
+        (
+            200,
+            br#"[{"tag_name":"9.9.9","draft":false,"published_at":"2026-11-29T01:00:00Z"}]"#
+                .to_vec(),
+        ),
+    );
+    routes_b.insert(
+        "/dl/9.9.9/SHA256SUMS.txt".to_owned(),
+        (200, format!("{sha}  {asset}\n").into_bytes()),
+    );
+    routes_b.insert(format!("/dl/9.9.9/{asset}"), (200, archive));
+    let server_b = StubReleaseServer::start(routes_b);
+    let api_url_b = format!("{}/api", server_b.base_url);
+    let dl_url_b = format!("{}/dl", server_b.base_url);
+
+    let upgrade = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["update"])
+        .env("HOME", &fixture_b.home)
+        .env("LH_RELEASE_API_URL", &api_url_b)
+        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url_b)
+        .env("LH_UPDATE_TARGET_BIN", &target_bin_b)
+        .output()
+        .unwrap();
+    assert!(
+        upgrade.status.success(),
+        "upgrade failed: {}",
+        String::from_utf8_lossy(&upgrade.stderr)
+    );
+    let upgrade_err = String::from_utf8_lossy(&upgrade.stderr);
+    assert!(
+        upgrade_err.contains("[5/5]"),
+        "expected [5/5] stage on stderr:\n{upgrade_err}"
+    );
+    let agy_manifest_b = fs::read_to_string(ext_dir_b.join("agy").join("extension.toml")).unwrap();
+    assert!(!agy_manifest_b.contains("entry = \"main.lua\""));
+    assert!(!ext_dir_b.join("agy").join("main.lua").exists());
 }

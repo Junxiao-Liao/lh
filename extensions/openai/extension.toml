@@ -1,7 +1,6 @@
 name = "openai"
 version = "0.1.0"
 description = "OpenAI provider extension using the Responses API and live model catalog"
-entry = "main.lua"
 primitives = []
 kinds = []
 

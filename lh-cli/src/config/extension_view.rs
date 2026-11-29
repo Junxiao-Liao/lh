@@ -89,7 +89,10 @@ impl ExtensionSummary {
             provider_format: ext.provider.as_ref().map(|p| p.format.clone()),
             provider_base_url: ext.provider.as_ref().map(|p| p.base_url.clone()),
             tools: ext
-                .tools
+                .scripted
+                .as_ref()
+                .map(|scripted| scripted.tools.as_slice())
+                .unwrap_or(&[])
                 .iter()
                 .map(|tool| ExtensionToolInfo {
                     name: tool.name.clone(),

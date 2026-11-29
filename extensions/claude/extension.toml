@@ -1,7 +1,6 @@
 name = "claude"
 version = "0.1.0"
 description = "Claude Code coding agent over ACP"
-entry = "main.lua"
 primitives = []
 kinds = []
 

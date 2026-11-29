@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{io::IsTerminal, path::Path};
 
 use lh_core::{InstallScope, bootstrap};
 
@@ -86,7 +86,19 @@ pub async fn run_cli_command(
             .map_err(|error| error.to_string())?;
             Ok(format_copied(&result))
         }
-        CliCommand::ExtSync { name, scope } => {
+        CliCommand::ExtSync {
+            name,
+            scope,
+            official,
+        } => {
+            if official {
+                let report = super::official::reconcile_official_extensions(home)?;
+                let styled = crate::cli_ui::colors_enabled(std::io::stdout().is_terminal());
+                return Ok(
+                    super::official::format_official_sync_summary(&report, styled, true)
+                        .unwrap_or_default(),
+                );
+            }
             let workspace_root = workspace_for_scope(cwd, scope)?;
             let user = bootstrap::open_user_database(home);
             let project = bootstrap::open_project_database(&workspace_root);

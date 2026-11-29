@@ -1,7 +1,6 @@
 name = "codex"
 version = "0.1.0"
 description = "OpenAI Codex coding agent over ACP"
-entry = "main.lua"
 primitives = []
 kinds = []
 

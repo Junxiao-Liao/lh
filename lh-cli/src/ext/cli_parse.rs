@@ -66,6 +66,7 @@ pub enum CliCommand {
     ExtSync {
         name: Option<String>,
         scope: InstallScope,
+        official: bool,
     },
     ExtDiff {
         name: String,
@@ -601,11 +602,17 @@ fn parse_ext_copy(args: &[String]) -> Result<CliCommand, CliParseError> {
 
 fn parse_ext_sync(args: &[String]) -> Result<CliCommand, CliParseError> {
     let mut scope = InstallScope::User;
+    let mut has_local_flag = false;
+    let mut official = false;
     let mut name: Option<String> = None;
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtSync)),
-            "-l" | "--local" => scope = InstallScope::Project,
+            "-l" | "--local" => {
+                scope = InstallScope::Project;
+                has_local_flag = true;
+            }
+            "--official" => official = true,
             other if other.starts_with('-') => {
                 return Err(CliParseError::UnknownOption(other.to_owned()));
             }
@@ -617,7 +624,16 @@ fn parse_ext_sync(args: &[String]) -> Result<CliCommand, CliParseError> {
             }
         }
     }
-    Ok(CliCommand::ExtSync { name, scope })
+    if official && (has_local_flag || name.is_some()) {
+        return Err(CliParseError::ConflictingOptions(
+            "--official cannot be combined with --local or an extension name".to_owned(),
+        ));
+    }
+    Ok(CliCommand::ExtSync {
+        name,
+        scope,
+        official,
+    })
 }
 
 fn parse_ext_diff(args: &[String]) -> Result<CliCommand, CliParseError> {

@@ -182,16 +182,20 @@ pub async fn list_extensions(
                 Ok(manifest_text) => match manifest::parse(&manifest_text) {
                     Ok(parsed) => {
                         let trusted = if scope == InstallScope::Project {
-                            let entry_path = directory.join(&parsed.entry);
-                            let entry_trusted = fs::read_to_string(&entry_path)
-                                .ok()
-                                .map(|entry| {
-                                    let hash = source_hash(&manifest_text, &entry);
-                                    trust_map
-                                        .get(&parsed.name)
-                                        .is_some_and(|stored| stored == &hash)
-                                })
-                                .unwrap_or(false);
+                            let hash = match &parsed.entry {
+                                None => Some(source_hash(&manifest_text, "")),
+                                Some(entry) => {
+                                    let entry_path = directory.join(entry);
+                                    fs::read_to_string(&entry_path)
+                                        .ok()
+                                        .map(|entry_source| source_hash(&manifest_text, &entry_source))
+                                }
+                            };
+                            let entry_trusted = hash.is_some_and(|hash| {
+                                trust_map
+                                    .get(&parsed.name)
+                                    .is_some_and(|stored| stored == &hash)
+                            });
                             Some(entry_trusted)
                         } else {
                             None
@@ -580,39 +584,41 @@ pub async fn verify_extension_directory(
         InstallScope::User
     };
     let manifest = validate_staged_extension(directory, scope)?;
-    let entry_path = directory.join(&manifest.entry);
-    let entry_source = fs::read_to_string(&entry_path).map_err(|error| InstallError::Io {
-        operation: "read extension entry for verification",
-        path: entry_path.clone(),
-        detail: error.to_string(),
-    })?;
-    let chunk_name = format!("@{}", entry_path.display());
-    let (_runtime, registrations) = ExtensionRuntime::load_named(
-        &chunk_name,
-        &entry_source,
-        manifest.kinds.clone(),
-        manifest.primitives.clone(),
-        !manifest.config_keys.is_empty(),
-        Arc::new(AtomicBool::new(false)),
-    )
-    .await
-    .map_err(|error| InstallError::VerifyFailed {
-        name: manifest.name.clone(),
-        detail: error.to_string(),
-    })?;
-
     let mut tools = Vec::new();
     let mut commands = Vec::new();
     let mut hooks = Vec::new();
     let mut catalog_readers = Vec::new();
-    for registration in registrations {
-        match registration {
-            Registration::Tool(tool) => {
-                tools.push(format!("{} (role={})", tool.name, tool.role.as_str()));
+    if let Some(entry) = &manifest.entry {
+        let entry_path = directory.join(entry);
+        let entry_source = fs::read_to_string(&entry_path).map_err(|error| InstallError::Io {
+            operation: "read extension entry for verification",
+            path: entry_path.clone(),
+            detail: error.to_string(),
+        })?;
+        let chunk_name = format!("@{}", entry_path.display());
+        let (_runtime, registrations) = ExtensionRuntime::load_named(
+            &chunk_name,
+            &entry_source,
+            manifest.kinds.clone(),
+            manifest.primitives.clone(),
+            !manifest.config_keys.is_empty(),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .await
+        .map_err(|error| InstallError::VerifyFailed {
+            name: manifest.name.clone(),
+            detail: error.to_string(),
+        })?;
+
+        for registration in registrations {
+            match registration {
+                Registration::Tool(tool) => {
+                    tools.push(format!("{} (role={})", tool.name, tool.role.as_str()));
+                }
+                Registration::Command(command) => commands.push(command.name),
+                Registration::Hook(hook) => hooks.push(hook.hook.as_str().to_owned()),
+                Registration::CatalogReader(reader) => catalog_readers.push(reader.name),
             }
-            Registration::Command(command) => commands.push(command.name),
-            Registration::Hook(hook) => hooks.push(hook.hook.as_str().to_owned()),
-            Registration::CatalogReader(reader) => catalog_readers.push(reader.name),
         }
     }
 
@@ -846,7 +852,9 @@ fn validate_staged_extension(
             name: manifest.name,
         });
     }
-    validate_entry_path(staging_path, &manifest.name, &manifest.entry)?;
+    if let Some(entry) = &manifest.entry {
+        validate_entry_path(staging_path, &manifest.name, entry)?;
+    }
     Ok(manifest)
 }
 

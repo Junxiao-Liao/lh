@@ -2,7 +2,7 @@ use serde_json::{Value as Json, json};
 
 use crate::{
     extensions::{
-        LoadedExtension,
+        ScriptedExtension,
         capability::{HookKind, effect::EffectDispatcher},
         lua::RuntimeError,
     },
@@ -22,14 +22,24 @@ pub(super) async fn session_start(engine: &SessionEngine) {
         return;
     }
     for extension in &engine.extensions.extensions {
-        if !extension.hooks.contains(&HookKind::SessionStart) {
+        let Some(scripted) = &extension.scripted else {
+            continue;
+        };
+        if !scripted.hooks.contains(&HookKind::SessionStart) {
             continue;
         }
         let payload = json!({
             "session_id": engine.session_id,
             "workspace_root": engine.workspace_root.display().to_string(),
         });
-        dispatch(extension, "session-start", payload, &engine.debug_log).await;
+        dispatch(
+            &extension.name,
+            scripted,
+            "session-start",
+            payload,
+            &engine.debug_log,
+        )
+        .await;
     }
 }
 
@@ -40,11 +50,21 @@ pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
     #[cfg(feature = "sandbox")]
     engine.sandbox.begin_turn().await;
     for extension in &engine.extensions.extensions {
-        if !extension.hooks.contains(&HookKind::TurnStart) {
+        let Some(scripted) = &extension.scripted else {
+            continue;
+        };
+        if !scripted.hooks.contains(&HookKind::TurnStart) {
             continue;
         }
         let payload = turn_payload(engine, turn_index);
-        dispatch(extension, "turn-start", payload, &engine.debug_log).await;
+        dispatch(
+            &extension.name,
+            scripted,
+            "turn-start",
+            payload,
+            &engine.debug_log,
+        )
+        .await;
     }
 }
 
@@ -55,11 +75,21 @@ pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize) {
     #[cfg(feature = "sandbox")]
     engine.sandbox.end_turn().await;
     for extension in &engine.extensions.extensions {
-        if !extension.hooks.contains(&HookKind::TurnEnd) {
+        let Some(scripted) = &extension.scripted else {
+            continue;
+        };
+        if !scripted.hooks.contains(&HookKind::TurnEnd) {
             continue;
         }
         let payload = turn_payload(engine, turn_index);
-        dispatch(extension, "turn-end", payload, &engine.debug_log).await;
+        dispatch(
+            &extension.name,
+            scripted,
+            "turn-end",
+            payload,
+            &engine.debug_log,
+        )
+        .await;
     }
 }
 
@@ -73,7 +103,10 @@ pub(super) async fn before_tool_call(
     }
     let arguments = serde_json::from_str(arguments).unwrap_or(Json::Null);
     for extension in &engine.extensions.extensions {
-        if !extension.hooks.contains(&HookKind::BeforeToolCall) {
+        let Some(scripted) = &extension.scripted else {
+            continue;
+        };
+        if !scripted.hooks.contains(&HookKind::BeforeToolCall) {
             continue;
         }
         let payload = json!({
@@ -81,8 +114,14 @@ pub(super) async fn before_tool_call(
             "arguments": arguments,
             "mode": engine.approval.mode().as_str(),
         });
-        if let Some(Json::String(reason)) =
-            dispatch(extension, "before-tool-call", payload, &engine.debug_log).await
+        if let Some(Json::String(reason)) = dispatch(
+            &extension.name,
+            scripted,
+            "before-tool-call",
+            payload,
+            &engine.debug_log,
+        )
+        .await
         {
             return Some(reason);
         }
@@ -99,14 +138,24 @@ pub(super) async fn after_tool_result(
         return;
     }
     for extension in &engine.extensions.extensions {
-        if !extension.hooks.contains(&HookKind::AfterToolResult) {
+        let Some(scripted) = &extension.scripted else {
+            continue;
+        };
+        if !scripted.hooks.contains(&HookKind::AfterToolResult) {
             continue;
         }
         let payload = json!({
             "tool_name": tool_name,
             "outcome": format!("{:?}", result.execution_outcome).to_lowercase(),
         });
-        dispatch(extension, "after-tool-result", payload, &engine.debug_log).await;
+        dispatch(
+            &extension.name,
+            scripted,
+            "after-tool-result",
+            payload,
+            &engine.debug_log,
+        )
+        .await;
     }
 }
 
@@ -135,26 +184,33 @@ pub(super) async fn session_end(engine: &SessionEngine) {
         children.terminate_all(now).await;
     }
     for extension in &engine.extensions.extensions {
-        if extension.hooks.contains(&HookKind::SessionEnd) {
+        let Some(scripted) = &extension.scripted else {
+            continue;
+        };
+        if scripted.hooks.contains(&HookKind::SessionEnd) {
             let payload = json!({"session_id": engine.session_id});
-            dispatch(extension, "session-end", payload, &engine.debug_log).await;
+            dispatch(
+                &extension.name,
+                scripted,
+                "session-end",
+                payload,
+                &engine.debug_log,
+            )
+            .await;
         }
-        extension.runtime.close().await;
+        scripted.runtime.close().await;
     }
 }
 
 async fn dispatch(
-    extension: &LoadedExtension,
+    extension_name: &str,
+    scripted: &ScriptedExtension,
     event: &str,
     payload: Json,
     debug_log: &SessionDebugLog,
 ) -> Option<Json> {
     let mut effects = EffectDispatcher::new(vec![], None);
-    match extension
-        .runtime
-        .dispatch(event, payload, &mut effects)
-        .await
-    {
+    match scripted.runtime.dispatch(event, payload, &mut effects).await {
         Ok(value) => Some(value),
         Err(RuntimeError::Disabled) => None,
         Err(RuntimeError::Handler(message)) => {
@@ -162,11 +218,11 @@ async fn dispatch(
                 crate::tools::tasks::current_timestamp(),
                 DebugEventKind::Error {
                     operation: "extension_hook".to_owned(),
-                    context: Some(format!("{}:{event}", extension.name)),
+                    context: Some(format!("{extension_name}:{event}")),
                     message: message.clone(),
                 },
             );
-            eprintln!("[extension] {} {event} failed: {message}", extension.name);
+            eprintln!("[extension] {extension_name} {event} failed: {message}");
             None
         }
         Err(error) => {
@@ -175,12 +231,12 @@ async fn dispatch(
                 crate::tools::tasks::current_timestamp(),
                 DebugEventKind::Error {
                     operation: "extension_hook".to_owned(),
-                    context: Some(format!("{}:{event}", extension.name)),
+                    context: Some(format!("{extension_name}:{event}")),
                     message: message.clone(),
                 },
             );
-            eprintln!("[extension] {} {event} failed: {message}", extension.name);
-            extension.runtime.close().await;
+            eprintln!("[extension] {extension_name} {event} failed: {message}");
+            scripted.runtime.close().await;
             None
         }
     }

@@ -51,7 +51,7 @@ async fn main() {
     let first_load = start.elapsed();
     assert_eq!(first.extensions.len(), 1, "first load: {:?}", first.errors);
 
-    let runtime = Arc::clone(&first.extensions[0].runtime);
+    let runtime = Arc::clone(&first.extensions[0].scripted.as_ref().unwrap().runtime);
     let start = Instant::now();
     let second = bootstrap::load_extensions(
         &root,
@@ -95,10 +95,14 @@ async fn main() {
     println!("hook_iterations={iterations}");
 
     for extension in &first.extensions {
-        extension.runtime.close().await;
+        if let Some(scripted) = &extension.scripted {
+            scripted.runtime.close().await;
+        }
     }
     for extension in &second.extensions {
-        extension.runtime.close().await;
+        if let Some(scripted) = &extension.scripted {
+            scripted.runtime.close().await;
+        }
     }
     let _ = fs::remove_dir_all(&base);
 }

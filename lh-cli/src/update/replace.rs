@@ -40,6 +40,13 @@ pub fn replace_executable(target: &Path, binary_bytes: &[u8]) -> Result<(), Upda
         return Err(error);
     }
 
+    if is_current_executable(target) {
+        let result = self_replace::self_replace(&staged)
+            .map_err(|error| UpdateError::Replace(error.to_string()));
+        let _ = fs::remove_file(&staged);
+        return result;
+    }
+
     swap_into_place(&staged, target)
 }
 
@@ -50,38 +57,21 @@ pub fn remove_executable(target: &Path) -> Result<(), UpdateError> {
             target.display()
         )));
     }
-    #[cfg(unix)]
-    {
-        fs::remove_file(target).map_err(|error| UpdateError::Uninstall(error.to_string()))
+    if is_current_executable(target) {
+        return self_replace::self_delete()
+            .map_err(|error| UpdateError::Uninstall(error.to_string()));
     }
-    #[cfg(windows)]
-    {
-        if fs::remove_file(target).is_ok() {
-            return Ok(());
-        }
-        let parent = target.parent().ok_or_else(|| {
-            UpdateError::Uninstall(format!(
-                "cannot determine parent directory for {}",
-                target.display()
-            ))
-        })?;
-        let displaced = parent.join(format!(".lh.uninstall.{}.old", std::process::id()));
-        let _ = fs::remove_file(&displaced);
-        fs::rename(target, &displaced)
-            .map_err(|error| UpdateError::Uninstall(error.to_string()))?;
-        let _ = std::process::Command::new("pwsh")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                &format!(
-                    "Start-Sleep -Milliseconds 500; Remove-Item -LiteralPath '{}' -Force -ErrorAction SilentlyContinue",
-                    displaced.display().to_string().replace('\'', "''")
-                ),
-            ])
-            .spawn();
-        Ok(())
-    }
+    fs::remove_file(target).map_err(|error| UpdateError::Uninstall(error.to_string()))
+}
+
+fn is_current_executable(target: &Path) -> bool {
+    let Ok(current) = std::env::current_exe().and_then(fs::canonicalize) else {
+        return false;
+    };
+    let Ok(canonical_target) = fs::canonicalize(target) else {
+        return false;
+    };
+    canonical_target == current
 }
 
 pub fn remove_user_data_directory(directory: &Path) -> Result<bool, UpdateError> {

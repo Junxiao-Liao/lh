@@ -5,9 +5,9 @@ use serde::Deserialize;
 
 use crate::{
     extensions::strings::{
-        MANIFEST_EMPTY_FIELD, MANIFEST_INVALID_ACP_AGENT, MANIFEST_INVALID_CONFIG_KEY,
-        MANIFEST_INVALID_PROVIDER, MANIFEST_INVALID_SECRET, MANIFEST_INVALID_TOML,
-        MANIFEST_UNKNOWN_KIND, MANIFEST_UNKNOWN_PRIMITIVE,
+        MANIFEST_EMPTY_FIELD, MANIFEST_ENTRY_REQUIRED, MANIFEST_INVALID_ACP_AGENT,
+        MANIFEST_INVALID_CONFIG_KEY, MANIFEST_INVALID_PROVIDER, MANIFEST_INVALID_SECRET,
+        MANIFEST_INVALID_TOML, MANIFEST_UNKNOWN_KIND, MANIFEST_UNKNOWN_PRIMITIVE,
     },
     provider::{AuthEntry, ModelEntry, ProviderDeclaration, ThinkingStyle},
 };
@@ -19,7 +19,7 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     pub description: Option<String>,
-    pub entry: String,
+    pub entry: Option<String>,
     pub primitives: Vec<Primitive>,
     pub kinds: Vec<Kind>,
     pub provider: Option<ProviderDeclaration>,
@@ -116,6 +116,7 @@ pub struct SecretDecl {
 pub enum ManifestError {
     InvalidToml(String),
     EmptyField(&'static str),
+    EntryRequired(&'static str),
     UnknownPrimitive(String),
     UnknownKind(String),
     InvalidProvider(String),
@@ -131,6 +132,7 @@ impl std::fmt::Display for ManifestError {
                 t!(MANIFEST_INVALID_TOML, detail = detail.as_str()).to_string()
             }
             Self::EmptyField(field) => t!(MANIFEST_EMPTY_FIELD, field = field).to_string(),
+            Self::EntryRequired(field) => t!(MANIFEST_ENTRY_REQUIRED, field = field).to_string(),
             Self::UnknownPrimitive(name) => {
                 t!(MANIFEST_UNKNOWN_PRIMITIVE, name = name.as_str()).to_string()
             }
@@ -163,7 +165,9 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
     if raw.version.is_empty() {
         return Err(ManifestError::EmptyField("version"));
     }
-    if raw.entry.is_empty() {
+    if let Some(ref entry) = raw.entry
+        && entry.trim().is_empty()
+    {
         return Err(ManifestError::EmptyField("entry"));
     }
     let primitives = raw
@@ -190,6 +194,17 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
         .iter()
         .map(parse_secret)
         .collect::<Result<Vec<_>, _>>()?;
+    if raw.entry.is_none() {
+        if !kinds.is_empty() {
+            return Err(ManifestError::EntryRequired("kinds"));
+        }
+        if !primitives.is_empty() {
+            return Err(ManifestError::EntryRequired("primitives"));
+        }
+        if !secrets.is_empty() {
+            return Err(ManifestError::EntryRequired("secrets"));
+        }
+    }
     Ok(Manifest {
         name: raw.name,
         version: raw.version,
@@ -394,7 +409,8 @@ struct RawManifest {
     version: String,
     #[serde(default)]
     description: Option<String>,
-    entry: String,
+    #[serde(default)]
+    entry: Option<String>,
     #[serde(default)]
     primitives: Vec<String>,
     #[serde(default)]

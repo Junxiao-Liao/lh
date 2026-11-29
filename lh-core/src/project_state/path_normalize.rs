@@ -1,41 +1,12 @@
 use std::{
-    fs, io,
-    path::{Component, Path, PathBuf, Prefix},
+    io,
+    path::{Path, PathBuf},
 };
 
 pub fn strip_windows_verbatim_prefix(path: PathBuf) -> PathBuf {
-    if !cfg!(windows) {
-        return path;
-    }
-    let mut components = path.components();
-    let Some(Component::Prefix(prefix)) = components.next() else {
-        return path;
-    };
-    match prefix.kind() {
-        Prefix::VerbatimDisk(drive) => {
-            let mut clean = PathBuf::from(format!("{}:\\", drive as char));
-            for component in components {
-                if !matches!(component, Component::RootDir) {
-                    clean.push(component.as_os_str());
-                }
-            }
-            clean
-        }
-        Prefix::VerbatimUNC(server, share) => {
-            let mut clean = PathBuf::from(r"\\");
-            clean.push(server);
-            clean.push(share);
-            for component in components {
-                if !matches!(component, Component::RootDir) {
-                    clean.push(component.as_os_str());
-                }
-            }
-            clean
-        }
-        _ => path,
-    }
+    dunce::simplified(&path).to_path_buf()
 }
 
 pub fn canonicalize_clean(path: &Path) -> io::Result<PathBuf> {
-    fs::canonicalize(path).map(strip_windows_verbatim_prefix)
+    dunce::canonicalize(path)
 }

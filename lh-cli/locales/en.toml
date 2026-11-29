@@ -145,7 +145,7 @@ Options:
   -h, --help       Show this help message
 
 Behavior:
-  Downloads the release archive matching this binary's compiled variant (bundled or slim) and platform, verifies its SHA256 digest against SHA256SUMS.txt, and replaces the executable atomically. Sessions, credentials, configuration, extensions and the sandbox cache are preserved; a failed download or checksum mismatch leaves the current binary untouched without switching variants."""
+  Downloads the release archive matching this binary's compiled variant (bundled or slim) and platform, verifies its SHA256 digest against SHA256SUMS.txt, replaces the executable atomically, and refreshes unmodified official extensions (even when already up to date, unless --check is passed). Sessions, credentials, configuration, custom or locally edited extensions and the sandbox cache are preserved; a failed download or checksum mismatch leaves the current binary untouched without switching variants."""
 "cli.uninstall_usage" = """
 lh uninstall - remove the installed lh binary (and optionally user-space files)
 
@@ -241,7 +241,7 @@ lh ext - copy/override, sync, diff, and revert extensions
 
 Usage:
   lh ext copy <name> [-l|--local] [--as <new-name>]  Copy an extension to edit without breaking upstream sync
-  lh ext sync [name] [-l|--local]                    Re-fetch installed extension(s) from recorded git/local source
+  lh ext sync [name] [-l|--local] | --official       Re-fetch git/local extensions or refresh built-in official extensions
   lh ext diff <name> [-l|--local]                    Show unified diff between an editable override and upstream
   lh ext revert <name> [-l|--local]                  Remove an editable override and fall back to upstream
   lh ext help [subcommand]                           Show detailed help for an ext subcommand
@@ -330,16 +330,18 @@ lh ext sync - re-sync installed extension(s) from their recorded upstream source
 
 Usage:
   lh ext sync [name] [-l|--local]
+  lh ext sync --official
 
 Arguments:
   [name]  Optional extension name or recorded source to sync. Omit to sync all provenance-tracked extensions in the chosen scope.
 
 Options:
   -l, --local  Sync project-scoped extensions (.agents/extensions/) instead of user-scoped extensions (~/.local/share/lh/extensions/).
+  --official   Reconcile built-in official extensions in ~/.local/share/lh/extensions/ (preserves user removals and locally modified copies).
   -h, --help   Show this help message
 
 Behavior:
-  Re-fetches each extension from its recorded git/local source into `extensions/<name>/`, validates `extension.toml` without executing Lua, and updates recorded provenance. Editable overrides in `extensions-overrides/<name>/` are never overwritten; use `lh ext diff <name>` to compare."""
+  Re-fetches each extension from its recorded git/local source into `extensions/<name>/`, validates `extension.toml` without executing Lua, and updates recorded provenance. With `--official`, installs newly added official extensions and updates unmodified official copies while leaving removed or locally edited copies untouched. Editable overrides in `extensions-overrides/<name>/` are never overwritten; use `lh ext diff <name>` to compare."""
 "ext.diff_usage" = """
 lh ext diff - show unified diff between an editable override and its upstream original
 

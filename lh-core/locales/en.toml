@@ -311,6 +311,7 @@ _version = 1
 "tools.write.stale" = "%{path} changed while the write was preparing; re-read and retry"
 "extensions.manifest_invalid_toml" = "extension manifest is invalid TOML: %{detail}"
 "extensions.manifest_empty_field" = "extension manifest field %{field} must not be empty"
+"extensions.manifest_entry_required" = "extension manifest must set entry when declaring %{field}"
 "extensions.manifest_unknown_primitive" = "extension declares unknown primitive %{name}"
 "extensions.manifest_unknown_kind" = "extension declares unknown capability kind %{name}"
 "extensions.manifest_invalid_provider" = "extension provider declaration is invalid: %{detail}"

@@ -63,10 +63,10 @@ lh uninstall
 | `lh resume [--last \| <id>] [-e <path>]...` | Open the TUI session picker, or resume the latest / given session |
 | `lh exec [options] [<prompt>]` | Run one prompt headlessly (`--model`, `-e`, `--json`, `--jsonl`, `--quiet`, `--session`, `--allow-mutations`; merges piped stdin) |
 | `lh acp` | Serve the [Agent Client Protocol](https://agentclientprotocol.com/) (v1 and v2) over stdio |
-| `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant |
+| `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant and refresh unmodified official extensions |
 | `lh uninstall [-y\|--yes] [--remove-data]` | Remove the `lh` binary (asks whether to also remove user-space files) |
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
 | `lh list` | List installed and overridden user/project extensions |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
-| `lh ext <copy\|sync\|diff\|revert>` | Override, sync, diff, or revert extensions |
+| `lh ext <copy\|sync\|diff\|revert>` | Override, sync (`--official` for built-in pack), diff, or revert extensions |
 | `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |

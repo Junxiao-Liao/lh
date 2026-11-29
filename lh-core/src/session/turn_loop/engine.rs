@@ -352,20 +352,22 @@ impl SessionEngine {
             )));
         }
         for extension in &extensions.extensions {
-            for tool in &extension.tools {
-                tools.register(Arc::new(ExtensionTool::new(
-                    extension.name.clone(),
-                    Arc::clone(&extension.runtime),
-                    tool.clone(),
-                    extension.declared.clone(),
-                    extension.config_keys.clone(),
-                    extension.secrets.clone(),
-                    workspace_root.clone(),
-                    session_id.clone(),
-                    write_locks.clone(),
-                    Some(configuration.clone()),
-                    extension_credentials.clone(),
-                )));
+            if let Some(scripted) = &extension.scripted {
+                for tool in &scripted.tools {
+                    tools.register(Arc::new(ExtensionTool::new(
+                        extension.name.clone(),
+                        Arc::clone(&scripted.runtime),
+                        tool.clone(),
+                        scripted.declared.clone(),
+                        extension.config_keys.clone(),
+                        extension.secrets.clone(),
+                        workspace_root.clone(),
+                        session_id.clone(),
+                        write_locks.clone(),
+                        Some(configuration.clone()),
+                        extension_credentials.clone(),
+                    )));
+                }
             }
         }
         for error in &extensions.errors {

@@ -344,3 +344,98 @@ fn install_official_extensions_and_non_tty_tui_guard() {
             .is_file()
     );
 }
+
+#[test]
+fn toml_only_extensions_install_list_and_validate_entry_requirement() {
+    let fixture = CliFixture::new("toml-only");
+
+    let acp_src = fixture.root.join("toml-acp");
+    fs::create_dir_all(&acp_src).unwrap();
+    fs::write(
+        acp_src.join("extension.toml"),
+        concat!(
+            "name = \"toml-acp\"\n",
+            "version = \"0.2.0\"\n",
+            "description = \"Declarative ACP agent\"\n",
+            "primitives = []\n",
+            "kinds = []\n",
+            "\n",
+            "[acp_agent]\n",
+            "name = \"toml-acp\"\n",
+            "command = \"toml-acp-bin\"\n",
+            "args = [\"acp\"]\n",
+            "default_enabled = false\n",
+        ),
+    )
+    .unwrap();
+
+    let install_user = fixture.run_lh(&["install", "./toml-acp"]);
+    assert!(
+        install_user.status.success(),
+        "install toml-only user failed: {}",
+        String::from_utf8_lossy(&install_user.stderr)
+    );
+    let installed_user_dir = fixture.home.join(".local/share/lh/extensions/toml-acp");
+    assert!(installed_user_dir.join("extension.toml").is_file());
+    assert!(!installed_user_dir.join("main.lua").exists());
+
+    let install_project = fixture.run_lh(&["install", "./toml-acp", "-l"]);
+    assert!(
+        install_project.status.success(),
+        "install toml-only project failed: {}",
+        String::from_utf8_lossy(&install_project.stderr)
+    );
+    let installed_project_dir = fixture.root.join(".agents/extensions/toml-acp");
+    assert!(installed_project_dir.join("extension.toml").is_file());
+    assert!(!installed_project_dir.join("main.lua").exists());
+
+    let listed = fixture.run_lh(&["list"]);
+    assert!(listed.status.success());
+    let listed_out = String::from_utf8_lossy(&listed.stdout);
+    assert!(listed_out.contains("toml-acp 0.2.0"), "list output:\n{listed_out}");
+    assert!(listed_out.contains("[untrusted]"), "list output:\n{listed_out}");
+    assert!(listed_out.contains("[shadowed by project]"), "list output:\n{listed_out}");
+
+    let install_official = fixture.run_lh(&["install", "official"]);
+    assert!(
+        install_official.status.success(),
+        "install official failed: {}",
+        String::from_utf8_lossy(&install_official.stderr)
+    );
+    let ext_root = fixture.home.join(".local/share/lh/extensions");
+    for name in ["agy", "anthropic", "openai", "openrouter", "claude", "codex"] {
+        assert!(
+            ext_root.join(name).join("extension.toml").is_file(),
+            "{name} missing extension.toml"
+        );
+        assert!(
+            !ext_root.join(name).join("main.lua").exists(),
+            "{name} should not have main.lua"
+        );
+    }
+    for name in ["gemini", "web_fetch", "web_search"] {
+        assert!(
+            ext_root.join(name).join("extension.toml").is_file(),
+            "{name} missing extension.toml"
+        );
+        assert!(
+            ext_root.join(name).join("main.lua").is_file(),
+            "{name} should have main.lua"
+        );
+    }
+
+    let invalid_src = fixture.root.join("invalid-tool");
+    fs::create_dir_all(&invalid_src).unwrap();
+    fs::write(
+        invalid_src.join("extension.toml"),
+        "name = \"invalid-tool\"\nversion = \"0.1.0\"\nkinds = [\"tool\"]\n",
+    )
+    .unwrap();
+    let invalid_install = fixture.run_lh(&["install", "./invalid-tool"]);
+    assert!(!invalid_install.status.success());
+    let stderr = String::from_utf8_lossy(&invalid_install.stderr);
+    assert!(
+        stderr.contains("must set entry when declaring kinds"),
+        "unexpected stderr: {stderr}"
+    );
+}

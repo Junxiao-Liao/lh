@@ -94,14 +94,16 @@ pub fn build_catalog_fetcher(
 ) -> CatalogFetcher {
     let mut readers = ReaderRegistry::new();
     for extension in &extensions.extensions {
-        for reader in &extension.readers {
-            readers.register(
-                reader.name.clone(),
-                Arc::new(extensions::capability::ExtensionCatalogReader::new(
-                    Arc::clone(&extension.runtime),
+        if let Some(scripted) = &extension.scripted {
+            for reader in &scripted.readers {
+                readers.register(
                     reader.name.clone(),
-                )),
-            );
+                    Arc::new(extensions::capability::ExtensionCatalogReader::new(
+                        Arc::clone(&scripted.runtime),
+                        reader.name.clone(),
+                    )),
+                );
+            }
         }
     }
     CatalogFetcher::new(HttpClient::new(), open_catalog_store(user), readers)

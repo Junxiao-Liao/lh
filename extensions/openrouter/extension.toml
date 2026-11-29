@@ -1,7 +1,6 @@
 name = "openrouter"
 version = "0.1.0"
 description = "OpenRouter provider extension with attribution headers and live model catalog"
-entry = "main.lua"
 primitives = []
 kinds = []
 

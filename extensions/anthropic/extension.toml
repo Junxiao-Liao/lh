@@ -1,7 +1,6 @@
 name = "anthropic"
 version = "0.1.0"
 description = "Anthropic provider extension using the Messages API and live model catalog"
-entry = "main.lua"
 primitives = []
 kinds = []
 

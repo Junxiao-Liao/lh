@@ -38,18 +38,23 @@ impl TrustDecider for FailClosedTrust {
 }
 
 #[derive(Clone)]
-pub struct LoadedExtension {
-    pub name: String,
-    pub version: String,
-    pub description: Option<String>,
-    pub directory: PathBuf,
-    pub source: SourceKind,
+pub struct ScriptedExtension {
     pub runtime: Arc<ExtensionRuntime>,
     pub declared: Vec<Primitive>,
     pub tools: Vec<ToolRegistration>,
     pub commands: Vec<CommandRegistration>,
     pub hooks: Vec<HookKind>,
     pub readers: Vec<CatalogReaderRegistration>,
+}
+
+#[derive(Clone)]
+pub struct LoadedExtension {
+    pub name: String,
+    pub version: String,
+    pub description: Option<String>,
+    pub directory: PathBuf,
+    pub source: SourceKind,
+    pub scripted: Option<ScriptedExtension>,
     pub provider: Option<ProviderDeclaration>,
     pub acp_agent: Option<AcpAgentDeclaration>,
     pub config_keys: Vec<ConfigKeyDecl>,
@@ -121,14 +126,26 @@ async fn load_one(
             name: name.clone(),
             detail: error.to_string(),
         })?;
-    let entry_path = discovered.directory.join(&manifest.entry);
-    let entry = std::fs::read_to_string(&entry_path).map_err(|_| ExtensionError::EntryMissing {
-        name: name.clone(),
-        path: entry_path.display().to_string(),
-    })?;
+    let entry_loaded = match &manifest.entry {
+        Some(entry_rel) => {
+            let entry_path = discovered.directory.join(entry_rel);
+            let entry_source =
+                std::fs::read_to_string(&entry_path).map_err(|_| ExtensionError::EntryMissing {
+                    name: name.clone(),
+                    path: entry_path.display().to_string(),
+                })?;
+            Some((entry_path, entry_source))
+        }
+        None => None,
+    };
 
     if discovered.source.is_project() {
-        let hash = source_hash(&manifest_text, &entry);
+        let hash = source_hash(
+            &manifest_text,
+            entry_loaded
+                .as_ref()
+                .map_or("", |(_, source)| source.as_str()),
+        );
         if !trust_store.is_trusted(&name, &hash).await? {
             let mut summary = format!(
                 "{} {} ({})\nprimitives: {:?}\nkinds: {:?}",
@@ -165,33 +182,45 @@ async fn load_one(
         }
     }
 
-    let chunk_name = format!("@{}", entry_path.display());
-    let (runtime, registrations) = ExtensionRuntime::load_named(
-        &chunk_name,
-        &entry,
-        manifest.kinds.clone(),
-        manifest.primitives.clone(),
-        !manifest.config_keys.is_empty(),
-        interrupt,
-    )
-    .await
-    .map_err(|error| ExtensionError::Load {
-        name: name.clone(),
-        detail: error.to_string(),
-    })?;
+    let scripted = if let Some((entry_path, entry_source)) = entry_loaded {
+        let chunk_name = format!("@{}", entry_path.display());
+        let (runtime, registrations) = ExtensionRuntime::load_named(
+            &chunk_name,
+            &entry_source,
+            manifest.kinds.clone(),
+            manifest.primitives.clone(),
+            !manifest.config_keys.is_empty(),
+            interrupt,
+        )
+        .await
+        .map_err(|error| ExtensionError::Load {
+            name: name.clone(),
+            detail: error.to_string(),
+        })?;
 
-    let mut tools = Vec::new();
-    let mut commands = Vec::new();
-    let mut hooks = Vec::new();
-    let mut readers = Vec::new();
-    for registration in registrations {
-        match registration {
-            Registration::Tool(tool) => tools.push(tool),
-            Registration::Command(command) => commands.push(command),
-            Registration::Hook(hook) => hooks.push(hook.hook),
-            Registration::CatalogReader(reader) => readers.push(reader),
+        let mut tools = Vec::new();
+        let mut commands = Vec::new();
+        let mut hooks = Vec::new();
+        let mut readers = Vec::new();
+        for registration in registrations {
+            match registration {
+                Registration::Tool(tool) => tools.push(tool),
+                Registration::Command(command) => commands.push(command),
+                Registration::Hook(hook) => hooks.push(hook.hook),
+                Registration::CatalogReader(reader) => readers.push(reader),
+            }
         }
-    }
+        Some(ScriptedExtension {
+            runtime: Arc::new(runtime),
+            declared: manifest.primitives.clone(),
+            tools,
+            commands,
+            hooks,
+            readers,
+        })
+    } else {
+        None
+    };
 
     Ok(LoadedExtension {
         name,
@@ -199,12 +228,7 @@ async fn load_one(
         description: manifest.description.clone(),
         directory: discovered.directory.clone(),
         source: discovered.source,
-        runtime: Arc::new(runtime),
-        declared: manifest.primitives.clone(),
-        tools,
-        commands,
-        hooks,
-        readers,
+        scripted,
         provider: manifest.provider.clone(),
         acp_agent: manifest.acp_agent.clone(),
         config_keys: manifest.config_keys.clone(),

@@ -51,7 +51,7 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
         Some(tag) => format!("Checking release {tag}"),
         None => "Checking latest release".to_owned(),
     };
-    let total_stages = if options.check_only { 1 } else { 4 };
+    let total_stages = if options.check_only { 1 } else { 5 };
     eprintln!(
         "{}",
         cli_ui::format_stage(1, total_stages, &check_label, stderr_styled)
@@ -79,11 +79,25 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
             updated: false,
             check_only: options.check_only,
         };
-        return Ok(format_update_outcome(
-            &outcome,
-            &user_data_dir,
-            stdout_styled,
-        ));
+        let mut output = format_update_outcome(&outcome, &user_data_dir, stdout_styled);
+        if !options.check_only {
+            match crate::ext::reconcile_official_extensions(home) {
+                Ok(report) => {
+                    if let Some(summary) =
+                        crate::ext::format_official_sync_summary(&report, stdout_styled, false)
+                    {
+                        output.push('\n');
+                        output.push_str(&summary);
+                    }
+                }
+                Err(error) => {
+                    let note = format!("official extension refresh skipped: {error}");
+                    output.push('\n');
+                    output.push_str(&cli_ui::format_warn(&note, stdout_styled));
+                }
+            }
+        }
+        return Ok(output);
     }
 
     let asset = asset_name(variant, target);
@@ -106,7 +120,7 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
                     ),
                     None => format!("Downloading lh {target_tag} ({})", variant.as_str()),
                 };
-                eprintln!("{}", cli_ui::format_stage(2, 4, &label, stderr_styled));
+                eprintln!("{}", cli_ui::format_stage(2, 5, &label, stderr_styled));
             }
             if !stderr_is_tty {
                 return;
@@ -134,30 +148,53 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
 
     eprintln!(
         "{}",
-        cli_ui::format_stage(3, 4, "Verifying SHA-256 checksum", stderr_styled)
+        cli_ui::format_stage(3, 5, "Verifying SHA-256 checksum", stderr_styled)
     );
     verify_sha256(&archive_bytes, &expected_sha256, &asset)?;
 
     eprintln!(
         "{}",
-        cli_ui::format_stage(4, 4, "Replacing binary", stderr_styled)
+        cli_ui::format_stage(4, 5, "Replacing binary", stderr_styled)
     );
     let binary_bytes = extract_binary(&archive_bytes, target.format, target.binary_name)?;
     replace_executable(&binary_path, &binary_bytes)?;
 
+    eprintln!(
+        "{}",
+        cli_ui::format_stage(5, 5, "Refreshing official extensions", stderr_styled)
+    );
     let outcome = UpdateOutcome {
         current_tag,
         target_tag,
         variant,
-        binary_path,
+        binary_path: binary_path.clone(),
         updated: true,
         check_only: false,
     };
-    Ok(format_update_outcome(
-        &outcome,
-        &user_data_dir,
-        stdout_styled,
-    ))
+    let mut output = format_update_outcome(&outcome, &user_data_dir, stdout_styled);
+    let mut sync_command = std::process::Command::new(&binary_path);
+    sync_command.args(["ext", "sync", "--official"]);
+    if !stdout_styled {
+        sync_command.env("NO_COLOR", "1");
+    }
+    match sync_command.output() {
+        Ok(result) if result.status.success() => {
+            let sync_stdout = String::from_utf8_lossy(&result.stdout);
+            let trimmed = sync_stdout.trim();
+            if !trimmed.is_empty() {
+                output.push('\n');
+                output.push_str(trimmed);
+            }
+        }
+        Ok(_) | Err(_) => {
+            output.push('\n');
+            output.push_str(&cli_ui::format_note(
+                "official extensions will refresh on next lh startup",
+                stdout_styled,
+            ));
+        }
+    }
+    Ok(output)
 }
 
 pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, UpdateError> {

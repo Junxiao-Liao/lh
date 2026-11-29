@@ -267,7 +267,7 @@ pub async fn initialize(
         lh_core::resolve_workspace_root(&start).map_err(|error| error.to_string())?;
     lh_core::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
     let home = paths::home();
-    let _ = crate::ext::ensure_auto_installed(&home);
+    let official_sync = crate::ext::ensure_auto_installed(&home).ok();
 
     let project = bootstrap::open_project_database(&workspace_root);
     let user = bootstrap::open_user_database(&home);
@@ -364,7 +364,17 @@ pub async fn initialize(
     initial_session.ctx_window = initial_ctx_window;
     sessions.insert(session_id.clone(), initial_session);
 
-    let toast = theme_diagnostic.map(|message| Toast::temporary(message, ToastKind::Warning, 6000));
+    let skipped_toast = official_sync
+        .filter(|report| !report.skipped_modified.is_empty())
+        .map(|report| {
+            format!(
+                "skipped updating modified official extensions: {} (move edits to extensions-overrides/)",
+                report.skipped_modified.join(", ")
+            )
+        });
+    let toast = theme_diagnostic
+        .or(skipped_toast)
+        .map(|message| Toast::temporary(message, ToastKind::Warning, 6000));
 
     let state = AppState {
         tabs,
