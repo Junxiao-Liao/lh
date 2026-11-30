@@ -405,7 +405,6 @@ pub async fn initialize(
         drag_selection: None,
         screen_selection: None,
         active_scrollbar_drag: None,
-        reasoning_resent: provider_resends_reasoning(&providers, default_model.as_deref()),
         scope_policy: ScopePolicy::new(),
         mode,
         study: crate::modes::StudyPhase::Idle,
@@ -457,16 +456,6 @@ pub async fn initialize(
         file_completion_job: None,
     };
     Ok((state, handles))
-}
-
-pub fn provider_resends_reasoning(providers: &ProviderSet, model: Option<&str>) -> bool {
-    let Some(provider_id) = model.and_then(|m| m.split('/').next()) else {
-        return false;
-    };
-    let Some(decl) = providers.get(provider_id) else {
-        return false;
-    };
-    matches!(decl.format.as_str(), "responses" | "messages" | "gemini")
 }
 
 pub async fn lookup_cached_window(

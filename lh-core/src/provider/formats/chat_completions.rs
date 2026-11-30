@@ -2,10 +2,13 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use super::format::{WireFormat, cancelled, join_base, selected_level};
+use super::{
+    chat_reasoning::{self, ChatReasoning},
+    format::{WireFormat, cancelled, join_base, selected_level},
+};
 use crate::provider::{
     FinishReason, ModelCapabilities, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
-    ReasoningBlock, ResponseFormat, ThinkingStyle, ToolCall, Usage,
+    ResponseFormat, ThinkingStyle, ToolCall, Usage,
     http::{HttpRequest, SseStream},
 };
 
@@ -13,7 +16,7 @@ pub struct ChatCompletions;
 
 impl WireFormat for ChatCompletions {
     fn name(&self) -> &'static str {
-        "chat-completions"
+        chat_reasoning::NAME
     }
 
     fn endpoint(&self, base_url: &str) -> String {
@@ -68,27 +71,14 @@ impl WireFormat for ChatCompletions {
             .and_then(Value::as_str)
             .filter(|text| !text.is_empty())
             .map(str::to_owned);
-        let mut reasoning = Vec::new();
-        if let Some(thinking) = message
-            .get("reasoning_content")
-            .or_else(|| message.get("reasoning"))
-            .and_then(Value::as_str)
-            .filter(|text| !text.is_empty())
-        {
-            reasoning.push(ReasoningBlock {
-                format: self.name().to_owned(),
-                kind: "reasoning".to_owned(),
-                text: Some(thinking.to_owned()),
-                signature: None,
-                data: None,
-                id: None,
-            });
-        }
-        let tool_calls = message
+        let mut reasoning = ChatReasoning::default();
+        reasoning.collect(message, false, &|_| {});
+        let tool_calls: Vec<_> = message
             .get("tool_calls")
             .and_then(Value::as_array)
             .map(|calls| calls.iter().filter_map(tool_call_json).collect())
             .unwrap_or_default();
+        let reasoning = reasoning.finish(&tool_calls);
         let finish_reason = choice
             .get("finish_reason")
             .and_then(Value::as_str)
@@ -111,7 +101,7 @@ impl WireFormat for ChatCompletions {
         cancel: &AtomicBool,
     ) -> Result<ModelResponse, ProviderError> {
         let mut text = String::new();
-        let mut reasoning_text = String::new();
+        let mut reasoning = ChatReasoning::default();
         let mut calls: Vec<PartialCall> = Vec::new();
         let mut usage = None;
         let mut finish_reason = None;
@@ -138,15 +128,7 @@ impl WireFormat for ChatCompletions {
             let Some(delta) = data.pointer("/choices/0/delta") else {
                 continue;
             };
-            if let Some(thinking) = delta
-                .get("reasoning_content")
-                .or_else(|| delta.get("reasoning"))
-                .and_then(Value::as_str)
-                .filter(|part| !part.is_empty())
-            {
-                reasoning_text.push_str(thinking);
-                events(ModelStreamEvent::ThinkingDelta(thinking.to_owned()));
-            }
+            reasoning.collect(delta, true, events);
             if let Some(content) = delta.get("content").and_then(Value::as_str) {
                 text.push_str(content);
                 events(ModelStreamEvent::TextDelta(content.to_owned()));
@@ -192,7 +174,7 @@ impl WireFormat for ChatCompletions {
                 }
             }
         }
-        let tool_calls = calls
+        let tool_calls: Vec<_> = calls
             .into_iter()
             .filter(|call| !call.id.is_empty())
             .map(|call| ToolCall {
@@ -201,18 +183,7 @@ impl WireFormat for ChatCompletions {
                 arguments: call.arguments,
             })
             .collect();
-        let reasoning = if reasoning_text.is_empty() {
-            Vec::new()
-        } else {
-            vec![ReasoningBlock {
-                format: self.name().to_owned(),
-                kind: "reasoning".to_owned(),
-                text: Some(reasoning_text),
-                signature: None,
-                data: None,
-                id: None,
-            }]
-        };
+        let reasoning = reasoning.finish(&tool_calls);
         Ok(ModelResponse {
             text: if text.is_empty() { None } else { Some(text) },
             tool_calls,
@@ -234,12 +205,10 @@ impl ChatCompletions {
             .iter()
             .map(|section| json!({ "role": "system", "content": section }))
             .collect();
-        messages.extend(
-            request
-                .messages
-                .iter()
-                .filter_map(|message| message_json(message, capabilities)),
-        );
+        messages.extend(super::chat_messages::build(
+            &request.messages,
+            capabilities,
+        ));
         let mut body = json!({ "model": request.model, "messages": messages });
         if let Some(max_output_tokens) = request.max_output_tokens {
             body["max_tokens"] = json!(max_output_tokens);
@@ -312,48 +281,6 @@ struct PartialCall {
     id: String,
     name: String,
     arguments: String,
-}
-
-fn message_json(
-    message: &crate::provider::ModelMessage,
-    capabilities: &crate::provider::ModelCapabilities,
-) -> Option<Value> {
-    use crate::provider::ModelMessage::*;
-    match message {
-        User { text } => Some(json!({ "role": "user", "content": text })),
-        Assistant { text } => Some(json!({ "role": "assistant", "content": text })),
-        AssistantReasoning { .. } => None,
-        AssistantToolCall { call } => Some(json!({
-            "role": "assistant",
-            "content": Value::Null,
-            "tool_calls": [{
-                "id": call.call_id,
-                "type": "function",
-                "function": { "name": call.tool_name, "arguments": call.arguments },
-            }],
-        })),
-        ToolResult {
-            call_id,
-            text,
-            images,
-        } => {
-            if images.is_empty() {
-                return Some(json!({ "role": "tool", "tool_call_id": call_id, "content": text }));
-            }
-            if !super::format::vision_enabled(capabilities) {
-                let noted = format!("{text}\n\n{}", super::format::image_note());
-                return Some(json!({ "role": "tool", "tool_call_id": call_id, "content": noted }));
-            }
-            let mut parts = vec![json!({ "type": "text", "text": text })];
-            for image in images {
-                parts.push(json!({
-                    "type": "image_url",
-                    "image_url": { "url": super::format::data_url(image) },
-                }));
-            }
-            Some(json!({ "role": "tool", "tool_call_id": call_id, "content": parts }))
-        }
-    }
 }
 
 fn tool_call_json(value: &Value) -> Option<ToolCall> {

@@ -275,6 +275,8 @@ impl WireFormat for Messages {
                             },
                             data: None,
                             id: None,
+                            source_model: None,
+                            tool_call_ids: Vec::new(),
                         });
                     }
                 }
@@ -287,6 +289,8 @@ impl WireFormat for Messages {
                             signature: None,
                             data: Some(data),
                             id: None,
+                            source_model: None,
+                            tool_call_ids: Vec::new(),
                         });
                     }
                 }

@@ -1,4 +1,6 @@
 mod chat_completions;
+mod chat_messages;
+mod chat_reasoning;
 mod format;
 mod gemini;
 mod messages;

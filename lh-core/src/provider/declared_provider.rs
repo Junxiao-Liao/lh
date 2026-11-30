@@ -3,12 +3,13 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
     provider::{
-        AuthEntry, ModelCapabilities, ModelRequest, ModelResponse, ModelStreamEvent, Provider,
-        ProviderDeclaration, ProviderError, ProviderErrorKind,
+        AuthEntry, ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent,
+        Provider, ProviderDeclaration, ProviderError, ProviderErrorKind,
         catalog::CatalogFetcher,
         credentials::{Credential, CredentialStore, resolve_credential},
         formats::{self, WireFormat},
@@ -168,8 +169,21 @@ impl DeclaredProvider {
         let (wire_model, capabilities) = self
             .resolve_wire_model_and_capabilities(&request.model, &headers, now)
             .await?;
+        let endpoint = self.declaration.base_url.trim_end_matches('/');
+        let endpoint_hash = Sha256::digest(endpoint.as_bytes());
+        let source_model = format!("{endpoint_hash:x}:{}/{}", self.declaration.id, wire_model);
         let mut wire_request = request.clone();
         wire_request.model = wire_model;
+        wire_request.messages.retain_mut(|message| {
+            let ModelMessage::AssistantReasoning { blocks } = message else {
+                return true;
+            };
+            blocks.retain(|block| {
+                block.format == self.format.name()
+                    && block.source_model.as_deref().is_none_or(|source| source == source_model)
+            });
+            !blocks.is_empty()
+        });
         let mut http_request = match &stream {
             Some(_) => {
                 self.format
@@ -211,7 +225,11 @@ impl DeclaredProvider {
         let provider_id = self.declaration.id.clone();
         tokio::select! {
             joined = handle => {
-                joined.map_err(|error| ProviderError::network(&provider_id, error.to_string()))?
+                let mut response = joined.map_err(|error| ProviderError::network(&provider_id, error.to_string()))??;
+                for block in &mut response.reasoning {
+                    block.source_model = Some(source_model.clone());
+                }
+                Ok(response)
             }
             _ = wait_for_cancel(cancel) => {
                 Err(ProviderError::cancelled(&provider_id))

@@ -57,6 +57,8 @@ lh uninstall
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt; use Tab in slash completion to prefill the command |
 | `/help` | Show commands and keybindings |
 
+`lh` replays provider-native thinking when the original provider endpoint and model are still selected; `/effort` changes how much reasoning the model is asked to do, not which earlier reasoning is replayed. Older sessions retain existing replay behavior for Messages, Responses, and Gemini. Older Chat Completions records do not identify the original reasoning field and are not replayed.
+
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, while skipping VCS internals and lh internal state.
 
 ## CLI commands

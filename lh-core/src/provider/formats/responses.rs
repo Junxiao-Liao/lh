@@ -227,6 +227,8 @@ impl WireFormat for Responses {
                                     signature: None,
                                     data: encrypted,
                                     id,
+                                    source_model: None,
+                                    tool_call_ids: Vec::new(),
                                 });
                             }
                         }

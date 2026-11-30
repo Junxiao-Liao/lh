@@ -40,12 +40,11 @@ impl RenderCache {
         block: &Block,
         width: usize,
         brief_mode: bool,
-        reasoning_resent: bool,
         theme: &Theme,
         tick: u64,
     ) -> Vec<RenderedLine> {
         if matches!(block, Block::Streaming { .. }) {
-            return render_block(block, width, brief_mode, reasoning_resent, theme, tick);
+            return render_block(block, width, brief_mode, theme, tick);
         }
         let tick_key = if matches!(block, Block::Tool { status: super::block::ToolStatus::Running, .. }) {
             tick / 2
@@ -53,7 +52,7 @@ impl RenderCache {
             0
         };
         let key = format!(
-            "{}:{width}:{brief_mode}:{reasoning_resent}:{tick_key}:{}",
+            "{}:{width}:{brief_mode}:{tick_key}:{}",
             theme.name,
             block.signature()
         );
@@ -63,7 +62,7 @@ impl RenderCache {
         if self.entries.len() >= MAX_CACHE_ENTRIES {
             self.entries.clear();
         }
-        let lines = render_block(block, width, brief_mode, reasoning_resent, theme, tick);
+        let lines = render_block(block, width, brief_mode, theme, tick);
         self.entries.insert(key, lines.clone());
         lines
     }
@@ -78,13 +77,11 @@ pub struct RenderedViewport {
     pub toggleable_rows: Vec<(usize, usize)>,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn render_viewport(
     transcript: &super::model::Transcript,
     width: usize,
     height: usize,
     brief_mode: bool,
-    reasoning_resent: bool,
     theme: &Theme,
     cache: &mut RenderCache,
     tick: u64,
@@ -109,7 +106,6 @@ pub fn render_viewport(
             block,
             width,
             block_brief,
-            reasoning_resent,
             theme,
             tick,
         ));
@@ -134,7 +130,6 @@ pub fn total_lines(
     transcript: &super::model::Transcript,
     width: usize,
     brief_mode: bool,
-    reasoning_resent: bool,
     theme: &Theme,
     cache: &mut RenderCache,
     tick: u64,
@@ -144,7 +139,7 @@ pub fn total_lines(
         .iter()
         .map(|block| {
             cache
-                .block_lines(block, width, brief_mode, reasoning_resent, theme, tick)
+                .block_lines(block, width, brief_mode, theme, tick)
                 .len()
         })
         .sum()
@@ -154,7 +149,6 @@ fn render_block(
     block: &Block,
     width: usize,
     brief_mode: bool,
-    reasoning_resent: bool,
     theme: &Theme,
     tick: u64,
 ) -> Vec<RenderedLine> {
@@ -246,7 +240,6 @@ fn render_block(
                     thought,
                     width,
                     brief_mode,
-                    reasoning_resent,
                     theme,
                 ));
             }
@@ -263,7 +256,6 @@ fn render_block(
                     thinking,
                     width,
                     brief_mode,
-                    reasoning_resent,
                     theme,
                 ));
             }
@@ -395,17 +387,11 @@ fn render_thinking(
     thinking: &str,
     width: usize,
     brief_mode: bool,
-    reasoning_resent: bool,
     theme: &Theme,
 ) -> Vec<RenderedLine> {
     let line_count = thinking.lines().count();
-    let ctx_tag = if reasoning_resent {
-        "[sent to model]"
-    } else {
-        "[not resent to model]"
-    };
     if brief_mode {
-        let summary = format!("{COLLAPSED}thought ({line_count} lines · ctrl+o full) {ctx_tag}");
+        let summary = format!("{COLLAPSED}thought ({line_count} lines · ctrl+o full)");
         return vec![RenderedLine::plain(
             Line::from(Span::styled(
                 truncate(&summary, width),
@@ -418,7 +404,7 @@ fn render_thinking(
             None,
         )];
     }
-    let header = format!("{EXPANDED}thinking {ctx_tag}");
+    let header = format!("{EXPANDED}thinking");
     let mut lines = vec![RenderedLine::plain(
         Line::from(Span::styled(
             truncate(&header, width),

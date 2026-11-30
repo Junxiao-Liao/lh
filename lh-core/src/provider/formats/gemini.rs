@@ -349,6 +349,8 @@ fn extract_parts(
                     signature,
                     data: None,
                     id: None,
+                    source_model: None,
+                    tool_call_ids: Vec::new(),
                 });
             }
             continue;
@@ -361,6 +363,8 @@ fn extract_parts(
                 signature: Some(sig),
                 data: None,
                 id: None,
+                source_model: None,
+                tool_call_ids: Vec::new(),
             });
         }
         if let Some(text) = part.get("text").and_then(Value::as_str)

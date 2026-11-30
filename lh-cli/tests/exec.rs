@@ -23,6 +23,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 enum MockTurnReply {
     Text { text: String, delay_ms: u64 },
     ToolCall { call_id: String, name: String, args: Value },
+    Raw { content_type: &'static str, payload: String },
 }
 
 struct MockLlmServer {
@@ -183,6 +184,12 @@ fn serve_http(
             });
             let sse = format!("data: {event1}\n\ndata: {event2}\n\ndata: [DONE]\n\n");
             write_http(&mut stream, "text/event-stream", &sse);
+        }
+        MockTurnReply::Raw {
+            content_type,
+            payload,
+        } => {
+            write_http(&mut stream, content_type, &payload);
         }
         MockTurnReply::ToolCall {
             call_id,
@@ -660,4 +667,352 @@ fn exec_interrupt_and_secret_redaction_work_cleanly() {
     assert!(!stderr.contains("sk-secret-never-leak-98765"));
     let parsed: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(parsed["status"], "interrupted");
+}
+
+#[test]
+fn exec_replays_native_thinking_to_its_source_model_only() {
+    let fixture = ExecFixture::new("reasoning-replay");
+    fs::write(fixture.root.join("note.txt"), "alpha line\n").unwrap();
+    fs::write(fixture.root.join("second.txt"), "beta line\n").unwrap();
+
+    let frame1 = serde_json::json!({
+        "choices": [{
+            "delta": {
+                "reasoning": "DUPLICATE_VISIBLE_THOUGHT",
+                "reasoning_details": [
+                    {
+                        "type": "reasoning.text",
+                        "index": 0,
+                        "id": "summary-a",
+                        "text": "first "
+                    },
+                    {
+                        "type": "reasoning.encrypted",
+                        "index": 1,
+                        "id": "opaque-a",
+                        "data": "opaque-bytes"
+                    }
+                ]
+            },
+            "finish_reason": Value::Null
+        }]
+    });
+    let frame2 = serde_json::json!({
+        "choices": [{
+            "delta": {
+                "reasoning_details": [
+                    {
+                        "type": "reasoning.text",
+                        "index": 0,
+                        "id": "summary-a",
+                        "text": "second",
+                        "signature": "signed-detail"
+                    },
+                    {
+                        "type": "reasoning.text",
+                        "index": 2,
+                        "id": "summary-b",
+                        "text": "Independent."
+                    }
+                ]
+            },
+            "finish_reason": Value::Null
+        }]
+    });
+    let frame3 = serde_json::json!({
+        "choices": [{
+            "delta": {
+                "content": "Let me check.",
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "read-first",
+                        "function": {
+                            "name": "read",
+                            "arguments": serde_json::json!({ "path": "note.txt" }).to_string()
+                        }
+                    },
+                    {
+                        "index": 1,
+                        "id": "read-second",
+                        "function": {
+                            "name": "read",
+                            "arguments": serde_json::json!({ "path": "second.txt" }).to_string()
+                        }
+                    }
+                ]
+            },
+            "finish_reason": "tool_calls"
+        }],
+        "usage": { "prompt_tokens": 20, "completion_tokens": 9 }
+    });
+    let first_sse = format!("data: {frame1}\n\ndata: {frame2}\n\ndata: {frame3}\n\ndata: [DONE]\n\n");
+    let second_json = serde_json::json!({
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": "Files read.",
+                "reasoning": Value::Null,
+                "reasoning_content": Value::Null,
+                "reasoning_text": "RAW_REPLAY"
+            },
+            "finish_reason": "stop"
+        }],
+        "usage": { "prompt_tokens": 24, "completion_tokens": 4 }
+    })
+    .to_string();
+
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: first_sse,
+            },
+            MockTurnReply::Raw {
+                content_type: "application/json",
+                payload: second_json,
+            },
+            MockTurnReply::Text {
+                text: "Same model continued.".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "Other model continued.".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url(), "[provider.auth]\nkind = \"none\"\n");
+    fixture.configure_model("mock/m1");
+
+    let first = fixture.run_exec(&["--json", "Read both files"], None, &[]);
+    assert_eq!(
+        first.status.code(),
+        Some(0),
+        "first exec failed: {}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let first_json: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(first_json["status"], "completed");
+    assert_eq!(first_json["final_text"], "Files read.");
+    let session_id = first_json["session_id"].as_str().unwrap();
+
+    let same = fixture.run_exec(
+        &["--json", "--session", session_id, "Continue with same model"],
+        None,
+        &[],
+    );
+    assert_eq!(
+        same.status.code(),
+        Some(0),
+        "same-model exec failed: {}",
+        String::from_utf8_lossy(&same.stderr)
+    );
+    let same_json: Value = serde_json::from_slice(&same.stdout).unwrap();
+    assert_eq!(same_json["status"], "completed");
+    assert_eq!(same_json["final_text"], "Same model continued.");
+
+    let other = fixture.run_exec(
+        &[
+            "--json",
+            "--session",
+            session_id,
+            "--model",
+            "mock/m2",
+            "Continue with another model",
+        ],
+        None,
+        &[],
+    );
+    assert_eq!(
+        other.status.code(),
+        Some(0),
+        "other-model exec failed: {}",
+        String::from_utf8_lossy(&other.stderr)
+    );
+    let other_json: Value = serde_json::from_slice(&other.stdout).unwrap();
+    assert_eq!(other_json["status"], "completed");
+    assert_eq!(other_json["final_text"], "Other model continued.");
+
+    let bodies: Vec<Value> = server
+        .recorded_requests()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(bodies.len(), 4, "recorded bodies: {bodies:?}");
+    let reasoning_keys = [
+        "reasoning",
+        "reasoning_content",
+        "reasoning_text",
+        "reasoning_details",
+        "reasoning_opaque",
+    ];
+
+    let initial_messages = bodies[0]["messages"].as_array().unwrap();
+    for message in initial_messages {
+        for key in reasoning_keys {
+            assert!(
+                message.get(key).is_none(),
+                "initial request unexpectedly contains {key}: {message}"
+            );
+        }
+    }
+
+    let same_messages = bodies[1]["messages"].as_array().unwrap();
+    let call_positions: Vec<usize> = same_messages
+        .iter()
+        .enumerate()
+        .filter_map(|(index, message)| {
+            let ids: Vec<&str> = message
+                .get("tool_calls")?
+                .as_array()?
+                .iter()
+                .filter_map(|call| call.get("id").and_then(Value::as_str))
+                .collect();
+            (ids == ["read-first", "read-second"]).then_some(index)
+        })
+        .collect();
+    assert_eq!(call_positions.len(), 1, "same-model messages: {same_messages:?}");
+    let call_position = call_positions[0];
+    let reasoning_turn = &same_messages[call_position];
+    assert_eq!(reasoning_turn["role"], "assistant");
+    assert_eq!(reasoning_turn["content"], "Let me check.");
+    assert_eq!(
+        reasoning_turn["reasoning_details"],
+        serde_json::json!([
+            {
+                "type": "reasoning.text",
+                "index": 0,
+                "id": "summary-a",
+                "text": "first second",
+                "signature": "signed-detail"
+            },
+            {
+                "type": "reasoning.encrypted",
+                "index": 1,
+                "id": "opaque-a",
+                "data": "opaque-bytes"
+            },
+            {
+                "type": "reasoning.text",
+                "index": 2,
+                "id": "summary-b",
+                "text": "Independent."
+            }
+        ])
+    );
+    for key in ["reasoning", "reasoning_content", "reasoning_text", "reasoning_opaque"] {
+        assert!(
+            reasoning_turn.get(key).is_none(),
+            "structured replay unexpectedly contains {key}: {reasoning_turn}"
+        );
+    }
+    assert_eq!(same_messages[call_position + 1]["role"], "tool");
+    assert_eq!(same_messages[call_position + 1]["tool_call_id"], "read-first");
+    assert_eq!(same_messages[call_position + 2]["role"], "tool");
+    assert_eq!(same_messages[call_position + 2]["tool_call_id"], "read-second");
+
+    let continued_messages = bodies[2]["messages"].as_array().unwrap();
+    assert!(
+        continued_messages.iter().any(|message| {
+            message.get("reasoning_details") == Some(&reasoning_turn["reasoning_details"])
+        }),
+        "continued same-model request lost structured details: {continued_messages:?}"
+    );
+    let raw_turn = serde_json::json!({
+        "role": "assistant",
+        "content": "Files read.",
+        "reasoning_text": "RAW_REPLAY"
+    });
+    assert!(
+        continued_messages.contains(&raw_turn),
+        "continued same-model request lost exact raw replay turn: {continued_messages:?}"
+    );
+    for message in continued_messages {
+        if let Some(content) = message.get("content").and_then(Value::as_str) {
+            assert!(!content.contains("RAW_REPLAY"));
+            assert!(!content.contains("first second"));
+            assert!(!content.contains("opaque-bytes"));
+            assert!(!content.contains("DUPLICATE_VISIBLE_THOUGHT"));
+        }
+    }
+
+    let assert_transcript_without_reasoning = |messages: &[Value], context: &str| {
+        assert!(
+            messages.iter().any(|message| {
+                message.get("role").and_then(Value::as_str) == Some("assistant")
+                    && message.get("content").and_then(Value::as_str) == Some("Files read.")
+            }),
+            "{context} request lost ordinary assistant text: {messages:?}"
+        );
+        for call_id in ["read-first", "read-second"] {
+            assert!(
+                messages.iter().any(|message| {
+                    message.get("role").and_then(Value::as_str) == Some("tool")
+                        && message.get("tool_call_id").and_then(Value::as_str) == Some(call_id)
+                }),
+                "{context} request lost tool outcome {call_id}: {messages:?}"
+            );
+        }
+        for message in messages
+            .iter()
+            .filter(|message| message.get("role").and_then(Value::as_str) == Some("assistant"))
+        {
+            for key in reasoning_keys {
+                assert!(
+                    message.get(key).is_none(),
+                    "{context} assistant unexpectedly contains {key}: {message}"
+                );
+            }
+        }
+    };
+
+    assert_eq!(bodies[3]["model"], "m2");
+    let other_messages = bodies[3]["messages"].as_array().unwrap();
+    assert_transcript_without_reasoning(other_messages, "other-model");
+
+    let replacement = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "Replacement endpoint continued.".to_owned(),
+            delay_ms: 0,
+        }],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&replacement.base_url(), "[provider.auth]\nkind = \"none\"\n");
+    let replacement_run = fixture.run_exec(
+        &[
+            "--json",
+            "--session",
+            session_id,
+            "Continue at the replacement endpoint",
+        ],
+        None,
+        &[],
+    );
+    assert_eq!(
+        replacement_run.status.code(),
+        Some(0),
+        "replacement-endpoint exec failed: {}",
+        String::from_utf8_lossy(&replacement_run.stderr)
+    );
+    let replacement_json: Value = serde_json::from_slice(&replacement_run.stdout).unwrap();
+    assert_eq!(replacement_json["status"], "completed");
+    assert_eq!(
+        replacement_json["final_text"],
+        "Replacement endpoint continued."
+    );
+    let replacement_bodies: Vec<Value> = replacement
+        .recorded_requests()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(
+        replacement_bodies.len(),
+        1,
+        "replacement recorded bodies: {replacement_bodies:?}"
+    );
+    assert_eq!(replacement_bodies[0]["model"], "m1");
+    let replacement_messages = replacement_bodies[0]["messages"].as_array().unwrap();
+    assert_transcript_without_reasoning(replacement_messages, "replacement-endpoint");
 }

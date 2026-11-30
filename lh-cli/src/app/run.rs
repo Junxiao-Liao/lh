@@ -1015,10 +1015,6 @@ async fn execute_one(
                 refresh_config_state(state, handles);
                 handles.default_model = Some(reference.clone());
                 state.current_provider = next_provider;
-                state.reasoning_resent = crate::startup::provider_resends_reasoning(
-                    &handles.providers,
-                    Some(&reference),
-                );
                 if let Some(session_state) = state.sessions.get_mut(&session) {
                     session_state.model = reference.clone();
                 }
@@ -1399,10 +1395,6 @@ async fn execute_one(
                         .iter()
                         .filter_map(|ext| ext.acp_agent.clone())
                         .collect();
-                    state.reasoning_resent = crate::startup::provider_resends_reasoning(
-                        &handles.providers,
-                        handles.default_model.as_deref(),
-                    );
                     if let Some(session) = state.active_session_mut() {
                         for error in report.errors {
                             session.transcript.push_local_system(error);

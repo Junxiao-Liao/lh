@@ -433,7 +433,6 @@ pub struct AppState {
     pub drag_selection: Option<DragSelection>,
     pub screen_selection: Option<ScreenSelection>,
     pub active_scrollbar_drag: Option<crate::ui::ScrollbarZone>,
-    pub reasoning_resent: bool,
     pub scope_policy: crate::config::ScopePolicy,
     pub mode: String,
     pub study: crate::modes::StudyPhase,
