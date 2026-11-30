@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use lh_core::{Answer, SessionEvent};
 use tokio::sync::oneshot;
@@ -405,6 +405,8 @@ pub struct AppState {
     pub tabs: Tabs,
     pub sessions: HashMap<String, SessionState>,
     pub overlay: Option<Overlay>,
+    pub pending_approvals: VecDeque<(ApprovalView, oneshot::Sender<Answer>)>,
+    pub suspended_overlay: Option<Box<Overlay>>,
     pub footer: crate::tasks::FooterState,
     pub theme: Theme,
     pub keymap: Keymap,

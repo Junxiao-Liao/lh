@@ -13,8 +13,8 @@ use crate::{
     selection::Selection,
     theme::Theme,
     ui::{
-        Callout, CalloutTone, KeyHint, OverlayInputMetrics, ScreenFrame, glyphs, render_action_bar,
-        render_dock_with_metrics, render_screen_with_metrics, HitMap, HitTarget, ScrollZone, ScreenRenderMetrics,
+        KeyHint, OverlayInputMetrics, ScreenFrame, glyphs, render_action_bar,
+        render_screen_with_metrics, HitMap, HitTarget, ScrollZone, ScreenRenderMetrics,
     },
 };
 
@@ -24,28 +24,213 @@ pub struct OverlayRenderResult {
     pub screen: Option<ScreenRenderMetrics>,
 }
 
-pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16) -> u16 {
+type ChoiceHit = (usize, u16, u16, usize);
+type ChoiceRender = (Vec<Line<'static>>, Vec<ChoiceHit>);
+
+fn display_width(text: &str) -> usize {
+    crate::transcript::display_width(text)
+}
+
+fn render_numbered_choices(
+    labels: &[String],
+    focused: Option<usize>,
+    width: usize,
+    theme: &Theme,
+) -> ChoiceRender {
+    let mut lines = Vec::new();
+    let mut hits = Vec::new();
+    let mut spans = Vec::new();
+    let mut col = 0usize;
+    let mut row = 0usize;
+    for (index, label) in labels.iter().enumerate() {
+        let text = format!("[{}] {}", index + 1, label);
+        let token_width = display_width(&text);
+        let item_width = if focused == Some(index) {
+            token_width + 2
+        } else {
+            token_width
+        };
+        let needed = item_width + if col == 0 { 0 } else { 2 };
+        if col > 0 && col + needed > width {
+            lines.push(Line::from(spans));
+            spans = Vec::new();
+            col = 0;
+            row += 1;
+        }
+        if col > 0 {
+            spans.push(Span::raw("  "));
+            col += 2;
+        }
+        let start = col as u16;
+        if focused == Some(index) {
+            spans.push(Span::styled(
+                format!(" {text} "),
+                Style::default()
+                    .bg(theme.pill_active_bg)
+                    .fg(theme.pill_active_fg)
+                    .add_modifier(Modifier::BOLD),
+            ));
+            col += item_width;
+        } else {
+            spans.push(Span::styled(
+                format!("[{}] ", index + 1),
+                Style::default().fg(theme.border),
+            ));
+            spans.push(Span::styled(
+                label.clone(),
+                Style::default().fg(theme.text_muted),
+            ));
+            col += item_width;
+        }
+        let end = col.min(u16::MAX as usize) as u16;
+        hits.push((row, start, end, index));
+    }
+    if !spans.is_empty() {
+        lines.push(Line::from(spans));
+    }
+    (lines, hits)
+}
+
+fn register_scroll_metrics(
+    hit_map: &mut HitMap,
+    body_area: Rect,
+    scrollbar: Option<crate::ui::ScrollbarMetrics>,
+) {
+    hit_map.push_scroll_zone(body_area, ScrollZone::OverlayPrimary);
+    if let Some(scrollbar) = scrollbar {
+        hit_map.push_scrollbar(
+            crate::ui::ScrollbarZone::OverlayPrimary,
+            scrollbar,
+            body_area.height as usize,
+        );
+    }
+}
+
+fn register_choice_hits(
+    hit_map: &mut HitMap,
+    pinned_area: Rect,
+    hits: Vec<ChoiceHit>,
+    target: fn(usize) -> HitTarget,
+) {
+    for (row_offset, start, end, index) in hits {
+        let width = end.saturating_sub(start);
+        hit_map.push_target(
+            Rect::new(
+                pinned_area.x.saturating_add(start),
+                pinned_area.y.saturating_add(row_offset as u16),
+                width,
+                1,
+            ),
+            target(index),
+        );
+    }
+}
+
+fn trust_body(summary: &str, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    let content_width = width.saturating_sub(4).max(1);
+    let mut summary_lines = Vec::new();
+    for raw in summary.lines() {
+        for wrapped in crate::transcript::wrap_line(raw, content_width) {
+            summary_lines.push(Line::styled(wrapped, Style::default().fg(theme.text_muted)));
+        }
+    }
+    let notice = "Project extensions run code inside this workspace. Trust only repositories you control.";
+    let notice_lines = crate::transcript::wrap_line(notice, content_width)
+        .into_iter()
+        .map(|line| Line::styled(line, Style::default().fg(theme.warning)))
+        .collect();
+    let mut lines = crate::ui::box_lines(
+        Some("Extension Summary"),
+        None,
+        summary_lines,
+        width,
+        false,
+        crate::ui::PanelTone::Default,
+        theme,
+    );
+    lines.push(Line::default());
+    lines.extend(crate::ui::box_lines(
+        Some("Security Notice"),
+        None,
+        notice_lines,
+        width,
+        false,
+        crate::ui::PanelTone::Warning,
+        theme,
+    ));
+    lines
+}
+
+fn trust_pinned(
+    selection: &Selection,
+    width: usize,
+    theme: &Theme,
+) -> ChoiceRender {
+    let labels = selection
+        .visible()
+        .iter()
+        .map(|entry| entry.1.to_string())
+        .collect::<Vec<_>>();
+    render_numbered_choices(&labels, selection.selected_index(), width, theme)
+}
+
+fn study_body(width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    let content_width = width.saturating_sub(4).max(1);
+    let explanation = rust_i18n::t!("modes.offer_title").to_string();
+    let body = crate::transcript::wrap_line(&explanation, content_width)
+        .into_iter()
+        .map(|line| Line::styled(line, Style::default().fg(theme.text_strong)))
+        .collect();
+    crate::ui::box_lines(
+        Some("Project Study"),
+        None,
+        body,
+        width,
+        false,
+        crate::ui::PanelTone::Accent,
+        theme,
+    )
+}
+
+fn study_pinned(
+    offer: &crate::modes::StudyOffer,
+    width: usize,
+    theme: &Theme,
+) -> ChoiceRender {
+    let labels = offer
+        .selection
+        .visible()
+        .iter()
+        .map(|entry| entry.1.to_string())
+        .collect::<Vec<_>>();
+    render_numbered_choices(&labels, offer.selection.selected_index(), width, theme)
+}
+
+pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16, theme: &Theme) -> u16 {
     let Some(overlay) = overlay else {
         return 0;
     };
-    let inner_width = width.saturating_sub(2).max(20) as usize;
-    let cap = (max_height.saturating_mul(2) / 5).max(8);
+    let width = width.max(1) as usize;
+    let cap = (max_height.saturating_mul(3) / 5).max(10);
     let content_lines = match overlay {
         Overlay::Approval { view, .. } => {
-            crate::approval::render(view, inner_width, &crate::theme::default_theme()).len() + 3
+            crate::approval::render_scrollable_panels(view, width, theme).len()
+                + crate::approval::render_pinned_choices(view, width, theme).0.len()
+                + 4
         }
         Overlay::Trust {
             summary, selection, ..
-        } => summary.lines().count() + selection.len() + 5,
-        Overlay::ModelEffort(picker) => {
-            let list_rows = if picker.loading {
-                3
-            } else {
-                picker.selection.len().clamp(3, 8)
-            };
-            list_rows + 8
+        } => {
+            trust_body(summary, width, theme).len()
+                + trust_pinned(selection, width, theme).0.len()
+                + 4
         }
-        Overlay::StudyOffer(_) => 9,
+        Overlay::ModelEffort(picker) => {
+            crate::models::model_effort_dock_content_height(picker, width, theme)
+        }
+        Overlay::StudyOffer(offer) => {
+            study_body(width, theme).len() + study_pinned(offer, width, theme).0.len() + 4
+        }
         _ => return 0,
     };
     (content_lines as u16).min(cap).max(6)
@@ -56,37 +241,54 @@ pub fn draw_dock(
     state: &AppState,
     overlay: &Overlay,
     area: Rect,
+    hit_map: &mut HitMap,
 ) -> OverlayRenderResult {
     if area.height < 4 || area.width < 12 {
         return OverlayRenderResult::default();
     }
     let width = area.width as usize;
-    let inner_width = width.saturating_sub(2).max(16);
-    let inner_height = area.height.saturating_sub(4) as usize;
-    let mut screen_metrics = None;
-    let mut result = match overlay {
+    let mut result = OverlayRenderResult::default();
+    match overlay {
         Overlay::Approval { view, scroll, .. } => {
-            let title_left = vec![Span::styled(
-                format!(" {} ", view.title),
-                Style::default()
-                    .fg(state.theme.warning)
-                    .add_modifier(Modifier::BOLD),
-            )];
-            let lines = crate::approval::render(view, inner_width, &state.theme);
-            let hints = crate::approval::action_hints();
-            let bottom = render_action_bar(&hints, false, width, &state.theme);
-            screen_metrics = Some(render_dock_with_metrics(
+            let title_left = vec![
+                Span::styled(
+                    "approval",
+                    Style::default()
+                        .fg(state.theme.warning)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" · ", Style::default().fg(state.theme.text_faint)),
+                Span::styled(
+                    view.action_kind.clone(),
+                    Style::default()
+                        .fg(state.theme.text_strong)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ];
+            let lines = crate::approval::render_scrollable_panels(view, width, &state.theme);
+            let (pinned, hits) = crate::approval::render_pinned_choices(view, width, &state.theme);
+                        let scrollable =
+                lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
+            let bottom = render_action_bar(
+                &crate::approval::action_hints(scrollable),
+                false,
+                width,
+                &state.theme,
+            );
+            let metrics = crate::ui::render_dock_with_pinned(
                 frame,
                 area,
                 title_left,
                 Vec::new(),
                 lines,
-                None,
+                pinned,
                 bottom,
                 *scroll,
                 &state.theme,
-            ));
-            OverlayRenderResult::default()
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+            );
+            register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
+            register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::ApprovalChoice);
         }
         Overlay::Trust {
             name,
@@ -95,38 +297,32 @@ pub fn draw_dock(
             scroll,
             ..
         } => {
-            let title = rust_i18n::t!("app.trust_title", name = name.as_str()).to_string();
-            let title_left = vec![Span::styled(
-                format!(" {title}"),
-                Style::default()
-                    .fg(state.theme.warning)
-                    .add_modifier(Modifier::BOLD),
-            )];
-            let mut lines = Vec::new();
-            for raw in summary.lines() {
-                for wrapped in crate::transcript::wrap_line(raw, inner_width.saturating_sub(2).max(12))
-                {
-                    lines.push(Line::from(vec![
-                        Span::styled(
-                            glyphs::CONTENT_GUTTER,
-                            Style::default().fg(state.theme.text_faint),
-                        ),
-                        Span::styled(wrapped, Style::default().fg(state.theme.text_muted)),
-                    ]));
-                }
-            }
-            lines.push(Line::default());
-            lines.extend(selection_lines_windowed(
-                selection,
-                inner_height.max(4),
-                &state.theme,
-            ));
-            let callout = Callout {
-                tone: CalloutTone::Warning,
-                title: None,
-                body: "Project extensions run code inside this workspace. Trust only repositories you control.",
-            };
+            let title_left = vec![
+                Span::styled(
+                    "trust",
+                    Style::default()
+                        .fg(state.theme.warning)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" · ", Style::default().fg(state.theme.text_faint)),
+                Span::styled(
+                    name.clone(),
+                    Style::default()
+                        .fg(state.theme.text_strong)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ];
+            let lines = trust_body(summary, width, &state.theme);
+            let (pinned, hits) = trust_pinned(selection, width, &state.theme);
             let hints = [
+                KeyHint {
+                    key: "←→/↑↓",
+                    label: "choose",
+                },
+                KeyHint {
+                    key: "1-2",
+                    label: "quick",
+                },
                 KeyHint {
                     key: "enter",
                     label: "confirm",
@@ -137,47 +333,69 @@ pub fn draw_dock(
                 },
             ];
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            screen_metrics = Some(render_dock_with_metrics(
+            let metrics = crate::ui::render_dock_with_pinned(
                 frame,
                 area,
                 title_left,
                 Vec::new(),
                 lines,
-                Some(callout),
+                pinned,
                 bottom,
                 *scroll,
                 &state.theme,
-            ));
-            OverlayRenderResult::default()
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+            );
+            register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
+            register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::TrustChoice);
         }
         Overlay::ModelEffort(picker) => {
-            let input = crate::models::render_model_effort_dock(frame, area, picker, &state.theme)
-                .map(|(row, start_col, prefix_cols)| OverlayInputMetrics {
+            let input = crate::models::render_model_effort_dock(
+                frame,
+                area,
+                picker,
+                &state.theme,
+                hit_map,
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+            )
+            .map(|(row, start_col, prefix_cols)| {
+                let visual_input_width = width.saturating_sub(4).max(10);
+                let input = OverlayInputMetrics {
                     row,
                     start_col,
-                    inner_width,
+                    inner_width: visual_input_width,
                     prefix_cols,
                     masked: false,
-                });
-            OverlayRenderResult {
-                input,
-                screen: None,
-            }
+                };
+                hit_map.push_target(
+                    Rect::new(start_col, row, visual_input_width as u16, 1),
+                    HitTarget::InlineInput(input),
+                );
+                input
+            });
+            result.input = input;
         }
         Overlay::StudyOffer(offer) => {
-            let title_left = vec![Span::styled(
-                " auto mode · project study",
-                Style::default()
-                    .fg(state.theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            )];
-            let lines = crate::modes::render(offer, &state.theme);
-            let callout = Callout {
-                tone: CalloutTone::Info,
-                title: None,
-                body: "Studying the workspace records project conventions in .agents/memory/ for safer auto-mode decisions.",
-            };
+            let title_left = vec![
+                Span::styled(
+                    "auto mode",
+                    Style::default()
+                        .fg(state.theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(" · ", Style::default().fg(state.theme.text_faint)),
+                Span::styled("project study", Style::default().fg(state.theme.text_strong)),
+            ];
+            let lines = study_body(width, &state.theme);
+            let (pinned, hits) = study_pinned(offer, width, &state.theme);
             let hints = [
+                KeyHint {
+                    key: "←→/↑↓",
+                    label: "choose",
+                },
+                KeyHint {
+                    key: "1-3",
+                    label: "quick",
+                },
                 KeyHint {
                     key: "enter",
                     label: "confirm",
@@ -188,22 +406,23 @@ pub fn draw_dock(
                 },
             ];
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            screen_metrics = Some(render_dock_with_metrics(
+            let metrics = crate::ui::render_dock_with_pinned(
                 frame,
                 area,
                 title_left,
                 Vec::new(),
                 lines,
-                Some(callout),
+                pinned,
                 bottom,
-                0,
+                offer.scroll,
                 &state.theme,
-            ));
-            OverlayRenderResult::default()
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+            );
+            register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
+            register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::StudyOfferChoice);
         }
-        _ => OverlayRenderResult::default(),
-    };
-    result.screen = screen_metrics;
+        _ => {}
+    }
     result
 }
 

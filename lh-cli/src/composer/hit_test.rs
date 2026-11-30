@@ -46,7 +46,7 @@ pub fn inline_cursor_at(
     } else {
         chars
     };
-    let max_body = width.saturating_sub(prefix_cols + 14).max(10);
+    let max_body = width.saturating_sub(prefix_cols + 2).max(10);
     let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
     let view_end = (view_start + max_body).min(display_chars.len());
     let visible = &display_chars[view_start..view_end];

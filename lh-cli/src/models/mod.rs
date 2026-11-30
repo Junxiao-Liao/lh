@@ -12,5 +12,7 @@ pub use effort::{
     index_to_effort_value, level_to_effort_value, parse_effort, parse_effort_arg,
 };
 pub use model_effort::{ModelEffortCommit, ModelEffortFocus, ModelEffortPicker};
-pub use model_effort_render::{render_model_effort_body, render_model_effort_dock};
+pub use model_effort_render::{
+    model_effort_dock_content_height, render_model_effort_body, render_model_effort_dock,
+};
 pub use picker::{ModelPickerTarget, PickerContinuation};

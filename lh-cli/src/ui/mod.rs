@@ -17,7 +17,8 @@ pub use kv_rows::{KvRow, render_kv_row, render_section_header, render_section_he
 pub use nav_buttons::{NavBarSpec, NavButton, RenderedNavBar, render_nav_bar, render_nav_bar_with_hits};
 pub use panel::{PanelSpec, PanelTone, box_lines, render_panel, render_section_box};
 pub use screen::{
-    ScreenFrame, ScreenRenderMetrics, render_dock, render_dock_with_metrics, render_screen,
+    PinnedDockMetrics, ScreenFrame, ScreenRenderMetrics, render_dock, render_dock_with_metrics,
+    render_dock_with_pinned, render_screen,
     render_screen_with_metrics, truncate_ellipsis,
 };
 pub use scrollbar::{

@@ -45,7 +45,6 @@ fn overlay_shows_keys_shortcut(overlay: &crate::app::state::Overlay) -> bool {
             | crate::app::state::Overlay::Subtask(_)
             | crate::app::state::Overlay::Workflow(_)
             | crate::app::state::Overlay::Research(_)
-            | crate::app::state::Overlay::ModelEffort(_)
     )
 }
 
@@ -132,7 +131,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         .active_session()
         .map(crate::app::update::footer_count)
         .unwrap_or(0);
-    let dock_lines = overlay::dock_height(state.overlay.as_ref(), area.width, area.height);
+    let dock_lines = overlay::dock_height(state.overlay.as_ref(), area.width, area.height, &state.theme);
     let regions = layout::compute(
         area.width,
         area.height,
@@ -229,9 +228,8 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         }
 
         if let (Some(dock_area), Some(active_overlay)) = (regions.dock, &state.overlay) {
-            let result = overlay::draw_dock(frame, state, active_overlay, dock_area);
+            let result = overlay::draw_dock(frame, state, active_overlay, dock_area, &mut metrics.hit_map);
             metrics.overlay_input = result.input;
-            register_overlay_hits(&mut metrics.hit_map, dock_area, &result, overlay_shows_keys_shortcut(active_overlay));
         }
 
         if let (Some(toast_area), Some(toast)) = (regions.toast, &state.toast) {

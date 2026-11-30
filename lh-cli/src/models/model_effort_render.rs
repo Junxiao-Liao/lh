@@ -15,8 +15,9 @@ use crate::{
     theme::Theme,
     transcript::display_width,
     ui::{
-        Callout, CalloutTone, KeyHint, glyphs, render_action_bar, render_callout,
-        render_chip_group, render_dock, render_segmented, truncate_ellipsis,
+        HitMap, HitTarget, KeyHint, PanelTone, ScrollbarZone, ScrollbarState, box_lines, glyphs,
+        render_action_bar, render_chip_group_with_hits, render_dock_with_pinned, render_scrollbar,
+        render_segmented_with_hits, truncate_ellipsis,
     },
 };
 
@@ -152,15 +153,276 @@ pub fn render_model_effort_body(
     (lines, cursor)
 }
 
+type EffortHit = (usize, usize, usize);
+type EffortPanelRender = (Vec<Line<'static>>, Vec<EffortHit>, Option<(usize, usize)>);
+
+pub struct ModelListRender {
+    pub lines: Vec<Line<'static>>,
+    pub cursor: Option<(usize, usize)>,
+    pub row_hits: Vec<(usize, usize)>,
+    pub list_start_line: usize,
+    pub list_height: usize,
+    pub total_items: usize,
+    pub list_offset: usize,
+}
+
+fn render_model_list_panel(
+    picker: &ModelEffortPicker,
+    width: usize,
+    list_budget: usize,
+    theme: &Theme,
+) -> ModelListRender {
+    let content_width = width.saturating_sub(4).max(1);
+    let focused = picker.focus == ModelEffortFocus::Models;
+    let mut content = Vec::new();
+    content.push(render_input_row(
+        "filter",
+        &picker.search_editor,
+        "type to filter",
+        focused && !picker.numeric_mode,
+        content_width,
+        theme,
+    ));
+    let cursor = (!picker.numeric_mode).then_some((1usize, 10usize));
+    content.push(Line::default());
+
+    if picker.loading {
+        content.push(Line::from(Span::styled(
+            "Loading model catalogs from installed providers...",
+            Style::default().fg(theme.text_muted),
+        )));
+        let lines = box_lines(
+            Some("Models"),
+            None,
+            content,
+            width,
+            focused,
+            PanelTone::Default,
+            theme,
+        );
+        return ModelListRender {
+            lines,
+            cursor,
+            row_hits: Vec::new(),
+            list_start_line: 3,
+            list_height: 0,
+            total_items: 0,
+            list_offset: 0,
+        };
+    }
+
+    if picker.providers.is_empty() || picker.models.is_empty() || picker.selection.is_empty() {
+        let message = if picker.providers.is_empty() {
+            "No provider extensions are installed."
+        } else if picker.models.is_empty() {
+            "No models available from installed providers yet."
+        } else {
+            "No models match the current filter."
+        };
+        content.push(Line::from(Span::styled(
+            format!("{} {message}", glyphs::WARN),
+            Style::default().fg(theme.warning),
+        )));
+        for warning in picker.warnings.iter().take(2) {
+            for wrapped in crate::transcript::wrap_line(warning, content_width.saturating_sub(2).max(12)) {
+                content.push(Line::from(Span::styled(
+                    wrapped,
+                    Style::default().fg(theme.text_faint),
+                )));
+            }
+        }
+        let lines = box_lines(
+            Some("Models"),
+            None,
+            content,
+            width,
+            focused,
+            PanelTone::Default,
+            theme,
+        );
+        return ModelListRender {
+            lines,
+            cursor,
+            row_hits: Vec::new(),
+            list_start_line: 3,
+            list_height: 0,
+            total_items: 0,
+            list_offset: 0,
+        };
+    }
+
+    let effective_budget = list_budget.max(1);
+    let focused_pos = picker.selection.selected_position();
+    let (start, slice) = picker.selection.window(effective_budget);
+    let list_content_start = content.len();
+    let mut row_hits = Vec::new();
+    for (offset, (orig_idx, _)) in slice.into_iter().enumerate() {
+        let position = start + offset;
+        let is_selected = position == focused_pos;
+        let row = if picker.has_inherit_row && orig_idx == 0 {
+            render_inherit_row(picker, is_selected, content_width, theme)
+        } else {
+            let model_idx = if picker.has_inherit_row {
+                orig_idx - 1
+            } else {
+                orig_idx
+            };
+            picker
+                .models
+                .get(model_idx)
+                .map(|(provider, entry)| {
+                    render_model_row(picker, provider, entry, is_selected, content_width, theme)
+                })
+                .unwrap_or_default()
+        };
+        row_hits.push((list_content_start + offset + 1, position));
+        content.push(row);
+    }
+
+    let total = picker.selection.len();
+    if total > effective_budget {
+        let end = (start + effective_budget).min(total);
+        content.push(Line::from(Span::styled(
+            format!("showing {}-{end} of {total}", start + 1),
+            Style::default().fg(theme.text_faint),
+        )));
+    }
+
+    let lines = box_lines(
+        Some("Models"),
+        None,
+        content,
+        width,
+        focused,
+        PanelTone::Default,
+        theme,
+    );
+    ModelListRender {
+        lines,
+        cursor,
+        row_hits,
+        list_start_line: list_content_start + 1,
+        list_height: effective_budget.min(total),
+        total_items: total,
+        list_offset: start,
+    }
+}
+
+fn render_effort_row_with_hits(
+    picker: &ModelEffortPicker,
+    width: usize,
+    theme: &Theme,
+) -> (Line<'static>, usize, Vec<(usize, usize, usize)>) {
+    let effort_focused = picker.focus == ModelEffortFocus::Effort;
+    let gutter = row_gutter(effort_focused, true, theme);
+    let label_style = if effort_focused {
+        Style::default()
+            .fg(theme.text_strong)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(theme.text_muted)
+    };
+    let mut spans = vec![gutter, Span::styled("effort   ", label_style)];
+    let prefix_cols = 11usize;
+
+    if picker.is_inherit_selected() {
+        spans.push(Span::styled(
+            format!("{}inherited", glyphs::INHERIT),
+            Style::default().fg(theme.text_faint),
+        ));
+        return (Line::from(spans), prefix_cols, Vec::new());
+    }
+
+    if picker.numeric_mode {
+        let line = render_input_row(
+            "effort ",
+            &picker.effort_editor,
+            "0..1",
+            true,
+            width,
+            theme,
+        );
+        return (line, prefix_cols, Vec::new());
+    }
+
+    if !picker.highlighted_supports_reasoning() {
+        spans.push(Span::styled(
+            "not supported",
+            Style::default().fg(theme.text_faint),
+        ));
+        return (Line::from(spans), prefix_cols, Vec::new());
+    }
+
+    let (options, selected) = picker.highlighted_effort_options();
+    if options.is_empty() {
+        let text = format!(
+            "{} ({})",
+            format_effort(picker.effort),
+            effort_label(picker.effort)
+        );
+        spans.push(Span::styled(text, Style::default().fg(theme.text)));
+        return (Line::from(spans), prefix_cols, Vec::new());
+    }
+
+    let option_refs: Vec<&str> = options.iter().map(String::as_str).collect();
+    let segmented = render_segmented_with_hits(
+        &option_refs,
+        selected,
+        effort_focused || picker.slot == ModelSlot::Primary || picker.highlighted_model().is_some(),
+        theme,
+    );
+    let hits = segmented
+        .ranges
+        .iter()
+        .map(|(start, end, index)| (start + prefix_cols, end + prefix_cols, *index))
+        .collect();
+    spans.extend(segmented.spans);
+    (Line::from(spans), prefix_cols, hits)
+}
+
+fn render_effort_panel(
+    picker: &ModelEffortPicker,
+    width: usize,
+    theme: &Theme,
+) -> EffortPanelRender {
+    let content_width = width.saturating_sub(4).max(1);
+    let (row, prefix_cols, hits) = render_effort_row_with_hits(picker, content_width, theme);
+    let lines = box_lines(
+        Some("Effort"),
+        None,
+        vec![row],
+        width,
+        picker.focus == ModelEffortFocus::Effort,
+        PanelTone::Default,
+        theme,
+    );
+    let cursor = picker.numeric_mode.then_some((1usize, prefix_cols));
+    (lines, hits, cursor)
+}
+
+
+pub fn model_effort_dock_content_height(
+    picker: &ModelEffortPicker,
+    width: usize,
+    theme: &Theme,
+) -> usize {
+    let (pinned, _, _) = render_effort_panel(picker, width, theme);
+    let list = render_model_list_panel(picker, width, 8, theme);
+    list.lines.len() + pinned.len() + 4
+}
+
 pub fn render_model_effort_dock(
     frame: &mut Frame,
     area: Rect,
     picker: &ModelEffortPicker,
     theme: &Theme,
+    hit_map: &mut HitMap,
+    dragging_scrollbar: bool,
 ) -> Option<(u16, u16, usize)> {
     if area.width == 0 || area.height == 0 {
         return None;
     }
+    let width = area.width as usize;
     let slot_name = picker.slot.label().to_ascii_lowercase();
     let title_left = vec![
         Span::styled(
@@ -176,36 +438,47 @@ pub fn render_model_effort_dock(
         lh_core::WriteScope::Project => 0,
         lh_core::WriteScope::Global => 1,
     };
-    let title_right = render_chip_group(
+    let chips = render_chip_group_with_hits(
         "scope",
-        &["project", "global"],
+        &["[project]", "[global]"],
         scope_idx,
-        Some("tab"),
+        Some("ctrl+s"),
         theme,
     );
+    let chips_width: usize = chips
+        .spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum();
+    let title_right = chips.spans;
 
-    let callout = Callout {
-        tone: CalloutTone::Info,
-        title: None,
-        body: picker.slot.description(),
-    };
-    let callout_rows = render_callout(&callout, area.width as usize, theme).len();
+    let (pinned, effort_hits, effort_cursor) = render_effort_panel(picker, width, theme);
     let middle_height = (area.height as usize).saturating_sub(4);
-    let list_budget = middle_height
-        .saturating_sub(callout_rows + 4)
-        .max(3);
-
-    let (body, cursor) = render_model_effort_body(picker, area.width as usize, list_budget, theme);
+    let body_height = middle_height.saturating_sub(pinned.len());
+    let roomy_budget = body_height.saturating_sub(4).max(1);
+    let total_items = picker.selection.len();
+    let list_budget = if total_items <= roomy_budget {
+        roomy_budget
+    } else {
+        body_height.saturating_sub(5).max(1)
+    };
+    let list = render_model_list_panel(picker, width, list_budget, theme);
 
     let enter_label = if picker.is_inherit_selected() {
         "inherit"
     } else {
         "select"
     };
-    let mut hints = vec![KeyHint {
-        key: "enter",
-        label: enter_label,
-    }];
+    let mut hints = vec![
+        KeyHint {
+            key: "tab",
+            label: "focus",
+        },
+        KeyHint {
+            key: "enter",
+            label: enter_label,
+        },
+    ];
     if picker.highlighted_supports_reasoning() {
         hints.push(KeyHint {
             key: "←→",
@@ -219,7 +492,7 @@ pub fn render_model_effort_dock(
         });
     } else {
         hints.push(KeyHint {
-            key: "tab",
+            key: "ctrl+s",
             label: "scope",
         });
     }
@@ -228,20 +501,106 @@ pub fn render_model_effort_dock(
         label: "cancel",
     });
 
-    let bottom_line = render_action_bar(&hints, true, area.width as usize, theme);
-    render_dock(
+    let bottom_line = render_action_bar(&hints, false, width, theme);
+    let metrics = render_dock_with_pinned(
         frame,
         area,
         title_left,
         title_right,
-        body,
-        Some(callout),
+        list.lines,
+        pinned,
         bottom_line,
         0,
         theme,
+        dragging_scrollbar,
     );
 
-    cursor.map(|(line_idx, col_offset)| (area.y + 2 + line_idx as u16, area.x, col_offset))
+    hit_map.push_scroll_zone(metrics.body_area, crate::ui::ScrollZone::OverlayPrimary);
+
+    let right_start = area
+        .x
+        .saturating_add(area.width)
+        .saturating_sub(1)
+        .saturating_sub(chips_width.min(u16::MAX as usize) as u16);
+    for (start, end, index) in chips.ranges {
+        hit_map.push_target(
+            Rect::new(
+                right_start.saturating_add(start as u16),
+                metrics.title_row_y,
+                end.saturating_sub(start).min(u16::MAX as usize) as u16,
+                1,
+            ),
+            HitTarget::ChipOption { group: 0, index },
+        );
+    }
+
+    for (line_index, position) in &list.row_hits {
+        hit_map.push_target(
+            Rect::new(
+                metrics.body_area.x + 1,
+                metrics.body_area.y.saturating_add(*line_index as u16),
+                metrics.body_area.width.saturating_sub(2),
+                1,
+            ),
+            HitTarget::ModelRow(*position),
+        );
+    }
+
+    if list.total_items > list.list_height && list.list_height > 0 {
+        let track = Rect::new(
+            metrics.body_area.x.saturating_add(metrics.body_area.width).saturating_sub(2),
+            metrics.body_area.y.saturating_add(list.list_start_line as u16),
+            1,
+            list.list_height as u16,
+        );
+        if let Some(scrollbar) = render_scrollbar(
+            frame,
+            track,
+            ScrollbarState {
+                total_items: list.total_items,
+                viewport_items: list.list_height,
+                offset: list.list_offset,
+            },
+            theme,
+            dragging_scrollbar,
+        ) {
+            hit_map.push_scrollbar(
+                ScrollbarZone::OverlayPrimary,
+                scrollbar,
+                list.list_height,
+            );
+        }
+    }
+
+    for (start, end, index) in effort_hits {
+        hit_map.push_target(
+            Rect::new(
+                metrics.pinned_area.x.saturating_add(2 + start as u16),
+                metrics.pinned_area.y + 1,
+                end.saturating_sub(start).min(u16::MAX as usize) as u16,
+                1,
+            ),
+            HitTarget::ModelEffortOption(index),
+        );
+    }
+
+    if picker.numeric_mode {
+        effort_cursor.map(|(line_index, prefix_cols)| {
+            (
+                metrics.pinned_area.y.saturating_add(line_index as u16),
+                metrics.pinned_area.x + 2,
+                prefix_cols,
+            )
+        })
+    } else {
+        list.cursor.map(|(line_index, prefix_cols)| {
+            (
+                metrics.body_area.y.saturating_add(line_index as u16),
+                metrics.body_area.x + 2,
+                prefix_cols,
+            )
+        })
+    }
 }
 
 fn render_inherit_row(
@@ -379,65 +738,8 @@ fn render_effort_row(
     width: usize,
     theme: &Theme,
 ) -> (Line<'static>, usize) {
-    let effort_focused = picker.focus == ModelEffortFocus::Effort;
-    let gutter = row_gutter(effort_focused, true, theme);
-    let label_style = if effort_focused {
-        Style::default()
-            .fg(theme.text_strong)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(theme.text_muted)
-    };
-    let mut spans = vec![gutter, Span::styled("effort   ", label_style)];
-    let prefix_cols = 11usize;
-
-    if picker.is_inherit_selected() {
-        spans.push(Span::styled(
-            format!("{}inherited", glyphs::INHERIT),
-            Style::default().fg(theme.text_faint),
-        ));
-        return (Line::from(spans), prefix_cols);
-    }
-
-    if picker.numeric_mode {
-        let line = render_input_row(
-            "effort",
-            &picker.effort_editor,
-            "0..1",
-            true,
-            width,
-            theme,
-        );
-        return (line, prefix_cols);
-    }
-
-    if !picker.highlighted_supports_reasoning() {
-        spans.push(Span::styled(
-            "not supported",
-            Style::default().fg(theme.text_faint),
-        ));
-        return (Line::from(spans), prefix_cols);
-    }
-
-    let (options, selected) = picker.highlighted_effort_options();
-    if options.is_empty() {
-        let text = format!(
-            "{} ({})",
-            format_effort(picker.effort),
-            effort_label(picker.effort)
-        );
-        spans.push(Span::styled(text, Style::default().fg(theme.text)));
-        return (Line::from(spans), prefix_cols);
-    }
-
-    let option_refs: Vec<&str> = options.iter().map(String::as_str).collect();
-    spans.extend(render_segmented(
-        &option_refs,
-        selected,
-        effort_focused || picker.slot == ModelSlot::Primary || picker.highlighted_model().is_some(),
-        theme,
-    ));
-    (Line::from(spans), prefix_cols)
+    let (line, prefix_cols, _) = render_effort_row_with_hits(picker, width, theme);
+    (line, prefix_cols)
 }
 
 fn row_gutter(is_selected: bool, active_focus: bool, theme: &Theme) -> Span<'static> {
@@ -457,6 +759,17 @@ fn row_gutter(is_selected: bool, active_focus: bool, theme: &Theme) -> Span<'sta
 }
 
 fn render_input_row(
+    label: &str,
+    editor: &Editor,
+    placeholder: &str,
+    focused: bool,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    render_input_row_impl(label, editor, placeholder, focused, width, theme)
+}
+
+fn render_input_row_impl(
     label: &str,
     editor: &Editor,
     placeholder: &str,
@@ -495,7 +808,8 @@ fn render_input_row(
     let text = editor.text();
     let chars: Vec<char> = text.chars().collect();
     let cursor = editor.cursor().1.min(chars.len());
-    let max_body = width.saturating_sub(label.len() + 8).max(10);
+    let prefix_cols = 2 + display_width(label) + 2;
+    let max_body = width.saturating_sub(prefix_cols + 2).max(10);
     let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
     let view_end = (view_start + max_body).min(chars.len());
     let local_cursor = cursor.saturating_sub(view_start);

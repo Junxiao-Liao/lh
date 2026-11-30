@@ -120,12 +120,19 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             Vec::new()
         }
         EngineMessage::Approval { request, answer } => {
-            let view = crate::approval::ApprovalView::new(&request);
-            state.overlay = Some(Overlay::Approval {
-                view,
-                answer,
-                scroll: 0,
-            });
+            let view = crate::approval::ApprovalView::new(&request, &state.workspace_root);
+            if matches!(state.overlay, Some(Overlay::Approval { .. })) {
+                state.pending_approvals.push_back((view, answer));
+            } else {
+                if let Some(open) = state.overlay.take() {
+                    state.suspended_overlay = Some(Box::new(open));
+                }
+                state.overlay = Some(Overlay::Approval {
+                    view,
+                    answer,
+                    scroll: 0,
+                });
+            }
             notify(
                 state,
                 NoticeKind::ActionRequired,
@@ -1177,7 +1184,7 @@ fn handle_scrollbar_set(
                     .set_scroll_offset(max_offset.saturating_sub(offset));
             }
         }
-        ScrollbarZone::OverlayPrimary => overlay_input::set_overlay_primary_scroll(state, offset),
+        ScrollbarZone::OverlayPrimary => overlay_input::set_overlay_primary_scroll(state, offset, max_offset),
         ScrollbarZone::ConfigBody => {
             if let Some(Overlay::Config(surface)) = &mut state.overlay {
                 surface.selection.select_position(offset);

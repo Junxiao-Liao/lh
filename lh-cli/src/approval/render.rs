@@ -1,25 +1,27 @@
-use lh_core::ExecutionLocation;
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
 
 use super::view::ApprovalView;
+
+type ChoiceHit = (usize, u16, u16, usize);
+type ChoiceRender = (Vec<Line<'static>>, Vec<ChoiceHit>);
 use crate::{
     theme::Theme,
     transcript::{display_width, wrap_line},
-    ui::{
-        Callout, CalloutTone, KeyHint,
-        glyphs::{CONTENT_GUTTER, EMPTY_GUTTER},
-        render_callout, render_segmented,
-    },
+    ui::{KeyHint, PanelTone, box_lines},
 };
 
-pub fn action_hints() -> Vec<KeyHint<'static>> {
-    vec![
+pub fn action_hints(scrollable: bool) -> Vec<KeyHint<'static>> {
+    let mut hints = vec![
         KeyHint {
             key: "←→",
             label: "choose",
+        },
+        KeyHint {
+            key: "1-N",
+            label: "quick",
         },
         KeyHint {
             key: "enter",
@@ -29,131 +31,146 @@ pub fn action_hints() -> Vec<KeyHint<'static>> {
             key: "esc",
             label: "deny",
         },
-    ]
+    ];
+    if scrollable {
+        hints.insert(0, KeyHint {
+            key: "↑↓",
+            label: "scroll",
+        });
+    }
+    hints
 }
 
-pub fn render(view: &ApprovalView, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let width = width.max(16);
+pub fn render_scrollable_panels(
+    view: &ApprovalView,
+    width: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let width = width.max(4);
+    let inner = width.saturating_sub(4).max(1);
     let mut lines = Vec::new();
-
-    for wrapped in wrap_line(&view.action_line, width) {
-        lines.push(Line::from(Span::styled(
+    let mut action_lines = Vec::new();
+    for wrapped in wrap_line(&view.action_line, inner) {
+        action_lines.push(Line::from(Span::styled(
             wrapped,
             Style::default()
                 .fg(theme.text_strong)
                 .add_modifier(Modifier::BOLD),
         )));
     }
-
-    let loc_color = match view.location {
-        ExecutionLocation::Sandbox => theme.success,
-        ExecutionLocation::Host => theme.warning,
-    };
-    lines.push(Line::from(Span::styled(
-        view.location_line.clone(),
-        Style::default().fg(loc_color).add_modifier(Modifier::BOLD),
-    )));
+    if let Some(directory) = &view.working_directory {
+        for wrapped in wrap_line(&format!("cwd: {directory}"), inner) {
+            action_lines.push(Line::from(Span::styled(
+                wrapped,
+                Style::default().fg(theme.text_muted),
+            )));
+        }
+    }
+    lines.extend(box_lines(
+        Some(view.action_panel_title),
+        None,
+        action_lines,
+        width,
+        false,
+        PanelTone::Default,
+        theme,
+    ));
 
     if let Some(body) = &view.review_body {
         lines.push(Line::default());
-        let gutter_style = Style::default().fg(theme.text_faint);
-        let body_style = Style::default().fg(theme.text_muted);
-        for raw_line in body.lines() {
-            for wrapped in wrap_line(raw_line, width.saturating_sub(2).max(8)) {
-                lines.push(Line::from(vec![
-                    Span::styled(CONTENT_GUTTER, gutter_style),
-                    Span::styled(wrapped, body_style),
-                ]));
-            }
-        }
-    }
-
-    if !view.reason_line.trim().is_empty() {
-        lines.push(Line::default());
-        let tone = match view.location {
-            ExecutionLocation::Host => CalloutTone::Warning,
-            ExecutionLocation::Sandbox => CalloutTone::Info,
-        };
-        lines.extend(render_callout(
-            &Callout {
-                tone,
-                title: None,
-                body: &view.reason_line,
-            },
+        let body_lines = body
+            .lines()
+            .flat_map(|line| wrap_line(line, inner))
+            .map(|wrapped| {
+                Line::from(Span::styled(
+                    wrapped,
+                    Style::default().fg(theme.text_muted),
+                ))
+            })
+            .collect();
+        lines.extend(box_lines(
+            view.review_panel_title,
+            None,
+            body_lines,
             width,
+            false,
+            PanelTone::Default,
             theme,
         ));
     }
 
     lines.push(Line::default());
-
-    let visible = view.selection.visible();
-    let choices: Vec<&str> = visible
-        .iter()
-        .map(|(_, label)| strip_choice_prefix(label))
+    let tone = match view.location {
+        lh_core::ExecutionLocation::Sandbox => PanelTone::Success,
+        lh_core::ExecutionLocation::Host => PanelTone::Warning,
+    };
+    let reason_lines = wrap_line(&view.reason_line, inner)
+        .into_iter()
+        .map(|wrapped| Line::from(Span::styled(wrapped, Style::default().fg(theme.text_muted))))
         .collect();
-    let focused = view.selection.selected_position();
-    lines.extend(render_segmented_wrapped(&choices, focused, width, theme));
-
+    lines.extend(box_lines(
+        Some(&view.location_line),
+        None,
+        reason_lines,
+        width,
+        false,
+        tone,
+        theme,
+    ));
     lines
 }
 
-fn strip_choice_prefix(label: &str) -> &str {
-    if let Some(rest) = label.strip_prefix('[')
-        && let Some((digits, tail)) = rest.split_once("] ")
-        && !digits.is_empty()
-        && digits.bytes().all(|b| b.is_ascii_digit())
-    {
-        return tail;
-    }
-    label
-}
-
-fn render_segmented_wrapped(
-    options: &[&str],
-    selected: usize,
+pub fn render_pinned_choices(
+    view: &ApprovalView,
     width: usize,
     theme: &Theme,
-) -> Vec<Line<'static>> {
-    let spans = render_segmented(options, selected, true, theme);
-    let total_width: usize = spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
-    if display_width(EMPTY_GUTTER) + total_width <= width {
-        let mut row = vec![Span::raw(EMPTY_GUTTER)];
-        row.extend(spans);
-        return vec![Line::from(row)];
-    }
-
+) -> ChoiceRender {
+    let width = width.max(10);
     let mut rows = Vec::new();
-    let mut current = vec![Span::raw(EMPTY_GUTTER)];
-    let mut current_w = display_width(EMPTY_GUTTER);
-    let mut option_idx = 0usize;
-
-    for (index, option) in options.iter().enumerate() {
-        let seg_spans = render_segmented(&[*option], usize::from(index != selected), true, theme);
-        let seg_w: usize = seg_spans
-            .iter()
-            .map(|span| display_width(span.content.as_ref()))
-            .sum();
-        let sep_w = if option_idx > 0 { 2 } else { 0 };
-        if option_idx > 0 && current_w + sep_w + seg_w > width {
+    let mut hits = Vec::new();
+    let mut current = Vec::new();
+    let mut used = 0usize;
+    let mut row = 0usize;
+    for (index, (_, label)) in view.selection.visible().into_iter().enumerate() {
+        let focused = index == view.selection.selected_position();
+        let text = format!(" {label} ");
+        let item_width = display_width(&text);
+        if used > 0 && used + 1 + item_width > width {
             rows.push(Line::from(current));
-            current = vec![Span::raw(EMPTY_GUTTER)];
-            current_w = display_width(EMPTY_GUTTER);
-            option_idx = 0;
+            current = Vec::new();
+            used = 0;
+            row += 1;
         }
-        if option_idx > 0 {
-            current.push(Span::raw("  "));
-            current_w += 2;
+        if used > 0 {
+            current.push(Span::raw(" "));
+            used += 1;
         }
-        current.extend(seg_spans);
-        current_w += seg_w;
-        option_idx += 1;
+        let start = used;
+        if focused {
+            current.push(Span::styled(
+                text,
+                Style::default()
+                    .fg(theme.pill_active_fg)
+                    .bg(theme.pill_active_bg)
+                    .add_modifier(Modifier::BOLD),
+            ));
+        } else if let Some(split) = label.find(']').map(|index| index + 1) {
+            current.push(Span::styled(
+                format!(" {}", &label[..split]),
+                Style::default().fg(theme.border),
+            ));
+            current.push(Span::styled(
+                format!("{} ", &label[split..]),
+                Style::default().fg(theme.text_muted),
+            ));
+        } else {
+            current.push(Span::styled(text, Style::default().fg(theme.text_muted)));
+        }
+        used += item_width;
+        hits.push((row, start as u16, used as u16, index));
     }
     if !current.is_empty() {
         rows.push(Line::from(current));
     }
-    rows
+    (rows, hits)
 }

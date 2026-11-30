@@ -1,9 +1,8 @@
-use ratatui::{style::Style, text::Line};
 use rust_i18n::t;
 
-use crate::{selection::Selection, theme::Theme};
+use crate::selection::Selection;
 
-use super::strings::{OFFER_LEARN, OFFER_NEVER, OFFER_NOT_NOW, OFFER_TITLE};
+use super::strings::{OFFER_LEARN, OFFER_NEVER, OFFER_NOT_NOW};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StudyChoice {
@@ -15,6 +14,7 @@ pub enum StudyChoice {
 pub struct StudyOffer {
     pub session: String,
     pub selection: Selection,
+    pub scroll: usize,
 }
 
 impl StudyOffer {
@@ -26,6 +26,7 @@ impl StudyOffer {
                 t!(OFFER_NOT_NOW).to_string(),
                 t!(OFFER_NEVER).to_string(),
             ]),
+            scroll: 0,
         }
     }
 
@@ -36,13 +37,4 @@ impl StudyOffer {
             _ => StudyChoice::Learn,
         }
     }
-}
-
-pub fn render(offer: &StudyOffer, theme: &Theme) -> Vec<Line<'static>> {
-    let mut lines = vec![Line::styled(
-        t!(OFFER_TITLE).to_string(),
-        Style::default().fg(theme.text_strong),
-    )];
-    lines.extend(crate::render::selection_lines(&offer.selection, theme));
-    lines
 }

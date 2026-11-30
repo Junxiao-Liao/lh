@@ -21,6 +21,19 @@ use crate::{
     ui::{HitTarget, NavButton, ScrollZone},
 };
 
+
+pub fn finish_approval(state: &mut AppState) {
+    if let Some((view, answer)) = state.pending_approvals.pop_front() {
+        state.overlay = Some(Overlay::Approval {
+            view,
+            answer,
+            scroll: 0,
+        });
+    } else if let Some(suspended) = state.suspended_overlay.take() {
+        state.overlay = Some(*suspended);
+    }
+}
+
 pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     let cleaned = text.replace("\r\n", "\n").replace('\r', "\n");
     let single_line = cleaned.replace('\n', " ");
@@ -28,20 +41,32 @@ pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         Some(Overlay::Login(flow)) => flow.input(&cleaned.replace('\n', "")),
         Some(Overlay::Config(surface)) => match &mut surface.edit {
             Some(ConfigEdit::ModelEffort(picker)) => {
-                picker.filter_input(&single_line);
+                if picker.numeric_mode {
+                    picker.effort_input(&single_line);
+                } else {
+                    picker.filter_input(&single_line);
+                }
             }
             Some(_) => surface.edit_input(&single_line),
             None => surface.filter_input(&single_line),
         },
         Some(Overlay::ModelEffort(picker)) => {
-            picker.filter_input(&single_line);
+            if picker.numeric_mode {
+                picker.effort_input(&single_line);
+            } else {
+                picker.filter_input(&single_line);
+            }
         }
         Some(Overlay::Onboarding(flow)) => {
             if flow.current == OnboardingStep::Model
                 && matches!(flow.focus, SetupFocus::Content)
                 && let Some(picker) = &mut flow.model_picker
             {
-                picker.filter_input(&single_line);
+                if picker.numeric_mode {
+                    picker.effort_input(&single_line);
+                } else {
+                    picker.filter_input(&single_line);
+                }
             }
         }
         Some(Overlay::SessionPicker(picker)) => {
@@ -83,8 +108,14 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
         | (Some(Overlay::Trust { scroll, .. }), MouseAction::ScrollDown) => {
             *scroll = scroll.saturating_add(step);
         }
+        (Some(Overlay::StudyOffer(offer)), MouseAction::ScrollUp) => {
+            offer.scroll = offer.scroll.saturating_sub(step);
+        }
         (Some(Overlay::Btw(overlay)), MouseAction::ScrollUp) => {
             overlay.scroll = overlay.scroll.saturating_sub(step);
+        }
+        (Some(Overlay::StudyOffer(offer)), MouseAction::ScrollDown) => {
+            offer.scroll = offer.scroll.saturating_add(step);
         }
         (Some(Overlay::Btw(overlay)), MouseAction::ScrollDown) => {
             overlay.scroll = overlay.scroll.saturating_add(step);
@@ -152,7 +183,11 @@ pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up:
             if up { editor.move_up() } else { editor.move_down() }
         }
         Some(Overlay::StudyOffer(offer)) => {
-            if up { offer.selection.move_up() } else { offer.selection.move_down() }
+            if up {
+                offer.scroll = offer.scroll.saturating_sub(step);
+            } else {
+                offer.scroll = offer.scroll.saturating_add(step);
+            }
         }
         Some(Overlay::Subtask(flow)) => {
             if up { flow.move_up() } else { flow.move_down() }
@@ -168,7 +203,22 @@ pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up:
     Vec::new()
 }
 
-pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
+
+pub fn clamp_overlay_primary_scroll(state: &mut AppState, max_offset: usize) {
+    match &mut state.overlay {
+        Some(Overlay::Help { scroll })
+        | Some(Overlay::Diff { scroll, .. })
+        | Some(Overlay::Context { scroll, .. })
+        | Some(Overlay::TaskOutput { scroll, .. })
+        | Some(Overlay::Approval { scroll, .. })
+        | Some(Overlay::Trust { scroll, .. }) => *scroll = (*scroll).min(max_offset),
+        Some(Overlay::StudyOffer(offer)) => offer.scroll = offer.scroll.min(max_offset),
+        Some(Overlay::Btw(overlay)) => overlay.scroll = overlay.scroll.min(max_offset),
+        _ => {}
+    }
+}
+
+pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize, max_offset: usize) {
     match &mut state.overlay {
         Some(Overlay::Help { scroll })
         | Some(Overlay::Diff { scroll, .. })
@@ -176,6 +226,13 @@ pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
         | Some(Overlay::TaskOutput { scroll, .. })
         | Some(Overlay::Approval { scroll, .. })
         | Some(Overlay::Trust { scroll, .. }) => *scroll = offset,
+        Some(Overlay::StudyOffer(offer)) => offer.scroll = offset,
+        Some(Overlay::ModelEffort(picker)) => {
+            let viewport = picker.selection.len().saturating_sub(max_offset);
+            picker
+                .selection
+                .select_position(offset.saturating_add(viewport / 2));
+        }
         Some(Overlay::Btw(overlay)) => overlay.scroll = offset,
         _ => {}
     }
@@ -399,6 +456,16 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
                 activate |= was_selected;
             }
         }
+        HitTarget::ChipOption { group: 0, index } => {
+            if let Some(Overlay::ModelEffort(picker)) = &mut state.overlay {
+                picker.scope = if index == 0 {
+                    lh_core::WriteScope::Project
+                } else {
+                    lh_core::WriteScope::Global
+                };
+            }
+            activate = false;
+        }
         HitTarget::ActionHint(_) | HitTarget::ChipOption { .. } | HitTarget::SegmentedOption { .. } => {
             activate = true;
         }
@@ -420,14 +487,24 @@ pub fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
     match overlay {
         Overlay::Config(surface) => surface.active_editor_mut(),
         Overlay::Login(flow) => flow.active_editor_mut(),
-        Overlay::ModelEffort(picker) => Some(&mut picker.search_editor),
+        Overlay::ModelEffort(picker) => {
+            if picker.numeric_mode {
+                Some(&mut picker.effort_editor)
+            } else {
+                Some(&mut picker.search_editor)
+            }
+        }
         Overlay::Onboarding(flow) => {
             if flow.current == OnboardingStep::Model
                 && matches!(flow.focus, SetupFocus::Content)
             {
-                flow.model_picker
-                    .as_mut()
-                    .map(|picker| &mut picker.search_editor)
+                flow.model_picker.as_mut().map(|picker| {
+                    if picker.numeric_mode {
+                        &mut picker.effort_editor
+                    } else {
+                        &mut picker.search_editor
+                    }
+                })
             } else {
                 None
             }
@@ -454,20 +531,25 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         }) => {
             if is_interrupt || matches!(key, Key::Esc) {
                 let _ = answer.send(Answer::Reject);
+                finish_approval(state);
                 return Vec::new();
             }
             match key {
-                Key::Up | Key::Left => view.selection.move_up(),
-                Key::Down | Key::Right => view.selection.move_down(),
+                Key::Left => view.selection.move_up(),
+                Key::Right => view.selection.move_down(),
+                Key::Up => scroll = scroll.saturating_sub(1),
+                Key::Down => scroll = scroll.saturating_add(1),
                 Key::PageUp => scroll = scroll.saturating_sub(6),
                 Key::PageDown => scroll = scroll.saturating_add(6),
                 Key::Enter => {
                     let _ = answer.send(view.answer());
+                    finish_approval(state);
                     return Vec::new();
                 }
                 Key::Char(ch) => {
                     if let Some(quick) = view.quick_answer(ch) {
                         let _ = answer.send(quick);
+                        finish_approval(state);
                         return Vec::new();
                     }
                 }
@@ -492,15 +574,19 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 return Vec::new();
             }
             match key {
-                Key::Up => selection.move_up(),
-                Key::Down => selection.move_down(),
+                Key::Up | Key::Left => selection.move_up(),
+                Key::Down | Key::Right => selection.move_down(),
                 Key::PageUp => scroll = scroll.saturating_sub(6),
                 Key::PageDown => scroll = scroll.saturating_add(6),
                 Key::Enter => {
                     let _ = answer.send(selection.selected_index() == Some(0));
                     return Vec::new();
                 }
-                Key::Char('n') | Key::Char('N') => {
+                Key::Char('1') => {
+                    let _ = answer.send(true);
+                    return Vec::new();
+                }
+                Key::Char('2') | Key::Char('n') | Key::Char('N') => {
                     let _ = answer.send(false);
                     return Vec::new();
                 }
@@ -652,6 +738,12 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             Vec::new()
         }
         Some(Overlay::ModelEffort(mut picker)) => {
+            if matches!(key, Key::Esc) && picker.numeric_mode {
+                picker.numeric_mode = false;
+                picker.effort_editor.set_text(&format_effort(picker.effort));
+                state.overlay = Some(Overlay::ModelEffort(picker));
+                return Vec::new();
+            }
             if is_interrupt || matches!(key, Key::Esc) {
                 return finish_picker_continuation(state, picker.continuation, false, None);
             }
@@ -660,8 +752,25 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                     crate::modes::next(ApprovalMode::Auto, cfg!(feature = "bundled"));
                 return vec![write_mode(state, next_after_auto)];
             }
+            if picker.numeric_mode
+                && handle_inline_editor_key(&mut picker.effort_editor, key, action)
+            {
+                picker.sync_effort_from_editor();
+                state.overlay = Some(Overlay::ModelEffort(picker));
+                return Vec::new();
+            }
+            if !picker.numeric_mode
+                && picker.focus == ModelEffortFocus::Models
+                && !picker.search_editor.is_empty()
+                && handle_inline_editor_key(&mut picker.search_editor, key, action)
+            {
+                picker.sync_filter();
+                state.overlay = Some(Overlay::ModelEffort(picker));
+                return Vec::new();
+            }
             match key {
-                Key::Tab | Key::Ctrl('s') => picker.toggle_scope(),
+                Key::Tab => picker.toggle_focus(),
+                Key::Ctrl('s') => picker.toggle_scope(),
                 Key::Up => picker.move_up(),
                 Key::Down => picker.move_down(),
                 Key::PageUp => picker.move_page_up(),
@@ -676,23 +785,27 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                     }
                 }
                 Key::Backspace => {
-                    if picker.numeric_mode && picker.search_editor.is_empty() {
+                    if picker.numeric_mode {
                         picker.effort_backspace();
                     } else {
                         picker.filter_backspace();
                     }
                 }
                 Key::Ctrl('u') => {
-                    picker.search_editor.clear();
-                    picker.sync_filter();
+                    if picker.numeric_mode {
+                        picker.effort_editor.clear();
+                        picker.sync_effort_from_editor();
+                    } else {
+                        picker.search_editor.clear();
+                        picker.sync_filter();
+                    }
                 }
                 Key::Char(ch) => {
-                    if picker.numeric_mode
-                        && picker.search_editor.is_empty()
+                    if (picker.focus == ModelEffortFocus::Effort || picker.numeric_mode)
                         && (ch.is_ascii_digit() || ch == '.')
                     {
                         picker.effort_input(&ch.to_string());
-                    } else {
+                    } else if !picker.numeric_mode {
                         picker.filter_input(&ch.to_string());
                     }
                 }
@@ -789,28 +902,35 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 state.study = StudyPhase::Idle;
                 return Vec::new();
             }
+            let mut quick_choice = None;
             match key {
-                Key::Up => offer.selection.move_up(),
-                Key::Down => offer.selection.move_down(),
-                Key::Enter => {
-                    let choice = offer.choice();
-                    let session = offer.session.clone();
-                    return match choice {
-                        StudyChoice::Learn => start_study(state, session),
-                        StudyChoice::NotNow => {
-                            state.study = StudyPhase::Idle;
-                            vec![write_mode(state, ApprovalMode::Auto)]
-                        }
-                        StudyChoice::Never => {
-                            state.study = StudyPhase::Idle;
-                            vec![
-                                Effect::DismissAutoStudy,
-                                write_mode(state, ApprovalMode::Auto),
-                            ]
-                        }
-                    };
+                Key::Up | Key::Left => offer.selection.move_up(),
+                Key::Down | Key::Right => offer.selection.move_down(),
+                Key::PageUp => offer.scroll = offer.scroll.saturating_sub(6),
+                Key::PageDown => offer.scroll = offer.scroll.saturating_add(6),
+                Key::Enter => quick_choice = Some(offer.choice()),
+                Key::Char(ch @ '1'..='3') => {
+                    offer.selection.select_position((ch as usize) - ('1' as usize));
+                    quick_choice = Some(offer.choice());
                 }
                 _ => {}
+            }
+            if let Some(choice) = quick_choice {
+                let session = offer.session.clone();
+                return match choice {
+                    StudyChoice::Learn => start_study(state, session),
+                    StudyChoice::NotNow => {
+                        state.study = StudyPhase::Idle;
+                        vec![write_mode(state, ApprovalMode::Auto)]
+                    }
+                    StudyChoice::Never => {
+                        state.study = StudyPhase::Idle;
+                        vec![
+                            Effect::DismissAutoStudy,
+                            write_mode(state, ApprovalMode::Auto),
+                        ]
+                    }
+                };
             }
             state.overlay = Some(Overlay::StudyOffer(offer));
             Vec::new()

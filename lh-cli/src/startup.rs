@@ -381,6 +381,8 @@ pub async fn initialize(
         tabs,
         sessions,
         overlay: None,
+        pending_approvals: std::collections::VecDeque::new(),
+        suspended_overlay: None,
         footer: crate::tasks::FooterState::new(),
         theme,
         keymap,

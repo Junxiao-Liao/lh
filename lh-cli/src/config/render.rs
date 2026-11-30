@@ -583,7 +583,8 @@ fn render_edit_field(
     let text = editor.text();
     let chars: Vec<char> = text.chars().collect();
     let cursor = editor.cursor().1.min(chars.len());
-    let max_body = width.saturating_sub(label.len() + 8).max(10);
+    let prefix_cols = 2 + label.len() + 2;
+    let max_body = width.saturating_sub(prefix_cols + 2).max(10);
     let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
     let view_end = (view_start + max_body).min(chars.len());
     let local_cursor = cursor.saturating_sub(view_start);

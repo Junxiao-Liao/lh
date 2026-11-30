@@ -31,6 +31,15 @@ pub struct ScreenRenderMetrics {
     pub bottom_row_y: u16,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PinnedDockMetrics {
+    pub body_area: Rect,
+    pub pinned_area: Rect,
+    pub scrollbar: Option<ScrollbarMetrics>,
+    pub title_row_y: u16,
+    pub bottom_row_y: u16,
+}
+
 pub fn render_screen(frame: &mut Frame, area: Rect, screen: ScreenFrame<'_>, theme: &Theme) {
     render_screen_with_metrics(frame, area, screen, theme);
 }
@@ -138,6 +147,107 @@ pub fn render_dock(
         scroll,
         theme,
     );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn render_dock_with_pinned(
+    frame: &mut Frame,
+    area: Rect,
+    title_left: Vec<Span<'static>>,
+    title_right: Vec<Span<'static>>,
+    body: Vec<Line<'static>>,
+    pinned_footer: Vec<Line<'static>>,
+    bottom_line: Line<'static>,
+    scroll: usize,
+    theme: &Theme,
+    dragging_scrollbar: bool,
+) -> PinnedDockMetrics {
+    if area.width == 0 || area.height == 0 {
+        return PinnedDockMetrics {
+            body_area: Rect::new(area.x, area.y, 0, 0),
+            pinned_area: Rect::new(area.x, area.y, 0, 0),
+            scrollbar: None,
+            title_row_y: area.y,
+            bottom_row_y: area.y,
+        };
+    }
+    clear_surface(frame, area, theme);
+    render_hairline_row(frame, Rect::new(area.x, area.y, area.width, 1), theme);
+    let title_row_y = area.y + 1;
+    let bottom_row_y = area.y + area.height - 1;
+    if area.height >= 2 {
+        let title_line = compose_title_row(title_left, title_right, area.width as usize);
+        frame.render_widget(Paragraph::new(title_line), Rect::new(area.x, title_row_y, area.width, 1));
+    }
+    if area.height >= 2 {
+        render_hairline_row(frame, Rect::new(area.x, bottom_row_y, area.width, 1), theme);
+    }
+    if area.height >= 3 {
+        frame.render_widget(
+            Paragraph::new(bottom_line),
+            Rect::new(area.x, bottom_row_y.saturating_sub(1), area.width, 1),
+        );
+    }
+    let middle_y = area.y + 2;
+    let middle_height = area.height.saturating_sub(4);
+    if middle_height == 0 {
+        return PinnedDockMetrics {
+            body_area: Rect::new(area.x, middle_y, area.width, 0),
+            pinned_area: Rect::new(area.x, middle_y, area.width, 0),
+            scrollbar: None,
+            title_row_y,
+            bottom_row_y: bottom_row_y.saturating_sub(1),
+        };
+    }
+    let pinned_height = (pinned_footer.len() as u16).min(middle_height);
+    let body_height = middle_height.saturating_sub(pinned_height);
+    let body_area = Rect::new(area.x, middle_y, area.width, body_height);
+    let pinned_area = Rect::new(
+        area.x,
+        middle_y.saturating_add(body_height),
+        area.width,
+        pinned_height,
+    );
+    let needs_scrollbar = body_height > 0 && body.len() > body_height as usize;
+    let body_width = if needs_scrollbar {
+        area.width.saturating_sub(1)
+    } else {
+        area.width
+    };
+    if body_height > 0 && !body.is_empty() {
+        let max_scroll = body.len().saturating_sub(body_height as usize);
+        let clamped = scroll.min(max_scroll);
+        let end = (clamped + body_height as usize).min(body.len());
+        frame.render_widget(
+            Paragraph::new(body[clamped..end].to_vec()),
+            Rect::new(area.x, middle_y, body_width, body_height),
+        );
+    }
+    if pinned_height > 0 {
+        frame.render_widget(Paragraph::new(pinned_footer), pinned_area);
+    }
+    let scrollbar = if needs_scrollbar {
+        render_scrollbar(
+            frame,
+            body_area,
+            ScrollbarState {
+                total_items: body.len(),
+                viewport_items: body_height as usize,
+                offset: scroll,
+            },
+            theme,
+            dragging_scrollbar,
+        )
+    } else {
+        None
+    };
+    PinnedDockMetrics {
+        body_area,
+        pinned_area,
+        scrollbar,
+        title_row_y,
+        bottom_row_y: bottom_row_y.saturating_sub(1),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

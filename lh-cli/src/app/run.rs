@@ -97,6 +97,15 @@ pub async fn run<B: Backend>(
                         .transcript
                         .clamp_scroll(metrics.total_lines, metrics.transcript_area.height as usize);
                 }
+                let max_overlay_scroll = metrics
+                    .hit_map
+                    .scrollbar_for_zone(ScrollbarZone::OverlayPrimary)
+                    .map(|(scrollbar, _)| scrollbar.max_offset)
+                    .unwrap_or(0);
+                crate::app::overlay_input::clamp_overlay_primary_scroll(
+                    &mut state,
+                    max_overlay_scroll,
+                );
                 last_metrics = Some(metrics);
             }
             needs_redraw = false;
@@ -208,7 +217,7 @@ fn pointer_down(
             state.drag_selection = None;
             state.screen_selection = None;
         } else {
-            let current = current_scrollbar_offset(state, metrics, zone);
+            let current = current_scrollbar_offset(state, metrics, zone, viewport_items);
             let offset = scrollbar.page_offset_for_track_click(mouse.row, current, viewport_items);
             return (
                 vec![Event::ScrollbarSet {
@@ -394,6 +403,7 @@ fn current_scrollbar_offset(
     state: &AppState,
     metrics: &RenderMetrics,
     zone: ScrollbarZone,
+    viewport_items: usize,
 ) -> usize {
     match zone {
         ScrollbarZone::Transcript => metrics
@@ -407,6 +417,8 @@ fn current_scrollbar_offset(
             | Some(Overlay::TaskOutput { scroll, .. })
             | Some(Overlay::Approval { scroll, .. })
             | Some(Overlay::Trust { scroll, .. }) => *scroll,
+            Some(Overlay::StudyOffer(offer)) => offer.scroll,
+            Some(Overlay::ModelEffort(picker)) => picker.selection.window(viewport_items.max(1)).0,
             Some(Overlay::Btw(overlay)) => overlay.scroll,
             _ => 0,
         },

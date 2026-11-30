@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use lh_core::{Action, Answer, ExecutionLocation, GrantScope, StoredGrantScope};
 use rust_i18n::t;
 
@@ -14,12 +16,16 @@ pub struct ApprovalView {
     pub location_line: String,
     pub reason_line: String,
     pub review_body: Option<String>,
+    pub action_kind: String,
+    pub action_panel_title: &'static str,
+    pub review_panel_title: Option<&'static str>,
+    pub working_directory: Option<String>,
     pub selection: Selection,
     options: Vec<Answer>,
 }
 
 impl ApprovalView {
-    pub fn new(request: &ApprovalRequest) -> Self {
+    pub fn new(request: &ApprovalRequest, workspace_root: &Path) -> Self {
         let mut labels = Vec::new();
         let mut options = Vec::new();
         for scope in &request.scopes {
@@ -62,8 +68,29 @@ impl ApprovalView {
             Action::MemoryWrite(write) => Some(bounded_body(&write.entry_text, 40)),
             _ => None,
         };
+        let (action_panel_title, review_panel_title) = match &request.action {
+            Action::Command(_) => ("Command", None),
+            Action::PathRead(_) => ("Read Path", None),
+            Action::PathWrite(_) => ("Write Path", None),
+            Action::Egress(_) => ("Egress", None),
+            Action::MemoryWrite(_) => ("Memory Write", Some("Memory Entry")),
+            Action::SubagentSpawn(_) | Action::SubagentWrite(_) => ("Subagent", None),
+            Action::WorkflowScript(_) => ("Workflow", Some("Script")),
+            Action::WorkflowFanout(_) => ("Workflow", None),
+            Action::ExternalPermission(_) => ("External Permission", Some("Details")),
+        };
+        let working_directory = match &request.action {
+            Action::Command(command) if command.working_directory != workspace_root => {
+                Some(command.working_directory.display().to_string())
+            }
+            _ => None,
+        };
         Self {
             title: t!(TITLE, kind = request.action.kind()).to_string(),
+            action_kind: request.action.kind().to_owned(),
+            action_panel_title,
+            review_panel_title,
+            working_directory,
             action_line: action_line(&request.action),
             location: request.location,
             location_line,

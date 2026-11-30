@@ -311,7 +311,7 @@ pub fn render_inline_field(
     } else {
         chars
     };
-    let max_body = width.saturating_sub(crate::transcript::display_width(prefix) + 14).max(10);
+    let max_body = width.saturating_sub(crate::transcript::display_width(prefix) + 2).max(10);
     let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
     let view_end = (view_start + max_body).min(display_chars.len());
     let local_cursor = cursor.saturating_sub(view_start);
