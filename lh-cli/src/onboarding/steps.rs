@@ -1,3 +1,6 @@
+use rust_i18n::t;
+
+use super::strings;
 use crate::{models::ModelEffortPicker, ui::{NavBarSpec, NavButton}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -8,7 +11,6 @@ pub enum OnboardingStep {
     Editing = 3,
     Subagents = 4,
     Extensions = 5,
-    Review = 6,
 }
 
 impl OnboardingStep {
@@ -19,7 +21,6 @@ impl OnboardingStep {
         Self::Editing,
         Self::Subagents,
         Self::Extensions,
-        Self::Review,
     ];
 
     pub fn index(self) -> usize {
@@ -30,54 +31,40 @@ impl OnboardingStep {
         self.index() + 1
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Provider => "Provider",
-            Self::Model => "Model",
-            Self::Permissions => "Permissions",
-            Self::Editing => "Editing",
-            Self::Subagents => "Subagents",
-            Self::Extensions => "Extensions",
-            Self::Review => "Review",
-        }
+    pub fn label(self) -> String {
+        let key = match self {
+            Self::Provider => strings::STEP_PROVIDER_LABEL,
+            Self::Model => strings::STEP_MODEL_LABEL,
+            Self::Permissions => strings::STEP_PERMISSIONS_LABEL,
+            Self::Editing => strings::STEP_EDITING_LABEL,
+            Self::Subagents => strings::STEP_SUBAGENTS_LABEL,
+            Self::Extensions => strings::STEP_EXTENSIONS_LABEL,
+        };
+        t!(key).to_string()
     }
 
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Provider => "Connect a provider",
-            Self::Model => "Choose your primary model",
-            Self::Permissions => "Review permission mode",
-            Self::Editing => "Choose file editing mode",
-            Self::Subagents => "Configure subagents",
-            Self::Extensions => "Installed extensions",
-            Self::Review => "Review setup",
-        }
+    pub fn title(self) -> String {
+        let key = match self {
+            Self::Provider => strings::STEP_PROVIDER_TITLE,
+            Self::Model => strings::STEP_MODEL_TITLE,
+            Self::Permissions => strings::STEP_PERMISSIONS_TITLE,
+            Self::Editing => strings::STEP_EDITING_TITLE,
+            Self::Subagents => strings::STEP_SUBAGENTS_TITLE,
+            Self::Extensions => strings::STEP_EXTENSIONS_TITLE,
+        };
+        t!(key).to_string()
     }
 
-    pub fn description(self) -> &'static str {
-        match self {
-            Self::Provider => {
-                "Sign in to an installed provider, enter an API key, or add a custom provider."
-            }
-            Self::Model => {
-                "This is your primary model. Reviewer, edit apply, subagents, workflows and research inherit it unless you override them."
-            }
-            Self::Permissions => {
-                "Choose when lh asks for confirmation, auto-reviews risky commands, or runs unchecked."
-            }
-            Self::Editing => {
-                "Pick how file edits are applied (exact, hashline, search_replace, patch, or lazy)."
-            }
-            Self::Subagents => {
-                "Enabling an agent adds it as a subagent backend. lh starts the binary only when a subtask uses it."
-            }
-            Self::Extensions => {
-                "Inspect installed providers, tools, and official ACP agent extensions."
-            }
-            Self::Review => {
-                "Review your selections. Press enter on any row to jump back and edit, or finish to start."
-            }
-        }
+    pub fn description(self) -> String {
+        let key = match self {
+            Self::Provider => strings::STEP_PROVIDER_DESCRIPTION,
+            Self::Model => strings::STEP_MODEL_DESCRIPTION,
+            Self::Permissions => strings::STEP_PERMISSIONS_DESCRIPTION,
+            Self::Editing => strings::STEP_EDITING_DESCRIPTION,
+            Self::Subagents => strings::STEP_SUBAGENTS_DESCRIPTION,
+            Self::Extensions => strings::STEP_EXTENSIONS_DESCRIPTION,
+        };
+        t!(key).to_string()
     }
 
     pub fn is_required(self) -> bool {
@@ -119,7 +106,10 @@ pub enum SetupFocus {
 #[derive(Clone, Debug)]
 pub struct OnboardingFlow {
     pub current: OnboardingStep,
-    pub statuses: [StepStatus; 7],
+    pub statuses: [StepStatus; 6],
+    pub scroll: usize,
+    pub scope: lh_core::WriteScope,
+    pub status_message: Option<(String, bool)>,
     pub focus: SetupFocus,
     pub content_index: usize,
     pub model_picker: Option<ModelEffortPicker>,
@@ -127,8 +117,8 @@ pub struct OnboardingFlow {
 }
 
 impl OnboardingFlow {
-    pub fn new(has_connected_provider: bool, has_model: bool) -> Self {
-        let mut statuses = [StepStatus::Upcoming; 7];
+    pub fn first_run(has_connected_provider: bool, has_model: bool) -> Self {
+        let mut statuses = [StepStatus::Upcoming; 6];
         let current = if !has_connected_provider {
             statuses[OnboardingStep::Provider.index()] = StepStatus::Current;
             OnboardingStep::Provider
@@ -149,7 +139,24 @@ impl OnboardingFlow {
             content_index: 0,
             model_picker: None,
             confirm_quit: false,
+            scroll: 0,
+            scope: lh_core::WriteScope::Project,
+            status_message: None,
         }
+    }
+
+    pub fn manual(has_connected_provider: bool, has_model: bool) -> Self {
+        let mut flow = Self::first_run(has_connected_provider, has_model);
+        flow.statuses = [StepStatus::Upcoming; 6];
+        if has_connected_provider {
+            flow.statuses[OnboardingStep::Provider.index()] = StepStatus::Done;
+        }
+        if has_model {
+            flow.statuses[OnboardingStep::Model.index()] = StepStatus::Done;
+        }
+        flow.current = OnboardingStep::Provider;
+        flow.statuses[OnboardingStep::Provider.index()] = StepStatus::Current;
+        flow
     }
 
     pub fn status_of(&self, step: OnboardingStep) -> StepStatus {
@@ -167,7 +174,7 @@ impl OnboardingFlow {
                         .and_then(ModelEffortPicker::highlighted_reference)
                         .is_some()
             }
-            OnboardingStep::Review => has_provider && has_model,
+            OnboardingStep::Extensions => has_provider && has_model,
             _ => true,
         }
     }
@@ -175,8 +182,8 @@ impl OnboardingFlow {
     pub fn nav_spec(&self, has_provider: bool, has_model: bool) -> NavBarSpec {
         NavBarSpec {
             show_back: self.current.prev().is_some(),
-            show_skip: self.current.is_optional(),
-            is_last: self.current == OnboardingStep::Review,
+            show_skip: matches!(self.current, OnboardingStep::Permissions | OnboardingStep::Editing | OnboardingStep::Subagents),
+            is_last: self.current == OnboardingStep::Extensions,
             can_advance: self.can_advance(has_provider, has_model),
             focused: match self.focus {
                 SetupFocus::Nav(button) => Some(button),
@@ -190,10 +197,10 @@ impl OnboardingFlow {
         if self.current.prev().is_some() {
             buttons.push(NavButton::Back);
         }
-        if self.current.is_optional() {
+        if matches!(self.current, OnboardingStep::Permissions | OnboardingStep::Editing | OnboardingStep::Subagents) {
             buttons.push(NavButton::Skip);
         }
-        if self.current == OnboardingStep::Review {
+        if self.current == OnboardingStep::Extensions {
             buttons.push(NavButton::Finish);
         } else {
             buttons.push(NavButton::Next);
@@ -205,7 +212,7 @@ impl OnboardingFlow {
         self.confirm_quit = false;
         self.focus = match self.focus {
             SetupFocus::Content => {
-                let default_button = if self.current == OnboardingStep::Review {
+                let default_button = if self.current == OnboardingStep::Extensions {
                     NavButton::Finish
                 } else {
                     NavButton::Next
@@ -249,25 +256,48 @@ impl OnboardingFlow {
             self.content_index = 0;
             return;
         }
-        self.content_index = (self.content_index + 1) % len;
+        if self.content_index + 1 >= len {
+            let button = if self.current == OnboardingStep::Extensions {
+                NavButton::Finish
+            } else {
+                NavButton::Next
+            };
+            self.focus = SetupFocus::Nav(button);
+        } else {
+            self.content_index += 1;
+        }
     }
+
+    pub fn sync_content_index_for_step(&mut self, mode: &str, edit_mode: &str) {
+        self.content_index = match self.current {
+            OnboardingStep::Permissions => crate::onboarding::permission_modes()
+                .iter()
+                .position(|(candidate, _, _)| *candidate == mode)
+                .unwrap_or(0),
+            OnboardingStep::Editing => crate::onboarding::edit_modes()
+                .iter()
+                .position(|(candidate, _, _)| *candidate == edit_mode)
+                .unwrap_or(0),
+            _ => 0,
+        };
+        self.scroll = 0;
+        self.confirm_quit = false;
+    }
+
 
     pub fn go_next(&mut self) -> bool {
         self.confirm_quit = false;
-        if self.current == OnboardingStep::Review {
-            self.statuses[OnboardingStep::Review.index()] = StepStatus::Done;
+        if self.current == OnboardingStep::Extensions {
+            self.statuses[OnboardingStep::Extensions.index()] = StepStatus::Done;
             return true;
         }
         self.statuses[self.current.index()] = StepStatus::Done;
         if let Some(next) = self.current.next() {
             self.current = next;
             self.statuses[next.index()] = StepStatus::Current;
-            self.focus = if next == OnboardingStep::Review {
-                SetupFocus::Nav(NavButton::Finish)
-            } else {
-                SetupFocus::Content
-            };
+            self.focus = SetupFocus::Content;
             self.content_index = 0;
+            self.scroll = 0;
         }
         false
     }
@@ -285,6 +315,7 @@ impl OnboardingFlow {
         self.statuses[prev.index()] = StepStatus::Current;
         self.focus = SetupFocus::Content;
         self.content_index = 0;
+        self.scroll = 0;
     }
 
     pub fn skip_step(&mut self) {
@@ -297,12 +328,9 @@ impl OnboardingFlow {
         if let Some(next) = self.current.next() {
             self.current = next;
             self.statuses[next.index()] = StepStatus::Current;
-            self.focus = if next == OnboardingStep::Review {
-                SetupFocus::Nav(NavButton::Finish)
-            } else {
-                SetupFocus::Content
-            };
+            self.focus = SetupFocus::Content;
             self.content_index = 0;
+            self.scroll = 0;
         }
     }
 
@@ -316,6 +344,7 @@ impl OnboardingFlow {
         self.statuses[step.index()] = StepStatus::Current;
         self.focus = SetupFocus::Content;
         self.content_index = 0;
+        self.scroll = 0;
     }
 
     pub fn mark_current_done_and_focus_next(&mut self) {

@@ -192,7 +192,7 @@ fn render_right_content(
     match &surface.edit {
         Some(ConfigEdit::ModelEffort(picker)) => {
             let list_budget = budget.saturating_sub(4).max(3);
-            render_model_effort_body(picker, width, list_budget, theme)
+            render_model_effort_body(picker, width, list_budget, true, theme)
         }
         Some(ConfigEdit::NewKey { editor }) => {
             let mut lines = vec![

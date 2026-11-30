@@ -62,7 +62,7 @@ fn register_overlay_hits(
         hit_map.push_scrollbar(
             ScrollbarZone::OverlayPrimary,
             scrollbar,
-            screen.body_area.height as usize,
+            scrollbar.viewport_items,
         );
     }
     if let Some(input) = result.input {
@@ -115,7 +115,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
     if let Some(active_overlay) = &state.overlay
         && active_overlay.is_full_screen()
     {
-        let result = overlay::draw_screen(frame, state, active_overlay, area);
+        let result = overlay::draw_screen(frame, state, active_overlay, area, &mut metrics.hit_map);
         metrics.overlay_input = result.input;
         register_overlay_hits(&mut metrics.hit_map, area, &result, overlay_shows_keys_shortcut(active_overlay));
         metrics.frame_buffer = frame.buffer_mut().clone();

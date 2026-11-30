@@ -3,22 +3,26 @@ use ratatui::{
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
+    widgets::Paragraph,
 };
 
 use super::steps::{OnboardingFlow, OnboardingStep, SetupFocus, StepStatus};
 use crate::{
     config::{AcpAgentSummary, ExtensionSummary},
-    models::{effort_label, render_model_effort_body, short_model_name},
+    models::{render_effort_panel, render_model_list_panel},
     theme::Theme,
     transcript::display_width,
     ui::{
-        Callout, CalloutTone, KvRow, ScreenFrame, glyphs, render_callout, render_kv_row,
-        render_nav_bar, render_screen, render_section_header, render_segmented, truncate_ellipsis,
+        HitMap, HitTarget, KvRow, PanelSpec, PanelTone, ScreenFrame, ScreenRenderMetrics,
+        ScrollbarState, box_lines, glyphs, render_chip_group_with_hits, render_kv_row,
+        render_nav_bar_with_hits, render_screen_with_metrics, render_scrollbar,
+        render_section_box, render_section_header, render_segmented_with_hits,
     },
 };
 
-const RAIL_WIDTH: usize = 20;
-const SPLIT_GAP: usize = 2;
+type SegmentedHitLines = Vec<(usize, usize, usize, usize)>;
+type StepContentRender = (Vec<Line<'static>>, Option<(usize, usize)>, SegmentedHitLines);
+type SubagentStepRender = (Vec<Line<'static>>, SegmentedHitLines);
 
 pub struct OnboardingStatus<'a> {
     pub connected_providers: Vec<&'a str>,
@@ -41,28 +45,28 @@ pub fn permission_modes() -> &'static [(&'static str, &'static str, &'static str
         &[
             (
                 "manual",
-                "asks before every mutation",
-                "Manual prompts before every file edit, command, or external network request.",
+                "onboarding.permission_manual_summary",
+                "onboarding.permission_manual_description",
             ),
             (
                 "allow_edits",
-                "auto-allows file edits",
-                "Allow edits automatically applies workspace file edits while still asking for shell commands.",
+                "onboarding.permission_allow_edits_summary",
+                "onboarding.permission_allow_edits_description",
             ),
             (
                 "auto",
-                "reviewer checks risky calls",
-                "Auto delegates safety review of shell commands and external calls to your configured Reviewer model.",
+                "onboarding.permission_auto_summary",
+                "onboarding.permission_auto_description",
             ),
             (
                 "more_auto",
-                "sandboxed auto mode",
-                "More auto executes workspace commands inside the bundled sandbox with minimal prompts.",
+                "onboarding.permission_more_auto_summary",
+                "onboarding.permission_more_auto_description",
             ),
             (
                 "yolo",
-                "runs unchecked without prompts",
-                "Warning: yolo runs every command and file mutation without confirmation or safety review.",
+                "onboarding.permission_yolo_summary",
+                "onboarding.permission_yolo_description",
             ),
         ]
     }
@@ -71,23 +75,23 @@ pub fn permission_modes() -> &'static [(&'static str, &'static str, &'static str
         &[
             (
                 "manual",
-                "asks before every mutation",
-                "Manual prompts before every file edit, command, or external network request.",
+                "onboarding.permission_manual_summary",
+                "onboarding.permission_manual_description",
             ),
             (
                 "allow_edits",
-                "auto-allows file edits",
-                "Allow edits automatically applies workspace file edits while still asking for shell commands.",
+                "onboarding.permission_allow_edits_summary",
+                "onboarding.permission_allow_edits_description",
             ),
             (
                 "auto",
-                "reviewer checks risky calls",
-                "Auto delegates safety review of shell commands and external calls to your configured Reviewer model.",
+                "onboarding.permission_auto_summary",
+                "onboarding.permission_auto_description",
             ),
             (
                 "yolo",
-                "runs unchecked without prompts",
-                "Warning: yolo runs every command and file mutation without confirmation or safety review.",
+                "onboarding.permission_yolo_summary",
+                "onboarding.permission_yolo_description",
             ),
         ]
     }
@@ -97,30 +101,34 @@ pub fn edit_modes() -> &'static [(&'static str, &'static str, &'static str)] {
     &[
         (
             "exact",
-            "full verbatim match",
-            "Exact replaces matched text verbatim; most predictable on clean files.",
+            "onboarding.edit_exact_summary",
+            "onboarding.edit_exact_description",
         ),
         (
             "hashline",
-            "line-hash anchored",
-            "Hashline anchors edits to line hashes so large files stay reliable with shorter context.",
+            "onboarding.edit_hashline_summary",
+            "onboarding.edit_hashline_description",
         ),
         (
             "search_replace",
-            "search/replace blocks",
-            "Search/replace applies targeted diff-style blocks without rewriting unchanged regions.",
+            "onboarding.edit_search_replace_summary",
+            "onboarding.edit_search_replace_description",
         ),
         (
             "patch",
-            "unified diff patches",
-            "Patch applies multi-hunk unified diffs in one tool call.",
+            "onboarding.edit_patch_summary",
+            "onboarding.edit_patch_description",
         ),
         (
             "lazy",
-            "fast apply model merges edits",
-            "Lazy delegates partial edit merging to your Edit apply model (configure in Config › Models).",
+            "onboarding.edit_lazy_summary",
+            "onboarding.edit_lazy_description",
         ),
     ]
+}
+
+pub(crate) fn onboarding_description_lines(step: OnboardingStep, width: usize) -> Vec<String> {
+    crate::transcript::wrap_line(&step.description(), width.saturating_sub(2).max(8))
 }
 
 pub fn draw_onboarding_screen(
@@ -129,121 +137,612 @@ pub fn draw_onboarding_screen(
     flow: &OnboardingFlow,
     status: &OnboardingStatus<'_>,
     theme: &Theme,
-) -> Option<(u16, u16, usize)> {
+    hit_map: &mut HitMap,
+    dragging_scrollbar: bool,
+) -> (Option<(u16, u16, usize, usize)>, ScreenRenderMetrics) {
+    let empty_metrics = ScreenRenderMetrics {
+        body_area: Rect::new(area.x, area.y, 0, 0),
+        scrollbar: None,
+        title_row_y: area.y,
+        bottom_row_y: area.y,
+    };
     if area.width == 0 || area.height == 0 {
-        return None;
+        return (None, empty_metrics);
     }
+
     let width = area.width as usize;
-    let is_split = area.width >= 100;
-
-    let breadcrumbs: Vec<&str> = if is_split {
-        vec!["lh", "setup"]
-    } else {
-        vec!["lh", "setup", flow.current.label()]
-    };
-    let step_chip = format!("{} of {}", flow.current.number(), OnboardingStep::ALL.len());
-    let right_chips = vec![Span::styled(
-        step_chip,
-        Style::default().fg(theme.text_muted),
-    )];
-
-    let callout_owned = build_step_callout(flow, status);
-    let callout_ref = callout_owned.as_ref().map(|(tone, title, body)| Callout {
-        tone: *tone,
-        title: title.as_deref(),
-        body: body.as_str(),
-    });
-    let callout_rows = callout_ref
-        .as_ref()
-        .map(|c| render_callout(c, width, theme).len() + 1)
-        .unwrap_or(0);
-    let middle_height = (area.height as usize).saturating_sub(4);
-    let body_budget = middle_height.saturating_sub(callout_rows).max(4);
-
-    let (body, cursor) = if is_split {
-        let right_width = width.saturating_sub(RAIL_WIDTH + SPLIT_GAP).max(20);
-        let rail_lines = render_step_rail(flow, theme);
-        let (right_lines, rel_cursor) =
-            render_step_content(flow, status, right_width, body_budget, theme);
-        let merged = merge_panes(&rail_lines, &right_lines, RAIL_WIDTH, SPLIT_GAP);
-        let mapped_cursor = rel_cursor.map(|(line_idx, prefix_cols)| {
-            (
-                area.y + 2 + line_idx as u16,
-                area.x + (RAIL_WIDTH + SPLIT_GAP) as u16,
-                prefix_cols,
-            )
-        });
-        (merged, mapped_cursor)
-    } else {
-        let (lines, rel_cursor) = render_step_content(flow, status, width, body_budget, theme);
-        let mapped_cursor = rel_cursor
-            .map(|(line_idx, prefix_cols)| (area.y + 2 + line_idx as u16, area.x, prefix_cols));
-        (lines, mapped_cursor)
-    };
-
     let has_provider = !status.connected_providers.is_empty();
     let has_model = !status.active_model.is_empty() && status.active_model != "no model";
     let nav_spec = flow.nav_spec(has_provider, has_model);
-    let bottom_line = render_nav_bar(&nav_spec, width, theme);
-
-    render_screen(
+    let nav = render_nav_bar_with_hits(&nav_spec, width, theme);
+    let breadcrumbs: Vec<&str> = vec!["lh", "setup"];
+    let base = render_screen_with_metrics(
         frame,
         area,
         ScreenFrame {
             breadcrumbs: &breadcrumbs,
-            right_chips,
-            body,
-            callout: callout_ref,
-            bottom_line,
+            right_chips: Vec::new(),
+            body: Vec::new(),
+            callout: None,
+            bottom_line: nav.line,
             scroll: 0,
         },
         theme,
     );
 
-    cursor
+    draw_step_progress(frame, area, flow, theme, hit_map);
+
+    for (start, end, button) in nav.buttons {
+        hit_map.push_target(
+            Rect::new(
+                area.x + start,
+                base.bottom_row_y,
+                end.saturating_sub(start),
+                1,
+            ),
+            HitTarget::NavButton(button),
+        );
+    }
+
+    let middle = base.body_area;
+    if middle.height < 5 {
+        return (None, base);
+    }
+
+    let description_lines = onboarding_description_lines(flow.current, width);
+    let header_height = 2 + description_lines.len();
+    draw_page_header(
+        frame,
+        Rect::new(middle.x, middle.y, middle.width, header_height as u16),
+        flow,
+        &description_lines,
+        theme,
+        hit_map,
+    );
+
+    let mut cursor_y = middle.y.saturating_add(header_height as u16);
+    if flow.confirm_quit {
+        let title = rust_i18n::t!(super::strings::QUIT_TITLE).to_string();
+        let body = rust_i18n::t!(super::strings::QUIT_BODY).to_string();
+        let lines = box_lines(
+            Some(&title),
+            None,
+            vec![Line::from(Span::styled(
+                body,
+                Style::default().fg(theme.text),
+            ))],
+            width,
+            false,
+            PanelTone::Warning,
+            theme,
+        );
+        let height = lines.len().min(middle.height as usize) as u16;
+        frame.render_widget(
+            Paragraph::new(lines),
+            Rect::new(middle.x, cursor_y, middle.width, height),
+        );
+        cursor_y = cursor_y.saturating_add(height);
+    }
+    if let Some((message, is_error)) = &flow.status_message {
+        let glyph = if *is_error { glyphs::OFF } else { glyphs::ON };
+        let color = if *is_error { theme.error } else { theme.success };
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw(glyphs::EMPTY_GUTTER),
+                Span::styled(format!("{glyph} {message}"), Style::default().fg(color)),
+            ])),
+            Rect::new(middle.x, cursor_y, middle.width, 1),
+        );
+        cursor_y = cursor_y.saturating_add(1);
+    }
+
+    let hints_height = 1u16;
+    let card_y = cursor_y;
+    let card_height = middle
+        .y
+        .saturating_add(middle.height)
+        .saturating_sub(hints_height)
+        .saturating_sub(card_y);
+    if card_height < 3 {
+        return (None, base);
+    }
+    let card_area = Rect::new(middle.x, card_y, middle.width, card_height);
+    let (content_area, scrollbar_area) = render_section_box(
+        frame,
+        card_area,
+        &PanelSpec {
+            title: None,
+            badge: None,
+            focused: flow.focus == SetupFocus::Content,
+            tone: PanelTone::Default,
+            fill_bg: None,
+        },
+        true,
+        theme,
+    );
+
+    let content_width = content_area.width as usize;
+    let viewport = content_area.height as usize;
+    let content_focused = flow.focus == SetupFocus::Content;
+    let mut model_rows = Vec::new();
+    let mut effort_hits = Vec::new();
+    let mut segmented_hits = Vec::new();
+    let mut model_scroll: Option<(usize, usize, usize)> = None;
+    let (lines, rel_cursor, input_x_offset) = if flow.current == OnboardingStep::Model {
+        if let Some(picker) = &flow.model_picker {
+            let (effort_lines, hits, effort_cursor) =
+                render_effort_panel(picker, content_width, content_focused, theme);
+            let list_budget = viewport
+                .saturating_sub(effort_lines.len() + 6)
+                .max(1);
+            let list = render_model_list_panel(picker, content_width, list_budget, content_focused, theme);
+            model_scroll = Some((list.total_items, list.list_height, list.list_offset));
+            let filler = viewport.saturating_sub(list.lines.len() + effort_lines.len());
+            let effort_start = list.lines.len() + filler;
+            let mut lines = list.lines;
+            lines.extend((0..filler).map(|_| Line::default()));
+            lines.extend(effort_lines);
+            model_rows = list.row_hits;
+            effort_hits = hits
+                .into_iter()
+                .map(|(start, end, index)| (start, end, index, effort_start + 1))
+                .collect();
+            let cursor = if picker.numeric_mode {
+                effort_cursor.map(|(line, col)| (effort_start + line, col))
+            } else {
+                list.cursor
+            };
+            (lines, cursor, 2u16)
+        } else {
+            let current = if status.active_model.is_empty() || status.active_model == "no model" {
+                rust_i18n::t!(super::strings::UNSET).to_string()
+            } else {
+                status.active_model.to_owned()
+            };
+            (
+                vec![render_kv_row(
+                    &KvRow {
+                        label: rust_i18n::t!(super::strings::PRIMARY_MODEL).as_ref(),
+                        value: &current,
+                        meta: rust_i18n::t!(super::strings::LOADING_CATALOG).as_ref(),
+                        inherited: false,
+                        focused: content_focused,
+                        muted_value: status.active_model.is_empty() || status.active_model == "no model",
+                        prefix: None,
+                    },
+                    18,
+                    content_width,
+                    theme,
+                )],
+                None,
+                0u16,
+            )
+        }
+    } else {
+        let (lines, cursor, page_segmented_hits) = render_step_content(
+            flow,
+            status,
+            content_width,
+            usize::MAX / 2,
+            theme,
+        );
+        segmented_hits = page_segmented_hits;
+        (lines, cursor, 0u16)
+    };
+
+    let total = lines.len();
+    let (scroll_total, scroll_viewport, scroll_offset) =
+        model_scroll.unwrap_or((total, viewport, flow.scroll));
+    let max_scroll = scroll_total.saturating_sub(scroll_viewport);
+    let effective_scroll = if model_scroll.is_some() {
+        flow.scroll.min(total.saturating_sub(viewport))
+    } else {
+        scroll_offset.min(max_scroll)
+    };
+    let visible: Vec<Line<'static>> = lines
+        .iter()
+        .skip(effective_scroll)
+        .take(viewport)
+        .cloned()
+        .collect();
+    frame.render_widget(Paragraph::new(visible), content_area);
+
+    let mut scrollbar_metrics = None;
+    if let Some(scrollbar_rect) = scrollbar_area
+        && let Some(scrollbar) = render_scrollbar(
+            frame,
+            scrollbar_rect,
+            ScrollbarState {
+                total_items: scroll_total,
+                viewport_items: scroll_viewport,
+                offset: scroll_offset.min(max_scroll),
+            },
+            theme,
+            dragging_scrollbar,
+        )
+    {
+        scrollbar_metrics = Some(scrollbar);
+    }
+
+    for (line_index, row_index) in static_row_lines(flow, status) {
+        register_scrolled_row_hit(
+            hit_map,
+            content_area,
+            line_index,
+            effective_scroll,
+            HitTarget::OnboardingRow(row_index),
+        );
+    }
+    for (line_index, position) in model_rows {
+        register_scrolled_row_hit(
+            hit_map,
+            content_area,
+            line_index,
+            effective_scroll,
+            HitTarget::ModelRow(position),
+        );
+    }
+    for (start, end, index, line_index) in effort_hits {
+        if line_index >= effective_scroll {
+            let row = content_area.y + (line_index - effective_scroll) as u16;
+            if row < content_area.y + content_area.height {
+                hit_map.push_target(
+                    Rect::new(
+                        content_area.x + 2 + start.min(u16::MAX as usize) as u16,
+                        row,
+                        end.saturating_sub(start).min(u16::MAX as usize) as u16,
+                        1,
+                    ),
+                    HitTarget::ModelEffortOption(index),
+                );
+            }
+        }
+    }
+
+    for (line_index, start, end, index) in segmented_hits {
+        if line_index >= effective_scroll {
+            let row = content_area.y + (line_index - effective_scroll) as u16;
+            if row < content_area.y + content_area.height {
+                hit_map.push_target(
+                    Rect::new(
+                        content_area.x + start.min(u16::MAX as usize) as u16,
+                        row,
+                        end.saturating_sub(start).min(u16::MAX as usize) as u16,
+                        1,
+                    ),
+                    HitTarget::SegmentedOption { group: 1, index },
+                );
+            }
+        }
+    }
+
+    let hint_y = middle.y + middle.height.saturating_sub(1);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            format!(
+                "{}{}",
+                glyphs::EMPTY_GUTTER,
+                rust_i18n::t!(super::strings::KEY_HINTS)
+            ),
+            Style::default().fg(theme.text_faint),
+        ))),
+        Rect::new(middle.x, hint_y, middle.width, 1),
+    );
+
+    let cursor = rel_cursor.and_then(|(line_index, prefix_cols)| {
+        if line_index < effective_scroll {
+            return None;
+        }
+        let row = content_area.y + (line_index - effective_scroll) as u16;
+        (row < content_area.y + content_area.height).then_some((
+            row,
+            content_area.x + input_x_offset,
+            prefix_cols,
+            content_area
+                .width
+                .saturating_sub(input_x_offset + 2) as usize,
+        ))
+    });
+
+    let metrics = ScreenRenderMetrics {
+        body_area: content_area,
+        scrollbar: scrollbar_metrics,
+        title_row_y: base.title_row_y,
+        bottom_row_y: base.bottom_row_y,
+    };
+    (cursor, metrics)
 }
 
-fn render_step_rail(flow: &OnboardingFlow, theme: &Theme) -> Vec<Line<'static>> {
-    OnboardingStep::ALL
+fn register_scrolled_row_hit(
+    hit_map: &mut HitMap,
+    content_area: Rect,
+    line_index: usize,
+    scroll: usize,
+    target: HitTarget,
+) {
+    if line_index < scroll {
+        return;
+    }
+    let visible = line_index - scroll;
+    if visible >= content_area.height as usize {
+        return;
+    }
+    hit_map.push_target(
+        Rect::new(
+            content_area.x,
+            content_area.y + visible as u16,
+            content_area.width,
+            1,
+        ),
+        target,
+    );
+}
+
+fn draw_step_progress(
+    frame: &mut Frame,
+    area: Rect,
+    flow: &OnboardingFlow,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
+    let width = area.width as usize;
+    let left = "lh › setup";
+    let full: Vec<String> = OnboardingStep::ALL
         .iter()
-        .map(|&step| {
-            let status = flow.status_of(step);
-            let (glyph, glyph_style, label_style) = match status {
-                StepStatus::Done => (
-                    glyphs::OK,
-                    Style::default()
-                        .fg(theme.success)
-                        .add_modifier(Modifier::BOLD),
-                    Style::default().fg(theme.text),
+        .map(|step| format!("{} {}", step.number(), step.label()))
+        .collect();
+    let compact: Vec<String> = OnboardingStep::ALL
+        .iter()
+        .map(|step| step.number().to_string())
+        .collect();
+    let separator = " · ";
+    let separator_width = display_width(separator);
+    let decorated_done = OnboardingStep::ALL
+        .iter()
+        .filter(|step| flow.status_of(**step) == StepStatus::Done)
+        .count();
+    let full_width: usize = full.iter().map(|item| display_width(item)).sum::<usize>()
+        + separator_width * (full.len() - 1)
+        + decorated_done * 2;
+    let compact_width: usize = compact.iter().map(|item| display_width(item)).sum::<usize>()
+        + separator_width * (compact.len() - 1);
+    let available = width.saturating_sub(display_width(left) + 4);
+    let use_full_labels = full_width <= available;
+    let items = if use_full_labels {
+        full
+    } else if compact_width <= available {
+        compact
+    } else {
+        vec![rust_i18n::t!(
+            "onboarding.step_compact",
+            number = flow.current.number(),
+            total = OnboardingStep::ALL.len()
+        )
+        .to_string()]
+    };
+    let step_indexes: Vec<usize> = if items.len() == OnboardingStep::ALL.len() {
+        OnboardingStep::ALL.iter().map(|step| step.index()).collect()
+    } else {
+        vec![flow.current.index()]
+    };
+    let items_width: usize = items.iter().map(|item| display_width(item)).sum::<usize>()
+        + separator_width * items.len().saturating_sub(1)
+        + if use_full_labels { decorated_done * 2 } else { 0 };
+    if items_width + display_width(left) + 2 > width {
+        return;
+    }
+    let right_start = width.saturating_sub(1 + items_width);
+    let gap = right_start.saturating_sub(display_width(left));
+    let mut spans = vec![
+        Span::styled(left, Style::default().fg(theme.title).add_modifier(Modifier::BOLD)),
+        Span::raw(" ".repeat(gap)),
+    ];
+    let mut column = right_start;
+    for (position, item) in items.iter().enumerate() {
+        if position > 0 {
+            spans.push(Span::styled(separator, Style::default().fg(theme.text_faint)));
+            column += separator_width;
+        }
+        let index = step_indexes[position];
+        let step = OnboardingStep::ALL[index];
+        let status = flow.status_of(step);
+        let text = if status == StepStatus::Done && use_full_labels {
+            format!("{} {}", glyphs::ON, item)
+        } else {
+            item.clone()
+        };
+        let item_width = display_width(&text);
+        let style = if status == StepStatus::Current {
+            Style::default()
+                .fg(theme.pill_active_fg)
+                .bg(theme.pill_active_bg)
+                .add_modifier(Modifier::BOLD)
+        } else if status == StepStatus::Done {
+            Style::default().fg(theme.success)
+        } else {
+            Style::default().fg(theme.text_muted)
+        };
+        spans.push(Span::styled(text, style));
+        hit_map.push_target(
+            Rect::new(
+                area.x + column.min(u16::MAX as usize) as u16,
+                area.y,
+                item_width.min(u16::MAX as usize) as u16,
+                1,
+            ),
+            HitTarget::OnboardingStep(index),
+        );
+        column += item_width;
+    }
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)),
+        Rect::new(area.x, area.y, area.width, 1),
+    );
+}
+
+fn draw_page_header(
+    frame: &mut Frame,
+    area: Rect,
+    flow: &OnboardingFlow,
+    description_lines: &[String],
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
+    if area.height == 0 {
+        return;
+    }
+    let width = area.width as usize;
+    let title = flow.current.title();
+    let requirement = if flow.current.is_required() {
+        rust_i18n::t!(super::strings::REQUIRED).to_string()
+    } else {
+        rust_i18n::t!(super::strings::OPTIONAL).to_string()
+    };
+    let requirement_color = if flow.current.is_required() {
+        theme.warning
+    } else {
+        theme.text_muted
+    };
+    let scope_index = match flow.scope {
+        lh_core::WriteScope::Project => 0,
+        lh_core::WriteScope::Global => 1,
+    };
+    let chips = render_chip_group_with_hits(
+        "scope",
+        &["[project]", "[global]"],
+        scope_index,
+        Some("ctrl+s"),
+        theme,
+    );
+    let chips_width: usize = chips
+        .spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum();
+    let right_start = width.saturating_sub(1 + chips_width);
+    let left_width = display_width(glyphs::EMPTY_GUTTER)
+        + display_width(&title)
+        + 2
+        + display_width(&requirement)
+        + 2;
+    let (chip_x, chip_y) = if right_start > left_width {
+        (right_start, area.y)
+    } else {
+        (0, area.y + 1)
+    };
+    let spans = vec![
+        Span::raw(glyphs::EMPTY_GUTTER),
+        Span::styled(
+            title,
+            Style::default().fg(theme.title).add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("  "),
+        Span::styled(
+            format!("[{requirement}]"),
+            Style::default().fg(requirement_color),
+        ),
+    ];
+    frame.render_widget(
+        Paragraph::new(Line::from(spans)),
+        Rect::new(area.x, area.y, area.width, 1),
+    );
+    if chip_y < area.y + area.height && chip_x < width {
+        frame.render_widget(
+            Paragraph::new(Line::from(chips.spans)),
+            Rect::new(
+                area.x + chip_x.min(u16::MAX as usize) as u16,
+                chip_y,
+                (width - chip_x).min(u16::MAX as usize) as u16,
+                1,
+            ),
+        );
+    }
+    for (start, end, index) in chips.ranges {
+        if chip_x + end <= width {
+            hit_map.push_target(
+                Rect::new(
+                    area.x + (chip_x + start).min(u16::MAX as usize) as u16,
+                    chip_y,
+                    end.saturating_sub(start).min(u16::MAX as usize) as u16,
+                    1,
                 ),
-                StepStatus::Current => (
-                    glyphs::FOCUS,
-                    Style::default()
-                        .fg(theme.accent)
-                        .add_modifier(Modifier::BOLD),
-                    Style::default()
-                        .fg(theme.text_strong)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                StepStatus::Upcoming => (
-                    glyphs::OFF,
-                    Style::default().fg(theme.text_faint),
-                    Style::default().fg(theme.text_faint),
-                ),
-                StepStatus::Skipped => (
-                    glyphs::SKIP,
-                    Style::default().fg(theme.text_faint),
-                    Style::default().fg(theme.text_faint),
-                ),
-            };
-            let label = truncate_ellipsis(step.label(), RAIL_WIDTH.saturating_sub(4));
-            Line::from(vec![
-                Span::raw(" "),
-                Span::styled(format!("{glyph} "), glyph_style),
-                Span::styled(label, label_style),
-            ])
-        })
-        .collect()
+                HitTarget::ChipOption { group: 0, index },
+            );
+        }
+    }
+    let description_row_offset = if chip_y == area.y { 1 } else { 2 };
+    for (index, line) in description_lines.iter().enumerate() {
+        let row = area.y + description_row_offset + index as u16;
+        if row >= area.y + area.height {
+            break;
+        }
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                format!("{}{line}", glyphs::EMPTY_GUTTER),
+                Style::default().fg(theme.text_muted),
+            ))),
+            Rect::new(area.x, row, area.width, 1),
+        );
+    }
+}
+
+fn static_row_lines(flow: &OnboardingFlow, status: &OnboardingStatus<'_>) -> Vec<(usize, usize)> {
+    row_lines_for_step(
+        flow.current,
+        status.available_providers.len(),
+        status.acp_agents,
+        status.extensions,
+    )
+}
+
+pub(crate) fn row_lines_for_step(
+    step: OnboardingStep,
+    provider_count: usize,
+    acp_agents: &[AcpAgentSummary],
+    extensions: &[ExtensionSummary],
+) -> Vec<(usize, usize)> {
+    match step {
+        OnboardingStep::Provider => (0..=provider_count)
+            .map(|index| (index, index))
+            .collect(),
+        OnboardingStep::Permissions => (0..permission_modes().len())
+            .map(|index| (index, index))
+            .collect(),
+        OnboardingStep::Editing => (0..edit_modes().len())
+            .map(|index| (index, index))
+            .collect(),
+        OnboardingStep::Subagents => {
+            let has_backend = acp_agents.iter().any(|agent| agent.enabled);
+            let mut rows = vec![(0usize, 0usize)];
+            if has_backend {
+                rows.push((1, 1));
+            }
+            let first_agent_line = if has_backend { 4 } else { 3 };
+            let first_agent_row = if has_backend { 2 } else { 1 };
+            for index in 0..acp_agents.len() {
+                rows.push((first_agent_line + index, first_agent_row + index));
+            }
+            rows
+        }
+        OnboardingStep::Extensions => {
+            let mut rows = Vec::new();
+            let mut line_index = 0usize;
+            let mut row_index = 0usize;
+            for (section_index, (_, group)) in ordered_extension_groups(extensions).iter().enumerate() {
+                if section_index > 0 {
+                    line_index += 1;
+                }
+                line_index += 1;
+                for _ in group {
+                    rows.push((line_index, row_index));
+                    line_index += 1;
+                    row_index += 1;
+                }
+            }
+            rows
+        }
+        OnboardingStep::Model => Vec::new(),
+    }
 }
 
 fn render_step_content(
@@ -252,11 +751,12 @@ fn render_step_content(
     width: usize,
     budget: usize,
     theme: &Theme,
-) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
-    let mut lines = vec![render_step_header(flow.current, width, theme), Line::default()];
+) -> StepContentRender {
+    let mut lines = Vec::new();
     let content_focused = flow.focus == SetupFocus::Content;
-    let remaining_budget = budget.saturating_sub(lines.len()).max(3);
-    let mut cursor = None;
+    let remaining_budget = budget.max(3);
+    let cursor = None;
+    let mut segmented_hits = Vec::new();
 
     match flow.current {
         OnboardingStep::Provider => {
@@ -268,37 +768,7 @@ fn render_step_content(
                 theme,
             ));
         }
-        OnboardingStep::Model => {
-            if let Some(picker) = &flow.model_picker {
-                let header_len = lines.len();
-                let list_budget = remaining_budget.saturating_sub(4).max(3);
-                let (picker_lines, rel_cursor) =
-                    render_model_effort_body(picker, width, list_budget, theme);
-                lines.extend(picker_lines);
-                cursor = rel_cursor.map(|(line_idx, col)| (header_len + line_idx, col));
-            } else {
-                let current = if status.active_model.is_empty() || status.active_model == "no model"
-                {
-                    "(unset)".to_owned()
-                } else {
-                    status.active_model.to_owned()
-                };
-                lines.push(render_kv_row(
-                    &KvRow {
-                        label: "Primary model",
-                        value: &current,
-                        meta: "loading catalog",
-                        inherited: false,
-                        focused: content_focused,
-                        muted_value: current == "(unset)",
-                        prefix: None,
-                    },
-                    18,
-                    width,
-                    theme,
-                ));
-            }
-        }
+        OnboardingStep::Model => {}
         OnboardingStep::Permissions => {
             lines.extend(render_permissions_step(
                 flow,
@@ -318,13 +788,20 @@ fn render_step_content(
             ));
         }
         OnboardingStep::Subagents => {
-            lines.extend(render_subagents_step(
+            let (subagent_lines, subagent_hits) = render_subagents_step(
                 flow,
                 status,
                 content_focused,
                 width,
                 theme,
-            ));
+            );
+            let offset = lines.len();
+            segmented_hits.extend(
+                subagent_hits
+                    .into_iter()
+                    .map(|(line, start, end, index)| (offset + line, start, end, index)),
+            );
+            lines.extend(subagent_lines);
         }
         OnboardingStep::Extensions => {
             lines.extend(render_extensions_step(
@@ -336,42 +813,9 @@ fn render_step_content(
                 theme,
             ));
         }
-        OnboardingStep::Review => {
-            lines.extend(render_review_step(
-                flow,
-                status,
-                content_focused,
-                width,
-                theme,
-            ));
-        }
     }
 
-    (lines, cursor)
-}
-
-fn render_step_header(step: OnboardingStep, width: usize, theme: &Theme) -> Line<'static> {
-    let title = step.label();
-    let mut spans = vec![
-        Span::raw(glyphs::EMPTY_GUTTER),
-        Span::styled(
-            title,
-            Style::default()
-                .fg(theme.text_strong)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ];
-    if step.is_required() {
-        let used = 2 + display_width(title);
-        let chip = "required";
-        let right_limit = width.saturating_sub(1);
-        if used + 2 + display_width(chip) <= right_limit {
-            let gap = right_limit - used - display_width(chip);
-            spans.push(Span::raw(" ".repeat(gap)));
-            spans.push(Span::styled(chip, Style::default().fg(theme.text_faint)));
-        }
-    }
-    Line::from(spans)
+    (lines, cursor, segmented_hits)
 }
 
 fn render_provider_step(
@@ -399,10 +843,12 @@ fn render_provider_step(
             glyphs::OFF
         };
         let label = format!("{glyph} {provider}");
+        let connected_text = rust_i18n::t!(super::strings::PROVIDER_CONNECTED).to_string();
+        let not_connected_text = rust_i18n::t!(super::strings::PROVIDER_NOT_CONNECTED).to_string();
         let value = if is_connected {
-            "connected"
+            connected_text.as_str()
         } else {
-            "not connected"
+            not_connected_text.as_str()
         };
         let mut line = render_kv_row(
             &KvRow {
@@ -428,7 +874,7 @@ fn render_provider_step(
     let add_focused = content_focused && flow.content_index == add_idx;
     lines.push(render_kv_row(
         &KvRow {
-            label: "+ Add custom provider",
+            label: rust_i18n::t!(super::strings::ADD_CUSTOM_PROVIDER).as_ref(),
             value: "",
             meta: "",
             inherited: false,
@@ -461,16 +907,18 @@ fn render_permissions_step(
     modes
         .iter()
         .enumerate()
-        .map(|(idx, (mode, summary, _))| {
+        .map(|(idx, (mode, _, desc))| {
             let is_active = status.permission_mode == *mode;
             let is_focused = content_focused && flow.content_index == idx;
             let glyph = if is_active { glyphs::ON } else { glyphs::OFF };
             let label = format!("{glyph} {mode}");
+            let description = rust_i18n::t!(*desc).to_string();
+            let active_text = rust_i18n::t!("onboarding.active").to_string();
             render_kv_row(
                 &KvRow {
                     label: &label,
-                    value: summary,
-                    meta: if is_active { "active" } else { "" },
+                    value: &description,
+                    meta: if is_active { active_text.as_str() } else { "" },
                     inherited: false,
                     focused: is_focused,
                     muted_value: !is_focused && !is_active,
@@ -502,16 +950,18 @@ fn render_editing_step(
     modes
         .iter()
         .enumerate()
-        .map(|(idx, (mode, summary, _))| {
+        .map(|(idx, (mode, _, desc))| {
             let is_active = status.edit_mode == *mode;
             let is_focused = content_focused && flow.content_index == idx;
             let glyph = if is_active { glyphs::ON } else { glyphs::OFF };
             let label = format!("{glyph} {mode}");
+            let description = rust_i18n::t!(*desc).to_string();
+            let active_text = rust_i18n::t!("onboarding.active").to_string();
             render_kv_row(
                 &KvRow {
                     label: &label,
-                    value: summary,
-                    meta: if is_active { "active" } else { "" },
+                    value: &description,
+                    meta: if is_active { active_text.as_str() } else { "" },
                     inherited: false,
                     focused: is_focused,
                     muted_value: !is_focused && !is_active,
@@ -531,16 +981,17 @@ fn render_subagents_step(
     content_focused: bool,
     width: usize,
     theme: &Theme,
-) -> Vec<Line<'static>> {
+) -> SubagentStepRender {
     let mut lines = Vec::new();
+    let mut backend_hits = Vec::new();
     let general_val = if status.subagent_general_enabled {
-        format!("{}  on", glyphs::ON)
+        format!("{}  {}", glyphs::ON, rust_i18n::t!("onboarding.on"))
     } else {
-        format!("{}  off", glyphs::OFF)
+        format!("{}  {}", glyphs::OFF, rust_i18n::t!("onboarding.off"))
     };
     lines.push(render_kv_row(
         &KvRow {
-            label: "General subagent",
+            label: rust_i18n::t!(super::strings::GENERAL_SUBAGENT).as_ref(),
             value: &general_val,
             meta: "",
             inherited: false,
@@ -553,62 +1004,74 @@ fn render_subagents_step(
         theme,
     ));
 
-    let mut backend_options: Vec<&str> = vec!["built-in"];
-    for agent in status.acp_agents {
-        if agent.enabled {
-            backend_options.push(agent.name.as_str());
+    let has_enabled_acp = status.acp_agents.iter().any(|agent| agent.enabled);
+    if has_enabled_acp {
+    let built_in_label = rust_i18n::t!("onboarding.built_in").to_string();
+    let mut backend_options: Vec<&str> = vec![built_in_label.as_str()];
+        for agent in status.acp_agents {
+            if agent.enabled {
+                backend_options.push(agent.name.as_str());
+            }
         }
-    }
-    let active_backend = if status.subagent_runner.is_empty() || status.subagent_runner == "lh" {
-        "built-in"
-    } else {
-        status.subagent_runner
-    };
-    let selected_backend = backend_options
-        .iter()
-        .position(|opt| *opt == active_backend)
-        .unwrap_or(0);
-    let backend_focused = content_focused && flow.content_index == 1;
-    let mut backend_spans = vec![
-        if backend_focused {
-            Span::styled(
-                glyphs::FOCUS_GUTTER,
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            )
+        let selected_backend = if status.subagent_runner.is_empty() || status.subagent_runner == "lh" {
+            0
         } else {
-            Span::raw(glyphs::EMPTY_GUTTER)
-        },
-        Span::styled(
-            format!("{:<20}", "Backend"),
+            status
+                .acp_agents
+                .iter()
+                .filter(|agent| agent.enabled)
+                .position(|agent| agent.name == status.subagent_runner)
+                .map(|position| position + 1)
+                .unwrap_or(0)
+        };
+        let backend_focused = content_focused && flow.content_index == 1;
+        let mut backend_spans = vec![
             if backend_focused {
-                Style::default()
-                    .fg(theme.text_strong)
-                    .add_modifier(Modifier::BOLD)
+                Span::styled(
+                    glyphs::FOCUS_GUTTER,
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                )
             } else {
-                Style::default().fg(theme.text)
+                Span::raw(glyphs::EMPTY_GUTTER)
             },
-        ),
-    ];
-    backend_spans.extend(render_segmented(
-        &backend_options,
-        selected_backend,
-        true,
-        theme,
-    ));
-    lines.push(Line::from(backend_spans));
+            Span::styled(
+                format!("{:<20}", rust_i18n::t!(super::strings::BACKEND)),
+                if backend_focused {
+                    Style::default()
+                        .fg(theme.text_strong)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(theme.text)
+                },
+            ),
+        ];
+        let segmented = render_segmented_with_hits(
+            &backend_options,
+            selected_backend,
+            backend_focused,
+            theme,
+        );
+        backend_hits = segmented
+            .ranges
+            .iter()
+            .map(|(start, end, index)| (1usize, start + 22, end + 22, *index))
+            .collect();
+        backend_spans.extend(segmented.spans);
+        lines.push(Line::from(backend_spans));
+    }
 
     lines.push(Line::default());
-    lines.push(render_section_header("AGENTS · ACP (OFF BY DEFAULT)", theme));
+    lines.push(render_section_header(rust_i18n::t!(super::strings::AGENTS_ACP_HEADING).as_ref(), theme));
     if status.acp_agents.is_empty() {
         lines.push(Line::from(Span::styled(
-            format!("{}none installed", glyphs::EMPTY_GUTTER),
+            format!("{}{}", glyphs::EMPTY_GUTTER, rust_i18n::t!(super::strings::NONE_INSTALLED)),
             Style::default().fg(theme.text_faint),
         )));
     } else {
         for (idx, agent) in status.acp_agents.iter().enumerate() {
-            let row_idx = 2 + idx;
+            let row_idx = if has_enabled_acp { 2 + idx } else { 1 + idx };
             let is_focused = content_focused && flow.content_index == row_idx;
             let glyph = if agent.enabled {
                 glyphs::ON
@@ -617,9 +1080,9 @@ fn render_subagents_step(
             };
             let label = format!("{glyph} {}", agent.name);
             let meta = match &agent.found_path {
-                Some(path) => format!("found {path}"),
-                None if agent.enabled => "! not found".to_owned(),
-                None => "not found".to_owned(),
+                Some(path) => rust_i18n::t!("onboarding.found_path", path = path.as_str()).to_string(),
+                None if agent.enabled => rust_i18n::t!("onboarding.not_found_bang").to_string(),
+                None => rust_i18n::t!("onboarding.not_found").to_string(),
             };
             let mut line = render_kv_row(
                 &KvRow {
@@ -638,14 +1101,57 @@ fn render_subagents_step(
             if agent.enabled
                 && agent.found_path.is_none()
                 && let Some(last) = line.spans.last_mut()
-                && last.content.contains("not found")
             {
                 last.style = Style::default().fg(theme.warning);
             }
             lines.push(line);
         }
     }
-    lines
+    (lines, backend_hits)
+}
+
+pub fn ordered_extension_groups(
+    extensions: &[ExtensionSummary],
+) -> Vec<(&'static str, Vec<&ExtensionSummary>)> {
+    let providers: Vec<&ExtensionSummary> = extensions
+        .iter()
+        .filter(|ext| ext.provider_id.is_some() && ext.acp_agent.is_none())
+        .collect();
+    let tools: Vec<&ExtensionSummary> = extensions
+        .iter()
+        .filter(|ext| ext.provider_id.is_none() && ext.acp_agent.is_none() && !ext.tools.is_empty())
+        .collect();
+    let acp: Vec<&ExtensionSummary> = extensions
+        .iter()
+        .filter(|ext| ext.acp_agent.is_some())
+        .collect();
+    let other: Vec<&ExtensionSummary> = extensions
+        .iter()
+        .filter(|ext| ext.provider_id.is_none() && ext.acp_agent.is_none() && ext.tools.is_empty())
+        .collect();
+    let mut ordered = Vec::new();
+    if !providers.is_empty() {
+        ordered.push((super::strings::EXTENSIONS_PROVIDERS, providers));
+    }
+    if !tools.is_empty() {
+        ordered.push((super::strings::EXTENSIONS_TOOLS, tools));
+    }
+    if !acp.is_empty() {
+        ordered.push((super::strings::EXTENSIONS_AGENTS, acp));
+    }
+    if !other.is_empty() {
+        ordered.push((super::strings::EXTENSIONS_OTHER, other));
+    }
+    ordered
+}
+
+pub fn flat_ordered_extensions(
+    extensions: &[ExtensionSummary],
+) -> Vec<&ExtensionSummary> {
+    ordered_extension_groups(extensions)
+        .into_iter()
+        .flat_map(|(_, group)| group)
+        .collect()
 }
 
 fn render_extensions_step(
@@ -658,45 +1164,12 @@ fn render_extensions_step(
 ) -> Vec<Line<'static>> {
     if status.extensions.is_empty() {
         return vec![Line::from(Span::styled(
-            format!("{}No extensions installed yet.", glyphs::EMPTY_GUTTER),
+            format!("{}{}", glyphs::EMPTY_GUTTER, rust_i18n::t!(super::strings::EMPTY_EXTENSIONS)),
             Style::default().fg(theme.text_faint),
         ))];
     }
 
-    let providers: Vec<&ExtensionSummary> = status
-        .extensions
-        .iter()
-        .filter(|ext| ext.provider_id.is_some())
-        .collect();
-    let tools: Vec<&ExtensionSummary> = status
-        .extensions
-        .iter()
-        .filter(|ext| ext.provider_id.is_none() && ext.acp_agent.is_none() && !ext.tools.is_empty())
-        .collect();
-    let acp: Vec<&ExtensionSummary> = status
-        .extensions
-        .iter()
-        .filter(|ext| ext.acp_agent.is_some())
-        .collect();
-    let other: Vec<&ExtensionSummary> = status
-        .extensions
-        .iter()
-        .filter(|ext| ext.provider_id.is_none() && ext.acp_agent.is_none() && ext.tools.is_empty())
-        .collect();
-
-    let mut ordered: Vec<(&str, Vec<&ExtensionSummary>)> = Vec::new();
-    if !providers.is_empty() {
-        ordered.push(("PROVIDERS", providers));
-    }
-    if !tools.is_empty() {
-        ordered.push(("TOOLS", tools));
-    }
-    if !acp.is_empty() {
-        ordered.push(("AGENTS · ACP", acp));
-    }
-    if !other.is_empty() {
-        ordered.push(("OTHER", other));
-    }
+    let ordered = ordered_extension_groups(status.extensions);
 
     let label_width = status
         .extensions
@@ -714,7 +1187,7 @@ fn render_extensions_step(
         if sec_idx > 0 {
             lines.push(Line::default());
         }
-        lines.push(render_section_header(header, theme));
+        lines.push(render_section_header(rust_i18n::t!(header).as_ref(), theme));
         for ext in group {
             let is_focused = content_focused && flow.content_index == row_idx;
             if is_focused {
@@ -725,29 +1198,35 @@ fn render_extensions_step(
             let (glyph, desc, meta, warn) = if let Some(acp) = &ext.acp_agent {
                 let g = if acp.enabled { glyphs::ON } else { glyphs::OFF };
                 let m = match &acp.found_path {
-                    Some(path) => format!("found {path}"),
-                    None if acp.enabled => "! not found".to_owned(),
-                    None => "not found".to_owned(),
+                    Some(path) => rust_i18n::t!("onboarding.found_path", path = path.as_str()).to_string(),
+                    None if acp.enabled => rust_i18n::t!("onboarding.not_found_bang").to_string(),
+                    None => rust_i18n::t!("onboarding.not_found").to_string(),
                 };
                 (
                     g,
-                    acp.description.as_str(),
+                    acp.description.clone(),
                     m,
                     acp.enabled && acp.found_path.is_none(),
                 )
             } else {
                 (
-                    glyphs::ON,
-                    ext.description.as_deref().unwrap_or("extension"),
+                    "",
+                    ext.description.clone().unwrap_or_else(|| {
+                        rust_i18n::t!(super::strings::EXTENSION_FALLBACK).to_string()
+                    }),
                     ext.source_label.clone(),
                     false,
                 )
             };
-            let label = format!("{glyph} {}", ext.name);
+            let label = if glyph.is_empty() {
+                ext.name.clone()
+            } else {
+                format!("{glyph} {}", ext.name)
+            };
             let mut line = render_kv_row(
                 &KvRow {
                     label: &label,
-                    value: desc,
+                    value: &desc,
                     meta: &meta,
                     inherited: false,
                     focused: is_focused,
@@ -760,7 +1239,6 @@ fn render_extensions_step(
             );
             if warn
                 && let Some(last) = line.spans.last_mut()
-                && last.content.contains("not found")
             {
                 last.style = Style::default().fg(theme.warning);
             }
@@ -768,199 +1246,7 @@ fn render_extensions_step(
         }
     }
 
-    if lines.len() <= budget || budget == 0 {
-        return lines;
-    }
-    let half = budget / 2;
-    let start = focused_line
-        .saturating_sub(half)
-        .min(lines.len().saturating_sub(budget));
-    lines.into_iter().skip(start).take(budget).collect()
-}
-
-fn render_review_step(
-    flow: &OnboardingFlow,
-    status: &OnboardingStatus<'_>,
-    content_focused: bool,
-    width: usize,
-    theme: &Theme,
-) -> Vec<Line<'static>> {
-    let connected = if status.connected_providers.is_empty() {
-        "(none)".to_owned()
-    } else {
-        status.connected_providers.join(", ")
-    };
-    let model = if status.active_model.is_empty() || status.active_model == "no model" {
-        "(unset)".to_owned()
-    } else {
-        format!(
-            "{} · {}",
-            short_model_name(status.active_model),
-            effort_label(status.thinking)
-        )
-    };
-    let runner = if status.subagent_runner.is_empty() || status.subagent_runner == "lh" {
-        "built-in".to_owned()
-    } else {
-        status.subagent_runner.to_owned()
-    };
-    let subagents = format!(
-        "general {} · backend {}",
-        if status.subagent_general_enabled {
-            "on"
-        } else {
-            "off"
-        },
-        runner
-    );
-    let enabled_acp = status.acp_agents.iter().filter(|a| a.enabled).count();
-    let extensions = if enabled_acp == 0 {
-        format!("{} installed", status.extensions.len())
-    } else {
-        format!("{} installed · {} ACP on", status.extensions.len(), enabled_acp)
-    };
-
-    let rows = [
-        ("Provider", connected),
-        ("Model", model),
-        ("Permissions", status.permission_mode.to_owned()),
-        ("Editing", status.edit_mode.to_owned()),
-        ("Subagents", subagents),
-        ("Extensions", extensions),
-    ];
-
-    rows.iter()
-        .enumerate()
-        .map(|(idx, (label, value))| {
-            let is_focused = content_focused && flow.content_index == idx;
-            let meta = if is_focused { "enter edit" } else { "" };
-            render_kv_row(
-                &KvRow {
-                    label,
-                    value,
-                    meta,
-                    inherited: false,
-                    focused: is_focused,
-                    muted_value: value == "(none)" || value == "(unset)",
-                    prefix: None,
-                },
-                16,
-                width,
-                theme,
-            )
-        })
-        .collect()
-}
-
-fn build_step_callout(
-    flow: &OnboardingFlow,
-    status: &OnboardingStatus<'_>,
-) -> Option<(CalloutTone, Option<String>, String)> {
-    if flow.confirm_quit {
-        return Some((
-            CalloutTone::Warning,
-            Some("Quit setup?".to_owned()),
-            "Provider or model setup is incomplete. Press esc again to quit setup, or any other key to stay."
-                .to_owned(),
-        ));
-    }
-
-    match flow.current {
-        OnboardingStep::Permissions => {
-            let modes = permission_modes();
-            let (_, _, desc) = modes
-                .get(flow.content_index)
-                .copied()
-                .unwrap_or(modes[0]);
-            let tone = if modes.get(flow.content_index).is_some_and(|(m, _, _)| *m == "yolo") {
-                CalloutTone::Warning
-            } else {
-                CalloutTone::Info
-            };
-            Some((tone, None, desc.to_owned()))
-        }
-        OnboardingStep::Editing => {
-            let modes = edit_modes();
-            let (_, _, desc) = modes
-                .get(flow.content_index)
-                .copied()
-                .unwrap_or(modes[0]);
-            Some((CalloutTone::Info, None, desc.to_owned()))
-        }
-        OnboardingStep::Subagents => {
-            if flow.content_index == 1 {
-                let disabled: Vec<&str> = status
-                    .acp_agents
-                    .iter()
-                    .filter(|agent| !agent.enabled)
-                    .map(|agent| agent.name.as_str())
-                    .collect();
-                if !disabled.is_empty() {
-                    return Some((
-                        CalloutTone::Info,
-                        None,
-                        format!(
-                            "{} off — toggle them below to use as a subagent backend.",
-                            disabled.join(", ")
-                        ),
-                    ));
-                }
-            }
-            if flow.content_index >= 2
-                && let Some(agent) = status.acp_agents.get(flow.content_index - 2)
-                && agent.enabled
-                && agent.found_path.is_none()
-            {
-                let hint = agent
-                    .install_hint
-                    .as_deref()
-                    .unwrap_or("Install the binary on PATH.");
-                return Some((
-                    CalloutTone::Warning,
-                    None,
-                    format!(
-                        "{} is enabled, but `{}` was not found on PATH. {hint}",
-                        agent.name, agent.command
-                    ),
-                ));
-            }
-            Some((
-                CalloutTone::Info,
-                None,
-                flow.current.description().to_owned(),
-            ))
-        }
-        _ => Some((
-            CalloutTone::Info,
-            None,
-            flow.current.description().to_owned(),
-        )),
-    }
-}
-
-fn merge_panes(
-    left: &[Line<'static>],
-    right: &[Line<'static>],
-    left_width: usize,
-    gap: usize,
-) -> Vec<Line<'static>> {
-    let rows = left.len().max(right.len());
-    let mut out = Vec::with_capacity(rows);
-    for idx in 0..rows {
-        let mut spans = Vec::new();
-        let mut left_used = 0usize;
-        if let Some(left_line) = left.get(idx) {
-            for span in &left_line.spans {
-                left_used += display_width(span.content.as_ref());
-                spans.push(span.clone());
-            }
-        }
-        let pad = left_width.saturating_sub(left_used) + gap;
-        spans.push(Span::raw(" ".repeat(pad)));
-        if let Some(right_line) = right.get(idx) {
-            spans.extend(right_line.spans.clone());
-        }
-        out.push(Line::from(spans));
-    }
-    out
+    let _ = budget;
+    let _ = focused_line;
+    lines
 }

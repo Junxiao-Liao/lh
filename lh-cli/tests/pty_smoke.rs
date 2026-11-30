@@ -63,7 +63,7 @@ impl Drop for Fixture {
 fn dismiss_setup(pty: &mut Pty) -> String {
     pty.write("\x1b").unwrap();
     pty.read_for(Duration::from_millis(150));
-    pty.write("y").unwrap();
+    pty.write("\r").unwrap();
     strip_ansi(&pty.read_for(Duration::from_millis(350)))
 }
 
@@ -78,13 +78,15 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
         "full-page setup renders: {onboarding_output:?}"
     );
     assert!(
-        onboarding_output.contains("Provider") && onboarding_output.contains("next"),
+        onboarding_output.contains("Connect a provider") && onboarding_output.contains("Next"),
         "setup step and explicit nav button render: {onboarding_output:?}"
     );
     assert!(
         !onboarding_output.contains("ask anything"),
         "full-page setup hides background workspace composer: {onboarding_output:?}"
     );
+    pty.write("\t").unwrap();
+    pty.read_for(Duration::from_millis(150));
     let output = dismiss_setup(&mut pty);
     assert!(
         output.contains("›") && (output.contains("/model") || output.contains("/setup")),

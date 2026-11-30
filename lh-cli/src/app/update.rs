@@ -384,15 +384,19 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             }
             Vec::new()
         }
-        EngineMessage::OnboardingModelsLoaded { scope, catalog } => {
+        EngineMessage::OnboardingModelsLoaded { scope: _, catalog } => {
             let active_model = state
                 .active_session()
                 .map(|s| s.model.clone())
                 .filter(|m| !m.is_empty() && m != "no model");
             let thinking = state.thinking;
-            if let Some(Overlay::Onboarding(flow)) = &mut state.overlay {
+            let flow = match &mut state.overlay {
+                Some(Overlay::Onboarding(flow)) => Some(flow.as_mut()),
+                _ => state.pending_onboarding.as_mut(),
+            };
+            if let Some(flow) = flow {
                 if let Some(picker) = &mut flow.model_picker {
-                    picker.scope = scope;
+                    picker.scope = flow.scope;
                     picker.set_catalog(catalog.providers, catalog.warnings, catalog.entries);
                 } else {
                     flow.set_model_picker(crate::models::ModelEffortPicker::new(
@@ -403,7 +407,7 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                         catalog.providers,
                         catalog.warnings,
                         catalog.entries,
-                        scope,
+                        flow.scope,
                         crate::models::ModelEffortFocus::Models,
                         PickerContinuation::ReturnToOnboarding,
                     ));
@@ -564,16 +568,21 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             Vec::new()
         }
         EngineMessage::ConfigWritten(result) => {
-            if let Some(Overlay::Config(surface)) = &mut state.overlay {
-                match result {
-                    Ok(message) => {
-                        surface.message = Some(message);
+            match result {
+                Ok(message) => {
+                    if let Some(Overlay::Config(surface)) = &mut state.overlay {
+                        surface.message = Some(message.clone());
                         surface.message_is_error = false;
                     }
-                    Err(error) => {
-                        surface.message = Some(t!("config.write_failed", detail = error).to_string());
+                    set_onboarding_status_message(state, message, false);
+                }
+                Err(error) => {
+                    let message = t!("config.write_failed", detail = error.as_str()).to_string();
+                    if let Some(Overlay::Config(surface)) = &mut state.overlay {
+                        surface.message = Some(message.clone());
                         surface.message_is_error = true;
                     }
+                    set_onboarding_status_message(state, message, true);
                 }
             }
             vec![Effect::LoadConfig(None)]
@@ -601,12 +610,14 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
         } => {
             match result {
                 Ok(()) => {
-                    state.set_toast(
-                        format!("model set to {reference} (saved to {})", scope.as_str()),
-                        ToastKind::Success,
-                    );
+                    let message = format!("model set to {reference} (saved to {})", scope.as_str());
+                    state.set_toast(message.clone(), ToastKind::Success);
+                    set_onboarding_status_message(state, message, false);
                 }
-                Err(error) => state.set_toast(error, ToastKind::Error),
+                Err(error) => {
+                    state.set_toast(error.clone(), ToastKind::Error);
+                    set_onboarding_status_message(state, error, true);
+                }
             }
             Vec::new()
         }
@@ -1726,7 +1737,7 @@ pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effe
             let has_model = state
                 .active_session()
                 .is_some_and(|s| !s.model.is_empty() && s.model != "no model");
-            let mut flow = crate::onboarding::OnboardingFlow::new(has_connected, has_model);
+            let mut flow = crate::onboarding::OnboardingFlow::manual(has_connected, has_model);
             let effects = overlay_input::maybe_load_onboarding_step_models(state, &mut flow);
             state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
             effects
@@ -2186,6 +2197,15 @@ fn mark_provider_configured(state: &mut AppState, provider: &str) {
     }
 }
 
+
+fn set_onboarding_status_message(state: &mut AppState, message: String, is_error: bool) {
+    if let Some(Overlay::Onboarding(flow)) = &mut state.overlay {
+        flow.status_message = Some((message, is_error));
+    } else if let Some(flow) = &mut state.pending_onboarding {
+        flow.status_message = Some((message, is_error));
+    }
+}
+
 fn apply_login_continuation(
     state: &mut AppState,
     continuation: LoginContinuation,
@@ -2208,6 +2228,9 @@ fn apply_login_continuation(
         }
         LoginContinuation::ReturnToOnboarding => {
             if let Some(mut flow) = state.pending_onboarding.take() {
+                if let Some(message) = status_message {
+                    flow.status_message = Some((message, false));
+                }
                 flow.mark_current_done_and_focus_next();
                 effects.extend(overlay_input::maybe_load_onboarding_step_models(
                     state, &mut flow,

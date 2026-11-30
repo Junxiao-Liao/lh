@@ -431,6 +431,7 @@ pub fn draw_screen(
     state: &AppState,
     overlay: &Overlay,
     area: Rect,
+    hit_map: &mut HitMap,
 ) -> OverlayRenderResult {
     let width = area.width as usize;
     let inner_width = width.saturating_sub(2).max(20);
@@ -465,18 +466,25 @@ pub fn draw_screen(
                 acp_agents: &state.acp_agents,
                 extensions: &state.extensions,
             };
-            let input =
-                crate::onboarding::draw_onboarding_screen(frame, area, flow, &status, &state.theme)
-                    .map(|(row, start_col, prefix_cols)| OverlayInputMetrics {
-                        row,
-                        start_col,
-                        inner_width,
-                        prefix_cols,
-                        masked: false,
-                    });
+            let (cursor, screen) = crate::onboarding::draw_onboarding_screen(
+                frame,
+                area,
+                flow,
+                &status,
+                &state.theme,
+                hit_map,
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+            );
+            let input = cursor.map(|(row, start_col, prefix_cols, input_width)| OverlayInputMetrics {
+                row,
+                start_col,
+                inner_width: input_width,
+                prefix_cols,
+                masked: false,
+            });
             OverlayRenderResult {
                 input,
-                screen: None,
+                screen: Some(screen),
             }
         }
         Overlay::Config(surface) => {

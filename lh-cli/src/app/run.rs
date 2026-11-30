@@ -69,7 +69,7 @@ pub async fn run<B: Backend>(
         let has_model = handles.default_model.is_some();
         if crate::onboarding::needs_initial_setup(has_connected_provider, has_model) {
             let mut flow =
-                crate::onboarding::OnboardingFlow::new(has_connected_provider, has_model);
+                crate::onboarding::OnboardingFlow::first_run(has_connected_provider, has_model);
             let effects = super::overlay_input::maybe_load_onboarding_step_models(&state, &mut flow);
             state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
             execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
@@ -419,6 +419,16 @@ fn current_scrollbar_offset(
             | Some(Overlay::Trust { scroll, .. }) => *scroll,
             Some(Overlay::StudyOffer(offer)) => offer.scroll,
             Some(Overlay::ModelEffort(picker)) => picker.selection.window(viewport_items.max(1)).0,
+            Some(Overlay::Onboarding(flow)) => {
+                if flow.current == crate::onboarding::OnboardingStep::Model {
+                    flow.model_picker
+                        .as_ref()
+                        .map(|picker| picker.selection.window(viewport_items.max(1)).0)
+                        .unwrap_or(0)
+                } else {
+                    flow.scroll
+                }
+            }
             Some(Overlay::Btw(overlay)) => overlay.scroll,
             _ => 0,
         },

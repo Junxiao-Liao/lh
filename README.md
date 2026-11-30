@@ -39,7 +39,7 @@ lh uninstall
 | `/model` | Search and select the session model |
 | `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
 | `/config` | Browse 9 settings pages, unified model/effort cascade, extensions, ACP subagents and grants |
-| `/setup` | Open full-page guided setup |
+| `/setup` | Open six full-width pages, from connecting a provider to reviewing installed extensions |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit |

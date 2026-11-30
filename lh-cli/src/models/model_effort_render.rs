@@ -25,11 +25,12 @@ pub fn render_model_effort_body(
     picker: &ModelEffortPicker,
     width: usize,
     list_budget: usize,
+    content_focused: bool,
     theme: &Theme,
 ) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
     let mut lines = Vec::new();
     let filter_line_idx = lines.len();
-    let filter_focused = picker.focus == ModelEffortFocus::Models && !picker.numeric_mode;
+    let filter_focused = content_focused && picker.focus == ModelEffortFocus::Models && !picker.numeric_mode;
     lines.push(render_input_row(
         "filter",
         &picker.search_editor,
@@ -38,7 +39,7 @@ pub fn render_model_effort_body(
         width,
         theme,
     ));
-    let filter_cursor = Some((filter_line_idx, 10));
+    let filter_cursor = content_focused.then_some((filter_line_idx, 10));
 
     if picker.loading {
         lines.push(Line::default());
@@ -105,7 +106,7 @@ pub fn render_model_effort_body(
     let focused_pos = picker.selection.selected_position();
     let (start, slice) = picker.selection.window(effective_budget);
     for (offset, (orig_idx, _)) in slice.into_iter().enumerate() {
-        let is_selected = start + offset == focused_pos;
+        let is_selected = start + offset == focused_pos && content_focused;
         if picker.has_inherit_row && orig_idx == 0 {
             lines.push(render_inherit_row(picker, is_selected, width, theme));
         } else {
@@ -142,10 +143,10 @@ pub fn render_model_effort_body(
 
     lines.push(Line::default());
     let effort_line_idx = lines.len();
-    let (effort_line, effort_cursor_col) = render_effort_row(picker, width, theme);
+    let (effort_line, effort_cursor_col) = render_effort_row(picker, width, content_focused, theme);
     lines.push(effort_line);
 
-    let cursor = if picker.numeric_mode {
+    let cursor = if picker.numeric_mode && content_focused {
         Some((effort_line_idx, effort_cursor_col))
     } else {
         filter_cursor
@@ -166,14 +167,15 @@ pub struct ModelListRender {
     pub list_offset: usize,
 }
 
-fn render_model_list_panel(
+pub(crate) fn render_model_list_panel(
     picker: &ModelEffortPicker,
     width: usize,
     list_budget: usize,
+    content_focused: bool,
     theme: &Theme,
 ) -> ModelListRender {
     let content_width = width.saturating_sub(4).max(1);
-    let focused = picker.focus == ModelEffortFocus::Models;
+    let focused = content_focused && picker.focus == ModelEffortFocus::Models;
     let mut content = Vec::new();
     content.push(render_input_row(
         "filter",
@@ -183,7 +185,7 @@ fn render_model_list_panel(
         content_width,
         theme,
     ));
-    let cursor = (!picker.numeric_mode).then_some((1usize, 10usize));
+    let cursor = (content_focused && !picker.numeric_mode).then_some((1usize, 10usize));
     content.push(Line::default());
 
     if picker.loading {
@@ -258,7 +260,7 @@ fn render_model_list_panel(
     let mut row_hits = Vec::new();
     for (offset, (orig_idx, _)) in slice.into_iter().enumerate() {
         let position = start + offset;
-        let is_selected = position == focused_pos;
+        let is_selected = position == focused_pos && content_focused;
         let row = if picker.has_inherit_row && orig_idx == 0 {
             render_inherit_row(picker, is_selected, content_width, theme)
         } else {
@@ -311,9 +313,10 @@ fn render_model_list_panel(
 fn render_effort_row_with_hits(
     picker: &ModelEffortPicker,
     width: usize,
+    content_focused: bool,
     theme: &Theme,
 ) -> (Line<'static>, usize, Vec<(usize, usize, usize)>) {
-    let effort_focused = picker.focus == ModelEffortFocus::Effort;
+    let effort_focused = content_focused && picker.focus == ModelEffortFocus::Effort;
     let gutter = row_gutter(effort_focused, true, theme);
     let label_style = if effort_focused {
         Style::default()
@@ -380,23 +383,24 @@ fn render_effort_row_with_hits(
     (Line::from(spans), prefix_cols, hits)
 }
 
-fn render_effort_panel(
+pub(crate) fn render_effort_panel(
     picker: &ModelEffortPicker,
     width: usize,
+    content_focused: bool,
     theme: &Theme,
 ) -> EffortPanelRender {
     let content_width = width.saturating_sub(4).max(1);
-    let (row, prefix_cols, hits) = render_effort_row_with_hits(picker, content_width, theme);
+    let (row, prefix_cols, hits) = render_effort_row_with_hits(picker, content_width, content_focused, theme);
     let lines = box_lines(
         Some("Effort"),
         None,
         vec![row],
         width,
-        picker.focus == ModelEffortFocus::Effort,
+        content_focused && picker.focus == ModelEffortFocus::Effort,
         PanelTone::Default,
         theme,
     );
-    let cursor = picker.numeric_mode.then_some((1usize, prefix_cols));
+    let cursor = (content_focused && picker.numeric_mode).then_some((1usize, prefix_cols));
     (lines, hits, cursor)
 }
 
@@ -406,8 +410,8 @@ pub fn model_effort_dock_content_height(
     width: usize,
     theme: &Theme,
 ) -> usize {
-    let (pinned, _, _) = render_effort_panel(picker, width, theme);
-    let list = render_model_list_panel(picker, width, 8, theme);
+    let (pinned, _, _) = render_effort_panel(picker, width, true, theme);
+    let list = render_model_list_panel(picker, width, 8, true, theme);
     list.lines.len() + pinned.len() + 4
 }
 
@@ -452,7 +456,7 @@ pub fn render_model_effort_dock(
         .sum();
     let title_right = chips.spans;
 
-    let (pinned, effort_hits, effort_cursor) = render_effort_panel(picker, width, theme);
+    let (pinned, effort_hits, effort_cursor) = render_effort_panel(picker, width, true, theme);
     let middle_height = (area.height as usize).saturating_sub(4);
     let body_height = middle_height.saturating_sub(pinned.len());
     let roomy_budget = body_height.saturating_sub(4).max(1);
@@ -462,7 +466,7 @@ pub fn render_model_effort_dock(
     } else {
         body_height.saturating_sub(5).max(1)
     };
-    let list = render_model_list_panel(picker, width, list_budget, theme);
+    let list = render_model_list_panel(picker, width, list_budget, true, theme);
 
     let enter_label = if picker.is_inherit_selected() {
         "inherit"
@@ -736,9 +740,10 @@ fn render_model_row(
 fn render_effort_row(
     picker: &ModelEffortPicker,
     width: usize,
+    content_focused: bool,
     theme: &Theme,
 ) -> (Line<'static>, usize) {
-    let (line, prefix_cols, _) = render_effort_row_with_hits(picker, width, theme);
+    let (line, prefix_cols, _) = render_effort_row_with_hits(picker, width, content_focused, theme);
     (line, prefix_cols)
 }
 

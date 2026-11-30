@@ -63,6 +63,7 @@ pub struct LoginFlow {
     pub message_is_error: bool,
     pub logout: bool,
     pub continuation: LoginContinuation,
+    pub direct_from_onboarding: bool,
     choices_backup: Vec<ProviderChoice>,
 }
 
@@ -87,6 +88,7 @@ impl LoginFlow {
             message_is_error: false,
             logout,
             continuation,
+            direct_from_onboarding: false,
             choices_backup: providers,
         }
     }
@@ -240,7 +242,11 @@ impl LoginFlow {
         match &mut self.stage {
             LoginStage::SelectProvider { .. } => LoginOutcome::Close,
             LoginStage::CustomProvider(form) => {
-                if form.step_back() {
+                let at_first_step = form.step_back();
+                if self.direct_from_onboarding && at_first_step {
+                    return LoginOutcome::Close;
+                }
+                if at_first_step {
                     self.message = None;
                     self.message_is_error = false;
                     self.stage = LoginStage::SelectProvider {
@@ -252,6 +258,9 @@ impl LoginFlow {
                 LoginOutcome::None
             }
             LoginStage::EnterCredential { .. } | LoginStage::Subscription { .. } => {
+                if self.direct_from_onboarding {
+                    return LoginOutcome::Close;
+                }
                 self.message = None;
                 self.message_is_error = false;
                 self.stage = LoginStage::SelectProvider {
