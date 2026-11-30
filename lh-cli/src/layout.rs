@@ -34,7 +34,12 @@ pub fn compute(
     let tab_h = if tab_count > 1 && height >= 6 { 1 } else { 0 };
     let status_h = if height >= 2 { 1 } else { 0 };
     let show_rules = height >= 9;
-    let rules_h = if show_rules { 2 } else { 0 };
+    let suppress_composer_top_rule = dock_lines > 0 && !has_toast;
+    let rules_h = if show_rules {
+        if suppress_composer_top_rule { 1 } else { 2 }
+    } else {
+        0
+    };
     let toast_h = if has_toast && height >= 6 { 1 } else { 0 };
     let raw_footer = if task_count > 0 {
         let base = (task_count as u16).min(MAX_FOOTER_LINES);
@@ -87,7 +92,7 @@ pub fn compute(
         None
     };
 
-    let composer_top_rule = if show_rules {
+    let composer_top_rule = if show_rules && !suppress_composer_top_rule {
         let rect = Rect::new(0, y, width, 1);
         y += 1;
         Some(rect)

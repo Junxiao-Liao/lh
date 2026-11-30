@@ -12,20 +12,38 @@ pub struct KeyHint<'a> {
     pub label: &'a str,
 }
 
+pub struct RenderedActionBar {
+    pub line: Line<'static>,
+    pub hint_ranges: Vec<(u16, u16, usize)>,
+    pub help_range: Option<(u16, u16)>,
+}
+
 pub fn render_action_bar(
     hints: &[KeyHint<'_>],
     show_keys_shortcut: bool,
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
+    render_action_bar_with_hits(hints, show_keys_shortcut, width, theme).line
+}
+
+pub fn render_action_bar_with_hits(
+    hints: &[KeyHint<'_>],
+    show_keys_shortcut: bool,
+    width: usize,
+    theme: &Theme,
+) -> RenderedActionBar {
     if width == 0 {
-        return Line::default();
+        return RenderedActionBar {
+            line: Line::default(),
+            hint_ranges: Vec::new(),
+            help_range: None,
+        };
     }
     let key_style = Style::default()
-        .fg(theme.text_strong)
+        .fg(theme.accent)
         .add_modifier(Modifier::BOLD);
     let label_style = Style::default().fg(theme.text_muted);
-    let shortcut_key_style = Style::default().fg(theme.text_strong);
     let shortcut_label_style = Style::default().fg(theme.text_faint);
 
     let shortcut_width = if show_keys_shortcut {
@@ -35,6 +53,7 @@ pub fn render_action_bar(
     };
 
     let mut spans = vec![Span::styled(EMPTY_GUTTER, Style::default())];
+    let mut hint_ranges = Vec::new();
     let mut left_width = display_width(EMPTY_GUTTER);
     let right_limit = width.saturating_sub(1).max(1);
 
@@ -49,25 +68,55 @@ pub fn render_action_bar(
             spans.push(Span::raw(sep.to_owned()));
         }
         if left_width + pair_width > right_limit {
-            let budget = right_limit.saturating_sub(left_width);
-            let combined = format!("{} {}", hint.key, hint.label);
-            let clipped = truncate_ellipsis(&combined, budget);
-            left_width += display_width(&clipped);
-            spans.push(Span::styled(clipped, label_style));
+            let start = left_width + display_width(sep);
+            let budget = right_limit.saturating_sub(start);
+            let clipped_key = truncate_ellipsis(hint.key, budget);
+            let key_columns = display_width(&clipped_key);
+            let mut end = start;
+            if key_columns > 0 {
+                spans.push(Span::styled(clipped_key, key_style));
+                end += key_columns;
+            }
+            if key_columns == display_width(hint.key) && end + 1 < right_limit {
+                spans.push(Span::raw(" "));
+                end += 1;
+                let label_budget = right_limit.saturating_sub(end);
+                let clipped_label = truncate_ellipsis(hint.label, label_budget);
+                let label_columns = display_width(&clipped_label);
+                if label_columns > 0 {
+                    spans.push(Span::styled(clipped_label, label_style));
+                    end += label_columns;
+                }
+            }
+            hint_ranges.push((column16(start), column16(end), index));
+            left_width = end;
             break;
         }
+        let start = left_width + display_width(sep);
         spans.push(Span::styled(hint.key.to_owned(), key_style));
         spans.push(Span::raw(" "));
         spans.push(Span::styled(hint.label.to_owned(), label_style));
         left_width += pair_width;
+        hint_ranges.push((column16(start), column16(left_width), index));
     }
 
+    let mut help_range = None;
     if show_keys_shortcut && left_width + 2 + shortcut_width <= right_limit {
         let gap = right_limit - left_width - shortcut_width;
         spans.push(Span::raw(" ".repeat(gap)));
-        spans.push(Span::styled("?", shortcut_key_style));
+        let start = right_limit - shortcut_width;
+        spans.push(Span::styled("?", key_style));
         spans.push(Span::styled(" keys", shortcut_label_style));
+        help_range = Some((column16(start), column16(right_limit)));
     }
 
-    Line::from(spans)
+    RenderedActionBar {
+        line: Line::from(spans),
+        hint_ranges,
+        help_range,
+    }
+}
+
+fn column16(column: usize) -> u16 {
+    u16::try_from(column).unwrap_or(u16::MAX)
 }

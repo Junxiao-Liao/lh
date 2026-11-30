@@ -1,5 +1,5 @@
 use ratatui::{
-    style::{Modifier, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
 };
 
@@ -21,10 +21,32 @@ pub struct KvRow<'a> {
 }
 
 pub fn render_section_header(title: &str, theme: &Theme) -> Line<'static> {
-    Line::from(Span::styled(
-        format!("{EMPTY_GUTTER}{}", title.to_uppercase()),
-        Style::default().fg(theme.text_faint),
-    ))
+    section_header(title, 2, theme)
+}
+
+pub fn render_section_header_wide(title: &str, width: usize, theme: &Theme) -> Line<'static> {
+    section_header(title, width, theme)
+}
+
+fn section_header(title: &str, width: usize, theme: &Theme) -> Line<'static> {
+    let prefix = format!("{EMPTY_GUTTER}── ");
+    let suffix_width = width.saturating_sub(display_width(&prefix) + display_width(title) + 1);
+    Line::from(vec![
+        Span::raw(EMPTY_GUTTER),
+        Span::styled("──", Style::default().fg(theme.border)),
+        Span::raw(" "),
+        Span::styled(
+            title.to_owned(),
+            Style::default()
+                .fg(theme.title)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" "),
+        Span::styled(
+            "─".repeat(suffix_width.max(2)),
+            Style::default().fg(theme.border),
+        ),
+    ])
 }
 
 pub fn render_kv_row(
@@ -129,6 +151,22 @@ pub fn render_kv_row(
             row.meta.to_owned(),
             Style::default().fg(theme.text_faint),
         ));
+    }
+
+    if row.focused && theme.row_focus_bg != Color::Reset {
+        for span in &mut spans {
+            span.style = span.style.bg(theme.row_focus_bg);
+        }
+        let used: usize = spans
+            .iter()
+            .map(|span| display_width(span.content.as_ref()))
+            .sum();
+        if used < total_width {
+            spans.push(Span::styled(
+                " ".repeat(total_width - used),
+                Style::default().bg(theme.row_focus_bg),
+            ));
+        }
     }
 
     Line::from(spans)

@@ -3,12 +3,26 @@ mod callout;
 pub mod glyphs;
 mod kv_rows;
 mod nav_buttons;
+mod panel;
 mod screen;
+mod scrollbar;
 mod segmented;
+mod split;
 
-pub use action_bar::{KeyHint, render_action_bar};
+pub use action_bar::{KeyHint, RenderedActionBar, render_action_bar, render_action_bar_with_hits};
 pub use callout::{Callout, CalloutTone, render_callout};
-pub use kv_rows::{KvRow, render_kv_row, render_section_header};
-pub use nav_buttons::{NavBarSpec, NavButton, render_nav_bar};
-pub use screen::{ScreenFrame, render_dock, render_screen, truncate_ellipsis};
-pub use segmented::{render_chip_group, render_segmented};
+pub use kv_rows::{KvRow, render_kv_row, render_section_header, render_section_header_wide};
+pub use nav_buttons::{NavBarSpec, NavButton, RenderedNavBar, render_nav_bar, render_nav_bar_with_hits};
+pub use panel::{PanelSpec, PanelTone, box_lines, render_panel, render_section_box};
+pub use screen::{
+    ScreenFrame, ScreenRenderMetrics, render_dock, render_dock_with_metrics, render_screen,
+    render_screen_with_metrics, truncate_ellipsis,
+};
+pub use scrollbar::{
+    ScrollbarMetrics, ScrollbarState, clamp_scroll, render_scrollbar,
+};
+pub use segmented::{
+    RenderedSegmented, render_chip_group, render_chip_group_with_hits, render_segmented,
+    render_segmented_with_hits,
+};
+pub use split::{SplitResult, render_split_panes};
