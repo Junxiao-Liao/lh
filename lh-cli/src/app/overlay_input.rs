@@ -39,17 +39,11 @@ pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     let single_line = cleaned.replace('\n', " ");
     match &mut state.overlay {
         Some(Overlay::Login(flow)) => flow.input(&cleaned.replace('\n', "")),
-        Some(Overlay::Config(surface)) => match &mut surface.edit {
-            Some(ConfigEdit::ModelEffort(picker)) => {
-                if picker.numeric_mode {
-                    picker.effort_input(&single_line);
-                } else {
-                    picker.filter_input(&single_line);
-                }
+        Some(Overlay::Config(surface)) => {
+            if surface.edit.is_some() {
+                surface.edit_input(&single_line);
             }
-            Some(_) => surface.edit_input(&single_line),
-            None => surface.filter_input(&single_line),
-        },
+        }
         Some(Overlay::ModelEffort(picker)) => {
             if picker.numeric_mode {
                 picker.effort_input(&single_line);
@@ -124,8 +118,6 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
         (Some(Overlay::ModelEffort(picker)), MouseAction::ScrollDown) => picker.move_down(),
         (Some(Overlay::SessionPicker(picker)), MouseAction::ScrollUp) => picker.move_up(),
         (Some(Overlay::SessionPicker(picker)), MouseAction::ScrollDown) => picker.move_down(),
-        (Some(Overlay::Config(surface)), MouseAction::ScrollUp) => surface.move_up(),
-        (Some(Overlay::Config(surface)), MouseAction::ScrollDown) => surface.move_down(),
         (Some(Overlay::Tree(tree)), MouseAction::ScrollUp) => tree.move_up(),
         (Some(Overlay::Tree(tree)), MouseAction::ScrollDown) => tree.move_down(),
         _ => {}
@@ -134,7 +126,7 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
 }
 
 
-pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up: bool) -> Vec<Effect> {
+pub fn handle_overlay_scroll(state: &mut AppState, _zone: Option<ScrollZone>, up: bool) -> Vec<Effect> {
     let step = 3usize;
     match &mut state.overlay {
         Some(Overlay::Help { scroll })
@@ -162,14 +154,7 @@ pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up:
         Some(Overlay::SessionPicker(picker)) => {
             if up { picker.move_up() } else { picker.move_down() }
         }
-        Some(Overlay::Config(surface)) => {
-            if zone == Some(ScrollZone::ConfigRail) {
-                surface.pane = crate::config::ConfigPane::Rail;
-            } else if zone == Some(ScrollZone::ConfigBody) {
-                surface.pane = crate::config::ConfigPane::Body;
-            }
-            if up { surface.move_up() } else { surface.move_down() }
-        }
+        Some(Overlay::Config(_)) => {}
         Some(Overlay::Tree(tree)) => {
             if up { tree.move_up() } else { tree.move_down() }
         }
@@ -388,27 +373,59 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
             }
         }
         HitTarget::ConfigRailPage(index) => {
-            if let Some(Overlay::Config(surface)) = &mut state.overlay {
-                surface.select_rail_page(index);
+            if let Some(Overlay::Config(surface)) = &mut state.overlay
+                && surface.edit.is_none()
+            {
+                surface.select_rail_page(index, state.width >= 100);
             }
             activate = false;
         }
-        HitTarget::ConfigBodyRow(index) | HitTarget::ConfigChoiceRow(index) => {
+        HitTarget::ConfigChoiceRow(index) => {
+            if let Some(Overlay::Config(surface)) = &mut state.overlay
+                && let Some(ConfigEdit::Choice { selection, .. }) = &mut surface.edit
+            {
+                selection.select_position(index);
+                activate = true;
+            }
+        }
+        HitTarget::ConfigBodyRow(index) => {
+            let mut toggle = false;
             if let Some(Overlay::Config(surface)) = &mut state.overlay {
-                match &mut surface.edit {
-                    Some(ConfigEdit::Choice { selection, .. }) => {
-                        let was_selected = selection.selected_position() == index;
-                        selection.select_position(index);
-                        activate |= was_selected;
-                    }
-                    _ => {
-                        let was_selected = surface.selection.selected_position() == index;
-                        surface.pane = crate::config::ConfigPane::Body;
-                        surface.selection.select_position(index);
-                        activate |= was_selected;
-                    }
+                let was_selected = surface.route != crate::config::ConfigRoute::Hub
+                    && surface.selection.selected_position() == index;
+                if surface.route == crate::config::ConfigRoute::Hub {
+                    surface.focus_body();
+                } else {
+                    surface.pane = crate::config::ConfigPane::Body;
+                }
+                surface.selection.select_position(index);
+                toggle = surface.selected_item().is_some_and(|item| {
+                    let action = item.space_action.as_ref().unwrap_or(&item.action);
+                    matches!(
+                        action,
+                        crate::config::ConfigItemAction::ToggleBool { .. }
+                            | crate::config::ConfigItemAction::ToggleAcpAgent { .. }
+                            | crate::config::ConfigItemAction::ToggleToolInList { .. }
+                    )
+                });
+                activate |= was_selected && !toggle;
+            }
+            if toggle {
+                return handle_overlay(state, Key::Char(' '));
+            }
+        }
+        HitTarget::ConfigScope(index) => {
+            if let Some(Overlay::Config(surface)) = &mut state.overlay {
+                surface.target_scope = if index == 0 {
+                    WriteScope::Project
+                } else {
+                    WriteScope::Global
+                };
+                if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
+                    picker.scope = surface.target_scope;
                 }
             }
+            activate = false;
         }
         HitTarget::TreeRow(index) => {
             if let Some(Overlay::Tree(tree)) = &mut state.overlay {
@@ -537,7 +554,19 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
             }
             activate = false;
         }
-        HitTarget::ActionHint(_) | HitTarget::ChipOption { .. } | HitTarget::SegmentedOption { .. } => {
+        HitTarget::ActionHint(index) => {
+            if let Some(Overlay::Config(surface)) = &state.overlay {
+                if let Some(key) = crate::config::config_hint_key(surface, state.width >= 100, index)
+                    .and_then(config_key_from_hint)
+                {
+                    return handle_overlay(state, key);
+                }
+                activate = false;
+            } else {
+                activate = true;
+            }
+        }
+        HitTarget::ChipOption { .. } | HitTarget::SegmentedOption { .. } => {
             activate = true;
         }
         HitTarget::SkillRow(index) => {
@@ -1371,6 +1400,8 @@ fn handle_config(
                 if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
                     picker.search_editor.clear();
                     picker.sync_filter();
+                    surface.model_list_scroll = None;
+                    surface.editor_scroll = None;
                 }
             }
             Key::Backspace => surface.edit_backspace(),
@@ -1421,7 +1452,12 @@ fn handle_config(
     }
 
     let split_layout = state.width >= 100;
-    if split_layout && surface.filter_editor.is_empty() {
+    surface.normalize_layout(split_layout);
+    if matches!(key, Key::Char('?')) {
+        state.overlay = Some(Overlay::Help { scroll: 0 });
+        return Vec::new();
+    }
+    if split_layout {
         match key {
             Key::Left => {
                 surface.focus_rail();
@@ -1433,20 +1469,8 @@ fn handle_config(
                 state.overlay = Some(Overlay::Config(Box::new(surface)));
                 return Vec::new();
             }
-            Key::Char('?') => {
-                state.overlay = Some(Overlay::Help { scroll: 0 });
-                return Vec::new();
-            }
             _ => {}
         }
-    }
-
-    if let Some(editor) = surface.active_editor_mut()
-        && handle_inline_editor_key(editor, key, action)
-    {
-        surface.sync_filter();
-        state.overlay = Some(Overlay::Config(Box::new(surface)));
-        return Vec::new();
     }
 
     match key {
@@ -1463,7 +1487,7 @@ fn handle_config(
             let outcome = surface.reset_selected();
             return finish_config(state, surface, outcome);
         }
-        Key::Char(' ') if surface.filter_editor.is_empty() => {
+        Key::Char(' ') => {
             let outcome = surface.toggle_selected_space();
             if !matches!(outcome, ConfigOutcome::None) {
                 return finish_config(state, surface, outcome);
@@ -1473,9 +1497,6 @@ fn handle_config(
         Key::Down => surface.move_down(),
         Key::PageUp => surface.move_page_up(),
         Key::PageDown => surface.move_page_down(),
-        Key::Backspace => surface.filter_backspace(),
-        Key::Ctrl('u') => surface.clear_filter(),
-        Key::Char(character) => surface.filter_input(&character.to_string()),
         Key::Enter => {
             let outcome = surface.activate_selected();
             return finish_config(state, surface, outcome);
@@ -2191,6 +2212,17 @@ fn finish_picker_continuation(
                 Vec::new()
             }
         }
+    }
+}
+
+fn config_key_from_hint(key: &str) -> Option<Key> {
+    match key {
+        "enter" => Some(Key::Enter),
+        "esc" => Some(Key::Esc),
+        "space" => Some(Key::Char(' ')),
+        "ctrl+s" => Some(Key::Ctrl('s')),
+        "ctrl+r" => Some(Key::Ctrl('r')),
+        _ => None,
     }
 }
 

@@ -17,6 +17,7 @@ pub struct ScrollbarMetrics {
     pub thumb_height: u16,
     pub max_offset: usize,
     pub viewport_items: usize,
+    pub offset: usize,
 }
 
 impl ScrollbarMetrics {
@@ -111,5 +112,6 @@ pub fn render_scrollbar(
         thumb_height,
         max_offset,
         viewport_items: state.viewport_items,
+        offset,
     })
 }

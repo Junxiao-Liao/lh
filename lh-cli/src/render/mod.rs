@@ -54,8 +54,10 @@ fn register_overlay_hits(
     result: &OverlayRenderResult,
     show_help_shortcut: bool,
 ) {
-    let scroll_area = result.screen.map(|screen| screen.body_area).unwrap_or(area);
-    hit_map.push_scroll_zone(scroll_area, ScrollZone::OverlayPrimary);
+    if !result.manages_scroll_zones {
+        let scroll_area = result.screen.map(|screen| screen.body_area).unwrap_or(area);
+        hit_map.push_scroll_zone(scroll_area, ScrollZone::OverlayPrimary);
+    }
     if let Some(screen) = result.screen
         && let Some(scrollbar) = screen.scrollbar
     {

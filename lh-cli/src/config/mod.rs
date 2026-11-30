@@ -7,6 +7,7 @@ mod render;
 mod scope;
 pub mod strings;
 mod surface;
+mod viewport;
 
 pub use extension_view::{
     AcpAgentSummary, ConfigSnapshot, ExtensionSummary, ExtensionToolInfo,
@@ -18,6 +19,6 @@ pub use grants::{
 };
 pub use pages::{ConfigItem, ConfigItemAction, ConfigPageGroup, ConfigPageId, ConfigRoute};
 pub use path_probe::find_in_path;
-pub use render::draw_config_screen;
+pub use render::{config_hint_key, draw_config_screen};
 pub use scope::{ScopeChoice, ScopePolicy, ScopeRequired};
 pub use surface::{ConfigEdit, ConfigOutcome, ConfigPane, ConfigSurface, KeyRow};

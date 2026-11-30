@@ -41,6 +41,7 @@ pub enum HitTarget {
     OnboardingStep(usize),
     OnboardingRow(usize),
     ConfigRailPage(usize),
+    ConfigScope(usize),
     ConfigBodyRow(usize),
     ConfigChoiceRow(usize),
     SkillRow(usize),
@@ -65,6 +66,7 @@ pub enum ScrollZone {
     OverlayPrimary,
     ConfigRail,
     ConfigBody,
+    ConfigModelList,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +77,7 @@ pub enum ScrollbarZone {
     OverlayPrimary,
     ConfigRail,
     ConfigBody,
+    ConfigModelList,
 }
 
 #[derive(Clone, Debug, Default)]

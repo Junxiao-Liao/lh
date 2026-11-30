@@ -6,7 +6,7 @@ use super::{
     grants::GrantEntry,
     pages::{
         ConfigItem, ConfigItemAction, ConfigPageId, ConfigRoute, build_extension_items,
-        build_global_search_items, build_hub_items, build_page_items, parse_csv,
+        build_hub_items, build_page_items, parse_csv,
     },
 };
 use crate::{
@@ -94,8 +94,12 @@ pub struct ConfigSurface {
     pub onboarding_entry_page: Option<ConfigPageId>,
     pub snapshot: ConfigSnapshot,
     pub items: Vec<ConfigItem>,
+    pub selectable_items: Vec<usize>,
     pub selection: Selection,
-    pub filter_editor: Editor,
+    pub body_scroll: Option<usize>,
+    pub rail_scroll: Option<usize>,
+    pub editor_scroll: Option<usize>,
+    pub model_list_scroll: Option<usize>,
     pub edit: Option<ConfigEdit>,
     pub message: Option<String>,
     pub message_is_error: bool,
@@ -125,8 +129,12 @@ impl ConfigSurface {
             onboarding_entry_page,
             snapshot,
             items: Vec::new(),
+            selectable_items: Vec::new(),
             selection: Selection::new(Vec::new()),
-            filter_editor: Editor::new(),
+            body_scroll: None,
+            rail_scroll: None,
+            editor_scroll: None,
+            model_list_scroll: None,
             edit: None,
             message: None,
             message_is_error: false,
@@ -159,6 +167,8 @@ impl ConfigSurface {
     }
 
     pub fn open_model_effort(&mut self, picker: ModelEffortPicker) {
+        self.model_list_scroll = None;
+        self.editor_scroll = None;
         self.edit = Some(ConfigEdit::ModelEffort(Box::new(picker)));
     }
 
@@ -175,47 +185,36 @@ impl ConfigSurface {
         }
     }
 
-    pub fn selected_item(&self) -> Option<&ConfigItem> {
+    pub fn selected_item_index(&self) -> Option<usize> {
         self.selection
             .selected_index()
-            .and_then(|idx| self.items.get(idx))
+            .and_then(|index| self.selectable_items.get(index).copied())
     }
 
-    fn selected_is_header(&self) -> bool {
-        self.selected_item()
-            .is_some_and(ConfigItem::is_section_header)
-    }
-
-    fn skip_headers_forward(&mut self) {
-        let len = self.selection.len();
-        for _ in 0..len {
-            if !self.selected_is_header() {
-                return;
-            }
-            self.selection.move_down();
-        }
-    }
-
-    fn skip_headers_backward(&mut self) {
-        let len = self.selection.len();
-        for _ in 0..len {
-            if !self.selected_is_header() {
-                return;
-            }
-            self.selection.move_up();
-        }
+    pub fn selected_item(&self) -> Option<&ConfigItem> {
+        self.selected_item_index()
+            .and_then(|index| self.items.get(index))
     }
 
     pub fn move_up(&mut self) {
         match &mut self.edit {
-            Some(ConfigEdit::Choice { selection, .. }) => selection.move_up(),
-            Some(ConfigEdit::ModelEffort(picker)) => picker.move_up(),
+            Some(ConfigEdit::Choice { selection, .. }) => {
+                selection.move_up();
+                self.editor_scroll = None;
+            }
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                picker.move_up();
+                self.editor_scroll = None;
+                self.model_list_scroll = None;
+            }
             Some(_) => {}
-            None if self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty() => {
+            None if self.pane == ConfigPane::Rail => {
                 let count = ConfigPageId::ALL.len();
                 self.rail_index = self.rail_index.checked_sub(1).unwrap_or(count - 1);
-                if matches!(self.route, ConfigRoute::Page(_)) {
+                self.rail_scroll = None;
+                if !matches!(self.route, ConfigRoute::Hub) {
                     self.route = ConfigRoute::Page(self.active_rail_page());
+                    self.reset_scroll_offsets();
                     self.rebuild_items(0);
                 } else {
                     self.sync_hub_selection_to_rail();
@@ -223,20 +222,29 @@ impl ConfigSurface {
             }
             None => {
                 self.selection.move_up();
-                self.skip_headers_backward();
+                self.body_scroll = None;
             }
         }
     }
 
     pub fn move_down(&mut self) {
         match &mut self.edit {
-            Some(ConfigEdit::Choice { selection, .. }) => selection.move_down(),
-            Some(ConfigEdit::ModelEffort(picker)) => picker.move_down(),
+            Some(ConfigEdit::Choice { selection, .. }) => {
+                selection.move_down();
+                self.editor_scroll = None;
+            }
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                picker.move_down();
+                self.editor_scroll = None;
+                self.model_list_scroll = None;
+            }
             Some(_) => {}
-            None if self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty() => {
+            None if self.pane == ConfigPane::Rail => {
                 self.rail_index = (self.rail_index + 1) % ConfigPageId::ALL.len();
-                if matches!(self.route, ConfigRoute::Page(_)) {
+                self.rail_scroll = None;
+                if !matches!(self.route, ConfigRoute::Hub) {
                     self.route = ConfigRoute::Page(self.active_rail_page());
+                    self.reset_scroll_offsets();
                     self.rebuild_items(0);
                 } else {
                     self.sync_hub_selection_to_rail();
@@ -244,20 +252,29 @@ impl ConfigSurface {
             }
             None => {
                 self.selection.move_down();
-                self.skip_headers_forward();
+                self.body_scroll = None;
             }
         }
     }
 
     pub fn move_page_up(&mut self) {
         match &mut self.edit {
-            Some(ConfigEdit::Choice { selection, .. }) => selection.move_page_up(8),
-            Some(ConfigEdit::ModelEffort(picker)) => picker.move_page_up(),
+            Some(ConfigEdit::Choice { selection, .. }) => {
+                selection.move_page_up(8);
+                self.editor_scroll = None;
+            }
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                picker.move_page_up();
+                self.editor_scroll = None;
+                self.model_list_scroll = None;
+            }
             Some(_) => {}
-            None if self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty() => {
+            None if self.pane == ConfigPane::Rail => {
                 self.rail_index = 0;
-                if matches!(self.route, ConfigRoute::Page(_)) {
+                self.rail_scroll = None;
+                if !matches!(self.route, ConfigRoute::Hub) {
                     self.route = ConfigRoute::Page(self.active_rail_page());
+                    self.reset_scroll_offsets();
                     self.rebuild_items(0);
                 } else {
                     self.sync_hub_selection_to_rail();
@@ -265,24 +282,29 @@ impl ConfigSurface {
             }
             None => {
                 self.selection.move_page_up(8);
-                if self.selection.selected_position() == 0 {
-                    self.skip_headers_forward();
-                } else {
-                    self.skip_headers_backward();
-                }
+                self.body_scroll = None;
             }
         }
     }
 
     pub fn move_page_down(&mut self) {
         match &mut self.edit {
-            Some(ConfigEdit::Choice { selection, .. }) => selection.move_page_down(8),
-            Some(ConfigEdit::ModelEffort(picker)) => picker.move_page_down(),
+            Some(ConfigEdit::Choice { selection, .. }) => {
+                selection.move_page_down(8);
+                self.editor_scroll = None;
+            }
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                picker.move_page_down();
+                self.editor_scroll = None;
+                self.model_list_scroll = None;
+            }
             Some(_) => {}
-            None if self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty() => {
+            None if self.pane == ConfigPane::Rail => {
                 self.rail_index = ConfigPageId::ALL.len().saturating_sub(1);
-                if matches!(self.route, ConfigRoute::Page(_)) {
+                self.rail_scroll = None;
+                if !matches!(self.route, ConfigRoute::Hub) {
                     self.route = ConfigRoute::Page(self.active_rail_page());
+                    self.reset_scroll_offsets();
                     self.rebuild_items(0);
                 } else {
                     self.sync_hub_selection_to_rail();
@@ -290,12 +312,7 @@ impl ConfigSurface {
             }
             None => {
                 self.selection.move_page_down(8);
-                let last = self.selection.len().saturating_sub(1);
-                if self.selection.selected_position() >= last {
-                    self.skip_headers_backward();
-                } else {
-                    self.skip_headers_forward();
-                }
+                self.body_scroll = None;
             }
         }
     }
@@ -306,8 +323,7 @@ impl ConfigSurface {
             Some(_) => {}
             None => {
                 if self.pane == ConfigPane::Body
-                    && matches!(self.route, ConfigRoute::Page(_))
-                    && self.filter_editor.is_empty()
+                    && !matches!(self.route, ConfigRoute::Hub)
                 {
                     self.pane = ConfigPane::Rail;
                 }
@@ -324,20 +340,30 @@ impl ConfigSurface {
                     let page = self.active_rail_page();
                     self.route = ConfigRoute::Page(page);
                     self.pane = ConfigPane::Body;
-                    self.filter_editor.clear();
+                    self.reset_scroll_offsets();
                     self.rebuild_items(0);
                 }
             }
         }
     }
 
-    pub fn select_rail_page(&mut self, index: usize) {
+    pub fn select_rail_page(&mut self, index: usize, is_split: bool) {
         self.rail_index = index.min(ConfigPageId::ALL.len().saturating_sub(1));
         let page = self.active_rail_page();
         self.route = ConfigRoute::Page(page);
-        self.pane = ConfigPane::Body;
-        self.filter_editor.clear();
+        self.pane = if is_split {
+            ConfigPane::Rail
+        } else {
+            ConfigPane::Body
+        };
+        self.reset_scroll_offsets();
         self.rebuild_items(0);
+    }
+
+    pub fn normalize_layout(&mut self, is_split: bool) {
+        if !is_split && !matches!(self.route, ConfigRoute::Hub) && self.pane == ConfigPane::Rail {
+            self.pane = ConfigPane::Body;
+        }
     }
 
     pub fn focus_rail(&mut self) {
@@ -350,49 +376,15 @@ impl ConfigSurface {
         if self.edit.is_none() {
             if self.route == ConfigRoute::Hub {
                 self.route = ConfigRoute::Page(self.active_rail_page());
+                self.reset_scroll_offsets();
                 self.rebuild_items(0);
             }
             self.pane = ConfigPane::Body;
         }
     }
 
-    pub fn filter_input(&mut self, text: &str) {
-        let cleaned = text.replace(['\r', '\n'], "");
-        let was_empty = self.filter_editor.text().trim().is_empty();
-        self.filter_editor.insert(&cleaned);
-        let is_empty = self.filter_editor.text().trim().is_empty();
-        if was_empty != is_empty {
-            self.rebuild_items(0);
-        } else {
-            self.selection.set_filter(&self.filter_editor.text());
-            self.skip_headers_forward();
-        }
-    }
-
-    pub fn filter_backspace(&mut self) {
-        let was_empty = self.filter_editor.text().trim().is_empty();
-        self.filter_editor.backspace();
-        let is_empty = self.filter_editor.text().trim().is_empty();
-        if was_empty != is_empty {
-            self.rebuild_items(0);
-        } else {
-            self.selection.set_filter(&self.filter_editor.text());
-            self.skip_headers_forward();
-        }
-    }
-
-    pub fn clear_filter(&mut self) {
-        let was_empty = self.filter_editor.text().trim().is_empty();
-        self.filter_editor.clear();
-        if !was_empty {
-            self.rebuild_items(0);
-        } else {
-            self.selection.set_filter("");
-            self.skip_headers_forward();
-        }
-    }
-
     pub fn sync_filter(&mut self) {
+        self.editor_scroll = None;
         match &mut self.edit {
             Some(ConfigEdit::Choice {
                 selection,
@@ -406,10 +398,8 @@ impl ConfigSurface {
                     picker.sync_effort_from_editor();
                 } else {
                     picker.sync_filter();
+                    self.model_list_scroll = None;
                 }
-            }
-            None => {
-                self.rebuild_items(0);
             }
             _ => {}
         }
@@ -418,12 +408,8 @@ impl ConfigSurface {
     pub fn activate_selected(&mut self) -> ConfigOutcome {
         self.message = None;
         self.message_is_error = false;
-        if self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty() {
-            let page = self.active_rail_page();
-            self.route = ConfigRoute::Page(page);
-            self.pane = ConfigPane::Body;
-            self.filter_editor.clear();
-            self.rebuild_items(0);
+        if self.pane == ConfigPane::Rail {
+            self.focus_body();
             return ConfigOutcome::None;
         }
         let Some(item) = self.selected_item().cloned() else {
@@ -433,9 +419,7 @@ impl ConfigSurface {
     }
 
     pub fn toggle_selected_space(&mut self) -> ConfigOutcome {
-        if self.edit.is_some()
-            || (self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty())
-        {
+        if self.edit.is_some() || self.pane == ConfigPane::Rail {
             return ConfigOutcome::None;
         }
         let Some(item) = self.selected_item().cloned() else {
@@ -457,14 +441,14 @@ impl ConfigSurface {
                 self.route = ConfigRoute::Page(page);
                 self.rail_index = page_index(page);
                 self.pane = ConfigPane::Body;
-                self.filter_editor.clear();
+                self.reset_scroll_offsets();
                 self.rebuild_items(0);
                 ConfigOutcome::None
             }
             ConfigItemAction::OpenExtension(name) => {
                 self.route = ConfigRoute::Extension(name);
                 self.pane = ConfigPane::Body;
-                self.filter_editor.clear();
+                self.reset_scroll_offsets();
                 self.rebuild_items(0);
                 ConfigOutcome::None
             }
@@ -555,9 +539,7 @@ impl ConfigSurface {
     }
 
     pub fn reset_selected(&mut self) -> ConfigOutcome {
-        if self.edit.is_some()
-            || (self.pane == ConfigPane::Rail && self.filter_editor.text().trim().is_empty())
-        {
+        if self.edit.is_some() || self.pane == ConfigPane::Rail {
             return ConfigOutcome::None;
         }
         let Some(item) = self.selected_item().cloned() else {
@@ -582,6 +564,7 @@ impl ConfigSurface {
     }
 
     pub fn edit_input(&mut self, text: &str) {
+        self.editor_scroll = None;
         let cleaned = text.replace(['\r', '\n'], "");
         match &mut self.edit {
             Some(ConfigEdit::NewKey { editor }) | Some(ConfigEdit::Value { editor, .. }) => {
@@ -600,6 +583,7 @@ impl ConfigSurface {
                     picker.effort_input(&cleaned);
                 } else {
                     picker.filter_input(&cleaned);
+                    self.model_list_scroll = None;
                 }
             }
             Some(ConfigEdit::ExternalAgent(form)) => {
@@ -610,6 +594,7 @@ impl ConfigSurface {
     }
 
     pub fn edit_backspace(&mut self) {
+        self.editor_scroll = None;
         match &mut self.edit {
             Some(ConfigEdit::NewKey { editor }) | Some(ConfigEdit::Value { editor, .. }) => {
                 editor.backspace();
@@ -627,6 +612,7 @@ impl ConfigSurface {
                     picker.effort_backspace();
                 } else {
                     picker.filter_backspace();
+                    self.model_list_scroll = None;
                 }
             }
             Some(ConfigEdit::ExternalAgent(form)) => {
@@ -653,7 +639,7 @@ impl ConfigSurface {
             Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
                 None
             }
-            None => Some(&self.filter_editor),
+            None => None,
         }
     }
 
@@ -674,11 +660,14 @@ impl ConfigSurface {
             Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
                 None
             }
-            None => Some(&mut self.filter_editor),
+            None => None,
         }
     }
 
     pub fn confirm_edit(&mut self) -> ConfigOutcome {
+        if matches!(self.edit, Some(ConfigEdit::ModelEffort(_))) {
+            self.model_list_scroll = None;
+        }
         match self.edit.take() {
             Some(ConfigEdit::NewKey { editor }) => {
                 let key = editor.text().trim().to_owned();
@@ -771,23 +760,24 @@ impl ConfigSurface {
     }
 
     pub fn cancel_with_split(&mut self, is_split: bool) -> ConfigOutcome {
-        if let Some(ConfigEdit::ExternalAgent(mut form)) = self.edit.take() {
-            if !form.step_back() {
-                self.edit = Some(ConfigEdit::ExternalAgent(form));
+        if matches!(self.edit, Some(ConfigEdit::ModelEffort(_))) {
+            self.model_list_scroll = None;
+        }
+        match self.edit.take() {
+            Some(ConfigEdit::ExternalAgent(mut form)) => {
+                if !form.step_back() {
+                    self.edit = Some(ConfigEdit::ExternalAgent(form));
+                }
+                return ConfigOutcome::None;
             }
-            return ConfigOutcome::None;
-        }
-        if self.edit.take().is_some() {
-            return ConfigOutcome::None;
-        }
-        if !self.filter_editor.is_empty() {
-            self.clear_filter();
-            return ConfigOutcome::None;
+            Some(_) => return ConfigOutcome::None,
+            None => {}
         }
         match &self.route {
             ConfigRoute::Extension(_) => {
                 self.route = ConfigRoute::Page(ConfigPageId::Extensions);
                 self.pane = ConfigPane::Body;
+                self.reset_scroll_offsets();
                 self.rebuild_items(0);
                 ConfigOutcome::None
             }
@@ -805,6 +795,7 @@ impl ConfigSurface {
                 } else {
                     self.route = ConfigRoute::Hub;
                     self.pane = ConfigPane::Rail;
+                    self.reset_scroll_offsets();
                     self.rebuild_items(0);
                     ConfigOutcome::None
                 }
@@ -823,10 +814,7 @@ impl ConfigSurface {
     }
 
     fn rebuild_items(&mut self, preserve_pos: usize) {
-        let query = self.filter_editor.text();
-        let has_query = !query.trim().is_empty();
-        let mut items = match &self.route {
-            ConfigRoute::Hub if has_query => build_global_search_items(&self.snapshot),
+        self.items = match &self.route {
             ConfigRoute::Hub => build_hub_items(&self.snapshot),
             ConfigRoute::Page(page) => build_page_items(*page, &self.snapshot),
             ConfigRoute::Extension(name) => match self
@@ -839,22 +827,47 @@ impl ConfigSurface {
                 None => Vec::new(),
             },
         };
-        if has_query {
-            items.retain(|item| !item.is_section_header());
-        }
-        self.items = items;
-        let labels: Vec<String> = self
+        self.selectable_items = self
             .items
             .iter()
-            .map(|item| format!("{} {}", item.display_row(), item.search_blob))
+            .enumerate()
+            .filter_map(|(index, item)| item.is_selectable().then_some(index))
+            .collect();
+        let labels: Vec<String> = self
+            .selectable_items
+            .iter()
+            .filter_map(|index| self.items.get(*index))
+            .map(|item| format!("{} {}", item.display_row(), item.description))
             .collect();
         let mut selection = Selection::new(labels);
-        if has_query {
-            selection.set_filter(&query);
-        }
         selection.select_position(preserve_pos);
         self.selection = selection;
-        self.skip_headers_forward();
+    }
+
+    fn reset_scroll_offsets(&mut self) {
+        self.body_scroll = None;
+        self.rail_scroll = None;
+        self.editor_scroll = None;
+        self.model_list_scroll = None;
+    }
+
+
+
+
+    pub fn set_body_scroll(&mut self, offset: usize) {
+        self.body_scroll = Some(offset);
+    }
+
+    pub fn set_rail_scroll(&mut self, offset: usize) {
+        self.rail_scroll = Some(offset);
+    }
+
+    pub fn set_editor_scroll(&mut self, offset: usize) {
+        self.editor_scroll = Some(offset);
+    }
+
+    pub fn set_model_list_scroll(&mut self, offset: usize) {
+        self.model_list_scroll = Some(offset);
     }
 
     fn sync_hub_selection_to_rail(&mut self) {
@@ -867,8 +880,9 @@ impl ConfigSurface {
             .visible()
             .iter()
             .position(|(idx, _)| {
-                self.items
+                self.selectable_items
                     .get(*idx)
+                    .and_then(|item_index| self.items.get(*item_index))
                     .is_some_and(|item| matches!(item.action, ConfigItemAction::OpenPage(p) if p == target_page))
             })
         {

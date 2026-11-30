@@ -22,6 +22,7 @@ use crate::{
 pub struct OverlayRenderResult {
     pub input: Option<OverlayInputMetrics>,
     pub screen: Option<ScreenRenderMetrics>,
+    pub manages_scroll_zones: bool,
 }
 
 type ChoiceHit = (usize, u16, u16, usize);
@@ -485,21 +486,22 @@ pub fn draw_screen(
             OverlayRenderResult {
                 input,
                 screen: Some(screen),
+                manages_scroll_zones: false,
             }
         }
         Overlay::Config(surface) => {
-            let input = crate::config::draw_config_screen(frame, area, surface, &state.theme).map(
-                |(row, start_col, prefix_cols)| OverlayInputMetrics {
-                    row,
-                    start_col,
-                    inner_width,
-                    prefix_cols,
-                    masked: false,
-                },
+            let input = crate::config::draw_config_screen(
+                frame,
+                area,
+                surface,
+                &state.theme,
+                hit_map,
+                state.active_scrollbar_drag,
             );
             OverlayRenderResult {
                 input,
                 screen: None,
+                manages_scroll_zones: true,
             }
         }
         Overlay::Tree(tree_state) => {
@@ -543,6 +545,7 @@ pub fn draw_screen(
             OverlayRenderResult {
                 input,
                 screen: None,
+                manages_scroll_zones: false,
             }
         }
         Overlay::Help { scroll } => {
@@ -592,6 +595,7 @@ pub fn draw_screen(
             OverlayRenderResult {
                 input,
                 screen: None,
+                manages_scroll_zones: false,
             }
         }
         Overlay::Plan(editor) => {
@@ -622,6 +626,7 @@ pub fn draw_screen(
             OverlayRenderResult {
                 input,
                 screen: None,
+                manages_scroll_zones: false,
             }
         }
         Overlay::Btw(overlay) => {
@@ -757,6 +762,7 @@ pub fn draw_screen(
             OverlayRenderResult {
                 input,
                 screen: None,
+                manages_scroll_zones: false,
             }
         }
         Overlay::Workflow(flow) => {
@@ -787,6 +793,7 @@ pub fn draw_screen(
             OverlayRenderResult {
                 input,
                 screen: None,
+                manages_scroll_zones: false,
             }
         }
         Overlay::Research(flow) => {
@@ -817,6 +824,7 @@ pub fn draw_screen(
             OverlayRenderResult {
                 input,
                 screen: None,
+                manages_scroll_zones: false,
             }
         }
         _ => OverlayRenderResult::default(),

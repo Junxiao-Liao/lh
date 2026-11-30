@@ -78,14 +78,24 @@ impl ModelSlot {
         }
     }
 
-    pub fn tree_prefix(self) -> &'static str {
-        match self {
-            Self::Primary => "",
-            Self::Reviewer | Self::EditApply | Self::SubagentsDefault | Self::Workflows => "├─ ",
-            Self::SubagentsExplore => "│  ├─ ",
-            Self::SubagentsGeneral => "│  └─ ",
-            Self::Research => "└─ ",
+    pub fn tree_prefix(self, visible: &[ModelSlot]) -> String {
+        let Some(parent) = self.parent() else {
+            return String::new();
+        };
+        let connector = if is_last_visible_sibling(self, parent, visible) {
+            "└─ "
+        } else {
+            "├─ "
+        };
+        if parent == Self::Primary {
+            return connector.to_owned();
         }
+        let ancestor = if is_last_visible_sibling(parent, Self::Primary, visible) {
+            "   "
+        } else {
+            "│  "
+        };
+        format!("{ancestor}{connector}")
     }
 
     pub fn description(self) -> &'static str {
@@ -123,6 +133,14 @@ impl ModelSlot {
             .copied()
             .find(|slot| slot.model_key() == key)
     }
+}
+
+fn is_last_visible_sibling(slot: ModelSlot, parent: ModelSlot, visible: &[ModelSlot]) -> bool {
+    visible
+        .iter()
+        .copied()
+        .rfind(|candidate| candidate.parent() == Some(parent))
+        == Some(slot)
 }
 
 #[derive(Clone, Debug, PartialEq)]

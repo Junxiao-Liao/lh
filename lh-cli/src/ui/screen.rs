@@ -378,7 +378,7 @@ fn render_hairline_row(frame: &mut Frame, area: Rect, theme: &Theme) {
     frame.render_widget(Paragraph::new(line), area);
 }
 
-fn build_breadcrumb_spans(breadcrumbs: &[&str], theme: &Theme) -> Vec<Span<'static>> {
+pub fn build_breadcrumb_spans(breadcrumbs: &[&str], theme: &Theme) -> Vec<Span<'static>> {
     let faint = Style::default().fg(theme.text_faint);
     let strong = Style::default()
         .fg(theme.text_strong)
@@ -404,11 +404,33 @@ fn build_breadcrumb_spans(breadcrumbs: &[&str], theme: &Theme) -> Vec<Span<'stat
     spans
 }
 
+pub fn title_row_right_start(
+    left_spans: &[Span<'static>],
+    right_spans: &[Span<'static>],
+    width: usize,
+) -> Option<usize> {
+    if width == 0 || right_spans.is_empty() {
+        return None;
+    }
+    let left_width = 1 + left_spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum::<usize>();
+    let right_width = right_spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum::<usize>();
+    let right_limit = width.saturating_sub(1);
+    let fits = left_width + 2 + right_width <= right_limit || right_width + 6 <= right_limit;
+    fits.then_some(right_limit.saturating_sub(right_width))
+}
+
 fn compose_title_row(
     left_spans: Vec<Span<'static>>,
     right_spans: Vec<Span<'static>>,
     width: usize,
 ) -> Line<'static> {
+    let right_start = title_row_right_start(&left_spans, &right_spans, width);
     let mut spans = vec![Span::raw(" ")];
     spans.extend(left_spans);
     let mut left_width: usize = spans
@@ -421,7 +443,7 @@ fn compose_title_row(
         .map(|span| display_width(span.content.as_ref()))
         .sum();
     let right_limit = width.saturating_sub(1);
-    if right_width == 0 {
+    if right_width == 0 || right_start.is_none() {
         return Line::from(spans);
     }
     if left_width + 2 + right_width <= right_limit {

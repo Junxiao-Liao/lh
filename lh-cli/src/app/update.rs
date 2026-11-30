@@ -1198,12 +1198,21 @@ fn handle_scrollbar_set(
         ScrollbarZone::OverlayPrimary => overlay_input::set_overlay_primary_scroll(state, offset, max_offset),
         ScrollbarZone::ConfigBody => {
             if let Some(Overlay::Config(surface)) = &mut state.overlay {
-                surface.selection.select_position(offset);
+                if surface.edit.is_some() {
+                    surface.set_editor_scroll(offset);
+                } else {
+                    surface.set_body_scroll(offset);
+                }
             }
         }
         ScrollbarZone::ConfigRail => {
             if let Some(Overlay::Config(surface)) = &mut state.overlay {
-                surface.rail_index = offset.min(crate::config::ConfigPageId::ALL.len().saturating_sub(1));
+                surface.set_rail_scroll(offset);
+            }
+        }
+        ScrollbarZone::ConfigModelList => {
+            if let Some(Overlay::Config(surface)) = &mut state.overlay {
+                surface.set_model_list_scroll(offset);
             }
         }
         ScrollbarZone::CompletionMenu => {

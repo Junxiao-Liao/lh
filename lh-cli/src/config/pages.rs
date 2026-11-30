@@ -1,4 +1,5 @@
 use lh_core::{ThinkingValue, WriteScope, infer_thinking, select_level};
+use rust_i18n::t;
 
 use super::{
     extension_view::{AcpAgentSummary, ConfigSnapshot, ExtensionSummary},
@@ -9,6 +10,18 @@ use crate::{
     models::{ModelSlot, effort_label, resolve_slot, short_model_name},
     ui::glyphs,
 };
+
+fn tr(key: &str) -> String {
+    t!(key).to_string()
+}
+
+fn tr_replace(key: &str, replacements: &[(&str, String)]) -> String {
+    let mut text = tr(key);
+    for (token, value) in replacements {
+        text = text.replace(token, value);
+    }
+    text
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigPageGroup {
@@ -21,11 +34,11 @@ impl ConfigPageGroup {
     pub const ALL: &'static [ConfigPageGroup] =
         &[Self::Core, Self::Automation, Self::Workspace];
 
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
-            Self::Core => "CORE",
-            Self::Automation => "AUTOMATION",
-            Self::Workspace => "WORKSPACE",
+            Self::Core => tr(super::strings::GROUP_CORE),
+            Self::Automation => tr(super::strings::GROUP_AUTOMATION),
+            Self::Workspace => tr(super::strings::GROUP_WORKSPACE),
         }
     }
 }
@@ -66,31 +79,31 @@ impl ConfigPageId {
         }
     }
 
-    pub fn title(self) -> &'static str {
+    pub fn title(self) -> String {
         match self {
-            Self::Models => "Models",
-            Self::Approvals => "Approvals",
-            Self::Editing => "Editing",
-            Self::Subagents => "Subagents",
-            Self::DynamicWorkflows => "Workflows",
-            Self::Research => "Research",
-            Self::Extensions => "Extensions",
-            Self::Appearance => "Appearance",
-            Self::Diagnostics => "Diagnostics",
+            Self::Models => tr(super::strings::PAGE_MODELS),
+            Self::Approvals => tr(super::strings::PAGE_APPROVALS),
+            Self::Editing => tr(super::strings::PAGE_EDITING),
+            Self::Subagents => tr(super::strings::PAGE_SUBAGENTS),
+            Self::DynamicWorkflows => tr(super::strings::PAGE_WORKFLOWS),
+            Self::Research => tr(super::strings::PAGE_RESEARCH),
+            Self::Extensions => tr(super::strings::PAGE_EXTENSIONS),
+            Self::Appearance => tr(super::strings::PAGE_APPEARANCE),
+            Self::Diagnostics => tr(super::strings::PAGE_DIAGNOSTICS),
         }
     }
 
-    pub fn summary(self) -> &'static str {
+    pub fn summary(self) -> String {
         match self {
-            Self::Models => "Model + effort cascade and provider connections",
-            Self::Approvals => "Permission mode, saved grants, trust",
-            Self::Editing => "File editing mode",
-            Self::Subagents => "General subagent, backend runner, external ACP agents",
-            Self::DynamicWorkflows => "Default workflow runner and discovered Lua scripts",
-            Self::Research => "Search and fetch tools, depth, parallelism",
-            Self::Extensions => "Providers, tools, ACP agents, and extension settings",
-            Self::Appearance => "Color theme, unfocused alerts, keymap overrides",
-            Self::Diagnostics => "Session debug log rotation, raw custom config keys",
+            Self::Models => tr(super::strings::SUMMARY_MODELS),
+            Self::Approvals => tr(super::strings::SUMMARY_APPROVALS),
+            Self::Editing => tr(super::strings::SUMMARY_EDITING),
+            Self::Subagents => tr(super::strings::SUMMARY_SUBAGENTS),
+            Self::DynamicWorkflows => tr(super::strings::SUMMARY_WORKFLOWS),
+            Self::Research => tr(super::strings::SUMMARY_RESEARCH),
+            Self::Extensions => tr(super::strings::SUMMARY_EXTENSIONS),
+            Self::Appearance => tr(super::strings::SUMMARY_APPEARANCE),
+            Self::Diagnostics => tr(super::strings::SUMMARY_DIAGNOSTICS),
         }
     }
 }
@@ -127,14 +140,13 @@ pub struct ConfigItem {
     pub value: String,
     pub source: Option<WriteScope>,
     pub inherited: bool,
-    pub prefix: Option<&'static str>,
+    pub prefix: Option<String>,
     pub meta: Option<String>,
     pub warning: bool,
     pub description: String,
     pub reset_key: Option<String>,
     pub action: ConfigItemAction,
     pub space_action: Option<ConfigItemAction>,
-    pub search_blob: String,
 }
 
 impl ConfigItem {
@@ -142,15 +154,15 @@ impl ConfigItem {
         matches!(self.action, ConfigItemAction::SectionHeader)
     }
 
-    pub fn is_searchable(&self) -> bool {
+    pub fn is_selectable(&self) -> bool {
         !matches!(
             self.action,
-            ConfigItemAction::InfoOnly | ConfigItemAction::SectionHeader
+            ConfigItemAction::SectionHeader | ConfigItemAction::InfoOnly
         )
     }
 
     pub fn display_row(&self) -> String {
-        let prefix = self.prefix.unwrap_or("");
+        let prefix = self.prefix.as_deref().unwrap_or("");
         let scope = self
             .meta
             .as_deref()
@@ -168,7 +180,7 @@ impl ConfigItem {
 pub fn build_hub_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mut items = Vec::new();
     for &group in ConfigPageGroup::ALL {
-        items.push(section_header(group.title()));
+        items.push(section_header(&group.title()));
         for &page in ConfigPageId::ALL {
             if page.group() != group {
                 continue;
@@ -186,42 +198,7 @@ pub fn build_hub_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                 reset_key: None,
                 action: ConfigItemAction::OpenPage(page),
                 space_action: None,
-                search_blob: format!("{} {}", page.title(), page.summary()).to_ascii_lowercase(),
             });
-        }
-    }
-    items
-}
-
-pub fn build_global_search_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    let mut items = Vec::new();
-    for &page in ConfigPageId::ALL {
-        if page == ConfigPageId::Extensions {
-            for ext in &snapshot.extensions {
-                for mut item in build_extension_items(ext, snapshot) {
-                    if item.is_searchable() {
-                        item.label = format!("Extensions › {} › {}", ext.name, item.label);
-                        item.search_blob = format!(
-                            "{} {} {}",
-                            item.label, item.description, item.search_blob
-                        )
-                        .to_ascii_lowercase();
-                        items.push(item);
-                    }
-                }
-            }
-            continue;
-        }
-        for mut item in build_page_items(page, snapshot) {
-            if item.is_searchable() {
-                item.label = format!("{} › {}", page.title(), item.label);
-                item.search_blob = format!(
-                    "{} {} {}",
-                    item.label, item.description, item.search_blob
-                )
-                .to_ascii_lowercase();
-                items.push(item);
-            }
         }
     }
     items
@@ -242,8 +219,35 @@ pub fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) -> Vec<Co
 }
 
 fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    let mut items = Vec::new();
-    for &slot in ModelSlot::ALL {
+    let visible_slots: Vec<ModelSlot> = ModelSlot::ALL
+        .iter()
+        .copied()
+        .filter(|slot| match slot {
+            ModelSlot::EditApply => value_of(snapshot, "edit.mode") == "lazy",
+            ModelSlot::SubagentsGeneral => {
+                value_of(snapshot, "subagents.general.enabled") != "false"
+            }
+            ModelSlot::Reviewer => value_of(snapshot, "approval.mode") != "yolo",
+            _ => true,
+        })
+        .collect();
+    let mut items = vec![
+        section_header(&tr(super::strings::SECTION_MODEL_CASCADE)),
+        ConfigItem {
+            label: tr(super::strings::LABEL_SLOT),
+            value: tr(super::strings::LABEL_MODEL_EFFORT),
+            source: None,
+            inherited: false,
+            prefix: None,
+            meta: Some(tr(super::strings::LABEL_SCOPE)),
+            warning: false,
+            description: tr(super::strings::DESC_MODEL_CASCADE),
+            reset_key: None,
+            action: ConfigItemAction::InfoOnly,
+            space_action: None,
+        },
+    ];
+    for &slot in &visible_slots {
         let resolved = resolve_slot(slot, &snapshot.keys);
         let value = match &resolved.model {
             Some(model_ref) => {
@@ -253,10 +257,10 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                 let clipped = clip_chars(&short, pad_col.saturating_sub(1));
                 format!("{clipped:<pad_col$} {effort}")
             }
-            None => "(unset)".to_owned(),
+            None => tr(super::strings::STATE_UNSET),
         };
         let meta = if resolved.inherited {
-            Some("inherited".to_owned())
+            Some(tr(super::strings::STATE_INHERITED))
         } else {
             resolved.source.map(|s| s.as_str().to_owned())
         };
@@ -270,93 +274,93 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             value,
             source: resolved.source,
             inherited: resolved.inherited,
-            prefix: Some(slot.tree_prefix()),
+            prefix: Some(slot.tree_prefix(&visible_slots)),
             meta,
             warning: false,
             description: slot.description().to_owned(),
             reset_key,
             action: ConfigItemAction::PickModelSlot(slot),
             space_action: None,
-            search_blob: format!(
-                "{} {} {} model effort",
-                slot.label(),
-                slot.model_key(),
-                slot.effort_key()
-            )
-            .to_ascii_lowercase(),
         });
     }
-    items.push(section_header("PROVIDERS"));
-    items.push(ConfigItem {
-        label: "+ Connect or add provider".to_owned(),
-        value: String::new(),
-        source: None,
-        inherited: false,
-        prefix: None,
-        meta: None,
-        warning: false,
-        description: "Connect an existing provider with an API key or subscription, or create a custom provider extension.".to_owned(),
-        reset_key: None,
-        action: ConfigItemAction::ConnectProvider,
-        space_action: None,
-        search_blob: "connect add provider login api key custom".to_owned(),
-    });
     items
 }
 
 fn build_editing_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mode = value_of(snapshot, "edit.mode");
     let desc = if mode == "lazy" {
-        "exact = verbatim match; hashline = line-hash anchored; search_replace = search/replace blocks; patch = unified diff; lazy = fast apply model merges partial edits. Configure the lazy apply model and effort in Config › Models."
+        tr(super::strings::DESC_EDITING_LAZY)
     } else {
-        "exact = full verbatim match; hashline = line-hash anchored; search_replace = search/replace blocks; patch = unified diff; lazy = fast apply model (configured in Config › Models)."
+        tr(super::strings::DESC_EDITING_DEFAULT)
     };
-    vec![
-        section_header("MODE"),
-        choice_item(snapshot, "edit.mode", "Editing mode", desc),
-    ]
+    let mut items = vec![
+        section_header(&tr(super::strings::SECTION_EDITING_MODE)),
+        choice_item(snapshot, "edit.mode", &tr(super::strings::LABEL_EDITING_MODE), &desc),
+    ];
+    if mode == "lazy" {
+        let resolved = resolve_slot(ModelSlot::EditApply, &snapshot.keys);
+        let value = match &resolved.model {
+            Some(model_ref) => format!(
+                "{} {}",
+                short_model_name(model_ref),
+                resolved_effort_label(snapshot, model_ref, resolved.effort)
+            ),
+            None => tr(super::strings::STATE_UNSET),
+        };
+        items.push(ConfigItem {
+            label: tr(super::strings::LABEL_EDIT_APPLY),
+            value,
+            source: resolved.source,
+            inherited: resolved.inherited,
+            prefix: None,
+            meta: None,
+            warning: false,
+            description: ModelSlot::EditApply.description().to_owned(),
+            reset_key: None,
+            action: ConfigItemAction::PickModelSlot(ModelSlot::EditApply),
+            space_action: None,
+        });
+    }
+    items
 }
 
 fn build_approvals_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mode = value_of(snapshot, "approval.mode");
     let is_yolo = mode == "yolo";
     let mode_desc = if is_yolo {
-        "yolo runs every command and file mutation without asking. Reviewer model and effort for auto modes live in Config › Models."
+        tr(super::strings::DESC_APPROVAL_YOLO)
     } else {
-        "manual asks every mutation; allow_edits auto-allows file edits; auto uses a reviewer model (configured in Config › Models); yolo runs unchecked."
+        tr(super::strings::DESC_APPROVAL_DEFAULT)
     };
-    let mut mode_item = choice_item(snapshot, "approval.mode", "Permission mode", mode_desc);
+    let mut mode_item = choice_item(snapshot, "approval.mode", &tr(super::strings::LABEL_PERMISSION_MODE), &mode_desc);
     mode_item.warning = is_yolo;
 
     let mut items = vec![
-        section_header("POLICY"),
+        section_header(&tr(super::strings::SECTION_POLICY)),
         mode_item,
-        section_header("SAVED GRANTS"),
+        section_header(&tr(super::strings::SECTION_SAVED_GRANTS)),
     ];
     if snapshot.grants.is_empty() {
         items.push(info_item(
-            "Saved grants, trust",
-            "none",
-            "No persistent command, path, egress, or project-extension trust grants are stored.",
+            &tr(super::strings::LABEL_SAVED_GRANTS),
+            &tr(super::strings::STATE_NONE),
+            &tr(super::strings::DESC_NO_GRANTS),
         ));
     } else {
         for grant in &snapshot.grants {
             let scope = super::grants::scope_label(grant.scope);
             items.push(ConfigItem {
-                label: format!("Revoke [{scope}] {}", grant.label),
-                value: "revoke".to_owned(),
+                label: tr_replace(super::strings::FORMAT_REVOKE_GRANT, &[("{scope}", scope.to_owned()), ("{label}", grant.label.clone())]),
+                value: tr(super::strings::STATE_REVOKE),
                 source: None,
                 inherited: false,
                 prefix: None,
                 meta: Some(scope.to_owned()),
                 warning: false,
-                description: "Remove this stored permission or project-extension trust grant."
-                    .to_owned(),
+                description: tr(super::strings::DESC_REVOKE_GRANT),
                 reset_key: None,
                 action: ConfigItemAction::RevokeGrant(grant.clone()),
                 space_action: None,
-                search_blob: format!("grant revoke trust {scope} {}", grant.label)
-                    .to_ascii_lowercase(),
             });
         }
     }
@@ -365,25 +369,25 @@ fn build_approvals_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
 
 fn build_appearance_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     vec![
-        section_header("THEME"),
+        section_header(&tr(super::strings::SECTION_THEME)),
         choice_item(
             snapshot,
             "theme",
-            "Color theme",
-            "'auto' inherits your terminal background; or pick a built-in/custom theme.",
+            &tr(super::strings::LABEL_COLOR_THEME),
+            &tr(super::strings::DESC_THEME),
         ),
-        section_header("TERMINAL"),
+        section_header(&tr(super::strings::SECTION_TERMINAL)),
         bool_item(
             snapshot,
             "notifications.enabled",
-            "Unfocused alerts",
-            "Send a terminal bell and OSC 9 desktop alert when a turn finishes or approval is needed while this terminal is unfocused.",
+            &tr(super::strings::LABEL_UNFOCUSED_ALERTS),
+            &tr(super::strings::DESC_NOTIFICATIONS),
         ),
         text_item(
             snapshot,
             "keymap.overrides",
-            "Keymap overrides",
-            "Optional JSON map of TUI action names to key bindings (for example {\"submit\":\"ctrl+enter\"}).",
+            &tr(super::strings::LABEL_KEYMAP_OVERRIDES),
+            &tr(super::strings::DESC_KEYMAP),
         ),
     ]
 }
@@ -392,37 +396,37 @@ pub fn build_extension_items(
     ext: &ExtensionSummary,
     snapshot: &ConfigSnapshot,
 ) -> Vec<ConfigItem> {
-    let mut items = vec![section_header("DETAILS")];
+    let mut items = vec![section_header(&tr(super::strings::SECTION_DETAILS))];
     let desc = ext
         .description
-        .as_deref()
-        .unwrap_or("Installed Lua extension");
+        .clone()
+        .unwrap_or_else(|| tr(super::strings::DEFAULT_EXTENSION_DESCRIPTION));
     items.push(info_item(
-        "Overview",
-        &format!("v{} · {}", ext.version, ext.source_label),
-        &format!("{desc} — {}", ext.directory),
+        &tr(super::strings::LABEL_OVERVIEW),
+        &tr_replace(super::strings::FORMAT_VERSION_SOURCE, &[("{version}", ext.version.clone()), ("{source}", ext.source_label.clone())]),
+        &tr_replace(super::strings::FORMAT_EXTENSION_LOCATION, &[("{description}", desc.clone()), ("{directory}", ext.directory.clone())]),
     ));
 
     if let Some(acp) = &ext.acp_agent {
         let (binary_val, binary_desc, warn) = match &acp.found_path {
             Some(path) => (
-                format!("found {path}"),
-                format!("Executable `{}` resolved at {path}.", acp.command),
+                tr_replace(super::strings::FORMAT_FOUND, &[("{path}", path.clone())]),
+                tr_replace(super::strings::FORMAT_BINARY_FOUND, &[("{command}", acp.command.clone()), ("{path}", path.clone())]),
                 false,
             ),
             None => {
                 let hint = acp
                     .install_hint
-                    .as_deref()
-                    .unwrap_or("Install the agent binary so it is available on PATH.");
+                    .clone()
+                    .unwrap_or_else(|| tr(super::strings::INSTALL_AGENT_BINARY));
                 (
-                    "! not found".to_owned(),
-                    format!("Command `{}` was not found on PATH. {hint}", acp.command),
+                    tr(super::strings::STATE_NOT_FOUND_ALERT),
+                    tr_replace(super::strings::FORMAT_BINARY_MISSING, &[("{command}", acp.command.clone()), ("{hint}", hint)]),
                     true,
                 )
             }
         };
-        let mut binary_item = info_item("Binary", &binary_val, &binary_desc);
+        let mut binary_item = info_item(&tr(super::strings::LABEL_BINARY), &binary_val, &binary_desc);
         binary_item.warning = warn;
         items.push(binary_item);
     }
@@ -431,9 +435,9 @@ pub fn build_extension_items(
         let fmt = ext.provider_format.as_deref().unwrap_or("unknown");
         let url = ext.provider_base_url.as_deref().unwrap_or("");
         items.push(info_item(
-            "Provider",
+            &tr(super::strings::LABEL_PROVIDER),
             &format!("{provider_id} ({fmt})"),
-            &format!("Base URL: {url}. Configure credentials with /connect."),
+            &tr_replace(super::strings::FORMAT_PROVIDER_BASE, &[("{url}", url.to_owned())]),
         ));
     }
     if !ext.tools.is_empty() {
@@ -451,13 +455,13 @@ pub fn build_extension_items(
             .collect::<Vec<_>>()
             .join(", ");
         items.push(info_item(
-            "Registered tools",
+            &tr(super::strings::LABEL_REGISTERED_TOOLS),
             &names,
-            "Tools registered by this extension when loaded into a session.",
+            &tr(super::strings::DESC_TOOLS_REGISTERED),
         ));
     }
 
-    items.push(section_header("SETTINGS"));
+    items.push(section_header(&tr(super::strings::SECTION_SETTINGS)));
     let mut has_settings = false;
     if let Some(acp) = &ext.acp_agent {
         has_settings = true;
@@ -474,19 +478,25 @@ pub fn build_extension_items(
             snapshot,
             &format!("subagents.external.{name}.command"),
             "command",
-            "Executable name or path launched over ACP stdio.",
+            &tr(super::strings::DESC_ACP_COMMAND),
         ));
         items.push(text_item(
             snapshot,
             &format!("subagents.external.{name}.args"),
             "args",
-            "JSON array of CLI arguments passed to this external ACP agent.",
+            &tr(super::strings::DESC_ACP_ARGS),
+        ));
+        items.push(text_item(
+            snapshot,
+            &format!("subagents.external.{name}.env"),
+            "env",
+            &tr(super::strings::DESC_ACP_ENV),
         ));
         items.push(text_item(
             snapshot,
             &format!("subagents.external.{name}.description"),
             "description",
-            "Short summary shown in the subagent catalog.",
+            &tr(super::strings::DESC_ACP_DESCRIPTION),
         ));
     }
 
@@ -508,9 +518,9 @@ pub fn build_extension_items(
 
     if !has_settings {
         items.push(info_item(
-            "Settings",
-            "no configurable keys",
-            "This extension declares no [[config]] settings in extension.toml.",
+            &tr(super::strings::LABEL_SETTINGS),
+            &tr(super::strings::STATE_NO_CONFIG_KEYS),
+            &tr(super::strings::DESC_NO_SETTINGS),
         ));
     }
     items
@@ -520,72 +530,68 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let acp_agents = effective_acp_agents(snapshot);
     let custom_agents = custom_external_agent_names(snapshot, &acp_agents);
 
-    let mut runner_options = vec!["lh".to_owned()];
-    let mut disabled_acp = Vec::new();
-    for agent in &acp_agents {
-        if agent.enabled {
-            if !runner_options.iter().any(|existing| existing == &agent.name) {
-                runner_options.push(agent.name.clone());
-            }
-        } else {
-            disabled_acp.push(agent.name.clone());
-        }
-    }
-    for name in &custom_agents {
-        if !runner_options.iter().any(|existing| existing == name) {
-            runner_options.push(name.clone());
-        }
-    }
+    let runner_options = enabled_runner_options(snapshot, &acp_agents, &custom_agents);
+    let disabled_acp: Vec<String> = acp_agents
+        .iter()
+        .filter(|agent| !agent.enabled)
+        .map(|agent| agent.name.clone())
+        .collect();
 
     let runner_desc = if disabled_acp.is_empty() {
-        "Default runner for delegated subtasks ('lh' built-in or an enabled ACP agent). Subagent models and efforts live in Config › Models.".to_owned()
+        tr(super::strings::DESC_RUNNER_DEFAULT)
     } else {
-        format!(
-            "{} off — enable them in Extensions or below. Subagent models and efforts live in Config › Models.",
-            format_disabled_names(&disabled_acp)
+        tr_replace(
+            super::strings::DESC_RUNNER_DISABLED,
+            &[("{names}", format_disabled_names(&disabled_acp))],
         )
     };
 
     let mut items = vec![
-        section_header("DEFAULTS"),
+        section_header(&tr(super::strings::SECTION_DEFAULTS)),
         bool_item(
             snapshot,
             "subagents.general.enabled",
-            "General subagent",
-            "Allow delegating full-tool write-capable tasks to the built-in 'general' subagent.",
+            &tr(super::strings::LABEL_GENERAL_SUBAGENT),
+            &tr(super::strings::DESC_GENERAL_SUBAGENT),
         ),
-        choice_item_with_options(
+    ];
+    if runner_options.len() > 1 {
+        items.push(choice_item_with_options(
             snapshot,
             "subagents.backend",
-            "Backend",
+            &tr(super::strings::LABEL_BACKEND),
             &runner_desc,
             runner_options,
-        ),
-        section_header("AGENTS · ACP"),
-    ];
+        ));
+    }
+    items.push(section_header(&tr(super::strings::SECTION_OFFICIAL_ACP)));
 
     if acp_agents.is_empty() {
         items.push(info_item(
-            "Official ACP agents",
-            "none installed",
-            "Install official ACP extensions (claude, codex, agy) or add a custom external ACP subagent below.",
+            &tr(super::strings::LABEL_OFFICIAL_ACP),
+            &tr(super::strings::STATE_NONE_INSTALLED),
+            &tr(super::strings::DESC_INSTALL_ACP),
         ));
     } else {
         for agent in &acp_agents {
-            let glyph = if agent.enabled {
-                glyphs::ON
+            let toggle_value = if agent.enabled {
+                format!("{} {}", glyphs::ON, tr(super::strings::STATE_ON))
             } else {
-                glyphs::OFF
+                format!("{} {}", glyphs::OFF, tr(super::strings::STATE_OFF))
             };
-            let meta = match &agent.found_path {
-                Some(path) => format!("found {path}"),
-                None if agent.enabled => "! not found".to_owned(),
-                None => "not found".to_owned(),
+            let binary_status = match &agent.found_path {
+                Some(path) => tr_replace(super::strings::FORMAT_FOUND, &[("{path}", path.clone())]),
+                None if agent.enabled => tr(super::strings::STATE_NOT_FOUND_ALERT),
+                None => tr(super::strings::STATE_NOT_FOUND),
             };
+            let source = source_of(snapshot, &format!("subagents.external.{}.enabled", agent.name));
+            let meta = source
+                .map(|scope| tr_replace(super::strings::FORMAT_META_SCOPE, &[("{status}", binary_status.clone()), ("{scope}", scope.as_str().to_owned())]))
+                .unwrap_or(binary_status);
             items.push(ConfigItem {
-                label: format!("{glyph} {}", agent.name),
-                value: agent.description.clone(),
-                source: source_of(snapshot, &format!("subagents.external.{}.enabled", agent.name)),
+                label: agent.name.clone(),
+                value: toggle_value,
+                source,
                 inherited: false,
                 prefix: None,
                 meta: Some(meta),
@@ -597,75 +603,92 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                     enabled: agent.enabled,
                 },
                 space_action: None,
-                search_blob: format!("acp agent {} {}", agent.name, agent.description)
-                    .to_ascii_lowercase(),
             });
         }
     }
 
-    items.push(section_header("CUSTOM EXTERNAL ACP"));
+    items.push(section_header(&tr(super::strings::SECTION_CUSTOM_ACP)));
     items.push(ConfigItem {
-        label: "+ Add external ACP subagent".to_owned(),
+        label: tr(super::strings::LABEL_ADD_EXTERNAL),
         value: String::new(),
         source: None,
         inherited: false,
         prefix: None,
         meta: None,
         warning: false,
-        description: "Interactively register a custom external ACP coding harness as a delegated subagent."
-            .to_owned(),
+        description: tr(super::strings::DESC_ADD_EXTERNAL),
         reset_key: None,
         action: ConfigItemAction::AddExternalAgent,
         space_action: None,
-        search_blob: "add external acp subagent harness command".to_owned(),
     });
 
     for name in &custom_agents {
+        let enabled_key = format!("subagents.external.{name}.enabled");
         let cmd_key = format!("subagents.external.{name}.command");
         let args_key = format!("subagents.external.{name}.args");
         let env_key = format!("subagents.external.{name}.env");
         let desc_key = format!("subagents.external.{name}.description");
         let cmd_val = value_of(snapshot, &cmd_key);
+        items.push(bool_item(
+            snapshot,
+            &enabled_key,
+            &tr_replace(
+                super::strings::LABEL_EXTERNAL_FIELD,
+                &[("format_theme_alerts", name.clone()), ("enabled", "enabled".to_owned())],
+            ),
+            &tr(super::strings::DESC_EXTERNAL_ENABLED),
+        ));
         items.push(text_item(
             snapshot,
             &cmd_key,
-            &format!("External '{name}' · command"),
-            "Executable path or binary name launched over ACP stdio.",
+            &tr_replace(
+                super::strings::LABEL_EXTERNAL_FIELD,
+                &[("format_theme_alerts", name.clone()), ("command", "command".to_owned())],
+            ),
+            &tr(super::strings::DESC_EXTERNAL_COMMAND),
         ));
         items.push(text_item(
             snapshot,
             &args_key,
-            &format!("External '{name}' · args"),
-            "JSON array of CLI arguments passed to this external ACP harness.",
+            &tr_replace(
+                super::strings::LABEL_EXTERNAL_FIELD,
+                &[("format_theme_alerts", name.clone()), ("args", "args".to_owned())],
+            ),
+            &tr(super::strings::DESC_EXTERNAL_ARGS),
         ));
         items.push(text_item(
             snapshot,
             &env_key,
-            &format!("External '{name}' · env"),
-            "Optional JSON object of extra environment variables for this external ACP harness.",
+            &tr_replace(
+                super::strings::LABEL_EXTERNAL_FIELD,
+                &[("format_theme_alerts", name.clone()), ("env", "env".to_owned())],
+            ),
+            &tr(super::strings::DESC_EXTERNAL_ENV),
         ));
         items.push(text_item(
             snapshot,
             &desc_key,
-            &format!("External '{name}' · description"),
-            "Short summary shown to the parent model in the subagent catalog.",
+            &tr_replace(
+                super::strings::LABEL_EXTERNAL_FIELD,
+                &[("format_theme_alerts", name.clone()), ("description", "description".to_owned())],
+            ),
+            &tr(super::strings::DESC_EXTERNAL_DESCRIPTION),
         ));
         items.push(ConfigItem {
-            label: format!("Remove external '{name}'"),
+            label: tr_replace(super::strings::LABEL_REMOVE_EXTERNAL, &[("{name}", name.clone())]),
             value: cmd_val,
             source: None,
             inherited: false,
             prefix: None,
             meta: None,
             warning: false,
-            description: format!(
-                "Reset all subagents.external.{name}.* keys in the active save scope."
+            description: tr_replace(
+                super::strings::DESC_REMOVE_EXTERNAL,
+                &[("{name}", name.clone())],
             ),
             reset_key: None,
             action: ConfigItemAction::RemoveExternalAgent { name: name.clone() },
             space_action: None,
-            search_blob: format!("remove delete external acp subagent {name}")
-                .to_ascii_lowercase(),
         });
     }
     items
@@ -675,44 +698,42 @@ fn build_dynamic_workflows_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let acp_agents = effective_acp_agents(snapshot);
     let custom_agents = custom_external_agent_names(snapshot, &acp_agents);
 
-    let mut runner_options = vec!["lh".to_owned()];
-    for agent in &acp_agents {
-        if agent.enabled && !runner_options.iter().any(|existing| existing == &agent.name) {
-            runner_options.push(agent.name.clone());
-        }
-    }
-    for name in &custom_agents {
-        if !runner_options.iter().any(|existing| existing == name) {
-            runner_options.push(name.clone());
-        }
-    }
+    let runner_options = enabled_runner_options(snapshot, &acp_agents, &custom_agents);
 
-    let mut items = vec![
-        section_header("DEFAULTS"),
-        choice_item_with_options(
+    let mut items = vec![section_header(&tr(super::strings::SECTION_RUNNER))];
+    if runner_options.len() > 1 {
+        items.push(choice_item_with_options(
             snapshot,
             "dynamic_workflows.backend",
-            "Default workflow runner",
-            "Runner for child steps inside dynamic Lua workflows ('lh' or an enabled ACP agent; inherits subagents default if unset). Workflow model and effort live in Config › Models.",
+            &tr(super::strings::LABEL_DEFAULT_WORKFLOW_RUNNER),
+            &tr(super::strings::DESC_WORKFLOW_RUNNER),
             runner_options,
-        ),
-        section_header("AVAILABLE SCRIPTS"),
-    ];
+        ));
+    } else {
+        items.push(info_item(
+            &tr(super::strings::LABEL_DEFAULT_WORKFLOW_RUNNER),
+            &tr(super::strings::STATE_BUILTIN_LH),
+            &tr(super::strings::DESC_WORKFLOW_BUILTIN),
+        ));
+    }
+    items.push(section_header(&tr(super::strings::SECTION_AVAILABLE_SCRIPTS)));
     if snapshot.workflows.is_empty() {
         items.push(info_item(
-            "Available scripts",
-            "none found",
-            "Place .lua dynamic workflow scripts in ~/.local/share/lh/workflows/ or .agents/workflows/ and launch via /dynamic-workflow.",
+            &tr(super::strings::LABEL_AVAILABLE_SCRIPTS),
+            &tr(super::strings::STATE_NONE_FOUND),
+            &tr(super::strings::DESC_NO_SCRIPTS),
         ));
     } else {
         for file in &snapshot.workflows {
             items.push(info_item(
-                &format!("Script · {}", file.name),
+                &tr_replace(super::strings::LABEL_SCRIPT, &[("{name}", file.name.clone())]),
                 file.origin.as_str(),
-                &format!(
-                    "{} — run with /dynamic-workflow {}",
-                    file.path.display(),
-                    file.name
+                &tr_replace(
+                    super::strings::DESC_SCRIPT_RUN,
+                    &[
+                        ("{path}", file.path.display().to_string()),
+                        ("{name}", file.name.clone()),
+                    ],
                 ),
             ));
         }
@@ -725,51 +746,55 @@ fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let active_fetch = parse_csv(&value_of(snapshot, "research.fetch_tools"));
 
     let mut items = vec![
-        section_header("DEFAULTS"),
+        section_header(&tr(super::strings::SECTION_DEFAULTS)),
         choice_item(
             snapshot,
             "research.default_depth",
-            "Default depth",
-            "quick = fast scan; standard = balanced multi-round; deep = thorough evidence gathering. Research model and effort live in Config › Models.",
+            &tr(super::strings::LABEL_DEFAULT_DEPTH),
+            &tr(super::strings::DESC_RESEARCH_DEPTH),
         ),
         bool_item(
             snapshot,
             "research.parallel",
-            "Parallel gathering",
-            "Run multiple search/fetch calls concurrently during research passes. Research model and effort live in Config › Models.",
+            &tr(super::strings::LABEL_PARALLEL_GATHERING),
+            &tr(super::strings::DESC_RESEARCH_PARALLEL),
         ),
-        section_header("SEARCH TOOLS"),
+        section_header(&tr(super::strings::SECTION_SEARCH_TOOLS)),
     ];
 
     if snapshot.search_tools.is_empty() {
         items.push(info_item(
-            "Available search tools",
-            "none installed",
-            "Install web_search (`lh install official:web_search`) or another search extension to enable web search in research.",
+            &tr(super::strings::LABEL_AVAILABLE_SEARCH_TOOLS),
+            &tr(super::strings::STATE_NONE_INSTALLED),
+            &tr(super::strings::DESC_INSTALL_SEARCH),
         ));
     } else {
         for tool in &snapshot.search_tools {
             let enabled = active_search.is_empty() || active_search.iter().any(|t| t == tool);
             let mode_note = if active_search.is_empty() {
-                "auto"
+                tr(super::strings::STATE_AUTO)
             } else if enabled {
-                "on"
+                tr(super::strings::STATE_ON)
             } else {
-                "off"
+                tr(super::strings::STATE_OFF)
             };
             items.push(ConfigItem {
-                label: format!(
-                    "{} {tool}",
-                    if enabled { glyphs::ON } else { glyphs::OFF }
-                ),
-                value: mode_note.to_owned(),
+                label: tool.clone(),
+                value: if active_search.is_empty() {
+                    mode_note.to_owned()
+                } else {
+                    format!(
+                        "{} {}",
+                        if enabled { glyphs::ON } else { glyphs::OFF },
+                        mode_note
+                    )
+                },
                 source: source_of(snapshot, "research.search_tools"),
                 inherited: false,
                 prefix: None,
                 meta: source_of(snapshot, "research.search_tools").map(|s| s.as_str().to_owned()),
                 warning: false,
-                description: "Press Enter to toggle whether this search tool is included in research.search_tools."
-                    .to_owned(),
+                description: tr(super::strings::DESC_TOGGLE_SEARCH),
                 reset_key: Some("research.search_tools".to_owned()),
                 action: ConfigItemAction::ToggleToolInList {
                     key: "research.search_tools".to_owned(),
@@ -777,47 +802,52 @@ fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                     enabled,
                 },
                 space_action: None,
-                search_blob: format!("research search tool {tool}").to_ascii_lowercase(),
             });
         }
     }
-    items.push(text_item(
-        snapshot,
-        "research.search_tools",
-        "Custom search CSV",
-        "Override comma-separated search tool names directly (empty = auto-discover all web_search tools).",
-    ));
+    if !snapshot.search_tools.is_empty() || source_of(snapshot, "research.search_tools").is_some() {
+        items.push(text_item(
+            snapshot,
+            "research.search_tools",
+            &tr(super::strings::LABEL_CUSTOM_SEARCH_CSV),
+            &tr(super::strings::DESC_CUSTOM_SEARCH),
+        ));
+    }
 
-    items.push(section_header("FETCH TOOLS"));
+    items.push(section_header(&tr(super::strings::SECTION_FETCH_TOOLS)));
     if snapshot.fetch_tools.is_empty() {
         items.push(info_item(
-            "Available fetch tools",
-            "none installed",
-            "Install web_fetch (`lh install official:web_fetch`) or another fetch extension to read pages in research.",
+            &tr(super::strings::LABEL_AVAILABLE_FETCH_TOOLS),
+            &tr(super::strings::STATE_NONE_INSTALLED),
+            &tr(super::strings::DESC_INSTALL_FETCH),
         ));
     } else {
         for tool in &snapshot.fetch_tools {
             let enabled = active_fetch.is_empty() || active_fetch.iter().any(|t| t == tool);
             let mode_note = if active_fetch.is_empty() {
-                "auto"
+                tr(super::strings::STATE_AUTO)
             } else if enabled {
-                "on"
+                tr(super::strings::STATE_ON)
             } else {
-                "off"
+                tr(super::strings::STATE_OFF)
             };
             items.push(ConfigItem {
-                label: format!(
-                    "{} {tool}",
-                    if enabled { glyphs::ON } else { glyphs::OFF }
-                ),
-                value: mode_note.to_owned(),
+                label: tool.clone(),
+                value: if active_fetch.is_empty() {
+                    mode_note.to_owned()
+                } else {
+                    format!(
+                        "{} {}",
+                        if enabled { glyphs::ON } else { glyphs::OFF },
+                        mode_note
+                    )
+                },
                 source: source_of(snapshot, "research.fetch_tools"),
                 inherited: false,
                 prefix: None,
                 meta: source_of(snapshot, "research.fetch_tools").map(|s| s.as_str().to_owned()),
                 warning: false,
-                description: "Press Enter to toggle whether this fetch tool is included in research.fetch_tools."
-                    .to_owned(),
+                description: tr(super::strings::DESC_TOGGLE_FETCH),
                 reset_key: Some("research.fetch_tools".to_owned()),
                 action: ConfigItemAction::ToggleToolInList {
                     key: "research.fetch_tools".to_owned(),
@@ -825,25 +855,26 @@ fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                     enabled,
                 },
                 space_action: None,
-                search_blob: format!("research fetch tool {tool}").to_ascii_lowercase(),
             });
         }
     }
-    items.push(text_item(
-        snapshot,
-        "research.fetch_tools",
-        "Custom fetch CSV",
-        "Override comma-separated fetch tool names directly (empty = auto-discover all web_fetch tools).",
-    ));
+    if !snapshot.fetch_tools.is_empty() || source_of(snapshot, "research.fetch_tools").is_some() {
+        items.push(text_item(
+            snapshot,
+            "research.fetch_tools",
+            &tr(super::strings::LABEL_CUSTOM_FETCH_CSV),
+            &tr(super::strings::DESC_CUSTOM_FETCH),
+        ));
+    }
     items
 }
 
 fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     if snapshot.extensions.is_empty() {
         return vec![info_item(
-            "No extensions installed",
+            &tr(super::strings::LABEL_NO_EXTENSIONS),
             "",
-            "Run `lh install official` or use /connect to add a custom provider extension.",
+            &tr(super::strings::DESC_NO_EXTENSIONS),
         )];
     }
 
@@ -870,25 +901,25 @@ fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
 
     let mut items = Vec::new();
     if !providers.is_empty() {
-        items.push(section_header("PROVIDERS"));
+        items.push(section_header(&tr(super::strings::SECTION_PROVIDERS)));
         for ext in providers {
             items.push(extension_row(ext));
         }
     }
     if !tools.is_empty() {
-        items.push(section_header("TOOLS"));
+        items.push(section_header(&tr(super::strings::SECTION_TOOLS)));
         for ext in tools {
             items.push(extension_row(ext));
         }
     }
     if !acp.is_empty() {
-        items.push(section_header("AGENTS · ACP (OFF BY DEFAULT)"));
+        items.push(section_header(&tr(super::strings::SECTION_ACP_AGENTS)));
         for ext in acp {
-            items.push(acp_extension_row(ext));
+            items.push(acp_extension_row(ext, snapshot));
         }
     }
     if !other.is_empty() {
-        items.push(section_header("OTHER"));
+        items.push(section_header(&tr(super::strings::SECTION_OTHER)));
         for ext in other {
             items.push(extension_row(ext));
         }
@@ -903,7 +934,7 @@ fn extension_row(ext: &ExtensionSummary) -> ConfigItem {
         .unwrap_or("extension")
         .to_owned();
     ConfigItem {
-        label: format!("{} {}", glyphs::ON, ext.name),
+        label: ext.name.clone(),
         value: value.clone(),
         source: None,
         inherited: false,
@@ -911,49 +942,56 @@ fn extension_row(ext: &ExtensionSummary) -> ConfigItem {
         meta: Some(ext.source_label.clone()),
         warning: false,
         description: if value.is_empty() {
-            format!("Open settings and details for {}.", ext.name)
+            tr_replace(super::strings::DESC_OPEN_EXTENSION, &[("{name}", ext.name.clone())])
         } else {
             value
         },
         reset_key: None,
         action: ConfigItemAction::OpenExtension(ext.name.clone()),
         space_action: None,
-        search_blob: format!("extension {} {}", ext.name, ext.source_label).to_ascii_lowercase(),
     }
 }
 
-fn acp_extension_row(ext: &ExtensionSummary) -> ConfigItem {
+fn acp_extension_row(ext: &ExtensionSummary, snapshot: &ConfigSnapshot) -> ConfigItem {
     let Some(acp) = &ext.acp_agent else {
         return extension_row(ext);
     };
-    let glyph = if acp.enabled {
-        glyphs::ON
+    let toggle_value = if acp.enabled {
+        format!("{} {}", glyphs::ON, tr(super::strings::STATE_ON))
     } else {
-        glyphs::OFF
+        format!("{} {}", glyphs::OFF, tr(super::strings::STATE_OFF))
     };
-    let meta = match &acp.found_path {
-        Some(path) => format!("found {path}"),
-        None if acp.enabled => "! not found".to_owned(),
-        None => "not found".to_owned(),
+    let binary_status = match &acp.found_path {
+        Some(path) => tr_replace(super::strings::FORMAT_FOUND, &[("{path}", path.clone())]),
+        None if acp.enabled => tr(super::strings::STATE_NOT_FOUND_ALERT),
+        None => tr(super::strings::STATE_NOT_FOUND),
     };
+    let enabled_key = format!("subagents.external.{}.enabled", acp.name);
+    let meta = source_of(snapshot, &enabled_key)
+        .map(|scope| tr_replace(super::strings::FORMAT_META_SCOPE, &[("{status}", binary_status.clone()), ("{scope}", scope.as_str().to_owned())]))
+        .unwrap_or(binary_status);
     let desc = if acp.enabled && acp.found_path.is_none() {
         let hint = acp
             .install_hint
-            .as_deref()
-            .unwrap_or("Install the binary on PATH.");
-        format!(
-            "{} is enabled, but `{}` was not found on PATH. Press enter for details: {hint}",
-            acp.name, acp.command
+            .clone()
+            .unwrap_or_else(|| tr(super::strings::INSTALL_BINARY_PATH));
+        tr_replace(
+            super::strings::WARN_AGENT_MISSING_DETAILS,
+            &[
+                ("{name}", acp.name.clone()),
+                ("{command}", acp.command.clone()),
+                ("{hint}", hint),
+            ],
         )
     } else {
-        format!(
-            "Enabling {} makes it available as a subagent backend in Subagents. lh starts it only when a subtask uses it.",
-            acp.name
+        tr_replace(
+            super::strings::DESC_AGENT_ENABLE,
+            &[("{name}", acp.name.clone())],
         )
     };
     ConfigItem {
-        label: format!("{glyph} {}", ext.name),
-        value: acp.description.clone(),
+        label: ext.name.clone(),
+        value: toggle_value,
         source: None,
         inherited: false,
         prefix: None,
@@ -966,27 +1004,25 @@ fn acp_extension_row(ext: &ExtensionSummary) -> ConfigItem {
             name: acp.name.clone(),
             enabled: acp.enabled,
         }),
-        search_blob: format!("extension acp agent {} {}", ext.name, acp.description)
-            .to_ascii_lowercase(),
     }
 }
 
 fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mut items = vec![
-        section_header("DEBUG LOG"),
+        section_header(&tr(super::strings::SECTION_DEBUG_LOG)),
         text_item(
             snapshot,
             "debug_log.max_bytes",
-            "Max bytes per file",
-            "Per-session debug.jsonl rotation size threshold in bytes.",
+            &tr(super::strings::LABEL_MAX_BYTES),
+            &tr(super::strings::DESC_DEBUG_BYTES),
         ),
         text_item(
             snapshot,
             "debug_log.max_files",
-            "Max rotated files",
-            "Number of rotated debug.jsonl files retained per session.",
+            &tr(super::strings::LABEL_MAX_FILES),
+            &tr(super::strings::DESC_DEBUG_FILES),
         ),
-        section_header("CUSTOM KEYS"),
+        section_header(&tr(super::strings::SECTION_CUSTOM_KEYS)),
     ];
     for row in &snapshot.keys {
         if row.name.starts_with("ext.") && !is_declared_extension_key(snapshot, &row.name) {
@@ -994,23 +1030,22 @@ fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
                 snapshot,
                 &row.name,
                 &row.name,
-                "Stored extension config override.",
+                &tr(super::strings::DESC_STORED_EXTENSION),
             ));
         }
     }
     items.push(ConfigItem {
-        label: "+ Set raw config key".to_owned(),
+        label: tr(super::strings::LABEL_ADD_CUSTOM_KEY),
         value: String::new(),
         source: None,
         inherited: false,
         prefix: None,
         meta: None,
         warning: false,
-        description: "Set any registered configuration key by exact name.".to_owned(),
+        description: tr(super::strings::DESC_CUSTOM_KEY),
         reset_key: None,
         action: ConfigItemAction::AddCustomKey,
         space_action: None,
-        search_blob: "add custom raw config key".to_owned(),
     });
     items
 }
@@ -1028,7 +1063,7 @@ fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
         ConfigPageId::Models => {
             let model = value_of(snapshot, "model");
             if model.is_empty() {
-                "(unset)".to_owned()
+                tr(super::strings::STATE_UNSET)
             } else {
                 short_model_name(&model)
             }
@@ -1047,37 +1082,37 @@ fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
             if grants == 0 {
                 mode
             } else {
-                format!("{mode} · {grants} grant(s)")
+                tr_replace(super::strings::FORMAT_GRANTS, &[("{mode}", mode), ("{count}", grants.to_string())])
             }
         }
         ConfigPageId::Appearance => {
             let theme = value_of(snapshot, "theme");
             let alerts = if value_of(snapshot, "notifications.enabled") == "true" {
-                "alerts on"
+                &tr(super::strings::STATE_ALERTS_ON)
             } else {
-                "alerts off"
+                &tr(super::strings::STATE_ALERTS_OFF)
             };
-            format!("{theme} · {alerts}")
+            tr_replace(super::strings::FORMAT_THEME_ALERTS, &[("{theme}", theme), ("{alerts}", alerts.to_string())])
         }
         ConfigPageId::Subagents => {
             let runner_raw = value_of(snapshot, "subagents.backend");
             if runner_raw.is_empty() || runner_raw == "lh" {
-                "built-in".to_owned()
+                tr(super::strings::STATE_BUILTIN)
             } else {
                 runner_raw
             }
         }
         ConfigPageId::DynamicWorkflows => {
             let count = snapshot.workflows.len();
-            format!("{count} script(s)")
+            tr_replace(super::strings::FORMAT_SCRIPTS, &[("{count}", count.to_string())])
         }
         ConfigPageId::Research => {
             let depth = value_of(snapshot, "research.default_depth");
             let tools = snapshot.search_tools.len() + snapshot.fetch_tools.len();
-            format!("{depth} · {tools} web tool(s)")
+            tr_replace(super::strings::FORMAT_WEB_TOOLS, &[("{depth}", depth), ("{count}", tools.to_string())])
         }
-        ConfigPageId::Extensions => format!("{} installed", snapshot.extensions.len()),
-        ConfigPageId::Diagnostics => "debug log, raw keys".to_owned(),
+        ConfigPageId::Extensions => tr_replace(super::strings::FORMAT_INSTALLED, &[("{count}", snapshot.extensions.len().to_string())]),
+        ConfigPageId::Diagnostics => tr(super::strings::STATE_DEBUG_RAW),
     }
 }
 
@@ -1104,15 +1139,40 @@ fn custom_external_agent_names(
         .collect()
 }
 
+fn custom_agent_enabled(snapshot: &ConfigSnapshot, name: &str) -> bool {
+    !value_of(snapshot, &format!("subagents.external.{name}.enabled"))
+        .trim()
+        .eq_ignore_ascii_case("false")
+}
+
+fn enabled_runner_options(
+    snapshot: &ConfigSnapshot,
+    acp_agents: &[&AcpAgentSummary],
+    custom_agents: &[String],
+) -> Vec<String> {
+    let mut options = vec!["lh".to_owned()];
+    for agent in acp_agents {
+        if agent.enabled && !options.iter().any(|existing| existing == &agent.name) {
+            options.push(agent.name.clone());
+        }
+    }
+    for name in custom_agents {
+        if custom_agent_enabled(snapshot, name) && !options.iter().any(|existing| existing == name) {
+            options.push(name.clone());
+        }
+    }
+    options
+}
+
 fn format_disabled_names(names: &[String]) -> String {
     match names {
         [] => String::new(),
-        [one] => format!("{one} is"),
-        [first, second] => format!("{first} and {second} are"),
+        [one] => tr_replace(super::strings::FORMAT_DISABLED_ONE, &[("{name}", one.clone())]),
+        [first, second] => tr_replace(super::strings::FORMAT_DISABLED_TWO, &[("{first}", first.clone()), ("{second}", second.clone())]),
         _ => {
             let head = &names[..names.len() - 1];
             let last = &names[names.len() - 1];
-            format!("{}, and {last} are", head.join(", "))
+            tr_replace(super::strings::FORMAT_DISABLED_MANY, &[("{names}", head.join(", ")), ("{last}", last.clone())])
         }
     }
 }
@@ -1121,14 +1181,18 @@ fn acp_toggle_description(agent: &AcpAgentSummary) -> String {
     if agent.enabled && agent.found_path.is_none() {
         let hint = agent
             .install_hint
-            .as_deref()
-            .unwrap_or("Install the binary so it is available on PATH.");
-        return format!(
-            "{} is enabled, but `{}` was not found on PATH. {hint}",
-            agent.name, agent.command
+            .clone()
+            .unwrap_or_else(|| tr(super::strings::INSTALL_BINARY_AVAILABLE));
+        return tr_replace(
+            super::strings::WARN_AGENT_MISSING,
+            &[
+                ("{name}", agent.name.clone()),
+                ("{command}", agent.command.clone()),
+                ("{hint}", hint),
+            ],
         );
     }
-    "Enabling an agent adds it as a subagent backend. lh starts the binary only when a subtask uses it.".to_owned()
+    tr(super::strings::DESC_AGENT_ENABLE_GENERIC)
 }
 
 fn resolved_effort_label(snapshot: &ConfigSnapshot, model_ref: &str, effort: f64) -> String {
@@ -1141,7 +1205,7 @@ fn resolved_effort_label(snapshot: &ConfigSnapshot, model_ref: &str, effort: f64
         && let Some(thinking) = ThinkingValue::new(effort)
     {
         if thinking.is_off() {
-            return "off".to_owned();
+            return tr(super::strings::STATE_OFF).to_owned();
         }
         if let Some(index) = select_level(thinking, &levels)
             && let Some(level) = levels.get(index)
@@ -1177,7 +1241,7 @@ fn source_of(snapshot: &ConfigSnapshot, key: &str) -> Option<WriteScope> {
 
 fn display_or_unset(value: String) -> String {
     if value.trim().is_empty() {
-        "(unset)".to_owned()
+        tr(super::strings::STATE_UNSET)
     } else {
         value
     }
@@ -1196,7 +1260,6 @@ fn section_header(title: &str) -> ConfigItem {
         reset_key: None,
         action: ConfigItemAction::SectionHeader,
         space_action: None,
-        search_blob: String::new(),
     }
 }
 
@@ -1215,9 +1278,9 @@ fn bool_item(
     ConfigItem {
         label: label.to_owned(),
         value: if current {
-            format!("{}  on", glyphs::ON)
+            format!("{}  {}", glyphs::ON, tr(super::strings::STATE_ON))
         } else {
-            format!("{}  off", glyphs::OFF)
+            format!("{}  {}", glyphs::OFF, tr(super::strings::STATE_OFF))
         },
         source,
         inherited: false,
@@ -1231,7 +1294,6 @@ fn bool_item(
             current,
         },
         space_action: None,
-        search_blob: format!("{key} {label} {description}").to_ascii_lowercase(),
     }
 }
 
@@ -1271,7 +1333,6 @@ fn choice_item_with_options(
             options,
         },
         space_action: None,
-        search_blob: format!("{key} {label} {description}").to_ascii_lowercase(),
     }
 }
 
@@ -1297,7 +1358,6 @@ fn text_item(
             label: label.to_owned(),
         },
         space_action: None,
-        search_blob: format!("{key} {label} {description}").to_ascii_lowercase(),
     }
 }
 
@@ -1314,7 +1374,6 @@ fn info_item(label: &str, value: &str, description: &str) -> ConfigItem {
         reset_key: None,
         action: ConfigItemAction::InfoOnly,
         space_action: None,
-        search_blob: format!("{label} {value} {description}").to_ascii_lowercase(),
     }
 }
 

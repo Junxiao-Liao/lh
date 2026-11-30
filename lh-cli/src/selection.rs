@@ -97,6 +97,16 @@ impl Selection {
             let half = count / 2;
             self.selected.saturating_sub(half).min(len - count)
         };
+        self.window_at(max_rows, start)
+    }
+
+    pub fn window_at(&self, max_rows: usize, offset: usize) -> (usize, Vec<(usize, &str)>) {
+        if max_rows == 0 || self.filtered.is_empty() {
+            return (0, Vec::new());
+        }
+        let len = self.filtered.len();
+        let count = len.min(max_rows);
+        let start = offset.min(len.saturating_sub(count));
         let slice = self.filtered[start..start + count]
             .iter()
             .map(|index| (*index, self.items[*index].as_str()))

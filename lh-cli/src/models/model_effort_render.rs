@@ -174,6 +174,17 @@ pub(crate) fn render_model_list_panel(
     content_focused: bool,
     theme: &Theme,
 ) -> ModelListRender {
+    render_model_list_panel_at(picker, width, list_budget, content_focused, theme, None)
+}
+
+pub(crate) fn render_model_list_panel_at(
+    picker: &ModelEffortPicker,
+    width: usize,
+    list_budget: usize,
+    content_focused: bool,
+    theme: &Theme,
+    manual_offset: Option<usize>,
+) -> ModelListRender {
     let content_width = width.saturating_sub(4).max(1);
     let focused = content_focused && picker.focus == ModelEffortFocus::Models;
     let mut content = Vec::new();
@@ -255,7 +266,10 @@ pub(crate) fn render_model_list_panel(
 
     let effective_budget = list_budget.max(1);
     let focused_pos = picker.selection.selected_position();
-    let (start, slice) = picker.selection.window(effective_budget);
+    let (start, slice) = match manual_offset {
+        Some(offset) => picker.selection.window_at(effective_budget, offset),
+        None => picker.selection.window(effective_budget),
+    };
     let list_content_start = content.len();
     let mut row_hits = Vec::new();
     for (offset, (orig_idx, _)) in slice.into_iter().enumerate() {

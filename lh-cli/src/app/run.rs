@@ -20,7 +20,7 @@ use crate::{
     terminal::{self, Input, MouseAction, MouseInput, ScreenSelection, extract_screen_text},
     theme,
     transcript::{Block, DragSelection, RenderCache, extract_markdown},
-    ui::{HitTarget, ScrollbarZone},
+    ui::{HitTarget, ScrollZone, ScrollbarZone},
 };
 
 const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
@@ -128,6 +128,36 @@ pub async fn run<B: Backend>(
                 let zone = last_metrics
                     .as_ref()
                     .and_then(|metrics| metrics.hit_map.scroll_zone_at(mouse.column, mouse.row));
+                let scrollbar_zone = match zone {
+                    Some(ScrollZone::ConfigRail) => Some(ScrollbarZone::ConfigRail),
+                    Some(ScrollZone::ConfigBody) => Some(ScrollbarZone::ConfigBody),
+                    Some(ScrollZone::ConfigModelList) => Some(ScrollbarZone::ConfigModelList),
+                    _ => None,
+                };
+                if let Some(scrollbar_zone) = scrollbar_zone {
+                    if let Some((bar, _)) = last_metrics
+                        .as_ref()
+                        .and_then(|metrics| metrics.hit_map.scrollbar_for_zone(scrollbar_zone))
+                    {
+                        let up = mouse.action == MouseAction::ScrollUp;
+                        let offset = if up {
+                            bar.offset.saturating_sub(3)
+                        } else {
+                            bar.offset.saturating_add(3).min(bar.max_offset)
+                        };
+                        let effects = update(
+                            &mut state,
+                            Event::ScrollbarSet {
+                                zone: scrollbar_zone,
+                                offset,
+                                max_offset: bar.max_offset,
+                            },
+                        );
+                        execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
+                        needs_redraw = true;
+                    }
+                    continue;
+                }
                 let effects = update(
                     &mut state,
                     Event::MouseScroll {
@@ -217,7 +247,7 @@ fn pointer_down(
             state.drag_selection = None;
             state.screen_selection = None;
         } else {
-            let current = current_scrollbar_offset(state, metrics, zone, viewport_items);
+            let current = scrollbar.offset;
             let offset = scrollbar.page_offset_for_track_click(mouse.row, current, viewport_items);
             return (
                 vec![Event::ScrollbarSet {
@@ -397,56 +427,6 @@ fn pointer_up(
     pointer.press_origin = None;
     pointer.dragged = false;
     (Vec::new(), copy_effect)
-}
-
-fn current_scrollbar_offset(
-    state: &AppState,
-    metrics: &RenderMetrics,
-    zone: ScrollbarZone,
-    viewport_items: usize,
-) -> usize {
-    match zone {
-        ScrollbarZone::Transcript => metrics
-            .total_lines
-            .saturating_sub(metrics.transcript_area.height as usize)
-            .saturating_sub(metrics.clamped_scroll_offset),
-        ScrollbarZone::OverlayPrimary => match &state.overlay {
-            Some(Overlay::Help { scroll })
-            | Some(Overlay::Diff { scroll, .. })
-            | Some(Overlay::Context { scroll, .. })
-            | Some(Overlay::TaskOutput { scroll, .. })
-            | Some(Overlay::Approval { scroll, .. })
-            | Some(Overlay::Trust { scroll, .. }) => *scroll,
-            Some(Overlay::StudyOffer(offer)) => offer.scroll,
-            Some(Overlay::ModelEffort(picker)) => picker.selection.window(viewport_items.max(1)).0,
-            Some(Overlay::Onboarding(flow)) => {
-                if flow.current == crate::onboarding::OnboardingStep::Model {
-                    flow.model_picker
-                        .as_ref()
-                        .map(|picker| picker.selection.window(viewport_items.max(1)).0)
-                        .unwrap_or(0)
-                } else {
-                    flow.scroll
-                }
-            }
-            Some(Overlay::Btw(overlay)) => overlay.scroll,
-            _ => 0,
-        },
-        ScrollbarZone::CompletionMenu => state
-            .active_session()
-            .and_then(|session| session.menu.as_ref())
-            .map(|menu| menu.selection.selected_position())
-            .unwrap_or(0),
-        ScrollbarZone::TasksFooter => state.footer.selection,
-        ScrollbarZone::ConfigRail => match &state.overlay {
-            Some(Overlay::Config(surface)) => surface.rail_index,
-            _ => 0,
-        },
-        ScrollbarZone::ConfigBody => match &state.overlay {
-            Some(Overlay::Config(surface)) => surface.selection.selected_position(),
-            _ => 0,
-        },
-    }
 }
 
 fn point_in_transcript(col: u16, row: u16, metrics: &RenderMetrics) -> bool {
