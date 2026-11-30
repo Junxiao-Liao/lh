@@ -38,8 +38,8 @@ lh uninstall
 | `/logout` | Remove a stored credential |
 | `/model` | Search and select the session model |
 | `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
-| `/config` | Browse 9 settings pages, unified model/effort cascade, extensions, ACP subagents and grants |
-| `/setup` | Open six full-width pages, from connecting a provider to reviewing installed extensions |
+| `/config` | Browse nine grouped settings pages with conditional model slots, project/global scope and extension controls |
+| `/setup` | Walk through six full-width pages: Provider, Model & Effort, Permissions, Editing, Subagents, Extensions |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit |
@@ -52,8 +52,12 @@ lh uninstall
 | `/subtask` | Delegate a task to a subagent |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/research` | Run or resume a standalone deep research run with retained evidence |
-| `/reload` | Reload extensions, providers, and extension config keys live |
+| `/reload` | Reload extensions, providers, skills, and extension config keys live |
+| `/skills` | Browse project, user and built-in skills and prefill an invocation with Enter |
+| `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt; use Tab in slash completion to prefill the command |
 | `/help` | Show commands and keybindings |
+
+In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, while skipping VCS internals and lh internal state.
 
 ## CLI commands
 

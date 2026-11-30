@@ -23,6 +23,7 @@ fn stdout_styled() -> bool {
 pub fn format_help(topic: HelpTopic) -> String {
     let key = match topic {
         HelpTopic::Main => crate::strings::USAGE,
+        HelpTopic::Help => crate::strings::HELP_USAGE,
         HelpTopic::Resume => crate::strings::RESUME_USAGE,
         HelpTopic::Install => INSTALL_USAGE,
         HelpTopic::List => LIST_USAGE,

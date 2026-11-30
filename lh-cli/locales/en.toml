@@ -446,6 +446,18 @@ Behavior:
 "models.effort_hint" = "up/down move - enter apply - esc cancel (or /effort <off|low|medium|high|max|0..1>)"
 "models.effort_set" = "reasoning effort: %{label} (%{value})"
 "models.effort_invalid" = "invalid effort %{value}: expected off, low, medium, high, max, or a number from 0 to 1"
+"cli.help_usage" = """
+lh help - show detailed command help
+
+Usage:
+  lh help [command]
+  lh help ext [copy|sync|diff|revert]
+
+Options:
+  -h, --help  Show this help message
+
+Behavior:
+  With no command, shows the top-level usage. With a command, shows the same detailed documentation as `lh <command> --help`."""
 "cli.resume_usage" = """
 lh resume - resume a previous session in the interactive TUI
 

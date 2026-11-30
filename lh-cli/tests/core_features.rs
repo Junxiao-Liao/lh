@@ -298,6 +298,7 @@ struct AcpClient {
     stdin: tokio::process::ChildStdin,
     lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
     next_id: u64,
+    notifications: Vec<Value>,
 }
 
 impl AcpClient {
@@ -319,6 +320,7 @@ impl AcpClient {
             stdin,
             lines,
             next_id: 0,
+            notifications: Vec::new(),
         }
     }
 
@@ -362,6 +364,32 @@ impl AcpClient {
                     "result": result,
                 }))
                 .await;
+            } else if msg.get("method").is_some() {
+                self.notifications.push(msg);
+            }
+        }
+    }
+
+    async fn collect_notifications(&mut self, window: Duration) {
+        let deadline = tokio::time::Instant::now() + window;
+        while let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) {
+            let line = match tokio::time::timeout(remaining, self.lines.next_line()).await {
+                Ok(Ok(Some(line))) => line,
+                Ok(Ok(None)) | Err(_) => break,
+                Ok(Err(_)) => break,
+            };
+            let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
+            if msg.get("method").is_some() && msg.get("id").is_some() {
+                self.send_raw(&json!({
+                    "jsonrpc": "2.0",
+                    "id": msg["id"].clone(),
+                    "result": {},
+                }))
+                .await;
+            } else if msg.get("method").is_some() {
+                self.notifications.push(msg);
             }
         }
     }
@@ -371,6 +399,15 @@ impl AcpClient {
 fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
     let fixture = CoreFixture::new("exec-tools");
     fs::write(fixture.root.join("hello.txt"), "before line\n").unwrap();
+    let skill_dir = fixture.root.join(".agents/skills/round-five-nested");
+    fs::create_dir_all(&skill_dir).unwrap();
+    fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: round-five-nested\ndescription: A nested fixture\n---\n\nROUND_FIVE_NESTED_BODY marker.\n",
+    )
+    .unwrap();
+    let nested = fixture.root.join("a/b");
+    fs::create_dir_all(&nested).unwrap();
 
     let server = MockLlmServer::start(
         vec![
@@ -398,6 +435,11 @@ fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
                 call_id: "s1".to_owned(),
                 name: "skill".to_owned(),
                 args: json!({}),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "skill-load".to_owned(),
+                name: "skill".to_owned(),
+                args: json!({"name":"round-five-nested"}),
             },
             MockTurnReply::ToolCall {
                 call_id: "x1".to_owned(),
@@ -442,7 +484,7 @@ register_tool(
 
     let output = Command::new(env!("CARGO_BIN_EXE_lh"))
         .args(["exec", "--json", "--allow-mutations", "Run core tools"])
-        .current_dir(&fixture.root)
+        .current_dir(&nested)
         .env("HOME", &fixture.home)
         .stdin(Stdio::null())
         .output()
@@ -466,6 +508,7 @@ register_tool(
     let all_requests = server.captured_requests().join("\n");
     assert!(all_requests.contains("hello-from-bash"));
     assert!(all_requests.contains("extension-authoring"));
+    assert!(all_requests.contains("ROUND_FIVE_NESTED_BODY marker."));
     assert!(all_requests.contains("lua-tag:e2e"));
     assert!(all_requests.contains("Child found after line."));
 
@@ -512,6 +555,14 @@ async fn acp_core_memory_and_lua_workflow_end_to_end() {
             },
             MockTurnReply::Text {
                 text: "Workflow child ok.".to_owned(),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "general1".to_owned(),
+                name: "subagent".to_owned(),
+                args: json!({"agent":"general","task":"Inspect the workspace","description":"Verify default general agent"}),
+            },
+            MockTurnReply::Text {
+                text: "Default general child completed.".to_owned(),
             },
             MockTurnReply::Text {
                 text: "Memory and workflow completed.".to_owned(),
@@ -572,6 +623,120 @@ async fn acp_core_memory_and_lua_workflow_end_to_end() {
 
     let all_requests = server.captured_requests().join("\n");
     assert!(all_requests.contains("Workflow child ok."));
+    assert!(all_requests.contains("Default general child completed."));
+
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_direct_skill_invocation_expands_into_user_prompt() {
+    let fixture = CoreFixture::new("acp-direct-skill");
+    let skill_dir = fixture.root.join(".agents/skills/round-five-nested");
+    fs::create_dir_all(&skill_dir).unwrap();
+    fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: round-five-nested\ndescription: A direct ACP fixture\n---\n\nROUND_FIVE_ACP_SKILL_BODY unique marker.\n",
+    )
+    .unwrap();
+    let nested = fixture.root.join("a/b");
+    fs::create_dir_all(&nested).unwrap();
+
+    let server = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "ACP direct skill finished.".to_owned(),
+        }],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "");
+    fixture.configure_model_async("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    let init = client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(init["result"]["protocolVersion"], 1);
+
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": nested, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    client.collect_notifications(Duration::from_millis(500)).await;
+    let available_commands = client
+        .notifications
+        .iter()
+        .find(|msg| {
+            msg["method"] == "session/update"
+                && msg["params"]["update"]["sessionUpdate"] == "available_commands_update"
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "session/new publishes an available_commands_update notification: {:?}",
+                client.notifications
+            )
+        });
+    let commands = available_commands["params"]["update"]["availableCommands"]
+        .as_array()
+        .unwrap();
+    assert!(
+        commands.iter().any(|command| command["name"] == "round-five-nested"),
+        "available commands include exact skill name: {commands:?}"
+    );
+
+    let prompt_resp = client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "/round-five-nested fixture-arg" }]
+            }),
+            |method, _| {
+                if method == "session/request_permission" {
+                    return json!({ "outcome": { "outcome": "selected", "optionId": "allow_once" } });
+                }
+                json!({})
+            },
+        )
+        .await;
+    assert_eq!(prompt_resp["result"]["stopReason"], "end_turn");
+
+    let mut user_texts = Vec::new();
+    for captured in server.captured_requests() {
+        let request: Value = serde_json::from_str(&captured).unwrap();
+        for message in request["messages"].as_array().into_iter().flatten() {
+            if message["role"] != "user" {
+                continue;
+            }
+            match &message["content"] {
+                Value::String(text) => user_texts.push(text.clone()),
+                Value::Array(parts) => {
+                    let text = parts
+                        .iter()
+                        .filter_map(|part| part["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    user_texts.push(text);
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(
+        user_texts.iter().any(|text| {
+            text.contains("ROUND_FIVE_ACP_SKILL_BODY unique marker") && text.contains("fixture-arg")
+        }),
+        "expanded skill body and arguments appear in user content: {user_texts:?}"
+    );
 
     let _ = client.child.kill().await;
 }

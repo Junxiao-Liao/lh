@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::{sync::Mutex, time::Duration};
+use std::{process::Command, sync::Mutex, time::Duration};
 
 use common::pty::{Pty, strip_ansi};
 
@@ -50,6 +50,81 @@ impl Fixture {
         )
         .unwrap()
     }
+
+    fn install_no_auth_provider(&self) {
+        let ext_src = self.root.parent().unwrap().join("mock-pty-ext");
+        std::fs::create_dir_all(&ext_src).unwrap();
+        std::fs::write(
+            ext_src.join("extension.toml"),
+            "name = \"mockpty\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"mock\"\nbase_url = \"http://127.0.0.1:9\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n",
+        )
+        .unwrap();
+        std::fs::write(ext_src.join("main.lua"), "").unwrap();
+        let install_out = Command::new(binary())
+            .args(["install", ext_src.to_str().unwrap()])
+            .current_dir(&self.root)
+            .env("HOME", &self.home)
+            .output()
+            .unwrap();
+        assert!(
+            install_out.status.success(),
+            "install no-auth provider failed: {}",
+            String::from_utf8_lossy(&install_out.stderr)
+        );
+    }
+
+    fn configure_mock_model(&self) {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            lh_core::ensure_state_tree(&self.root).unwrap();
+            let project = lh_core::bootstrap::open_project_database(&self.root);
+            let user = lh_core::bootstrap::open_user_database(&self.home);
+            let mut writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
+                .await
+                .unwrap();
+            writer
+                .set(
+                    "model",
+                    "mock/m1",
+                    lh_core::WriteScope::Project,
+                    lh_core::TimestampMs(1),
+                )
+                .await
+                .unwrap();
+        });
+    }
+
+    fn suppress_official_extensions(&self) {
+        let data_dir = self.home.join(".local/share/lh");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let names = [
+            "openrouter",
+            "openai",
+            "anthropic",
+            "gemini",
+            "web_fetch",
+            "web_search",
+            "claude",
+            "codex",
+            "agy",
+        ];
+        let entries = names
+            .iter()
+            .map(|name| format!("\"{name}\":{{\"version\":\"test\",\"content_hash\":null}}"))
+            .collect::<Vec<_>>()
+            .join(",");
+        std::fs::write(
+            data_dir.join(".official-extensions-seeded"),
+            format!("{{\"extensions\":{{{entries}}}}}\n"),
+        )
+        .unwrap();
+    }
+
+    fn configured_mock(&self) {
+        self.suppress_official_extensions();
+        self.install_no_auth_provider();
+        self.configure_mock_model();
+    }
 }
 
 impl Drop for Fixture {
@@ -60,11 +135,27 @@ impl Drop for Fixture {
     }
 }
 
+fn wait_for(pty: &mut Pty, needle: &str) -> String {
+    pty.read_until(needle, Duration::from_secs(4))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let _ = pty.read_for(Duration::from_millis(80));
+    pty.screen_text()
+}
+
+fn wait_for_visible(pty: &mut Pty, needle: &str) -> String {
+    visible(&wait_for(pty, needle))
+}
+
 fn dismiss_setup(pty: &mut Pty) -> String {
     pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(150));
+    wait_for(pty, "Quit setup?");
     pty.write("\r").unwrap();
-    strip_ansi(&pty.read_for(Duration::from_millis(350)))
+    wait_for(pty, "/model")
+}
+
+fn clear_composer(pty: &mut Pty) {
+    pty.write("\x15").unwrap();
+    pty.read_for(Duration::from_millis(120));
 }
 
 #[test]
@@ -72,21 +163,25 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("start");
     let mut pty = fixture.spawn();
-    let onboarding_output = strip_ansi(&pty.read_for(Duration::from_millis(800)));
+    let onboarding_output = wait_for(&mut pty, "Connect a provider");
     assert!(
         onboarding_output.contains("lh") && onboarding_output.contains("setup"),
         "full-page setup renders: {onboarding_output:?}"
     );
     assert!(
-        onboarding_output.contains("Connect a provider") && onboarding_output.contains("Next"),
-        "setup step and explicit nav button render: {onboarding_output:?}"
+        onboarding_output.contains("Step 1 of 6") || onboarding_output.contains("1 Provider") || onboarding_output.contains("1 · 2 · 3"),
+        "setup renders localized first-step progress: {onboarding_output:?}"
     );
     assert!(
-        !onboarding_output.contains("ask anything"),
+        (onboarding_output.contains("[ Next") && onboarding_output.contains("]")),
+        "setup renders framed nav control: {onboarding_output:?}"
+    );
+    assert!(
+        !onboarding_output.contains("Quick Start"),
         "full-page setup hides background workspace composer: {onboarding_output:?}"
     );
     pty.write("\t").unwrap();
-    pty.read_for(Duration::from_millis(150));
+    pty.read_for(Duration::from_millis(120));
     let output = dismiss_setup(&mut pty);
     assert!(
         output.contains("›") && (output.contains("/model") || output.contains("/setup")),
@@ -124,15 +219,65 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
 }
 
 #[test]
+fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("setup-traversal");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/setup\r").unwrap();
+    let provider = wait_for(&mut pty, "Connect a provider");
+    assert!(
+        provider.contains("Step 1 of 6") || provider.contains("1 Provider") || provider.contains("1 · 2 · 3"),
+        "provider step renders progress: {provider:?}"
+    );
+    assert!((provider.contains("[ Next") && provider.contains("]")), "provider nav is framed: {provider:?}");
+
+    pty.write("\t\r").unwrap();
+    let model = wait_for(&mut pty, "m1");
+    assert!(model.contains("Choose your primary model"), "model step title renders: {model:?}");
+
+    pty.write("\t\x1b[D\r").unwrap();
+    let provider_again = wait_for(&mut pty, "Connect a provider");
+    assert!(
+        provider_again.contains("Sign in to an installed provider"),
+        "Back returns to provider step: {provider_again:?}"
+    );
+
+    pty.write("\t\x1b[C\r").unwrap();
+    let model_again = wait_for(&mut pty, "m1");
+    assert!(model_again.contains("Choose your primary model"), "Next returns to model step: {model_again:?}");
+
+    pty.write("\t\r").unwrap();
+    let permissions = wait_for(&mut pty, "Review permission mode");
+    assert!(permissions.contains("manual"), "permission choices render: {permissions:?}");
+
+    pty.write("\t\r").unwrap();
+    let editing = wait_for(&mut pty, "Choose file editing mode");
+    assert!(editing.contains("exact"), "editing choices render: {editing:?}");
+
+    pty.write("\t\r").unwrap();
+    let subagents = wait_for(&mut pty, "Configure subagents");
+    assert!(subagents.contains("General subagent"), "subagent choices render: {subagents:?}");
+
+    pty.write("\t\r").unwrap();
+    let extensions = wait_for(&mut pty, "Installed extensions");
+    assert!(extensions.contains("Finish"), "final step renders Finish: {extensions:?}");
+
+    pty.write("\t\r").unwrap();
+    let workspace = wait_for(&mut pty, "Quick Start");
+    assert!(workspace.contains("/model"), "Finish returns to workspace: {workspace:?}");
+}
+
+#[test]
 fn slash_help_opens_the_help_view_and_esc_closes_it() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("help");
     let mut pty = fixture.spawn();
-    pty.read_for(Duration::from_millis(500));
+    wait_for(&mut pty, "Connect a provider");
     dismiss_setup(&mut pty);
     pty.write("/help\r").unwrap();
-    let output = visible(&pty.read_for(Duration::from_millis(500)));
-    assert!(output.contains("COMMANDS"), "help shows commands: {output:?}");
+    let output = wait_for_visible(&mut pty, "/login");
     assert!(
         output.contains("/login(/connect)"),
         "help shows login alias: {output:?}"
@@ -145,17 +290,18 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
         output.contains("/resume(/session)"),
         "help shows resume alias: {output:?}"
     );
-    assert!(output.contains("/setup"), "help shows setup command: {output:?}");
+    assert!(output.contains("/skills"), "help shows skills command: {output:?}");
     pty.write("\x1b[6~").unwrap();
-    let scrolled = visible(&pty.read_for(Duration::from_millis(300)));
+    pty.write("\x1b[6~").unwrap();
+    let scrolled = wait_for_visible(&mut pty, "keybindings");
     assert!(
-        scrolled.contains("KEYBINDINGS"),
+        scrolled.contains("keybindings"),
         "help scrolls to keybindings: {scrolled:?}"
     );
     pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(200));
+    pty.read_for(Duration::from_millis(180));
     pty.write("z").unwrap();
-    let output = visible(&pty.read_for(Duration::from_millis(300)));
+    let output = wait_for_visible(&mut pty, "z");
     assert!(output.contains('z'), "composer accepts input after Esc: {output:?}");
 }
 
@@ -170,7 +316,7 @@ fn double_esc_on_empty_composer_and_cli_resume_work() {
         &fixture.root,
     )
     .unwrap();
-    let output = strip_ansi(&pty.read_for(Duration::from_millis(800)));
+    let output = wait_for(&mut pty, "no previous sessions to resume");
     assert!(
         output.contains("no previous sessions to resume"),
         "lh resume --last reports empty workspace: {output:?}"
@@ -184,7 +330,7 @@ fn double_esc_on_empty_composer_and_cli_resume_work() {
     pty.write("\x1b").unwrap();
     pty.read_for(Duration::from_millis(150));
     pty.write("q").unwrap();
-    let after = visible(&pty.read_for(Duration::from_millis(300)));
+    let after = wait_for_visible(&mut pty, "q");
     assert!(
         after.contains('q'),
         "composer remains responsive after double-Esc tree: {after:?}"
@@ -196,10 +342,10 @@ fn typing_reaches_the_composer() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("typing");
     let mut pty = fixture.spawn();
-    pty.read_for(Duration::from_millis(500));
+    wait_for(&mut pty, "Connect a provider");
     dismiss_setup(&mut pty);
     pty.write("hello world").unwrap();
-    let output = visible(&pty.read_for(Duration::from_millis(400)));
+    let output = wait_for_visible(&mut pty, "hello");
     assert!(output.contains("helloworld"), "typed text echoes: {output:?}");
 }
 
@@ -208,27 +354,112 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("brief-model");
     let mut pty = fixture.spawn();
-    pty.read_for(Duration::from_millis(600));
+    wait_for(&mut pty, "Connect a provider");
     dismiss_setup(&mut pty);
     pty.write("\x0f").unwrap();
-    let brief_out = strip_ansi(&pty.read_for(Duration::from_millis(400)));
+    let brief_out = wait_for(&mut pty, "brief");
     assert!(brief_out.contains("brief"), "Ctrl+O enables brief mode: {brief_out:?}");
     pty.write("\x0f").unwrap();
-    pty.read_for(Duration::from_millis(250));
+    pty.read_for(Duration::from_millis(200));
     pty.write("/model\r").unwrap();
-    let model_out = strip_ansi(&pty.read_for(Duration::from_millis(500)));
+    let model_out = wait_for(&mut pty, "model");
     assert!(
         model_out.contains("model") || model_out.contains("project"),
         "/model opens dock picker: {model_out:?}"
     );
     pty.write("sonnet").unwrap();
-    pty.read_for(Duration::from_millis(200));
+    pty.read_for(Duration::from_millis(160));
     pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(200));
+    pty.read_for(Duration::from_millis(180));
     pty.write("ok").unwrap();
-    let after = visible(&pty.read_for(Duration::from_millis(300)));
+    let after = wait_for_visible(&mut pty, "ok");
     assert!(
         after.contains("ok"),
         "composer regains focus after closing /model: {after:?}"
     );
+}
+
+#[test]
+fn config_opens_through_completion_and_routes_to_subagents() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("config-pages");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/conf").unwrap();
+    let popup = wait_for(&mut pty, "/config");
+    assert!(popup.contains("Commands"), "slash completion popup renders: {popup:?}");
+    pty.write("\t").unwrap();
+    pty.read_for(Duration::from_millis(180));
+    pty.write("\r").unwrap();
+    let hub = wait_for(&mut pty, "Model + effort cascade");
+    assert!(hub.contains('╭'), "config panels use rounded borders: {hub:?}");
+    assert!(hub.contains("Config"), "config hub is rendered: {hub:?}");
+
+    pty.write("\r").unwrap();
+    let models = wait_for(&mut pty, "Model & Effort Cascade");
+    assert!(models.contains("Primary"), "models page renders primary slot: {models:?}");
+    assert!(!models.contains("type to filter"), "config has no filter bar: {models:?}");
+    assert!(!models.contains("Connect a provider"), "models page has no connect-provider control: {models:?}");
+    assert!(!models.contains("Edit apply"), "exact editing hides edit-apply slot: {models:?}");
+
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
+    let subagents = wait_for(&mut pty, "General subagent");
+    let compact = visible(&subagents);
+    assert!(subagents.contains("General subagent"), "subagents page renders general row: {subagents:?}");
+    assert!(compact.contains("✓on"), "general subagent defaults on: {subagents:?}");
+    assert!(compact.contains("Subagents"), "subagents page is rendered: {subagents:?}");
+}
+
+#[test]
+fn skills_catalog_prefill_completion_and_file_completion_work() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("skills-completion");
+    fixture.configured_mock();
+    let skill_dir = fixture.root.join(".agents/skills/round-five-catalog");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: round-five-catalog\ndescription: A catalog fixture\n---\n\nSkill catalog fixture instructions.\n",
+    )
+    .unwrap();
+    std::fs::write(fixture.root.join(".gitignore"), "tmp/\n").unwrap();
+    let tmp_dir = fixture.root.join("tmp");
+    std::fs::create_dir_all(&tmp_dir).unwrap();
+    std::fs::write(tmp_dir.join(".round-five-ignore-target.txt"), "ignored\n").unwrap();
+
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/skills\r").unwrap();
+    let skills = wait_for(&mut pty, "round-five-catalog");
+    assert!(skills.contains("A catalog fixture"), "skills row shows description: {skills:?}");
+    assert!(skills.contains(".agents/skills/round-five-catalog/SKILL.md"), "skills row shows project path: {skills:?}");
+
+    pty.write("\r").unwrap();
+    let prefilled = wait_for(&mut pty, "/round-five-catalog");
+    assert!(prefilled.contains("Quick Start"), "Enter returns to workspace instead of invoking: {prefilled:?}");
+    assert!(prefilled.contains("/round-five-catalog"), "Enter prefills skill invocation: {prefilled:?}");
+    assert!(!prefilled.contains("Skill catalog fixture instructions"), "prefill does not invoke skill: {prefilled:?}");
+
+    clear_composer(&mut pty);
+    pty.write("/round-five-cat").unwrap();
+    let completion = wait_for(&mut pty, "/round-five-catalog");
+    assert!(completion.contains("Commands"), "slash popup shows skill completion: {completion:?}");
+    pty.write("\t").unwrap();
+    let inserted = wait_for(&mut pty, "/round-five-catalog");
+    assert!(inserted.contains("/round-five-catalog"), "Tab inserts the completed skill: {inserted:?}");
+    assert!(!inserted.contains("Commands"), "slash completion popup closes after Tab: {inserted:?}");
+
+    clear_composer(&mut pty);
+    pty.write("@tmp/.round-five-ignore-tar").unwrap();
+    let file_popup = wait_for(&mut pty, "tmp/.round-five-ignore-target.txt");
+    assert!(file_popup.contains("Files"), "hidden ignored file appears in file completion: {file_popup:?}");
+    pty.write("\t").unwrap();
+    pty.read_for(Duration::from_millis(250));
+    pty.write("x").unwrap();
+    let accepted = wait_for(&mut pty, "tmp/.round-five-ignore-target.txt");
+    assert!(!accepted.contains("Files"), "file completion popup closes after Tab: {accepted:?}");
+    assert!(accepted.contains("tmp/.round-five-ignore-target.txt"), "Tab accepts the ignored hidden file path: {accepted:?}");
 }

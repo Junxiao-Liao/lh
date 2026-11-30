@@ -13,6 +13,7 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HelpTopic {
     Main,
+    Help,
     Resume,
     Install,
     List,
@@ -228,6 +229,7 @@ fn parse_help(args: &[String]) -> Result<CliCommand, CliParseError> {
         return Ok(CliCommand::Help(HelpTopic::Main));
     };
     match topic {
+        "-h" | "--help" | "help" => Ok(CliCommand::Help(HelpTopic::Help)),
         "resume" => Ok(CliCommand::Help(HelpTopic::Resume)),
         "install" => Ok(CliCommand::Help(HelpTopic::Install)),
         "list" => Ok(CliCommand::Help(HelpTopic::List)),

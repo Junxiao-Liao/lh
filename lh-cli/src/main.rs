@@ -91,6 +91,7 @@ fn main() {
 fn error_help_topic(args: &[String]) -> HelpTopic {
     for arg in args {
         match arg.as_str() {
+            "help" => return HelpTopic::Help,
             "resume" => return HelpTopic::Resume,
             "install" => return HelpTopic::Install,
             "list" => return HelpTopic::List,
