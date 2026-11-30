@@ -165,9 +165,7 @@ pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up:
                 flow.scroll = flow.scroll.saturating_add(step);
             }
         }
-        Some(Overlay::Login(flow)) => {
-            if up { flow.move_up() } else { flow.move_down() }
-        }
+        Some(Overlay::Login(_)) => {}
         Some(Overlay::Plan(_)) => {}
         Some(Overlay::StudyOffer(offer)) => {
             if up {
@@ -176,15 +174,9 @@ pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up:
                 offer.scroll = offer.scroll.saturating_add(step);
             }
         }
-        Some(Overlay::Subtask(flow)) => {
-            if up { flow.move_up() } else { flow.move_down() }
-        }
-        Some(Overlay::Workflow(flow)) => {
-            if up { flow.move_up() } else { flow.move_down() }
-        }
-        Some(Overlay::Research(flow)) => {
-            if up { flow.move_up() } else { flow.move_down() }
-        }
+        Some(Overlay::Subtask(_)) => {}
+        Some(Overlay::Workflow(_)) => {}
+        Some(Overlay::Research(_)) => {}
         None => {}
     }
     Vec::new()
@@ -246,6 +238,10 @@ pub fn set_overlay_list_scroll(state: &mut AppState, offset: usize) {
         Some(Overlay::Tree(tree)) => tree.set_scroll(offset),
         Some(Overlay::Plan(editor)) => editor.set_scroll(offset),
         Some(Overlay::SessionPicker(picker)) => picker.set_scroll(offset),
+        Some(Overlay::Login(flow)) => flow.set_scroll(offset),
+        Some(Overlay::Subtask(flow)) => flow.set_scroll(offset),
+        Some(Overlay::Workflow(flow)) => flow.set_scroll(offset),
+        Some(Overlay::Research(flow)) => flow.set_scroll(offset),
         _ => {}
     }
 }
@@ -489,6 +485,27 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
                 let was_selected = selection.selected_position() == index;
                 selection.select_position(index);
                 activate |= was_selected;
+            }
+        }
+        HitTarget::LoginChoiceRow(index) => {
+            if let Some(Overlay::Login(flow)) = &mut state.overlay
+                && let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage
+            {
+                match form.step {
+                    crate::login::CustomProviderStep::Format => {
+                        let was_selected = form.format_selection.selected_position() == index;
+                        form.format_selection.select_position(index);
+                        flow.scroll_offset = None;
+                        activate |= was_selected;
+                    }
+                    crate::login::CustomProviderStep::AuthKind => {
+                        let was_selected = form.auth_selection.selected_position() == index;
+                        form.auth_selection.select_position(index);
+                        flow.scroll_offset = None;
+                        activate |= was_selected;
+                    }
+                    _ => activate = false,
+                }
             }
         }
         HitTarget::SubtaskRow(index) => {
@@ -1130,7 +1147,10 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             match key {
                 Key::Up => flow.move_up(),
                 Key::Down => flow.move_down(),
+                Key::PageUp => flow.move_page_up(),
+                Key::PageDown => flow.move_page_down(),
                 Key::Backspace => flow.backspace(),
+                Key::Ctrl('u') => flow.clear_input(),
                 Key::Char(character) => flow.input(&character.to_string()),
                 Key::Enter => {
                     return match flow.confirm() {
@@ -1179,7 +1199,10 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             match key {
                 Key::Up => flow.move_up(),
                 Key::Down => flow.move_down(),
+                Key::PageUp => flow.move_page_up(),
+                Key::PageDown => flow.move_page_down(),
                 Key::Backspace => flow.backspace(),
+                Key::Ctrl('u') => flow.clear_input(),
                 Key::Char(character) => flow.input(&character.to_string()),
                 Key::Enter => {
                     return match flow.confirm() {
@@ -1229,6 +1252,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Up => flow.move_up(),
                 Key::Down => flow.move_down(),
                 Key::Backspace => flow.backspace(),
+                Key::Ctrl('u') => flow.clear_input(),
                 Key::Char(character) => flow.input(&character.to_string()),
                 Key::Enter => {
                     return match flow.confirm() {
@@ -1273,12 +1297,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
         }
         Some(Overlay::Login(flow)) => {
             if is_interrupt {
-                if let LoginContinuation::ReturnToOnboarding = flow.continuation
-                    && let Some(onboarding) = state.pending_onboarding.take()
-                {
-                    state.overlay = Some(Overlay::Onboarding(Box::new(onboarding)));
-                }
-                return Vec::new();
+                return cancel_login_continuation(state, flow.continuation);
             }
             handle_login(state, flow, key, action)
         }
@@ -1720,6 +1739,7 @@ fn handle_login(
         Key::Up => flow.move_up(),
         Key::Down => flow.move_down(),
         Key::Backspace => flow.backspace(),
+        Key::Ctrl('u') => flow.clear_input(),
         Key::Char(character) => flow.input(&character.to_string()),
         Key::Enter => {
             let outcome = flow.confirm();

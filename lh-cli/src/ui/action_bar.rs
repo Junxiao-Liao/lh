@@ -125,6 +125,8 @@ fn column16(column: usize) -> u16 {
 fn key_hint_terminal_key(key: &str) -> Option<Key> {
     match key {
         "enter" => Some(Key::Enter),
+        "up" => Some(Key::Up),
+        "down" => Some(Key::Down),
         "esc" => Some(Key::Esc),
         "tab" => Some(Key::Tab),
         "backtab" => Some(Key::BackTab),

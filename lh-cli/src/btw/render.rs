@@ -1,5 +1,7 @@
 use ratatui::{
-    style::{Modifier, Style},
+    Frame,
+    layout::Rect,
+    style::Style,
     text::{Line, Span},
 };
 use rust_i18n::t;
@@ -7,78 +9,153 @@ use rust_i18n::t;
 use super::{overlay::BtwOverlay, strings};
 use crate::{
     theme::Theme,
-    transcript::wrap_line,
+    transcript::{render_markdown, wrap_line},
+    ui::viewport::{LineWindow, draw_line_window},
     ui::{
-        Callout, CalloutTone, KeyHint,
-        glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
-        render_callout,
+        HitMap, KeyHint, PanelTone, ScreenFrame, ScreenRenderMetrics, ScrollZone, ScrollbarZone,
+        box_lines, register_action_bar_keys, render_action_bar_with_hits,
+        render_screen_with_metrics,
     },
 };
 
-pub fn action_hints() -> Vec<KeyHint<'static>> {
-    vec![KeyHint {
-        key: "esc",
-        label: "close",
-    }]
+pub struct BtwOverlayRender {
+    pub screen: ScreenRenderMetrics,
 }
 
-pub fn render(overlay: &BtwOverlay, width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let inner = width.saturating_sub(2).max(12);
-    let mut lines = Vec::new();
-    lines.extend(render_callout(
-        &Callout {
-            tone: CalloutTone::Info,
-            title: None,
-            body: "Ephemeral side question (not sent to session history).",
-        },
-        width,
-        theme,
-    ));
-    lines.push(Line::default());
+fn tr(key: &str) -> String {
+    t!(key).to_string()
+}
 
-    for (index, wrapped) in wrap_line(&overlay.question, inner).into_iter().enumerate() {
-        let prefix = if index == 0 {
-            FOCUS_GUTTER
-        } else {
-            EMPTY_GUTTER
-        };
-        lines.push(Line::from(vec![
-            Span::styled(
-                prefix,
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::styled(
-                wrapped,
+pub fn draw_btw_screen(
+    frame: &mut Frame,
+    area: Rect,
+    overlay: &BtwOverlay,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+    dragging: bool,
+) -> BtwOverlayRender {
+    let hint_pairs = [
+        ("up", tr(strings::HINT_SCROLL)),
+        ("down", tr(strings::HINT_SCROLL)),
+        ("enter", tr(strings::HINT_CLOSE)),
+        ("esc", tr(strings::HINT_CLOSE)),
+    ];
+    let hints: Vec<KeyHint> = hint_pairs
+        .iter()
+        .map(|(key, label)| KeyHint {
+            key,
+            label: label.as_str(),
+        })
+        .collect();
+    let action_bar = render_action_bar_with_hits(&hints, false, area.width as usize, theme);
+    let title = tr(strings::TITLE);
+    let metrics = render_screen_with_metrics(
+        frame,
+        area,
+        ScreenFrame {
+            breadcrumbs: &[title.as_str()],
+            right_chips: Vec::new(),
+            body: Vec::new(),
+            callout: None,
+            bottom_line: action_bar.line.clone(),
+            scroll: 0,
+        },
+        theme,
+    );
+    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+    let body = metrics.body_area;
+    if body.width == 0 || body.height == 0 {
+        return BtwOverlayRender { screen: metrics };
+    }
+    let mut lines = btw_lines(overlay, body.width as usize, theme);
+    if lines.len() > body.height as usize && body.width > 1 {
+        lines = btw_lines(overlay, body.width.saturating_sub(1) as usize, theme);
+    }
+    let window = LineWindow::new(lines);
+    draw_line_window(
+        frame,
+        body,
+        &window,
+        Some(overlay.scroll),
+        ScrollZone::OverlayPrimary,
+        ScrollbarZone::OverlayPrimary,
+        hit_map,
+        dragging,
+        theme,
+    );
+    BtwOverlayRender { screen: metrics }
+}
+
+fn btw_lines(overlay: &BtwOverlay, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    let inner_width = width.saturating_sub(4).max(1);
+    let question_lines = wrap_line(&overlay.question, inner_width)
+        .into_iter()
+        .map(|line| {
+            Line::from(Span::styled(
+                line,
                 Style::default()
                     .fg(theme.text_strong)
-                    .add_modifier(Modifier::BOLD),
-            ),
-        ]));
-    }
+                    .add_modifier(ratatui::style::Modifier::BOLD),
+            ))
+        })
+        .collect();
+    let mut lines = box_lines(
+        Some(&tr(strings::QUESTION)),
+        Some(&tr(strings::NOT_RECORDED)),
+        question_lines,
+        width,
+        false,
+        PanelTone::Default,
+        theme,
+    );
     lines.push(Line::default());
-    if overlay.pending {
-        lines.push(Line::from(Span::styled(
-            format!("{EMPTY_GUTTER}{}", t!(strings::PENDING)),
-            Style::default().fg(theme.text_muted),
-        )));
+    lines.extend(box_lines(
+        Some(&tr(strings::ANSWER)),
+        None,
+        answer_lines(overlay, inner_width, theme),
+        width,
+        true,
+        PanelTone::Default,
+        theme,
+    ));
+    lines
+}
+
+fn answer_lines(overlay: &BtwOverlay, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    if !overlay.answer.is_empty() {
+        lines.extend(
+            render_markdown(&overlay.answer, width, theme)
+                .into_iter()
+                .map(|rendered| rendered.line),
+        );
     }
     if let Some(error) = &overlay.error {
-        for wrapped in wrap_line(&t!(strings::FAILED, detail = error.as_str()), inner) {
+        if !lines.is_empty() {
+            lines.push(Line::default());
+        }
+        let failure = t!(strings::FAILED, detail = error.as_str()).to_string();
+        for line in wrap_line(&failure, width) {
             lines.push(Line::from(Span::styled(
-                format!("{EMPTY_GUTTER}{wrapped}"),
+                line,
                 Style::default().fg(theme.error),
             )));
         }
-    }
-    for line in overlay.answer.lines() {
-        for wrapped in wrap_line(line, inner) {
-            lines.push(Line::from(Span::styled(
-                format!("{EMPTY_GUTTER}{wrapped}"),
-                Style::default().fg(theme.text),
-            )));
+    } else if overlay.cancelled {
+        if !lines.is_empty() {
+            lines.push(Line::default());
         }
+        lines.push(Line::from(Span::styled(
+            tr(strings::CANCELLED),
+            Style::default().fg(theme.warning),
+        )));
+    } else if overlay.pending && overlay.answer.is_empty() {
+        lines.push(Line::from(Span::styled(
+            tr(strings::PENDING),
+            Style::default().fg(theme.text_muted),
+        )));
+    } else if lines.is_empty() {
+        lines.push(Line::default());
     }
     lines
 }

@@ -18,6 +18,7 @@ pub enum ResearchStage {
 pub struct ResearchFlow {
     pub stage: ResearchStage,
     pub message: Option<String>,
+    pub scroll_offset: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,23 +44,27 @@ impl ResearchFlow {
                     editor: Editor::new(),
                 },
                 message: None,
+                scroll_offset: None,
             };
         }
         Self {
             stage: select_depth_stage(),
             message: None,
+            scroll_offset: None,
         }
     }
 
     pub fn move_up(&mut self) {
         if let ResearchStage::SelectDepth { selection, .. } = &mut self.stage {
             selection.move_up();
+            self.scroll_offset = None;
         }
     }
 
     pub fn move_down(&mut self) {
         if let ResearchStage::SelectDepth { selection, .. } = &mut self.stage {
             selection.move_down();
+            self.scroll_offset = None;
         }
     }
 
@@ -73,6 +78,16 @@ impl ResearchFlow {
         if let ResearchStage::EnterQuestion { editor, .. } = &mut self.stage {
             editor.backspace();
         }
+    }
+
+    pub fn clear_input(&mut self) {
+        if let Some(editor) = self.active_editor_mut() {
+            editor.clear();
+        }
+    }
+
+    pub fn set_scroll(&mut self, offset: usize) {
+        self.scroll_offset = Some(offset);
     }
 
     pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
@@ -96,6 +111,7 @@ impl ResearchFlow {
                     depth,
                     editor: Editor::new(),
                 };
+                self.scroll_offset = None;
                 ResearchFlowOutcome::None
             }
             ResearchStage::EnterQuestion { depth, editor } => {
@@ -118,6 +134,7 @@ impl ResearchFlow {
             ResearchStage::EnterQuestion { .. } => {
                 self.message = None;
                 self.stage = select_depth_stage();
+                self.scroll_offset = None;
                 ResearchFlowOutcome::None
             }
         }

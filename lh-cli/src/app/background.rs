@@ -423,6 +423,7 @@ pub async fn resolve_provider_choices(
             method,
             is_login: declaration.auth.is_login(),
             configured: declaration.auth.is_none() || stored || env_set,
+            auth_is_none: declaration.auth.is_none(),
         });
     }
     choices.sort_by(|left, right| left.id.cmp(&right.id));

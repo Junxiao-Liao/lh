@@ -2302,6 +2302,7 @@ pub fn provider_choices(declarations: &[lh_core::ProviderDeclaration]) -> Vec<Pr
             method: declaration.auth.method_name().to_owned(),
             is_login: declaration.auth.is_login(),
             configured: declaration.auth.is_none(),
+            auth_is_none: declaration.auth.is_none(),
         })
         .collect();
     choices.sort_by(|left, right| left.id.cmp(&right.id));

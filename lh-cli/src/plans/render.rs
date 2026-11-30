@@ -15,14 +15,14 @@ use super::{
 use lh_core::{PlanEntry, PlanEntryPriority};
 
 use crate::{
-    login::render_inline_field,
     theme::Theme,
     transcript::{display_width, wrap_line},
     ui::viewport::{LineWindow, ViewportHit, draw_line_window},
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, glyphs, register_action_bar_keys,
-        render_action_bar_with_hits, render_screen_with_metrics, render_section_box,
+        render_action_bar_with_hits, render_input_line, render_screen_with_metrics,
+        render_section_box,
         truncate_ellipsis,
     },
 };
@@ -219,8 +219,9 @@ fn render_plan_input(
         return None;
     }
     frame.render_widget(
-        Paragraph::new(render_inline_field(
+        Paragraph::new(render_input_line(
             glyphs::FOCUS_GUTTER,
+            None,
             edit,
             false,
             area.width as usize,

@@ -3,5 +3,5 @@ mod render;
 mod strings;
 
 pub use overlay::BtwOverlay;
-pub use render::{action_hints, render};
+pub use render::{BtwOverlayRender, draw_btw_screen};
 pub use strings::EMPTY_QUESTION;

@@ -1,120 +1,435 @@
 use ratatui::{
-    style::Style,
+    Frame,
+    layout::Rect,
+    style::{Modifier, Style},
     text::{Line, Span},
+    widgets::Paragraph,
 };
+use rust_i18n::t;
 
 use super::{
     flow::{WorkflowFlow, WorkflowStage},
     strings,
 };
 use crate::{
-    login::render_inline_field,
-    render::selection_lines_windowed,
     theme::Theme,
-    ui::{Callout, CalloutTone, KeyHint, glyphs::FOCUS_GUTTER, render_callout},
+    transcript::{display_width, wrap_line},
+    ui::viewport::{LineWindow, ViewportHit, draw_line_window},
+    ui::{
+        HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
+        ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field, glyphs,
+        register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics,
+        render_section_box, truncate_ellipsis,
+    },
 };
 
-pub fn action_hints(flow: &WorkflowFlow) -> Vec<KeyHint<'static>> {
-    match &flow.stage {
-        WorkflowStage::SelectWorkflow { .. } => vec![
-            KeyHint {
-                key: "enter",
-                label: "select",
-            },
-            KeyHint {
-                key: "esc",
-                label: "close",
-            },
-        ],
-        WorkflowStage::EnterArguments { .. } => vec![
-            KeyHint {
-                key: "enter",
-                label: "run",
-            },
-            KeyHint {
-                key: "esc",
-                label: "back",
-            },
-        ],
-    }
+pub struct WorkflowOverlayRender {
+    pub input: Option<OverlayInputMetrics>,
+    pub screen: ScreenRenderMetrics,
 }
 
-pub fn footer_hint(flow: &WorkflowFlow) -> String {
-    action_hints(flow)
-        .into_iter()
-        .map(|hint| format!("{} {}", hint.key, hint.label))
-        .collect::<Vec<_>>()
-        .join("   ")
+fn tr(key: &str) -> String {
+    t!(key).to_string()
 }
 
-pub fn overlay_lines(
+pub fn draw_workflow_screen(
+    frame: &mut Frame,
+    area: Rect,
     flow: &WorkflowFlow,
-    width: usize,
-    list_budget: usize,
     theme: &Theme,
-) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
-    let mut lines = Vec::new();
-    let mut input_line = None;
+    hit_map: &mut HitMap,
+    dragging: bool,
+) -> WorkflowOverlayRender {
+    let width = area.width as usize;
+    let hint_pairs = hint_pairs(flow);
+    let hints: Vec<KeyHint> = hint_pairs
+        .iter()
+        .map(|(key, label)| KeyHint {
+            key,
+            label: label.as_str(),
+        })
+        .collect();
+    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let (step, selected_name) = match &flow.stage {
+        WorkflowStage::SelectWorkflow { .. } => (tr(strings::STEP_SELECT), None),
+        WorkflowStage::EnterArguments { file, .. } => {
+            (tr(strings::STEP_ARGUMENTS), Some(file.name.clone()))
+        }
+    };
+    let right_chips = selected_name
+        .map(|name| {
+            vec![Span::styled(
+                format!(" {name} "),
+                Style::default()
+                    .fg(theme.pill_active_fg)
+                    .bg(theme.pill_active_bg)
+                    .add_modifier(Modifier::BOLD),
+            )]
+        })
+        .unwrap_or_default();
+    let title = tr(strings::WORKFLOW_TITLE);
+    let metrics = render_screen_with_metrics(
+        frame,
+        area,
+        ScreenFrame {
+            breadcrumbs: &[title.as_str(), step.as_str()],
+            right_chips,
+            body: Vec::new(),
+            callout: None,
+            bottom_line: action_bar.line.clone(),
+            scroll: 0,
+        },
+        theme,
+    );
+    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+    let body = metrics.body_area;
+    if body.width == 0 || body.height == 0 {
+        return WorkflowOverlayRender {
+            input: None,
+            screen: metrics,
+        };
+    }
     match &flow.stage {
-        WorkflowStage::SelectWorkflow { selection, .. } => {
-            if selection.total_len() == 0 {
-                lines.extend(render_callout(
-                    &Callout {
-                        tone: CalloutTone::Info,
-                        title: None,
-                        body: &strings::empty_message(),
-                    },
-                    width,
-                    theme,
-                ));
-            } else {
-                if !selection.filter().is_empty() {
-                    lines.push(Line::from(Span::styled(
-                        format!("filter: {}_", selection.filter()),
-                        Style::default().fg(theme.text_strong),
-                    )));
-                    lines.push(Line::default());
-                }
-                lines.extend(selection_lines_windowed(selection, list_budget, theme));
-                lines.push(Line::default());
-                lines.extend(render_callout(
-                    &Callout {
-                        tone: CalloutTone::Info,
-                        title: None,
-                        body: &strings::select_hint(),
-                    },
-                    width,
-                    theme,
-                ));
+        WorkflowStage::SelectWorkflow {
+            selection,
+            files,
+            filter_editor,
+        } => {
+            let input = draw_select(
+                frame,
+                body,
+                flow,
+                selection,
+                files,
+                filter_editor,
+                theme,
+                hit_map,
+                dragging,
+            );
+            WorkflowOverlayRender {
+                input,
+                screen: metrics,
             }
         }
         WorkflowStage::EnterArguments { file, editor } => {
-            input_line = Some((lines.len(), 2));
-            lines.push(render_inline_field(
-                FOCUS_GUTTER,
-                editor,
-                false,
-                width,
-                theme,
-            ));
-            lines.push(Line::default());
-            lines.extend(render_callout(
-                &Callout {
-                    tone: CalloutTone::Info,
-                    title: None,
-                    body: &strings::args_hint(&file.name),
-                },
-                width,
-                theme,
+            let input = draw_arguments(frame, body, flow, &file.name, editor, theme);
+            WorkflowOverlayRender {
+                input,
+                screen: metrics,
+            }
+        }
+    }
+}
+
+fn hint_pairs(flow: &WorkflowFlow) -> Vec<(&'static str, String)> {
+    match &flow.stage {
+        WorkflowStage::SelectWorkflow { selection, .. } => {
+            let mut hints = vec![
+                ("up", tr(strings::HINT_CHOOSE)),
+                ("down", tr(strings::HINT_CHOOSE)),
+            ];
+            if !selection.is_empty() {
+                hints.push(("enter", tr(strings::HINT_SELECT)));
+            }
+            hints.push(("esc", tr(strings::HINT_CLOSE)));
+            hints
+        }
+        WorkflowStage::EnterArguments { .. } => vec![
+            ("enter", tr(strings::HINT_RUN)),
+            ("esc", tr(strings::HINT_BACK)),
+        ],
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_select(
+    frame: &mut Frame,
+    area: Rect,
+    flow: &WorkflowFlow,
+    selection: &crate::selection::Selection,
+    files: &[lh_core::WorkflowFile],
+    filter_editor: &crate::composer::Editor,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+    dragging: bool,
+) -> Option<OverlayInputMetrics> {
+    let search_height = if area.height >= 4 { 3 } else { 1 };
+    let input = draw_inline_field(
+        frame,
+        Rect::new(area.x, area.y, area.width, search_height),
+        &tr(strings::SEARCH_TITLE),
+        glyphs::FOCUS_GUTTER,
+        Some(&tr(strings::SEARCH_PLACEHOLDER)),
+        filter_editor,
+        false,
+        theme,
+    );
+    let notice_height = flow
+        .message
+        .as_ref()
+        .filter(|_| area.height.saturating_sub(search_height) >= 8)
+        .map(|_| 3)
+        .unwrap_or(0);
+    if notice_height > 0
+        && let Some(message) = &flow.message
+    {
+        draw_notice_box(
+            frame,
+            Rect::new(
+                area.x,
+                area.y.saturating_add(search_height),
+                area.width,
+                notice_height,
+            ),
+            message,
+            theme,
+        );
+    }
+    let hint_height = if area.height.saturating_sub(search_height + notice_height) >= 8 {
+        1
+    } else {
+        0
+    };
+    let list_y = area.y.saturating_add(search_height + notice_height);
+    let list_height = area
+        .height
+        .saturating_sub(search_height + notice_height + hint_height);
+    if list_height < 3 || area.width < 12 {
+        return input;
+    }
+    let list_area = Rect::new(area.x, list_y, area.width, list_height);
+    let (inner, _) = render_section_box(
+        frame,
+        list_area,
+        &PanelSpec {
+            title: Some(&tr(strings::LIST_TITLE)),
+            badge: None,
+            focused: true,
+            tone: PanelTone::Default,
+            fill_bg: Some(theme.surface_raised),
+        },
+        false,
+        theme,
+    );
+    if inner.width == 0 || inner.height == 0 {
+        return input;
+    }
+    if selection.is_empty() {
+        let text = if selection.total_len() == 0 {
+            strings::empty_message()
+        } else {
+            tr(strings::EMPTY_FILTERED)
+        };
+        render_wrapped_lines(frame, inner, &text, theme.text_muted, theme);
+        hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
+        return input;
+    }
+    let width = inner.width as usize;
+    let visible = selection.visible();
+    let mut lines = Vec::new();
+    let mut hits = Vec::new();
+    for (position, (file_index, _)) in visible.iter().enumerate() {
+        let Some(file) = files.get(*file_index) else {
+            continue;
+        };
+        lines.push(workflow_line(
+            file,
+            position == selection.selected_position(),
+            width,
+            theme,
+        ));
+        hits.push(ViewportHit {
+            line: position,
+            start_col: 0,
+            end_col: width,
+            target: HitTarget::WorkflowRow(position),
+        });
+    }
+    let mut window = LineWindow::new(lines);
+    window.hits = hits;
+    window.follow_line = flow
+        .scroll_offset
+        .is_none()
+        .then_some(selection.selected_position());
+    draw_line_window(
+        frame,
+        inner,
+        &window,
+        flow.scroll_offset,
+        ScrollZone::OverlayList,
+        ScrollbarZone::OverlayList,
+        hit_map,
+        dragging,
+        theme,
+    );
+    if hint_height > 0 {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_ellipsis(&strings::select_hint(), area.width as usize),
+                Style::default().fg(theme.text_muted),
+            ))),
+            Rect::new(
+                area.x,
+                area.y.saturating_add(area.height.saturating_sub(1)),
+                area.width,
+                1,
+            ),
+        );
+    }
+    input
+}
+
+fn workflow_line(
+    file: &lh_core::WorkflowFile,
+    focused: bool,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let gutter = if focused {
+        glyphs::FOCUS_GUTTER
+    } else {
+        glyphs::EMPTY_GUTTER
+    };
+    let (origin, origin_color) = match file.origin {
+        lh_core::WorkflowOrigin::Project => (tr(strings::ORIGIN_PROJECT), theme.accent),
+        lh_core::WorkflowOrigin::User => (tr(strings::ORIGIN_USER), theme.text_muted),
+        lh_core::WorkflowOrigin::Model => (tr(strings::ORIGIN_BUILTIN), theme.success),
+    };
+    let origin_text = format!(" {origin} ");
+    let name_budget = width
+        .saturating_sub(display_width(gutter) + display_width(&origin_text) + 3)
+        .max(1);
+    let mut spans = vec![
+        Span::styled(
+            gutter,
+            if focused {
+                Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            },
+        ),
+        Span::styled(
+            truncate_ellipsis(&file.name, name_budget),
+            Style::default()
+                .fg(if focused { theme.text_strong } else { theme.text })
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(" "),
+        Span::styled(
+            origin_text,
+            Style::default()
+                .fg(origin_color)
+                .bg(theme.surface)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ];
+    if focused {
+        for span in &mut spans {
+            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
+        }
+        let used: usize = spans
+            .iter()
+            .map(|span| display_width(span.content.as_ref()))
+            .sum();
+        if used < width {
+            spans.push(Span::styled(
+                " ".repeat(width - used),
+                Style::default().bg(theme.row_focus_bg),
             ));
         }
     }
-    if let Some(message) = &flow.message {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            message.clone(),
-            Style::default().fg(theme.warning),
-        )));
+    Line::from(spans)
+}
+
+fn draw_arguments(
+    frame: &mut Frame,
+    area: Rect,
+    flow: &WorkflowFlow,
+    name: &str,
+    editor: &crate::composer::Editor,
+    theme: &Theme,
+) -> Option<OverlayInputMetrics> {
+    let input_height = if area.height >= 3 { 3 } else { 1 };
+    let input = draw_inline_field(
+        frame,
+        Rect::new(area.x, area.y, area.width, input_height),
+        &tr(strings::ARGUMENTS_TITLE),
+        glyphs::FOCUS_GUTTER,
+        Some(&tr(strings::ARGUMENTS_PLACEHOLDER)),
+        editor,
+        false,
+        theme,
+    );
+    let mut y = area.y.saturating_add(input_height);
+    let mut remaining = area.height.saturating_sub(input_height);
+    if remaining >= 3
+        && let Some(message) = &flow.message
+    {
+        let warning_area = Rect::new(area.x, y, area.width, 3.min(remaining));
+        let (inner, _) = render_section_box(
+            frame,
+            warning_area,
+            &PanelSpec {
+                title: Some(&tr(strings::WARNING_TITLE)),
+                badge: None,
+                focused: false,
+                tone: PanelTone::Warning,
+                fill_bg: Some(theme.surface_raised),
+            },
+            false,
+            theme,
+        );
+        render_wrapped_lines(frame, inner, message, theme.warning, theme);
+        y = y.saturating_add(warning_area.height);
+        remaining = remaining.saturating_sub(warning_area.height);
     }
-    (lines, input_line)
+    if remaining > 0 {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_ellipsis(&strings::args_hint(name), area.width as usize),
+                Style::default().fg(theme.text_muted),
+            ))),
+            Rect::new(area.x, y, area.width, 1),
+        );
+    }
+    input
+}
+
+fn draw_notice_box(frame: &mut Frame, area: Rect, message: &str, theme: &Theme) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let (inner, _) = render_section_box(
+        frame,
+        area,
+        &PanelSpec {
+            title: Some(&tr(strings::WARNING_TITLE)),
+            badge: None,
+            focused: false,
+            tone: PanelTone::Warning,
+            fill_bg: Some(theme.surface_raised),
+        },
+        false,
+        theme,
+    );
+    render_wrapped_lines(frame, inner, message, theme.warning, theme);
+}
+
+fn render_wrapped_lines(
+    frame: &mut Frame,
+    area: Rect,
+    text: &str,
+    color: ratatui::style::Color,
+    theme: &Theme,
+) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let lines = wrap_line(text, area.width as usize)
+        .into_iter()
+        .take(area.height as usize)
+        .map(|line| Line::from(Span::styled(line, Style::default().fg(color))))
+        .collect::<Vec<_>>();
+    let _ = theme;
+    frame.render_widget(Paragraph::new(lines), area);
 }

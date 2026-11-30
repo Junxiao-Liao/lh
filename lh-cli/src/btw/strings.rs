@@ -1,3 +1,10 @@
+pub(super) const TITLE: &str = "btw.title";
+pub(super) const QUESTION: &str = "btw.question";
+pub(super) const ANSWER: &str = "btw.answer";
+pub(super) const NOT_RECORDED: &str = "btw.not_recorded";
+pub(super) const HINT_SCROLL: &str = "btw.hint_scroll";
+pub(super) const HINT_CLOSE: &str = "btw.hint_close";
 pub(super) const PENDING: &str = "btw.pending";
+pub(super) const CANCELLED: &str = "btw.cancelled";
 pub(super) const FAILED: &str = "btw.failed";
 pub const EMPTY_QUESTION: &str = "btw.empty_question";

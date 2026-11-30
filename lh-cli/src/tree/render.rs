@@ -13,7 +13,6 @@ use super::{
     types::{FlatTreeRow, RewindAction, TreeFilterMode, TreeNode, TreeRowKind},
 };
 use crate::{
-    login::render_inline_field,
     theme::Theme,
     transcript::{display_width, wrap_line},
     ui::viewport::{
@@ -22,7 +21,7 @@ use crate::{
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, glyphs, register_action_bar_keys,
-        render_action_bar_with_hits, render_chip_group_with_hits, render_screen_with_metrics,
+        render_action_bar_with_hits, render_chip_group_with_hits, render_input_line, render_screen_with_metrics,
         render_section_box, title_row_right_start, truncate_ellipsis,
     },
 };
@@ -133,7 +132,7 @@ pub fn draw_tree_screen(
     let input = if search_inner.height > 0 && search_inner.width > 0 {
         let input_width = search_inner.width as usize;
         let field = if state.search_active {
-            render_inline_field("/ ", &state.search_editor, false, input_width, theme)
+            render_input_line("/ ", None, &state.search_editor, false, input_width, theme)
         } else if query.is_empty() {
             Line::from(vec![
                 Span::styled(

@@ -6,6 +6,7 @@ pub enum WorkflowStage {
     SelectWorkflow {
         selection: Selection,
         files: Vec<WorkflowFile>,
+        filter_editor: Editor,
     },
     EnterArguments {
         file: WorkflowFile,
@@ -16,6 +17,7 @@ pub enum WorkflowStage {
 pub struct WorkflowFlow {
     pub stage: WorkflowStage,
     pub message: Option<String>,
+    pub scroll_offset: Option<usize>,
     files_backup: Vec<WorkflowFile>,
 }
 
@@ -32,8 +34,10 @@ impl WorkflowFlow {
             stage: WorkflowStage::SelectWorkflow {
                 selection,
                 files: files.clone(),
+                filter_editor: Editor::new(),
             },
             message: None,
+            scroll_offset: None,
             files_backup: files,
         }
     }
@@ -41,21 +45,41 @@ impl WorkflowFlow {
     pub fn move_up(&mut self) {
         if let WorkflowStage::SelectWorkflow { selection, .. } = &mut self.stage {
             selection.move_up();
+            self.scroll_offset = None;
         }
     }
 
     pub fn move_down(&mut self) {
         if let WorkflowStage::SelectWorkflow { selection, .. } = &mut self.stage {
             selection.move_down();
+            self.scroll_offset = None;
+        }
+    }
+
+    pub fn move_page_up(&mut self) {
+        if let WorkflowStage::SelectWorkflow { selection, .. } = &mut self.stage {
+            selection.move_page_up(8);
+            self.scroll_offset = None;
+        }
+    }
+
+    pub fn move_page_down(&mut self) {
+        if let WorkflowStage::SelectWorkflow { selection, .. } = &mut self.stage {
+            selection.move_page_down(8);
+            self.scroll_offset = None;
         }
     }
 
     pub fn input(&mut self, text: &str) {
         match &mut self.stage {
-            WorkflowStage::SelectWorkflow { selection, .. } => {
-                let mut filter = selection.filter().to_owned();
-                filter.push_str(text);
-                selection.set_filter(&filter);
+            WorkflowStage::SelectWorkflow {
+                selection,
+                filter_editor,
+                ..
+            } => {
+                filter_editor.insert(text);
+                selection.set_filter(&filter_editor.text());
+                self.scroll_offset = None;
             }
             WorkflowStage::EnterArguments { editor, .. } => {
                 editor.insert(text);
@@ -65,10 +89,14 @@ impl WorkflowFlow {
 
     pub fn backspace(&mut self) {
         match &mut self.stage {
-            WorkflowStage::SelectWorkflow { selection, .. } => {
-                let mut filter = selection.filter().to_owned();
-                filter.pop();
-                selection.set_filter(&filter);
+            WorkflowStage::SelectWorkflow {
+                selection,
+                filter_editor,
+                ..
+            } => {
+                filter_editor.backspace();
+                selection.set_filter(&filter_editor.text());
+                self.scroll_offset = None;
             }
             WorkflowStage::EnterArguments { editor, .. } => {
                 editor.backspace();
@@ -76,17 +104,43 @@ impl WorkflowFlow {
         }
     }
 
+    pub fn sync_filter(&mut self) {
+        if let WorkflowStage::SelectWorkflow {
+            selection,
+            filter_editor,
+            ..
+        } = &mut self.stage
+        {
+            let text = filter_editor.text();
+            if selection.filter() != text {
+                selection.set_filter(&text);
+                self.scroll_offset = None;
+            }
+        }
+    }
+
+    pub fn clear_input(&mut self) {
+        if let Some(editor) = self.active_editor_mut() {
+            editor.clear();
+        }
+        self.sync_filter();
+    }
+
     pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
         match &mut self.stage {
+            WorkflowStage::SelectWorkflow { filter_editor, .. } => Some(filter_editor),
             WorkflowStage::EnterArguments { editor, .. } => Some(editor),
-            _ => None,
         }
+    }
+
+    pub fn set_scroll(&mut self, offset: usize) {
+        self.scroll_offset = Some(offset);
     }
 
     pub fn confirm(&mut self) -> WorkflowOutcome {
         self.message = None;
         match &mut self.stage {
-            WorkflowStage::SelectWorkflow { selection, files } => {
+            WorkflowStage::SelectWorkflow { selection, files, .. } => {
                 let Some(index) = selection.selected_index() else {
                     return WorkflowOutcome::None;
                 };
@@ -97,6 +151,7 @@ impl WorkflowFlow {
                     file: file.clone(),
                     editor: Editor::new(),
                 };
+                self.scroll_offset = None;
                 WorkflowOutcome::None
             }
             WorkflowStage::EnterArguments { file, editor } => WorkflowOutcome::Launch {
@@ -114,7 +169,9 @@ impl WorkflowFlow {
                 self.stage = WorkflowStage::SelectWorkflow {
                     selection: build_workflow_selection(&self.files_backup),
                     files: self.files_backup.clone(),
+                    filter_editor: Editor::new(),
                 };
+                self.scroll_offset = None;
                 WorkflowOutcome::None
             }
         }

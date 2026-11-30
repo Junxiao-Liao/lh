@@ -8,7 +8,9 @@ use crate::{
 
 use super::custom_provider::{CustomProviderForm, CustomProviderSpec};
 
-pub const ADD_CUSTOM_PROVIDER_ROW: &str = "+ Add custom provider (interactive, no code)";
+pub fn add_custom_provider_row() -> String {
+    rust_i18n::t!(super::strings::ADD_CUSTOM_PROVIDER).to_string()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoginContinuation {
@@ -27,6 +29,7 @@ pub struct ProviderChoice {
     pub method: String,
     pub is_login: bool,
     pub configured: bool,
+    pub auth_is_none: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -64,6 +67,7 @@ pub struct LoginFlow {
     pub logout: bool,
     pub continuation: LoginContinuation,
     pub direct_from_onboarding: bool,
+    pub scroll_offset: Option<usize>,
     choices_backup: Vec<ProviderChoice>,
 }
 
@@ -89,22 +93,35 @@ impl LoginFlow {
             logout,
             continuation,
             direct_from_onboarding: false,
+            scroll_offset: None,
             choices_backup: providers,
         }
     }
 
     pub fn move_up(&mut self) {
         match &mut self.stage {
-            LoginStage::SelectProvider { selection, .. } => selection.move_up(),
-            LoginStage::CustomProvider(form) => form.move_up(),
+            LoginStage::SelectProvider { selection, .. } => {
+                selection.move_up();
+                self.scroll_offset = None;
+            }
+            LoginStage::CustomProvider(form) => {
+                form.move_up();
+                self.scroll_offset = None;
+            }
             _ => {}
         }
     }
 
     pub fn move_down(&mut self) {
         match &mut self.stage {
-            LoginStage::SelectProvider { selection, .. } => selection.move_down(),
-            LoginStage::CustomProvider(form) => form.move_down(),
+            LoginStage::SelectProvider { selection, .. } => {
+                selection.move_down();
+                self.scroll_offset = None;
+            }
+            LoginStage::CustomProvider(form) => {
+                form.move_down();
+                self.scroll_offset = None;
+            }
             _ => {}
         }
     }
@@ -119,6 +136,7 @@ impl LoginFlow {
                 };
                 if !self.logout && index == choices.len() {
                     self.stage = LoginStage::CustomProvider(Box::default());
+                    self.scroll_offset = None;
                     return LoginOutcome::None;
                 }
                 let Some(choice) = choices.get(index) else {
@@ -130,6 +148,10 @@ impl LoginFlow {
                         method: choice.method.clone(),
                     };
                 }
+                if choice.auth_is_none {
+                    self.message = Some(rust_i18n::t!(super::strings::AUTH_NOT_REQUIRED, provider = choice.id.as_str()).to_string());
+                    return LoginOutcome::None;
+                }
                 if choice.is_login {
                     return LoginOutcome::BeginSubscription {
                         provider_id: choice.id.clone(),
@@ -140,6 +162,7 @@ impl LoginFlow {
                     provider_id: choice.id.clone(),
                     editor: Editor::new(),
                 };
+                self.scroll_offset = None;
                 LoginOutcome::None
             }
             LoginStage::EnterCredential {
@@ -148,7 +171,7 @@ impl LoginFlow {
             } => {
                 let key = editor.text().trim().to_owned();
                 if key.is_empty() {
-                    self.message = Some("API key cannot be empty".to_owned());
+                    self.message = Some(rust_i18n::t!(super::strings::ERROR_EMPTY_KEY).to_string());
                     self.message_is_error = true;
                     return LoginOutcome::None;
                 }
@@ -158,10 +181,14 @@ impl LoginFlow {
                 }
             }
             LoginStage::Subscription { .. } => LoginOutcome::None,
-            LoginStage::CustomProvider(form) => match form.advance() {
-                Some(spec) => LoginOutcome::CreateCustomProvider(spec),
-                None => LoginOutcome::None,
-            },
+            LoginStage::CustomProvider(form) => {
+                let outcome = match form.advance() {
+                    Some(spec) => LoginOutcome::CreateCustomProvider(spec),
+                    None => LoginOutcome::None,
+                };
+                self.scroll_offset = None;
+                outcome
+            }
         }
     }
 
@@ -209,8 +236,23 @@ impl LoginFlow {
             ..
         } = &mut self.stage
         {
-            selection.set_filter(&filter_editor.text());
+            let text = filter_editor.text();
+            if selection.filter() != text {
+                selection.set_filter(&text);
+                self.scroll_offset = None;
+            }
         }
+    }
+
+    pub fn clear_input(&mut self) {
+        if let Some(editor) = self.active_editor_mut() {
+            editor.clear();
+        }
+        self.sync_filter();
+    }
+
+    pub fn set_scroll(&mut self, offset: usize) {
+        self.scroll_offset = Some(offset);
     }
 
     pub fn active_editor(&self) -> Option<&Editor> {
@@ -254,6 +296,7 @@ impl LoginFlow {
                         choices: self.choices_backup.clone(),
                         filter_editor: Editor::new(),
                     };
+                    self.scroll_offset = None;
                 }
                 LoginOutcome::None
             }
@@ -268,6 +311,7 @@ impl LoginFlow {
                     choices: self.choices_backup.clone(),
                     filter_editor: Editor::new(),
                 };
+                self.scroll_offset = None;
                 LoginOutcome::None
             }
         }
@@ -287,7 +331,7 @@ fn build_provider_selection(providers: &[ProviderChoice], logout: bool) -> Selec
         })
         .collect();
     if !logout {
-        labels.push(ADD_CUSTOM_PROVIDER_ROW.to_owned());
+        labels.push(add_custom_provider_row());
     }
     Selection::new(labels)
 }

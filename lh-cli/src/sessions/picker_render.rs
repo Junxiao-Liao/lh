@@ -12,14 +12,14 @@ use super::{
     strings,
 };
 use crate::{
-    login::render_inline_field,
     theme::Theme,
     transcript::display_width,
     ui::viewport::{LineWindow, ViewportHit, draw_line_window},
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, glyphs, register_action_bar_keys,
-        render_action_bar_with_hits, render_screen_with_metrics, render_section_box,
+        render_action_bar_with_hits, render_input_line, render_screen_with_metrics,
+        render_section_box,
         truncate_ellipsis,
     },
 };
@@ -130,8 +130,9 @@ fn draw_search(
     let line = if picker.search_editor.text().is_empty() {
         empty_search_field(theme)
     } else {
-        render_inline_field(
+        render_input_line(
             "/ ",
+            None,
             &picker.search_editor,
             false,
             inner.width as usize,

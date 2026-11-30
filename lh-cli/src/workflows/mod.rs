@@ -3,4 +3,4 @@ mod render;
 mod strings;
 
 pub use flow::{WorkflowFlow, WorkflowOutcome, WorkflowStage};
-pub use render::{action_hints, footer_hint, overlay_lines};
+pub use render::{WorkflowOverlayRender, draw_workflow_screen};

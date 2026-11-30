@@ -6,6 +6,7 @@ pub enum SubtaskStage {
     SelectAgent {
         selection: Selection,
         agents: Vec<CatalogEntry>,
+        filter_editor: Editor,
     },
     EnterTask {
         backend: String,
@@ -17,6 +18,7 @@ pub enum SubtaskStage {
 pub struct SubtaskFlow {
     pub stage: SubtaskStage,
     pub message: Option<String>,
+    pub scroll_offset: Option<usize>,
     agents_backup: Vec<CatalogEntry>,
 }
 
@@ -37,8 +39,10 @@ impl SubtaskFlow {
             stage: SubtaskStage::SelectAgent {
                 selection,
                 agents: agents.clone(),
+                filter_editor: Editor::new(),
             },
             message: None,
+            scroll_offset: None,
             agents_backup: agents,
         }
     }
@@ -46,21 +50,41 @@ impl SubtaskFlow {
     pub fn move_up(&mut self) {
         if let SubtaskStage::SelectAgent { selection, .. } = &mut self.stage {
             selection.move_up();
+            self.scroll_offset = None;
         }
     }
 
     pub fn move_down(&mut self) {
         if let SubtaskStage::SelectAgent { selection, .. } = &mut self.stage {
             selection.move_down();
+            self.scroll_offset = None;
+        }
+    }
+
+    pub fn move_page_up(&mut self) {
+        if let SubtaskStage::SelectAgent { selection, .. } = &mut self.stage {
+            selection.move_page_up(8);
+            self.scroll_offset = None;
+        }
+    }
+
+    pub fn move_page_down(&mut self) {
+        if let SubtaskStage::SelectAgent { selection, .. } = &mut self.stage {
+            selection.move_page_down(8);
+            self.scroll_offset = None;
         }
     }
 
     pub fn input(&mut self, text: &str) {
         match &mut self.stage {
-            SubtaskStage::SelectAgent { selection, .. } => {
-                let mut filter = selection.filter().to_owned();
-                filter.push_str(text);
-                selection.set_filter(&filter);
+            SubtaskStage::SelectAgent {
+                selection,
+                filter_editor,
+                ..
+            } => {
+                filter_editor.insert(text);
+                selection.set_filter(&filter_editor.text());
+                self.scroll_offset = None;
             }
             SubtaskStage::EnterTask { editor, .. } => {
                 editor.insert(text);
@@ -70,10 +94,14 @@ impl SubtaskFlow {
 
     pub fn backspace(&mut self) {
         match &mut self.stage {
-            SubtaskStage::SelectAgent { selection, .. } => {
-                let mut filter = selection.filter().to_owned();
-                filter.pop();
-                selection.set_filter(&filter);
+            SubtaskStage::SelectAgent {
+                selection,
+                filter_editor,
+                ..
+            } => {
+                filter_editor.backspace();
+                selection.set_filter(&filter_editor.text());
+                self.scroll_offset = None;
             }
             SubtaskStage::EnterTask { editor, .. } => {
                 editor.backspace();
@@ -81,17 +109,43 @@ impl SubtaskFlow {
         }
     }
 
+    pub fn sync_filter(&mut self) {
+        if let SubtaskStage::SelectAgent {
+            selection,
+            filter_editor,
+            ..
+        } = &mut self.stage
+        {
+            let text = filter_editor.text();
+            if selection.filter() != text {
+                selection.set_filter(&text);
+                self.scroll_offset = None;
+            }
+        }
+    }
+
+    pub fn clear_input(&mut self) {
+        if let Some(editor) = self.active_editor_mut() {
+            editor.clear();
+        }
+        self.sync_filter();
+    }
+
     pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
         match &mut self.stage {
+            SubtaskStage::SelectAgent { filter_editor, .. } => Some(filter_editor),
             SubtaskStage::EnterTask { editor, .. } => Some(editor),
-            _ => None,
         }
+    }
+
+    pub fn set_scroll(&mut self, offset: usize) {
+        self.scroll_offset = Some(offset);
     }
 
     pub fn confirm(&mut self) -> SubtaskOutcome {
         self.message = None;
         match &mut self.stage {
-            SubtaskStage::SelectAgent { selection, agents } => {
+            SubtaskStage::SelectAgent { selection, agents, .. } => {
                 let Some(index) = selection.selected_index() else {
                     return SubtaskOutcome::None;
                 };
@@ -107,6 +161,7 @@ impl SubtaskFlow {
                     agent: agent.name.clone(),
                     editor: Editor::new(),
                 };
+                self.scroll_offset = None;
                 SubtaskOutcome::None
             }
             SubtaskStage::EnterTask {
@@ -136,7 +191,9 @@ impl SubtaskFlow {
                 self.stage = SubtaskStage::SelectAgent {
                     selection: build_agent_selection(&self.agents_backup),
                     agents: self.agents_backup.clone(),
+                    filter_editor: Editor::new(),
                 };
+                self.scroll_offset = None;
                 SubtaskOutcome::None
             }
         }

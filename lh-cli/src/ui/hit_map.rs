@@ -57,6 +57,7 @@ pub enum HitTarget {
     PlanRow(usize),
     PlanStatusToggle(usize),
     LoginRow(usize),
+    LoginChoiceRow(usize),
     SubtaskRow(usize),
     WorkflowRow(usize),
     ResearchRow(usize),

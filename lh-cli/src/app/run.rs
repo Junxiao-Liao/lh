@@ -135,7 +135,7 @@ pub async fn run<B: Backend>(
                     Some(ScrollZone::CompletionMenu) => Some(ScrollbarZone::CompletionMenu),
                     Some(ScrollZone::OverlayList) => Some(ScrollbarZone::OverlayList),
                     Some(ScrollZone::OverlayPrimary)
-                        if matches!(state.overlay, Some(Overlay::Skills(_))) =>
+                        if matches!(state.overlay, Some(Overlay::Skills(_) | Overlay::Btw(_))) =>
                     {
                         Some(ScrollbarZone::OverlayPrimary)
                     }

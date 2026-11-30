@@ -3,27 +3,15 @@ use std::path::{Path, PathBuf};
 use crate::{composer::Editor, selection::Selection};
 
 pub const WIRE_FORMATS: &[(&str, &str)] = &[
-    (
-        "chat-completions",
-        "OpenAI Chat Completions (/chat/completions) - DeepSeek, Groq, Ollama, vLLM, OpenRouter",
-    ),
-    (
-        "responses",
-        "OpenAI Responses API (/responses) - OpenAI & compatible gateways",
-    ),
-    (
-        "messages",
-        "Anthropic Messages API (/messages) - Claude & compatible proxies",
-    ),
-    (
-        "gemini",
-        "Google Gemini API (/models/<id>:generateContent)",
-    ),
+    ("chat-completions", super::strings::WIRE_FORMAT_CHAT_COMPLETIONS),
+    ("responses", super::strings::WIRE_FORMAT_RESPONSES),
+    ("messages", super::strings::WIRE_FORMAT_MESSAGES),
+    ("gemini", super::strings::WIRE_FORMAT_GEMINI),
 ];
 
 pub const AUTH_KINDS: &[(&str, &str)] = &[
-    ("api-key", "API key (stored in lh credentials or env var)"),
-    ("none", "No authentication (local servers like Ollama or vLLM)"),
+    ("api-key", super::strings::AUTH_KIND_API_KEY),
+    ("none", super::strings::AUTH_KIND_NONE),
 ];
 
 #[derive(Clone, Debug)]
@@ -79,11 +67,11 @@ impl CustomProviderForm {
     pub fn new() -> Self {
         let format_labels = WIRE_FORMATS
             .iter()
-            .map(|(id, desc)| format!("{id} - {desc}"))
+            .map(|(id, desc)| format!("{id} - {}", rust_i18n::t!(*desc)))
             .collect();
         let auth_labels = AUTH_KINDS
             .iter()
-            .map(|(id, desc)| format!("{id} - {desc}"))
+            .map(|(id, desc)| format!("{id} - {}", rust_i18n::t!(*desc)))
             .collect();
         Self {
             step: CustomProviderStep::Id,
@@ -209,7 +197,7 @@ impl CustomProviderForm {
             CustomProviderStep::BaseUrl => {
                 let url = self.base_url.text().trim().to_owned();
                 if !url.starts_with("http://") && !url.starts_with("https://") {
-                    self.error = Some("Base URL must start with http:// or https://".to_owned());
+                    self.error = Some(rust_i18n::t!(super::strings::ERROR_BASE_URL).to_string());
                     return None;
                 }
                 self.base_url.set_text(url.trim_end_matches('/'));
@@ -278,16 +266,13 @@ impl CustomProviderForm {
 
 pub fn validate_provider_id(id: &str) -> Result<(), String> {
     if id.is_empty() {
-        return Err("Provider ID cannot be empty (example: deepseek, ollama, my-proxy)".to_owned());
+        return Err(rust_i18n::t!(super::strings::ERROR_PROVIDER_ID_EMPTY).to_string());
     }
     let valid = id
         .bytes()
         .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'));
     if !valid || !id.as_bytes()[0].is_ascii_alphanumeric() {
-        return Err(
-            "Provider ID must start with a letter or digit and use only a-z, 0-9, '-' or '_'"
-                .to_owned(),
-        );
+        return Err(rust_i18n::t!(super::strings::ERROR_PROVIDER_ID_INVALID).to_string());
     }
     Ok(())
 }

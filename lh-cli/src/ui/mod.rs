@@ -2,6 +2,7 @@ mod action_bar;
 mod hit_map;
 mod callout;
 pub mod glyphs;
+mod inline_field;
 mod kv_rows;
 mod nav_buttons;
 mod panel;
@@ -17,6 +18,7 @@ pub use action_bar::{
 };
 pub use callout::{Callout, CalloutTone, render_callout};
 pub use hit_map::{HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarZone};
+pub use inline_field::{draw_inline_field, render_input_line};
 pub use kv_rows::{KvRow, render_kv_row, render_section_header, render_section_header_wide};
 pub use nav_buttons::{NavBarSpec, NavButton, RenderedNavBar, render_nav_bar, render_nav_bar_with_hits};
 pub use panel::{PanelSpec, PanelTone, box_lines, render_panel, render_section_box};

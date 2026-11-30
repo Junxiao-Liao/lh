@@ -1,100 +1,347 @@
 use ratatui::{
-    style::Style,
+    Frame,
+    layout::Rect,
+    style::{Modifier, Style},
     text::{Line, Span},
+    widgets::Paragraph,
 };
+use rust_i18n::t;
 
 use super::{
     flow::{ResearchFlow, ResearchStage},
     strings,
 };
 use crate::{
-    login::render_inline_field,
-    render::selection_lines,
     theme::Theme,
-    ui::{Callout, CalloutTone, KeyHint, glyphs::FOCUS_GUTTER, render_callout},
+    transcript::{display_width, wrap_line},
+    ui::viewport::{LineWindow, ViewportHit, draw_line_window},
+    ui::{
+        HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
+        ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field, glyphs,
+        register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics,
+        render_section_box, truncate_ellipsis,
+    },
 };
 
-pub fn action_hints(flow: &ResearchFlow) -> Vec<KeyHint<'static>> {
+pub struct ResearchOverlayRender {
+    pub input: Option<OverlayInputMetrics>,
+    pub screen: ScreenRenderMetrics,
+}
+
+fn tr(key: &str) -> String {
+    t!(key).to_string()
+}
+
+fn tr_replace(key: &str, replacements: &[(&str, String)]) -> String {
+    let mut text = tr(key);
+    for (token, value) in replacements {
+        text = text.replace(token, value);
+    }
+    text
+}
+
+pub fn draw_research_screen(
+    frame: &mut Frame,
+    area: Rect,
+    flow: &ResearchFlow,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+    dragging: bool,
+) -> ResearchOverlayRender {
+    let width = area.width as usize;
+    let hint_pairs = hint_pairs(flow);
+    let hints: Vec<KeyHint> = hint_pairs
+        .iter()
+        .map(|(key, label)| KeyHint {
+            key,
+            label: label.as_str(),
+        })
+        .collect();
+    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let (step, selected_depth) = match &flow.stage {
+        ResearchStage::SelectDepth { .. } => (tr(strings::STEP_DEPTH), None),
+        ResearchStage::EnterQuestion { depth, .. } => {
+            (tr(strings::STEP_QUESTION), Some(depth.as_str()))
+        }
+    };
+    let right_chips = selected_depth
+        .map(|depth| {
+            vec![Span::styled(
+                format!(" {depth} "),
+                Style::default()
+                    .fg(theme.pill_active_fg)
+                    .bg(theme.pill_active_bg)
+                    .add_modifier(Modifier::BOLD),
+            )]
+        })
+        .unwrap_or_default();
+    let title = tr(strings::RESEARCH_TITLE);
+    let metrics = render_screen_with_metrics(
+        frame,
+        area,
+        ScreenFrame {
+            breadcrumbs: &[title.as_str(), step.as_str()],
+            right_chips,
+            body: Vec::new(),
+            callout: None,
+            bottom_line: action_bar.line.clone(),
+            scroll: 0,
+        },
+        theme,
+    );
+    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+
+    let body = metrics.body_area;
+    if body.width == 0 || body.height == 0 {
+        return ResearchOverlayRender {
+            input: None,
+            screen: metrics,
+        };
+    }
     match &flow.stage {
-        ResearchStage::SelectDepth { .. } => vec![
-            KeyHint {
-                key: "enter",
-                label: "select",
-            },
-            KeyHint {
-                key: "esc",
-                label: "close",
-            },
-        ],
+        ResearchStage::SelectDepth { selection, depths } => {
+            let hint_height = if body.height >= 8 { 2 } else { 0 };
+            let list_height = body.height.saturating_sub(hint_height);
+            draw_depths(
+                frame,
+                Rect::new(body.x, body.y, body.width, list_height),
+                flow,
+                selection.selected_position(),
+                depths,
+                theme,
+                hit_map,
+                dragging,
+            );
+            if hint_height > 0 {
+                frame.render_widget(
+                    Paragraph::new(Line::from(Span::styled(
+                        truncate_ellipsis(&strings::select_depth_hint(), body.width as usize),
+                        Style::default().fg(theme.text_muted),
+                    ))),
+                    Rect::new(
+                        body.x,
+                        body.y.saturating_add(body.height.saturating_sub(1)),
+                        body.width,
+                        1,
+                    ),
+                );
+            }
+            ResearchOverlayRender {
+                input: None,
+                screen: metrics,
+            }
+        }
+        ResearchStage::EnterQuestion { editor, .. } => {
+            let input = draw_question(frame, body, flow, editor, theme);
+            ResearchOverlayRender {
+                input,
+                screen: metrics,
+            }
+        }
+    }
+}
+
+fn hint_pairs(flow: &ResearchFlow) -> Vec<(&'static str, String)> {
+    match &flow.stage {
+        ResearchStage::SelectDepth { depths, .. } => {
+            let mut hints = vec![
+                ("up", tr(strings::HINT_CHOOSE)),
+                ("down", tr(strings::HINT_CHOOSE)),
+            ];
+            if !depths.is_empty() {
+                hints.push(("enter", tr(strings::HINT_SELECT)));
+            }
+            hints.push(("esc", tr(strings::HINT_CLOSE)));
+            hints
+        }
         ResearchStage::EnterQuestion { .. } => vec![
-            KeyHint {
-                key: "enter",
-                label: "start",
-            },
-            KeyHint {
-                key: "esc",
-                label: "back",
-            },
+            ("enter", tr(strings::HINT_START)),
+            ("esc", tr(strings::HINT_BACK)),
         ],
     }
 }
 
-pub fn footer_hint(flow: &ResearchFlow) -> String {
-    action_hints(flow)
-        .into_iter()
-        .map(|hint| format!("{} {}", hint.key, hint.label))
-        .collect::<Vec<_>>()
-        .join("   ")
+#[allow(clippy::too_many_arguments)]
+fn draw_depths(
+    frame: &mut Frame,
+    area: Rect,
+    flow: &ResearchFlow,
+    selected: usize,
+    depths: &[lh_core::ResearchDepth],
+    theme: &Theme,
+    hit_map: &mut HitMap,
+    dragging: bool,
+) {
+    if area.height < 3 || area.width < 12 {
+        return;
+    }
+    let (inner, _) = render_section_box(
+        frame,
+        area,
+        &PanelSpec {
+            title: Some(&tr(strings::DEPTHS_TITLE)),
+            badge: None,
+            focused: true,
+            tone: PanelTone::Default,
+            fill_bg: Some(theme.surface_raised),
+        },
+        false,
+        theme,
+    );
+    if inner.width == 0 || inner.height == 0 {
+        return;
+    }
+    let width = inner.width as usize;
+    let mut lines = Vec::new();
+    let mut hits = Vec::new();
+    for (index, depth) in depths.iter().enumerate() {
+        lines.push(depth_line(*depth, index == selected, width, theme));
+        hits.push(ViewportHit {
+            line: index,
+            start_col: 0,
+            end_col: width,
+            target: HitTarget::ResearchRow(index),
+        });
+    }
+    let mut window = LineWindow::new(lines);
+    window.hits = hits;
+    window.follow_line = flow.scroll_offset.is_none().then_some(selected);
+    draw_line_window(
+        frame,
+        inner,
+        &window,
+        flow.scroll_offset,
+        ScrollZone::OverlayList,
+        ScrollbarZone::OverlayList,
+        hit_map,
+        dragging,
+        theme,
+    );
 }
 
-pub fn overlay_lines(
-    flow: &ResearchFlow,
+fn depth_line(
+    depth: lh_core::ResearchDepth,
+    focused: bool,
     width: usize,
     theme: &Theme,
-) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
-    let mut lines = Vec::new();
-    let mut input_line = None;
-    match &flow.stage {
-        ResearchStage::SelectDepth { selection, .. } => {
-            lines.extend(selection_lines(selection, theme));
-            lines.push(Line::default());
-            lines.extend(render_callout(
-                &Callout {
-                    tone: CalloutTone::Info,
-                    title: None,
-                    body: &strings::select_depth_hint(),
-                },
-                width,
-                theme,
-            ));
+) -> Line<'static> {
+    let profile = lh_core::DepthProfile::for_depth(depth);
+    let name_width = (width / 4).clamp(6, 12);
+    let shape_width = (width / 3).clamp(8, 20);
+    let name = truncate_ellipsis(depth.as_str(), name_width);
+    let shape = truncate_ellipsis(profile.output_shape, shape_width);
+    let budget = tr_replace(
+        strings::ROUNDS_TOKENS,
+        &[
+            ("%{rounds}", profile.max_rounds.to_string()),
+            ("%{tokens}", profile.token_budget.to_string()),
+        ],
+    );
+    let gutter = if focused {
+        glyphs::FOCUS_GUTTER
+    } else {
+        glyphs::EMPTY_GUTTER
+    };
+    let mut spans = vec![
+        Span::styled(
+            gutter,
+            if focused {
+                Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            },
+        ),
+        Span::styled(
+            format!("{name:<name_width$}"),
+            Style::default()
+                .fg(if focused { theme.text_strong } else { theme.accent })
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("{shape:<shape_width$}"),
+            Style::default().fg(theme.text_muted),
+        ),
+        Span::styled(
+            truncate_ellipsis(&budget, width.saturating_sub(name_width + shape_width + 4).max(1)),
+            Style::default().fg(theme.text_faint),
+        ),
+    ];
+    if focused {
+        for span in &mut spans {
+            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
         }
-        ResearchStage::EnterQuestion { depth, editor } => {
-            input_line = Some((lines.len(), 2));
-            lines.push(render_inline_field(
-                FOCUS_GUTTER,
-                editor,
-                false,
-                width,
-                theme,
-            ));
-            lines.push(Line::default());
-            lines.extend(render_callout(
-                &Callout {
-                    tone: CalloutTone::Info,
-                    title: None,
-                    body: &strings::question_hint(depth.as_str()),
-                },
-                width,
-                theme,
+        let used: usize = spans
+            .iter()
+            .map(|span| display_width(span.content.as_ref()))
+            .sum();
+        if used < width {
+            spans.push(Span::styled(
+                " ".repeat(width - used),
+                Style::default().bg(theme.row_focus_bg),
             ));
         }
     }
-    if let Some(message) = &flow.message {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            message.clone(),
-            Style::default().fg(theme.warning),
-        )));
+    Line::from(spans)
+}
+
+fn draw_question(
+    frame: &mut Frame,
+    area: Rect,
+    flow: &ResearchFlow,
+    editor: &crate::composer::Editor,
+    theme: &Theme,
+) -> Option<OverlayInputMetrics> {
+    let input_height = if area.height >= 3 { 3 } else { 1 };
+    let input = draw_inline_field(
+        frame,
+        Rect::new(area.x, area.y, area.width, input_height),
+        &tr(strings::QUESTION_TITLE),
+        glyphs::FOCUS_GUTTER,
+        Some(&tr(strings::QUESTION_PLACEHOLDER)),
+        editor,
+        false,
+        theme,
+    );
+    let mut y = area.y.saturating_add(input_height);
+    let mut remaining = area.height.saturating_sub(input_height);
+    if remaining >= 3
+        && let Some(message) = &flow.message
+    {
+        let warning_area = Rect::new(area.x, y, area.width, 3.min(remaining));
+        let (inner, _) = render_section_box(
+            frame,
+            warning_area,
+            &PanelSpec {
+                title: Some(&tr(strings::WARNING_TITLE)),
+                badge: None,
+                focused: false,
+                tone: PanelTone::Warning,
+                fill_bg: Some(theme.surface_raised),
+            },
+            false,
+            theme,
+        );
+        let text = wrap_line(message, inner.width as usize)
+            .into_iter()
+            .take(inner.height as usize)
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.warning))))
+            .collect::<Vec<_>>();
+        frame.render_widget(Paragraph::new(text), inner);
+        y = y.saturating_add(warning_area.height);
+        remaining = remaining.saturating_sub(warning_area.height);
     }
-    (lines, input_line)
+    if remaining > 1 {
+        let hint = strings::question_hint(match &flow.stage {
+            ResearchStage::EnterQuestion { depth, .. } => depth.as_str(),
+            _ => "",
+        });
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_ellipsis(&hint, area.width as usize),
+                Style::default().fg(theme.text_muted),
+            ))),
+            Rect::new(area.x, y, area.width, 1),
+        );
+    }
+    input
 }
