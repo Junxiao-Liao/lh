@@ -63,6 +63,7 @@ pub struct Handles {
     pub shared_configuration: SharedConfiguration,
     pub extension_config_keys: Vec<String>,
     pub loaded_extensions: Vec<crate::config::ExtensionSummary>,
+    pub file_completion_job: Option<tokio_util::sync::CancellationToken>,
 }
 
 impl Handles {
@@ -426,6 +427,7 @@ pub async fn initialize(
         home: home.clone(),
         current_dir: start,
         skills,
+        file_completion_request_id: 0,
     };
 
     let project_grants = bootstrap::open_project_grants(project.clone());
@@ -452,6 +454,7 @@ pub async fn initialize(
         shared_configuration,
         extension_config_keys,
         loaded_extensions,
+        file_completion_job: None,
     };
     Ok((state, handles))
 }

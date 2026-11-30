@@ -786,12 +786,28 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             }
             _ => Vec::new(),
         },
-        EngineMessage::FilesLoaded(files) => {
-            if let Some(session) = state.active_session_mut()
-                && let Some(trigger) = detect_trigger(&session.composer)
-                && trigger.kind == MenuKind::Files
-            {
-                session.menu = Some(Menu::files(files, &trigger));
+        EngineMessage::FilesLoaded {
+            request_id,
+            session,
+            prefix,
+            files,
+        } => {
+            if request_id != state.file_completion_request_id {
+                return Vec::new();
+            }
+            let Some(session_state) = state.sessions.get_mut(&session) else {
+                return Vec::new();
+            };
+            let trigger = detect_trigger(&session_state.composer);
+            let valid = session_state.menu.as_ref().is_some_and(|menu| {
+                menu.kind == MenuKind::Files
+                    && menu.query == prefix
+                    && menu.pending_file_request == Some(request_id)
+            }) && trigger.as_ref().is_some_and(|trigger| {
+                trigger.kind == MenuKind::Files && trigger.query == prefix
+            });
+            if valid && let Some(trigger) = trigger {
+                session_state.menu = Some(Menu::files(files, &trigger));
             }
             Vec::new()
         }
@@ -1124,7 +1140,7 @@ fn handle_mouse_click(state: &mut AppState, target: HitTarget, is_double: bool) 
         }
         HitTarget::CompletionItem(index) => {
             if let Some(menu) = state.active_session_mut().and_then(|session| session.menu.as_mut()) {
-                menu.selection.select_position(index);
+                menu.select_position(index);
             }
             accept_menu_item(state, true)
         }
@@ -1147,9 +1163,9 @@ fn handle_mouse_scroll(state: &mut AppState, zone: Option<ScrollZone>, up: bool)
         Some(ScrollZone::CompletionMenu) => {
             if let Some(menu) = state.active_session_mut().and_then(|session| session.menu.as_mut()) {
                 if up {
-                    menu.selection.move_up();
+                    menu.move_up();
                 } else {
-                    menu.selection.move_down();
+                    menu.move_down();
                 }
             }
         }
@@ -1217,7 +1233,7 @@ fn handle_scrollbar_set(
         }
         ScrollbarZone::CompletionMenu => {
             if let Some(menu) = state.active_session_mut().and_then(|session| session.menu.as_mut()) {
-                menu.selection.select_position(offset);
+                menu.scroll_offset = Some(offset.min(max_offset));
             }
         }
         ScrollbarZone::TasksFooter => {
@@ -1559,13 +1575,13 @@ fn handle_active_menu_key(
         }
         (Key::Up, _) if menu_has_items => {
             if let Some(menu) = state.active_session_mut().and_then(|s| s.menu.as_mut()) {
-                menu.selection.move_up();
+                menu.move_up();
             }
             Some(Vec::new())
         }
         (Key::Down, _) if menu_has_items => {
             if let Some(menu) = state.active_session_mut().and_then(|s| s.menu.as_mut()) {
-                menu.selection.move_down();
+                menu.move_down();
             }
             Some(Vec::new())
         }
@@ -1624,21 +1640,31 @@ fn accept_menu_item(state: &mut AppState, execute_if_command: bool) -> Vec<Effec
 }
 
 fn sync_inline_menu(state: &mut AppState) -> Vec<Effect> {
-    let Some(session) = state.active_session_mut() else {
+    let Some(session_id) = state.tabs.active_id().map(str::to_owned) else {
         return Vec::new();
     };
-    let Some(trigger) = detect_trigger(&session.composer) else {
-        session.menu = None;
+    let Some(trigger) = state
+        .active_session()
+        .and_then(|session| detect_trigger(&session.composer))
+    else {
+        if let Some(session) = state.active_session_mut() {
+            session.menu = None;
+        }
         return Vec::new();
     };
     match trigger.kind {
         MenuKind::Commands => {
-            let has_commands_menu = session
-                .menu
-                .as_ref()
-                .is_some_and(|menu| menu.kind == MenuKind::Commands);
+            let has_commands_menu = state.active_session().is_some_and(|session| {
+                session
+                    .menu
+                    .as_ref()
+                    .is_some_and(|menu| menu.kind == MenuKind::Commands)
+            });
             if has_commands_menu {
-                if let Some(menu) = session.menu.as_mut() {
+                if let Some(menu) = state
+                    .active_session_mut()
+                    .and_then(|session| session.menu.as_mut())
+                {
                     menu.update_trigger(&trigger);
                 }
             } else {
@@ -1652,14 +1678,39 @@ fn sync_inline_menu(state: &mut AppState) -> Vec<Effect> {
         }
         MenuKind::Files => {
             let prefix = trigger.query.clone();
-            if let Some(menu) = session.menu.as_mut()
-                && menu.kind == MenuKind::Files
-            {
-                menu.update_trigger(&trigger);
-            } else {
-                session.menu = Some(Menu::files(Vec::new(), &trigger));
+            let same_menu = state.active_session().is_some_and(|session| {
+                session
+                    .menu
+                    .as_ref()
+                    .is_some_and(|menu| {
+                        menu.kind == MenuKind::Files
+                            && menu.query == prefix
+                            && menu
+                                .pending_file_request
+                                .is_none_or(|id| id == state.file_completion_request_id)
+                    })
+            });
+            if same_menu {
+                if let Some(menu) = state
+                    .active_session_mut()
+                    .and_then(|session| session.menu.as_mut())
+                {
+                    menu.update_trigger(&trigger);
+                }
+                return Vec::new();
             }
-            vec![Effect::LoadFiles { prefix }]
+            state.file_completion_request_id = state.file_completion_request_id.wrapping_add(1);
+            let request_id = state.file_completion_request_id;
+            if let Some(session) = state.active_session_mut() {
+                let mut menu = Menu::files(Vec::new(), &trigger);
+                menu.pending_file_request = Some(request_id);
+                session.menu = Some(menu);
+            }
+            vec![Effect::LoadFiles {
+                request_id,
+                session: session_id,
+                prefix,
+            }]
         }
     }
 }

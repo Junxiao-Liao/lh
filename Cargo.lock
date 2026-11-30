@@ -3591,6 +3591,7 @@ dependencies = [
  "async-trait",
  "crossterm",
  "flate2",
+ "ignore",
  "lh-core",
  "nix 0.31.3",
  "ratatui",

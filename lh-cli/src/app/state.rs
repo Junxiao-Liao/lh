@@ -171,7 +171,12 @@ pub enum EngineMessage {
         session: String,
         result: Result<lh_core::CompactionOutcome, String>,
     },
-    FilesLoaded(Vec<String>),
+    FilesLoaded {
+        request_id: u64,
+        session: String,
+        prefix: String,
+        files: Vec<String>,
+    },
     MemoryPresence {
         session: String,
         present: bool,
@@ -452,6 +457,7 @@ pub struct AppState {
     pub home: PathBuf,
     pub current_dir: PathBuf,
     pub skills: lh_core::SkillCatalog,
+    pub file_completion_request_id: u64,
 }
 
 impl AppState {

@@ -224,12 +224,29 @@ fn collect_research_tools(extensions: &[crate::config::ExtensionSummary]) -> (Ve
     (search.into_iter().collect(), fetch.into_iter().collect())
 }
 
-pub fn spawn_load_files(handles: &Handles, prefix: String) {
+pub fn spawn_load_files(
+    handles: &mut Handles,
+    request_id: u64,
+    session: String,
+    prefix: String,
+) {
+    if let Some(token) = handles.file_completion_job.take() {
+        token.cancel();
+    }
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    handles.file_completion_job = Some(cancellation.clone());
     let workspace_root = handles.workspace_root.clone();
     let tx = handles.engine_tx.clone();
     tokio::task::spawn_blocking(move || {
-        let files = crate::composer::complete_files(&workspace_root, &prefix, 100);
-        let _ = tx.send(EngineMessage::FilesLoaded(files));
+        let files = crate::composer::complete_files(&workspace_root, &prefix, 100, &cancellation);
+        if !cancellation.is_cancelled() {
+            let _ = tx.send(EngineMessage::FilesLoaded {
+                request_id,
+                session,
+                prefix,
+                files,
+            });
+        }
     });
 }
 

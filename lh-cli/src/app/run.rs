@@ -132,6 +132,7 @@ pub async fn run<B: Backend>(
                     Some(ScrollZone::ConfigRail) => Some(ScrollbarZone::ConfigRail),
                     Some(ScrollZone::ConfigBody) => Some(ScrollbarZone::ConfigBody),
                     Some(ScrollZone::ConfigModelList) => Some(ScrollbarZone::ConfigModelList),
+                    Some(ScrollZone::CompletionMenu) => Some(ScrollbarZone::CompletionMenu),
                     Some(ScrollZone::OverlayPrimary)
                         if matches!(state.overlay, Some(Overlay::Skills(_))) =>
                     {
@@ -1148,8 +1149,12 @@ async fn execute_one(
         } => {
             background::spawn_request_compaction(handles, session, instructions);
         }
-        Effect::LoadFiles { prefix } => {
-            background::spawn_load_files(handles, prefix);
+        Effect::LoadFiles {
+            request_id,
+            session,
+            prefix,
+        } => {
+            background::spawn_load_files(handles, request_id, session, prefix);
         }
         Effect::BackgroundCommand { session } => {
             if let Some(bridge) = handles.bridges.get(&session) {

@@ -63,7 +63,11 @@ pub enum Effect {
     BackgroundCommand { session: String },
     LoadTaskOutput { session: String, task_id: lh_core::TaskId },
     EnsureTurn { session: String },
-    LoadFiles { prefix: String },
+    LoadFiles {
+        request_id: u64,
+        session: String,
+        prefix: String,
+    },
     Notify { message: String },
     Copy { text: String },
     SetMouseCapture(bool),

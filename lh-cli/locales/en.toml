@@ -619,6 +619,8 @@ Options:
 "skills.read_only" = "read-only session: cannot run skills"
 "skills.badge" = "[skill: %{name}]"
 "skills.args_hint" = "skill arguments"
+"menu.commands_title" = "Commands"
+"menu.files_title" = "Files"
 "app.reload_busy" = "cannot reload extensions while a turn runs"
 "app.reloaded" = "reloaded %{extensions} extensions and %{providers} providers"
 "app.reload_failed" = "reload failed: %{detail}"

@@ -3,7 +3,7 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Clear, Paragraph},
+    widgets::{Clear, Paragraph},
 };
 
 use crate::{
@@ -13,8 +13,9 @@ use crate::{
     selection::Selection,
     theme::Theme,
     ui::{
-        KeyHint, OverlayInputMetrics, ScreenFrame, glyphs, render_action_bar,
-        render_screen_with_metrics, HitMap, HitTarget, ScrollZone, ScreenRenderMetrics,
+        HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
+        ScreenRenderMetrics, ScrollZone, ScrollbarState, glyphs, render_action_bar,
+        render_screen_with_metrics, render_scrollbar, render_section_box, truncate_ellipsis,
     },
 };
 
@@ -856,35 +857,132 @@ pub fn draw_menu(
     state: &AppState,
     hit_map: &mut HitMap,
 ) {
-    let max_rows = 8usize;
-    let lines = selection_lines_windowed(&menu.selection, max_rows, &state.theme);
-    if lines.is_empty() {
+    let total = menu.selection.len();
+    if total == 0 {
         return;
     }
-    let box_height = (lines.len() as u16 + 1)
-        .min(composer_area.y.saturating_sub(1))
-        .max(2);
-    let box_width = composer_area.width.min(64).max(24.min(composer_area.width));
-    let y = composer_area.y.saturating_sub(box_height + 1);
-    let area = Rect::new(composer_area.x, y, box_width, box_height);
-    let mut rendered = vec![Line::from(Span::styled(
-        glyphs::HAIRLINE.repeat(box_width as usize),
-        Style::default().fg(state.theme.border),
-    ))];
-    rendered.extend(lines);
-    let mut block = Block::default();
-    if state.theme.surface != Color::Reset {
-        block = block.style(Style::default().bg(state.theme.surface));
+    let available_rows = composer_area.y.saturating_sub(2) as usize;
+    let max_rows = available_rows.min(8);
+    if max_rows == 0 {
+        return;
     }
+    let (start, window) = match menu.scroll_offset {
+        Some(offset) => menu.selection.window_at(max_rows, offset),
+        None => menu.selection.window(max_rows),
+    };
+    if window.is_empty() {
+        return;
+    }
+    let width = composer_area.width.min(64);
+    if width < 4 {
+        return;
+    }
+    let height = window.len() as u16 + 2;
+    if composer_area.y < height {
+        return;
+    }
+    let area = Rect::new(
+        composer_area.x,
+        composer_area.y - height,
+        width,
+        height,
+    );
+    let title_key = match menu.kind {
+        composer::MenuKind::Commands => composer::strings::COMMANDS_TITLE,
+        composer::MenuKind::Files => composer::strings::FILES_TITLE,
+    };
+    let title = rust_i18n::t!(title_key).to_string();
+    let overflows = total > window.len();
     frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(rendered).block(block), area);
+    let (content, scrollbar_area) = render_section_box(
+        frame,
+        area,
+        &PanelSpec {
+            title: Some(&title),
+            badge: None,
+            focused: true,
+            tone: PanelTone::Default,
+            fill_bg: Some(state.theme.surface_raised),
+        },
+        overflows,
+        &state.theme,
+    );
+    if content.width == 0 || content.height == 0 {
+        return;
+    }
+
+    let focused = menu.selection.selected_position();
+    let text_width = content.width.saturating_sub(2) as usize;
+    let lines: Vec<Line<'static>> = window
+        .iter()
+        .enumerate()
+        .map(|(offset, (_, label))| {
+            let absolute = start + offset;
+            let is_focused = absolute == focused;
+            let marker = if is_focused {
+                glyphs::FOCUS_GUTTER
+            } else {
+                glyphs::EMPTY_GUTTER
+            };
+            let marker_style = if is_focused {
+                Style::default()
+                    .fg(state.theme.accent)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(state.theme.text)
+            };
+            let label_style = if is_focused {
+                Style::default()
+                    .fg(state.theme.text_strong)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(state.theme.text)
+            };
+            let mut spans = vec![
+                Span::styled(marker, marker_style),
+                Span::styled(truncate_ellipsis(label, text_width), label_style),
+            ];
+            if is_focused && state.theme.row_focus_bg != Color::Reset {
+                for span in &mut spans {
+                    span.style = span.style.bg(state.theme.row_focus_bg);
+                }
+            }
+            Line::from(spans)
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(lines), content);
+
     hit_map.push_scroll_zone(area, ScrollZone::CompletionMenu);
-    let (start, window) = menu.selection.window(max_rows);
     for row in 0..window.len() {
         hit_map.push_target(
-            Rect::new(area.x, area.y.saturating_add(1 + row as u16), area.width, 1),
+            Rect::new(
+                content.x,
+                content.y.saturating_add(row.min(u16::MAX as usize) as u16),
+                content.width,
+                1,
+            ),
             HitTarget::CompletionItem(start + row),
         );
+    }
+    if overflows && let Some(scrollbar_area) = scrollbar_area {
+        let metrics = render_scrollbar(
+            frame,
+            scrollbar_area,
+            ScrollbarState {
+                total_items: total,
+                viewport_items: window.len(),
+                offset: start,
+            },
+            &state.theme,
+            state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::CompletionMenu),
+        );
+        if let Some(metrics) = metrics {
+            hit_map.push_scrollbar(
+                crate::ui::ScrollbarZone::CompletionMenu,
+                metrics,
+                window.len(),
+            );
+        }
     }
 }
 
