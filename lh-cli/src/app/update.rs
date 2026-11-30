@@ -193,6 +193,28 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             state.overlay = Some(Overlay::Workflow(crate::workflows::WorkflowFlow::new(files)));
             Vec::new()
         }
+        EngineMessage::SkillsLoaded(catalog) => {
+            state.skills = catalog;
+            if let Some(Overlay::Skills(view)) = &mut state.overlay {
+                view.refresh(&state.skills);
+            }
+            let items = crate::skills::completion_items(&state.skills);
+            for session in state.sessions.values_mut() {
+                if let Some(menu) = session.menu.as_mut()
+                    && menu.kind == MenuKind::Commands
+                {
+                    menu.replace_items(items.clone());
+                }
+            }
+            Vec::new()
+        }
+        EngineMessage::SkillLoaded {
+            session,
+            name,
+            args,
+            typed,
+            skill,
+        } => finish_skill_command(state, &session, &name, &args, typed.as_deref(), skill),
         EngineMessage::SubtaskFinished { session, result } => {
             match result.map(|outcome| *outcome) {
                 Ok(lh_core::SubtaskOutcome::Pending) => {
@@ -1649,11 +1671,11 @@ fn sync_inline_menu(state: &mut AppState) -> Vec<Effect> {
                     menu.update_trigger(&trigger);
                 }
             } else {
-                state.refresh_skills();
                 let items = crate::skills::completion_items(&state.skills);
                 if let Some(session) = state.active_session_mut() {
                     session.menu = Some(Menu::commands(items, &trigger));
                 }
+                return vec![Effect::RefreshSkills];
             }
             Vec::new()
         }
@@ -1774,18 +1796,32 @@ pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
 }
 
 fn queue_user_prompt(state: &mut AppState, text: String, title_text: &str) -> Vec<Effect> {
-    let Some(session) = state.active_session_mut() else {
+    let Some(session) = state.tabs.active_id().map(str::to_owned) else {
         return Vec::new();
     };
-    let id = session.id.clone();
-    let is_first_prompt = session.transcript.is_empty();
-    session.queued += 1;
-    session.transcript.push_user(text.clone());
+    queue_user_prompt_for_session(state, &session, text, title_text)
+}
+
+fn queue_user_prompt_for_session(
+    state: &mut AppState,
+    session: &str,
+    text: String,
+    title_text: &str,
+) -> Vec<Effect> {
+    let Some(session_state) = state.sessions.get_mut(session) else {
+        return Vec::new();
+    };
+    let is_first_prompt = session_state.transcript.is_empty();
+    session_state.queued += 1;
+    session_state.transcript.push_user(text.clone());
     if is_first_prompt {
         let title = make_session_title(title_text);
-        state.tabs.set_title(&id, &title);
+        state.tabs.set_title(session, &title);
     }
-    vec![Effect::Submit { session: id, text }]
+    vec![Effect::Submit {
+        session: session.to_owned(),
+        text,
+    }]
 }
 
 pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> {
@@ -1823,10 +1859,10 @@ fn execute_command_with_typed(
             status_message: None,
         }))],
         "skills" => {
-            state.refresh_skills();
-            let view = crate::skills::SkillsView::new(&state.skills);
-            state.overlay = Some(Overlay::Skills(Box::new(view)));
-            Vec::new()
+            state.overlay = Some(Overlay::Skills(Box::new(crate::skills::SkillsView::new(
+                &state.skills,
+            ))));
+            vec![Effect::RefreshSkills]
         }
         "resume" => {
             let id = args.trim();
@@ -2108,12 +2144,33 @@ fn execute_skill_command(
     if !crate::skills::slash_available(name) {
         return unknown_skill_command(state, name);
     }
-    let Some(skill) = lh_core::bootstrap::load_skill(
-        &state.workspace_root,
-        Some(&state.current_dir),
-        Some(&state.home),
-        name,
-    ) else {
+    if state
+        .active_session()
+        .is_some_and(|session| session.read_only)
+    {
+        state.set_toast(t!(crate::skills::strings::READ_ONLY), ToastKind::Warning);
+        return Vec::new();
+    }
+    let Some(session) = state.tabs.active_id().map(str::to_owned) else {
+        return Vec::new();
+    };
+    vec![Effect::LoadSkill {
+        session,
+        name: name.to_owned(),
+        args: args.to_owned(),
+        typed: typed.map(str::to_owned),
+    }]
+}
+
+fn finish_skill_command(
+    state: &mut AppState,
+    session: &str,
+    name: &str,
+    args: &str,
+    typed: Option<&str>,
+    skill: Option<lh_core::SkillDocument>,
+) -> Vec<Effect> {
+    let Some(skill) = skill else {
         return unknown_skill_command(state, name);
     };
     if skill.body.trim().is_empty() {
@@ -2123,10 +2180,10 @@ fn execute_skill_command(
         );
         return Vec::new();
     }
-    if state
-        .active_session()
-        .is_some_and(|session| session.read_only)
-    {
+    let Some(session_state) = state.sessions.get(session) else {
+        return Vec::new();
+    };
+    if session_state.read_only {
         state.set_toast(t!(crate::skills::strings::READ_ONLY), ToastKind::Warning);
         return Vec::new();
     }
@@ -2142,11 +2199,11 @@ fn execute_skill_command(
                 format!("/{name} {args}")
             }
         });
-    if let Some(session) = state.active_session_mut() {
-        session.composer.record_history(&compact);
+    if let Some(session_state) = state.sessions.get_mut(session) {
+        session_state.composer.record_history(&compact);
     }
     let expanded = crate::skills::expand_skill(&skill, args);
-    queue_user_prompt(state, expanded, &compact)
+    queue_user_prompt_for_session(state, session, expanded, &compact)
 }
 
 fn cycle_mode(state: &mut AppState) -> Vec<Effect> {

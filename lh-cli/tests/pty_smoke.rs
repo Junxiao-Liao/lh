@@ -350,7 +350,11 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     wait_for(&mut pty, "Connect a provider");
     dismiss_setup(&mut pty);
     pty.write("/help\r").unwrap();
-    let output = wait_for_visible(&mut pty, "/login");
+    let output = visible(&wait_for_screen(
+        &mut pty,
+        |screen| visible(screen).contains("/login(/connect)"),
+        "help view to show login alias",
+    ));
     assert!(
         output.contains("/login(/connect)"),
         "help shows login alias: {output:?}"
@@ -435,7 +439,11 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
     pty.write("\x0f").unwrap();
     pty.read_for(Duration::from_millis(200));
     pty.write("/model\r").unwrap();
-    let model_out = wait_for(&mut pty, "model");
+    let model_out = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("type to filter"),
+        "/model to open fuzzy picker",
+    );
     assert!(
         model_out.contains("model") || model_out.contains("project"),
         "/model opens dock picker: {model_out:?}"
@@ -460,7 +468,11 @@ fn config_opens_through_completion_and_routes_to_subagents() {
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
     pty.write("/conf").unwrap();
-    let popup = wait_for(&mut pty, "/config");
+    let popup = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Commands") && screen.contains("/config"),
+        "slash completion popup to show /config",
+    );
     assert!(popup.contains("Commands"), "slash completion popup renders: {popup:?}");
     pty.write("\t").unwrap();
     pty.read_for(Duration::from_millis(180));
@@ -506,33 +518,57 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
     pty.write("/skills\r").unwrap();
-    let skills = wait_for(&mut pty, "round-five-catalog");
+    let skills = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains(".agents/skills/round-five-catalog/SKILL.md"),
+        "skills overlay to show project skill path",
+    );
     assert!(skills.contains("A catalog fixture"), "skills row shows description: {skills:?}");
     assert!(skills.contains(".agents/skills/round-five-catalog/SKILL.md"), "skills row shows project path: {skills:?}");
 
     pty.write("\r").unwrap();
-    let prefilled = wait_for(&mut pty, "/round-five-catalog");
+    let prefilled = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Quick Start") && screen.contains("/round-five-catalog"),
+        "skills prefill to return to workspace",
+    );
     assert!(prefilled.contains("Quick Start"), "Enter returns to workspace instead of invoking: {prefilled:?}");
     assert!(prefilled.contains("/round-five-catalog"), "Enter prefills skill invocation: {prefilled:?}");
     assert!(!prefilled.contains("Skill catalog fixture instructions"), "prefill does not invoke skill: {prefilled:?}");
 
     clear_composer(&mut pty);
     pty.write("/round-five-cat").unwrap();
-    let completion = wait_for(&mut pty, "/round-five-catalog");
+    let completion = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Commands") && screen.contains("/round-five-catalog"),
+        "slash popup to show skill completion",
+    );
     assert!(completion.contains("Commands"), "slash popup shows skill completion: {completion:?}");
     pty.write("\t").unwrap();
-    let inserted = wait_for(&mut pty, "/round-five-catalog");
+    let inserted = wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("Commands") && screen.contains("/round-five-catalog"),
+        "Tab to accept skill completion and close popup",
+    );
     assert!(inserted.contains("/round-five-catalog"), "Tab inserts the completed skill: {inserted:?}");
     assert!(!inserted.contains("Commands"), "slash completion popup closes after Tab: {inserted:?}");
 
     clear_composer(&mut pty);
     pty.write("@tmp/.round-five-ignore-tar").unwrap();
-    let file_popup = wait_for(&mut pty, "tmp/.round-five-ignore-target.txt");
+    let file_popup = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Files") && screen.contains("tmp/.round-five-ignore-target.txt"),
+        "file popup to show ignored hidden file",
+    );
     assert!(file_popup.contains("Files"), "hidden ignored file appears in file completion: {file_popup:?}");
     pty.write("\t").unwrap();
     pty.read_for(Duration::from_millis(250));
     pty.write("x").unwrap();
-    let accepted = wait_for(&mut pty, "tmp/.round-five-ignore-target.txt");
+    let accepted = wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("Files") && screen.contains("tmp/.round-five-ignore-target.txt"),
+        "Tab to accept ignored hidden file and close popup",
+    );
     assert!(!accepted.contains("Files"), "file completion popup closes after Tab: {accepted:?}");
     assert!(accepted.contains("tmp/.round-five-ignore-target.txt"), "Tab accepts the ignored hidden file path: {accepted:?}");
 }

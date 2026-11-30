@@ -188,6 +188,14 @@ pub enum EngineMessage {
         files: Vec<lh_core::WorkflowFile>,
         direct_args: Option<String>,
     },
+    SkillsLoaded(lh_core::SkillCatalog),
+    SkillLoaded {
+        session: String,
+        name: String,
+        args: String,
+        typed: Option<String>,
+        skill: Option<lh_core::SkillDocument>,
+    },
     SubtaskFinished {
         session: String,
         result: Result<Box<lh_core::SubtaskOutcome>, String>,
@@ -452,20 +460,11 @@ pub struct AppState {
     pub thinking: f64,
     pub workspace_root: PathBuf,
     pub home: PathBuf,
-    pub current_dir: PathBuf,
     pub skills: lh_core::SkillCatalog,
     pub file_completion_request_id: u64,
 }
 
 impl AppState {
-    pub fn refresh_skills(&mut self) {
-        self.skills = lh_core::bootstrap::discover_skills(
-            &self.workspace_root,
-            Some(&self.current_dir),
-            Some(&self.home),
-        );
-    }
-
     pub fn active_session(&self) -> Option<&SessionState> {
         self.tabs.active_id().and_then(|id| self.sessions.get(id))
     }

@@ -96,6 +96,49 @@ pub fn spawn_load_sessions(handles: &Handles) {
     });
 }
 
+pub fn spawn_refresh_skills(handles: &Handles) {
+    let workspace_root = handles.workspace_root.clone();
+    let current_dir = handles.current_dir.clone();
+    let home = handles.home.clone();
+    let tx = handles.engine_tx.clone();
+    tokio::task::spawn_blocking(move || {
+        let catalog = lh_core::bootstrap::discover_skills(
+            &workspace_root,
+            Some(&current_dir),
+            Some(&home),
+        );
+        let _ = tx.send(EngineMessage::SkillsLoaded(catalog));
+    });
+}
+
+pub fn spawn_load_skill(
+    handles: &Handles,
+    session: String,
+    name: String,
+    args: String,
+    typed: Option<String>,
+) {
+    let workspace_root = handles.workspace_root.clone();
+    let current_dir = handles.current_dir.clone();
+    let home = handles.home.clone();
+    let tx = handles.engine_tx.clone();
+    tokio::task::spawn_blocking(move || {
+        let skill = lh_core::bootstrap::load_skill(
+            &workspace_root,
+            Some(&current_dir),
+            Some(&home),
+            &name,
+        );
+        let _ = tx.send(EngineMessage::SkillLoaded {
+            session,
+            name,
+            args,
+            typed,
+            skill,
+        });
+    });
+}
+
 pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<ConfigOpenTarget>) {
     let configuration = handles.writer.configuration();
     let keys = config_keys(handles);

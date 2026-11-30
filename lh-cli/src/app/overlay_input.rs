@@ -718,8 +718,8 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                     }
                 }
                 Key::Char('r') | Key::Char('R') => {
-                    state.refresh_skills();
-                    view.refresh(&state.skills);
+                    state.overlay = Some(Overlay::Skills(view));
+                    return vec![Effect::RefreshSkills];
                 }
                 _ => {}
             }

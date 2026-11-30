@@ -43,6 +43,7 @@ pub struct ReloadReport {
 
 pub struct Handles {
     pub workspace_root: PathBuf,
+    pub current_dir: PathBuf,
     pub home: PathBuf,
     pub explicit_extensions: Vec<PathBuf>,
     pub project: bootstrap::ProjectDatabase,
@@ -424,7 +425,6 @@ pub async fn initialize(
         thinking,
         workspace_root: workspace_root.clone(),
         home: home.clone(),
-        current_dir: start,
         skills,
         file_completion_request_id: 0,
     };
@@ -433,6 +433,7 @@ pub async fn initialize(
     let project_trust = bootstrap::open_trust_store(project.clone());
     let handles = Handles {
         workspace_root,
+        current_dir: start,
         home,
         explicit_extensions,
         project,

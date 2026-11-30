@@ -70,6 +70,26 @@ impl Menu {
         }
     }
 
+    pub fn replace_items(&mut self, items: Vec<String>) {
+        let selected = self.selection.selected_item().map(str::to_owned);
+        let mut selection = Selection::new(items);
+        if self.kind == MenuKind::Commands {
+            selection.set_filter(&self.query);
+        }
+        let position = selected.as_deref().and_then(|selected| {
+            selection
+                .visible()
+                .into_iter()
+                .position(|(_, item)| item == selected)
+        });
+        if let Some(position) = position {
+            selection.select_position(position);
+        } else {
+            self.scroll_offset = None;
+        }
+        self.selection = selection;
+    }
+
     pub fn move_up(&mut self) {
         self.selection.move_up();
         self.scroll_offset = None;

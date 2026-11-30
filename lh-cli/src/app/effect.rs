@@ -68,6 +68,13 @@ pub enum Effect {
         session: String,
         prefix: String,
     },
+    RefreshSkills,
+    LoadSkill {
+        session: String,
+        name: String,
+        args: String,
+        typed: Option<String>,
+    },
     Notify { message: String },
     Copy { text: String },
     SetMouseCapture(bool),

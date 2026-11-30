@@ -27,6 +27,14 @@ const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
     Some(value) => value,
     None => std::num::NonZeroU16::MIN,
 };
+const MAX_EVENT_BATCH: usize = 64;
+
+#[derive(Default)]
+struct EventOutcome {
+    needs_redraw: bool,
+    layout_dirty: bool,
+    stop_batch: bool,
+}
 
 #[derive(Default)]
 struct PointerState {
@@ -82,6 +90,7 @@ pub async fn run<B: Backend>(
     let mut needs_redraw = true;
     let mut last_metrics: Option<RenderMetrics> = None;
     let mut pointer = PointerState::default();
+    let mut deferred_event: Option<Event> = None;
 
     while state.running {
         if needs_redraw {
@@ -116,106 +125,213 @@ pub async fn run<B: Backend>(
                 .active_session()
                 .is_some_and(|session| session.running_turn);
 
-        let event = tokio::select! {
-            Some(input) = input_rx.recv() => Event::Input(input),
-            Some(message) = engine_rx.recv() => Event::Engine(message),
-            _ = active_tick.tick(), if is_busy => Event::Tick,
-            _ = idle_tick.tick(), if !is_busy => Event::Tick,
+        let event = if let Some(event) = deferred_event.take() {
+            event
+        } else {
+            tokio::select! {
+                Some(input) = input_rx.recv() => Event::Input(input),
+                Some(message) = engine_rx.recv() => Event::Engine(message),
+                _ = active_tick.tick(), if is_busy => Event::Tick,
+                _ = idle_tick.tick(), if !is_busy => Event::Tick,
+            }
         };
 
-        if let Event::Input(Input::Mouse(mouse)) = &event {
-            if matches!(mouse.action, MouseAction::ScrollUp | MouseAction::ScrollDown) {
-                let zone = last_metrics
-                    .as_ref()
-                    .and_then(|metrics| metrics.hit_map.scroll_zone_at(mouse.column, mouse.row));
-                let scrollbar_zone = match zone {
-                    Some(ScrollZone::ConfigRail) => Some(ScrollbarZone::ConfigRail),
-                    Some(ScrollZone::ConfigBody) => Some(ScrollbarZone::ConfigBody),
-                    Some(ScrollZone::ConfigModelList) => Some(ScrollbarZone::ConfigModelList),
-                    Some(ScrollZone::CompletionMenu) => Some(ScrollbarZone::CompletionMenu),
-                    Some(ScrollZone::TasksFooter) => Some(ScrollbarZone::TasksFooter),
-                    Some(ScrollZone::OverlayList) => Some(ScrollbarZone::OverlayList),
-                    Some(ScrollZone::OverlayPrimary) => Some(ScrollbarZone::OverlayPrimary),
-                    _ => None,
-                };
-                if let Some(scrollbar_zone) = scrollbar_zone {
-                    if let Some((bar, _)) = last_metrics
-                        .as_ref()
-                        .and_then(|metrics| metrics.hit_map.scrollbar_for_zone(scrollbar_zone))
-                    {
-                        let up = mouse.action == MouseAction::ScrollUp;
-                        let offset = if up {
-                            bar.offset.saturating_sub(3)
-                        } else {
-                            bar.offset.saturating_add(3).min(bar.max_offset)
-                        };
-                        let effects = update(
-                            &mut state,
-                            Event::ScrollbarSet {
-                                zone: scrollbar_zone,
-                                offset,
-                                max_offset: bar.max_offset,
-                            },
-                        );
-                        execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
-                        needs_redraw = true;
-                    }
-                    continue;
-                }
-                let effects = update(
-                    &mut state,
-                    Event::MouseScroll {
-                        zone,
-                        up: mouse.action == MouseAction::ScrollUp,
-                    },
-                );
-                execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
-                needs_redraw = true;
-                continue;
+        let first = process_event(
+            terminal,
+            &mut cache,
+            event,
+            &mut state,
+            &mut handles,
+            &last_metrics,
+            &mut pointer,
+            &mut on_mouse_capture,
+            is_busy,
+        )
+        .await;
+        needs_redraw |= first.needs_redraw;
+        let mut layout_dirty = first.layout_dirty;
+        let mut stop_batch = first.stop_batch;
+        let mut batch_len = 1;
+
+        while state.running && !stop_batch && batch_len < MAX_EVENT_BATCH {
+            let next = input_rx
+                .try_recv()
+                .ok()
+                .map(Event::Input)
+                .or_else(|| engine_rx.try_recv().ok().map(Event::Engine));
+            let Some(next) = next else {
+                break;
+            };
+            if layout_dirty && matches!(next, Event::Input(Input::Mouse(_))) {
+                deferred_event = Some(next);
+                break;
             }
-            if matches!(mouse.action, MouseAction::Down | MouseAction::Drag | MouseAction::Up)
-                && let Some(metrics) = &last_metrics
-            {
-                let (events, copy_effect) = handle_pointer(&mut state, *mouse, metrics, &mut pointer);
-                let mut effects = Vec::new();
-                for pointer_event in events {
-                    effects.extend(update(&mut state, pointer_event));
-                }
-                if let Some(effect) = copy_effect {
-                    effects.push(effect);
-                }
-                execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
-            }
-            needs_redraw = true;
-            continue;
-        }
-
-        if let Event::Engine(EngineMessage::SessionOpened(opened)) = event {
-            let SessionOpened { id, result, after } = *opened;
-            finish_session_open(id, result, after, &mut state, &mut handles, &mut on_mouse_capture)
-                .await;
-            needs_redraw = true;
-            continue;
-        }
-
-        let had_toast = state.toast.is_some();
-        let is_tick = matches!(event, Event::Tick);
-        let effects = update(&mut state, event);
-        let force_clear = effects.iter().any(|effect| matches!(effect, Effect::Redraw));
-        if force_clear {
-            cache.clear();
-            let _ = terminal.clear();
-        }
-        execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
-
-        if !is_tick || is_busy || had_toast != state.toast.is_some() {
-            needs_redraw = true;
+            batch_len += 1;
+            let outcome = process_event(
+                terminal,
+                &mut cache,
+                next,
+                &mut state,
+                &mut handles,
+                &last_metrics,
+                &mut pointer,
+                &mut on_mouse_capture,
+                is_busy,
+            )
+            .await;
+            needs_redraw |= outcome.needs_redraw;
+            layout_dirty |= outcome.layout_dirty;
+            stop_batch |= outcome.stop_batch;
         }
     }
     for bridge in handles.bridges.values() {
         bridge.close().await;
     }
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn process_event<B: Backend>(
+    terminal: &mut Terminal<B>,
+    cache: &mut RenderCache,
+    event: Event,
+    state: &mut AppState,
+    handles: &mut Handles,
+    last_metrics: &Option<RenderMetrics>,
+    pointer: &mut PointerState,
+    on_mouse_capture: &mut impl FnMut(bool),
+    is_busy: bool,
+) -> EventOutcome {
+    let mut outcome = EventOutcome::default();
+
+    if let Event::Input(Input::Mouse(mouse)) = &event {
+        if matches!(mouse.action, MouseAction::ScrollUp | MouseAction::ScrollDown) {
+            let zone = last_metrics
+                .as_ref()
+                .and_then(|metrics| metrics.hit_map.scroll_zone_at(mouse.column, mouse.row));
+            let scrollbar_zone = match zone {
+                Some(ScrollZone::ConfigRail) => Some(ScrollbarZone::ConfigRail),
+                Some(ScrollZone::ConfigBody) => Some(ScrollbarZone::ConfigBody),
+                Some(ScrollZone::ConfigModelList) => Some(ScrollbarZone::ConfigModelList),
+                Some(ScrollZone::CompletionMenu) => Some(ScrollbarZone::CompletionMenu),
+                Some(ScrollZone::TasksFooter) => Some(ScrollbarZone::TasksFooter),
+                Some(ScrollZone::OverlayList) => Some(ScrollbarZone::OverlayList),
+                Some(ScrollZone::OverlayPrimary) => Some(ScrollbarZone::OverlayPrimary),
+                _ => None,
+            };
+            if let Some(scrollbar_zone) = scrollbar_zone {
+                if let Some((bar, _)) = last_metrics
+                    .as_ref()
+                    .and_then(|metrics| metrics.hit_map.scrollbar_for_zone(scrollbar_zone))
+                {
+                    let up = mouse.action == MouseAction::ScrollUp;
+                    let offset = if up {
+                        bar.offset.saturating_sub(3)
+                    } else {
+                        bar.offset.saturating_add(3).min(bar.max_offset)
+                    };
+                    let effects = update(
+                        state,
+                        Event::ScrollbarSet {
+                            zone: scrollbar_zone,
+                            offset,
+                            max_offset: bar.max_offset,
+                        },
+                    );
+                    let force_clear = effects
+                        .iter()
+                        .any(|effect| matches!(effect, Effect::Redraw));
+                    if force_clear {
+                        cache.clear();
+                        let _ = terminal.clear();
+                    }
+                    execute(effects, state, handles, on_mouse_capture).await;
+                    outcome.layout_dirty = true;
+                    outcome.stop_batch = force_clear;
+                }
+                outcome.needs_redraw = true;
+                outcome.stop_batch |= !state.running;
+                return outcome;
+            }
+            let effects = update(
+                state,
+                Event::MouseScroll {
+                    zone,
+                    up: mouse.action == MouseAction::ScrollUp,
+                },
+            );
+            let force_clear = effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Redraw));
+            if force_clear {
+                cache.clear();
+                let _ = terminal.clear();
+            }
+            execute(effects, state, handles, on_mouse_capture).await;
+            outcome.needs_redraw = true;
+            outcome.layout_dirty = true;
+            outcome.stop_batch = force_clear || !state.running;
+            return outcome;
+        }
+        if matches!(mouse.action, MouseAction::Down | MouseAction::Drag | MouseAction::Up)
+            && let Some(metrics) = last_metrics
+        {
+            let (events, copy_effect) = handle_pointer(state, *mouse, metrics, pointer);
+            outcome.layout_dirty = events.iter().any(|event| {
+                matches!(
+                    event,
+                    Event::MouseScroll { .. } | Event::ScrollbarSet { .. } | Event::MouseClick { .. }
+                )
+            });
+            let mut effects = Vec::new();
+            for pointer_event in events {
+                effects.extend(update(state, pointer_event));
+            }
+            if let Some(effect) = copy_effect {
+                effects.push(effect);
+            }
+            let force_clear = effects
+                .iter()
+                .any(|effect| matches!(effect, Effect::Redraw));
+            if force_clear {
+                cache.clear();
+                let _ = terminal.clear();
+            }
+            execute(effects, state, handles, on_mouse_capture).await;
+            outcome.stop_batch = force_clear;
+        }
+        outcome.needs_redraw = true;
+        outcome.stop_batch |= !state.running;
+        return outcome;
+    }
+
+    if let Event::Engine(EngineMessage::SessionOpened(opened)) = event {
+        let SessionOpened { id, result, after } = *opened;
+        finish_session_open(id, result, after, state, handles, on_mouse_capture).await;
+        outcome.needs_redraw = true;
+        outcome.layout_dirty = true;
+        outcome.stop_batch = !state.running;
+        return outcome;
+    }
+
+    let had_toast = state.toast.is_some();
+    let is_tick = matches!(event, Event::Tick);
+    let effects = update(state, event);
+    let force_clear = effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::Redraw));
+    if force_clear {
+        cache.clear();
+        let _ = terminal.clear();
+    }
+    execute(effects, state, handles, on_mouse_capture).await;
+
+    if !is_tick || is_busy || had_toast != state.toast.is_some() {
+        outcome.needs_redraw = true;
+        outcome.layout_dirty = true;
+    }
+    outcome.stop_batch = force_clear || !state.running;
+    outcome
 }
 
 fn handle_pointer(
@@ -1154,6 +1270,17 @@ async fn execute_one(
         } => {
             background::spawn_load_files(handles, request_id, session, prefix);
         }
+        Effect::RefreshSkills => {
+            background::spawn_refresh_skills(handles);
+        }
+        Effect::LoadSkill {
+            session,
+            name,
+            args,
+            typed,
+        } => {
+            background::spawn_load_skill(handles, session, name, args, typed);
+        }
         Effect::BackgroundCommand { session } => {
             if let Some(bridge) = handles.bridges.get(&session) {
                 let detached = bridge.runner().background_foreground_command()
@@ -1372,7 +1499,7 @@ async fn execute_one(
             Err(error) => state.set_toast(error, ToastKind::Error),
         },
         Effect::ReloadExtensions => {
-            state.refresh_skills();
+            background::spawn_refresh_skills(handles);
             let active_id = state
                 .tabs
                 .active_id()
