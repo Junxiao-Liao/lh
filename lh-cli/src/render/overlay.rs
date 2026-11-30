@@ -522,8 +522,19 @@ pub fn draw_screen(
             }
         }
         Overlay::Tree(tree_state) => {
-            crate::tree::render_tree(frame, area, tree_state, &state.theme);
-            OverlayRenderResult::default()
+            let rendered = crate::tree::draw_tree_screen(
+                frame,
+                area,
+                tree_state,
+                &state.theme,
+                hit_map,
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayList),
+            );
+            OverlayRenderResult {
+                input: rendered.input,
+                screen: Some(rendered.screen),
+                manages_scroll_zones: true,
+            }
         }
         Overlay::Login(flow) => {
             let masked = matches!(
@@ -585,65 +596,33 @@ pub fn draw_screen(
             OverlayRenderResult::default()
         }
         Overlay::SessionPicker(picker) => {
-            let (lines, input_line) =
-                crate::sessions::render_picker(picker, inner_width, list_budget, &state.theme);
-            let hints = crate::sessions::action_hints();
-            let bottom = render_action_bar(&hints, true, width, &state.theme);
-            screen_metrics = Some(render_screen_with_metrics(
+            let rendered = crate::sessions::draw_session_picker_screen(
                 frame,
                 area,
-                ScreenFrame {
-                    breadcrumbs: &["resume"],
-                    right_chips: Vec::new(),
-                    body: lines,
-                    callout: None,
-                    bottom_line: bottom,
-                    scroll: 0,
-                },
+                picker,
                 &state.theme,
-            ));
-            let input = input_line.map(|(line, prefix_cols)| OverlayInputMetrics {
-                row: area.y + 2 + line as u16,
-                start_col: area.x,
-                inner_width,
-                prefix_cols,
-                masked: false,
-            });
+                hit_map,
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayList),
+            );
             OverlayRenderResult {
-                input,
-                screen: None,
-                manages_scroll_zones: false,
+                input: rendered.input,
+                screen: Some(rendered.screen),
+                manages_scroll_zones: true,
             }
         }
         Overlay::Plan(editor) => {
-            let (lines, input_line) =
-                crate::plans::render(editor, inner_width, list_budget, &state.theme);
-            let hints = crate::plans::action_hints(editor);
-            let bottom = render_action_bar(&hints, true, width, &state.theme);
-            screen_metrics = Some(render_screen_with_metrics(
+            let rendered = crate::plans::draw_plan_screen(
                 frame,
                 area,
-                ScreenFrame {
-                    breadcrumbs: &["plan"],
-                    right_chips: Vec::new(),
-                    body: lines,
-                    callout: None,
-                    bottom_line: bottom,
-                    scroll: 0,
-                },
+                editor,
                 &state.theme,
-            ));
-            let input = input_line.map(|(line, prefix_cols)| OverlayInputMetrics {
-                row: area.y + 2 + line as u16,
-                start_col: area.x,
-                inner_width,
-                prefix_cols,
-                masked: false,
-            });
+                hit_map,
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayList),
+            );
             OverlayRenderResult {
-                input,
-                screen: None,
-                manages_scroll_zones: false,
+                input: rendered.input,
+                screen: Some(rendered.screen),
+                manages_scroll_zones: true,
             }
         }
         Overlay::Btw(overlay) => {

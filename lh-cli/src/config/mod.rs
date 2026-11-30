@@ -7,7 +7,6 @@ mod render;
 mod scope;
 pub mod strings;
 mod surface;
-mod viewport;
 
 pub use extension_view::{
     AcpAgentSummary, ConfigSnapshot, ExtensionSummary, ExtensionToolInfo,

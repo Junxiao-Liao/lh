@@ -116,10 +116,6 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
         }
         (Some(Overlay::ModelEffort(picker)), MouseAction::ScrollUp) => picker.move_up(),
         (Some(Overlay::ModelEffort(picker)), MouseAction::ScrollDown) => picker.move_down(),
-        (Some(Overlay::SessionPicker(picker)), MouseAction::ScrollUp) => picker.move_up(),
-        (Some(Overlay::SessionPicker(picker)), MouseAction::ScrollDown) => picker.move_down(),
-        (Some(Overlay::Tree(tree)), MouseAction::ScrollUp) => tree.move_up(),
-        (Some(Overlay::Tree(tree)), MouseAction::ScrollDown) => tree.move_down(),
         _ => {}
     }
     Vec::new()
@@ -151,17 +147,13 @@ pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up:
         Some(Overlay::ModelEffort(picker)) => {
             if up { picker.move_up() } else { picker.move_down() }
         }
-        Some(Overlay::SessionPicker(picker)) => {
-            if up { picker.move_up() } else { picker.move_down() }
-        }
+        Some(Overlay::SessionPicker(_)) => {}
         Some(Overlay::Skills(view)) if zone == Some(ScrollZone::OverlayPrimary) => {
             view.scroll_by(up, step);
         }
         Some(Overlay::Skills(_)) => {}
         Some(Overlay::Config(_)) => {}
-        Some(Overlay::Tree(tree)) => {
-            if up { tree.move_up() } else { tree.move_down() }
-        }
+        Some(Overlay::Tree(_)) => {}
         Some(Overlay::Onboarding(flow)) => {
             if flow.current == OnboardingStep::Model
                 && let Some(picker) = &mut flow.model_picker
@@ -176,9 +168,7 @@ pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up:
         Some(Overlay::Login(flow)) => {
             if up { flow.move_up() } else { flow.move_down() }
         }
-        Some(Overlay::Plan(editor)) => {
-            if up { editor.move_up() } else { editor.move_down() }
-        }
+        Some(Overlay::Plan(_)) => {}
         Some(Overlay::StudyOffer(offer)) => {
             if up {
                 offer.scroll = offer.scroll.saturating_sub(step);
@@ -250,6 +240,15 @@ pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize, max_offse
     }
 }
 
+
+pub fn set_overlay_list_scroll(state: &mut AppState, offset: usize) {
+    match &mut state.overlay {
+        Some(Overlay::Tree(tree)) => tree.set_scroll(offset),
+        Some(Overlay::Plan(editor)) => editor.set_scroll(offset),
+        Some(Overlay::SessionPicker(picker)) => picker.set_scroll(offset),
+        _ => {}
+    }
+}
 
 fn select_effort_option(picker: &mut ModelEffortPicker, index: usize) {
     picker.focus = ModelEffortFocus::Effort;
@@ -451,9 +450,11 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
                 activate = false;
             }
         }
-        HitTarget::TreeFilter(_) => {
-            if let Some(Overlay::Tree(tree)) = &mut state.overlay {
-                tree.cycle_filter_next();
+        HitTarget::TreeFilter(index) => {
+            if let Some(Overlay::Tree(tree)) = &mut state.overlay
+                && let Some(filter) = crate::tree::TreeFilterMode::ALL.get(index).copied()
+            {
+                tree.set_filter(filter);
                 activate = false;
             }
         }
@@ -590,6 +591,9 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
         }
         HitTarget::SkillClose => {
             return handle_overlay(state, Key::Esc);
+        }
+        HitTarget::OverlayKey(key) => {
+            return handle_overlay(state, key);
         }
         _ => activate = false,
     }
@@ -858,6 +862,11 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             if is_interrupt || matches!(key, Key::Esc) {
                 return Vec::new();
             }
+            if matches!(key, Key::Ctrl('u')) {
+                picker.set_filter("");
+                state.overlay = Some(Overlay::SessionPicker(picker));
+                return Vec::new();
+            }
             if handle_inline_editor_key(&mut picker.search_editor, key, action) {
                 picker.sync_filter();
                 state.overlay = Some(Overlay::SessionPicker(picker));
@@ -873,7 +882,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                         let id = listing.id.as_str().to_owned();
                         return vec![Effect::OpenSession { id }];
                     }
-                    return Vec::new();
                 }
                 Key::Char(character) => {
                     picker.search_editor.insert_char(character);
@@ -970,16 +978,25 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             if is_interrupt {
                 return Vec::new();
             }
+            if tree.show_keys {
+                match key {
+                    Key::Esc | Key::Char('?') => {
+                        tree.show_keys = false;
+                        tree.keys_scroll_offset = None;
+                    }
+                    Key::Up => tree.scroll_keys_up(1),
+                    Key::Down => tree.scroll_keys_down(1),
+                    Key::PageUp => tree.scroll_keys_up(6),
+                    Key::PageDown => tree.scroll_keys_down(6),
+                    _ => {}
+                }
+                state.overlay = Some(Overlay::Tree(tree));
+                return Vec::new();
+            }
             if tree.search_active {
                 match key {
-                    Key::Esc => {
-                        tree.stop_search();
-                        tree.search_editor.clear();
-                        tree.sync_search();
-                    }
-                    Key::Enter => {
-                        tree.stop_search();
-                    }
+                    Key::Esc => tree.clear_search(),
+                    Key::Enter => tree.confirm_search(),
                     Key::Up => tree.move_up(),
                     Key::Down => tree.move_down(),
                     Key::Backspace => {
@@ -1004,7 +1021,13 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 return Vec::new();
             }
             match key {
-                Key::Esc => return Vec::new(),
+                Key::Esc => {
+                    if !tree.search_editor.text().is_empty() {
+                        tree.clear_search();
+                        state.overlay = Some(Overlay::Tree(tree));
+                    }
+                    return Vec::new();
+                }
                 Key::Up => tree.move_up(),
                 Key::Down => tree.move_down(),
                 Key::PageUp => tree.page_up(10),
@@ -1017,8 +1040,8 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Char(']') => tree.jump_next_branch(),
                 Key::Char('/') => tree.start_search(),
                 Key::Char('?') => {
-                    state.overlay = Some(Overlay::Help { scroll: 0 });
-                    return Vec::new();
+                    tree.show_keys = true;
+                    tree.keys_scroll_offset = None;
                 }
                 Key::Enter => {
                     if let Some(node) = tree.selected_node() {
@@ -1387,6 +1410,14 @@ fn handle_plan(
         }
         Key::Down => {
             editor.move_down();
+            crate::plans::PlanOutcome::None
+        }
+        Key::PageUp => {
+            editor.move_page_up();
+            crate::plans::PlanOutcome::None
+        }
+        Key::PageDown => {
+            editor.move_page_down();
             crate::plans::PlanOutcome::None
         }
         Key::Enter => {

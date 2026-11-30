@@ -12,7 +12,7 @@ use crate::{
     transcript::display_width,
     ui::{
         HitMap, HitTarget,
-        glyphs::{FAIL, HAIRLINE, INFO, OK, ON, WARN},
+        glyphs::{FAIL, HAIRLINE, INFO, OK, WARN},
         truncate_ellipsis,
     },
 };
@@ -122,46 +122,135 @@ pub fn draw_tabs(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mut 
     if area.height == 0 || area.width == 0 {
         return;
     }
+    let tab_row = Rect::new(area.x, area.y, area.width, 1);
+    let width = area.width as usize;
+    let entries = state.tabs.entries();
+    let active_index = state.tabs.active_index();
+    let total = entries.len();
+    let mut start_index = 0usize;
+    if total > 1 && active_index > 0 {
+        let estimated: usize = entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| {
+                let label = if entry.title.is_empty() {
+                    short_session_label(&entry.id, index + 1)
+                } else {
+                    entry.title.clone()
+                };
+                display_width(&label).min(18) + 8
+            })
+            .sum();
+        if estimated > width {
+            start_index = active_index;
+        }
+    }
+
     let mut spans = Vec::new();
     let mut cursor = 0usize;
-    for (index, entry) in state.tabs.entries().iter().enumerate() {
-        if index > 0 {
-            spans.push(Span::raw("  "));
-            cursor += 2;
-        }
-        let active = index == state.tabs.active_index();
-        let style = if active {
-            Style::default()
-                .fg(state.theme.accent)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(state.theme.text_muted)
-        };
+    let mut last_visible = start_index;
+    for (visible_count, (index, entry)) in entries.iter().enumerate().skip(start_index).enumerate()
+    {
+        let active = index == active_index;
         let label = if entry.title.is_empty() {
             short_session_label(&entry.id, index + 1)
         } else {
             entry.title.clone()
         };
-        let marker = if active {
-            format!(" {ON} ")
+        let remaining_after = total.saturating_sub(index + 1) + start_index;
+        let reserve_hidden = if remaining_after > 0 { 4 } else { 0 };
+        let separator = if visible_count == 0 { 0 } else { 1 };
+        let available = width.saturating_sub(cursor + separator + reserve_hidden + 6);
+        if available < 4 && !(visible_count == 0 && active) {
+            break;
+        }
+        let label_budget = if visible_count == 0 && active {
+            width.saturating_sub(reserve_hidden + 6).max(1)
         } else {
-            "   ".to_owned()
+            available.min(18)
         };
-        let text = format!("{marker}{label}");
-        let text_width = display_width(&text);
+        let fitted = truncate_ellipsis(&label, label_budget);
+        if fitted.is_empty() && width < 8 {
+            break;
+        }
+        let label_width = display_width(&fitted).max(1);
+        let close_width = if total > 1 { 4 } else { 0 };
+        let item_width = label_width + 2 + close_width;
+        let needed = separator + item_width;
+        if cursor + needed + reserve_hidden > width && !(visible_count == 0 && active) {
+            break;
+        }
+        if separator > 0 {
+            spans.push(Span::raw(" "));
+            cursor += 1;
+        }
+        let title_start = cursor;
+        let active_style = Style::default()
+            .fg(state.theme.pill_active_fg)
+            .bg(state.theme.pill_active_bg)
+            .add_modifier(Modifier::BOLD);
+        let inactive_style = Style::default().fg(state.theme.text_muted);
+        if active {
+            spans.push(Span::styled(format!(" {fitted} "), active_style));
+        } else {
+            spans.push(Span::styled(format!(" {fitted} "), inactive_style));
+        }
+        cursor += label_width + 2;
         hit_map.push_target(
             Rect::new(
-                area.x.saturating_add(cursor as u16),
-                area.y,
-                text_width.min((area.width as usize).saturating_sub(cursor)) as u16,
+                area.x.saturating_add(title_start as u16),
+                tab_row.y,
+                (label_width + 2).min(width.saturating_sub(title_start)) as u16,
                 1,
             ),
             HitTarget::Tab(index),
         );
-        cursor += text_width;
-        spans.push(Span::styled(text, style));
+        if total > 1 {
+            let close_start = cursor;
+            spans.push(Span::styled(
+                "[×]",
+                if active {
+                    Style::default()
+                        .fg(state.theme.pill_active_fg)
+                        .bg(state.theme.pill_active_bg)
+                } else {
+                    Style::default().fg(state.theme.text_faint)
+                },
+            ));
+            spans.push(Span::raw(" "));
+            cursor += close_width;
+            hit_map.push_target(
+                Rect::new(
+                    area.x.saturating_add(close_start as u16),
+                    tab_row.y,
+                    3.min(width.saturating_sub(close_start)) as u16,
+                    1,
+                ),
+                HitTarget::TabClose(index),
+            );
+        }
+        last_visible = index;
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+
+    let hidden = start_index + total.saturating_sub(last_visible + 1);
+    if hidden > 0 && cursor + 4 <= width {
+        if cursor > 0 {
+            spans.push(Span::raw(" "));
+        }
+        spans.push(Span::styled(
+            format!("+{hidden}"),
+            Style::default().fg(state.theme.text_faint),
+        ));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), tab_row);
+    if area.height > 1 {
+        draw_hairline(
+            frame,
+            Rect::new(area.x, area.y + 1, area.width, 1),
+            &state.theme,
+            false,
+        );
+    }
 }
 
 pub fn draw_hairline(frame: &mut Frame, area: Rect, theme: &Theme, focused: bool) {

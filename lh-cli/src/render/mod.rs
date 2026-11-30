@@ -40,8 +40,6 @@ fn overlay_shows_keys_shortcut(overlay: &crate::app::state::Overlay) -> bool {
     matches!(
         overlay,
         crate::app::state::Overlay::Login(_)
-            | crate::app::state::Overlay::SessionPicker(_)
-            | crate::app::state::Overlay::Plan(_)
             | crate::app::state::Overlay::Subtask(_)
             | crate::app::state::Overlay::Workflow(_)
             | crate::app::state::Overlay::Research(_)

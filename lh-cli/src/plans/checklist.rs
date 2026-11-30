@@ -3,13 +3,13 @@ use ratatui::style::Color;
 use rust_i18n::t;
 
 use super::strings::{EMPTY, SUMMARY};
-use crate::theme::Theme;
+use crate::{theme::Theme, ui::glyphs};
 
 pub fn status_glyph(status: PlanEntryStatus) -> &'static str {
     match status {
-        PlanEntryStatus::Pending => "○",
-        PlanEntryStatus::InProgress => "◐",
-        PlanEntryStatus::Completed => "✓",
+        PlanEntryStatus::Pending => glyphs::CHECK_TODO,
+        PlanEntryStatus::InProgress => glyphs::CHECK_PROGRESS,
+        PlanEntryStatus::Completed => glyphs::CHECK_DONE,
     }
 }
 

@@ -1212,6 +1212,7 @@ fn handle_scrollbar_set(
             }
         }
         ScrollbarZone::OverlayPrimary => overlay_input::set_overlay_primary_scroll(state, offset, max_offset),
+        ScrollbarZone::OverlayList => overlay_input::set_overlay_list_scroll(state, offset),
         ScrollbarZone::ConfigBody => {
             if let Some(Overlay::Config(surface)) = &mut state.overlay {
                 if surface.edit.is_some() {

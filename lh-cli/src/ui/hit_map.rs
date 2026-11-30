@@ -1,5 +1,7 @@
 use ratatui::layout::Rect;
 
+use crate::terminal::Key;
+
 use super::{NavButton, ScrollbarMetrics};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,6 +61,7 @@ pub enum HitTarget {
     WorkflowRow(usize),
     ResearchRow(usize),
     HelpCommand(String),
+    OverlayKey(Key),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +70,7 @@ pub enum ScrollZone {
     CompletionMenu,
     TasksFooter,
     OverlayPrimary,
+    OverlayList,
     ConfigRail,
     ConfigBody,
     ConfigModelList,
@@ -78,6 +82,7 @@ pub enum ScrollbarZone {
     CompletionMenu,
     TasksFooter,
     OverlayPrimary,
+    OverlayList,
     ConfigRail,
     ConfigBody,
     ConfigModelList,

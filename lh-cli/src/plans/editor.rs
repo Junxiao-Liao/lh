@@ -17,6 +17,7 @@ pub struct PlanEditor {
     pub edit: Option<Editor>,
     pub editing_new: bool,
     pub message: Option<String>,
+    pub scroll_offset: Option<usize>,
 }
 
 impl PlanEditor {
@@ -27,6 +28,7 @@ impl PlanEditor {
             edit: None,
             editing_new: false,
             message: None,
+            scroll_offset: None,
         }
     }
 
@@ -35,12 +37,34 @@ impl PlanEditor {
             .selected
             .checked_sub(1)
             .unwrap_or(self.entries.len().saturating_sub(1));
+        self.scroll_offset = None;
     }
 
     pub fn move_down(&mut self) {
         if !self.entries.is_empty() {
             self.selected = (self.selected + 1) % self.entries.len();
         }
+        self.scroll_offset = None;
+    }
+
+    pub fn move_page_up(&mut self) {
+        for _ in 0..8 {
+            if self.entries.is_empty() {
+                break;
+            }
+            self.selected = self.selected.saturating_sub(1);
+        }
+        self.scroll_offset = None;
+    }
+
+    pub fn move_page_down(&mut self) {
+        for _ in 0..8 {
+            if self.entries.is_empty() {
+                break;
+            }
+            self.selected = (self.selected + 1).min(self.entries.len().saturating_sub(1));
+        }
+        self.scroll_offset = None;
     }
 
     pub fn start_edit(&mut self) {
@@ -135,6 +159,7 @@ impl PlanEditor {
         };
         self.entries.insert(position, entry);
         self.selected = position;
+        self.scroll_offset = None;
         self.edit = Some(Editor::new());
         self.editing_new = true;
         self.message = None;
@@ -147,7 +172,12 @@ impl PlanEditor {
         }
         self.entries.remove(self.selected);
         self.selected = self.selected.min(self.entries.len().saturating_sub(1));
+        self.scroll_offset = None;
         self.write()
+    }
+
+    pub fn set_scroll(&mut self, offset: usize) {
+        self.scroll_offset = Some(offset);
     }
 
     fn write(&mut self) -> PlanOutcome {

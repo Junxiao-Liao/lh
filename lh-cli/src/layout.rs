@@ -31,7 +31,7 @@ pub fn compute(
     dock_lines: u16,
 ) -> Layout {
     let header_h = if height >= 3 { 1 } else { 0 };
-    let tab_h = if tab_count > 1 && height >= 6 { 1 } else { 0 };
+    let tab_h = if tab_count > 1 && height >= 7 { 2 } else { 0 };
     let status_h = if height >= 2 { 1 } else { 0 };
     let show_rules = height >= 9;
     let suppress_composer_top_rule = dock_lines > 0 && !has_toast;
@@ -51,8 +51,12 @@ pub fn compute(
 
     let max_composer = height
         .saturating_sub(header_h + tab_h + status_h + rules_h + toast_h + footer_h + 1)
-        .clamp(1, MAX_COMPOSER_LINES);
-    let composer_h = composer_lines.clamp(1, max_composer);
+        .min(MAX_COMPOSER_LINES);
+    let composer_h = if max_composer == 0 {
+        0
+    } else {
+        composer_lines.clamp(1, max_composer)
+    };
 
     let max_dock = height
         .saturating_sub(header_h + tab_h + status_h + rules_h + toast_h + footer_h + composer_h + 2);

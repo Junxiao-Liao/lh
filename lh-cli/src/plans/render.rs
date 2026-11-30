@@ -1,147 +1,524 @@
 use ratatui::{
+    Frame,
+    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
+    widgets::Paragraph,
 };
+use rust_i18n::t;
 
 use super::{
-    checklist::{entry_line, header, status_color},
+    checklist::{header, status_color, status_glyph},
     editor::PlanEditor,
+    strings,
 };
+use lh_core::{PlanEntry, PlanEntryPriority};
+
 use crate::{
     login::render_inline_field,
     theme::Theme,
-    transcript::wrap_line,
+    transcript::{display_width, wrap_line},
+    ui::viewport::{LineWindow, ViewportHit, draw_line_window},
     ui::{
-        Callout, CalloutTone, KeyHint,
-        glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
-        render_callout,
+        HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
+        ScreenRenderMetrics, ScrollZone, ScrollbarZone, glyphs, register_action_bar_keys,
+        render_action_bar_with_hits, render_screen_with_metrics, render_section_box,
+        truncate_ellipsis,
     },
 };
 
-pub fn action_hints(editor: &PlanEditor) -> Vec<KeyHint<'static>> {
+pub struct PlanOverlayRender {
+    pub input: Option<OverlayInputMetrics>,
+    pub screen: ScreenRenderMetrics,
+}
+
+fn tr(key: &str) -> String {
+    t!(key).to_string()
+}
+
+fn tr_replace(key: &str, replacements: &[(&str, String)]) -> String {
+    let mut text = tr(key);
+    for (token, value) in replacements {
+        text = text.replace(token, value);
+    }
+    text
+}
+
+pub fn draw_plan_screen(
+    frame: &mut Frame,
+    area: Rect,
+    editor: &PlanEditor,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+    dragging: bool,
+) -> PlanOverlayRender {
+    let width = area.width as usize;
+    let hint_pairs = hint_texts(editor);
+    let hints: Vec<KeyHint> = hint_pairs
+        .iter()
+        .map(|(key, label)| KeyHint {
+            key,
+            label: label.as_str(),
+        })
+        .collect();
+    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let metrics = render_screen_with_metrics(
+        frame,
+        area,
+        ScreenFrame {
+            breadcrumbs: &[&tr(strings::CRUMB)],
+            right_chips: Vec::new(),
+            body: Vec::new(),
+            callout: None,
+            bottom_line: action_bar.line.clone(),
+            scroll: 0,
+        },
+        theme,
+    );
+    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+
+    let body = metrics.body_area;
+    if body.width == 0 || body.height == 0 {
+        return PlanOverlayRender {
+            input: None,
+            screen: metrics,
+        };
+    }
+
     if editor.edit.is_some() {
-        vec![
-            KeyHint {
-                key: "enter",
-                label: "save",
-            },
-            KeyHint {
-                key: "esc",
-                label: "cancel",
-            },
-        ]
+        return draw_plan_editing_body(frame, body, metrics, editor, theme, hit_map, dragging);
+    }
+
+    if body.width < 12 || body.height < 4 {
+        return PlanOverlayRender {
+            input: None,
+            screen: metrics,
+        };
+    }
+
+    draw_plan_header(frame, body, editor, theme);
+    let message_height = if editor.message.is_some() && body.height >= 7 {
+        1
     } else {
-        vec![
-            KeyHint {
-                key: "enter",
-                label: "edit",
-            },
-            KeyHint {
-                key: "space",
-                label: "status",
-            },
-            KeyHint {
-                key: "a",
-                label: "add",
-            },
-            KeyHint {
-                key: "esc",
-                label: "close",
-            },
-        ]
+        0
+    };
+    let list_y = body.y.saturating_add(2);
+    let list_height = body.height.saturating_sub(2 + message_height);
+    let list_area = Rect::new(body.x, list_y, body.width, list_height);
+    draw_plan_list(frame, list_area, editor, theme, hit_map, dragging);
+
+    if message_height > 0
+        && let Some(message) = &editor.message
+    {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_ellipsis(message, body.width as usize),
+                Style::default().fg(theme.warning),
+            ))),
+            Rect::new(body.x, list_y.saturating_add(list_height), body.width, 1),
+        );
+    }
+    PlanOverlayRender {
+        input: None,
+        screen: metrics,
     }
 }
 
-pub fn footer_hint(editor: &PlanEditor) -> String {
-    action_hints(editor)
-        .into_iter()
-        .map(|hint| format!("{} {}", hint.key, hint.label))
-        .collect::<Vec<_>>()
-        .join("   ")
+fn draw_plan_editing_body(
+    frame: &mut Frame,
+    body: Rect,
+    screen: ScreenRenderMetrics,
+    editor: &PlanEditor,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+    dragging: bool,
+) -> PlanOverlayRender {
+    let (edit_height, input) = draw_plan_edit(frame, body, editor, theme, hit_map);
+    let mut y = body.y.saturating_add(edit_height);
+    let mut remaining = body.height.saturating_sub(edit_height);
+
+    if remaining > 0
+        && let Some(message) = &editor.message
+    {
+        frame.render_widget(
+            Paragraph::new(Line::from(Span::styled(
+                truncate_ellipsis(message, body.width as usize),
+                Style::default().fg(theme.warning),
+            ))),
+            Rect::new(body.x, y, body.width, 1),
+        );
+        y = y.saturating_add(1);
+        remaining = remaining.saturating_sub(1);
+    }
+
+    if remaining >= 4 {
+        draw_plan_header(
+            frame,
+            Rect::new(body.x, y, body.width, remaining),
+            editor,
+            theme,
+        );
+        y = y.saturating_add(1);
+        remaining = remaining.saturating_sub(1);
+    }
+    if remaining > 0 {
+        draw_plan_list(
+            frame,
+            Rect::new(body.x, y, body.width, remaining),
+            editor,
+            theme,
+            hit_map,
+            dragging,
+        );
+    }
+
+    PlanOverlayRender { input, screen }
 }
 
-pub fn render(
+fn draw_plan_edit(
+    frame: &mut Frame,
+    body: Rect,
     editor: &PlanEditor,
-    width: usize,
-    list_budget: usize,
     theme: &Theme,
-) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
-    let mut lines = vec![Line::from(vec![
+    hit_map: &mut HitMap,
+) -> (u16, Option<OverlayInputMetrics>) {
+    let Some(edit) = &editor.edit else {
+        return (0, None);
+    };
+    if body.height >= 3 {
+        let edit_area = Rect::new(body.x, body.y, body.width, 3);
+        let (inner, _) = render_section_box(
+            frame,
+            edit_area,
+            &PanelSpec {
+                title: Some(&tr(strings::EDIT_TITLE)),
+                badge: None,
+                focused: true,
+                tone: PanelTone::Accent,
+                fill_bg: Some(theme.surface_raised),
+            },
+            false,
+            theme,
+        );
+        let input = render_plan_input(frame, inner, edit, theme, hit_map);
+        return (3, input);
+    }
+    let input_area = Rect::new(body.x, body.y, body.width, 1);
+    let input = render_plan_input(frame, input_area, edit, theme, hit_map);
+    (1, input)
+}
+
+fn render_plan_input(
+    frame: &mut Frame,
+    area: Rect,
+    edit: &crate::composer::Editor,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) -> Option<OverlayInputMetrics> {
+    if area.width == 0 || area.height == 0 {
+        return None;
+    }
+    frame.render_widget(
+        Paragraph::new(render_inline_field(
+            glyphs::FOCUS_GUTTER,
+            edit,
+            false,
+            area.width as usize,
+            theme,
+        )),
+        area,
+    );
+    let input = OverlayInputMetrics {
+        row: area.y,
+        start_col: area.x,
+        inner_width: area.width as usize,
+        prefix_cols: display_width(glyphs::FOCUS_GUTTER),
+        masked: false,
+    };
+    hit_map.push_target(
+        Rect::new(area.x, area.y, area.width, 1),
+        HitTarget::InlineInput(input),
+    );
+    Some(input)
+}
+
+fn draw_plan_header(frame: &mut Frame, area: Rect, editor: &PlanEditor, theme: &Theme) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let header_line = Line::from(vec![
         Span::styled(
             header(&editor.entries),
             Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled("  [in system prompt]", Style::default().fg(theme.text_faint)),
-    ])];
-    lines.push(Line::default());
-    let mut input_line = None;
+        Span::styled(
+            format!("  [{}]", tr(strings::SYSTEM_NOTE)),
+            Style::default().fg(theme.text_faint),
+        ),
+    ]);
+    frame.render_widget(
+        Paragraph::new(header_line),
+        Rect::new(area.x, area.y, area.width, 1),
+    );
+}
 
+fn hint_texts(editor: &PlanEditor) -> Vec<(&'static str, String)> {
+    if editor.edit.is_some() {
+        return vec![
+            ("enter", tr(strings::HINT_SAVE)),
+            ("esc", tr(strings::HINT_CANCEL)),
+        ];
+    }
     if editor.entries.is_empty() {
-        lines.extend(render_callout(
-            &Callout {
-                tone: CalloutTone::Info,
-                title: None,
-                body: "No plan items yet. Press a to add an item; the plan is injected into the system prompt.",
-            },
-            width,
-            theme,
+        return vec![
+            ("a", tr(strings::HINT_ADD)),
+            ("esc", tr(strings::HINT_CLOSE)),
+        ];
+    }
+    vec![
+        ("enter", tr(strings::HINT_EDIT)),
+        ("space", tr(strings::HINT_STATUS)),
+        ("p", tr(strings::HINT_PRIORITY)),
+        ("d", tr(strings::HINT_DELETE)),
+    ]
+}
+
+fn draw_plan_list(
+    frame: &mut Frame,
+    area: Rect,
+    editor: &PlanEditor,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+    dragging: bool,
+) {
+    if area.height < 3 || area.width < 10 {
+        return;
+    }
+    let inner_width = area.width.saturating_sub(2) as usize;
+    let row_data = build_rows(editor, inner_width, theme);
+    let total_lines = row_data.lines.len();
+    let viewport = area.height.saturating_sub(2) as usize;
+    let max_offset = total_lines.saturating_sub(viewport);
+    let offset = editor
+        .scroll_offset
+        .unwrap_or_else(|| {
+            row_data
+                .selected_line
+                .saturating_sub(viewport / 2)
+                .min(max_offset)
+        })
+        .min(max_offset);
+    let end_line = (offset + viewport).min(total_lines);
+    let start_entry = row_data
+        .entry_at_line(offset)
+        .map(|entry| entry + 1)
+        .unwrap_or(0);
+    let end_entry = row_data
+        .entry_at_line(end_line.saturating_sub(1))
+        .map(|entry| entry + 1)
+        .unwrap_or(0);
+    let badge = if editor.entries.is_empty() {
+        String::new()
+    } else {
+        tr_replace(
+            strings::SHOWING,
+            &[
+                ("%{start}", start_entry.to_string()),
+                ("%{end}", end_entry.max(start_entry).to_string()),
+                ("%{total}", editor.entries.len().to_string()),
+            ],
+        )
+    };
+    let (inner, _) = render_section_box(
+        frame,
+        area,
+        &PanelSpec {
+            title: Some(&tr(strings::LIST_TITLE)),
+            badge: if badge.is_empty() { None } else { Some(&badge) },
+            focused: true,
+            tone: PanelTone::Default,
+            fill_bg: Some(theme.surface_raised),
+        },
+        false,
+        theme,
+    );
+    if editor.entries.is_empty() {
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw(glyphs::EMPTY_GUTTER),
+                Span::styled(
+                    tr(strings::EMPTY_BODY),
+                    Style::default().fg(theme.text_muted),
+                ),
+            ])),
+            inner,
+        );
+        hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
+        return;
+    }
+    let mut window = LineWindow::new(row_data.lines);
+    window.hits = if editor.edit.is_some() {
+        Vec::new()
+    } else {
+        row_data.hits
+    };
+    window.follow_line = editor
+        .scroll_offset
+        .is_none()
+        .then_some(row_data.selected_line);
+    draw_line_window(
+        frame,
+        inner,
+        &window,
+        editor.scroll_offset,
+        ScrollZone::OverlayList,
+        ScrollbarZone::OverlayList,
+        hit_map,
+        dragging,
+        theme,
+    );
+}
+
+struct PlanRows {
+    lines: Vec<Line<'static>>,
+    hits: Vec<ViewportHit>,
+    line_entries: Vec<usize>,
+    selected_line: usize,
+}
+
+impl PlanRows {
+    fn entry_at_line(&self, line: usize) -> Option<usize> {
+        self.line_entries.get(line).copied()
+    }
+}
+
+fn build_rows(editor: &PlanEditor, width: usize, theme: &Theme) -> PlanRows {
+    let mut lines = Vec::new();
+    let mut hits = Vec::new();
+    let mut line_entries = Vec::new();
+    let mut selected_line = 0usize;
+    let content_width = width.saturating_sub(12).max(8);
+    for (index, entry) in editor.entries.iter().enumerate() {
+        if index == editor.selected {
+            selected_line = lines.len();
+        }
+        let wrapped = wrap_line(&entry.content, content_width);
+        let wrapped = if wrapped.is_empty() {
+            vec![String::new()]
+        } else {
+            wrapped
+        };
+        for (part_index, part) in wrapped.iter().enumerate() {
+            let line_index = lines.len();
+            lines.push(plan_row_line(
+                entry,
+                part,
+                part_index == 0,
+                index == editor.selected,
+                width,
+                theme,
+            ));
+            line_entries.push(index);
+            if part_index == 0 {
+                hits.push(ViewportHit {
+                    line: line_index,
+                    start_col: 2,
+                    end_col: 5,
+                    target: HitTarget::PlanStatusToggle(index),
+                });
+            }
+            hits.push(ViewportHit {
+                line: line_index,
+                start_col: if part_index == 0 { 5 } else { 0 },
+                end_col: width,
+                target: HitTarget::PlanRow(index),
+            });
+        }
+    }
+    PlanRows {
+        lines,
+        hits,
+        line_entries,
+        selected_line,
+    }
+}
+
+fn plan_row_line(
+    entry: &PlanEntry,
+    content: &str,
+    first: bool,
+    focused: bool,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let mut spans = Vec::new();
+    let gutter = if focused {
+        glyphs::FOCUS_GUTTER
+    } else {
+        glyphs::EMPTY_GUTTER
+    };
+    spans.push(Span::styled(
+        gutter,
+        if focused {
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+        },
+    ));
+    if first {
+        spans.push(Span::styled(
+            status_glyph(entry.status),
+            Style::default().fg(status_color(entry.status, theme)),
         ));
     } else {
-        let len = editor.entries.len();
-        let count = len.min(list_budget.max(4));
-        let start = if len <= count {
-            0
-        } else {
-            editor.selected.saturating_sub(count / 2).min(len - count)
-        };
-        let end = (start + count).min(len);
-        for (index, entry) in editor.entries.iter().enumerate().take(end).skip(start) {
-            let focused = index == editor.selected;
-            if focused
-                && let Some(edit) = &editor.edit
-            {
-                input_line = Some((lines.len(), 2));
-                lines.push(render_inline_field(
-                    FOCUS_GUTTER,
-                    edit,
-                    false,
-                    width,
-                    theme,
-                ));
-                continue;
-            }
-            let marker = if focused { FOCUS_GUTTER } else { EMPTY_GUTTER };
-            let style = if focused {
-                Style::default()
-                    .fg(status_color(entry.status, theme))
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default().fg(status_color(entry.status, theme))
-            };
-            for (position, wrapped) in
-                wrap_line(&entry_line(entry), width.saturating_sub(2).max(8))
-                    .into_iter()
-                    .enumerate()
-            {
-                let prefix = if position == 0 { marker } else { EMPTY_GUTTER };
-                lines.push(Line::from(Span::styled(format!("{prefix}{wrapped}"), style)));
-            }
-        }
-        if len > count {
-            lines.push(Line::from(Span::styled(
-                format!("  showing {}-{end} of {len}", start + 1),
-                Style::default().fg(theme.text_faint),
-            )));
+        spans.push(Span::raw("   "));
+    }
+    spans.push(Span::raw(" "));
+    if first {
+        let (label, color) = priority_label_color(entry, theme);
+        spans.push(Span::styled(
+            format!("{label:<6}"),
+            Style::default().fg(color),
+        ));
+    } else {
+        spans.push(Span::raw("      "));
+    }
+    let content_style = if focused {
+        Style::default()
+            .fg(theme.text_strong)
+            .add_modifier(Modifier::BOLD)
+    } else if entry.status == lh_core::PlanEntryStatus::Completed {
+        Style::default().fg(theme.text_faint)
+    } else {
+        Style::default().fg(theme.text)
+    };
+    spans.push(Span::styled(content.to_owned(), content_style));
+    if focused {
+        for span in &mut spans {
+            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
         }
     }
-    if let Some(message) = &editor.message {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            message.clone(),
-            Style::default().fg(theme.warning),
-        )));
+    let used: usize = spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum();
+    if focused && used < width {
+        spans.push(Span::styled(
+            " ".repeat(width - used),
+            Style::default().bg(theme.row_focus_bg),
+        ));
     }
-    (lines, input_line)
+    Line::from(spans)
+}
+
+fn priority_label_color(entry: &PlanEntry, theme: &Theme) -> (String, ratatui::style::Color) {
+    match entry.priority {
+        PlanEntryPriority::High => (tr(strings::PRIORITY_HIGH), theme.warning),
+        PlanEntryPriority::Medium => (tr(strings::PRIORITY_MEDIUM), theme.accent),
+        PlanEntryPriority::Low => (tr(strings::PRIORITY_LOW), theme.text_muted),
+    }
 }

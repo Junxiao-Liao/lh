@@ -133,6 +133,7 @@ pub async fn run<B: Backend>(
                     Some(ScrollZone::ConfigBody) => Some(ScrollbarZone::ConfigBody),
                     Some(ScrollZone::ConfigModelList) => Some(ScrollbarZone::ConfigModelList),
                     Some(ScrollZone::CompletionMenu) => Some(ScrollbarZone::CompletionMenu),
+                    Some(ScrollZone::OverlayList) => Some(ScrollbarZone::OverlayList),
                     Some(ScrollZone::OverlayPrimary)
                         if matches!(state.overlay, Some(Overlay::Skills(_))) =>
                     {
@@ -272,17 +273,21 @@ fn pointer_down(
             if let (Some(overlay), input) = (&mut state.overlay, *input)
                 && mouse.row == input.row
                 && mouse.column >= input.start_col
-                && let Some(editor) = super::overlay_input::active_overlay_editor_mut(overlay)
             {
-                let rel_col = (mouse.column - input.start_col) as usize;
-                let offset = crate::composer::inline_cursor_at(
-                    editor,
-                    input.masked,
-                    input.inner_width,
-                    input.prefix_cols,
-                    rel_col,
-                );
-                editor.set_cursor(0, offset);
+                if let Overlay::Tree(tree) = overlay {
+                    tree.search_active = true;
+                }
+                if let Some(editor) = super::overlay_input::active_overlay_editor_mut(overlay) {
+                    let rel_col = (mouse.column - input.start_col) as usize;
+                    let offset = crate::composer::inline_cursor_at(
+                        editor,
+                        input.masked,
+                        input.inner_width,
+                        input.prefix_cols,
+                        rel_col,
+                    );
+                    editor.set_cursor(0, offset);
+                }
             }
             state.drag_selection = None;
             state.screen_selection = None;

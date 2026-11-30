@@ -9,8 +9,12 @@ mod screen;
 mod scrollbar;
 mod segmented;
 mod split;
+pub mod viewport;
 
-pub use action_bar::{KeyHint, RenderedActionBar, render_action_bar, render_action_bar_with_hits};
+pub use action_bar::{
+    KeyHint, RenderedActionBar, register_action_bar_keys, render_action_bar,
+    render_action_bar_with_hits,
+};
 pub use callout::{Callout, CalloutTone, render_callout};
 pub use hit_map::{HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarZone};
 pub use kv_rows::{KvRow, render_kv_row, render_section_header, render_section_header_wide};

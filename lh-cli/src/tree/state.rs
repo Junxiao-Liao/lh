@@ -18,6 +18,9 @@ pub struct TreeState {
     pub folded: BTreeSet<EntryOrdinal>,
     pub rows: Vec<FlatTreeRow>,
     pub selected: usize,
+    pub scroll_offset: Option<usize>,
+    pub show_keys: bool,
+    pub keys_scroll_offset: Option<usize>,
 }
 
 impl TreeState {
@@ -43,6 +46,9 @@ impl TreeState {
             folded,
             rows,
             selected,
+            scroll_offset: None,
+            show_keys: false,
+            keys_scroll_offset: None,
         }
     }
 
@@ -59,37 +65,42 @@ impl TreeState {
         if !self.rows.is_empty() {
             self.selected = self.selected.saturating_sub(1);
         }
+        self.scroll_offset = None;
     }
 
     pub fn move_down(&mut self) {
         if !self.rows.is_empty() {
             self.selected = (self.selected + 1).min(self.rows.len() - 1);
         }
+        self.scroll_offset = None;
     }
 
     pub fn page_up(&mut self, page_size: usize) {
         if !self.rows.is_empty() {
             self.selected = self.selected.saturating_sub(page_size.max(1));
         }
+        self.scroll_offset = None;
     }
 
     pub fn page_down(&mut self, page_size: usize) {
         if !self.rows.is_empty() {
             self.selected = (self.selected + page_size.max(1)).min(self.rows.len() - 1);
         }
+        self.scroll_offset = None;
     }
 
     pub fn cycle_filter_next(&mut self) {
         self.filter = self.filter.next();
-        self.rebuild_rows();
+        self.sync_search();
     }
 
     pub fn cycle_filter_prev(&mut self) {
         self.filter = self.filter.prev();
-        self.rebuild_rows();
+        self.sync_search();
     }
 
     pub fn fold_or_parent(&mut self) {
+        self.scroll_offset = None;
         let Some(row) = self.rows.get(self.selected) else {
             return;
         };
@@ -106,6 +117,7 @@ impl TreeState {
     }
 
     pub fn unfold_or_child(&mut self) {
+        self.scroll_offset = None;
         let Some(row) = self.rows.get(self.selected) else {
             return;
         };
@@ -121,6 +133,7 @@ impl TreeState {
     }
 
     pub fn jump_prev_branch(&mut self) {
+        self.scroll_offset = None;
         if self.selected == 0 || self.rows.is_empty() {
             return;
         }
@@ -133,6 +146,7 @@ impl TreeState {
     }
 
     pub fn jump_next_branch(&mut self) {
+        self.scroll_offset = None;
         if self.rows.is_empty() || self.selected + 1 >= self.rows.len() {
             return;
         }
@@ -147,14 +161,42 @@ impl TreeState {
         self.search_active = true;
     }
 
-    pub fn stop_search(&mut self) {
+    pub fn confirm_search(&mut self) {
+        self.search_active = false;
+    }
+
+    pub fn clear_search(&mut self) {
         self.search_active = false;
         self.search_editor.clear();
-        self.rebuild_rows();
+        self.sync_search();
     }
 
     pub fn sync_search(&mut self) {
+        self.scroll_offset = None;
         self.rebuild_rows();
+    }
+
+    pub fn set_filter(&mut self, filter: TreeFilterMode) {
+        self.filter = filter;
+        self.sync_search();
+    }
+
+    pub fn set_scroll(&mut self, offset: usize) {
+        if self.show_keys {
+            self.keys_scroll_offset = Some(offset);
+        } else {
+            self.scroll_offset = Some(offset);
+        }
+    }
+
+    pub fn scroll_keys_up(&mut self, amount: usize) {
+        let current = self.keys_scroll_offset.unwrap_or(0);
+        self.keys_scroll_offset = Some(current.saturating_sub(amount));
+    }
+
+    pub fn scroll_keys_down(&mut self, amount: usize) {
+        let current = self.keys_scroll_offset.unwrap_or(0);
+        self.keys_scroll_offset = Some(current.saturating_add(amount));
     }
 
     fn rebuild_rows(&mut self) {

@@ -1,10 +1,11 @@
 use ratatui::{
+    layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
 };
 
-use super::{glyphs::EMPTY_GUTTER, screen::truncate_ellipsis};
-use crate::{theme::Theme, transcript::display_width};
+use super::{HitMap, HitTarget, glyphs::EMPTY_GUTTER, screen::truncate_ellipsis};
+use crate::{terminal::Key, theme::Theme, transcript::display_width};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyHint<'a> {
@@ -119,4 +120,63 @@ pub fn render_action_bar_with_hits(
 
 fn column16(column: usize) -> u16 {
     u16::try_from(column).unwrap_or(u16::MAX)
+}
+
+fn key_hint_terminal_key(key: &str) -> Option<Key> {
+    match key {
+        "enter" => Some(Key::Enter),
+        "esc" => Some(Key::Esc),
+        "tab" => Some(Key::Tab),
+        "backtab" => Some(Key::BackTab),
+        "space" => Some(Key::Char(' ')),
+        "ctrl+u" => Some(Key::Ctrl('u')),
+        "ctrl+s" => Some(Key::Ctrl('s')),
+        "ctrl+k" => Some(Key::Ctrl('k')),
+        "/" => Some(Key::Char('/')),
+        "?" => Some(Key::Char('?')),
+        "a" => Some(Key::Char('a')),
+        "d" => Some(Key::Char('d')),
+        "p" => Some(Key::Char('p')),
+        "r" => Some(Key::Char('r')),
+        _ => None,
+    }
+}
+
+pub fn register_action_bar_keys(
+    area: Rect,
+    row: u16,
+    action_bar: &RenderedActionBar,
+    hints: &[KeyHint<'_>],
+    hit_map: &mut HitMap,
+) {
+    if area.height < 3 {
+        return;
+    }
+    for (start, end, index) in &action_bar.hint_ranges {
+        if let Some(key) = hints
+            .get(*index)
+            .and_then(|hint| key_hint_terminal_key(hint.key))
+        {
+            hit_map.push_target(
+                Rect::new(
+                    area.x.saturating_add(*start),
+                    row,
+                    end.saturating_sub(*start),
+                    1,
+                ),
+                HitTarget::OverlayKey(key),
+            );
+        }
+    }
+    if let Some((start, end)) = action_bar.help_range {
+        hit_map.push_target(
+            Rect::new(
+                area.x.saturating_add(start),
+                row,
+                end.saturating_sub(start),
+                1,
+            ),
+            HitTarget::OverlayKey(Key::Char('?')),
+        );
+    }
 }

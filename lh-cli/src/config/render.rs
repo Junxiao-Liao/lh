@@ -12,9 +12,9 @@ use super::{
     pages::{ConfigItem, ConfigItemAction, ConfigPageGroup, ConfigPageId, ConfigRoute, build_page_items},
     strings::EMPTY,
     surface::{ConfigEdit, ConfigPane, ConfigSurface},
-    viewport::{LineWindow, ViewportCursor, ViewportHit, draw_line_window},
 };
 use crate::{
+    ui::viewport::{LineWindow, ViewportCursor, ViewportHit, draw_line_window},
     composer::Editor,
     models::{ModelEffortFocus, render_effort_panel, render_model_list_panel_at},
     selection::Selection,
@@ -428,7 +428,7 @@ fn cursor_metrics(
 fn register_model_list_viewport(
     frame: &mut Frame,
     area: Rect,
-    rendered: &crate::config::viewport::RenderedWindow,
+    rendered: &crate::ui::viewport::RenderedWindow,
     model_list: Option<ModelListViewport>,
     hit_map: &mut HitMap,
     dragging: bool,
