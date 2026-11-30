@@ -14,7 +14,7 @@ use crate::{
     transcript::display_width,
     ui::{
         HitMap, HitTarget, KvRow, PanelSpec, PanelTone, ScreenFrame, ScreenRenderMetrics,
-        ScrollbarState, box_lines, glyphs, render_chip_group_with_hits, render_kv_row,
+        ScrollZone, ScrollbarState, ScrollbarZone, box_lines, glyphs, render_chip_group_with_hits, render_kv_row,
         render_nav_bar_with_hits, render_screen_with_metrics, render_scrollbar,
         render_section_box, render_section_header, render_segmented_with_hits,
     },
@@ -138,7 +138,7 @@ pub fn draw_onboarding_screen(
     status: &OnboardingStatus<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
-    dragging_scrollbar: bool,
+    dragging_scrollbar: Option<ScrollbarZone>,
 ) -> (Option<(u16, u16, usize, usize)>, ScreenRenderMetrics) {
     let empty_metrics = ScreenRenderMetrics {
         body_area: Rect::new(area.x, area.y, 0, 0),
@@ -267,30 +267,48 @@ pub fn draw_onboarding_screen(
     let mut model_rows = Vec::new();
     let mut effort_hits = Vec::new();
     let mut segmented_hits = Vec::new();
-    let mut model_scroll: Option<(usize, usize, usize)> = None;
+    let mut model_scroll: Option<(usize, usize, usize, usize, usize)> = None;
     let (lines, rel_cursor, input_x_offset) = if flow.current == OnboardingStep::Model {
         if let Some(picker) = &flow.model_picker {
             let (effort_lines, hits, effort_cursor) =
                 render_effort_panel(picker, content_width, content_focused, theme);
-            let list_budget = viewport
-                .saturating_sub(effort_lines.len() + 6)
-                .max(1);
+            let compact_effort = viewport < effort_lines.len();
+            let effort_content_offset = usize::from(!compact_effort);
+            let displayed_effort_lines = if compact_effort {
+                effort_lines.get(1).cloned().into_iter().collect::<Vec<_>>()
+            } else {
+                effort_lines
+            };
+            let model_list_height = viewport.saturating_sub(displayed_effort_lines.len());
+            let mut list_budget = model_list_height.saturating_sub(4).max(1);
+            if picker.selection.len() > list_budget {
+                list_budget = model_list_height.saturating_sub(5).max(1);
+            }
             let list = render_model_list_panel(picker, content_width, list_budget, content_focused, theme);
-            model_scroll = Some((list.total_items, list.list_height, list.list_offset));
-            let filler = viewport.saturating_sub(list.lines.len() + effort_lines.len());
-            let effort_start = list.lines.len() + filler;
+            model_scroll = Some((list.total_items, list.list_height, list.list_offset, list.list_start_line, model_list_height));
+            let effort_start = model_list_height;
             let mut lines = list.lines;
-            lines.extend((0..filler).map(|_| Line::default()));
-            lines.extend(effort_lines);
-            model_rows = list.row_hits;
+            lines.truncate(model_list_height);
+            lines.resize_with(effort_start, Line::default);
+            lines.extend(displayed_effort_lines);
+            model_rows = list
+                .row_hits
+                .into_iter()
+                .filter(|(line_index, _)| *line_index < model_list_height)
+                .collect();
             effort_hits = hits
                 .into_iter()
-                .map(|(start, end, index)| (start, end, index, effort_start + 1))
+                .map(|(start, end, index)| (start, end, index, effort_start + effort_content_offset))
                 .collect();
             let cursor = if picker.numeric_mode {
-                effort_cursor.map(|(line, col)| (effort_start + line, col))
+                effort_cursor.map(|(line, col)| {
+                    let line = if compact_effort { 0 } else { line };
+                    (effort_start + line, col)
+                })
             } else {
-                list.cursor
+                list.cursor.and_then(|(line, col)| {
+                    (line < model_list_height).then_some((line, col))
+                })
             };
             (lines, cursor, 2u16)
         } else {
@@ -331,13 +349,12 @@ pub fn draw_onboarding_screen(
     };
 
     let total = lines.len();
-    let (scroll_total, scroll_viewport, scroll_offset) =
-        model_scroll.unwrap_or((total, viewport, flow.scroll));
-    let max_scroll = scroll_total.saturating_sub(scroll_viewport);
-    let effective_scroll = if model_scroll.is_some() {
-        flow.scroll.min(total.saturating_sub(viewport))
+    let model_page = flow.current == OnboardingStep::Model && flow.model_picker.is_some();
+    let max_scroll = total.saturating_sub(viewport);
+    let effective_scroll = if model_page {
+        0
     } else {
-        scroll_offset.min(max_scroll)
+        flow.scroll.min(max_scroll)
     };
     let visible: Vec<Line<'static>> = lines
         .iter()
@@ -348,19 +365,48 @@ pub fn draw_onboarding_screen(
     frame.render_widget(Paragraph::new(visible), content_area);
 
     let mut scrollbar_metrics = None;
-    if let Some(scrollbar_rect) = scrollbar_area
+    if model_page {
+        if let Some((total_items, list_height, list_offset, list_start_line, model_list_height)) = model_scroll {
+            let visible_rows = list_height.min(model_list_height.saturating_sub(list_start_line));
+            if total_items > visible_rows && visible_rows > 0 {
+                let row_y = content_area.y.saturating_add(list_start_line as u16);
+                hit_map.push_scroll_zone(
+                    Rect::new(content_area.x, row_y, content_area.width, visible_rows as u16),
+                    ScrollZone::OverlayList,
+                );
+                let track_x = content_area
+                    .x
+                    .saturating_add(content_area.width.saturating_sub(2));
+                let track = Rect::new(track_x, row_y, 1, visible_rows as u16);
+                if let Some(scrollbar) = render_scrollbar(
+                    frame,
+                    track,
+                    ScrollbarState {
+                        total_items,
+                        viewport_items: visible_rows,
+                        offset: list_offset,
+                    },
+                    theme,
+                    dragging_scrollbar == Some(ScrollbarZone::OverlayList),
+                ) {
+                    hit_map.push_scrollbar(ScrollbarZone::OverlayList, scrollbar, visible_rows);
+                }
+            }
+        }
+    } else if let Some(scrollbar_rect) = scrollbar_area
         && let Some(scrollbar) = render_scrollbar(
             frame,
             scrollbar_rect,
             ScrollbarState {
-                total_items: scroll_total,
-                viewport_items: scroll_viewport,
-                offset: scroll_offset.min(max_scroll),
+                total_items: total,
+                viewport_items: viewport,
+                offset: effective_scroll,
             },
             theme,
-            dragging_scrollbar,
+            dragging_scrollbar == Some(ScrollbarZone::OverlayPrimary),
         )
     {
+        hit_map.push_scroll_zone(content_area.union(scrollbar.track_rect), ScrollZone::OverlayPrimary);
         scrollbar_metrics = Some(scrollbar);
     }
 

@@ -1112,8 +1112,9 @@ fn handle_mouse_click(state: &mut AppState, target: HitTarget, is_double: bool) 
         }
         HitTarget::TaskFooterRow(index) => {
             let session_id = state.tabs.active_id().unwrap_or("").to_owned();
-            state.footer.selection = index;
-            state.footer.focused = true;
+            let count = state.active_session().map(footer_count).unwrap_or(0);
+            state.footer.enter(count);
+            state.footer.selection = index.min(count.saturating_sub(1));
             let effect = state.active_session().and_then(|session_state| {
                 match session_state.tasks.get(index) {
                     Some(task) => Some(Effect::LoadTaskOutput {
@@ -1161,17 +1162,7 @@ fn handle_mouse_scroll(state: &mut AppState, zone: Option<ScrollZone>, up: bool)
                 }
             }
         }
-        Some(ScrollZone::TasksFooter) => {
-            let count = state.active_session().map(footer_count).unwrap_or(0);
-            if count > 0 {
-                state.footer.enter(count);
-                if up {
-                    state.footer.move_up();
-                } else {
-                    state.footer.move_down(count);
-                }
-            }
-        }
+        Some(ScrollZone::TasksFooter) => {}
         Some(ScrollZone::Transcript) => {
             if let Some(session) = state.active_session_mut() {
                 if up {
@@ -1180,9 +1171,6 @@ fn handle_mouse_scroll(state: &mut AppState, zone: Option<ScrollZone>, up: bool)
                     session.transcript.scroll_down(3);
                 }
             }
-        }
-        _ if state.overlay.is_some() => {
-            return overlay_input::handle_overlay_scroll(state, zone, up);
         }
         _ => {}
     }
@@ -1203,7 +1191,7 @@ fn handle_scrollbar_set(
                     .set_scroll_offset(max_offset.saturating_sub(offset));
             }
         }
-        ScrollbarZone::OverlayPrimary => overlay_input::set_overlay_primary_scroll(state, offset, max_offset),
+        ScrollbarZone::OverlayPrimary => overlay_input::set_overlay_primary_scroll(state, offset),
         ScrollbarZone::OverlayList => overlay_input::set_overlay_list_scroll(state, offset),
         ScrollbarZone::ConfigBody => {
             if let Some(Overlay::Config(surface)) = &mut state.overlay {
@@ -1230,7 +1218,7 @@ fn handle_scrollbar_set(
             }
         }
         ScrollbarZone::TasksFooter => {
-            state.footer.selection = offset;
+            state.footer.scroll_offset = Some(offset.min(max_offset));
         }
     }
     Vec::new()

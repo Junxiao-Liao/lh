@@ -324,26 +324,58 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             let rendered_tasks = crate::tasks::footer_lines(
                 &session.tasks,
                 &session.children,
-                state.footer.selection,
-                state.footer.focused,
+                &state.footer,
                 tasks_area.width as usize,
                 tasks_area.height as usize,
                 &state.theme,
                 state.tick,
             );
+            let show_tasks_scrollbar = rendered_tasks.total_items > rendered_tasks.rows.len()
+                && !rendered_tasks.rows.is_empty();
             metrics.hit_map.push_scroll_zone(tasks_area, ScrollZone::TasksFooter);
+            let row_width = if show_tasks_scrollbar {
+                tasks_area.width.saturating_sub(1)
+            } else {
+                tasks_area.width
+            };
             for (row_offset, absolute_index) in &rendered_tasks.rows {
                 metrics.hit_map.push_target(
                     Rect::new(
                         tasks_area.x,
                         tasks_area.y.saturating_add(*row_offset as u16),
-                        tasks_area.width,
+                        row_width,
                         1,
                     ),
                     HitTarget::TaskFooterRow(*absolute_index),
                 );
             }
             frame.render_widget(Paragraph::new(rendered_tasks.lines), tasks_area);
+            if show_tasks_scrollbar {
+                let first_row = rendered_tasks.rows[0].0;
+                let track = Rect::new(
+                    tasks_area.x,
+                    tasks_area.y.saturating_add(first_row as u16),
+                    tasks_area.width,
+                    rendered_tasks.rows.len() as u16,
+                );
+                if let Some(scrollbar) = render_scrollbar(
+                    frame,
+                    track,
+                    ScrollbarState {
+                        total_items: rendered_tasks.total_items,
+                        viewport_items: rendered_tasks.rows.len(),
+                        offset: rendered_tasks.offset,
+                    },
+                    &state.theme,
+                    state.active_scrollbar_drag == Some(ScrollbarZone::TasksFooter),
+                ) {
+                    metrics.hit_map.push_scrollbar(
+                        ScrollbarZone::TasksFooter,
+                        scrollbar,
+                        rendered_tasks.rows.len(),
+                    );
+                }
+            }
         }
     }
 

@@ -2,6 +2,7 @@
 pub struct FooterState {
     pub focused: bool,
     pub selection: usize,
+    pub scroll_offset: Option<usize>,
 }
 
 impl FooterState {
@@ -15,10 +16,12 @@ impl FooterState {
         }
         self.focused = true;
         self.selection = self.selection.min(task_count - 1);
+        self.scroll_offset = None;
         true
     }
 
     pub fn move_down(&mut self, task_count: usize) {
+        self.scroll_offset = None;
         if self.focused && self.selection + 1 < task_count {
             self.selection += 1;
         }
@@ -28,6 +31,7 @@ impl FooterState {
         if !self.focused {
             return false;
         }
+        self.scroll_offset = None;
         if self.selection == 0 {
             self.focused = false;
             return true;
@@ -46,6 +50,9 @@ impl FooterState {
             self.selection = 0;
         } else if self.selection >= task_count {
             self.selection = task_count - 1;
+        }
+        if let Some(offset) = self.scroll_offset {
+            self.scroll_offset = Some(offset.min(task_count.saturating_sub(1)));
         }
     }
 }

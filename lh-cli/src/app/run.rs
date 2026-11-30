@@ -133,12 +133,9 @@ pub async fn run<B: Backend>(
                     Some(ScrollZone::ConfigBody) => Some(ScrollbarZone::ConfigBody),
                     Some(ScrollZone::ConfigModelList) => Some(ScrollbarZone::ConfigModelList),
                     Some(ScrollZone::CompletionMenu) => Some(ScrollbarZone::CompletionMenu),
+                    Some(ScrollZone::TasksFooter) => Some(ScrollbarZone::TasksFooter),
                     Some(ScrollZone::OverlayList) => Some(ScrollbarZone::OverlayList),
-                    Some(ScrollZone::OverlayPrimary)
-                        if matches!(state.overlay, Some(Overlay::Skills(_) | Overlay::Btw(_))) =>
-                    {
-                        Some(ScrollbarZone::OverlayPrimary)
-                    }
+                    Some(ScrollZone::OverlayPrimary) => Some(ScrollbarZone::OverlayPrimary),
                     _ => None,
                 };
                 if let Some(scrollbar_zone) = scrollbar_zone {

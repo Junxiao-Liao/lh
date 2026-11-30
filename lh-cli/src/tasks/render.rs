@@ -6,7 +6,7 @@ use ratatui::{
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use super::strings::{HEADER, HEADER_MORE, OUTPUT_EMPTY};
+use super::{FooterState, strings::{HEADER, HEADER_MORE, OUTPUT_EMPTY}};
 use crate::{
     theme::Theme,
     ui::{
@@ -100,38 +100,69 @@ fn render_task_row(
 pub struct RenderedFooter {
     pub lines: Vec<Line<'static>>,
     pub rows: Vec<(usize, usize)>,
+    pub offset: usize,
+    pub total_items: usize,
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn footer_lines(
     tasks: &[TaskSummary],
     children: &[lh_core::ChildSummary],
-    selection: usize,
-    focused: bool,
+    footer: &FooterState,
     width: usize,
     max_height: usize,
     theme: &Theme,
     tick: u64,
 ) -> RenderedFooter {
-    let mut all_lines = Vec::new();
-    for (index, task) in tasks.iter().enumerate() {
-        let selected = focused && index == selection;
-        all_lines.push((
+    let len = tasks.len() + children.len();
+    let item_budget = max_height
+        .saturating_sub(if footer.focused { 2 } else { 1 })
+        .min(4);
+    let follow = if len <= item_budget || item_budget == 0 {
+        0
+    } else {
+        footer
+            .selection
+            .saturating_sub(item_budget / 2)
+            .min(len - item_budget)
+    };
+    let start = footer
+        .scroll_offset
+        .unwrap_or(follow)
+        .min(len.saturating_sub(item_budget));
+    let visible_count = len.saturating_sub(start).min(item_budget);
+    let overflow = len > item_budget && visible_count > 0;
+    let row_width = if overflow { width.saturating_sub(1).max(1) } else { width };
+
+    let mut visible_items = Vec::new();
+    for (index, task) in tasks.iter().enumerate().skip(start).take(visible_count) {
+        let selected = footer.focused && index == footer.selection;
+        visible_items.push((
             index,
-            render_task_row(selected, task.state, None, &task.label, width, theme, tick, matches!(task.disposition, lh_core::TaskDisposition::Background)),
+            render_task_row(selected, task.state, None, &task.label, row_width, theme, tick, matches!(task.disposition, lh_core::TaskDisposition::Background)),
         ));
     }
-    for (index, child) in children.iter().enumerate() {
-        let index = tasks.len() + index;
-        let selected = focused && index == selection;
-        all_lines.push((
+    let child_start = start.saturating_sub(tasks.len());
+    let child_end = start
+        .saturating_add(visible_count)
+        .saturating_sub(tasks.len())
+        .min(children.len());
+    for (child_index, child) in children
+        .iter()
+        .enumerate()
+        .skip(child_start)
+        .take(child_end.saturating_sub(child_start))
+    {
+        let index = tasks.len() + child_index;
+        let selected = footer.focused && index == footer.selection;
+        visible_items.push((
             index,
             render_task_row(
                 selected,
                 child.state,
                 Some(&child.agent),
                 &child.label,
-                width,
+                row_width,
                 theme,
                 tick,
                 matches!(child.disposition, lh_core::ChildDisposition::Background),
@@ -139,22 +170,6 @@ pub fn footer_lines(
         ));
     }
 
-    let item_budget = max_height
-        .saturating_sub(if focused { 2 } else { 1 })
-        .min(4);
-    let len = all_lines.len();
-    let start = if len <= item_budget {
-        0
-    } else {
-        selection
-            .saturating_sub(item_budget / 2)
-            .min(len - item_budget)
-    };
-    let visible_items: Vec<(usize, Line<'static>)> = all_lines
-        .into_iter()
-        .skip(start)
-        .take(item_budget)
-        .collect();
     let mut rows: Vec<(usize, usize)> = visible_items
         .iter()
         .enumerate()
@@ -170,17 +185,17 @@ pub fn footer_lines(
     } else {
         format!(" {} ", t!(HEADER, count = len))
     };
-    let cue = if !focused && len > 0 && width >= 8 { " ↓" } else { "" };
+    let cue = if !footer.focused && len > 0 && width >= 8 { " ↓" } else { "" };
     let cue_width = UnicodeWidthStr::width(cue);
     let title_width = UnicodeWidthStr::width(title.as_str());
     let title_budget = width.saturating_sub(cue_width + 2).max(1);
-    let header_border = if focused { theme.border_focus } else { theme.border };
+    let header_border = if footer.focused { theme.border_focus } else { theme.border };
     let mut header = vec![
         Span::styled(HAIRLINE, Style::default().fg(header_border)),
         Span::styled(
             truncate_ellipsis(&title, title_budget),
             Style::default()
-                .fg(if focused { theme.accent } else { theme.text_muted })
+                .fg(if footer.focused { theme.accent } else { theme.text_muted })
                 .add_modifier(Modifier::BOLD),
         ),
     ];
@@ -198,7 +213,7 @@ pub fn footer_lines(
     for row in &mut rows {
         row.0 += 1;
     }
-    if focused {
+    if footer.focused {
         let hints = [
             KeyHint {
                 key: "enter",
@@ -211,7 +226,12 @@ pub fn footer_lines(
         ];
         visible.push(render_action_bar(&hints, false, width, theme));
     }
-    RenderedFooter { lines: visible, rows }
+    RenderedFooter {
+        lines: visible,
+        rows,
+        offset: start,
+        total_items: len,
+    }
 }
 
 pub fn output_lines(

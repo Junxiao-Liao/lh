@@ -16,8 +16,9 @@ use crate::{
     transcript::display_width,
     ui::{
         HitMap, HitTarget, KeyHint, PanelTone, ScrollbarZone, ScrollbarState, box_lines, glyphs,
-        render_action_bar, render_chip_group_with_hits, render_dock_with_pinned, render_scrollbar,
-        render_segmented_with_hits, truncate_ellipsis,
+        register_action_bar_keys, render_action_bar_with_hits, render_chip_group_with_hits,
+        render_dock_with_pinned, render_scrollbar, render_segmented_with_hits, title_row_right_start,
+        truncate_ellipsis,
     },
 };
 
@@ -174,7 +175,7 @@ pub(crate) fn render_model_list_panel(
     content_focused: bool,
     theme: &Theme,
 ) -> ModelListRender {
-    render_model_list_panel_at(picker, width, list_budget, content_focused, theme, None)
+    render_model_list_panel_at(picker, width, list_budget, content_focused, theme, picker.list_scroll)
 }
 
 pub(crate) fn render_model_list_panel_at(
@@ -435,7 +436,7 @@ pub fn render_model_effort_dock(
     picker: &ModelEffortPicker,
     theme: &Theme,
     hit_map: &mut HitMap,
-    dragging_scrollbar: bool,
+    dragging_scrollbar: Option<ScrollbarZone>,
 ) -> Option<(u16, u16, usize)> {
     if area.width == 0 || area.height == 0 {
         return None;
@@ -463,11 +464,6 @@ pub fn render_model_effort_dock(
         Some("ctrl+s"),
         theme,
     );
-    let chips_width: usize = chips
-        .spans
-        .iter()
-        .map(|span| display_width(span.content.as_ref()))
-        .sum();
     let title_right = chips.spans;
 
     let (pinned, effort_hits, effort_cursor) = render_effort_panel(picker, width, true, theme);
@@ -497,12 +493,6 @@ pub fn render_model_effort_dock(
             label: enter_label,
         },
     ];
-    if picker.highlighted_supports_reasoning() {
-        hints.push(KeyHint {
-            key: "←→",
-            label: "effort",
-        });
-    }
     if picker.auto_mode_skip {
         hints.push(KeyHint {
             key: "ctrl+k",
@@ -518,41 +508,65 @@ pub fn render_model_effort_dock(
         key: "esc",
         label: "cancel",
     });
+    if picker.highlighted_supports_reasoning() {
+        hints.push(KeyHint {
+            key: "←→",
+            label: "effort",
+        });
+    }
 
-    let bottom_line = render_action_bar(&hints, false, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let bottom_line = action_bar.line.clone();
+    let mut body_lines = list.lines.clone();
+    body_lines.truncate(body_height);
     let metrics = render_dock_with_pinned(
         frame,
         area,
-        title_left,
-        title_right,
-        list.lines,
+        title_left.clone(),
+        title_right.clone(),
+        body_lines,
         pinned,
         bottom_line,
         0,
         theme,
-        dragging_scrollbar,
+        dragging_scrollbar == Some(ScrollbarZone::OverlayPrimary),
     );
 
     hit_map.push_scroll_zone(metrics.body_area, crate::ui::ScrollZone::OverlayPrimary);
 
-    let right_start = area
-        .x
-        .saturating_add(area.width)
-        .saturating_sub(1)
-        .saturating_sub(chips_width.min(u16::MAX as usize) as u16);
-    for (start, end, index) in chips.ranges {
-        hit_map.push_target(
-            Rect::new(
-                right_start.saturating_add(start as u16),
-                metrics.title_row_y,
-                end.saturating_sub(start).min(u16::MAX as usize) as u16,
-                1,
-            ),
-            HitTarget::ChipOption { group: 0, index },
-        );
+    if let Some(right_start) = title_row_right_start(&title_left, &title_right, width) {
+        for (start, end, index) in chips.ranges {
+            hit_map.push_target(
+                Rect::new(
+                    area.x.saturating_add(right_start.min(u16::MAX as usize) as u16).saturating_add(start as u16),
+                    metrics.title_row_y,
+                    end.saturating_sub(start).min(u16::MAX as usize) as u16,
+                    1,
+                ),
+                HitTarget::ChipOption { group: 0, index },
+            );
+        }
     }
 
+    let visible_list_rows = list
+        .list_height
+        .min((metrics.body_area.height as usize).saturating_sub(list.list_start_line));
+    let visible_row_end = list.list_start_line.saturating_add(visible_list_rows);
+    if visible_list_rows > 0 {
+        hit_map.push_scroll_zone(
+            Rect::new(
+                metrics.body_area.x,
+                metrics.body_area.y.saturating_add(list.list_start_line as u16),
+                metrics.body_area.width,
+                visible_list_rows as u16,
+            ),
+            crate::ui::ScrollZone::OverlayList,
+        );
+    }
     for (line_index, position) in &list.row_hits {
+        if *line_index >= visible_row_end {
+            continue;
+        }
         hit_map.push_target(
             Rect::new(
                 metrics.body_area.x + 1,
@@ -564,59 +578,62 @@ pub fn render_model_effort_dock(
         );
     }
 
-    if list.total_items > list.list_height && list.list_height > 0 {
+    if list.total_items > visible_list_rows && visible_list_rows > 0 {
         let track = Rect::new(
             metrics.body_area.x.saturating_add(metrics.body_area.width).saturating_sub(2),
             metrics.body_area.y.saturating_add(list.list_start_line as u16),
             1,
-            list.list_height as u16,
+            visible_list_rows as u16,
         );
         if let Some(scrollbar) = render_scrollbar(
             frame,
             track,
             ScrollbarState {
                 total_items: list.total_items,
-                viewport_items: list.list_height,
+                viewport_items: visible_list_rows,
                 offset: list.list_offset,
             },
             theme,
-            dragging_scrollbar,
+            dragging_scrollbar == Some(ScrollbarZone::OverlayList),
         ) {
             hit_map.push_scrollbar(
-                ScrollbarZone::OverlayPrimary,
+                ScrollbarZone::OverlayList,
                 scrollbar,
-                list.list_height,
+                visible_list_rows,
             );
         }
     }
 
-    for (start, end, index) in effort_hits {
-        hit_map.push_target(
-            Rect::new(
-                metrics.pinned_area.x.saturating_add(2 + start as u16),
-                metrics.pinned_area.y + 1,
-                end.saturating_sub(start).min(u16::MAX as usize) as u16,
-                1,
-            ),
-            HitTarget::ModelEffortOption(index),
-        );
+    if metrics.pinned_area.height > 1 {
+        for (start, end, index) in effort_hits {
+            hit_map.push_target(
+                Rect::new(
+                    metrics.pinned_area.x.saturating_add(2 + start as u16),
+                    metrics.pinned_area.y + 1,
+                    end.saturating_sub(start).min(u16::MAX as usize) as u16,
+                    1,
+                ),
+                HitTarget::ModelEffortOption(index),
+            );
+        }
     }
+    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
 
     if picker.numeric_mode {
-        effort_cursor.map(|(line_index, prefix_cols)| {
-            (
+        effort_cursor.and_then(|(line_index, prefix_cols)| {
+            (line_index < metrics.pinned_area.height as usize).then_some((
                 metrics.pinned_area.y.saturating_add(line_index as u16),
                 metrics.pinned_area.x + 2,
                 prefix_cols,
-            )
+            ))
         })
     } else {
-        list.cursor.map(|(line_index, prefix_cols)| {
-            (
+        list.cursor.and_then(|(line_index, prefix_cols)| {
+            (line_index < metrics.body_area.height as usize).then_some((
                 metrics.body_area.y.saturating_add(line_index as u16),
                 metrics.body_area.x + 2,
                 prefix_cols,
-            )
+            ))
         })
     }
 }

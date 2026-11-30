@@ -18,7 +18,7 @@ use crate::{
     onboarding::{OnboardingStep, SetupFocus, edit_modes, permission_modes},
     terminal::{Key, MouseAction},
     tree::RewindAction,
-    ui::{HitTarget, NavButton, ScrollZone},
+    ui::{HitTarget, NavButton},
 };
 
 
@@ -114,70 +114,7 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
         (Some(Overlay::Btw(overlay)), MouseAction::ScrollDown) => {
             overlay.scroll = overlay.scroll.saturating_add(step);
         }
-        (Some(Overlay::ModelEffort(picker)), MouseAction::ScrollUp) => picker.move_up(),
-        (Some(Overlay::ModelEffort(picker)), MouseAction::ScrollDown) => picker.move_down(),
         _ => {}
-    }
-    Vec::new()
-}
-
-
-pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up: bool) -> Vec<Effect> {
-    let step = 3usize;
-    match &mut state.overlay {
-        Some(Overlay::Help { scroll })
-        | Some(Overlay::Diff { scroll, .. })
-        | Some(Overlay::Context { scroll, .. })
-        | Some(Overlay::TaskOutput { scroll, .. })
-        | Some(Overlay::Approval { scroll, .. })
-        | Some(Overlay::Trust { scroll, .. }) => {
-            if up {
-                *scroll = scroll.saturating_sub(step);
-            } else {
-                *scroll = scroll.saturating_add(step);
-            }
-        }
-        Some(Overlay::Btw(overlay)) => {
-            if up {
-                overlay.scroll = overlay.scroll.saturating_sub(step);
-            } else {
-                overlay.scroll = overlay.scroll.saturating_add(step);
-            }
-        }
-        Some(Overlay::ModelEffort(picker)) => {
-            if up { picker.move_up() } else { picker.move_down() }
-        }
-        Some(Overlay::SessionPicker(_)) => {}
-        Some(Overlay::Skills(view)) if zone == Some(ScrollZone::OverlayPrimary) => {
-            view.scroll_by(up, step);
-        }
-        Some(Overlay::Skills(_)) => {}
-        Some(Overlay::Config(_)) => {}
-        Some(Overlay::Tree(_)) => {}
-        Some(Overlay::Onboarding(flow)) => {
-            if flow.current == OnboardingStep::Model
-                && let Some(picker) = &mut flow.model_picker
-            {
-                if up { picker.move_up() } else { picker.move_down() }
-            } else if up {
-                flow.scroll = flow.scroll.saturating_sub(step);
-            } else {
-                flow.scroll = flow.scroll.saturating_add(step);
-            }
-        }
-        Some(Overlay::Login(_)) => {}
-        Some(Overlay::Plan(_)) => {}
-        Some(Overlay::StudyOffer(offer)) => {
-            if up {
-                offer.scroll = offer.scroll.saturating_sub(step);
-            } else {
-                offer.scroll = offer.scroll.saturating_add(step);
-            }
-        }
-        Some(Overlay::Subtask(_)) => {}
-        Some(Overlay::Workflow(_)) => {}
-        Some(Overlay::Research(_)) => {}
-        None => {}
     }
     Vec::new()
 }
@@ -199,7 +136,7 @@ pub fn clamp_overlay_primary_scroll(state: &mut AppState, max_offset: usize) {
     }
 }
 
-pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize, max_offset: usize) {
+pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
     match &mut state.overlay {
         Some(Overlay::Help { scroll })
         | Some(Overlay::Diff { scroll, .. })
@@ -208,25 +145,8 @@ pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize, max_offse
         | Some(Overlay::Approval { scroll, .. })
         | Some(Overlay::Trust { scroll, .. }) => *scroll = offset,
         Some(Overlay::StudyOffer(offer)) => offer.scroll = offset,
-        Some(Overlay::ModelEffort(picker)) => {
-            let viewport = picker.selection.len().saturating_sub(max_offset);
-            picker
-                .selection
-                .select_position(offset.saturating_add(viewport / 2));
-        }
         Some(Overlay::Btw(overlay)) => overlay.scroll = offset,
-        Some(Overlay::Onboarding(flow)) => {
-            if flow.current == OnboardingStep::Model
-                && let Some(picker) = &mut flow.model_picker
-            {
-                let viewport = picker.selection.len().saturating_sub(max_offset);
-                picker
-                    .selection
-                    .select_position(offset.saturating_add(viewport / 2));
-            } else {
-                flow.scroll = offset;
-            }
-        }
+        Some(Overlay::Onboarding(flow)) => flow.scroll = offset,
         Some(Overlay::Skills(view)) => view.set_scroll(offset),
         _ => {}
     }
@@ -242,6 +162,14 @@ pub fn set_overlay_list_scroll(state: &mut AppState, offset: usize) {
         Some(Overlay::Subtask(flow)) => flow.set_scroll(offset),
         Some(Overlay::Workflow(flow)) => flow.set_scroll(offset),
         Some(Overlay::Research(flow)) => flow.set_scroll(offset),
+        Some(Overlay::ModelEffort(picker)) => picker.set_list_scroll(offset),
+        Some(Overlay::Onboarding(flow)) => {
+            if flow.current == OnboardingStep::Model
+                && let Some(picker) = flow.model_picker.as_mut()
+            {
+                picker.set_list_scroll(offset);
+            }
+        }
         _ => {}
     }
 }
@@ -306,7 +234,9 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
         HitTarget::ModelRow(index) => {
             match &mut state.overlay {
                 Some(Overlay::ModelEffort(picker)) => {
-                    let was_selected = picker.selection.selected_position() == index;
+                    let was_selected = picker.focus == ModelEffortFocus::Models
+                        && picker.selection.selected_position() == index;
+                    picker.numeric_mode = false;
                     picker.focus = ModelEffortFocus::Models;
                     picker.selection.select_position(index);
                     activate |= was_selected;
@@ -316,6 +246,7 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
                     flow.focus = SetupFocus::Content;
                     if let Some(picker) = &mut flow.model_picker {
                         let was_selected = content_focused
+                            && picker.focus == ModelEffortFocus::Models
                             && picker.selection.selected_position() == index;
                         picker.numeric_mode = false;
                         picker.focus = ModelEffortFocus::Models;
@@ -325,7 +256,9 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
                 }
                 Some(Overlay::Config(surface)) => {
                     if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
-                        let was_selected = picker.selection.selected_position() == index;
+                        let was_selected = picker.focus == ModelEffortFocus::Models
+                            && picker.selection.selected_position() == index;
+                        picker.numeric_mode = false;
                         picker.focus = ModelEffortFocus::Models;
                         picker.selection.select_position(index);
                         activate |= was_selected;

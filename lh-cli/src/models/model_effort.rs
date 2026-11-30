@@ -37,6 +37,7 @@ pub struct ModelEffortPicker {
     pub warnings: Vec<String>,
     pub models: Vec<(String, ModelEntry)>,
     pub selection: Selection,
+    pub list_scroll: Option<usize>,
     pub search_editor: Editor,
     pub active_model: Option<String>,
     pub inherited_summary: Option<String>,
@@ -80,6 +81,7 @@ impl ModelEffortPicker {
             warnings: Vec::new(),
             models: Vec::new(),
             selection: Selection::new(items),
+            list_scroll: None,
             search_editor: Editor::new(),
             active_model,
             inherited_summary,
@@ -149,6 +151,7 @@ impl ModelEffortPicker {
             selection.select_position(pos + offset);
         }
         self.selection = selection;
+        self.list_scroll = None;
     }
 
     pub fn is_inherit_selected(&self) -> bool {
@@ -293,7 +296,15 @@ impl ModelEffortPicker {
     }
 
     pub fn sync_filter(&mut self) {
-        self.selection.set_filter(&self.search_editor.text());
+        let filter = self.search_editor.text();
+        if filter != self.selection.filter() {
+            self.selection.set_filter(&filter);
+            self.list_scroll = None;
+        }
+    }
+
+    pub fn set_list_scroll(&mut self, offset: usize) {
+        self.list_scroll = Some(offset);
     }
 
     pub fn filter_input(&mut self, text: &str) {
@@ -353,18 +364,22 @@ impl ModelEffortPicker {
     }
 
     pub fn move_up(&mut self) {
+        self.list_scroll = None;
         self.selection.move_up();
     }
 
     pub fn move_down(&mut self) {
+        self.list_scroll = None;
         self.selection.move_down();
     }
 
     pub fn move_page_up(&mut self) {
+        self.list_scroll = None;
         self.selection.move_page_up(8);
     }
 
     pub fn move_page_down(&mut self) {
+        self.list_scroll = None;
         self.selection.move_page_down(8);
     }
 

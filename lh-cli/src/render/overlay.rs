@@ -15,8 +15,9 @@ use crate::{
     theme::Theme,
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
-        ScreenRenderMetrics, ScrollZone, ScrollbarState, glyphs, render_action_bar,
-        render_screen_with_metrics_drag, render_scrollbar, render_section_box, truncate_ellipsis,
+        ScreenRenderMetrics, ScrollZone, ScrollbarState, glyphs, register_action_bar_keys,
+        render_action_bar_with_hits, render_screen_with_metrics_drag, render_scrollbar,
+        render_section_box, truncate_ellipsis,
     },
 };
 
@@ -272,12 +273,9 @@ pub fn draw_dock(
             let (pinned, hits) = crate::approval::render_pinned_choices(view, width, &state.theme);
                         let scrollable =
                 lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
-            let bottom = render_action_bar(
-                &crate::approval::action_hints(scrollable),
-                false,
-                width,
-                &state.theme,
-            );
+            let hints = crate::approval::action_hints(scrollable);
+            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let bottom = action_bar.line.clone();
             let metrics = crate::ui::render_dock_with_pinned(
                 frame,
                 area,
@@ -292,6 +290,7 @@ pub fn draw_dock(
             );
             register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
             register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::ApprovalChoice);
+            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
         }
         Overlay::Trust {
             name,
@@ -335,7 +334,8 @@ pub fn draw_dock(
                     label: "deny",
                 },
             ];
-            let bottom = render_action_bar(&hints, false, width, &state.theme);
+            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let bottom = action_bar.line.clone();
             let metrics = crate::ui::render_dock_with_pinned(
                 frame,
                 area,
@@ -350,6 +350,7 @@ pub fn draw_dock(
             );
             register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
             register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::TrustChoice);
+            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
         }
         Overlay::ModelEffort(picker) => {
             let input = crate::models::render_model_effort_dock(
@@ -358,7 +359,7 @@ pub fn draw_dock(
                 picker,
                 &state.theme,
                 hit_map,
-                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+                state.active_scrollbar_drag,
             )
             .map(|(row, start_col, prefix_cols)| {
                 let visual_input_width = width.saturating_sub(4).max(10);
@@ -408,7 +409,8 @@ pub fn draw_dock(
                     label: "skip",
                 },
             ];
-            let bottom = render_action_bar(&hints, false, width, &state.theme);
+            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let bottom = action_bar.line.clone();
             let metrics = crate::ui::render_dock_with_pinned(
                 frame,
                 area,
@@ -423,6 +425,7 @@ pub fn draw_dock(
             );
             register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
             register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::StudyOfferChoice);
+            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
         }
         _ => {}
     }
@@ -476,7 +479,7 @@ pub fn draw_screen(
                 &status,
                 &state.theme,
                 hit_map,
-                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+                state.active_scrollbar_drag,
             );
             let input = cursor.map(|(row, start_col, prefix_cols, input_width)| OverlayInputMetrics {
                 row,
@@ -488,7 +491,7 @@ pub fn draw_screen(
             OverlayRenderResult {
                 input,
                 screen: Some(screen),
-                manages_scroll_zones: false,
+                manages_scroll_zones: true,
             }
         }
         Overlay::Config(surface) => {
@@ -560,7 +563,8 @@ pub fn draw_screen(
                 probe
             };
             let hints = help::action_hints();
-            let bottom = render_action_bar(&hints, false, width, &state.theme);
+            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let bottom = action_bar.line.clone();
             let total = rendered.lines.len();
             let metrics = render_screen_with_metrics_drag(
                 frame,
@@ -577,6 +581,7 @@ pub fn draw_screen(
                 state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
             );
             screen_metrics = Some(metrics);
+            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
             let viewport = metrics.body_area.height as usize;
             if viewport > 0 {
                 let clamped = (*scroll).min(total.saturating_sub(viewport));
@@ -664,8 +669,9 @@ pub fn draw_screen(
                 probe
             };
             let hints = crate::context::action_hints();
-            let bottom = render_action_bar(&hints, false, width, &state.theme);
-            screen_metrics = Some(render_screen_with_metrics_drag(
+            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let bottom = action_bar.line.clone();
+            let metrics = render_screen_with_metrics_drag(
                 frame,
                 area,
                 ScreenFrame {
@@ -678,7 +684,9 @@ pub fn draw_screen(
                 },
                 &state.theme,
                 state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
-            ));
+            );
+            screen_metrics = Some(metrics);
+            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
             OverlayRenderResult::default()
         }
         Overlay::Diff { diff, scroll } => {
@@ -695,8 +703,9 @@ pub fn draw_screen(
                 )));
             }
             let hints = crate::diff::action_hints();
-            let bottom = render_action_bar(&hints, false, width, &state.theme);
-            screen_metrics = Some(render_screen_with_metrics_drag(
+            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let bottom = action_bar.line.clone();
+            let metrics = render_screen_with_metrics_drag(
                 frame,
                 area,
                 ScreenFrame {
@@ -709,7 +718,9 @@ pub fn draw_screen(
                 },
                 &state.theme,
                 state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
-            ));
+            );
+            screen_metrics = Some(metrics);
+            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
             OverlayRenderResult::default()
         }
         Overlay::TaskOutput { task, scroll } => {
@@ -729,8 +740,9 @@ pub fn draw_screen(
                     label: "close",
                 },
             ];
-            let bottom = render_action_bar(&hints, false, width, &state.theme);
-            screen_metrics = Some(render_screen_with_metrics_drag(
+            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let bottom = action_bar.line.clone();
+            let metrics = render_screen_with_metrics_drag(
                 frame,
                 area,
                 ScreenFrame {
@@ -743,7 +755,9 @@ pub fn draw_screen(
                 },
                 &state.theme,
                 state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
-            ));
+            );
+            screen_metrics = Some(metrics);
+            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
             OverlayRenderResult::default()
         }
         Overlay::Subtask(flow) => {

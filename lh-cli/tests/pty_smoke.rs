@@ -6,6 +6,7 @@ mod common;
 use std::{process::Command, sync::Mutex, time::Duration};
 
 use common::pty::{Pty, strip_ansi};
+use unicode_width::UnicodeWidthStr;
 
 static SERIAL: Mutex<()> = Mutex::new(());
 
@@ -51,12 +52,21 @@ impl Fixture {
         .unwrap()
     }
 
-    fn install_no_auth_provider(&self) {
+    fn install_no_auth_provider_with_model_count(&self, model_count: usize) {
         let ext_src = self.root.parent().unwrap().join("mock-pty-ext");
         std::fs::create_dir_all(&ext_src).unwrap();
+        let models = (1..=model_count)
+            .map(|index| {
+                format!(
+                    "[[provider.models]]\nid = \"m{index}\"\ncontext_window = 32768\ninput_image = false\n"
+                )
+            })
+            .collect::<String>();
         std::fs::write(
             ext_src.join("extension.toml"),
-            "name = \"mockpty\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"mock\"\nbase_url = \"http://127.0.0.1:9\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n",
+            format!(
+                "name = \"mockpty\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"mock\"\nbase_url = \"http://127.0.0.1:9\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n{models}"
+            ),
         )
         .unwrap();
         std::fs::write(ext_src.join("main.lua"), "").unwrap();
@@ -120,10 +130,14 @@ impl Fixture {
         .unwrap();
     }
 
-    fn configured_mock(&self) {
+    fn configured_mock_with_model_count(&self, model_count: usize) {
         self.suppress_official_extensions();
-        self.install_no_auth_provider();
+        self.install_no_auth_provider_with_model_count(model_count);
         self.configure_mock_model();
+    }
+
+    fn configured_mock(&self) {
+        self.configured_mock_with_model_count(1);
     }
 }
 
@@ -156,6 +170,65 @@ fn dismiss_setup(pty: &mut Pty) -> String {
 fn clear_composer(pty: &mut Pty) {
     pty.write("\x15").unwrap();
     pty.read_for(Duration::from_millis(120));
+}
+
+fn text_position(screen: &str, needle: &str) -> Option<(usize, usize)> {
+    screen.lines().enumerate().find_map(|(row, line)| {
+        line.find(needle)
+            .map(|byte| (UnicodeWidthStr::width(&line[..byte]) + 1, row + 1))
+    })
+}
+
+fn line_containing<'a>(screen: &'a str, needle: &str) -> Option<&'a str> {
+    screen.lines().find(|line| line.contains(needle))
+}
+
+fn mouse_click(pty: &mut Pty, x: usize, y: usize) {
+    pty.write(&format!("\x1b[<0;{x};{y}M")).unwrap();
+    pty.write(&format!("\x1b[<0;{x};{y}m")).unwrap();
+}
+
+fn mouse_wheel_down(pty: &mut Pty, x: usize, y: usize) {
+    pty.write(&format!("\x1b[<65;{x};{y}M")).unwrap();
+}
+
+fn thumb_position(screen: &str) -> Option<(usize, usize)> {
+    screen.lines().enumerate().find_map(|(row, line)| {
+        line.char_indices()
+            .find(|(_, character)| *character == '┃')
+            .map(|(byte, _)| (UnicodeWidthStr::width(&line[..byte]) + 1, row + 1))
+    })
+}
+
+fn mouse_drag(pty: &mut Pty, from_x: usize, from_y: usize, to_x: usize, to_y: usize) {
+    pty.write(&format!("\x1b[<0;{from_x};{from_y}M")).unwrap();
+    pty.write(&format!("\x1b[<32;{to_x};{to_y}M")).unwrap();
+    pty.write(&format!("\x1b[<0;{to_x};{to_y}m")).unwrap();
+}
+
+fn status_line(screen: &str) -> &str {
+    screen
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+}
+
+fn wait_for_screen(
+    pty: &mut Pty,
+    predicate: impl Fn(&str) -> bool,
+    description: &str,
+) -> String {
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    while std::time::Instant::now() < deadline {
+        pty.read_for(Duration::from_millis(30));
+        let screen = pty.screen_text();
+        if predicate(&screen) {
+            return screen;
+        }
+    }
+    let screen = pty.screen_text();
+    panic!("timed out waiting for {description}; visible screen: {screen:?}");
 }
 
 #[test]
@@ -462,4 +535,87 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
     let accepted = wait_for(&mut pty, "tmp/.round-five-ignore-target.txt");
     assert!(!accepted.contains("Files"), "file completion popup closes after Tab: {accepted:?}");
     assert!(accepted.contains("tmp/.round-five-ignore-target.txt"), "Tab accepts the ignored hidden file path: {accepted:?}");
+}
+
+#[test]
+fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("model-mouse-scroll");
+    fixture.configured_mock_with_model_count(30);
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("/setup\r").unwrap();
+    wait_for(&mut pty, "Connect a provider");
+    pty.write("\t\r").unwrap();
+    let setup_model = wait_for(&mut pty, "showing 1-");
+    assert!(setup_model.contains("Choose your primary model"), "setup model page renders its catalog: {setup_model:?}");
+    let setup_m1 = line_containing(&setup_model, "m1").unwrap_or_else(|| panic!("setup m1 row visible: {setup_model:?}"));
+    assert!(setup_m1.contains('›'), "setup m1 initially holds the selection gutter: {setup_model:?}");
+    let (setup_m1_x, setup_m1_y) = text_position(&setup_model, "m1").unwrap();
+    mouse_wheel_down(&mut pty, setup_m1_x, setup_m1_y);
+    let setup_scrolled = wait_for(&mut pty, "showing 4-");
+    assert!(!line_containing(&setup_scrolled, "m4").is_some_and(|line| line.contains('›')), "setup model wheel scroll does not move selection to m4: {setup_scrolled:?}");
+    pty.write("\x1b").unwrap();
+    let setup_closed = wait_for(&mut pty, "Quick Start");
+    assert!(!setup_closed.contains("Choose your primary model"), "Esc leaves setup before the dock check: {setup_closed:?}");
+
+    pty.write("/model\r").unwrap();
+    let initial = wait_for(&mut pty, "showing 1-");
+    let initial_m1 = line_containing(&initial, "m1").unwrap_or_else(|| panic!("m1 row visible: {initial:?}"));
+    assert!(initial_m1.contains('›'), "m1 initially holds the selection gutter: {initial:?}");
+    assert!(initial_m1.contains('✓'), "m1 initially holds the active marker: {initial:?}");
+    assert!(status_line(&initial).contains("m1"), "boot status line shows m1: {initial:?}");
+    let (m1_x, m1_y) = text_position(&initial, "m1").unwrap();
+
+    mouse_wheel_down(&mut pty, m1_x, m1_y);
+    let scrolled = wait_for(&mut pty, "showing 4-");
+    assert!(scrolled.contains("m4"), "wheel scrolls the list range without keyboard selection movement: {scrolled:?}");
+    assert!(!line_containing(&scrolled, "m4").is_some_and(|line| line.contains('›')), "wheel alone does not move the selection gutter to m4: {scrolled:?}");
+
+    pty.write("\r").unwrap();
+    wait_for_screen(&mut pty, |screen| !screen.contains("type to filter"), "wheel-only commit to close the model picker");
+    pty.write("/model\r").unwrap();
+    let reopened = wait_for(&mut pty, "type to filter");
+    let reopened_m1 = line_containing(&reopened, "m1").unwrap_or_else(|| panic!("m1 remains in the reopened initial range: {reopened:?}"));
+    assert!(reopened_m1.contains('›'), "reopened picker keeps the selection gutter on m1: {reopened:?}");
+    assert!(reopened_m1.contains('✓'), "Enter after wheel-only scrolling still commits active m1: {reopened:?}");
+    assert!(status_line(&reopened).contains("m1"), "reopened picker keeps status model m1: {reopened:?}");
+
+    let (m1_x, m1_y) = text_position(&reopened, "m1").unwrap();
+    mouse_wheel_down(&mut pty, m1_x, m1_y);
+    let scrolled_again = wait_for(&mut pty, "showing 4-");
+    let (track_x, _) = thumb_position(&scrolled_again).unwrap_or_else(|| panic!("model list scrollbar thumb visible: {scrolled_again:?}"));
+    let (_, bottom_row_y) = text_position(&scrolled_again, "m5").unwrap_or_else(|| panic!("bottom visible model row present: {scrolled_again:?}"));
+    mouse_click(&mut pty, track_x, bottom_row_y);
+    let paged = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("showing 6-"),
+        "track click to page the model list",
+    );
+    let (thumb_x, thumb_y) = thumb_position(&paged).unwrap_or_else(|| panic!("thumb remains visible after paging: {paged:?}"));
+    let (_, drag_bottom_y) = text_position(&paged, "m7").unwrap_or_else(|| panic!("bottom visible row present after paging: {paged:?}"));
+    mouse_drag(&mut pty, thumb_x, thumb_y, thumb_x, drag_bottom_y);
+    let dragged = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("showing 29-"),
+        "thumb drag to reach the end of the model list",
+    );
+    assert!(dragged.contains("m29"), "dragging the thumb reaches the final model rows: {dragged:?}");
+
+    let (m29_x, m29_y) = text_position(&dragged, "m29").unwrap_or_else(|| panic!("m29 visible after thumb drag: {dragged:?}"));
+    mouse_click(&mut pty, m29_x, m29_y);
+    let clicked = wait_for_screen(
+        &mut pty,
+        |screen| line_containing(screen, "m29").is_some_and(|line| line.contains('›')),
+        "click to move the selection gutter to m29",
+    );
+    assert!(line_containing(&clicked, "m29").is_some_and(|line| line.contains('›')), "clicking a visible row moves the selection gutter to m29: {clicked:?}");
+    pty.write("\r").unwrap();
+    let committed = wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("type to filter") && status_line(screen).contains("m29"),
+        "clicked model commit to reach the status line",
+    );
+    assert!(status_line(&committed).contains("m29"), "final status line shows the clicked model: {committed:?}");
 }
