@@ -133,7 +133,7 @@ impl Tool for SubagentTool {
          to use the configured default backend, or pass backend to target any other \
          configured backend listed in the catalog (\"lh\" or a configured external \
          harness name). Under lh, choose agent explore for read-only investigation \
-         or general for delegated implementation after the user enables it. Under \
+         or general for delegated implementation (enabled by default; can be disabled in /config). Under \
          an external backend, the harness runs its own tools, approvals and model \
          (agent is optional and defaults to the backend name; never pass a model \
          override). Brief the child like a colleague that sees none of this \

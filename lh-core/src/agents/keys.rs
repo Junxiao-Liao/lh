@@ -113,7 +113,7 @@ impl ConfigurationKey for SubagentsGeneralEnabledKey {
         parse_boolean(text)
     }
     fn default_text() -> Option<&'static str> {
-        Some("false")
+        Some("true")
     }
     fn invalid_message(value: &str) -> String {
         t!(INVALID_BOOLEAN, value = value).to_string()
@@ -173,7 +173,7 @@ impl SubagentsGeneralEnabledKey {
         configuration
             .resolved_text(Self::NAME)
             .and_then(parse_boolean)
-            .unwrap_or(false)
+            .unwrap_or(true)
     }
 }
 

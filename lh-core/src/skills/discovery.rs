@@ -4,7 +4,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::project_state::{project_skills_directory, user_skills_directory};
+use crate::project_state::{
+    canonicalize_clean, project_skills_directory, user_agents_skills_directory,
+    user_skills_directory,
+};
 
 use super::{
     builtin::{builtin_summaries, load_builtin},
@@ -12,26 +15,41 @@ use super::{
     types::{SkillCatalog, SkillDiagnostic, SkillDocument, SkillSource, SkillSummary},
 };
 
-pub fn discover(workspace_root: &Path, home: Option<&Path>) -> SkillCatalog {
+pub fn discover(
+    workspace_root: &Path,
+    current_dir: Option<&Path>,
+    home: Option<&Path>,
+) -> SkillCatalog {
     let mut summaries = Vec::new();
     let mut diagnostics = Vec::new();
     let mut seen = HashSet::new();
+    let mut scanned_dirs = HashSet::new();
 
-    scan_directory(
-        &project_skills_directory(workspace_root),
-        SkillSource::Project,
-        &mut seen,
-        &mut summaries,
-        &mut diagnostics,
-    );
-    if let Some(home) = home {
-        scan_directory(
-            &user_skills_directory(home),
-            SkillSource::User,
+    for directory in project_directories(workspace_root, current_dir, home) {
+        let root = project_skills_directory(&directory);
+        scan_deduplicated(
+            &root,
+            SkillSource::Project,
+            &mut scanned_dirs,
             &mut seen,
             &mut summaries,
             &mut diagnostics,
         );
+    }
+    if let Some(home) = home {
+        for root in [
+            user_agents_skills_directory(home),
+            user_skills_directory(home),
+        ] {
+            scan_deduplicated(
+                &root,
+                SkillSource::User,
+                &mut scanned_dirs,
+                &mut seen,
+                &mut summaries,
+                &mut diagnostics,
+            );
+        }
     }
     for summary in builtin_summaries() {
         if seen.insert(summary.name.clone()) {
@@ -47,6 +65,7 @@ pub fn discover(workspace_root: &Path, home: Option<&Path>) -> SkillCatalog {
 
 pub fn load_skill(
     workspace_root: &Path,
+    current_dir: Option<&Path>,
     home: Option<&Path>,
     name: &str,
 ) -> Option<SkillDocument> {
@@ -54,7 +73,7 @@ pub fn load_skill(
     if trimmed.is_empty() {
         return None;
     }
-    let catalog = discover(workspace_root, home);
+    let catalog = discover(workspace_root, current_dir, home);
     let summary = catalog
         .summaries
         .into_iter()
@@ -70,6 +89,73 @@ pub fn load_skill(
                 body: parsed.body,
             })
         }
+    }
+}
+
+fn project_directories(
+    workspace_root: &Path,
+    current_dir: Option<&Path>,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    let canonical_home =
+        home.map(|path| canonicalize_clean(path).unwrap_or_else(|_| path.to_path_buf()));
+    let canonical_workspace =
+        canonicalize_clean(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
+    let mut directories = Vec::new();
+
+    if let Some(cwd) = current_dir {
+        let canonical_cwd = canonicalize_clean(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+        if canonical_cwd.starts_with(&canonical_workspace) {
+            let mut current = Some(canonical_cwd);
+            while let Some(directory) = current {
+                let is_workspace = directory == canonical_workspace;
+                let parent = directory.parent().map(Path::to_path_buf);
+                directories.push(directory);
+                if is_workspace {
+                    break;
+                }
+                current = parent;
+            }
+        } else {
+            directories.push(canonical_cwd);
+        }
+    }
+    directories.push(canonical_workspace.clone());
+
+    let mut ancestors = Vec::new();
+    let mut current = canonical_workspace.parent();
+    while let Some(directory) = current {
+        if Some(directory) == canonical_home.as_deref() {
+            break;
+        }
+        ancestors.push(directory.to_path_buf());
+        current = directory.parent();
+    }
+    let outermost = ancestors
+        .iter()
+        .enumerate()
+        .filter(|(_, directory)| {
+            directory.join(".git").exists() || directory.join("AGENTS.md").is_file()
+        })
+        .map(|(index, _)| index)
+        .next_back();
+    if let Some(outermost) = outermost {
+        directories.extend(ancestors.into_iter().take(outermost + 1));
+    }
+    directories
+}
+
+fn scan_deduplicated(
+    root: &Path,
+    source: SkillSource,
+    scanned_dirs: &mut HashSet<PathBuf>,
+    seen: &mut HashSet<String>,
+    summaries: &mut Vec<SkillSummary>,
+    diagnostics: &mut Vec<SkillDiagnostic>,
+) {
+    let key = canonicalize_clean(root).unwrap_or_else(|_| root.to_path_buf());
+    if scanned_dirs.insert(key) {
+        scan_directory(root, source, seen, summaries, diagnostics);
     }
 }
 

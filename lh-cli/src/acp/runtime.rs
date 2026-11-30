@@ -302,6 +302,7 @@ impl AcpHost {
 
         let capabilities = build_session_capabilities(
             &workspace,
+            Some(cwd.clone()),
             answerer,
             asker,
             event_sink,
@@ -866,6 +867,7 @@ fn resolve_runtime_providers(
 
 async fn build_session_capabilities(
     workspace: &WorkspaceContext,
+    current_dir: Option<PathBuf>,
     answerer: Arc<AcpAnswerer>,
     asker: Arc<AcpAsker>,
     events: Arc<dyn EventSink>,
@@ -918,6 +920,7 @@ async fn build_session_capabilities(
             explicit_paths: Vec::new(),
             trust: Arc::new(FailClosedTrust),
         }),
+        current_dir,
         events,
         model,
         thinking,

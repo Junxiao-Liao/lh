@@ -240,6 +240,7 @@ impl Handles {
                     engine_tx: self.engine_tx.clone(),
                 }),
             }),
+            current_dir: std::env::current_dir().ok(),
             events: Arc::new(ChannelEventSink::new(id.as_str(), self.engine_tx.clone())),
             model: model.to_owned(),
             thinking: self.thinking,

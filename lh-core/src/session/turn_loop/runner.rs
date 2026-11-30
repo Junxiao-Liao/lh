@@ -819,6 +819,7 @@ impl SessionRunner {
         let skills_catalog = if self.engine.child_prompt.is_none() {
             skills::discover(
                 &self.engine.workspace_root,
+                self.engine.current_dir.as_deref(),
                 self.engine.extension_home.as_deref(),
             )
         } else {
@@ -1153,7 +1154,11 @@ pub(super) async fn assemble_request(
     let mask: MaskPlan = plan_mask(&entries);
     let memory = engine.memory.index().await.unwrap_or_default();
     let skills_section = if engine.child_prompt.is_none() {
-        let catalog = skills::discover(&engine.workspace_root, engine.extension_home.as_deref());
+        let catalog = skills::discover(
+            &engine.workspace_root,
+            engine.current_dir.as_deref(),
+            engine.extension_home.as_deref(),
+        );
         (!catalog.is_empty()).then(|| render_skills_section(&catalog))
     } else {
         None

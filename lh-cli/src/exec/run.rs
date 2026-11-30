@@ -356,6 +356,7 @@ pub async fn run(options: ExecOptions) -> i32 {
             explicit_paths: Vec::new(),
             trust: Arc::new(FailClosedTrust),
         }),
+        current_dir: std::env::current_dir().ok(),
         events: events.clone(),
         model: model.clone(),
         thinking: ThinkingKey::resolve(&configuration).as_f64(),

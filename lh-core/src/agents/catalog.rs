@@ -22,7 +22,7 @@ pub const EXPLORE: AgentDefinition = AgentDefinition {
 
 pub const GENERAL: AgentDefinition = AgentDefinition {
     name: "general",
-    description: "Write-capable delegation for implementation tasks after the user enables it. Every command and file mutation stays an approved action; the spawn itself is approved.",
+    description: "Write-capable delegation for implementation tasks (enabled by default; can be disabled in /config). Every command and file mutation stays an approved action; the spawn itself is approved.",
     access: ChildAccess::Write,
     tools: &["read", "edit", "write", "bash"],
 };

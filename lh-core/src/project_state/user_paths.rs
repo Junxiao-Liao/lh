@@ -24,6 +24,10 @@ pub fn user_extensions_overrides_directory(home: &Path) -> PathBuf {
     user_data_directory(home).join("extensions-overrides")
 }
 
+pub fn user_agents_skills_directory(home: &Path) -> PathBuf {
+    home.join(".agents").join("skills")
+}
+
 pub fn user_skills_directory(home: &Path) -> PathBuf {
     user_data_directory(home).join("skills")
 }

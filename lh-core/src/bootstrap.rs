@@ -350,16 +350,21 @@ pub async fn verify_extension_directory(
     extensions::install::verify_extension_directory(directory, is_project).await
 }
 
-pub fn discover_skills(workspace_root: &Path, home: Option<&Path>) -> skills::SkillCatalog {
-    skills::discover(workspace_root, home)
+pub fn discover_skills(
+    workspace_root: &Path,
+    current_dir: Option<&Path>,
+    home: Option<&Path>,
+) -> skills::SkillCatalog {
+    skills::discover(workspace_root, current_dir, home)
 }
 
 pub fn load_skill(
     workspace_root: &Path,
+    current_dir: Option<&Path>,
     home: Option<&Path>,
     name: &str,
 ) -> Option<skills::SkillDocument> {
-    skills::load_skill(workspace_root, home, name)
+    skills::load_skill(workspace_root, current_dir, home, name)
 }
 
 pub fn session_exists(workspace_root: &Path, id: &SessionId) -> bool {

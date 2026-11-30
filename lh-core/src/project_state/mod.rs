@@ -19,8 +19,9 @@ pub use state_paths::{
     session_output_recorded_path, sessions_directory,
 };
 pub use user_paths::{
-    sandbox_cache_directory, user_auth_database, user_config_database, user_data_directory,
-    user_extensions_directory, user_extensions_overrides_directory, user_skills_directory,
+    sandbox_cache_directory, user_agents_skills_directory, user_auth_database,
+    user_config_database, user_data_directory, user_extensions_directory,
+    user_extensions_overrides_directory, user_skills_directory,
 };
 pub use workspace_root::resolve_workspace_root;
 

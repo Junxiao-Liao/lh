@@ -45,6 +45,7 @@ pub struct SessionCapabilities {
     pub asker: Arc<dyn QuestionAsker>,
     pub tools: ToolRegistry,
     pub extensions: Option<ExtensionRequest>,
+    pub current_dir: Option<PathBuf>,
     pub events: Arc<dyn EventSink>,
     pub model: String,
     pub thinking: f64,
@@ -97,6 +98,7 @@ pub struct SessionEngine {
     pub(super) child_prompt: Option<String>,
     pub(super) parent_usage: Option<RequestUsages>,
     pub(super) workspace_root: PathBuf,
+    pub(super) current_dir: Option<PathBuf>,
     pub(super) extension_home: Option<PathBuf>,
     pub(super) session_id: String,
     pub(super) debug_log: Arc<SessionDebugLog>,
@@ -215,6 +217,7 @@ impl SessionEngine {
             asker,
             mut tools,
             extensions: extension_request,
+            current_dir,
             events,
             model,
             thinking,
@@ -241,12 +244,19 @@ impl SessionEngine {
             )));
             tools.register(Arc::new(SkillTool::new(
                 workspace_root.clone(),
+                current_dir.clone(),
                 extension_home.clone(),
             )));
             if let Some(manager) = extension_manager {
                 tools.register(manager);
             }
-            for diagnostic in discover_skills(&workspace_root, extension_home.as_deref()).diagnostics {
+            for diagnostic in discover_skills(
+                &workspace_root,
+                current_dir.as_deref(),
+                extension_home.as_deref(),
+            )
+            .diagnostics
+            {
                 events.emit(SessionEvent::SystemNotice {
                     message: format!("{}: {}", diagnostic.path.display(), diagnostic.detail),
                 });
@@ -481,6 +491,7 @@ impl SessionEngine {
             child_prompt: child.as_ref().map(|child| child.agent_prompt.clone()),
             parent_usage: child.map(|child| child.parent_usage),
             workspace_root,
+            current_dir,
             extension_home,
             session_id,
             debug_log,

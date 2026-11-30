@@ -16,13 +16,19 @@ use super::{
 
 pub struct SkillTool {
     workspace_root: PathBuf,
+    current_dir: Option<PathBuf>,
     home: Option<PathBuf>,
 }
 
 impl SkillTool {
-    pub fn new(workspace_root: PathBuf, home: Option<PathBuf>) -> Self {
+    pub fn new(
+        workspace_root: PathBuf,
+        current_dir: Option<PathBuf>,
+        home: Option<PathBuf>,
+    ) -> Self {
         Self {
             workspace_root,
+            current_dir,
             home,
         }
     }
@@ -94,7 +100,11 @@ impl Tool for SkillTool {
 
         let output = match requested {
             None => {
-                let catalog = discover(&self.workspace_root, self.home.as_deref());
+                let catalog = discover(
+                    &self.workspace_root,
+                    self.current_dir.as_deref(),
+                    self.home.as_deref(),
+                );
                 if catalog.is_empty() {
                     t!(EMPTY).to_string()
                 } else {
@@ -106,7 +116,12 @@ impl Tool for SkillTool {
                         .join("\n")
                 }
             }
-            Some(name) => match load_skill(&self.workspace_root, self.home.as_deref(), &name) {
+            Some(name) => match load_skill(
+                    &self.workspace_root,
+                    self.current_dir.as_deref(),
+                    self.home.as_deref(),
+                    &name,
+                ) {
                 Some(doc) => format!(
                     "# Skill: {} ({})\n\n{}",
                     doc.summary.name,

@@ -128,6 +128,7 @@ pub async fn run(
         asker: Arc::new(UnavailableAsker) as Arc<dyn QuestionAsker>,
         tools: ToolRegistry::new(),
         extensions: None,
+        current_dir: None,
         events: Arc::clone(&assembly.events),
         model: full_model,
         thinking,
