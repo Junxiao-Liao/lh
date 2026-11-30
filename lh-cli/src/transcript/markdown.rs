@@ -119,7 +119,9 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
                         Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
                         Span::styled(
                             expanded,
-                            Style::default().fg(theme.text_strong),
+                            Style::default()
+                                .fg(theme.text_strong)
+                                .bg(theme.surface_raised),
                         ),
                     ]);
                     out.push(RenderedLine::plain(line, segment, 2, join));
@@ -145,7 +147,7 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
         }
 
         if is_horizontal_rule(trimmed) {
-            let rule = HAIRLINE.repeat(width.min(60));
+            let rule = HAIRLINE.repeat(width);
             let line = Line::from(Span::styled(rule, Style::default().fg(theme.border)));
             out.push(RenderedLine::plain(line, raw.to_owned(), 0, None));
             index += 1;
@@ -153,16 +155,33 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
         }
 
         if let Some((level, heading_text)) = parse_heading(trimmed) {
-            let style = if level <= 2 {
-                Style::default()
+            let style = match level {
+                1 => Style::default()
                     .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default()
+                    .add_modifier(Modifier::BOLD),
+                2 => Style::default()
+                    .fg(theme.accent_secondary)
+                    .add_modifier(Modifier::BOLD),
+                3 => Style::default()
+                    .fg(theme.title)
+                    .add_modifier(Modifier::BOLD),
+                4 => Style::default()
                     .fg(theme.text_strong)
-                    .add_modifier(Modifier::BOLD)
+                    .add_modifier(Modifier::BOLD),
+                5 => Style::default()
+                    .fg(theme.text_strong)
+                    .add_modifier(Modifier::BOLD | Modifier::ITALIC),
+                _ => Style::default()
+                    .fg(theme.text_muted)
+                    .add_modifier(Modifier::BOLD),
             };
-            let wrapped = wrap_with_joins(heading_text, width);
+            let heading_display = if level == 3 {
+                heading_text.to_uppercase()
+            } else {
+                heading_text.to_owned()
+            };
+            let wrapped = wrap_with_joins(&heading_display, width);
+            let mut heading_line_count = 0usize;
             for (pos, (segment, join)) in wrapped.into_iter().enumerate() {
                 let source = if pos == 0 {
                     format!("{} {segment}", "#".repeat(level))
@@ -170,6 +189,16 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
                     segment.clone()
                 };
                 out.push(render_inline_line(&segment, &source, "", style, 0, join, theme));
+                heading_line_count += 1;
+            }
+            if level == 1 && heading_line_count > 0 {
+                let rule = HAIRLINE.repeat(width);
+                out.push(RenderedLine::plain(
+                    Line::from(Span::styled(rule, Style::default().fg(theme.border))),
+                    String::new(),
+                    0,
+                    None,
+                ));
             }
             index += 1;
             continue;
@@ -245,19 +274,47 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
 }
 
 fn render_code_fence_top(raw: &str, lang: &str, width: usize, theme: &Theme) -> RenderedLine {
-    let label = if lang.is_empty() {
-        format!("╭{}", "─".repeat(width.saturating_sub(1).min(48)))
+    let border = Style::default().fg(theme.border);
+    let mut spans = vec![Span::styled("╭", border)];
+    let mut used = 1usize;
+    if !lang.is_empty() && width > 6 {
+        let tag = format!("─ {} ", lang);
+        let fitted = if display_width(&tag) > width.saturating_sub(2) {
+            let mut clipped = String::new();
+            let mut tag_width = 0usize;
+            for ch in tag.chars() {
+                let ch_width = char_display_width(ch);
+                if tag_width + ch_width > width.saturating_sub(3) {
+                    break;
+                }
+                clipped.push(ch);
+                tag_width += ch_width;
+            }
+            clipped
+        } else {
+            tag
+        };
+        let tag_width = display_width(&fitted);
+        spans.push(Span::styled(
+            fitted,
+            Style::default()
+                .fg(theme.accent_secondary)
+                .bg(theme.surface_raised)
+                .add_modifier(Modifier::BOLD),
+        ));
+        used += tag_width;
     } else {
-        let prefix = format!("╭─ {lang} ");
-        let rem = width.min(48).saturating_sub(display_width(&prefix));
-        format!("{prefix}{}", "─".repeat(rem))
-    };
-    let line = Line::from(Span::styled(label, Style::default().fg(theme.border)));
-    RenderedLine::plain(line, raw.to_owned(), 0, None)
+        spans.push(Span::styled(HAIRLINE, border));
+        used += 1;
+    }
+    if used < width {
+        spans.push(Span::styled(HAIRLINE.repeat(width - used), border));
+    }
+    RenderedLine::plain(Line::from(spans), raw.to_owned(), 0, None)
 }
 
 fn render_code_fence_bottom(raw: &str, width: usize, theme: &Theme) -> RenderedLine {
-    let label = format!("╰{}", "─".repeat(width.saturating_sub(1).min(48)));
+    let label = format!("╰{}", "─".repeat(width.saturating_sub(1)));
     let line = Line::from(Span::styled(label, Style::default().fg(theme.border)));
     RenderedLine::plain(line, raw.to_owned(), 0, None)
 }
@@ -358,6 +415,24 @@ fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<RenderedLine>
     }
 
     let mut out = Vec::new();
+    let border_for = |left: &str, middle: &str, right: &str| {
+        let mut border = String::new();
+        for (col, w) in col_widths.iter().enumerate() {
+            border.push_str(if col == 0 { left } else { middle });
+            border.push_str(&HAIRLINE.repeat(*w + 2));
+        }
+        border.push_str(right);
+        border
+    };
+    out.push(RenderedLine::plain(
+        Line::from(Span::styled(
+            border_for("╭", "┬", "╮"),
+            Style::default().fg(theme.border),
+        )),
+        String::new(),
+        0,
+        None,
+    ));
     for (row_idx, raw) in rows.iter().enumerate() {
         if row_idx == 1 {
             let mut sep = String::new();
@@ -389,8 +464,7 @@ fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<RenderedLine>
                 Style::default().fg(theme.border),
             ));
             let cell = cells.get(col).map(String::as_str).unwrap_or("");
-            let fitted = fit_cell(cell, *w);
-            spans.push(Span::styled(fitted, cell_style));
+            spans.extend(fit_inline_cell(cell, *w, cell_style, theme));
         }
         spans.push(Span::styled(" │", Style::default().fg(theme.border)));
         out.push(RenderedLine::plain(
@@ -400,30 +474,51 @@ fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<RenderedLine>
             None,
         ));
     }
+    out.push(RenderedLine::plain(
+        Line::from(Span::styled(
+            border_for("╰", "┴", "╯"),
+            Style::default().fg(theme.border),
+        )),
+        String::new(),
+        0,
+        None,
+    ));
     out
 }
 
-fn fit_cell(text: &str, width: usize) -> String {
-    let w = display_width(text);
-    if w <= width {
-        return format!("{text}{}", " ".repeat(width - w));
-    }
-    let mut out = String::new();
-    let mut used = 0;
-    for ch in text.chars() {
-        let cw = char_display_width(ch);
-        if used + cw > width.saturating_sub(1) {
+fn fit_inline_cell(text: &str, width: usize, base: Style, theme: &Theme) -> Vec<Span<'static>> {
+    let rendered = render_inline_line(text, text, "", base, 0, None, theme);
+    let mut spans = Vec::new();
+    let mut used = 0usize;
+    for span in rendered.line.spans {
+        if used >= width {
             break;
         }
-        out.push(ch);
-        used += cw;
+        let remaining = width - used;
+        let content = span.content.as_ref();
+        if display_width(content) <= remaining {
+            used += display_width(content);
+            spans.push(span);
+        } else {
+            let mut clipped = String::new();
+            let mut clipped_width = 0usize;
+            for ch in content.chars() {
+                let ch_width = char_display_width(ch);
+                if clipped_width + ch_width > remaining.saturating_sub(1) {
+                    break;
+                }
+                clipped.push(ch);
+                clipped_width += ch_width;
+            }
+            clipped.push('…');
+            used += display_width(&clipped);
+            spans.push(Span::styled(clipped, span.style));
+        }
     }
-    out.push('…');
-    let pad = width.saturating_sub(display_width(&out));
-    if pad > 0 {
-        out.push_str(&" ".repeat(pad));
+    if used < width {
+        spans.push(Span::raw(" ".repeat(width - used)));
     }
-    out
+    spans
 }
 
 fn render_inline_line(
@@ -459,7 +554,7 @@ fn render_inline_line(
             let style = Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD);
-            push_mapped_span(&mut spans, &mut col_map, content, style, source_offset + pos);
+            push_mapped_span(&mut spans, &mut col_map, content, style, source_offset + pos + 1);
             pos += end_rel + 2;
             continue;
         }
@@ -473,7 +568,7 @@ fn render_inline_line(
                 &mut col_map,
                 content,
                 base.add_modifier(Modifier::BOLD),
-                source_offset + pos,
+                source_offset + pos + 2,
             );
             pos += end_rel + 4;
             continue;
@@ -489,7 +584,7 @@ fn render_inline_line(
                 &mut col_map,
                 content,
                 base.add_modifier(Modifier::ITALIC),
-                source_offset + pos,
+                source_offset + pos + 1,
             );
             pos += end_rel + 2;
             continue;
@@ -499,10 +594,20 @@ fn render_inline_line(
             && let Some(close_paren) = display_src[pos + 1 + close_bracket + 2..].find(')')
         {
             let label = &display_src[pos + 1..pos + 1 + close_bracket];
+            let url_start = pos + close_bracket + 3;
+            let url = &display_src[url_start..url_start + close_paren];
             let style = Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::UNDERLINED);
-            push_mapped_span(&mut spans, &mut col_map, label, style, source_offset + pos);
+            push_mapped_span(&mut spans, &mut col_map, label, style, source_offset + pos + 1);
+            let url_text = format!(" ({url})");
+            push_mapped_span(
+                &mut spans,
+                &mut col_map,
+                &url_text,
+                Style::default().fg(theme.text_faint),
+                source_offset + url_start.saturating_sub(1),
+            );
             pos += close_bracket + 3 + close_paren + 1;
             continue;
         }

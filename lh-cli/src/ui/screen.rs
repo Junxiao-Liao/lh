@@ -50,6 +50,16 @@ pub fn render_screen_with_metrics(
     screen: ScreenFrame<'_>,
     theme: &Theme,
 ) -> ScreenRenderMetrics {
+    render_screen_with_metrics_drag(frame, area, screen, theme, false)
+}
+
+pub fn render_screen_with_metrics_drag(
+    frame: &mut Frame,
+    area: Rect,
+    screen: ScreenFrame<'_>,
+    theme: &Theme,
+    dragging_scrollbar: bool,
+) -> ScreenRenderMetrics {
     if area.width == 0 || area.height == 0 {
         return ScreenRenderMetrics {
             body_area: Rect::new(area.x, area.y, 0, 0),
@@ -115,6 +125,7 @@ pub fn render_screen_with_metrics(
         screen.callout.as_ref(),
         screen.scroll,
         theme,
+        dragging_scrollbar,
     );
     ScreenRenderMetrics {
         body_area: middle_area,
@@ -322,6 +333,7 @@ pub fn render_dock_with_metrics(
         callout.as_ref(),
         scroll,
         theme,
+        false,
     );
     ScreenRenderMetrics {
         body_area: middle_area,
@@ -519,6 +531,7 @@ fn render_middle_with_callout(
     callout: Option<&Callout<'_>>,
     scroll: usize,
     theme: &Theme,
+    dragging_scrollbar: bool,
 ) -> Option<ScrollbarMetrics> {
     if area.height == 0 || area.width == 0 {
         return None;
@@ -565,7 +578,7 @@ fn render_middle_with_callout(
                 offset: scroll,
             },
             theme,
-            false,
+            dragging_scrollbar,
         )
     } else {
         None

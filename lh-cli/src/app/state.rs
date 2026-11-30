@@ -164,8 +164,7 @@ pub enum EngineMessage {
     },
     TaskOutputLoaded {
         session: String,
-        task_id: String,
-        output: Result<Option<String>, String>,
+        output: Result<crate::tasks::TaskOutput, String>,
     },
     CompactionRequested {
         session: String,
@@ -350,8 +349,7 @@ pub enum Overlay {
     },
     StudyOffer(crate::modes::StudyOffer),
     TaskOutput {
-        task_id: String,
-        output: Option<String>,
+        task: crate::tasks::TaskOutput,
         scroll: usize,
     },
     Subtask(crate::subtask::SubtaskFlow),

@@ -725,19 +725,11 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             }
             Vec::new()
         }
-        EngineMessage::TaskOutputLoaded {
-            session,
-            task_id,
-            output,
-        } => {
+        EngineMessage::TaskOutputLoaded { session, output } => {
             if state.tabs.active_id() == Some(session.as_str()) {
                 match output {
-                    Ok(output) => {
-                        state.overlay = Some(Overlay::TaskOutput {
-                            task_id,
-                            output,
-                            scroll: 0,
-                        });
+                    Ok(task) => {
+                        state.overlay = Some(Overlay::TaskOutput { task, scroll: 0 });
                     }
                     Err(error) => state.set_toast(error, ToastKind::Error),
                 }

@@ -20,7 +20,6 @@ pub struct StatusInfo {
     pub sandbox: Option<String>,
     pub scroll_offset: usize,
     pub brief_mode: bool,
-    pub copy_mode: bool,
     pub read_only: bool,
     pub tick: u64,
     pub ctx_used: Option<u64>,
@@ -299,26 +298,32 @@ fn assemble_line(
     let mut hits = Vec::new();
     let mut used = 0usize;
     let right_w = side_width(right);
+    let content_right = width.saturating_sub(1);
+    if width > 2 {
+        spans.push(Span::raw(" "));
+        used = 1;
+    }
     let left_budget = if right_w > 0 {
-        width.saturating_sub(right_w + 2)
+        content_right.saturating_sub(right_w + 2)
     } else {
-        width
+        content_right
     };
 
+    let left_limit = left_budget.max(used + 1).min(content_right.max(1));
     push_side(
         &mut spans,
         &mut hits,
         &mut used,
         left,
-        left_budget.max(1).min(width),
+        left_limit,
         theme,
     );
 
-    if right_w > 0 && used + 2 + right_w <= width {
-        let gap = width - used - right_w;
+    if right_w > 0 && used + 2 + right_w <= content_right {
+        let gap = content_right - used - right_w;
         spans.push(Span::raw(" ".repeat(gap)));
         used += gap;
-        push_side(&mut spans, &mut hits, &mut used, right, width, theme);
+        push_side(&mut spans, &mut hits, &mut used, right, content_right, theme);
     }
 
     RenderedStatusLine {

@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use ratatui::{
     Frame,
     layout::Rect,
@@ -15,7 +16,7 @@ use crate::{
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarState, glyphs, render_action_bar,
-        render_screen_with_metrics, render_scrollbar, render_section_box, truncate_ellipsis,
+        render_screen_with_metrics_drag, render_scrollbar, render_section_box, truncate_ellipsis,
     },
 };
 
@@ -437,6 +438,7 @@ pub fn draw_screen(
 ) -> OverlayRenderResult {
     let width = area.width as usize;
     let inner_width = width.saturating_sub(2).max(20);
+    let body_viewport = usize::from(area.height.saturating_sub(4));
     let mut screen_metrics = None;
 
     let mut result = match overlay {
@@ -551,22 +553,48 @@ pub fn draw_screen(
             }
         }
         Overlay::Help { scroll } => {
-            let lines = help::render(&state.keymap, inner_width, &state.theme);
+            let probe = help::render(&state.keymap, inner_width, &state.theme);
+            let rendered = if probe.lines.len() > body_viewport && inner_width > 1 {
+                help::render(&state.keymap, inner_width - 1, &state.theme)
+            } else {
+                probe
+            };
             let hints = help::action_hints();
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            screen_metrics = Some(render_screen_with_metrics(
+            let total = rendered.lines.len();
+            let metrics = render_screen_with_metrics_drag(
                 frame,
                 area,
                 ScreenFrame {
                     breadcrumbs: &["keys & commands"],
                     right_chips: Vec::new(),
-                    body: lines,
+                    body: rendered.lines,
                     callout: None,
                     bottom_line: bottom,
                     scroll: *scroll,
                 },
                 &state.theme,
-            ));
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+            );
+            screen_metrics = Some(metrics);
+            let viewport = metrics.body_area.height as usize;
+            if viewport > 0 {
+                let clamped = (*scroll).min(total.saturating_sub(viewport));
+                let end = (clamped + viewport).min(total);
+                for (line_index, command) in rendered.command_rows {
+                    if line_index >= clamped && line_index < end {
+                        hit_map.push_target(
+                            ratatui::layout::Rect::new(
+                                metrics.body_area.x,
+                                metrics.body_area.y + (line_index - clamped) as u16,
+                                metrics.body_area.width,
+                                1,
+                            ),
+                            crate::ui::HitTarget::HelpCommand(command),
+                        );
+                    }
+                }
+            }
             OverlayRenderResult::default()
         }
         Overlay::SessionPicker(picker) => {
@@ -619,15 +647,25 @@ pub fn draw_screen(
             totals,
             scroll,
         } => {
-            let lines = crate::context::render_with_totals(
+            let probe = crate::context::render_with_totals(
                 report,
                 totals.as_ref(),
                 inner_width,
                 &state.theme,
             );
+            let lines = if probe.len() > body_viewport && inner_width > 1 {
+                crate::context::render_with_totals(
+                    report,
+                    totals.as_ref(),
+                    inner_width - 1,
+                    &state.theme,
+                )
+            } else {
+                probe
+            };
             let hints = crate::context::action_hints();
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            screen_metrics = Some(render_screen_with_metrics(
+            screen_metrics = Some(render_screen_with_metrics_drag(
                 frame,
                 area,
                 ScreenFrame {
@@ -639,11 +677,17 @@ pub fn draw_screen(
                     scroll: *scroll,
                 },
                 &state.theme,
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
             ));
             OverlayRenderResult::default()
         }
         Overlay::Diff { diff, scroll } => {
-            let mut lines = crate::diff::render(diff, inner_width, &state.theme);
+            let probe = crate::diff::render(diff, inner_width, &state.theme);
+            let mut lines = if probe.len() > body_viewport && inner_width > 1 {
+                crate::diff::render(diff, inner_width - 1, &state.theme)
+            } else {
+                probe
+            };
             if lines.is_empty() {
                 lines.push(Line::from(Span::styled(
                     "no diff hunks to display",
@@ -652,11 +696,11 @@ pub fn draw_screen(
             }
             let hints = crate::diff::action_hints();
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            screen_metrics = Some(render_screen_with_metrics(
+            screen_metrics = Some(render_screen_with_metrics_drag(
                 frame,
                 area,
                 ScreenFrame {
-                    breadcrumbs: &["diff"],
+                    breadcrumbs: &["diff", &t!("diff.file_count", count = diff.files.len())],
                     right_chips: Vec::new(),
                     body: lines,
                     callout: None,
@@ -664,16 +708,17 @@ pub fn draw_screen(
                     scroll: *scroll,
                 },
                 &state.theme,
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
             ));
             OverlayRenderResult::default()
         }
-        Overlay::TaskOutput {
-            task_id,
-            output,
-            scroll,
-        } => {
-            let lines =
-                crate::tasks::output_lines(task_id, output.as_deref(), inner_width, &state.theme);
+        Overlay::TaskOutput { task, scroll } => {
+            let probe = crate::tasks::output_lines(task, inner_width, &state.theme);
+            let lines = if probe.len() > body_viewport && inner_width > 1 {
+                crate::tasks::output_lines(task, inner_width - 1, &state.theme)
+            } else {
+                probe
+            };
             let hints = [
                 KeyHint {
                     key: "↑↓",
@@ -685,11 +730,11 @@ pub fn draw_screen(
                 },
             ];
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            screen_metrics = Some(render_screen_with_metrics(
+            screen_metrics = Some(render_screen_with_metrics_drag(
                 frame,
                 area,
                 ScreenFrame {
-                    breadcrumbs: &["task", task_id.as_str()],
+                    breadcrumbs: &["task", task.summary.task_id.as_str()],
                     right_chips: Vec::new(),
                     body: lines,
                     callout: None,
@@ -697,6 +742,7 @@ pub fn draw_screen(
                     scroll: *scroll,
                 },
                 &state.theme,
+                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
             ));
             OverlayRenderResult::default()
         }

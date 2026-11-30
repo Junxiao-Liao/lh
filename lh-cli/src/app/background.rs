@@ -365,15 +365,16 @@ pub fn spawn_load_task_output(handles: &Handles, session: String, task_id: lh_co
             Some(runner) => runner
                 .task_output(&task_id, 0)
                 .await
-                .map(|query| query.output)
+                .map(|query| crate::tasks::TaskOutput {
+                    summary: query.record.summary(),
+                    started_at: query.record.started_at,
+                    ended_at: query.record.ended_at,
+                    output: query.output,
+                })
                 .map_err(|error| error.to_string()),
             None => Err("no active session".to_owned()),
         };
-        let _ = tx.send(EngineMessage::TaskOutputLoaded {
-            session,
-            task_id: task_id.as_str().to_owned(),
-            output,
-        });
+        let _ = tx.send(EngineMessage::TaskOutputLoaded { session, output });
     });
 }
 

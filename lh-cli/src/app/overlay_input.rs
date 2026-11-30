@@ -263,11 +263,12 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
             return Vec::new();
         }
         HitTarget::HelpCommand(command) => {
-            return crate::app::update::execute_command(
-                state,
-                command.trim_start_matches('/'),
-                "",
-            );
+            state.overlay = None;
+            if let Some(session) = state.active_session_mut() {
+                session.composer.set_text(&format!("/{command} "));
+                session.menu = None;
+            }
+            return Vec::new();
         }
         HitTarget::NavButton(button) => {
             if let Some(Overlay::Onboarding(flow)) = &mut state.overlay {
@@ -836,11 +837,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             });
             Vec::new()
         }
-        Some(Overlay::TaskOutput {
-            task_id,
-            output,
-            mut scroll,
-        }) => {
+        Some(Overlay::TaskOutput { task, mut scroll }) => {
             if is_interrupt || matches!(key, Key::Esc | Key::Enter) {
                 return Vec::new();
             }
@@ -852,11 +849,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Home => scroll = 0,
                 _ => {}
             }
-            state.overlay = Some(Overlay::TaskOutput {
-                task_id,
-                output,
-                scroll,
-            });
+            state.overlay = Some(Overlay::TaskOutput { task, scroll });
             Vec::new()
         }
         Some(Overlay::Btw(mut overlay)) => {

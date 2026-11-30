@@ -1,6 +1,6 @@
 use lh_core::{ContextReport, ContextSectionKind, UsageTotals};
 use ratatui::{
-    style::Style,
+    style::{Modifier, Style},
     text::{Line, Span},
 };
 use rust_i18n::t;
@@ -8,14 +8,20 @@ use rust_i18n::t;
 use super::strings;
 use crate::{
     theme::Theme,
-    ui::{KeyHint, KvRow, glyphs::SKIP, render_kv_row, render_section_header},
+    ui::{KeyHint, PanelTone, box_lines, glyphs::SKIP, truncate_ellipsis},
 };
 
 pub fn action_hints() -> Vec<KeyHint<'static>> {
-    vec![KeyHint {
-        key: "esc",
-        label: "close",
-    }]
+    vec![
+        KeyHint {
+            key: "↑↓",
+            label: "scroll",
+        },
+        KeyHint {
+            key: "esc",
+            label: "close",
+        },
+    ]
 }
 
 pub fn render(report: &ContextReport, width: usize, theme: &Theme) -> Vec<Line<'static>> {
@@ -28,18 +34,19 @@ pub fn render_with_totals(
     width: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let width = width.max(24);
-    let mut lines = Vec::new();
-
-    lines.push(render_section_header("context breakdown", theme));
-    let labels: Vec<String> = report
+    let width = width.max(1);
+    let inner_width = width.saturating_sub(4).max(1);
+    let section_labels: Vec<String> = report
         .sections
         .iter()
         .map(|section| section_label(section.kind))
         .collect();
-    let label_width = labels
+    let usage_labels = ["requests", "input", "output", "cache hit"];
+    let label_width = section_labels
         .iter()
         .map(|label| label.len())
+        .chain(usage_labels.iter().map(|label| label.len()))
+        .chain(["baseline", "estimated", "window"].iter().map(|label| label.len()))
         .max()
         .unwrap_or(14)
         .saturating_add(2)
@@ -49,123 +56,115 @@ pub fn render_with_totals(
         .window
         .filter(|&w| w > 0)
         .unwrap_or_else(|| report.total_estimated.max(1));
-
-    for (section, label) in report.sections.iter().zip(labels.iter()) {
+    let mut breakdown = Vec::new();
+    let mut absent = Vec::new();
+    for (section, label) in report.sections.iter().zip(section_labels.iter()) {
         if section.present {
             let value = format!("~{} tok", format_tokens(section.estimated_tokens));
-            let meta = meter_bar(section.estimated_tokens, denom, 10);
-            lines.push(render_kv_row(
-                &KvRow {
-                    label,
-                    value: &value,
-                    meta: &meta,
-                    inherited: false,
-                    focused: false,
-                    muted_value: false,
-                    prefix: None,
-                },
+            breakdown.push(measure_row(
+                label,
+                &value,
+                section.estimated_tokens,
+                denom,
                 label_width,
-                width,
+                inner_width,
                 theme,
             ));
         } else {
-            let absent = t!(strings::SECTION_ABSENT).to_string();
-            lines.push(render_kv_row(
-                &KvRow {
-                    label,
-                    value: &absent,
-                    meta: "",
-                    inherited: false,
-                    focused: false,
-                    muted_value: true,
-                    prefix: None,
-                },
-                label_width,
-                width,
-                theme,
-            ));
+            absent.push(label.clone());
         }
     }
-
+    if !absent.is_empty() {
+        breakdown.push(Line::from(vec![
+            Span::raw("  "),
+            Span::styled(
+                truncate_ellipsis(
+                    &format!("{}: {}", t!(strings::SECTION_ABSENT), absent.join(", ")),
+                    inner_width.saturating_sub(2),
+                ),
+                Style::default().fg(theme.text_muted),
+            ),
+        ]));
+    }
+    let mut lines = box_lines(
+        Some(t!("context.breakdown_title").as_ref()),
+        None,
+        breakdown,
+        width,
+        false,
+        PanelTone::Default,
+        theme,
+    );
     lines.push(Line::default());
-    lines.push(render_section_header("summary", theme));
-    let summary_label_width = 16usize;
 
+    let mut summary = Vec::new();
+    let baseline_label = t!("context.label_baseline").to_string();
+    let estimated_label = t!("context.label_estimated").to_string();
+    let window_label = t!("context.label_window").to_string();
     let (est_label, est_value) = match &report.baseline {
         Some(baseline) => (
-            "baseline",
-            format!(
-                "{} + ~{} trailing",
-                format_tokens(baseline.reported.total_input() + baseline.reported.output),
-                format_tokens(baseline.trailing_estimate)
-            ),
+            baseline_label.as_str(),
+            t!(
+                "context.baseline",
+                reported = format_tokens(baseline.reported.total_input() + baseline.reported.output),
+                trailing = format_tokens(baseline.trailing_estimate)
+            )
+            .to_string(),
         ),
         None => (
-            "estimated",
-            format!("~{} tok", format_tokens(report.total_estimated)),
+            estimated_label.as_str(),
+            t!("context.estimated", tokens = format_tokens(report.total_estimated)).to_string(),
         ),
     };
-    lines.push(render_kv_row(
-        &KvRow {
-            label: est_label,
-            value: &est_value,
-            meta: "",
-            inherited: false,
-            focused: false,
-            muted_value: false,
-            prefix: None,
-        },
-        summary_label_width,
-        width,
-        theme,
-    ));
-
+    summary.push(text_row(est_label, &est_value, false, label_width, inner_width, theme));
     match (report.window, report.free_space) {
         (Some(window), Some(free)) => {
-            let window_value = format!(
-                "{} ({} free)",
-                format_tokens(window),
-                format_tokens(free)
-            );
-            let meta = meter_bar(report.total_estimated, window, 10);
-            lines.push(render_kv_row(
-                &KvRow {
-                    label: "window",
-                    value: &window_value,
-                    meta: &meta,
-                    inherited: false,
-                    focused: false,
-                    muted_value: false,
-                    prefix: None,
-                },
-                summary_label_width,
-                width,
+            let window_value = t!(
+                "context.window",
+                window = format_tokens(window),
+                free = format_tokens(free)
+            )
+            .to_string();
+            summary.push(measure_row(
+                &window_label,
+                &window_value,
+                report.total_estimated,
+                window,
+                label_width,
+                inner_width,
                 theme,
             ));
         }
         _ => {
             let unavailable = t!(strings::WINDOW_UNAVAILABLE).to_string();
-            lines.push(render_kv_row(
-                &KvRow {
-                    label: "window",
-                    value: &unavailable,
-                    meta: "",
-                    inherited: false,
-                    focused: false,
-                    muted_value: true,
-                    prefix: None,
-                },
-                summary_label_width,
-                width,
+            summary.push(text_row(
+                &window_label,
+                &unavailable,
+                true,
+                label_width,
+                inner_width,
                 theme,
             ));
         }
     }
+    if report.window.is_none() {
+        summary.push(Line::from(Span::styled(
+            format!("  {}", t!("context.read_only_estimate")),
+            Style::default().fg(theme.text_faint),
+        )));
+    }
+    lines.extend(box_lines(
+        Some(t!("context.summary_title").as_ref()),
+        None,
+        summary,
+        width,
+        false,
+        PanelTone::Default,
+        theme,
+    ));
 
     if let Some(totals) = totals {
         lines.push(Line::default());
-        lines.push(render_section_header("session usage", theme));
-
         let requests = totals.requests().to_string();
         let input = format_tokens(totals.total_input());
         let output = format_tokens(totals.total_output());
@@ -173,41 +172,95 @@ pub fn render_with_totals(
             .cache_share()
             .map(|ratio| format!("{}%", (ratio.clamp(0.0, 1.0) * 100.0).round() as u64))
             .unwrap_or_else(|| SKIP.to_owned());
-        let cache_muted = totals.cache_share().is_none();
-
+        let requests_label = t!("context.usage_requests").to_string();
+        let input_label = t!("context.usage_input").to_string();
+        let output_label = t!("context.usage_output").to_string();
+        let cache_label = t!("context.usage_cache").to_string();
         let rows = [
-            ("requests", requests.as_str(), false),
-            ("input", input.as_str(), false),
-            ("output", output.as_str(), false),
-            ("cache hit", cache.as_str(), cache_muted),
+            (requests_label.as_str(), requests.as_str(), false),
+            (input_label.as_str(), input.as_str(), false),
+            (output_label.as_str(), output.as_str(), false),
+            (cache_label.as_str(), cache.as_str(), totals.cache_share().is_none()),
         ];
-        for (label, value, muted_value) in rows {
-            lines.push(render_kv_row(
-                &KvRow {
-                    label,
-                    value,
-                    meta: "",
-                    inherited: false,
-                    focused: false,
-                    muted_value,
-                    prefix: None,
-                },
-                summary_label_width,
-                width,
-                theme,
-            ));
-        }
+        let usage = rows
+            .iter()
+            .map(|(label, value, muted)| {
+                text_row(label, value, *muted, label_width, inner_width, theme)
+            })
+            .collect();
+        lines.extend(box_lines(
+            Some(t!("context.usage_title").as_ref()),
+            None,
+            usage,
+            width,
+            false,
+            PanelTone::Default,
+            theme,
+        ));
     }
-
-    if report.window.is_none() {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            "  read-only estimate",
-            Style::default().fg(theme.text_faint),
-        )));
-    }
-
     lines
+}
+
+fn text_row(
+    label: &str,
+    value: &str,
+    muted: bool,
+    label_width: usize,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let value_budget = width.saturating_sub(label_width + 3).max(1);
+    Line::from(vec![
+        Span::raw("  "),
+        Span::styled(
+            format!("{label:<label_width$}"),
+            Style::default().fg(theme.text_muted),
+        ),
+        Span::styled(
+            truncate_ellipsis(value, value_budget),
+            Style::default().fg(if muted { theme.text_muted } else { theme.text }),
+        ),
+    ])
+}
+
+fn measure_row(
+    label: &str,
+    value: &str,
+    part: u64,
+    total: u64,
+    label_width: usize,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let ratio = if total == 0 {
+        0
+    } else {
+        ((part as f64 / total as f64).clamp(0.0, 1.0) * 100.0).round() as u64
+    };
+    let meter_style = if ratio >= 90 {
+        Style::default().fg(theme.error).add_modifier(Modifier::BOLD)
+    } else if ratio >= 70 {
+        Style::default().fg(theme.warning)
+    } else {
+        Style::default().fg(theme.success)
+    };
+    let meter = meter_bar(part, total, 10);
+    let value_budget = width
+        .saturating_sub(label_width + crate::transcript::display_width(&meter) + 5)
+        .max(1);
+    Line::from(vec![
+        Span::raw("  "),
+        Span::styled(
+            format!("{label:<label_width$}"),
+            Style::default().fg(theme.text_muted),
+        ),
+        Span::styled(
+            truncate_ellipsis(value, value_budget),
+            Style::default().fg(theme.text),
+        ),
+        Span::raw(" "),
+        Span::styled(meter, meter_style),
+    ])
 }
 
 fn section_label(kind: ContextSectionKind) -> String {

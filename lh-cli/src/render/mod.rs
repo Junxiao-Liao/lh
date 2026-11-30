@@ -140,6 +140,9 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
     metrics.composer_area = regions.composer;
 
     chrome::draw_header(frame, state, regions.header, &mut metrics.hit_map);
+    if let Some(rule) = regions.header_rule {
+        chrome::draw_hairline(frame, rule, &state.theme, false);
+    }
     if let Some(tabs) = regions.tabs {
         chrome::draw_tabs(frame, state, tabs, &mut metrics.hit_map);
     }
@@ -158,6 +161,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
                 state.reasoning_resent,
                 &state.theme,
                 cache,
+                state.tick,
             );
             if viewport.total_lines > viewport_height && render_width > 1 {
                 render_width -= 1;
@@ -169,6 +173,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
                     state.reasoning_resent,
                     &state.theme,
                     cache,
+                    state.tick,
                 );
             }
             let styled_lines = apply_highlight(
@@ -227,8 +232,11 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         }
 
         if let (Some(toast_area), Some(toast)) = (regions.toast, &state.toast) {
-            chrome::draw_toast(frame, &toast.text, toast.kind, toast_area, &state.theme);
-            metrics.hit_map.push_target(toast_area, HitTarget::ToastDismiss);
+            let toast_width = chrome::draw_toast(frame, &toast.text, toast.kind, toast_area, &state.theme);
+            metrics.hit_map.push_target(
+                Rect::new(toast_area.x, toast_area.y, toast_width, 1),
+                HitTarget::ToastDismiss,
+            );
         }
 
         let composer_focused = state.overlay.is_none() && !state.footer.focused;
@@ -285,7 +293,6 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             sandbox,
             scroll_offset: metrics.clamped_scroll_offset,
             brief_mode: state.brief_mode,
-            copy_mode: state.copy_mode,
             read_only: session.read_only,
             tick: state.tick,
             ctx_used: session.ctx_used,
@@ -322,6 +329,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
                 tasks_area.width as usize,
                 tasks_area.height as usize,
                 &state.theme,
+                state.tick,
             );
             metrics.hit_map.push_scroll_zone(tasks_area, ScrollZone::TasksFooter);
             for (row_offset, absolute_index) in &rendered_tasks.rows {

@@ -66,7 +66,7 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mu
             badges.push(Span::raw("  "));
         }
         badges.push(Span::styled(
-            "COPY MODE",
+            "[copy mode]",
             Style::default()
                 .fg(state.theme.warning)
                 .add_modifier(Modifier::BOLD),
@@ -107,9 +107,9 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mu
         spans.push(Span::raw(" ".repeat(gap)));
         spans.extend(right_spans);
         if state.copy_mode {
-            let start = width.saturating_sub(display_width("COPY MODE")) as u16;
+            let start = width.saturating_sub(display_width("[copy mode]")) as u16;
             hit_map.push_target(
-                Rect::new(area.x.saturating_add(start), area.y, display_width("COPY MODE") as u16, 1),
+                Rect::new(area.x.saturating_add(start), area.y, display_width("[copy mode]") as u16, 1),
                 HitTarget::HeaderCopyMode,
             );
         }
@@ -258,9 +258,9 @@ pub fn draw_hairline(frame: &mut Frame, area: Rect, theme: &Theme, focused: bool
         return;
     }
     let color = if focused {
-        theme.border
+        theme.border_focus
     } else {
-        theme.text_faint
+        theme.border
     };
     let line = Line::from(Span::styled(
         HAIRLINE.repeat(area.width as usize),
@@ -269,9 +269,9 @@ pub fn draw_hairline(frame: &mut Frame, area: Rect, theme: &Theme, focused: bool
     frame.render_widget(Paragraph::new(line), area);
 }
 
-pub fn draw_toast(frame: &mut Frame, text: &str, kind: ToastKind, area: Rect, theme: &Theme) {
+pub fn draw_toast(frame: &mut Frame, text: &str, kind: ToastKind, area: Rect, theme: &Theme) -> u16 {
     if area.height == 0 || area.width == 0 {
-        return;
+        return 0;
     }
     let (prefix, color) = match kind {
         ToastKind::Info => (format!("{INFO} "), theme.accent),
@@ -279,14 +279,21 @@ pub fn draw_toast(frame: &mut Frame, text: &str, kind: ToastKind, area: Rect, th
         ToastKind::Warning => (format!("{WARN} "), theme.warning),
         ToastKind::Error => (format!("{FAIL} "), theme.error),
     };
+    let width = area.width as usize;
+    let content_width = width.saturating_sub(2).max(1);
+    let prefix_width = display_width(&prefix);
+    let fitted = truncate_ellipsis(text, content_width.saturating_sub(prefix_width).max(1));
+    let used_width = (2 + prefix_width + display_width(&fitted)).min(width);
     let line = Line::from(vec![
+        Span::raw(" "),
         Span::styled(
             prefix,
             Style::default().fg(color).add_modifier(Modifier::BOLD),
         ),
-        Span::styled(text.to_owned(), Style::default().fg(color)),
+        Span::styled(fitted, Style::default().fg(color)),
     ]);
     frame.render_widget(Paragraph::new(line), area);
+    used_width as u16
 }
 
 fn short_session_label(id: &str, number: usize) -> String {

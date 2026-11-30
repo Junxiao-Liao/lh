@@ -42,30 +42,18 @@ pub fn render_editor(
     {
         let prefix = Span::styled(
             FOCUS_GUTTER,
-            Style::default()
-                .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
+            if focused {
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.text_faint)
+            },
         );
-        let body = if focused {
-            let mut chars = hint.chars();
-            let first = chars.next().unwrap_or(' ');
-            let rest: String = chars.collect();
-            vec![
-                prefix,
-                Span::styled(
-                    first.to_string(),
-                    Style::default()
-                        .fg(theme.text_faint)
-                        .add_modifier(Modifier::REVERSED),
-                ),
-                Span::styled(rest, Style::default().fg(theme.text_faint)),
-            ]
-        } else {
-            vec![
-                prefix,
-                Span::styled(hint.to_owned(), Style::default().fg(theme.text_faint)),
-            ]
-        };
+        let body = vec![
+            prefix,
+            Span::styled(hint.to_owned(), Style::default().fg(theme.text_faint)),
+        ];
         return RenderedComposer {
             lines: vec![Line::from(body)],
             cursor_col: 2,
@@ -120,36 +108,18 @@ pub fn render_editor(
     let end = (scroll_top + visible_height).min(visual_rows.len());
     let mut lines = Vec::with_capacity(end - scroll_top);
 
-    for (is_first, chunk, cursor_in_chunk) in &visual_rows[scroll_top..end] {
+    for (is_first, chunk, _) in &visual_rows[scroll_top..end] {
         let prefix = if *is_first { FOCUS_GUTTER } else { EMPTY_GUTTER };
-        let mut spans = vec![Span::styled(
-            prefix,
+        let prompt_style = if focused {
             Style::default()
                 .fg(theme.accent)
-                .add_modifier(Modifier::BOLD),
-        )];
-        if focused
-            && let Some(local_col) = *cursor_in_chunk
-        {
-            let before: String = chunk[..local_col.min(chunk.len())].iter().collect();
-            if !before.is_empty() {
-                spans.push(Span::styled(before, Style::default().fg(theme.text)));
-            }
-            let cursor_char = chunk.get(local_col).copied().unwrap_or(' ');
-            spans.push(Span::styled(
-                cursor_char.to_string(),
-                Style::default()
-                    .fg(theme.text_strong)
-                    .add_modifier(Modifier::REVERSED),
-            ));
-            if local_col + 1 < chunk.len() {
-                let after: String = chunk[local_col + 1..].iter().collect();
-                spans.push(Span::styled(after, Style::default().fg(theme.text)));
-            }
+                .add_modifier(Modifier::BOLD)
         } else {
-            let body: String = chunk.iter().collect();
-            spans.push(Span::styled(body, Style::default().fg(theme.text)));
-        }
+            Style::default().fg(theme.text_faint)
+        };
+        let mut spans = vec![Span::styled(prefix, prompt_style)];
+        let body: String = chunk.iter().collect();
+        spans.push(Span::styled(body, Style::default().fg(theme.text)));
         lines.push(Line::from(spans));
     }
 

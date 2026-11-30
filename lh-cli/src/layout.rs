@@ -8,6 +8,7 @@ pub const MAX_FOOTER_LINES: u16 = 4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub header: Rect,
+    pub header_rule: Option<Rect>,
     pub tabs: Option<Rect>,
     pub transcript: Rect,
     pub dock: Option<Rect>,
@@ -31,6 +32,7 @@ pub fn compute(
     dock_lines: u16,
 ) -> Layout {
     let header_h = if height >= 3 { 1 } else { 0 };
+    let header_rule_h = u16::from(height >= 9 && header_h > 0);
     let tab_h = if tab_count > 1 && height >= 7 { 2 } else { 0 };
     let status_h = if height >= 2 { 1 } else { 0 };
     let show_rules = height >= 9;
@@ -42,15 +44,15 @@ pub fn compute(
     };
     let toast_h = if has_toast && height >= 6 { 1 } else { 0 };
     let raw_footer = if task_count > 0 {
-        let base = (task_count as u16).min(MAX_FOOTER_LINES);
+        let base = (task_count as u16).min(MAX_FOOTER_LINES) + 1;
         if footer_focused { base + 1 } else { base }
     } else {
         0
     };
-    let footer_h = raw_footer.min(height.saturating_sub(header_h + tab_h + status_h + 2));
+    let footer_h = raw_footer.min(height.saturating_sub(header_h + header_rule_h + tab_h + status_h + 2));
 
     let max_composer = height
-        .saturating_sub(header_h + tab_h + status_h + rules_h + toast_h + footer_h + 1)
+        .saturating_sub(header_h + header_rule_h + tab_h + status_h + rules_h + toast_h + footer_h + 1)
         .min(MAX_COMPOSER_LINES);
     let composer_h = if max_composer == 0 {
         0
@@ -59,15 +61,23 @@ pub fn compute(
     };
 
     let max_dock = height
-        .saturating_sub(header_h + tab_h + status_h + rules_h + toast_h + footer_h + composer_h + 2);
+        .saturating_sub(header_h + header_rule_h + tab_h + status_h + rules_h + toast_h + footer_h + composer_h + 2);
     let dock_h = dock_lines.min(max_dock);
 
-    let used = header_h + tab_h + dock_h + toast_h + rules_h + composer_h + status_h + footer_h;
+    let used = header_h + header_rule_h + tab_h + dock_h + toast_h + rules_h + composer_h + status_h + footer_h;
     let transcript_h = height.saturating_sub(used);
 
     let mut y = 0u16;
     let header = Rect::new(0, y, width, header_h);
     y += header_h;
+
+    let header_rule = if header_rule_h > 0 {
+        let rect = Rect::new(0, y, width, 1);
+        y += 1;
+        Some(rect)
+    } else {
+        None
+    };
 
     let tabs = if tab_h > 0 {
         let rect = Rect::new(0, y, width, tab_h);
@@ -126,6 +136,7 @@ pub fn compute(
 
     Layout {
         header,
+        header_rule,
         tabs,
         transcript,
         dock,

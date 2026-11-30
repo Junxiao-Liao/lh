@@ -6,22 +6,33 @@ use ratatui::{
     widgets::Paragraph,
 };
 
+use rust_i18n::t;
+
 use crate::{
     app::state::AppState,
     theme::Theme,
     transcript::display_width,
-    ui::{Callout, CalloutTone, HitMap, HitTarget, render_callout, truncate_ellipsis},
+    ui::{
+        Callout, CalloutTone, HitMap, HitTarget, PanelTone, box_lines, render_callout,
+        truncate_ellipsis,
+    },
 };
 
 const QUICK_COMMANDS: &[(&str, &str)] = &[
-    ("/model", "switch model"),
-    ("/config", "settings"),
-    ("/setup", "guided setup"),
-    ("/tree", "rewind or branch"),
-    ("/resume", "earlier sessions"),
-    ("@file", "attach a file"),
-    ("?", "keys"),
+    ("/model", "welcome.command_model"),
+    ("/config", "welcome.command_config"),
+    ("/setup", "welcome.command_setup"),
+    ("/skills", "welcome.command_skills"),
+    ("/tree", "welcome.command_tree"),
+    ("/resume", "welcome.command_resume"),
+    ("?", "welcome.command_keys"),
 ];
+
+struct QuickRow {
+    line: Line<'static>,
+    hits: Vec<(usize, usize, &'static str)>,
+}
+
 
 pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mut HitMap) {
     if area.height == 0 || area.width == 0 {
@@ -50,15 +61,46 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
                 Style::default().fg(theme.text_faint),
             ),
         ]),
-        status_summary_line(state, model, has_model, has_providers, width, theme),
         Line::default(),
         Line::from(Span::styled(
-            " Ask anything, or start with",
+            format!(" {}", t!("welcome.ask_anything")),
             Style::default().fg(theme.text_muted),
         )),
+        Line::default(),
     ];
 
-    lines.extend(command_grid(width, theme));
+    let panel_width = width.clamp(20, 76);
+    let rows = quick_rows(panel_width.saturating_sub(4).max(1), theme);
+    let panel_start = lines.len();
+    let boxed = box_lines(
+        Some(t!("welcome.quick_start").as_ref()),
+        None,
+        rows.iter().map(|row| row.line.clone()).collect(),
+        panel_width,
+        false,
+        PanelTone::Default,
+        theme,
+    );
+    lines.extend(boxed);
+    let quick_rows_len = rows.len();
+    for (row_index, row) in rows.into_iter().enumerate() {
+        let y = area
+            .y
+            .saturating_add((panel_start + 1 + row_index) as u16);
+        if row_index < quick_rows_len && y < area.y + area.height {
+            for (col, hit_width, command) in row.hits {
+                hit_map.push_target(
+                    Rect::new(
+                        area.x.saturating_add((col + 2) as u16),
+                        y,
+                        hit_width.min(panel_width.saturating_sub(col + 2)) as u16,
+                        1,
+                    ),
+                    HitTarget::WelcomeCommand(command),
+                );
+            }
+        }
+    }
 
     if !has_providers {
         lines.push(Line::default());
@@ -84,168 +126,77 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
         ));
     }
 
-    register_quick_command_hits(area, width, hit_map);
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-fn register_quick_command_hits(area: Rect, width: usize, hit_map: &mut HitMap) {
-    let first_row = area.y.saturating_add(5);
-    if width < 58 {
-        for (index, (command, _)) in QUICK_COMMANDS.iter().enumerate() {
-            hit_map.push_target(
-                Rect::new(
-                    area.x.saturating_add(3),
-                    first_row.saturating_add(index as u16),
-                    display_width(command) as u16,
-                    1,
-                ),
-                HitTarget::WelcomeCommand(command),
-            );
-        }
-        return;
-    }
-    let split = QUICK_COMMANDS.len().div_ceil(2);
-    for (row, (command, description)) in QUICK_COMMANDS[..split].iter().enumerate() {
-        hit_map.push_target(
-            Rect::new(
-                area.x.saturating_add(3),
-                first_row.saturating_add(row as u16),
-                display_width(command) as u16,
-                1,
-            ),
-            HitTarget::WelcomeCommand(command),
-        );
-        if let Some((right_command, _)) = QUICK_COMMANDS[split..].get(row).copied() {
-            let left_pad = 22usize.saturating_sub(display_width(description)).max(3);
-            let right_col = 3 + 10 + display_width(description) + left_pad;
-            hit_map.push_target(
-                Rect::new(
-                    area.x.saturating_add(right_col as u16),
-                    first_row.saturating_add(row as u16),
-                    display_width(right_command) as u16,
-                    1,
-                ),
-                HitTarget::WelcomeCommand(right_command),
-            );
-        }
-    }
-}
-
-fn status_summary_line(
-    state: &AppState,
-    model: &str,
-    has_model: bool,
-    has_providers: bool,
-    width: usize,
-    theme: &Theme,
-) -> Line<'static> {
-    let sep = Style::default().fg(theme.text_faint);
-    #[cfg(feature = "bundled")]
-    let (sandbox_text, sandbox_style) = ("sandbox:on", Style::default().fg(theme.success));
-    #[cfg(not(feature = "bundled"))]
-    let (sandbox_text, sandbox_style) = ("host (slim)", Style::default().fg(theme.text_muted));
-
-    let model_text = if has_model {
-        model.split_once('/').map_or(model, |(_, rest)| rest)
-    } else {
-        "no model"
-    };
-    let model_style = if has_model {
-        Style::default().fg(theme.text)
-    } else {
-        Style::default().fg(theme.warning)
-    };
-
-    let providers_text = if has_providers {
-        state
-            .providers
-            .iter()
-            .map(|p| p.id.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    } else {
-        "no providers".to_owned()
-    };
-    let providers_style = if has_providers {
-        Style::default().fg(theme.text_muted)
-    } else {
-        Style::default().fg(theme.warning)
-    };
-
-    let parts: Vec<(String, Style)> = vec![
-        (
-            state.workspace_name.clone(),
-            Style::default().fg(theme.text_strong),
-        ),
-        (sandbox_text.to_owned(), sandbox_style),
-        (model_text.to_owned(), model_style),
-        (providers_text, providers_style),
-    ];
-
-    let mut spans = vec![Span::raw(" ")];
-    let mut used = 1usize;
-    let limit = width.saturating_sub(1).max(1);
-    for (index, (text, style)) in parts.into_iter().enumerate() {
-        if index > 0 {
-            if used + 3 > limit {
-                break;
-            }
-            spans.push(Span::styled(" · ", sep));
-            used += 3;
-        }
-        let remaining = limit.saturating_sub(used);
-        if remaining == 0 {
-            break;
-        }
-        let fitted = truncate_ellipsis(&text, remaining);
-        used += display_width(&fitted);
-        spans.push(Span::styled(fitted, style));
-    }
-    Line::from(spans)
-}
-
-fn command_grid(width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let key_style = Style::default().fg(theme.accent);
+fn quick_rows(width: usize, theme: &Theme) -> Vec<QuickRow> {
+    let key_style = Style::default()
+        .fg(theme.accent)
+        .add_modifier(Modifier::BOLD);
     let desc_style = Style::default().fg(theme.text_muted);
-
-    if width < 58 {
-        return QUICK_COMMANDS
-            .iter()
-            .map(|(cmd, desc)| {
-                let pad = 10usize.saturating_sub(display_width(cmd));
-                Line::from(vec![
-                    Span::raw("   "),
-                    Span::styled((*cmd).to_owned(), key_style),
-                    Span::raw(" ".repeat(pad)),
-                    Span::styled((*desc).to_owned(), desc_style),
-                ])
-            })
-            .collect();
-    }
-
-    let split = QUICK_COMMANDS.len().div_ceil(2);
-    let left = &QUICK_COMMANDS[..split];
-    let right = &QUICK_COMMANDS[split..];
-    let mut lines = Vec::with_capacity(split);
-
-    for (row, &(l_cmd, l_desc)) in left.iter().enumerate() {
+    let command_width = QUICK_COMMANDS
+        .iter()
+        .map(|(command, _)| display_width(command))
+        .max()
+        .unwrap_or(8)
+        + 2;
+    let descriptions: Vec<String> = QUICK_COMMANDS
+        .iter()
+        .map(|(_, key)| t!(*key).to_string())
+        .collect();
+    let desc_width = descriptions
+        .iter()
+        .map(|description| display_width(description))
+        .max()
+        .unwrap_or(8);
+    let item_width = command_width + desc_width + 2;
+    let two_columns = width >= item_width * 2 + 3;
+    let split = if two_columns {
+        QUICK_COMMANDS.len().div_ceil(2)
+    } else {
+        QUICK_COMMANDS.len()
+    };
+    let mut rows = Vec::new();
+    for row_index in 0..split {
         let mut spans = Vec::new();
-        let l_cmd_pad = 10usize.saturating_sub(display_width(l_cmd));
-        spans.push(Span::raw("   "));
-        spans.push(Span::styled(l_cmd.to_owned(), key_style));
-        spans.push(Span::raw(" ".repeat(l_cmd_pad)));
-        spans.push(Span::styled(l_desc.to_owned(), desc_style));
-
-        if let Some((r_cmd, r_desc)) = right.get(row).copied() {
-            let l_desc_pad = 22usize.saturating_sub(display_width(l_desc)).max(3);
-            let r_cmd_pad = 10usize.saturating_sub(display_width(r_cmd));
-            spans.push(Span::raw(" ".repeat(l_desc_pad)));
-            spans.push(Span::styled(r_cmd.to_owned(), key_style));
-            spans.push(Span::raw(" ".repeat(r_cmd_pad)));
-            spans.push(Span::styled(r_desc.to_owned(), desc_style));
+        let mut hits = Vec::new();
+        let indexes: Vec<usize> = if two_columns {
+            let mut values = vec![row_index];
+            if let Some(right) = (split + row_index < QUICK_COMMANDS.len()).then_some(split + row_index) {
+                values.push(right);
+            }
+            values
+        } else {
+            vec![row_index]
+        };
+        let mut col = 0usize;
+        for (column, index) in indexes.into_iter().enumerate() {
+            if column == 1 {
+                let padding = item_width + 3 - col;
+                spans.push(Span::raw(" ".repeat(padding)));
+                col += padding;
+            }
+            let (command, _) = QUICK_COMMANDS[index];
+            let description = &descriptions[index];
+            spans.push(Span::styled((*command).to_owned(), key_style));
+            hits.push((col, display_width(command), command));
+            col += display_width(command);
+            let padding = command_width.saturating_sub(display_width(command));
+            spans.push(Span::raw(" ".repeat(padding)));
+            col += padding;
+            let remaining = if two_columns && column == 0 {
+                item_width.saturating_sub(command_width)
+            } else {
+                width.saturating_sub(col)
+            };
+            let fitted = truncate_ellipsis(description, remaining.max(1));
+            spans.push(Span::styled(fitted.clone(), desc_style));
+            col += display_width(&fitted);
         }
-
-        lines.push(Line::from(spans));
+        rows.push(QuickRow {
+            line: Line::from(spans),
+            hits,
+        });
     }
-    lines
+    rows
 }

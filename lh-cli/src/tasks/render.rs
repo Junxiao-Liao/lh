@@ -6,12 +6,12 @@ use ratatui::{
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use super::strings::OUTPUT_EMPTY;
+use super::strings::{HEADER, HEADER_MORE, OUTPUT_EMPTY};
 use crate::{
     theme::Theme,
     ui::{
-        KeyHint,
-        glyphs::{CONTENT_GUTTER, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, INFO, OK, WARN},
+        KeyHint, PanelTone, box_lines,
+        glyphs::{BACKGROUND, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, HAIRLINE, INFO, INTERRUPTED, OK, QUEUED, SPINNER_FRAMES},
         render_action_bar, truncate_ellipsis,
     },
 };
@@ -27,17 +27,19 @@ fn status_color(state: TaskState, theme: &Theme) -> ratatui::style::Color {
     }
 }
 
-fn status_glyph(state: TaskState) -> &'static str {
+fn status_glyph(state: TaskState, tick: u64, background: bool) -> &'static str {
     match state {
-        TaskState::Running => "⠋",
-        TaskState::Queued => INFO,
+        TaskState::Running if background => BACKGROUND,
+        TaskState::Running => SPINNER_FRAMES[(tick as usize / 2) % SPINNER_FRAMES.len()],
+        TaskState::Queued => QUEUED,
         TaskState::Completed => OK,
         TaskState::Failed => FAIL,
-        TaskState::Interrupted => WARN,
+        TaskState::Interrupted => INTERRUPTED,
         TaskState::Unknown => INFO,
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_task_row(
     selected: bool,
     state: TaskState,
@@ -45,9 +47,11 @@ fn render_task_row(
     label: &str,
     width: usize,
     theme: &Theme,
+    tick: u64,
+    background: bool,
 ) -> Line<'static> {
     let color = status_color(state, theme);
-    let glyph = status_glyph(state);
+    let glyph = status_glyph(state, tick, background);
     let marker = if selected { FOCUS_GUTTER } else { EMPTY_GUTTER };
     let marker_style = if selected {
         Style::default()
@@ -66,31 +70,10 @@ fn render_task_row(
     };
     let state_text = state.as_str();
 
-    if width < 40 {
-        let mut spans = vec![
-            Span::styled(marker, marker_style),
-            Span::styled(format!("{glyph} "), glyph_style),
-            Span::styled(
-                truncate_ellipsis(state_text, width.saturating_sub(4)),
-                Style::default().fg(theme.text_muted),
-            ),
-        ];
-        if let Some(tag) = prefix_tag
-            && width >= 24
-        {
-            spans.push(Span::raw("  "));
-            spans.push(Span::styled(
-                truncate_ellipsis(tag, width.saturating_sub(14)),
-                Style::default().fg(theme.text_faint),
-            ));
-        }
-        return Line::from(spans);
-    }
-
     let state_w = state_text.width();
     let tag_text = prefix_tag.map(|tag| format!("{tag}  ")).unwrap_or_default();
     let fixed_w = marker.width() + glyph.width() + 1 + tag_text.width() + 2 + state_w;
-    let label_budget = width.saturating_sub(fixed_w).max(6);
+    let label_budget = width.saturating_sub(fixed_w).max(1);
     let fitted_label = truncate_ellipsis(label, label_budget);
 
     let mut spans = vec![
@@ -104,8 +87,13 @@ fn render_task_row(
     spans.push(Span::raw("  "));
     spans.push(Span::styled(
         state_text.to_owned(),
-        Style::default().fg(theme.text_muted),
+        Style::default().fg(status_color(state, theme)),
     ));
+    if selected && theme.row_focus_bg != ratatui::style::Color::Reset {
+        for span in &mut spans {
+            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
+        }
+    }
     Line::from(spans)
 }
 
@@ -123,13 +111,14 @@ pub fn footer_lines(
     width: usize,
     max_height: usize,
     theme: &Theme,
+    tick: u64,
 ) -> RenderedFooter {
     let mut all_lines = Vec::new();
     for (index, task) in tasks.iter().enumerate() {
         let selected = focused && index == selection;
         all_lines.push((
             index,
-            render_task_row(selected, task.state, None, &task.label, width, theme),
+            render_task_row(selected, task.state, None, &task.label, width, theme, tick, matches!(task.disposition, lh_core::TaskDisposition::Background)),
         ));
     }
     for (index, child) in children.iter().enumerate() {
@@ -144,15 +133,15 @@ pub fn footer_lines(
                 &child.label,
                 width,
                 theme,
+                tick,
+                matches!(child.disposition, lh_core::ChildDisposition::Background),
             ),
         ));
     }
 
-    let item_budget = if focused {
-        max_height.saturating_sub(1).max(1)
-    } else {
-        max_height.max(1)
-    };
+    let item_budget = max_height
+        .saturating_sub(if focused { 2 } else { 1 })
+        .min(4);
     let len = all_lines.len();
     let start = if len <= item_budget {
         0
@@ -166,7 +155,7 @@ pub fn footer_lines(
         .skip(start)
         .take(item_budget)
         .collect();
-    let rows = visible_items
+    let mut rows: Vec<(usize, usize)> = visible_items
         .iter()
         .enumerate()
         .map(|(row, (index, _))| (row, *index))
@@ -175,6 +164,40 @@ pub fn footer_lines(
         .into_iter()
         .map(|(_, line)| line)
         .collect();
+    let hidden = len.saturating_sub(visible.len());
+    let title = if hidden > 0 {
+        format!(" {} ", t!(HEADER_MORE, count = len, hidden = hidden))
+    } else {
+        format!(" {} ", t!(HEADER, count = len))
+    };
+    let cue = if !focused && len > 0 && width >= 8 { " ↓" } else { "" };
+    let cue_width = UnicodeWidthStr::width(cue);
+    let title_width = UnicodeWidthStr::width(title.as_str());
+    let title_budget = width.saturating_sub(cue_width + 2).max(1);
+    let header_border = if focused { theme.border_focus } else { theme.border };
+    let mut header = vec![
+        Span::styled(HAIRLINE, Style::default().fg(header_border)),
+        Span::styled(
+            truncate_ellipsis(&title, title_budget),
+            Style::default()
+                .fg(if focused { theme.accent } else { theme.text_muted })
+                .add_modifier(Modifier::BOLD),
+        ),
+    ];
+    let used = 1 + title_width.min(title_budget) + cue_width;
+    if used < width {
+        header.push(Span::styled(
+            HAIRLINE.repeat(width - used),
+            Style::default().fg(header_border),
+        ));
+    }
+    if !cue.is_empty() {
+        header.push(Span::styled(cue, Style::default().fg(theme.text_faint)));
+    }
+    visible.insert(0, Line::from(header));
+    for row in &mut rows {
+        row.0 += 1;
+    }
     if focused {
         let hints = [
             KeyHint {
@@ -192,29 +215,99 @@ pub fn footer_lines(
 }
 
 pub fn output_lines(
-    _task_id: &str,
-    output: Option<&str>,
+    task: &super::output::TaskOutput,
     width: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
-    let mut lines = Vec::new();
-    match output.filter(|text| !text.is_empty()) {
+    let width = width.max(1);
+    let inner_width = width.saturating_sub(4).max(1);
+    let summary = &task.summary;
+    let status_color = status_color(summary.state, theme);
+    let label_width = inner_width.saturating_sub(summary.task_id.as_str().len() + 2).max(1);
+    let heading = Line::from(vec![
+        Span::styled(
+            truncate_ellipsis(&summary.label, label_width),
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("  "),
+        Span::styled(
+            truncate_ellipsis(summary.task_id.as_str(), inner_width.saturating_sub(2).max(1)),
+            Style::default().fg(theme.text_faint),
+        ),
+    ]);
+    let mut details = vec![
+        Span::styled(
+            summary.state.as_str().to_owned(),
+            Style::default().fg(status_color).add_modifier(Modifier::BOLD),
+        ),
+        Span::raw("  "),
+        Span::styled(
+            summary.disposition.as_str().to_owned(),
+            Style::default().fg(theme.text_muted),
+        ),
+    ];
+    if let Some(exit_code) = summary.exit_code {
+        details.push(Span::raw("  "));
+        details.push(Span::styled(
+            format!("exit {exit_code}"),
+            Style::default().fg(theme.text_muted),
+        ));
+    }
+    if let Some(duration_ms) = task.duration_ms(crate::engine::now_ms()) {
+        details.push(Span::raw("  "));
+        details.push(Span::styled(
+            t!("tasks.output_duration", duration = format_duration_ms(duration_ms)).to_string(),
+            Style::default().fg(theme.text_faint),
+        ));
+    }
+    let metadata = box_lines(
+        Some(t!("tasks.output_box_title").as_ref()),
+        None,
+        vec![heading, Line::from(details)],
+        width,
+        false,
+        PanelTone::Default,
+        theme,
+    );
+
+    let mut body = Vec::new();
+    match task.output.as_deref().filter(|text| !text.is_empty()) {
         Some(text) => {
-            let gutter_style = Style::default().fg(theme.text_faint);
             let body_style = Style::default().fg(theme.text);
             for line in text.lines() {
-                for wrapped in crate::transcript::wrap_line(line, width.saturating_sub(2).max(12)) {
-                    lines.push(Line::from(vec![
-                        Span::styled(CONTENT_GUTTER, gutter_style),
-                        Span::styled(wrapped, body_style),
-                    ]));
+                for wrapped in crate::transcript::wrap_line(line, inner_width.max(1)) {
+                    body.push(Line::from(Span::styled(wrapped, body_style)));
                 }
             }
         }
-        None => lines.push(Line::from(Span::styled(
+        None => body.push(Line::from(Span::styled(
             t!(OUTPUT_EMPTY).to_string(),
             Style::default().fg(theme.text_muted),
         ))),
     }
+    let output = box_lines(
+        Some(t!("tasks.output_body_title").as_ref()),
+        None,
+        body,
+        width,
+        false,
+        PanelTone::Default,
+        theme,
+    );
+    let mut lines = metadata;
+    lines.push(Line::default());
+    lines.extend(output);
     lines
+}
+
+fn format_duration_ms(duration_ms: u64) -> String {
+    if duration_ms < 1000 {
+        format!("{duration_ms}ms")
+    } else if duration_ms < 60_000 {
+        format!("{:.1}s", duration_ms as f64 / 1000.0)
+    } else {
+        format!("{}m {:02}s", duration_ms / 60_000, (duration_ms / 1000) % 60)
+    }
 }

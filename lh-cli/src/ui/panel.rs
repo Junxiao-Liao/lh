@@ -251,7 +251,7 @@ fn exact_line(
     Line::from(spans)
 }
 
-fn clip_line(line: &Line<'static>, width: usize) -> Vec<Span<'static>> {
+pub(crate) fn clip_line(line: &Line<'static>, width: usize) -> Vec<Span<'static>> {
     clip_spans(line.spans.clone(), width)
 }
 

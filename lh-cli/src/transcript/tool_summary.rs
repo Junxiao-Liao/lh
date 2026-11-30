@@ -12,7 +12,7 @@ use super::{
 use crate::{
     diff,
     theme::Theme,
-    ui::glyphs::{CONTENT_GUTTER, EMPTY_GUTTER},
+    ui::glyphs::{self, CONTENT_GUTTER, EMPTY_GUTTER},
 };
 
 const MAX_FULL_OUTPUT_LINES: usize = 80;
@@ -32,9 +32,14 @@ pub fn render_tool(
     brief_mode: bool,
     width: usize,
     theme: &Theme,
+    tick: u64,
 ) -> Vec<RenderedLine> {
-    let (glyph, color) = status_glyph(status, theme);
+    let (glyph, color) = status_glyph(status, theme, tick);
     let summary = summarize_tool(tool_name, operation);
+    let args = summary
+        .strip_prefix(tool_name)
+        .map(str::trim_start)
+        .unwrap_or("");
     let duration = format_duration(duration_ms);
     let line_count = output.map(|text| text.lines().count()).unwrap_or(0);
     let masked_tag = if masked {
@@ -42,19 +47,45 @@ pub fn render_tool(
     } else {
         ""
     };
-    let label = match status {
-        ToolStatus::Running => format!("{glyph} {summary} · {}", rust_i18n::t!(RUNNING)),
-        ToolStatus::Background => format!("{glyph} {summary} · {}", rust_i18n::t!(BACKGROUND)),
+    let detail = match status {
+        ToolStatus::Running => rust_i18n::t!(RUNNING).to_string(),
+        ToolStatus::Background => rust_i18n::t!(BACKGROUND).to_string(),
         _ if brief_mode && line_count > 0 => {
-            format!("{glyph} {summary} · {duration} · {line_count} lines (ctrl+o full){masked_tag}")
+            format!("{duration} · {line_count} lines (ctrl+o full){masked_tag}")
         }
-        _ => format!("{glyph} {summary} · {duration}{masked_tag}"),
+        _ => format!("{duration}{masked_tag}"),
     };
-    let header_style = Style::default().fg(color).add_modifier(Modifier::BOLD);
+    let fold = if brief_mode { glyphs::COLLAPSED } else { glyphs::EXPANDED };
+    let available = width.max(1);
+    let tool_budget = available.saturating_sub(display_width(args) + display_width(&detail) + 12).max(1);
+    let args_budget = available.saturating_sub(display_width(tool_name) + display_width(&detail) + 12).max(1);
+    let mut header_spans = vec![
+        Span::styled(fold, Style::default().fg(theme.text_faint)),
+        Span::styled(format!("{glyph} "), Style::default().fg(color).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            truncate(tool_name, tool_budget),
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ];
+    if !args.is_empty() {
+        header_spans.push(Span::raw(" "));
+        header_spans.push(Span::styled(
+            truncate(args, args_budget),
+            Style::default().fg(theme.text_muted),
+        ));
+    }
+    if !detail.is_empty() {
+        header_spans.push(Span::styled(
+            truncate(&format!(" · {detail}"), available.saturating_sub(8).max(1)),
+            Style::default().fg(theme.text_faint),
+        ));
+    }
     let mut lines = vec![RenderedLine::plain(
-        Line::from(Span::styled(truncate(&label, width), header_style)),
+        Line::from(header_spans),
         summary,
-        2,
+        4,
         None,
     )];
 
@@ -259,15 +290,18 @@ fn first_line_compact(text: &str, max_chars: usize) -> String {
     }
 }
 
-fn status_glyph(status: ToolStatus, theme: &Theme) -> (&'static str, ratatui::style::Color) {
+fn status_glyph(status: ToolStatus, theme: &Theme, tick: u64) -> (&'static str, ratatui::style::Color) {
     match status {
-        ToolStatus::Running => ("⧖", theme.accent),
-        ToolStatus::Background => ("⧖", theme.text_muted),
-        ToolStatus::Completed => ("✓", theme.success),
-        ToolStatus::Failed => ("✗", theme.error),
-        ToolStatus::Rejected => ("⊘", theme.warning),
-        ToolStatus::Interrupted => ("■", theme.warning),
-        ToolStatus::Unknown => ("?", theme.text_muted),
+        ToolStatus::Running => (
+            glyphs::SPINNER_FRAMES[(tick as usize / 2) % glyphs::SPINNER_FRAMES.len()],
+            theme.accent,
+        ),
+        ToolStatus::Background => (glyphs::BACKGROUND, theme.text_muted),
+        ToolStatus::Completed => (glyphs::OK, theme.success),
+        ToolStatus::Failed => (glyphs::FAIL, theme.error),
+        ToolStatus::Rejected => (glyphs::FAIL, theme.warning),
+        ToolStatus::Interrupted => (glyphs::INTERRUPTED, theme.warning),
+        ToolStatus::Unknown => (glyphs::INFO, theme.text_muted),
     }
 }
 
