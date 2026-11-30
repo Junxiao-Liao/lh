@@ -33,18 +33,19 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
         let node = match entry.kind {
             EntryKind::UserMessage => {
                 let text = serde_json::from_str::<String>(&entry.payload).unwrap_or_default();
+                let display = crate::skills::display_text(&text).into_owned();
                 TreeNode {
                     ordinal: entry.ordinal,
                     parent: entry.parent,
                     kind: TreeRowKind::User,
-                    summary: compact_line(&text, 120),
-                    preview: text.clone(),
-                    full_text: text.clone(),
+                    summary: compact_line(&display, 120),
+                    preview: display.clone(),
+                    full_text: display.clone(),
                     timestamp_ms: entry.created_at.0,
                     tool_ok: None,
                     rewind: RewindAction::EditUser {
                         parent: entry.parent,
-                        prefill: text,
+                        prefill: display,
                     },
                     children: Vec::new(),
                 }

@@ -73,6 +73,7 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
                         Err(error) => return responder.respond_with_error(error),
                     };
                     let config_options = session.config_options_v2();
+                    let available_commands = v2_available_commands(&session.skill_catalog());
                     spawn_session_bridges(
                         &connection,
                         &session,
@@ -82,7 +83,7 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
                     );
                     let response = schema::NewSessionResponse::new(session.id.clone())
                         .config_options(config_options)
-                        .available_commands(v2_available_commands());
+                        .available_commands(available_commands);
                     responder.respond(response)?;
                     send_update(
                         &connection,
@@ -186,6 +187,7 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
                         )?;
                     }
                     let config_options = session.config_options_v2();
+                    let available_commands = v2_available_commands(&session.skill_catalog());
                     spawn_session_bridges(
                         &connection,
                         &session,
@@ -204,7 +206,7 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
                         &connection,
                         &session.id,
                         schema::SessionUpdate::AvailableCommandsUpdate(
-                            schema::AvailableCommandsUpdate::new(v2_available_commands()),
+                            schema::AvailableCommandsUpdate::new(available_commands.clone()),
                         ),
                     )?;
                     if let Some(usage_update) = session.usage_update_v2().await {
@@ -220,7 +222,7 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
                     responder.respond(
                         schema::ResumeSessionResponse::new()
                             .config_options(config_options)
-                            .available_commands(v2_available_commands()),
+                            .available_commands(available_commands),
                     )
                 }
             },

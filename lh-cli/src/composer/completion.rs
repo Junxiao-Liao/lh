@@ -65,6 +65,7 @@ pub fn detect_trigger(editor: &Editor) -> Option<InlineTrigger> {
     let cursor = cursor_col.min(chars.len());
 
     if line_index == 0
+        && cursor > 0
         && chars.first() == Some(&'/')
         && !chars[..cursor].iter().any(|ch| ch.is_whitespace())
     {

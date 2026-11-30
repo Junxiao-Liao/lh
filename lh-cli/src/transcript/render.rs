@@ -150,9 +150,18 @@ fn render_block(
         Block::User { text } => {
             let mut lines = Vec::new();
             let avail = width.saturating_sub(2).max(8);
-            for (index, (segment, join)) in wrap_with_joins(text, avail).into_iter().enumerate() {
+            let compact = crate::skills::compact_invocation(text);
+            let display = compact
+                .as_ref()
+                .map(|(compact, _)| compact.as_str())
+                .unwrap_or(text.as_str());
+            let badge = compact.as_ref().map(|(_, name)| {
+                rust_i18n::t!(crate::skills::strings::BADGE, name = name).to_string()
+            });
+            let mut pending_badge = badge;
+            for (index, (segment, join)) in wrap_with_joins(display, avail).into_iter().enumerate() {
                 let prefix = if index == 0 { FOCUS_GUTTER } else { "  " };
-                let line = Line::from(vec![
+                let mut spans = vec![
                     Span::styled(
                         prefix,
                         Style::default()
@@ -165,8 +174,31 @@ fn render_block(
                             .fg(theme.text_strong)
                             .add_modifier(Modifier::BOLD),
                     ),
-                ]);
-                lines.push(RenderedLine::plain(line, segment, 2, join));
+                ];
+                if index == 0
+                    && let Some(label) = pending_badge.as_ref()
+                {
+                    let inline = format!("  {label}");
+                    if display_width(&segment) + display_width(&inline) <= avail {
+                        spans.push(Span::styled(
+                            inline,
+                            Style::default().fg(theme.text_faint),
+                        ));
+                        pending_badge = None;
+                    }
+                }
+                lines.push(RenderedLine::plain(Line::from(spans), segment, 2, join));
+            }
+            if let Some(label) = pending_badge {
+                lines.push(RenderedLine::plain(
+                    Line::from(vec![
+                        Span::raw("  "),
+                        Span::styled(label, Style::default().fg(theme.text_faint)),
+                    ]),
+                    String::new(),
+                    2,
+                    None,
+                ));
             }
             lines.push(RenderedLine::empty());
             lines

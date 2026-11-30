@@ -126,7 +126,7 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
 }
 
 
-pub fn handle_overlay_scroll(state: &mut AppState, _zone: Option<ScrollZone>, up: bool) -> Vec<Effect> {
+pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up: bool) -> Vec<Effect> {
     let step = 3usize;
     match &mut state.overlay {
         Some(Overlay::Help { scroll })
@@ -154,6 +154,10 @@ pub fn handle_overlay_scroll(state: &mut AppState, _zone: Option<ScrollZone>, up
         Some(Overlay::SessionPicker(picker)) => {
             if up { picker.move_up() } else { picker.move_down() }
         }
+        Some(Overlay::Skills(view)) if zone == Some(ScrollZone::OverlayPrimary) => {
+            view.scroll_by(up, step);
+        }
+        Some(Overlay::Skills(_)) => {}
         Some(Overlay::Config(_)) => {}
         Some(Overlay::Tree(tree)) => {
             if up { tree.move_up() } else { tree.move_down() }
@@ -208,6 +212,7 @@ pub fn clamp_overlay_primary_scroll(state: &mut AppState, max_offset: usize) {
         Some(Overlay::StudyOffer(offer)) => offer.scroll = offer.scroll.min(max_offset),
         Some(Overlay::Btw(overlay)) => overlay.scroll = overlay.scroll.min(max_offset),
         Some(Overlay::Onboarding(flow)) => flow.scroll = flow.scroll.min(max_offset),
+        Some(Overlay::Skills(view)) => view.clamp_scroll(max_offset),
         _ => {}
     }
 }
@@ -240,6 +245,7 @@ pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize, max_offse
                 flow.scroll = offset;
             }
         }
+        Some(Overlay::Skills(view)) => view.set_scroll(offset),
         _ => {}
     }
 }
@@ -570,9 +576,20 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
             activate = true;
         }
         HitTarget::SkillRow(index) => {
-            if let Some(Overlay::Config(surface)) = &mut state.overlay {
-                surface.selection.select_position(index);
+            if let Some(Overlay::Skills(view)) = &mut state.overlay {
+                let was_selected = view.selected == index;
+                view.select(index);
+                activate |= was_selected;
             }
+        }
+        HitTarget::SkillPrefill => {
+            return handle_overlay(state, Key::Enter);
+        }
+        HitTarget::SkillRefresh => {
+            return handle_overlay(state, Key::Char('r'));
+        }
+        HitTarget::SkillClose => {
+            return handle_overlay(state, Key::Esc);
         }
         _ => activate = false,
     }
@@ -717,6 +734,41 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 _ => {}
             }
             state.overlay = Some(Overlay::Help { scroll });
+            Vec::new()
+        }
+        Some(Overlay::Skills(mut view)) => {
+            if is_interrupt || matches!(key, Key::Esc) {
+                return Vec::new();
+            }
+            match key {
+                Key::Up => view.move_up(),
+                Key::Down => view.move_down(),
+                Key::PageUp => view.move_page_up(8),
+                Key::PageDown => view.move_page_down(8),
+                Key::Home => {
+                    view.select(0);
+                    view.scroll_offset = None;
+                }
+                Key::End => {
+                    view.select(view.rows.len().saturating_sub(1));
+                    view.scroll_offset = None;
+                }
+                Key::Enter => {
+                    if let Some(invocation) = view.selected_invocation().map(str::to_owned) {
+                        if let Some(session) = state.active_session_mut() {
+                            session.menu = None;
+                            session.composer.set_text(&format!("{invocation} "));
+                        }
+                        return Vec::new();
+                    }
+                }
+                Key::Char('r') | Key::Char('R') => {
+                    state.refresh_skills();
+                    view.refresh(&state.skills);
+                }
+                _ => {}
+            }
+            state.overlay = Some(Overlay::Skills(view));
             Vec::new()
         }
         Some(Overlay::Diff { diff, mut scroll }) => {

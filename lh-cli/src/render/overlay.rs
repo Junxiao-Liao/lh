@@ -504,6 +504,22 @@ pub fn draw_screen(
                 manages_scroll_zones: true,
             }
         }
+        Overlay::Skills(view) => {
+            let screen = crate::skills::draw_skills_screen(
+                frame,
+                area,
+                view,
+                &state.workspace_root,
+                &state.home,
+                &state.theme,
+                hit_map,
+            );
+            OverlayRenderResult {
+                input: None,
+                screen: Some(screen),
+                manages_scroll_zones: false,
+            }
+        }
         Overlay::Tree(tree_state) => {
             crate::tree::render_tree(frame, area, tree_state, &state.theme);
             OverlayRenderResult::default()

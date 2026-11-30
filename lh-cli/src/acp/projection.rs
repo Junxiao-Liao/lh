@@ -24,9 +24,10 @@ pub fn project_entries_v1(entries: &[MessageEntry]) -> Vec<v1::schema::SessionUp
         match entry.kind {
             EntryKind::UserMessage => {
                 if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
+                    let display = crate::skills::display_text(&text).into_owned();
                     updates.push(v1::schema::SessionUpdate::UserMessageChunk(
                         v1::schema::ContentChunk::new(v1::schema::ContentBlock::Text(
-                            v1::schema::TextContent::new(text),
+                            v1::schema::TextContent::new(display),
                         )),
                     ));
                 }
@@ -95,10 +96,11 @@ pub fn project_entries_v2(entries: &[MessageEntry]) -> Vec<v2::schema::SessionUp
         match entry.kind {
             EntryKind::UserMessage => {
                 if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
+                    let display = crate::skills::display_text(&text).into_owned();
                     let message_id = v2::schema::MessageId::new(format!("entry-{}", entry.ordinal.0));
                     updates.push(v2::schema::SessionUpdate::UserMessage(
                         v2::schema::UserMessage::new(message_id).content(vec![
-                            v2::schema::ContentBlock::Text(v2::schema::TextContent::new(text)),
+                            v2::schema::ContentBlock::Text(v2::schema::TextContent::new(display)),
                         ]),
                     ));
                 }

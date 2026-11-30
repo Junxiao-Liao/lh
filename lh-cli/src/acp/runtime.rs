@@ -22,7 +22,7 @@ use crate::{engine::now_ms, paths};
 
 use super::{
     capabilities::SESSION_PLAN_ID,
-    commands::{SlashDisposition, try_execute_slash},
+    commands::{SlashContext, SlashDisposition, try_execute_slash},
     config_options::{
         build_v1_config_options, build_v1_mode_state, build_v2_config_options,
         collect_model_choices, parse_mode_id,
@@ -392,6 +392,14 @@ pub enum BridgeStreams {
 }
 
 impl AcpSession {
+    pub fn skill_catalog(&self) -> lh_core::SkillCatalog {
+        bootstrap::discover_skills(
+            &self.workspace.root,
+            Some(&self.cwd),
+            Some(&self.workspace.home),
+        )
+    }
+
     pub fn track_permission(&self, request: &OwnedPermissionRequest) {
         self.pending_permissions
             .lock()
@@ -660,12 +668,18 @@ impl AcpSession {
             return Err(Error::invalid_params().data("prompt must not be empty"));
         }
         if prompt.trim_start().starts_with('/') {
-            return match try_execute_slash(prompt, &self.runner, now_ms()).await {
+            let context = SlashContext {
+                workspace_root: &self.workspace.root,
+                current_dir: &self.cwd,
+                home: &self.workspace.home,
+            };
+            return match try_execute_slash(prompt, &self.runner, now_ms(), context).await {
                 SlashDisposition::NotSlash => self.execute_model_turn(prompt).await,
                 SlashDisposition::Handled { output } => {
                     Ok(PromptRunOutcome::CommandOutput { text: output })
                 }
                 SlashDisposition::Failed { message } => Err(Error::invalid_params().data(message)),
+                SlashDisposition::ForwardPrompt { text } => self.execute_model_turn(&text).await,
             };
         }
         self.execute_model_turn(prompt).await

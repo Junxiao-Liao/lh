@@ -1,0 +1,17 @@
+pub(crate) const TITLE: &str = "skills.title";
+pub(crate) const LOADED_TITLE: &str = "skills.loaded_title";
+pub(crate) const DIAGNOSTICS_TITLE: &str = "skills.diagnostics_title";
+pub(crate) const EMPTY: &str = "skills.empty";
+pub(crate) const EMBEDDED: &str = "skills.embedded";
+pub(crate) const GROUP_PROJECT: &str = "skills.group_project";
+pub(crate) const GROUP_USER: &str = "skills.group_user";
+pub(crate) const GROUP_BUILTIN: &str = "skills.group_builtin";
+pub(crate) const UNAVAILABLE_COMMAND: &str = "skills.unavailable_command";
+pub(crate) const UNAVAILABLE_INVALID: &str = "skills.unavailable_invalid";
+pub(crate) const ACTION_PREFILL: &str = "skills.action_prefill";
+pub(crate) const ACTION_REFRESH: &str = "skills.action_refresh";
+pub(crate) const ACTION_CLOSE: &str = "skills.action_close";
+pub const EMPTY_BODY: &str = "skills.empty_body";
+pub const READ_ONLY: &str = "skills.read_only";
+pub const BADGE: &str = "skills.badge";
+pub const ARGS_HINT: &str = "skills.args_hint";

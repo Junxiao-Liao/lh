@@ -1633,12 +1633,20 @@ fn sync_inline_menu(state: &mut AppState) -> Vec<Effect> {
     };
     match trigger.kind {
         MenuKind::Commands => {
-            if let Some(menu) = session.menu.as_mut()
-                && menu.kind == MenuKind::Commands
-            {
-                menu.update_trigger(&trigger);
+            let has_commands_menu = session
+                .menu
+                .as_ref()
+                .is_some_and(|menu| menu.kind == MenuKind::Commands);
+            if has_commands_menu {
+                if let Some(menu) = session.menu.as_mut() {
+                    menu.update_trigger(&trigger);
+                }
             } else {
-                session.menu = Some(Menu::commands(commands::names(), &trigger));
+                state.refresh_skills();
+                let items = crate::skills::completion_items(&state.skills);
+                if let Some(session) = state.active_session_mut() {
+                    session.menu = Some(Menu::commands(items, &trigger));
+                }
             }
             Vec::new()
         }
@@ -1711,30 +1719,55 @@ pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     }
     if let Some(invocation) = commands::parse(&raw) {
+        let typed = raw.trim().to_owned();
+        let mut args = invocation.args.clone();
+        if commands::find(&invocation.name).is_none() {
+            let expanded_raw = session.composer.expanded_text();
+            if let Some(expanded) = commands::parse(&expanded_raw)
+                && expanded.name == invocation.name
+            {
+                args = expanded.args;
+            }
+        }
         session.composer.clear();
-        return execute_command(state, &invocation.name, &invocation.args);
+        return execute_command_with_typed(state, &invocation.name, &args, Some(&typed));
     }
     if session.read_only {
         session.composer.clear();
         state.set_toast("read-only session: cannot send messages", ToastKind::Warning);
         return Vec::new();
     }
-    let id = session.id.clone();
     let text = session.composer.submit();
+    queue_user_prompt(state, text.clone(), &text)
+}
+
+fn queue_user_prompt(state: &mut AppState, text: String, title_text: &str) -> Vec<Effect> {
+    let Some(session) = state.active_session_mut() else {
+        return Vec::new();
+    };
+    let id = session.id.clone();
     let is_first_prompt = session.transcript.is_empty();
     session.queued += 1;
     session.transcript.push_user(text.clone());
     if is_first_prompt {
-        let title = make_session_title(&text);
+        let title = make_session_title(title_text);
         state.tabs.set_title(&id, &title);
     }
     vec![Effect::Submit { session: id, text }]
 }
 
 pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effect> {
+    execute_command_with_typed(state, name, args, None)
+}
+
+fn execute_command_with_typed(
+    state: &mut AppState,
+    name: &str,
+    args: &str,
+    typed: Option<&str>,
+) -> Vec<Effect> {
     let Some(command) = commands::find(name) else {
-        state.set_toast(t!("command.unknown", name = name), ToastKind::Warning);
-        return Vec::new();
+        return execute_skill_command(state, name, args, typed);
     };
     match command.name {
         "help" => {
@@ -1757,6 +1790,12 @@ pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effe
             onboarding_entry_page: None,
             status_message: None,
         }))],
+        "skills" => {
+            state.refresh_skills();
+            let view = crate::skills::SkillsView::new(&state.skills);
+            state.overlay = Some(Overlay::Skills(Box::new(view)));
+            Vec::new()
+        }
         "resume" => {
             let id = args.trim();
             if id.is_empty() {
@@ -2023,6 +2062,61 @@ pub fn execute_command(state: &mut AppState, name: &str, args: &str) -> Vec<Effe
     }
 }
 
+fn unknown_skill_command(state: &mut AppState, name: &str) -> Vec<Effect> {
+    state.set_toast(t!("command.unknown", name = name), ToastKind::Warning);
+    Vec::new()
+}
+
+fn execute_skill_command(
+    state: &mut AppState,
+    name: &str,
+    args: &str,
+    typed: Option<&str>,
+) -> Vec<Effect> {
+    if !crate::skills::slash_available(name) {
+        return unknown_skill_command(state, name);
+    }
+    let Some(skill) = lh_core::bootstrap::load_skill(
+        &state.workspace_root,
+        Some(&state.current_dir),
+        Some(&state.home),
+        name,
+    ) else {
+        return unknown_skill_command(state, name);
+    };
+    if skill.body.trim().is_empty() {
+        state.set_toast(
+            t!(crate::skills::strings::EMPTY_BODY, name = name),
+            ToastKind::Warning,
+        );
+        return Vec::new();
+    }
+    if state
+        .active_session()
+        .is_some_and(|session| session.read_only)
+    {
+        state.set_toast(t!(crate::skills::strings::READ_ONLY), ToastKind::Warning);
+        return Vec::new();
+    }
+    let compact = typed
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            let args = args.trim();
+            if args.is_empty() {
+                format!("/{name}")
+            } else {
+                format!("/{name} {args}")
+            }
+        });
+    if let Some(session) = state.active_session_mut() {
+        session.composer.record_history(&compact);
+    }
+    let expanded = crate::skills::expand_skill(&skill, args);
+    queue_user_prompt(state, expanded, &compact)
+}
+
 fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
     let mut effects = Vec::new();
     if let StudyPhase::Learning { session } = &state.study {
@@ -2174,7 +2268,8 @@ fn split_first_token(text: &str) -> Option<(&str, &str)> {
 }
 
 fn make_session_title(text: &str) -> String {
-    let first_line = text.lines().next().unwrap_or("").trim();
+    let display = crate::skills::display_text(text);
+    let first_line = display.lines().next().unwrap_or("").trim();
     if first_line.chars().count() <= 32 {
         first_line.to_owned()
     } else {

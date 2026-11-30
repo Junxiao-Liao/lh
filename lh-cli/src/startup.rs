@@ -377,6 +377,8 @@ pub async fn initialize(
         .or(skipped_toast)
         .map(|message| Toast::temporary(message, ToastKind::Warning, 6000));
 
+    let skills = bootstrap::discover_skills(&workspace_root, Some(&start), Some(&home));
+
     let state = AppState {
         tabs,
         sessions,
@@ -421,6 +423,9 @@ pub async fn initialize(
         current_provider,
         thinking,
         workspace_root: workspace_root.clone(),
+        home: home.clone(),
+        current_dir: start,
+        skills,
     };
 
     let project_grants = bootstrap::open_project_grants(project.clone());

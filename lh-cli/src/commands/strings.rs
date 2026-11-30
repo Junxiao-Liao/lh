@@ -3,6 +3,7 @@ pub(super) const LOGOUT: &str = "command.logout";
 pub(super) const MODEL: &str = "command.model";
 pub(super) const EFFORT: &str = "command.effort";
 pub(super) const CONFIG: &str = "command.config";
+pub(super) const SKILLS: &str = "command.skills";
 pub(super) const SETUP: &str = "command.setup";
 pub(super) const NEW: &str = "command.new";
 pub(super) const RESUME: &str = "command.resume";

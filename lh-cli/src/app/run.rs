@@ -132,6 +132,11 @@ pub async fn run<B: Backend>(
                     Some(ScrollZone::ConfigRail) => Some(ScrollbarZone::ConfigRail),
                     Some(ScrollZone::ConfigBody) => Some(ScrollbarZone::ConfigBody),
                     Some(ScrollZone::ConfigModelList) => Some(ScrollbarZone::ConfigModelList),
+                    Some(ScrollZone::OverlayPrimary)
+                        if matches!(state.overlay, Some(Overlay::Skills(_))) =>
+                    {
+                        Some(ScrollbarZone::OverlayPrimary)
+                    }
                     _ => None,
                 };
                 if let Some(scrollbar_zone) = scrollbar_zone {
@@ -706,7 +711,8 @@ async fn execute_one(
                 .iter()
                 .find_map(|block| match block {
                     Block::User { text } => {
-                        let first = text.lines().next().unwrap_or("").trim();
+                        let display = crate::skills::display_text(text);
+                        let first = display.lines().next().unwrap_or("").trim();
                         if first.chars().count() <= 32 {
                             Some(first.to_owned())
                         } else {
@@ -1363,6 +1369,7 @@ async fn execute_one(
             Err(error) => state.set_toast(error, ToastKind::Error),
         },
         Effect::ReloadExtensions => {
+            state.refresh_skills();
             let active_id = state
                 .tabs
                 .active_id()

@@ -95,12 +95,15 @@ impl Editor {
         self.draft = None;
     }
 
-    pub fn submit(&mut self) -> String {
-        let raw = self.text();
-        let expanded = self.chips.expand(&raw);
-        if !expanded.is_empty() && self.history.last().map(String::as_str) != Some(&expanded) {
-            self.history.push(expanded.clone());
+    pub fn record_history(&mut self, text: &str) {
+        if !text.is_empty() && self.history.last().map(String::as_str) != Some(text) {
+            self.history.push(text.to_owned());
         }
+    }
+
+    pub fn submit(&mut self) -> String {
+        let expanded = self.expanded_text();
+        self.record_history(&expanded);
         self.clear();
         self.undo.clear();
         self.redo.clear();

@@ -35,6 +35,7 @@ pub mod render;
 pub mod research;
 pub mod selection;
 pub mod sessions;
+pub mod skills;
 pub mod subtask;
 pub mod startup;
 pub mod status_line;

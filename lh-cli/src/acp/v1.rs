@@ -93,6 +93,7 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
                     };
                     let modes = session.mode_state_v1();
                     let config_options = session.config_options_v1();
+                    let available_commands = v1_available_commands(&session.skill_catalog());
                     spawn_session_bridges(
                         &connection,
                         &session,
@@ -108,7 +109,7 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
                         &connection,
                         &session.id,
                         schema::SessionUpdate::AvailableCommandsUpdate(
-                            schema::AvailableCommandsUpdate::new(v1_available_commands()),
+                            schema::AvailableCommandsUpdate::new(available_commands),
                         ),
                     )?;
                     Ok(())
@@ -196,11 +197,12 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
                     {
                         send_update(&connection, &session.id, v1_plan_update(&plan))?;
                     }
+                    let available_commands = v1_available_commands(&session.skill_catalog());
                     send_update(
                         &connection,
                         &session.id,
                         schema::SessionUpdate::AvailableCommandsUpdate(
-                            schema::AvailableCommandsUpdate::new(v1_available_commands()),
+                            schema::AvailableCommandsUpdate::new(available_commands),
                         ),
                     )?;
                     if let Some(usage_update) = session.usage_update_v1().await {
@@ -260,11 +262,12 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
                     {
                         send_update(&connection, &session.id, v1_plan_update(&plan))?;
                     }
+                    let available_commands = v1_available_commands(&session.skill_catalog());
                     send_update(
                         &connection,
                         &session.id,
                         schema::SessionUpdate::AvailableCommandsUpdate(
-                            schema::AvailableCommandsUpdate::new(v1_available_commands()),
+                            schema::AvailableCommandsUpdate::new(available_commands),
                         ),
                     )?;
                     spawn_session_bridges(

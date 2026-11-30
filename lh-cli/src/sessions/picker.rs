@@ -116,12 +116,15 @@ fn picker_label(listing: &SessionListing) -> String {
         .title
         .as_deref()
         .filter(|text| !text.trim().is_empty())
-        .map(str::to_owned)
+        .map(|text| crate::skills::display_text(text).into_owned())
         .unwrap_or_else(|| rust_i18n::t!(super::strings::UNTITLED).to_string());
     let preview = listing
         .first_message
         .as_deref()
-        .map(|text| text.lines().next().unwrap_or("").trim())
+        .map(|text| {
+            let display = crate::skills::display_text(text);
+            display.lines().next().unwrap_or("").trim().to_owned()
+        })
         .filter(|text| !text.is_empty());
     match preview {
         Some(preview) => format!("{title}  {}  {preview}", listing.id.as_str()),

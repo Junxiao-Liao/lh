@@ -1,7 +1,10 @@
 use agent_client_protocol::{v1, v2};
 use rust_i18n::t;
 
-use crate::commands::{ArgShape, registry};
+use crate::{
+    commands::{ArgShape, registry},
+    skills::slash_available,
+};
 
 pub const OPTION_ALLOW_ONCE: &str = "allow_once";
 pub const OPTION_ALLOW_SESSION: &str = "allow_session";
@@ -94,9 +97,12 @@ pub fn v1_supports_compaction(client_caps: &v1::schema::ClientCapabilities) -> b
         .is_some_and(|session| session.compaction.is_some())
 }
 
-pub fn v1_available_commands() -> Vec<v1::schema::AvailableCommand> {
-    registry()
+pub fn v1_available_commands(
+    catalog: &lh_core::SkillCatalog,
+) -> Vec<v1::schema::AvailableCommand> {
+    let mut items: Vec<_> = registry()
         .into_iter()
+        .filter(|command| command.name != "skills")
         .map(|command| {
             let mut item = v1::schema::AvailableCommand::new(
                 command.name,
@@ -109,12 +115,33 @@ pub fn v1_available_commands() -> Vec<v1::schema::AvailableCommand> {
             }
             item
         })
-        .collect()
+        .collect();
+    for skill in catalog
+        .summaries
+        .iter()
+        .filter(|skill| slash_available(&skill.name))
+    {
+        items.push(
+            v1::schema::AvailableCommand::new(
+                skill.name.clone(),
+                skill.description.clone(),
+            )
+            .input(v1::schema::AvailableCommandInput::Unstructured(
+                v1::schema::UnstructuredCommandInput::new(
+                    t!(crate::skills::strings::ARGS_HINT).to_string(),
+                ),
+            )),
+        );
+    }
+    items
 }
 
-pub fn v2_available_commands() -> Vec<v2::schema::AvailableCommand> {
-    registry()
+pub fn v2_available_commands(
+    catalog: &lh_core::SkillCatalog,
+) -> Vec<v2::schema::AvailableCommand> {
+    let mut items: Vec<_> = registry()
         .into_iter()
+        .filter(|command| command.name != "skills")
         .map(|command| {
             let mut item =
                 v2::schema::Command::new(command.name, t!(command.description_key).to_string());
@@ -125,7 +152,21 @@ pub fn v2_available_commands() -> Vec<v2::schema::AvailableCommand> {
             }
             v2::schema::AvailableCommand::Command(item)
         })
-        .collect()
+        .collect();
+    for skill in catalog
+        .summaries
+        .iter()
+        .filter(|skill| slash_available(&skill.name))
+    {
+        items.push(v2::schema::AvailableCommand::Command(
+            v2::schema::Command::new(skill.name.clone(), skill.description.clone()).input(
+                v2::schema::AvailableCommandInput::Text(v2::schema::TextCommandInput::new(
+                    t!(crate::skills::strings::ARGS_HINT).to_string(),
+                )),
+            ),
+        ));
+    }
+    items
 }
 
 fn command_input_hint(shape: ArgShape) -> Option<&'static str> {

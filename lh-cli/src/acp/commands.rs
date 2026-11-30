@@ -1,5 +1,6 @@
 use std::{
     num::NonZeroU16,
+    path::Path,
     sync::{Arc, atomic::AtomicBool},
 };
 
@@ -18,22 +19,51 @@ pub enum SlashDisposition {
     NotSlash,
     Handled { output: String },
     Failed { message: String },
+    ForwardPrompt { text: String },
+}
+
+pub struct SlashContext<'a> {
+    pub workspace_root: &'a Path,
+    pub current_dir: &'a Path,
+    pub home: &'a Path,
 }
 
 pub async fn try_execute_slash(
     input: &str,
     runner: &SessionRunner,
     now: TimestampMs,
+    context: SlashContext<'_>,
 ) -> SlashDisposition {
     let Some(invocation) = parse(input) else {
         return SlashDisposition::NotSlash;
     };
-    if find(&invocation.name).is_none() {
+    if find(&invocation.name).is_some() {
+        return execute_command(&invocation.name, &invocation.args, runner, now).await;
+    }
+    if !crate::skills::slash_available(&invocation.name) {
         return SlashDisposition::Failed {
             message: t!(strings::UNKNOWN, name = invocation.name.as_str()).to_string(),
         };
     }
-    execute_command(&invocation.name, &invocation.args, runner, now).await
+    let Some(skill) = lh_core::bootstrap::load_skill(
+        context.workspace_root,
+        Some(context.current_dir),
+        Some(context.home),
+        &invocation.name,
+    ) else {
+        return SlashDisposition::Failed {
+            message: t!(strings::UNKNOWN, name = invocation.name.as_str()).to_string(),
+        };
+    };
+    if skill.body.trim().is_empty() {
+        return SlashDisposition::Failed {
+            message: t!(crate::skills::strings::EMPTY_BODY, name = invocation.name.as_str())
+                .to_string(),
+        };
+    }
+    SlashDisposition::ForwardPrompt {
+        text: crate::skills::expand_skill(&skill, &invocation.args),
+    }
 }
 
 async fn execute_command(

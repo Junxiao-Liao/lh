@@ -39,6 +39,7 @@ pub fn registry() -> Vec<Command> {
         Command { name: "model", aliases: &[], description_key: strings::MODEL, args: ArgShape::Selection },
         Command { name: "effort", aliases: &["thinking"], description_key: strings::EFFORT, args: ArgShape::Selection },
         Command { name: "config", aliases: &[], description_key: strings::CONFIG, args: ArgShape::None },
+        Command { name: "skills", aliases: &[], description_key: strings::SKILLS, args: ArgShape::None },
         Command { name: "setup", aliases: &[], description_key: strings::SETUP, args: ArgShape::None },
         Command { name: "new", aliases: &[], description_key: strings::NEW, args: ArgShape::None },
         Command { name: "resume", aliases: &["session"], description_key: strings::RESUME, args: ArgShape::Selection },
