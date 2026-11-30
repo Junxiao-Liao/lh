@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use crate::{
     app::{
         background::resolve_provider_choices,
-        state::{AppState, EngineMessage, Focus, SessionState, Toast, ToastKind},
+        state::{AppState, EngineMessage, SessionState, Toast, ToastKind},
     },
     approval::InteractiveAnswerer,
     config::ScopePolicy,
@@ -381,7 +381,6 @@ pub async fn initialize(
         tabs,
         sessions,
         overlay: None,
-        focus: Focus::Composer,
         footer: crate::tasks::FooterState::new(),
         theme,
         keymap,
@@ -400,6 +399,7 @@ pub async fn initialize(
         last_ctrl_c_ms: None,
         drag_selection: None,
         screen_selection: None,
+        active_scrollbar_drag: None,
         reasoning_resent: provider_resends_reasoning(&providers, default_model.as_deref()),
         scope_policy: ScopePolicy::new(),
         mode,

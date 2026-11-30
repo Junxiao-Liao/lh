@@ -11,12 +11,13 @@ use crate::{
     theme::Theme,
     transcript::display_width,
     ui::{
+        HitMap, HitTarget,
         glyphs::{FAIL, HAIRLINE, INFO, OK, ON, WARN},
         truncate_ellipsis,
     },
 };
 
-pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect) {
+pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mut HitMap) {
     if area.height == 0 || area.width == 0 {
         return;
     }
@@ -105,19 +106,28 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect) {
         let gap = width - left_width - right_width;
         spans.push(Span::raw(" ".repeat(gap)));
         spans.extend(right_spans);
+        if state.copy_mode {
+            let start = width.saturating_sub(display_width("COPY MODE")) as u16;
+            hit_map.push_target(
+                Rect::new(area.x.saturating_add(start), area.y, display_width("COPY MODE") as u16, 1),
+                HitTarget::HeaderCopyMode,
+            );
+        }
     }
 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-pub fn draw_tabs(frame: &mut Frame, state: &AppState, area: Rect) {
+pub fn draw_tabs(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mut HitMap) {
     if area.height == 0 || area.width == 0 {
         return;
     }
     let mut spans = Vec::new();
+    let mut cursor = 0usize;
     for (index, entry) in state.tabs.entries().iter().enumerate() {
         if index > 0 {
             spans.push(Span::raw("  "));
+            cursor += 2;
         }
         let active = index == state.tabs.active_index();
         let style = if active {
@@ -137,7 +147,19 @@ pub fn draw_tabs(frame: &mut Frame, state: &AppState, area: Rect) {
         } else {
             "   ".to_owned()
         };
-        spans.push(Span::styled(format!("{marker}{label}"), style));
+        let text = format!("{marker}{label}");
+        let text_width = display_width(&text);
+        hit_map.push_target(
+            Rect::new(
+                area.x.saturating_add(cursor as u16),
+                area.y,
+                text_width.min((area.width as usize).saturating_sub(cursor)) as u16,
+                1,
+            ),
+            HitTarget::Tab(index),
+        );
+        cursor += text_width;
+        spans.push(Span::styled(text, style));
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }

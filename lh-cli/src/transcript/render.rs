@@ -66,6 +66,7 @@ pub struct RenderedViewport {
     pub start_line: usize,
     pub total_lines: usize,
     pub clamped_offset: usize,
+    pub toggleable_rows: Vec<(usize, usize)>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -79,8 +80,28 @@ pub fn render_viewport(
     cache: &mut RenderCache,
 ) -> RenderedViewport {
     let mut all_lines = Vec::new();
-    for block in transcript.blocks() {
-        all_lines.extend(cache.block_lines(block, width, brief_mode, reasoning_resent, theme));
+    let mut toggleable_rows = Vec::new();
+    for (block_index, block) in transcript.blocks().iter().enumerate() {
+        let block_brief = transcript.is_block_brief(block_index, brief_mode);
+        let block_start = all_lines.len();
+        let toggleable = matches!(block, Block::Tool { .. })
+            || matches!(
+                block,
+                Block::Assistant {
+                    thinking: Some(thinking),
+                    ..
+                } if !thinking.trim().is_empty()
+            );
+        if toggleable {
+            toggleable_rows.push((block_start, block_index));
+        }
+        all_lines.extend(cache.block_lines(
+            block,
+            width,
+            block_brief,
+            reasoning_resent,
+            theme,
+        ));
     }
     let total_lines = all_lines.len();
     let max_offset = total_lines.saturating_sub(height);
@@ -94,6 +115,7 @@ pub fn render_viewport(
         start_line,
         total_lines,
         clamped_offset,
+        toggleable_rows,
     }
 }
 

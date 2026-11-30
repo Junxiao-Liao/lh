@@ -19,12 +19,6 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Focus {
-    Transcript,
-    Composer,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToastKind {
     Info,
     Success,
@@ -411,7 +405,6 @@ pub struct AppState {
     pub tabs: Tabs,
     pub sessions: HashMap<String, SessionState>,
     pub overlay: Option<Overlay>,
-    pub focus: Focus,
     pub footer: crate::tasks::FooterState,
     pub theme: Theme,
     pub keymap: Keymap,
@@ -430,6 +423,7 @@ pub struct AppState {
     pub last_ctrl_c_ms: Option<u64>,
     pub drag_selection: Option<DragSelection>,
     pub screen_selection: Option<ScreenSelection>,
+    pub active_scrollbar_drag: Option<crate::ui::ScrollbarZone>,
     pub reasoning_resent: bool,
     pub scope_policy: crate::config::ScopePolicy,
     pub mode: String,

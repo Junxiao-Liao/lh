@@ -331,6 +331,15 @@ impl ConfigSurface {
         }
     }
 
+    pub fn select_rail_page(&mut self, index: usize) {
+        self.rail_index = index.min(ConfigPageId::ALL.len().saturating_sub(1));
+        let page = self.active_rail_page();
+        self.route = ConfigRoute::Page(page);
+        self.pane = ConfigPane::Body;
+        self.filter_editor.clear();
+        self.rebuild_items(0);
+    }
+
     pub fn focus_rail(&mut self) {
         if self.edit.is_none() {
             self.pane = ConfigPane::Rail;

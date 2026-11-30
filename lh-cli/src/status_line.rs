@@ -4,7 +4,7 @@ use ratatui::{
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::{theme::Theme, ui::glyphs::SKIP};
+use crate::{theme::Theme, ui::{HitTarget, glyphs::SKIP}};
 
 const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
@@ -32,12 +32,26 @@ pub struct StatusInfo {
 #[derive(Clone)]
 struct Segment {
     spans: Vec<(String, Style)>,
+    target: Option<HitTarget>,
+}
+
+pub struct RenderedStatusLine {
+    pub line: Line<'static>,
+    pub hits: Vec<(u16, u16, HitTarget)>,
 }
 
 impl Segment {
     fn single(text: impl Into<String>, style: Style) -> Self {
         Self {
             spans: vec![(text.into(), style)],
+            target: None,
+        }
+    }
+
+    fn targeted(text: impl Into<String>, style: Style, target: HitTarget) -> Self {
+        Self {
+            spans: vec![(text.into(), style)],
+            target: Some(target),
         }
     }
 
@@ -47,8 +61,15 @@ impl Segment {
 }
 
 pub fn status_line(info: &StatusInfo, width: usize, theme: &Theme) -> Line<'static> {
+    status_line_with_hits(info, width, theme).line
+}
+
+pub fn status_line_with_hits(info: &StatusInfo, width: usize, theme: &Theme) -> RenderedStatusLine {
     if width == 0 {
-        return Line::default();
+        return RenderedStatusLine {
+            line: Line::default(),
+            hits: Vec::new(),
+        };
     }
 
     let mut show_rate = info.running && info.generation_rate.is_some();
@@ -115,9 +136,10 @@ fn build_left_segments(
     theme: &Theme,
 ) -> Vec<Segment> {
     let mut segments = Vec::new();
-    segments.push(Segment::single(
+    segments.push(Segment::targeted(
         info.mode.clone(),
         mode_style(&info.mode, theme),
+        HitTarget::StatusMode,
     ));
 
     if info.read_only {
@@ -143,7 +165,10 @@ fn build_left_segments(
                 Style::default().fg(theme.text_muted),
             ));
         }
-        segments.push(Segment { spans });
+        segments.push(Segment {
+            spans,
+            target: Some(HitTarget::StatusModel),
+        });
     }
 
     if info.running {
@@ -164,16 +189,18 @@ fn build_left_segments(
     }
 
     if info.scroll_offset > 0 {
-        segments.push(Segment::single(
+        segments.push(Segment::targeted(
             format!("↑ {} lines", info.scroll_offset),
             Style::default().fg(theme.accent),
+            HitTarget::StatusScrollBottom,
         ));
     }
 
     if info.brief_mode {
-        segments.push(Segment::single(
+        segments.push(Segment::targeted(
             "brief",
             Style::default().fg(theme.text_muted),
+            HitTarget::StatusBrief,
         ));
     }
 
@@ -203,12 +230,13 @@ fn build_right_segments(
                 } else {
                     format!("ctx {pct}%")
                 };
-                segments.push(Segment::single(text, style));
+                segments.push(Segment::targeted(text, style, HitTarget::StatusContext));
             }
             None => {
-                segments.push(Segment::single(
+                segments.push(Segment::targeted(
                     format!("ctx {}", format_tokens(used)),
                     Style::default().fg(theme.text_muted),
+                    HitTarget::StatusContext,
                 ));
             }
         }
@@ -266,8 +294,9 @@ fn assemble_line(
     right: &[Segment],
     width: usize,
     theme: &Theme,
-) -> Line<'static> {
+) -> RenderedStatusLine {
     let mut spans = Vec::new();
+    let mut hits = Vec::new();
     let mut used = 0usize;
     let right_w = side_width(right);
     let left_budget = if right_w > 0 {
@@ -276,20 +305,31 @@ fn assemble_line(
         width
     };
 
-    push_side(&mut spans, &mut used, left, left_budget.max(1).min(width), theme);
+    push_side(
+        &mut spans,
+        &mut hits,
+        &mut used,
+        left,
+        left_budget.max(1).min(width),
+        theme,
+    );
 
     if right_w > 0 && used + 2 + right_w <= width {
         let gap = width - used - right_w;
         spans.push(Span::raw(" ".repeat(gap)));
         used += gap;
-        push_side(&mut spans, &mut used, right, width, theme);
+        push_side(&mut spans, &mut hits, &mut used, right, width, theme);
     }
 
-    Line::from(spans)
+    RenderedStatusLine {
+        line: Line::from(spans),
+        hits,
+    }
 }
 
 fn push_side(
     spans: &mut Vec<Span<'static>>,
+    hits: &mut Vec<(u16, u16, HitTarget)>,
     used: &mut usize,
     segments: &[Segment],
     limit: usize,
@@ -304,6 +344,7 @@ fn push_side(
             spans.push(Span::styled(" · ", sep_style));
             *used += 3;
         }
+        let segment_start = *used;
         for (text, style) in &segment.spans {
             if *used >= limit {
                 break;
@@ -312,6 +353,11 @@ fn push_side(
             let fitted = truncate_to(text, remaining);
             *used += fitted.width();
             spans.push(Span::styled(fitted, *style));
+        }
+        if *used > segment_start
+            && let Some(target) = &segment.target
+        {
+            hits.push((segment_start as u16, *used as u16, target.clone()));
         }
     }
 }

@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use lh_core::PlanEntry;
 
 use super::block::{Block, SystemVisibility, ToolStatus};
@@ -9,6 +11,7 @@ pub struct Transcript {
     blocks: Vec<Block>,
     limit: usize,
     scroll_offset: usize,
+    fold_overrides: HashSet<usize>,
 }
 
 impl Transcript {
@@ -17,6 +20,7 @@ impl Transcript {
             blocks: Vec::new(),
             limit,
             scroll_offset: 0,
+            fold_overrides: HashSet::new(),
         }
     }
 
@@ -196,6 +200,20 @@ impl Transcript {
 
     pub fn scroll_to_bottom(&mut self) {
         self.scroll_offset = 0;
+    }
+
+    pub fn set_scroll_offset(&mut self, offset: usize) {
+        self.scroll_offset = offset;
+    }
+
+    pub fn toggle_block_fold(&mut self, index: usize) {
+        if !self.fold_overrides.remove(&index) {
+            self.fold_overrides.insert(index);
+        }
+    }
+
+    pub fn is_block_brief(&self, index: usize, global_brief: bool) -> bool {
+        global_brief ^ self.fold_overrides.contains(&index)
     }
 
     pub fn scroll_offset(&self) -> usize {

@@ -57,6 +57,12 @@ impl Tabs {
         }
     }
 
+    pub fn set_active(&mut self, index: usize) {
+        if index < self.entries.len() {
+            self.active = index;
+        }
+    }
+
     pub fn next(&mut self) {
         if !self.entries.is_empty() {
             self.active = (self.active + 1) % self.entries.len();

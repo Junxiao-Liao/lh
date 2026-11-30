@@ -13,12 +13,14 @@ use ratatui::{
 use crate::{
     app::state::AppState,
     composer, layout,
-    status_line::{StatusInfo, status_line},
+    status_line::{StatusInfo, status_line_with_hits},
     terminal::apply_screen_highlight,
     transcript::{RenderCache, RenderedLine, apply_highlight, render_viewport},
+    ui::{ScrollbarState, render_scrollbar},
 };
 
-pub use overlay::{OverlayInputMetrics, OverlayRenderResult, selection_lines, selection_lines_windowed};
+pub use crate::ui::{HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarZone};
+pub use overlay::{OverlayRenderResult, selection_lines, selection_lines_windowed};
 
 pub struct RenderMetrics {
     pub transcript_area: Rect,
@@ -30,6 +32,63 @@ pub struct RenderMetrics {
     pub all_lines: Vec<RenderedLine>,
     pub overlay_input: Option<OverlayInputMetrics>,
     pub frame_buffer: Buffer,
+    pub hit_map: HitMap,
+}
+
+
+fn overlay_shows_keys_shortcut(overlay: &crate::app::state::Overlay) -> bool {
+    matches!(
+        overlay,
+        crate::app::state::Overlay::Login(_)
+            | crate::app::state::Overlay::SessionPicker(_)
+            | crate::app::state::Overlay::Plan(_)
+            | crate::app::state::Overlay::Subtask(_)
+            | crate::app::state::Overlay::Workflow(_)
+            | crate::app::state::Overlay::Research(_)
+            | crate::app::state::Overlay::ModelEffort(_)
+    )
+}
+
+fn register_overlay_hits(
+    hit_map: &mut HitMap,
+    area: Rect,
+    result: &OverlayRenderResult,
+    show_help_shortcut: bool,
+) {
+    let scroll_area = result.screen.map(|screen| screen.body_area).unwrap_or(area);
+    hit_map.push_scroll_zone(scroll_area, ScrollZone::OverlayPrimary);
+    if let Some(screen) = result.screen
+        && let Some(scrollbar) = screen.scrollbar
+    {
+        hit_map.push_scrollbar(
+            ScrollbarZone::OverlayPrimary,
+            scrollbar,
+            screen.body_area.height as usize,
+        );
+    }
+    if let Some(input) = result.input {
+        hit_map.push_target(
+            Rect::new(
+                input.start_col,
+                input.row,
+                input.inner_width.min(u16::MAX as usize) as u16,
+                1,
+            ),
+            HitTarget::InlineInput(input),
+        );
+    }
+    if show_help_shortcut && let Some(screen) = result.screen {
+        let help_width = 6u16;
+        hit_map.push_target(
+            Rect::new(
+                area.x.saturating_add(area.width.saturating_sub(help_width + 1)),
+                screen.bottom_row_y,
+                help_width.min(area.width),
+                1,
+            ),
+            HitTarget::HelpShortcut,
+        );
+    }
 }
 
 pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> RenderMetrics {
@@ -51,6 +110,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         all_lines: Vec::new(),
         overlay_input: None,
         frame_buffer: Buffer::empty(area),
+        hit_map: HitMap::default(),
     };
 
     if let Some(active_overlay) = &state.overlay
@@ -58,6 +118,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
     {
         let result = overlay::draw_screen(frame, state, active_overlay, area);
         metrics.overlay_input = result.input;
+        register_overlay_hits(&mut metrics.hit_map, area, &result, overlay_shows_keys_shortcut(active_overlay));
         metrics.frame_buffer = frame.buffer_mut().clone();
         apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
         return metrics;
@@ -85,44 +146,97 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
     metrics.transcript_area = regions.transcript;
     metrics.composer_area = regions.composer;
 
-    chrome::draw_header(frame, state, regions.header);
+    chrome::draw_header(frame, state, regions.header, &mut metrics.hit_map);
     if let Some(tabs) = regions.tabs {
-        chrome::draw_tabs(frame, state, tabs);
+        chrome::draw_tabs(frame, state, tabs, &mut metrics.hit_map);
     }
 
     if let Some(session) = state.active_session() {
         if session.transcript.is_empty() {
-            welcome::draw_welcome(frame, state, regions.transcript);
+            welcome::draw_welcome(frame, state, regions.transcript, &mut metrics.hit_map);
         } else {
-            let viewport = render_viewport(
+            let viewport_height = regions.transcript.height as usize;
+            let mut render_width = regions.transcript.width as usize;
+            let mut viewport = render_viewport(
                 &session.transcript,
-                regions.transcript.width as usize,
-                regions.transcript.height as usize,
+                render_width,
+                viewport_height,
                 state.brief_mode,
                 state.reasoning_resent,
                 &state.theme,
                 cache,
             );
+            if viewport.total_lines > viewport_height && render_width > 1 {
+                render_width -= 1;
+                viewport = render_viewport(
+                    &session.transcript,
+                    render_width,
+                    viewport_height,
+                    state.brief_mode,
+                    state.reasoning_resent,
+                    &state.theme,
+                    cache,
+                );
+            }
             let styled_lines = apply_highlight(
                 &viewport.lines,
                 viewport.start_line,
                 state.drag_selection.as_ref(),
                 &state.theme,
             );
-            frame.render_widget(Paragraph::new(styled_lines), regions.transcript);
+            let text_area = Rect::new(
+                regions.transcript.x,
+                regions.transcript.y,
+                render_width.min(u16::MAX as usize) as u16,
+                regions.transcript.height,
+            );
+            frame.render_widget(Paragraph::new(styled_lines), text_area);
             metrics.start_line = viewport.start_line;
             metrics.total_lines = viewport.total_lines;
             metrics.clamped_scroll_offset = viewport.clamped_offset;
+            let end_line = viewport.start_line + viewport.lines.len();
+            for (absolute_row, block_index) in &viewport.toggleable_rows {
+                if *absolute_row >= viewport.start_line && *absolute_row < end_line {
+                    let row = regions.transcript.y + (*absolute_row - viewport.start_line) as u16;
+                    metrics.hit_map.push_target(
+                        Rect::new(regions.transcript.x, row, text_area.width, 1),
+                        HitTarget::TranscriptToggleBlock(*block_index),
+                    );
+                }
+            }
             metrics.all_lines = viewport.all_lines;
+            metrics.hit_map.push_scroll_zone(regions.transcript, ScrollZone::Transcript);
+            if viewport.total_lines > viewport_height {
+                let max_offset = viewport.total_lines.saturating_sub(viewport_height);
+                if let Some(scrollbar) = render_scrollbar(
+                    frame,
+                    regions.transcript,
+                    ScrollbarState {
+                        total_items: viewport.total_lines,
+                        viewport_items: viewport_height,
+                        offset: max_offset.saturating_sub(viewport.clamped_offset),
+                    },
+                    &state.theme,
+                    state.active_scrollbar_drag == Some(ScrollbarZone::Transcript),
+                ) {
+                    metrics.hit_map.push_scrollbar(
+                        ScrollbarZone::Transcript,
+                        scrollbar,
+                        viewport_height,
+                    );
+                }
+            }
         }
 
         if let (Some(dock_area), Some(active_overlay)) = (regions.dock, &state.overlay) {
             let result = overlay::draw_dock(frame, state, active_overlay, dock_area);
             metrics.overlay_input = result.input;
+            register_overlay_hits(&mut metrics.hit_map, dock_area, &result, overlay_shows_keys_shortcut(active_overlay));
         }
 
         if let (Some(toast_area), Some(toast)) = (regions.toast, &state.toast) {
             chrome::draw_toast(frame, &toast.text, toast.kind, toast_area, &state.theme);
+            metrics.hit_map.push_target(toast_area, HitTarget::ToastDismiss);
         }
 
         let composer_focused = state.overlay.is_none() && !state.footer.focused;
@@ -136,6 +250,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         } else {
             None
         };
+        metrics.hit_map.push_target(regions.composer, HitTarget::Composer);
         let rendered_composer = composer::render_editor(
             &session.composer,
             regions.composer.width as usize,
@@ -186,19 +301,28 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             cache_hit: session.last_cache_hit,
             has_request: session.has_request,
         };
-        frame.render_widget(
-            Paragraph::new(status_line(&info, regions.status.width as usize, &state.theme)),
-            regions.status,
-        );
+        let rendered_status = status_line_with_hits(&info, regions.status.width as usize, &state.theme);
+        for (start_col, end_col, target) in rendered_status.hits {
+            metrics.hit_map.push_target(
+                Rect::new(
+                    regions.status.x.saturating_add(start_col),
+                    regions.status.y,
+                    end_col.saturating_sub(start_col),
+                    1,
+                ),
+                target,
+            );
+        }
+        frame.render_widget(Paragraph::new(rendered_status.line), regions.status);
 
         if let Some(menu) = &session.menu
             && state.overlay.is_none()
         {
-            overlay::draw_menu(frame, menu, regions.composer, state);
+            overlay::draw_menu(frame, menu, regions.composer, state, &mut metrics.hit_map);
         }
 
         if let Some(tasks_area) = regions.tasks {
-            let lines = crate::tasks::footer_lines(
+            let rendered_tasks = crate::tasks::footer_lines(
                 &session.tasks,
                 &session.children,
                 state.footer.selection,
@@ -207,7 +331,19 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
                 tasks_area.height as usize,
                 &state.theme,
             );
-            frame.render_widget(Paragraph::new(lines), tasks_area);
+            metrics.hit_map.push_scroll_zone(tasks_area, ScrollZone::TasksFooter);
+            for (row_offset, absolute_index) in &rendered_tasks.rows {
+                metrics.hit_map.push_target(
+                    Rect::new(
+                        tasks_area.x,
+                        tasks_area.y.saturating_add(*row_offset as u16),
+                        tasks_area.width,
+                        1,
+                    ),
+                    HitTarget::TaskFooterRow(*absolute_index),
+                );
+            }
+            frame.render_widget(Paragraph::new(rendered_tasks.lines), tasks_area);
         }
     }
 

@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use lh_core::WriteScope;
 use ratatui::{Terminal, backend::Backend};
@@ -20,12 +20,22 @@ use crate::{
     terminal::{self, Input, MouseAction, MouseInput, ScreenSelection, extract_screen_text},
     theme,
     transcript::{Block, DragSelection, RenderCache, extract_markdown},
+    ui::{HitTarget, ScrollbarZone},
 };
 
 const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
     Some(value) => value,
     None => std::num::NonZeroU16::MIN,
 };
+
+#[derive(Default)]
+struct PointerState {
+    press_origin: Option<(u16, u16)>,
+    pending_target: Option<HitTarget>,
+    scrollbar_drag: Option<(ScrollbarZone, u16)>,
+    dragged: bool,
+    last_click: Option<(Instant, HitTarget)>,
+}
 
 #[allow(clippy::too_many_arguments)]
 pub async fn run<B: Backend>(
@@ -71,6 +81,7 @@ pub async fn run<B: Backend>(
     let mut idle_tick = tokio::time::interval(Duration::from_millis(1000));
     let mut needs_redraw = true;
     let mut last_metrics: Option<RenderMetrics> = None;
+    let mut pointer = PointerState::default();
 
     while state.running {
         if needs_redraw {
@@ -103,14 +114,34 @@ pub async fn run<B: Backend>(
             _ = idle_tick.tick(), if !is_busy => Event::Tick,
         };
 
-        if let Event::Input(Input::Mouse(mouse)) = &event
-            && matches!(mouse.action, MouseAction::Down | MouseAction::Drag | MouseAction::Up)
-        {
-            if let Some(metrics) = &last_metrics {
-                let mouse_effect = handle_pointer(&mut state, *mouse, metrics);
-                if let Some(effect) = mouse_effect {
-                    execute_one(effect, &mut state, &mut handles, &mut on_mouse_capture).await;
+        if let Event::Input(Input::Mouse(mouse)) = &event {
+            if matches!(mouse.action, MouseAction::ScrollUp | MouseAction::ScrollDown) {
+                let zone = last_metrics
+                    .as_ref()
+                    .and_then(|metrics| metrics.hit_map.scroll_zone_at(mouse.column, mouse.row));
+                let effects = update(
+                    &mut state,
+                    Event::MouseScroll {
+                        zone,
+                        up: mouse.action == MouseAction::ScrollUp,
+                    },
+                );
+                execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
+                needs_redraw = true;
+                continue;
+            }
+            if matches!(mouse.action, MouseAction::Down | MouseAction::Drag | MouseAction::Up)
+                && let Some(metrics) = &last_metrics
+            {
+                let (events, copy_effect) = handle_pointer(&mut state, *mouse, metrics, &mut pointer);
+                let mut effects = Vec::new();
+                for pointer_event in events {
+                    effects.extend(update(&mut state, pointer_event));
                 }
+                if let Some(effect) = copy_effect {
+                    effects.push(effect);
+                }
+                execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
             }
             needs_redraw = true;
             continue;
@@ -148,127 +179,295 @@ fn handle_pointer(
     state: &mut AppState,
     mouse: MouseInput,
     metrics: &RenderMetrics,
-) -> Option<Effect> {
-    if mouse.action == MouseAction::Down {
-        if let (Some(overlay), Some(input)) = (&mut state.overlay, metrics.overlay_input)
-            && mouse.row == input.row
-            && mouse.column >= input.start_col
-            && let Some(editor) = super::overlay_input::active_overlay_editor_mut(overlay)
-        {
-            let rel_col = (mouse.column - input.start_col) as usize;
-            let offset = crate::composer::inline_cursor_at(
-                editor,
-                input.masked,
-                input.inner_width,
-                input.prefix_cols,
-                rel_col,
+    pointer: &mut PointerState,
+) -> (Vec<Event>, Option<Effect>) {
+    match mouse.action {
+        MouseAction::Down => pointer_down(state, mouse, metrics, pointer),
+        MouseAction::Drag => pointer_drag(state, mouse, metrics, pointer),
+        MouseAction::Up => pointer_up(state, mouse, metrics, pointer),
+        _ => (Vec::new(), None),
+    }
+}
+
+fn pointer_down(
+    state: &mut AppState,
+    mouse: MouseInput,
+    metrics: &RenderMetrics,
+    pointer: &mut PointerState,
+) -> (Vec<Event>, Option<Effect>) {
+    pointer.press_origin = Some((mouse.column, mouse.row));
+    pointer.pending_target = None;
+    pointer.dragged = false;
+
+    if let Some((zone, scrollbar, viewport_items)) =
+        metrics.hit_map.scrollbar_at(mouse.column, mouse.row)
+    {
+        if scrollbar.is_on_thumb(mouse.row) {
+            pointer.scrollbar_drag = Some((zone, mouse.row.saturating_sub(scrollbar.thumb_top)));
+            state.active_scrollbar_drag = Some(zone);
+            state.drag_selection = None;
+            state.screen_selection = None;
+        } else {
+            let current = current_scrollbar_offset(state, metrics, zone);
+            let offset = scrollbar.page_offset_for_track_click(mouse.row, current, viewport_items);
+            return (
+                vec![Event::ScrollbarSet {
+                    zone,
+                    offset,
+                    max_offset: scrollbar.max_offset,
+                }],
+                None,
             );
-            editor.set_cursor(0, offset);
-        } else if state.overlay.is_none() {
+        }
+        return (Vec::new(), None);
+    }
+
+    match metrics.hit_map.hit_test(mouse.column, mouse.row) {
+        Some(HitTarget::InlineInput(input)) => {
+            if let (Some(overlay), input) = (&mut state.overlay, *input)
+                && mouse.row == input.row
+                && mouse.column >= input.start_col
+                && let Some(editor) = super::overlay_input::active_overlay_editor_mut(overlay)
+            {
+                let rel_col = (mouse.column - input.start_col) as usize;
+                let offset = crate::composer::inline_cursor_at(
+                    editor,
+                    input.masked,
+                    input.inner_width,
+                    input.prefix_cols,
+                    rel_col,
+                );
+                editor.set_cursor(0, offset);
+            }
+            state.drag_selection = None;
+            state.screen_selection = None;
+        }
+        Some(HitTarget::Composer) => {
+            state.footer.exit();
             let composer = metrics.composer_area;
-            let in_composer = composer.height > 0
+            if let Some(session) = state.active_session_mut()
                 && mouse.row >= composer.y
                 && mouse.row < composer.y + composer.height
                 && mouse.column >= composer.x
-                && mouse.column < composer.x + composer.width;
-            if in_composer {
-                state.footer.exit();
-                if let Some(session) = state.active_session_mut() {
-                    let rel_row = (mouse.row - composer.y) as usize;
-                    let rel_col = (mouse.column - composer.x) as usize;
-                    let (line, col) = crate::composer::composer_cursor_at(
-                        &session.composer,
-                        composer.width as usize,
-                        metrics.composer_scroll_top,
-                        rel_row,
-                        rel_col,
-                    );
-                    session.composer.set_cursor(line, col);
-                }
+                && mouse.column < composer.x + composer.width
+            {
+                let rel_row = (mouse.row - composer.y) as usize;
+                let rel_col = (mouse.column - composer.x) as usize;
+                let (line, col) = crate::composer::composer_cursor_at(
+                    &session.composer,
+                    composer.width as usize,
+                    metrics.composer_scroll_top,
+                    rel_row,
+                    rel_col,
+                );
+                session.composer.set_cursor(line, col);
             }
+            state.drag_selection = None;
+            state.screen_selection = None;
+        }
+        Some(target) => {
+            pointer.pending_target = Some(target.clone());
+            state.drag_selection = None;
+            state.screen_selection = None;
+        }
+        None => {
+            state.drag_selection = None;
+            state.screen_selection = None;
+        }
+    }
+    (Vec::new(), None)
+}
+
+fn pointer_drag(
+    state: &mut AppState,
+    mouse: MouseInput,
+    metrics: &RenderMetrics,
+    pointer: &mut PointerState,
+) -> (Vec<Event>, Option<Effect>) {
+    if let Some((zone, grab_offset)) = pointer.scrollbar_drag {
+        if let Some((scrollbar, _)) = metrics.hit_map.scrollbar_for_zone(zone) {
+            let offset = scrollbar.offset_for_row(mouse.row, grab_offset);
+            return (
+                vec![Event::ScrollbarSet {
+                    zone,
+                    offset,
+                    max_offset: scrollbar.max_offset,
+                }],
+                None,
+            );
+        }
+        return (Vec::new(), None);
+    }
+
+    let Some(origin) = pointer.press_origin else {
+        return (Vec::new(), None);
+    };
+    if origin == (mouse.column, mouse.row) && !pointer.dragged {
+        return (Vec::new(), None);
+    }
+    pointer.dragged = true;
+    pointer.pending_target = None;
+    if state.drag_selection.is_none() && state.screen_selection.is_none() {
+        if point_in_transcript(origin.0, origin.1, metrics) {
+            let (line, col) = transcript_position(origin.0, origin.1, metrics);
+            state.drag_selection = Some(DragSelection::start(line, col));
+        } else {
+            state.screen_selection = Some(ScreenSelection::start(origin.1, origin.0));
+        }
+    }
+    update_selection_position(state, mouse.column, mouse.row, metrics, false);
+    (Vec::new(), None)
+}
+
+fn pointer_up(
+    state: &mut AppState,
+    mouse: MouseInput,
+    metrics: &RenderMetrics,
+    pointer: &mut PointerState,
+) -> (Vec<Event>, Option<Effect>) {
+    if pointer.scrollbar_drag.take().is_some() {
+        state.active_scrollbar_drag = None;
+        pointer.press_origin = None;
+        pointer.dragged = false;
+        pointer.pending_target = None;
+        return (Vec::new(), None);
+    }
+
+    let mut copy_effect = None;
+    if pointer.dragged {
+        update_selection_position(state, mouse.column, mouse.row, metrics, true);
+        if let Some(selection) = state.drag_selection.take()
+            && let Some(markdown) = extract_markdown(&metrics.all_lines, &selection)
+        {
+            let lines = markdown.lines().count().max(1);
+            let chars = markdown.chars().count();
+            state.set_toast(
+                format!("copied selection ({lines} lines, {chars} chars)"),
+                ToastKind::Success,
+            );
+            copy_effect = Some(Effect::Copy { text: markdown });
+        } else if let Some(selection) = state.screen_selection.take()
+            && let Some(text) = extract_screen_text(&metrics.frame_buffer, &selection)
+        {
+            let lines = text.lines().count().max(1);
+            let chars = text.chars().count();
+            state.set_toast(
+                format!("copied selection ({lines} lines, {chars} chars)"),
+                ToastKind::Success,
+            );
+            copy_effect = Some(Effect::Copy { text });
+        }
+    } else if let Some(pending) = pointer.pending_target.take() {
+        state.drag_selection = None;
+        state.screen_selection = None;
+        if metrics.hit_map.hit_test(mouse.column, mouse.row) == Some(&pending) {
+            let now = Instant::now();
+            let is_double = pointer
+                .last_click
+                .as_ref()
+                .is_some_and(|(when, target)| {
+                    target == &pending && now.duration_since(*when) <= Duration::from_millis(400)
+                });
+            pointer.press_origin = None;
+            pointer.dragged = false;
+            pointer.last_click = if is_double {
+                None
+            } else {
+                Some((now, pending.clone()))
+            };
+            return (
+                vec![Event::MouseClick {
+                    target: pending,
+                    is_double,
+                }],
+                None,
+            );
         }
     }
 
-    let area = metrics.transcript_area;
-    let in_transcript = state.overlay.is_none()
-        && area.height > 0
-        && !metrics.all_lines.is_empty()
-        && mouse.row >= area.y
-        && mouse.row < area.y + area.height
-        && mouse.column >= area.x
-        && mouse.column < area.x + area.width;
+    pointer.press_origin = None;
+    pointer.dragged = false;
+    (Vec::new(), copy_effect)
+}
 
-    match mouse.action {
-        MouseAction::Down => {
-            if in_transcript {
-                state.screen_selection = None;
-                let rel_row = (mouse.row - area.y) as usize;
-                let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
-                let col = (mouse.column - area.x) as usize;
-                state.drag_selection = Some(DragSelection::start(abs_line, col));
+fn current_scrollbar_offset(
+    state: &AppState,
+    metrics: &RenderMetrics,
+    zone: ScrollbarZone,
+) -> usize {
+    match zone {
+        ScrollbarZone::Transcript => metrics
+            .total_lines
+            .saturating_sub(metrics.transcript_area.height as usize)
+            .saturating_sub(metrics.clamped_scroll_offset),
+        ScrollbarZone::OverlayPrimary => match &state.overlay {
+            Some(Overlay::Help { scroll })
+            | Some(Overlay::Diff { scroll, .. })
+            | Some(Overlay::Context { scroll, .. })
+            | Some(Overlay::TaskOutput { scroll, .. })
+            | Some(Overlay::Approval { scroll, .. })
+            | Some(Overlay::Trust { scroll, .. }) => *scroll,
+            Some(Overlay::Btw(overlay)) => overlay.scroll,
+            _ => 0,
+        },
+        ScrollbarZone::CompletionMenu => state
+            .active_session()
+            .and_then(|session| session.menu.as_ref())
+            .map(|menu| menu.selection.selected_position())
+            .unwrap_or(0),
+        ScrollbarZone::TasksFooter => state.footer.selection,
+        ScrollbarZone::ConfigRail => match &state.overlay {
+            Some(Overlay::Config(surface)) => surface.rail_index,
+            _ => 0,
+        },
+        ScrollbarZone::ConfigBody => match &state.overlay {
+            Some(Overlay::Config(surface)) => surface.selection.selected_position(),
+            _ => 0,
+        },
+    }
+}
+
+fn point_in_transcript(col: u16, row: u16, metrics: &RenderMetrics) -> bool {
+    let area = metrics.transcript_area;
+    area.height > 0
+        && !metrics.all_lines.is_empty()
+        && row >= area.y
+        && row < area.y + area.height
+        && col >= area.x
+        && col < area.x + area.width
+}
+
+fn transcript_position(col: u16, row: u16, metrics: &RenderMetrics) -> (usize, usize) {
+    let area = metrics.transcript_area;
+    let clamped_row = row.clamp(area.y, area.y + area.height.saturating_sub(1));
+    let clamped_col = col.clamp(area.x, area.x + area.width.saturating_sub(1));
+    let rel_row = clamped_row.saturating_sub(area.y) as usize;
+    let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len().saturating_sub(1));
+    (abs_line, clamped_col.saturating_sub(area.x) as usize)
+}
+
+fn update_selection_position(
+    state: &mut AppState,
+    col: u16,
+    row: u16,
+    metrics: &RenderMetrics,
+    finish: bool,
+) {
+    if state.drag_selection.is_some() && !metrics.all_lines.is_empty() {
+        let (line, column) = transcript_position(col, row, metrics);
+        if let Some(selection) = state.drag_selection.as_mut() {
+            if finish {
+                selection.finish(line, column);
             } else {
-                state.drag_selection = None;
-                state.screen_selection = Some(ScreenSelection::start(mouse.row, mouse.column));
+                selection.update(line, column);
             }
-            None
         }
-        MouseAction::Drag => {
-            if let Some(sel) = state.drag_selection.as_mut()
-                && sel.dragging
-                && area.height > 0
-                && !metrics.all_lines.is_empty()
-            {
-                let clamped_row = mouse.row.clamp(area.y, area.y + area.height - 1);
-                let clamped_col = mouse.column.clamp(area.x, area.x + area.width - 1);
-                let rel_row = (clamped_row - area.y) as usize;
-                let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
-                let col = (clamped_col - area.x) as usize;
-                sel.update(abs_line, col);
-            } else if let Some(sel) = state.screen_selection.as_mut()
-                && sel.dragging
-            {
-                sel.update(mouse.row, mouse.column);
-            }
-            None
+    } else if let Some(selection) = state.screen_selection.as_mut() {
+        if finish {
+            selection.finish(row, col);
+        } else {
+            selection.update(row, col);
         }
-        MouseAction::Up => {
-            if let Some(mut sel) = state.drag_selection.take()
-                && sel.dragging
-                && area.height > 0
-                && !metrics.all_lines.is_empty()
-            {
-                let clamped_row = mouse.row.clamp(area.y, area.y + area.height - 1);
-                let clamped_col = mouse.column.clamp(area.x, area.x + area.width - 1);
-                let rel_row = (clamped_row - area.y) as usize;
-                let abs_line = (metrics.start_line + rel_row).min(metrics.all_lines.len() - 1);
-                let col = (clamped_col - area.x) as usize;
-                sel.finish(abs_line, col);
-                if let Some(markdown) = extract_markdown(&metrics.all_lines, &sel) {
-                    let lines = markdown.lines().count().max(1);
-                    let chars = markdown.chars().count();
-                    state.set_toast(
-                        format!("copied selection ({lines} lines, {chars} chars)"),
-                        ToastKind::Success,
-                    );
-                    return Some(Effect::Copy { text: markdown });
-                }
-            } else if let Some(mut sel) = state.screen_selection.take()
-                && sel.dragging
-            {
-                sel.finish(mouse.row, mouse.column);
-                if let Some(text) = extract_screen_text(&metrics.frame_buffer, &sel) {
-                    let lines = text.lines().count().max(1);
-                    let chars = text.chars().count();
-                    state.set_toast(
-                        format!("copied selection ({lines} lines, {chars} chars)"),
-                        ToastKind::Success,
-                    );
-                    return Some(Effect::Copy { text });
-                }
-            }
-            None
-        }
-        _ => None,
     }
 }
 

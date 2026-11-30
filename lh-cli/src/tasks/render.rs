@@ -109,6 +109,11 @@ fn render_task_row(
     Line::from(spans)
 }
 
+pub struct RenderedFooter {
+    pub lines: Vec<Line<'static>>,
+    pub rows: Vec<(usize, usize)>,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn footer_lines(
     tasks: &[TaskSummary],
@@ -118,29 +123,28 @@ pub fn footer_lines(
     width: usize,
     max_height: usize,
     theme: &Theme,
-) -> Vec<Line<'static>> {
+) -> RenderedFooter {
     let mut all_lines = Vec::new();
     for (index, task) in tasks.iter().enumerate() {
         let selected = focused && index == selection;
-        all_lines.push(render_task_row(
-            selected,
-            task.state,
-            None,
-            &task.label,
-            width,
-            theme,
+        all_lines.push((
+            index,
+            render_task_row(selected, task.state, None, &task.label, width, theme),
         ));
     }
     for (index, child) in children.iter().enumerate() {
         let index = tasks.len() + index;
         let selected = focused && index == selection;
-        all_lines.push(render_task_row(
-            selected,
-            child.state,
-            Some(&child.agent),
-            &child.label,
-            width,
-            theme,
+        all_lines.push((
+            index,
+            render_task_row(
+                selected,
+                child.state,
+                Some(&child.agent),
+                &child.label,
+                width,
+                theme,
+            ),
         ));
     }
 
@@ -157,10 +161,19 @@ pub fn footer_lines(
             .saturating_sub(item_budget / 2)
             .min(len - item_budget)
     };
-    let mut visible: Vec<Line<'static>> = all_lines
+    let visible_items: Vec<(usize, Line<'static>)> = all_lines
         .into_iter()
         .skip(start)
         .take(item_budget)
+        .collect();
+    let rows = visible_items
+        .iter()
+        .enumerate()
+        .map(|(row, (index, _))| (row, *index))
+        .collect();
+    let mut visible: Vec<Line<'static>> = visible_items
+        .into_iter()
+        .map(|(_, line)| line)
         .collect();
     if focused {
         let hints = [
@@ -175,7 +188,7 @@ pub fn footer_lines(
         ];
         visible.push(render_action_bar(&hints, false, width, theme));
     }
-    visible
+    RenderedFooter { lines: visible, rows }
 }
 
 pub fn output_lines(

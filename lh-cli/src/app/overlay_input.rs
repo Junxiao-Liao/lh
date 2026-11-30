@@ -12,13 +12,13 @@ use crate::{
     login::{LoginContinuation, LoginFlow, LoginOutcome},
     models::{
         ModelEffortCommit, ModelEffortFocus, ModelEffortPicker, ModelSlot, PickerContinuation,
-        format_effort,
+        format_effort, index_to_effort_value,
     },
     modes::{StudyChoice, StudyPhase},
     onboarding::{OnboardingStep, SetupFocus, edit_modes, permission_modes},
     terminal::{Key, MouseAction},
     tree::RewindAction,
-    ui::NavButton,
+    ui::{HitTarget, NavButton, ScrollZone},
 };
 
 pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
@@ -100,6 +100,320 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
         _ => {}
     }
     Vec::new()
+}
+
+
+pub fn handle_overlay_scroll(state: &mut AppState, zone: Option<ScrollZone>, up: bool) -> Vec<Effect> {
+    let step = 3usize;
+    match &mut state.overlay {
+        Some(Overlay::Help { scroll })
+        | Some(Overlay::Diff { scroll, .. })
+        | Some(Overlay::Context { scroll, .. })
+        | Some(Overlay::TaskOutput { scroll, .. })
+        | Some(Overlay::Approval { scroll, .. })
+        | Some(Overlay::Trust { scroll, .. }) => {
+            if up {
+                *scroll = scroll.saturating_sub(step);
+            } else {
+                *scroll = scroll.saturating_add(step);
+            }
+        }
+        Some(Overlay::Btw(overlay)) => {
+            if up {
+                overlay.scroll = overlay.scroll.saturating_sub(step);
+            } else {
+                overlay.scroll = overlay.scroll.saturating_add(step);
+            }
+        }
+        Some(Overlay::ModelEffort(picker)) => {
+            if up { picker.move_up() } else { picker.move_down() }
+        }
+        Some(Overlay::SessionPicker(picker)) => {
+            if up { picker.move_up() } else { picker.move_down() }
+        }
+        Some(Overlay::Config(surface)) => {
+            if zone == Some(ScrollZone::ConfigRail) {
+                surface.pane = crate::config::ConfigPane::Rail;
+            } else if zone == Some(ScrollZone::ConfigBody) {
+                surface.pane = crate::config::ConfigPane::Body;
+            }
+            if up { surface.move_up() } else { surface.move_down() }
+        }
+        Some(Overlay::Tree(tree)) => {
+            if up { tree.move_up() } else { tree.move_down() }
+        }
+        Some(Overlay::Onboarding(flow)) => {
+            if up { flow.move_content_up(32) } else { flow.move_content_down(32) }
+        }
+        Some(Overlay::Login(flow)) => {
+            if up { flow.move_up() } else { flow.move_down() }
+        }
+        Some(Overlay::Plan(editor)) => {
+            if up { editor.move_up() } else { editor.move_down() }
+        }
+        Some(Overlay::StudyOffer(offer)) => {
+            if up { offer.selection.move_up() } else { offer.selection.move_down() }
+        }
+        Some(Overlay::Subtask(flow)) => {
+            if up { flow.move_up() } else { flow.move_down() }
+        }
+        Some(Overlay::Workflow(flow)) => {
+            if up { flow.move_up() } else { flow.move_down() }
+        }
+        Some(Overlay::Research(flow)) => {
+            if up { flow.move_up() } else { flow.move_down() }
+        }
+        None => {}
+    }
+    Vec::new()
+}
+
+pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
+    match &mut state.overlay {
+        Some(Overlay::Help { scroll })
+        | Some(Overlay::Diff { scroll, .. })
+        | Some(Overlay::Context { scroll, .. })
+        | Some(Overlay::TaskOutput { scroll, .. })
+        | Some(Overlay::Approval { scroll, .. })
+        | Some(Overlay::Trust { scroll, .. }) => *scroll = offset,
+        Some(Overlay::Btw(overlay)) => overlay.scroll = offset,
+        _ => {}
+    }
+}
+
+
+fn select_effort_option(picker: &mut ModelEffortPicker, index: usize) {
+    picker.focus = ModelEffortFocus::Effort;
+    let levels = picker.highlighted_levels();
+    picker.set_effort(index_to_effort_value(index, &levels));
+}
+
+pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: bool) -> Vec<Effect> {
+    let mut activate = is_double;
+    match target {
+        HitTarget::HelpShortcut => {
+            state.overlay = Some(Overlay::Help { scroll: 0 });
+            return Vec::new();
+        }
+        HitTarget::HelpCommand(command) => {
+            return crate::app::update::execute_command(
+                state,
+                command.trim_start_matches('/'),
+                "",
+            );
+        }
+        HitTarget::NavButton(button) => {
+            if let Some(Overlay::Onboarding(flow)) = &mut state.overlay {
+                flow.focus = SetupFocus::Nav(button);
+                return handle_overlay(state, Key::Enter);
+            }
+            return match button {
+                NavButton::Back => handle_overlay(state, Key::Esc),
+                NavButton::Next | NavButton::Finish | NavButton::Skip => {
+                    handle_overlay(state, Key::Enter)
+                }
+            };
+        }
+        HitTarget::ApprovalChoice(index) => {
+            if let Some(Overlay::Approval { view, .. }) = &mut state.overlay {
+                view.selection.select_position(index);
+            }
+            activate = true;
+        }
+        HitTarget::TrustChoice(index) => {
+            if let Some(Overlay::Trust { selection, .. }) = &mut state.overlay {
+                selection.select_position(index);
+            }
+            activate = true;
+        }
+        HitTarget::StudyOfferChoice(index) => {
+            if let Some(Overlay::StudyOffer(offer)) = &mut state.overlay {
+                offer.selection.select_position(index);
+            }
+            activate = true;
+        }
+        HitTarget::ModelRow(index) => {
+            match &mut state.overlay {
+                Some(Overlay::ModelEffort(picker)) => {
+                    let was_selected = picker.selection.selected_position() == index;
+                    picker.focus = ModelEffortFocus::Models;
+                    picker.selection.select_position(index);
+                    activate |= was_selected;
+                }
+                Some(Overlay::Onboarding(flow)) => {
+                    if let Some(picker) = &mut flow.model_picker {
+                        let was_selected = picker.selection.selected_position() == index;
+                        picker.focus = ModelEffortFocus::Models;
+                        picker.selection.select_position(index);
+                        activate |= was_selected;
+                    }
+                }
+                Some(Overlay::Config(surface)) => {
+                    if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
+                        let was_selected = picker.selection.selected_position() == index;
+                        picker.focus = ModelEffortFocus::Models;
+                        picker.selection.select_position(index);
+                        activate |= was_selected;
+                    }
+                }
+                _ => {}
+            }
+        }
+        HitTarget::ModelEffortOption(index) => {
+            match &mut state.overlay {
+                Some(Overlay::ModelEffort(picker)) => select_effort_option(picker, index),
+                Some(Overlay::Onboarding(flow)) => {
+                    if let Some(picker) = &mut flow.model_picker {
+                        select_effort_option(picker, index);
+                    }
+                }
+                Some(Overlay::Config(surface)) => {
+                    if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
+                        select_effort_option(picker, index);
+                    }
+                }
+                _ => {}
+            }
+            activate = false;
+        }
+        HitTarget::OnboardingStep(index) => {
+            if let Some(Overlay::Onboarding(flow)) = &mut state.overlay
+                && let Some(step) = OnboardingStep::ALL.get(index).copied()
+            {
+                flow.current = step;
+                activate = false;
+            }
+        }
+        HitTarget::OnboardingRow(index) => {
+            if let Some(Overlay::Onboarding(flow)) = &mut state.overlay {
+                let was_selected = flow.content_index == index;
+                flow.focus = SetupFocus::Content;
+                flow.content_index = index;
+                activate |= was_selected;
+            }
+        }
+        HitTarget::ConfigRailPage(index) => {
+            if let Some(Overlay::Config(surface)) = &mut state.overlay {
+                surface.select_rail_page(index);
+            }
+            activate = false;
+        }
+        HitTarget::ConfigBodyRow(index) | HitTarget::ConfigChoiceRow(index) => {
+            if let Some(Overlay::Config(surface)) = &mut state.overlay {
+                match &mut surface.edit {
+                    Some(ConfigEdit::Choice { selection, .. }) => {
+                        let was_selected = selection.selected_position() == index;
+                        selection.select_position(index);
+                        activate |= was_selected;
+                    }
+                    _ => {
+                        let was_selected = surface.selection.selected_position() == index;
+                        surface.pane = crate::config::ConfigPane::Body;
+                        surface.selection.select_position(index);
+                        activate |= was_selected;
+                    }
+                }
+            }
+        }
+        HitTarget::TreeRow(index) => {
+            if let Some(Overlay::Tree(tree)) = &mut state.overlay {
+                let was_selected = tree.selected == index;
+                tree.selected = index.min(tree.rows.len().saturating_sub(1));
+                activate |= was_selected;
+            }
+        }
+        HitTarget::TreeFoldToggle(index) => {
+            if let Some(Overlay::Tree(tree)) = &mut state.overlay {
+                tree.selected = index.min(tree.rows.len().saturating_sub(1));
+                if tree.rows.get(index).is_some_and(|row| row.folded) {
+                    tree.unfold_or_child();
+                } else {
+                    tree.fold_or_parent();
+                }
+                activate = false;
+            }
+        }
+        HitTarget::TreeFilter(_) => {
+            if let Some(Overlay::Tree(tree)) = &mut state.overlay {
+                tree.cycle_filter_next();
+                activate = false;
+            }
+        }
+        HitTarget::SessionRow(index) => {
+            if let Some(Overlay::SessionPicker(picker)) = &mut state.overlay {
+                let was_selected = picker.selection.selected_position() == index;
+                picker.selection.select_position(index);
+                activate |= was_selected;
+            }
+        }
+        HitTarget::PlanRow(index) => {
+            if let Some(Overlay::Plan(editor)) = &mut state.overlay
+                && index < editor.entries.len()
+            {
+                let was_selected = editor.selected == index;
+                editor.selected = index;
+                activate |= was_selected;
+            }
+        }
+        HitTarget::PlanStatusToggle(index) => {
+            if let Some(Overlay::Plan(editor)) = &mut state.overlay
+                && index < editor.entries.len()
+            {
+                editor.selected = index;
+                return handle_overlay(state, Key::Char(' '));
+            }
+        }
+        HitTarget::LoginRow(index) => {
+            if let Some(Overlay::Login(flow)) = &mut state.overlay
+                && let crate::login::LoginStage::SelectProvider { selection, .. } = &mut flow.stage
+            {
+                let was_selected = selection.selected_position() == index;
+                selection.select_position(index);
+                activate |= was_selected;
+            }
+        }
+        HitTarget::SubtaskRow(index) => {
+            if let Some(Overlay::Subtask(flow)) = &mut state.overlay
+                && let crate::subtask::SubtaskStage::SelectAgent { selection, .. } = &mut flow.stage
+            {
+                let was_selected = selection.selected_position() == index;
+                selection.select_position(index);
+                activate |= was_selected;
+            }
+        }
+        HitTarget::WorkflowRow(index) => {
+            if let Some(Overlay::Workflow(flow)) = &mut state.overlay
+                && let crate::workflows::WorkflowStage::SelectWorkflow { selection, .. } = &mut flow.stage
+            {
+                let was_selected = selection.selected_position() == index;
+                selection.select_position(index);
+                activate |= was_selected;
+            }
+        }
+        HitTarget::ResearchRow(index) => {
+            if let Some(Overlay::Research(flow)) = &mut state.overlay
+                && let crate::research::ResearchStage::SelectDepth { selection, .. } = &mut flow.stage
+            {
+                let was_selected = selection.selected_position() == index;
+                selection.select_position(index);
+                activate |= was_selected;
+            }
+        }
+        HitTarget::ActionHint(_) | HitTarget::ChipOption { .. } | HitTarget::SegmentedOption { .. } => {
+            activate = true;
+        }
+        HitTarget::SkillRow(index) => {
+            if let Some(Overlay::Config(surface)) = &mut state.overlay {
+                surface.selection.select_position(index);
+            }
+        }
+        _ => activate = false,
+    }
+    if activate {
+        handle_overlay(state, Key::Enter)
+    } else {
+        Vec::new()
+    }
 }
 
 pub fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {

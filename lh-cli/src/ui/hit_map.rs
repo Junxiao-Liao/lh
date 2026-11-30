@@ -1,0 +1,156 @@
+use ratatui::layout::Rect;
+
+use super::{NavButton, ScrollbarMetrics};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OverlayInputMetrics {
+    pub row: u16,
+    pub start_col: u16,
+    pub inner_width: usize,
+    pub prefix_cols: usize,
+    pub masked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HitTarget {
+    HeaderCopyMode,
+    Tab(usize),
+    TabClose(usize),
+    Composer,
+    StatusMode,
+    StatusModel,
+    StatusContext,
+    StatusBrief,
+    StatusScrollBottom,
+    WelcomeCommand(&'static str),
+    TaskFooterRow(usize),
+    CompletionItem(usize),
+    TranscriptToggleBlock(usize),
+    ToastDismiss,
+    ActionHint(usize),
+    HelpShortcut,
+    NavButton(NavButton),
+    ChipOption { group: usize, index: usize },
+    SegmentedOption { group: usize, index: usize },
+    InlineInput(OverlayInputMetrics),
+    ApprovalChoice(usize),
+    TrustChoice(usize),
+    StudyOfferChoice(usize),
+    ModelRow(usize),
+    ModelEffortOption(usize),
+    OnboardingStep(usize),
+    OnboardingRow(usize),
+    ConfigRailPage(usize),
+    ConfigBodyRow(usize),
+    ConfigChoiceRow(usize),
+    SkillRow(usize),
+    TreeRow(usize),
+    TreeFoldToggle(usize),
+    TreeFilter(usize),
+    SessionRow(usize),
+    PlanRow(usize),
+    PlanStatusToggle(usize),
+    LoginRow(usize),
+    SubtaskRow(usize),
+    WorkflowRow(usize),
+    ResearchRow(usize),
+    HelpCommand(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollZone {
+    Transcript,
+    CompletionMenu,
+    TasksFooter,
+    OverlayPrimary,
+    ConfigRail,
+    ConfigBody,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScrollbarZone {
+    Transcript,
+    CompletionMenu,
+    TasksFooter,
+    OverlayPrimary,
+    ConfigRail,
+    ConfigBody,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct HitMap {
+    targets: Vec<(Rect, HitTarget)>,
+    scroll_zones: Vec<(Rect, ScrollZone)>,
+    scrollbars: Vec<(ScrollbarZone, ScrollbarMetrics, usize)>,
+}
+
+impl HitMap {
+    pub fn push_target(&mut self, rect: Rect, target: HitTarget) {
+        if rect.width > 0 && rect.height > 0 {
+            self.targets.push((rect, target));
+        }
+    }
+
+    pub fn push_scroll_zone(&mut self, rect: Rect, zone: ScrollZone) {
+        if rect.width > 0 && rect.height > 0 {
+            self.scroll_zones.push((rect, zone));
+        }
+    }
+
+    pub fn push_scrollbar(
+        &mut self,
+        zone: ScrollbarZone,
+        metrics: ScrollbarMetrics,
+        viewport_items: usize,
+    ) {
+        if metrics.track_rect.width > 0 && metrics.track_rect.height > 0 {
+            self.scrollbars.push((zone, metrics, viewport_items));
+        }
+    }
+
+    pub fn hit_test(&self, col: u16, row: u16) -> Option<&HitTarget> {
+        self.targets
+            .iter()
+            .rev()
+            .find(|(rect, _)| contains(*rect, col, row))
+            .map(|(_, target)| target)
+    }
+
+    pub fn scroll_zone_at(&self, col: u16, row: u16) -> Option<ScrollZone> {
+        self.scroll_zones
+            .iter()
+            .rev()
+            .find(|(rect, _)| contains(*rect, col, row))
+            .map(|(_, zone)| *zone)
+    }
+
+    pub fn scrollbar_at(
+        &self,
+        col: u16,
+        row: u16,
+    ) -> Option<(ScrollbarZone, ScrollbarMetrics, usize)> {
+        self.scrollbars
+            .iter()
+            .rev()
+            .find(|(_, metrics, _)| metrics.contains(col, row))
+            .map(|(zone, metrics, viewport)| (*zone, *metrics, *viewport))
+    }
+
+    pub fn scrollbar_for_zone(
+        &self,
+        zone: ScrollbarZone,
+    ) -> Option<(ScrollbarMetrics, usize)> {
+        self.scrollbars
+            .iter()
+            .rev()
+            .find(|(candidate, _, _)| *candidate == zone)
+            .map(|(_, metrics, viewport)| (*metrics, *viewport))
+    }
+}
+
+fn contains(rect: Rect, col: u16, row: u16) -> bool {
+    col >= rect.x
+        && col < rect.x.saturating_add(rect.width)
+        && row >= rect.y
+        && row < rect.y.saturating_add(rect.height)
+}

@@ -14,6 +14,7 @@ use crate::{
     selection::Selection,
     terminal::{Input, Key, MouseAction},
     transcript::{Block, ToolStatus},
+    ui::{HitTarget, ScrollZone, ScrollbarZone},
 };
 
 const DOUBLE_ESC_WINDOW_MS: u64 = 500;
@@ -22,6 +23,13 @@ const DOUBLE_CTRL_C_WINDOW_MS: u64 = 2000;
 pub enum Event {
     Input(Input),
     Engine(EngineMessage),
+    MouseClick { target: HitTarget, is_double: bool },
+    MouseScroll { zone: Option<ScrollZone>, up: bool },
+    ScrollbarSet {
+        zone: ScrollbarZone,
+        offset: usize,
+        max_offset: usize,
+    },
     Tick,
 }
 
@@ -29,6 +37,13 @@ pub fn update(state: &mut AppState, event: Event) -> Vec<Effect> {
     match event {
         Event::Engine(message) => handle_engine(state, message),
         Event::Input(input) => handle_input(state, input),
+        Event::MouseClick { target, is_double } => handle_mouse_click(state, target, is_double),
+        Event::MouseScroll { zone, up } => handle_mouse_scroll(state, zone, up),
+        Event::ScrollbarSet {
+            zone,
+            offset,
+            max_offset,
+        } => handle_scrollbar_set(state, zone, offset, max_offset),
         Event::Tick => {
             state.tick = state.tick.wrapping_add(1);
             state.clear_expired_toast();
@@ -1001,6 +1016,190 @@ fn tool_status(outcome: ToolOutcome) -> ToolStatus {
     }
 }
 
+
+fn toggle_copy_mode(state: &mut AppState) -> Vec<Effect> {
+    if !state.alt_screen {
+        return Vec::new();
+    }
+    state.copy_mode = !state.copy_mode;
+    if state.copy_mode {
+        state.drag_selection = None;
+        state.screen_selection = None;
+        state.set_toast(
+            "Copy Mode on (native terminal selection enabled; press Ctrl+S to exit)",
+            ToastKind::Info,
+        );
+        return vec![Effect::SetMouseCapture(false)];
+    }
+    state.set_toast("Copy Mode off", ToastKind::Info);
+    vec![Effect::SetMouseCapture(true)]
+}
+
+fn handle_mouse_click(state: &mut AppState, target: HitTarget, is_double: bool) -> Vec<Effect> {
+    match target {
+        HitTarget::HeaderCopyMode => toggle_copy_mode(state),
+        HitTarget::Tab(index) => {
+            state.tabs.set_active(index);
+            state.drag_selection = None;
+            state.screen_selection = None;
+            Vec::new()
+        }
+        HitTarget::TabClose(index) => {
+            if state.tabs.len() > 1
+                && let Some(entry) = state.tabs.entries().get(index)
+            {
+                return vec![Effect::CloseSession {
+                    id: entry.id.clone(),
+                }];
+            }
+            Vec::new()
+        }
+        HitTarget::Composer => Vec::new(),
+        HitTarget::StatusMode => cycle_mode(state),
+        HitTarget::StatusModel => execute_command(state, "model", ""),
+        HitTarget::StatusContext => execute_command(state, "context", ""),
+        HitTarget::StatusBrief => {
+            state.brief_mode = !state.brief_mode;
+            Vec::new()
+        }
+        HitTarget::StatusScrollBottom => {
+            if let Some(session) = state.active_session_mut() {
+                session.transcript.scroll_to_bottom();
+            }
+            Vec::new()
+        }
+        HitTarget::WelcomeCommand(command) => {
+            if command == "?" {
+                state.overlay = Some(Overlay::Help { scroll: 0 });
+                return Vec::new();
+            }
+            if command == "@file" {
+                if let Some(session) = state.active_session_mut() {
+                    session.composer.insert_char('@');
+                }
+                return sync_inline_menu(state);
+            }
+            if let Some(name) = command.strip_prefix('/') {
+                return execute_command(state, name, "");
+            }
+            Vec::new()
+        }
+        HitTarget::TaskFooterRow(index) => {
+            let session_id = state.tabs.active_id().unwrap_or("").to_owned();
+            state.footer.selection = index;
+            state.footer.focused = true;
+            let effect = state.active_session().and_then(|session_state| {
+                match session_state.tasks.get(index) {
+                    Some(task) => Some(Effect::LoadTaskOutput {
+                        session: session_id.clone(),
+                        task_id: task.task_id.clone(),
+                    }),
+                    None => session_state
+                        .children
+                        .get(index.saturating_sub(session_state.tasks.len()))
+                        .map(|child| Effect::OpenChildSession {
+                            id: child.child_id.as_str().to_owned(),
+                        }),
+                }
+            });
+            effect.into_iter().collect()
+        }
+        HitTarget::CompletionItem(index) => {
+            if let Some(menu) = state.active_session_mut().and_then(|session| session.menu.as_mut()) {
+                menu.selection.select_position(index);
+            }
+            accept_menu_item(state, true)
+        }
+        HitTarget::TranscriptToggleBlock(index) => {
+            if let Some(session) = state.active_session_mut() {
+                session.transcript.toggle_block_fold(index);
+            }
+            Vec::new()
+        }
+        HitTarget::ToastDismiss => {
+            state.toast = None;
+            Vec::new()
+        }
+        other => overlay_input::handle_overlay_click(state, other, is_double),
+    }
+}
+
+fn handle_mouse_scroll(state: &mut AppState, zone: Option<ScrollZone>, up: bool) -> Vec<Effect> {
+    match zone {
+        Some(ScrollZone::CompletionMenu) => {
+            if let Some(menu) = state.active_session_mut().and_then(|session| session.menu.as_mut()) {
+                if up {
+                    menu.selection.move_up();
+                } else {
+                    menu.selection.move_down();
+                }
+            }
+        }
+        Some(ScrollZone::TasksFooter) => {
+            let count = state.active_session().map(footer_count).unwrap_or(0);
+            if count > 0 {
+                state.footer.enter(count);
+                if up {
+                    state.footer.move_up();
+                } else {
+                    state.footer.move_down(count);
+                }
+            }
+        }
+        Some(ScrollZone::Transcript) => {
+            if let Some(session) = state.active_session_mut() {
+                if up {
+                    session.transcript.scroll_up(3);
+                } else {
+                    session.transcript.scroll_down(3);
+                }
+            }
+        }
+        _ if state.overlay.is_some() => {
+            return overlay_input::handle_overlay_scroll(state, zone, up);
+        }
+        _ => {}
+    }
+    Vec::new()
+}
+
+fn handle_scrollbar_set(
+    state: &mut AppState,
+    zone: ScrollbarZone,
+    offset: usize,
+    max_offset: usize,
+) -> Vec<Effect> {
+    match zone {
+        ScrollbarZone::Transcript => {
+            if let Some(session) = state.active_session_mut() {
+                session
+                    .transcript
+                    .set_scroll_offset(max_offset.saturating_sub(offset));
+            }
+        }
+        ScrollbarZone::OverlayPrimary => overlay_input::set_overlay_primary_scroll(state, offset),
+        ScrollbarZone::ConfigBody => {
+            if let Some(Overlay::Config(surface)) = &mut state.overlay {
+                surface.selection.select_position(offset);
+            }
+        }
+        ScrollbarZone::ConfigRail => {
+            if let Some(Overlay::Config(surface)) = &mut state.overlay {
+                surface.rail_index = offset.min(crate::config::ConfigPageId::ALL.len().saturating_sub(1));
+            }
+        }
+        ScrollbarZone::CompletionMenu => {
+            if let Some(menu) = state.active_session_mut().and_then(|session| session.menu.as_mut()) {
+                menu.selection.select_position(offset);
+            }
+        }
+        ScrollbarZone::TasksFooter => {
+            state.footer.selection = offset;
+        }
+    }
+    Vec::new()
+}
+
 fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
     match input {
         Input::Resize(width, height) => {
@@ -1103,20 +1302,7 @@ fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
     }
 
     if let Some(Action::ToggleCopyMode) = action {
-        if state.alt_screen {
-            state.copy_mode = !state.copy_mode;
-            if state.copy_mode {
-                state.drag_selection = None;
-                state.set_toast(
-                    "Copy Mode on (native terminal selection enabled; press Ctrl+S to exit)",
-                    ToastKind::Info,
-                );
-                return vec![Effect::SetMouseCapture(false)];
-            }
-            state.set_toast("Copy Mode off", ToastKind::Info);
-            return vec![Effect::SetMouseCapture(true)];
-        }
-        return Vec::new();
+        return toggle_copy_mode(state);
     }
 
     if let Some(Action::ToggleBrief) = action {

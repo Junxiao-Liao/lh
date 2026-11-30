@@ -13,23 +13,15 @@ use crate::{
     selection::Selection,
     theme::Theme,
     ui::{
-        Callout, CalloutTone, KeyHint, ScreenFrame, glyphs, render_action_bar, render_dock,
-        render_screen,
+        Callout, CalloutTone, KeyHint, OverlayInputMetrics, ScreenFrame, glyphs, render_action_bar,
+        render_dock_with_metrics, render_screen_with_metrics, HitMap, HitTarget, ScrollZone, ScreenRenderMetrics,
     },
 };
-
-#[derive(Clone, Copy, Debug)]
-pub struct OverlayInputMetrics {
-    pub row: u16,
-    pub start_col: u16,
-    pub inner_width: usize,
-    pub prefix_cols: usize,
-    pub masked: bool,
-}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OverlayRenderResult {
     pub input: Option<OverlayInputMetrics>,
+    pub screen: Option<ScreenRenderMetrics>,
 }
 
 pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16) -> u16 {
@@ -71,7 +63,8 @@ pub fn draw_dock(
     let width = area.width as usize;
     let inner_width = width.saturating_sub(2).max(16);
     let inner_height = area.height.saturating_sub(4) as usize;
-    match overlay {
+    let mut screen_metrics = None;
+    let mut result = match overlay {
         Overlay::Approval { view, scroll, .. } => {
             let title_left = vec![Span::styled(
                 format!(" {} ", view.title),
@@ -82,7 +75,7 @@ pub fn draw_dock(
             let lines = crate::approval::render(view, inner_width, &state.theme);
             let hints = crate::approval::action_hints();
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            render_dock(
+            screen_metrics = Some(render_dock_with_metrics(
                 frame,
                 area,
                 title_left,
@@ -92,7 +85,7 @@ pub fn draw_dock(
                 bottom,
                 *scroll,
                 &state.theme,
-            );
+            ));
             OverlayRenderResult::default()
         }
         Overlay::Trust {
@@ -144,7 +137,7 @@ pub fn draw_dock(
                 },
             ];
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            render_dock(
+            screen_metrics = Some(render_dock_with_metrics(
                 frame,
                 area,
                 title_left,
@@ -154,7 +147,7 @@ pub fn draw_dock(
                 bottom,
                 *scroll,
                 &state.theme,
-            );
+            ));
             OverlayRenderResult::default()
         }
         Overlay::ModelEffort(picker) => {
@@ -166,7 +159,10 @@ pub fn draw_dock(
                     prefix_cols,
                     masked: false,
                 });
-            OverlayRenderResult { input }
+            OverlayRenderResult {
+                input,
+                screen: None,
+            }
         }
         Overlay::StudyOffer(offer) => {
             let title_left = vec![Span::styled(
@@ -192,7 +188,7 @@ pub fn draw_dock(
                 },
             ];
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            render_dock(
+            screen_metrics = Some(render_dock_with_metrics(
                 frame,
                 area,
                 title_left,
@@ -202,11 +198,13 @@ pub fn draw_dock(
                 bottom,
                 0,
                 &state.theme,
-            );
+            ));
             OverlayRenderResult::default()
         }
         _ => OverlayRenderResult::default(),
-    }
+    };
+    result.screen = screen_metrics;
+    result
 }
 
 pub fn draw_screen(
@@ -218,8 +216,9 @@ pub fn draw_screen(
     let width = area.width as usize;
     let inner_width = width.saturating_sub(2).max(20);
     let list_budget = area.height.saturating_sub(10).max(4) as usize;
+    let mut screen_metrics = None;
 
-    match overlay {
+    let mut result = match overlay {
         Overlay::Onboarding(flow) => {
             let connected_providers: Vec<&str> = state
                 .providers
@@ -256,7 +255,10 @@ pub fn draw_screen(
                         prefix_cols,
                         masked: false,
                     });
-            OverlayRenderResult { input }
+            OverlayRenderResult {
+                input,
+                screen: None,
+            }
         }
         Overlay::Config(surface) => {
             let input = crate::config::draw_config_screen(frame, area, surface, &state.theme).map(
@@ -268,7 +270,10 @@ pub fn draw_screen(
                     masked: false,
                 },
             );
-            OverlayRenderResult { input }
+            OverlayRenderResult {
+                input,
+                screen: None,
+            }
         }
         Overlay::Tree(tree_state) => {
             crate::tree::render_tree(frame, area, tree_state, &state.theme);
@@ -288,7 +293,7 @@ pub fn draw_screen(
             let title = if flow.logout { "logout" } else { "connect" };
             let hints = crate::login::action_hints(flow);
             let bottom = render_action_bar(&hints, true, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -300,21 +305,24 @@ pub fn draw_screen(
                     scroll: 0,
                 },
                 &state.theme,
-            );
+            ));
             let input = input_line.map(|(line, prefix_cols)| OverlayInputMetrics {
                 row: area.y + 2 + line as u16,
-                start_col: area.x + 1,
+                start_col: area.x,
                 inner_width,
                 prefix_cols,
                 masked,
             });
-            OverlayRenderResult { input }
+            OverlayRenderResult {
+                input,
+                screen: None,
+            }
         }
         Overlay::Help { scroll } => {
             let lines = help::render(&state.keymap, inner_width, &state.theme);
             let hints = help::action_hints();
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -326,7 +334,7 @@ pub fn draw_screen(
                     scroll: *scroll,
                 },
                 &state.theme,
-            );
+            ));
             OverlayRenderResult::default()
         }
         Overlay::SessionPicker(picker) => {
@@ -334,7 +342,7 @@ pub fn draw_screen(
                 crate::sessions::render_picker(picker, inner_width, list_budget, &state.theme);
             let hints = crate::sessions::action_hints();
             let bottom = render_action_bar(&hints, true, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -346,22 +354,25 @@ pub fn draw_screen(
                     scroll: 0,
                 },
                 &state.theme,
-            );
+            ));
             let input = input_line.map(|(line, prefix_cols)| OverlayInputMetrics {
                 row: area.y + 2 + line as u16,
-                start_col: area.x + 1,
+                start_col: area.x,
                 inner_width,
                 prefix_cols,
                 masked: false,
             });
-            OverlayRenderResult { input }
+            OverlayRenderResult {
+                input,
+                screen: None,
+            }
         }
         Overlay::Plan(editor) => {
             let (lines, input_line) =
                 crate::plans::render(editor, inner_width, list_budget, &state.theme);
             let hints = crate::plans::action_hints(editor);
             let bottom = render_action_bar(&hints, true, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -373,21 +384,24 @@ pub fn draw_screen(
                     scroll: 0,
                 },
                 &state.theme,
-            );
+            ));
             let input = input_line.map(|(line, prefix_cols)| OverlayInputMetrics {
                 row: area.y + 2 + line as u16,
-                start_col: area.x + 1,
+                start_col: area.x,
                 inner_width,
                 prefix_cols,
                 masked: false,
             });
-            OverlayRenderResult { input }
+            OverlayRenderResult {
+                input,
+                screen: None,
+            }
         }
         Overlay::Btw(overlay) => {
             let lines = crate::btw::render(overlay, inner_width, &state.theme);
             let hints = crate::btw::action_hints();
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -399,7 +413,7 @@ pub fn draw_screen(
                     scroll: overlay.scroll,
                 },
                 &state.theme,
-            );
+            ));
             OverlayRenderResult::default()
         }
         Overlay::Context {
@@ -415,7 +429,7 @@ pub fn draw_screen(
             );
             let hints = crate::context::action_hints();
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -427,7 +441,7 @@ pub fn draw_screen(
                     scroll: *scroll,
                 },
                 &state.theme,
-            );
+            ));
             OverlayRenderResult::default()
         }
         Overlay::Diff { diff, scroll } => {
@@ -440,7 +454,7 @@ pub fn draw_screen(
             }
             let hints = crate::diff::action_hints();
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -452,7 +466,7 @@ pub fn draw_screen(
                     scroll: *scroll,
                 },
                 &state.theme,
-            );
+            ));
             OverlayRenderResult::default()
         }
         Overlay::TaskOutput {
@@ -473,7 +487,7 @@ pub fn draw_screen(
                 },
             ];
             let bottom = render_action_bar(&hints, false, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -485,7 +499,7 @@ pub fn draw_screen(
                     scroll: *scroll,
                 },
                 &state.theme,
-            );
+            ));
             OverlayRenderResult::default()
         }
         Overlay::Subtask(flow) => {
@@ -493,7 +507,7 @@ pub fn draw_screen(
                 crate::subtask::overlay_lines(flow, inner_width, list_budget, &state.theme);
             let hints = crate::subtask::action_hints(flow);
             let bottom = render_action_bar(&hints, true, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -505,22 +519,25 @@ pub fn draw_screen(
                     scroll: 0,
                 },
                 &state.theme,
-            );
+            ));
             let input = input_line.map(|(line, prefix_cols)| OverlayInputMetrics {
                 row: area.y + 2 + line as u16,
-                start_col: area.x + 1,
+                start_col: area.x,
                 inner_width,
                 prefix_cols,
                 masked: false,
             });
-            OverlayRenderResult { input }
+            OverlayRenderResult {
+                input,
+                screen: None,
+            }
         }
         Overlay::Workflow(flow) => {
             let (lines, input_line) =
                 crate::workflows::overlay_lines(flow, inner_width, list_budget, &state.theme);
             let hints = crate::workflows::action_hints(flow);
             let bottom = render_action_bar(&hints, true, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -532,22 +549,25 @@ pub fn draw_screen(
                     scroll: 0,
                 },
                 &state.theme,
-            );
+            ));
             let input = input_line.map(|(line, prefix_cols)| OverlayInputMetrics {
                 row: area.y + 2 + line as u16,
-                start_col: area.x + 1,
+                start_col: area.x,
                 inner_width,
                 prefix_cols,
                 masked: false,
             });
-            OverlayRenderResult { input }
+            OverlayRenderResult {
+                input,
+                screen: None,
+            }
         }
         Overlay::Research(flow) => {
             let (lines, input_line) =
                 crate::research::overlay_lines(flow, inner_width, &state.theme);
             let hints = crate::research::action_hints(flow);
             let bottom = render_action_bar(&hints, true, width, &state.theme);
-            render_screen(
+            screen_metrics = Some(render_screen_with_metrics(
                 frame,
                 area,
                 ScreenFrame {
@@ -559,21 +579,32 @@ pub fn draw_screen(
                     scroll: 0,
                 },
                 &state.theme,
-            );
+            ));
             let input = input_line.map(|(line, prefix_cols)| OverlayInputMetrics {
                 row: area.y + 2 + line as u16,
-                start_col: area.x + 1,
+                start_col: area.x,
                 inner_width,
                 prefix_cols,
                 masked: false,
             });
-            OverlayRenderResult { input }
+            OverlayRenderResult {
+                input,
+                screen: None,
+            }
         }
         _ => OverlayRenderResult::default(),
-    }
+    };
+    result.screen = screen_metrics;
+    result
 }
 
-pub fn draw_menu(frame: &mut Frame, menu: &composer::Menu, composer_area: Rect, state: &AppState) {
+pub fn draw_menu(
+    frame: &mut Frame,
+    menu: &composer::Menu,
+    composer_area: Rect,
+    state: &AppState,
+    hit_map: &mut HitMap,
+) {
     let max_rows = 8usize;
     let lines = selection_lines_windowed(&menu.selection, max_rows, &state.theme);
     if lines.is_empty() {
@@ -596,6 +627,14 @@ pub fn draw_menu(frame: &mut Frame, menu: &composer::Menu, composer_area: Rect, 
     }
     frame.render_widget(Clear, area);
     frame.render_widget(Paragraph::new(rendered).block(block), area);
+    hit_map.push_scroll_zone(area, ScrollZone::CompletionMenu);
+    let (start, window) = menu.selection.window(max_rows);
+    for row in 0..window.len() {
+        hit_map.push_target(
+            Rect::new(area.x, area.y.saturating_add(1 + row as u16), area.width, 1),
+            HitTarget::CompletionItem(start + row),
+        );
+    }
 }
 
 pub fn selection_lines(selection: &Selection, theme: &Theme) -> Vec<Line<'static>> {

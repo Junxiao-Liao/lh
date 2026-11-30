@@ -10,7 +10,7 @@ use crate::{
     app::state::AppState,
     theme::Theme,
     transcript::display_width,
-    ui::{Callout, CalloutTone, render_callout, truncate_ellipsis},
+    ui::{Callout, CalloutTone, HitMap, HitTarget, render_callout, truncate_ellipsis},
 };
 
 const QUICK_COMMANDS: &[(&str, &str)] = &[
@@ -23,7 +23,7 @@ const QUICK_COMMANDS: &[(&str, &str)] = &[
     ("?", "keys"),
 ];
 
-pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect) {
+pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mut HitMap) {
     if area.height == 0 || area.width == 0 {
         return;
     }
@@ -84,7 +84,51 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect) {
         ));
     }
 
+    register_quick_command_hits(area, width, hit_map);
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn register_quick_command_hits(area: Rect, width: usize, hit_map: &mut HitMap) {
+    let first_row = area.y.saturating_add(5);
+    if width < 58 {
+        for (index, (command, _)) in QUICK_COMMANDS.iter().enumerate() {
+            hit_map.push_target(
+                Rect::new(
+                    area.x.saturating_add(3),
+                    first_row.saturating_add(index as u16),
+                    display_width(command) as u16,
+                    1,
+                ),
+                HitTarget::WelcomeCommand(command),
+            );
+        }
+        return;
+    }
+    let split = QUICK_COMMANDS.len().div_ceil(2);
+    for (row, (command, description)) in QUICK_COMMANDS[..split].iter().enumerate() {
+        hit_map.push_target(
+            Rect::new(
+                area.x.saturating_add(3),
+                first_row.saturating_add(row as u16),
+                display_width(command) as u16,
+                1,
+            ),
+            HitTarget::WelcomeCommand(command),
+        );
+        if let Some((right_command, _)) = QUICK_COMMANDS[split..].get(row).copied() {
+            let left_pad = 22usize.saturating_sub(display_width(description)).max(3);
+            let right_col = 3 + 10 + display_width(description) + left_pad;
+            hit_map.push_target(
+                Rect::new(
+                    area.x.saturating_add(right_col as u16),
+                    first_row.saturating_add(row as u16),
+                    display_width(right_command) as u16,
+                    1,
+                ),
+                HitTarget::WelcomeCommand(right_command),
+            );
+        }
+    }
 }
 
 fn status_summary_line(
