@@ -26,6 +26,8 @@ pub enum HitTarget {
     StatusScrollBottom,
     WelcomeCommand(&'static str),
     TaskFooterRow(usize),
+    TasksFooterFocus,
+    MainKey(Key),
     CompletionItem(usize),
     TranscriptToggleBlock(usize),
     ToastDismiss,

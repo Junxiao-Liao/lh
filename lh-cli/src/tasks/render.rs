@@ -12,7 +12,7 @@ use crate::{
     ui::{
         KeyHint, PanelTone, box_lines,
         glyphs::{BACKGROUND, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, HAIRLINE, INFO, INTERRUPTED, OK, QUEUED, SPINNER_FRAMES},
-        render_action_bar, truncate_ellipsis,
+        render_action_bar_with_hits, RenderedActionBar, truncate_ellipsis,
     },
 };
 
@@ -75,6 +75,8 @@ fn render_task_row(
     let fixed_w = marker.width() + glyph.width() + 1 + tag_text.width() + 2 + state_w;
     let label_budget = width.saturating_sub(fixed_w).max(1);
     let fitted_label = truncate_ellipsis(label, label_budget);
+    let fitted_label_width = fitted_label.width();
+    let tag_width = tag_text.width();
 
     let mut spans = vec![
         Span::styled(marker, marker_style),
@@ -89,6 +91,21 @@ fn render_task_row(
         state_text.to_owned(),
         Style::default().fg(status_color(state, theme)),
     ));
+    let used_width = marker.width()
+        + glyph.width()
+        + 1
+        + tag_width
+        + fitted_label_width
+        + 2
+        + state_w;
+    let padding = width.saturating_sub(used_width);
+    if padding > 0 {
+        spans.push(Span::styled(" ".repeat(padding), if selected {
+            Style::default().bg(theme.row_focus_bg)
+        } else {
+            Style::default()
+        }));
+    }
     if selected && theme.row_focus_bg != ratatui::style::Color::Reset {
         for span in &mut spans {
             span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
@@ -102,6 +119,7 @@ pub struct RenderedFooter {
     pub rows: Vec<(usize, usize)>,
     pub offset: usize,
     pub total_items: usize,
+    pub action_bar: Option<RenderedActionBar>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -185,7 +203,7 @@ pub fn footer_lines(
     } else {
         format!(" {} ", t!(HEADER, count = len))
     };
-    let cue = if !footer.focused && len > 0 && width >= 8 { " ↓" } else { "" };
+    let cue = if !footer.focused && len > 0 && width >= 10 { " ↓ tasks" } else { "" };
     let cue_width = UnicodeWidthStr::width(cue);
     let title_width = UnicodeWidthStr::width(title.as_str());
     let title_budget = width.saturating_sub(cue_width + 2).max(1);
@@ -224,13 +242,22 @@ pub fn footer_lines(
                 label: "return",
             },
         ];
-        visible.push(render_action_bar(&hints, false, width, theme));
+        let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+        visible.push(action_bar.line.clone());
+        return RenderedFooter {
+            lines: visible,
+            rows,
+            offset: start,
+            total_items: len,
+            action_bar: Some(action_bar),
+        };
     }
     RenderedFooter {
         lines: visible,
         rows,
         offset: start,
         total_items: len,
+        action_bar: None,
     }
 }
 

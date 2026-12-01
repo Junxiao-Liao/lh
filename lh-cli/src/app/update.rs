@@ -1180,6 +1180,14 @@ fn handle_mouse_click(state: &mut AppState, target: HitTarget, is_double: bool) 
             });
             effect.into_iter().collect()
         }
+        HitTarget::TasksFooterFocus => {
+            let count = state.active_session().map(footer_count).unwrap_or(0);
+            if count > 0 {
+                state.footer.enter(count);
+            }
+            Vec::new()
+        }
+        HitTarget::MainKey(key) => handle_composer(state, key),
         HitTarget::CompletionItem(index) => {
             if let Some(menu) = state.active_session_mut().and_then(|session| session.menu.as_mut()) {
                 menu.select_position(index);
@@ -1211,7 +1219,17 @@ fn handle_mouse_scroll(state: &mut AppState, zone: Option<ScrollZone>, up: bool)
                 }
             }
         }
-        Some(ScrollZone::TasksFooter) => {}
+        Some(ScrollZone::TasksFooter) => {
+            let len = state.active_session().map(footer_count).unwrap_or(0);
+            if len > 0 {
+                let current = state.footer.scroll_offset.unwrap_or(0);
+                state.footer.scroll_offset = Some(if up {
+                    current.saturating_sub(3)
+                } else {
+                    current.saturating_add(3).min(len.saturating_sub(1))
+                });
+            }
+        }
         Some(ScrollZone::Transcript) => {
             if let Some(session) = state.active_session_mut() {
                 if up {
@@ -1584,6 +1602,12 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
         return execute_command(state, "tree", "");
     }
     state.last_empty_esc_ms = Some(now);
+    if state
+        .active_session()
+        .is_some_and(|session| !session.transcript.is_empty())
+    {
+        state.set_toast(t!("app.esc_rewind_hint"), ToastKind::Info);
+    }
     Vec::new()
 }
 

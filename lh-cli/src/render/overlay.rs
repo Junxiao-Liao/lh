@@ -838,7 +838,7 @@ pub fn draw_menu(
     if total == 0 {
         return;
     }
-    let available_rows = composer_area.y.saturating_sub(2) as usize;
+    let available_rows = composer_area.y.saturating_sub(3) as usize;
     let max_rows = available_rows.min(8);
     if max_rows == 0 {
         return;
@@ -850,11 +850,11 @@ pub fn draw_menu(
     if window.is_empty() {
         return;
     }
-    let width = composer_area.width.min(64);
+    let width = composer_area.width.min(if menu.kind == composer::MenuKind::Commands { 76 } else { 64 });
     if width < 4 {
         return;
     }
-    let height = window.len() as u16 + 2;
+    let height = window.len() as u16 + 3;
     if composer_area.y < height {
         return;
     }
@@ -915,10 +915,23 @@ pub fn draw_menu(
             } else {
                 Style::default().fg(state.theme.text)
             };
-            let mut spans = vec![
-                Span::styled(marker, marker_style),
-                Span::styled(truncate_ellipsis(label, text_width), label_style),
-            ];
+            let mut spans = vec![Span::styled(marker, marker_style)];
+            if menu.kind == composer::MenuKind::Commands && content.width >= 52 {
+                let label_width = 24usize;
+                let fitted_label = truncate_ellipsis(label, label_width);
+                let label_columns = display_width(&fitted_label);
+                spans.push(Span::styled(fitted_label, label_style));
+                spans.push(Span::raw(" ".repeat(label_width.saturating_sub(label_columns) + 2)));
+                if let Some(description) = command_completion_description(label) {
+                    let remaining = text_width.saturating_sub(label_width + 2);
+                    spans.push(Span::styled(
+                        truncate_ellipsis(&description, remaining),
+                        Style::default().fg(state.theme.text_faint),
+                    ));
+                }
+            } else {
+                spans.push(Span::styled(truncate_ellipsis(label, text_width), label_style));
+            }
             if is_focused && state.theme.row_focus_bg != Color::Reset {
                 for span in &mut spans {
                     span.style = span.style.bg(state.theme.row_focus_bg);
@@ -927,7 +940,16 @@ pub fn draw_menu(
             Line::from(spans)
         })
         .collect();
-    frame.render_widget(Paragraph::new(lines), content);
+    let rows_area = Rect::new(content.x, content.y, content.width, content.height.saturating_sub(1));
+    frame.render_widget(Paragraph::new(lines), rows_area);
+    let hint = rust_i18n::t!("menu.completion_hint").to_string();
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(
+            format!("{}{}", glyphs::EMPTY_GUTTER, hint),
+            Style::default().fg(state.theme.text_faint),
+        ))),
+        Rect::new(content.x, content.bottom().saturating_sub(1), content.width, 1),
+    );
 
     hit_map.push_scroll_zone(area, ScrollZone::CompletionMenu);
     for row in 0..window.len() {
@@ -961,6 +983,11 @@ pub fn draw_menu(
             );
         }
     }
+}
+
+fn command_completion_description(label: &str) -> Option<String> {
+    let name = label.strip_prefix('/')?.split_whitespace().next()?;
+    crate::commands::find(name).map(|command| rust_i18n::t!(command.description_key).to_string())
 }
 
 pub fn selection_lines(selection: &Selection, theme: &Theme) -> Vec<Line<'static>> {

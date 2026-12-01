@@ -505,6 +505,11 @@ fn typing_reaches_the_composer() {
     pty.write("hello world").unwrap();
     let output = wait_for_visible(&mut pty, "hello");
     assert!(output.contains("helloworld"), "typed text echoes: {output:?}");
+    pty.write("\x15").unwrap();
+    pty.write("/").unwrap();
+    let menu = wait_for(&mut pty, "tab complete");
+    assert!(menu.contains("search and select the session model"), "command menu shows descriptions: {menu:?}");
+    assert!(menu.contains("enter run"), "command menu shows action hints: {menu:?}");
 }
 
 #[test]

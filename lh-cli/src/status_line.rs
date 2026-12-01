@@ -4,6 +4,8 @@ use ratatui::{
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
+use rust_i18n::t;
+
 use crate::{theme::Theme, ui::{HitTarget, glyphs::SKIP}};
 
 const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -173,10 +175,14 @@ fn build_left_segments(
     if info.running {
         let frame = SPINNER[(info.tick as usize) % SPINNER.len()];
         segments.push(Segment::single(
-            format!("{frame} {}", format_elapsed(info.elapsed_ms)),
+            format!("{frame} {} {}", t!("status.running"), format_elapsed(info.elapsed_ms)),
             Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
+        ));
+        segments.push(Segment::single(
+            t!("status.esc_stop").to_string(),
+            Style::default().fg(theme.text_muted),
         ));
     }
 
