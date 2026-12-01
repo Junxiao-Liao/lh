@@ -87,14 +87,15 @@ jobs:
           fi
           if git ls-remote --exit-code --heads origin main >/dev/null 2>&1; then
             git fetch origin main
-            git checkout -B lh-main-version origin/main
-            main_current="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+            main_current="$(git show origin/main:Cargo.toml | sed -n 's/^version = "\([^"]*\)"/\1/p' | head -n 1)"
             if [ "$main_current" != "$tag" ]; then
-              sed -i "0,/^version = /s/^version = .*/version = \"$tag\"/" Cargo.toml
-              bump_lock "$tag"
-              git add Cargo.toml Cargo.lock
-              git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: bump version to $tag [skip ci]"
-              git push origin lh-main-version:main
+              if git merge-base --is-ancestor origin/main "$release_sha"; then
+                if ! git push origin "$release_sha:refs/heads/main"; then
+                  echo "::warning::main moved while the release was preparing; main was not advanced to $tag"
+                fi
+              else
+                echo "::warning::main is not an ancestor of ${GITHUB_REF_NAME}; main was not advanced to $tag"
+              fi
             fi
           fi
           echo "release_sha=$release_sha" >> "$GITHUB_OUTPUT"
