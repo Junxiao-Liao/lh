@@ -4,6 +4,7 @@ pub enum Key {
     Ctrl(char),
     Alt(char),
     Enter,
+    CtrlEnter,
     ShiftEnter,
     AltEnter,
     Esc,

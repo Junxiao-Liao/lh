@@ -40,7 +40,7 @@ fn auto() -> Theme {
         surface_raised: Color::Reset,
         border: Color::DarkGray,
         border_focus: Color::Cyan,
-        row_focus_bg: Color::Indexed(236),
+        row_focus_bg: Color::Indexed(238),
         pill_active_bg: Color::Cyan,
         pill_active_fg: Color::Black,
         scrollbar_track: Color::DarkGray,

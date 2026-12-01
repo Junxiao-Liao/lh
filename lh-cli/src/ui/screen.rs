@@ -111,13 +111,23 @@ pub fn render_screen_with_metrics_drag(
 
     let bottom_y = area.y + area.height - 1;
     let bottom_rule_y = bottom_y - 1;
-    render_hairline_row(frame, Rect::new(area.x, bottom_rule_y, area.width, 1), theme);
+    render_hairline_row(
+        frame,
+        Rect::new(area.x, bottom_rule_y, area.width, 1),
+        theme,
+    );
     frame.render_widget(
         Paragraph::new(screen.bottom_line),
         Rect::new(area.x, bottom_y, area.width, 1),
     );
 
-    let middle_area = Rect::new(area.x, area.y + 2, area.width, area.height - 4);
+    let breathing = u16::from(area.height >= 18);
+    let middle_area = Rect::new(
+        area.x,
+        area.y + 2 + breathing,
+        area.width,
+        area.height.saturating_sub(4 + breathing),
+    );
     let scrollbar = render_middle_with_callout(
         frame,
         middle_area,
@@ -188,7 +198,10 @@ pub fn render_dock_with_pinned(
     let bottom_row_y = area.y + area.height - 1;
     if area.height >= 2 {
         let title_line = compose_title_row(title_left, title_right, area.width as usize);
-        frame.render_widget(Paragraph::new(title_line), Rect::new(area.x, title_row_y, area.width, 1));
+        frame.render_widget(
+            Paragraph::new(title_line),
+            Rect::new(area.x, title_row_y, area.width, 1),
+        );
     }
     if area.height >= 2 {
         render_hairline_row(frame, Rect::new(area.x, bottom_row_y, area.width, 1), theme);
@@ -323,7 +336,11 @@ pub fn render_dock_with_metrics(
         Paragraph::new(bottom_line),
         Rect::new(area.x, action_y, area.width, 1),
     );
-    render_hairline_row(frame, Rect::new(area.x, bottom_rule_y, area.width, 1), theme);
+    render_hairline_row(
+        frame,
+        Rect::new(area.x, bottom_rule_y, area.width, 1),
+        theme,
+    );
 
     let middle_area = Rect::new(area.x, area.y + 2, area.width, area.height - 4);
     let scrollbar = render_middle_with_callout(
@@ -587,7 +604,10 @@ fn render_middle_with_callout(
     if let Some(offset) = callout_start_offset {
         let available = middle_height.saturating_sub(offset);
         if available > 0 && !callout_lines.is_empty() {
-            let shown = callout_lines.into_iter().take(available).collect::<Vec<_>>();
+            let shown = callout_lines
+                .into_iter()
+                .take(available)
+                .collect::<Vec<_>>();
             let count = shown.len() as u16;
             frame.render_widget(
                 Paragraph::new(shown),

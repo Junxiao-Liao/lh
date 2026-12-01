@@ -58,11 +58,13 @@ pub fn render_action_bar_with_hits(
     let mut left_width = display_width(EMPTY_GUTTER);
     let right_limit = width.saturating_sub(1).max(1);
 
-    for (index, hint) in hints.iter().take(4).enumerate() {
+    let mut truncated = false;
+    for (index, hint) in hints.iter().enumerate() {
         let sep = if index == 0 { "" } else { "   " };
         let pair_width =
             display_width(sep) + display_width(hint.key) + 1 + display_width(hint.label);
         if index > 0 && left_width + pair_width > right_limit {
+            truncated = true;
             break;
         }
         if !sep.is_empty() {
@@ -91,6 +93,7 @@ pub fn render_action_bar_with_hits(
             }
             hint_ranges.push((column16(start), column16(end), index));
             left_width = end;
+            truncated = true;
             break;
         }
         let start = left_width + display_width(sep);
@@ -99,6 +102,11 @@ pub fn render_action_bar_with_hits(
         spans.push(Span::styled(hint.label.to_owned(), label_style));
         left_width += pair_width;
         hint_ranges.push((column16(start), column16(left_width), index));
+    }
+
+    if truncated && left_width + 2 <= right_limit {
+        spans.push(Span::styled(" …", shortcut_label_style));
+        left_width += 2;
     }
 
     let mut help_range = None;
@@ -134,6 +142,8 @@ fn key_hint_terminal_key(key: &str) -> Option<Key> {
         "ctrl+u" => Some(Key::Ctrl('u')),
         "ctrl+s" => Some(Key::Ctrl('s')),
         "ctrl+k" => Some(Key::Ctrl('k')),
+        "ctrl+r" => Some(Key::Ctrl('r')),
+        "ctrl+enter" => Some(Key::CtrlEnter),
         "/" => Some(Key::Char('/')),
         "?" => Some(Key::Char('?')),
         "a" => Some(Key::Char('a')),
@@ -155,19 +165,67 @@ pub fn register_action_bar_keys(
         return;
     }
     for (start, end, index) in &action_bar.hint_ranges {
-        if let Some(key) = hints
-            .get(*index)
-            .and_then(|hint| key_hint_terminal_key(hint.key))
-        {
-            hit_map.push_target(
-                Rect::new(
-                    area.x.saturating_add(*start),
-                    row,
-                    end.saturating_sub(*start),
-                    1,
-                ),
-                HitTarget::OverlayKey(key),
-            );
+        let Some(hint) = hints.get(*index) else {
+            continue;
+        };
+        let width = end.saturating_sub(*start);
+        if width == 0 {
+            continue;
+        }
+        let base_x = area.x.saturating_add(*start);
+        match hint.key {
+            "↑↓" => {
+                let half = width / 2;
+                hit_map.push_target(
+                    Rect::new(base_x, row, half.max(1), 1),
+                    HitTarget::OverlayKey(Key::Up),
+                );
+                hit_map.push_target(
+                    Rect::new(
+                        base_x.saturating_add(half),
+                        row,
+                        width.saturating_sub(half).max(1),
+                        1,
+                    ),
+                    HitTarget::OverlayKey(Key::Down),
+                );
+            }
+            "←→" => {
+                let half = width / 2;
+                hit_map.push_target(
+                    Rect::new(base_x, row, half.max(1), 1),
+                    HitTarget::OverlayKey(Key::Left),
+                );
+                hit_map.push_target(
+                    Rect::new(
+                        base_x.saturating_add(half),
+                        row,
+                        width.saturating_sub(half).max(1),
+                        1,
+                    ),
+                    HitTarget::OverlayKey(Key::Right),
+                );
+            }
+            "←→/↑↓" => {
+                let quarter = width / 4;
+                for (offset, key) in [
+                    (0, Key::Left),
+                    (quarter, Key::Right),
+                    (quarter * 2, Key::Up),
+                    (quarter * 3, Key::Down),
+                ] {
+                    hit_map.push_target(
+                        Rect::new(base_x.saturating_add(offset), row, quarter.max(1), 1),
+                        HitTarget::OverlayKey(key),
+                    );
+                }
+            }
+            _ => {
+                if let Some(key) = key_hint_terminal_key(hint.key) {
+                    hit_map
+                        .push_target(Rect::new(base_x, row, width, 1), HitTarget::OverlayKey(key));
+                }
+            }
         }
     }
     if let Some((start, end)) = action_bar.help_range {

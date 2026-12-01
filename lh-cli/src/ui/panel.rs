@@ -9,7 +9,9 @@ use unicode_width::UnicodeWidthChar;
 
 use super::{
     glyphs::{
-        BOX_BOTTOM_LEFT, BOX_BOTTOM_RIGHT, BOX_TOP_LEFT, BOX_TOP_RIGHT, BOX_VERTICAL, HAIRLINE,
+        BOX_BOTTOM_LEFT, BOX_BOTTOM_RIGHT, BOX_HORIZONTAL, BOX_TOP_LEFT, BOX_TOP_RIGHT,
+        BOX_VERTICAL, THICK_BOTTOM_LEFT, THICK_BOTTOM_RIGHT, THICK_HORIZONTAL, THICK_TOP_LEFT,
+        THICK_TOP_RIGHT, THICK_VERTICAL,
     },
     screen::truncate_ellipsis,
 };
@@ -32,12 +34,7 @@ pub struct PanelSpec<'a> {
     pub fill_bg: Option<Color>,
 }
 
-pub fn render_panel(
-    frame: &mut Frame,
-    area: Rect,
-    spec: &PanelSpec<'_>,
-    theme: &Theme,
-) -> Rect {
+pub fn render_panel(frame: &mut Frame, area: Rect, spec: &PanelSpec<'_>, theme: &Theme) -> Rect {
     let border_color = if spec.focused {
         theme.border_focus
     } else {
@@ -50,20 +47,34 @@ pub fn render_panel(
     } else {
         Style::default().fg(border_color)
     };
+    let border_type = if spec.focused {
+        BorderType::Thick
+    } else {
+        BorderType::Rounded
+    };
     let mut block = Block::bordered()
-        .border_type(BorderType::Rounded)
+        .border_type(border_type)
         .border_style(border_style);
     if let Some(fill) = spec.fill_bg {
         block = block.style(Style::default().bg(fill));
     }
     if let Some(title) = spec.title.filter(|title| !title.is_empty()) {
-        let color = tone_color(spec.tone, theme).unwrap_or(theme.title);
+        let color = if spec.focused {
+            tone_color(spec.tone, theme).unwrap_or(theme.title)
+        } else {
+            tone_color(spec.tone, theme).unwrap_or(theme.text_muted)
+        };
         block = block.title(Line::from(Span::styled(
             title.to_owned(),
             Style::default().fg(color).add_modifier(Modifier::BOLD),
         )));
     }
-    if let Some(badge) = spec.badge.filter(|badge| !badge.is_empty()) {
+    let active_badge = if spec.focused && spec.badge.is_none() {
+        Some("● active")
+    } else {
+        spec.badge
+    };
+    if let Some(badge) = active_badge.filter(|badge| !badge.is_empty()) {
         block = block.title(
             Line::from(Span::styled(
                 badge.to_owned(),
@@ -86,7 +97,12 @@ pub fn render_section_box(
 ) -> (Rect, Option<Rect>) {
     let inner = render_panel(frame, area, spec, theme);
     if reserve_scrollbar && inner.width > 0 {
-        let content = Rect::new(inner.x, inner.y, inner.width.saturating_sub(1), inner.height);
+        let content = Rect::new(
+            inner.x,
+            inner.y,
+            inner.width.saturating_sub(1),
+            inner.height,
+        );
         let scrollbar = Rect::new(inner.x + inner.width - 1, inner.y, 1, inner.height);
         (content, Some(scrollbar))
     } else {
@@ -111,28 +127,65 @@ pub fn box_lines(
     } else {
         tone_color(tone, theme).unwrap_or(theme.border)
     };
-    let border_style = Style::default().fg(border_color);
+    let border_style = if focused {
+        Style::default()
+            .fg(border_color)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(border_color)
+    };
+    let (top_left, top_right, bottom_left, bottom_right, vertical, horizontal) = if focused {
+        (
+            THICK_TOP_LEFT,
+            THICK_TOP_RIGHT,
+            THICK_BOTTOM_LEFT,
+            THICK_BOTTOM_RIGHT,
+            THICK_VERTICAL,
+            THICK_HORIZONTAL,
+        )
+    } else {
+        (
+            BOX_TOP_LEFT,
+            BOX_TOP_RIGHT,
+            BOX_BOTTOM_LEFT,
+            BOX_BOTTOM_RIGHT,
+            BOX_VERTICAL,
+            BOX_HORIZONTAL,
+        )
+    };
     if width < 4 {
         let mut output = vec![Line::from(Span::styled(
-            narrow_horizontal(width, BOX_TOP_LEFT, BOX_TOP_RIGHT),
+            narrow_horizontal(width, top_left, top_right, horizontal),
             border_style,
         ))];
         for _ in &lines {
-            output.push(Line::from(Span::styled(narrow_vertical(width), border_style)));
+            output.push(Line::from(Span::styled(
+                narrow_vertical(width, vertical),
+                border_style,
+            )));
         }
         output.push(Line::from(Span::styled(
-            narrow_horizontal(width, BOX_BOTTOM_LEFT, BOX_BOTTOM_RIGHT),
+            narrow_horizontal(width, bottom_left, bottom_right, horizontal),
             border_style,
         )));
         return output;
     }
 
     let inner_width = width - 2;
-    let title_color = tone_color(tone, theme).unwrap_or(theme.title);
+    let title_color = if focused {
+        tone_color(tone, theme).unwrap_or(theme.title)
+    } else {
+        tone_color(tone, theme).unwrap_or(theme.text_muted)
+    };
     let title_text = title
         .filter(|title| !title.is_empty())
         .map(|title| format!(" {title} "));
-    let badge_text = badge
+    let active_badge = if focused && badge.is_none() {
+        Some("● active")
+    } else {
+        badge
+    };
+    let badge_text = active_badge
         .filter(|badge| !badge.is_empty())
         .map(|badge| format!(" {badge} "));
     let (title_text, badge_text) = fit_top_labels(title_text, badge_text, inner_width);
@@ -140,11 +193,12 @@ pub fn box_lines(
     let badge_width = badge_text.as_deref().map(display_width).unwrap_or(0);
     let title_edge = usize::from(title_width > 0);
     let badge_edge = usize::from(badge_width > 0);
-    let filler_width = inner_width.saturating_sub(title_width + badge_width + title_edge + badge_edge);
+    let filler_width =
+        inner_width.saturating_sub(title_width + badge_width + title_edge + badge_edge);
 
-    let mut top_spans = vec![Span::styled(BOX_TOP_LEFT, border_style)];
+    let mut top_spans = vec![Span::styled(top_left, border_style)];
     if title_width > 0 {
-        top_spans.push(Span::styled(HAIRLINE, border_style));
+        top_spans.push(Span::styled(horizontal, border_style));
         top_spans.push(Span::styled(
             title_text.unwrap_or_default(),
             Style::default()
@@ -152,15 +206,15 @@ pub fn box_lines(
                 .add_modifier(Modifier::BOLD),
         ));
     }
-    top_spans.push(Span::styled(HAIRLINE.repeat(filler_width), border_style));
+    top_spans.push(Span::styled(horizontal.repeat(filler_width), border_style));
     if badge_width > 0 {
         top_spans.push(Span::styled(
             badge_text.unwrap_or_default(),
             Style::default().fg(theme.accent_secondary),
         ));
-        top_spans.push(Span::styled(HAIRLINE, border_style));
+        top_spans.push(Span::styled(horizontal, border_style));
     }
-    top_spans.push(Span::styled(BOX_TOP_RIGHT, border_style));
+    top_spans.push(Span::styled(top_right, border_style));
 
     let content_width = width - 4;
     let mut output = vec![exact_line(top_spans, width, border_style)];
@@ -170,36 +224,38 @@ pub fn box_lines(
             .iter()
             .map(|span| display_width(span.content.as_ref()))
             .sum();
-        let mut spans = vec![
-            Span::styled(BOX_VERTICAL, border_style),
-            Span::raw(" "),
-        ];
+        let mut spans = vec![Span::styled(vertical, border_style), Span::raw(" ")];
         spans.extend(clipped);
-        spans.push(Span::raw(" ".repeat(content_width.saturating_sub(used) + 1)));
-        spans.push(Span::styled(BOX_VERTICAL, border_style));
+        spans.push(Span::raw(
+            " ".repeat(content_width.saturating_sub(used) + 1),
+        ));
+        spans.push(Span::styled(vertical, border_style));
         output.push(Line::from(spans));
     }
     output.push(Line::from(vec![
-        Span::styled(BOX_BOTTOM_LEFT, border_style),
-        Span::styled(HAIRLINE.repeat(width.saturating_sub(2)), border_style),
-        Span::styled(BOX_BOTTOM_RIGHT, border_style),
+        Span::styled(bottom_left, border_style),
+        Span::styled(horizontal.repeat(width.saturating_sub(2)), border_style),
+        Span::styled(bottom_right, border_style),
     ]));
     output
 }
 
-fn narrow_horizontal(width: usize, left: &str, right: &str) -> String {
+fn narrow_horizontal(width: usize, left: &str, right: &str, horizontal: &str) -> String {
     if width == 1 {
         left.to_owned()
     } else {
-        format!("{left}{}{right}", HAIRLINE.repeat(width.saturating_sub(2)))
+        format!(
+            "{left}{}{right}",
+            horizontal.repeat(width.saturating_sub(2))
+        )
     }
 }
 
-fn narrow_vertical(width: usize) -> String {
+fn narrow_vertical(width: usize, vertical: &str) -> String {
     match width {
-        1 => BOX_VERTICAL.to_owned(),
-        2 => format!("{BOX_VERTICAL}{BOX_VERTICAL}"),
-        _ => format!("{BOX_VERTICAL} {BOX_VERTICAL}"),
+        1 => vertical.to_owned(),
+        2 => format!("{vertical}{vertical}"),
+        _ => format!("{vertical} {vertical}"),
     }
 }
 
@@ -242,11 +298,7 @@ fn fit_top_labels(
     (Some(title), Some(badge))
 }
 
-fn exact_line(
-    spans: Vec<Span<'static>>,
-    width: usize,
-    padding_style: Style,
-) -> Line<'static> {
+fn exact_line(spans: Vec<Span<'static>>, width: usize, padding_style: Style) -> Line<'static> {
     let used: usize = spans
         .iter()
         .map(|span| display_width(span.content.as_ref()))

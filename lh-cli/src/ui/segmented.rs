@@ -56,11 +56,13 @@ pub fn render_segmented_with_hits(
             column += display_width(&text);
             spans.push(Span::styled(text, style));
         } else {
-            column += display_width(option);
-            spans.push(Span::styled(
-                (*option).to_owned(),
-                Style::default().fg(theme.text_muted),
-            ));
+            let text = if focused {
+                (*option).to_owned()
+            } else {
+                format!("[{option}]")
+            };
+            column += display_width(&text);
+            spans.push(Span::styled(text, Style::default().fg(theme.text_muted)));
         }
         ranges.push((start, column, index));
     }

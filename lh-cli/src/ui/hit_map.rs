@@ -63,6 +63,11 @@ pub enum HitTarget {
     ResearchRow(usize),
     HelpCommand(String),
     OverlayKey(Key),
+    FormField(usize),
+    FormChoiceOption { field: usize, option: usize },
+    FormToggleOption { field: usize, option: usize },
+    FormSubmit,
+    FormCancel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,10 +161,7 @@ impl HitMap {
             .map(|(zone, metrics, viewport)| (*zone, *metrics, *viewport))
     }
 
-    pub fn scrollbar_for_zone(
-        &self,
-        zone: ScrollbarZone,
-    ) -> Option<(ScrollbarMetrics, usize)> {
+    pub fn scrollbar_for_zone(&self, zone: ScrollbarZone) -> Option<(ScrollbarMetrics, usize)> {
         self.scrollbars
             .iter()
             .rev()

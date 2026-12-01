@@ -1,5 +1,5 @@
-pub const FOCUS: &str = "›";
-pub const FOCUS_GUTTER: &str = "› ";
+pub const FOCUS: &str = "▶";
+pub const FOCUS_GUTTER: &str = "▶ ";
 pub const EMPTY_GUTTER: &str = "  ";
 pub const CRUMB_SEP: &str = " › ";
 
@@ -27,6 +27,13 @@ pub const BOX_TOP_RIGHT: &str = "╮";
 pub const BOX_BOTTOM_LEFT: &str = "╰";
 pub const BOX_BOTTOM_RIGHT: &str = "╯";
 pub const BOX_VERTICAL: &str = "│";
+pub const BOX_HORIZONTAL: &str = "─";
+pub const THICK_TOP_LEFT: &str = "┏";
+pub const THICK_TOP_RIGHT: &str = "┓";
+pub const THICK_BOTTOM_LEFT: &str = "┗";
+pub const THICK_BOTTOM_RIGHT: &str = "┛";
+pub const THICK_VERTICAL: &str = "┃";
+pub const THICK_HORIZONTAL: &str = "━";
 
 pub const COLLAPSED: &str = "▸ ";
 pub const EXPANDED: &str = "▾ ";

@@ -69,6 +69,7 @@ fn apply_modifiers(base: Key, ctrl: bool, alt: bool, shift: bool) -> Key {
                 Key::Char(character)
             }
         }
+        Key::Enter if ctrl => Key::CtrlEnter,
         Key::Enter if alt => Key::AltEnter,
         Key::Enter if shift => Key::ShiftEnter,
         Key::Tab if shift => Key::BackTab,
@@ -95,6 +96,7 @@ pub fn format(key: Key) -> String {
         Key::Ctrl(character) => format!("ctrl+{character}"),
         Key::Alt(character) => format!("alt+{character}"),
         Key::Enter => "enter".to_owned(),
+        Key::CtrlEnter => "ctrl+enter".to_owned(),
         Key::ShiftEnter => "shift+enter".to_owned(),
         Key::AltEnter => "alt+enter".to_owned(),
         Key::Esc => "esc".to_owned(),

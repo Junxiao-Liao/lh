@@ -38,10 +38,8 @@ pub fn apply_hover_highlight(
     for row in row_from..=row_to {
         for col in col_from..=col_to {
             if let Some(cell) = buffer.cell_mut((col, row)) {
-                if theme.row_focus_bg != Color::Reset {
-                    cell.set_bg(theme.row_focus_bg);
-                } else {
-                    cell.modifier.insert(Modifier::REVERSED);
+                if theme.surface_raised != Color::Reset {
+                    cell.set_bg(theme.surface_raised);
                 }
                 cell.modifier.insert(Modifier::UNDERLINED);
             }
