@@ -214,7 +214,11 @@ fn draw_provider_select(
         .message
         .as_ref()
         .filter(|_| area.height.saturating_sub(search_height) >= 7)
-        .map(|_| 3)
+        .map(|message| {
+            (wrap_line(message, area.width.saturating_sub(4) as usize).len() + 2)
+                .min(5)
+                .min(area.height.saturating_sub(search_height + 3) as usize) as u16
+        })
         .unwrap_or(0);
     if notice_height > 0
         && let Some(message) = &flow.message
@@ -246,7 +250,7 @@ fn draw_provider_select(
         &PanelSpec {
             title: Some(&tr(strings::PROVIDERS_TITLE)),
             badge: None,
-            focused: true,
+            focused: false,
             tone: PanelTone::Default,
             fill_bg: Some(theme.surface_raised),
         },

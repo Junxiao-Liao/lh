@@ -19,6 +19,7 @@ pub struct ResearchFlow {
     pub stage: ResearchStage,
     pub message: Option<String>,
     pub scroll_offset: Option<usize>,
+    pub web_tools_available: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,12 +46,14 @@ impl ResearchFlow {
                 },
                 message: None,
                 scroll_offset: None,
+                web_tools_available: true,
             };
         }
         Self {
             stage: select_depth_stage(),
             message: None,
             scroll_offset: None,
+            web_tools_available: true,
         }
     }
 

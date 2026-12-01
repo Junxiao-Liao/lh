@@ -156,6 +156,10 @@ impl ExtensionSetupFlow {
         }
     }
 
+    pub fn open_external_agent(&mut self) {
+        self.stage = ExtensionSetupStage::ExternalAgent(Box::new(external_agent_dialog()));
+    }
+
     fn open_selected(&mut self) -> ExtensionSetupOutcome {
         match self.selection.selected_index().unwrap_or(0) {
             0 => {
@@ -163,7 +167,7 @@ impl ExtensionSetupFlow {
                 ExtensionSetupOutcome::None
             }
             1 => {
-                self.stage = ExtensionSetupStage::ExternalAgent(Box::new(external_agent_dialog()));
+                self.open_external_agent();
                 ExtensionSetupOutcome::None
             }
             2 => {

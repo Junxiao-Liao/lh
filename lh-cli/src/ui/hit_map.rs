@@ -2,7 +2,7 @@ use ratatui::layout::Rect;
 
 use crate::terminal::Key;
 
-use super::{NavButton, ScrollbarMetrics};
+use super::ScrollbarMetrics;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OverlayInputMetrics {
@@ -33,7 +33,6 @@ pub enum HitTarget {
     ToastDismiss,
     ActionHint(usize),
     HelpShortcut,
-    NavButton(NavButton),
     ChipOption { group: usize, index: usize },
     SegmentedOption { group: usize, index: usize },
     InlineInput(OverlayInputMetrics),
@@ -44,6 +43,8 @@ pub enum HitTarget {
     ModelEffortOption(usize),
     OnboardingStep(usize),
     OnboardingRow(usize),
+    OnboardingQuitStay,
+    OnboardingQuitExit,
     ExtensionSetupRow(usize),
     ConfigRailPage(usize),
     ConfigScope(usize),

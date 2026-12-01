@@ -31,3 +31,4 @@ pub(super) const ROLE_RESULT: &str = "tree.role_result";
 pub(super) const ROLE_TASK: &str = "tree.role_task";
 pub(super) const ROLE_COMPACTION: &str = "tree.role_compaction";
 pub(super) const ROLE_TURN: &str = "tree.role_turn";
+pub(super) const UNAVAILABLE_BANNER: &str = "tree.unavailable_banner";

@@ -20,7 +20,7 @@ use crate::{
     onboarding::{OnboardingStep, SetupFocus, edit_modes, permission_modes},
     terminal::{Key, MouseAction},
     tree::RewindAction,
-    ui::{HitTarget, NavButton},
+    ui::HitTarget,
 };
 
 
@@ -169,7 +169,11 @@ pub fn set_overlay_list_scroll(state: &mut AppState, offset: usize) {
 
 pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: bool) -> Vec<Effect> {
     if matches!(&state.overlay, Some(Overlay::Onboarding(flow)) if flow.confirm_quit) {
-        return Vec::new();
+        return match target {
+            HitTarget::OnboardingQuitStay => handle_overlay(state, Key::Esc),
+            HitTarget::OnboardingQuitExit => handle_overlay(state, Key::Enter),
+            _ => Vec::new(),
+        };
     }
     let mut activate = is_double;
     match target {
@@ -184,21 +188,6 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
                 session.menu = None;
             }
             return Vec::new();
-        }
-        HitTarget::NavButton(button) => {
-            if let Some(Overlay::Onboarding(flow)) = &mut state.overlay {
-                if let Some(picker) = &mut flow.model_picker {
-                    picker.numeric_mode = false;
-                }
-                flow.focus = SetupFocus::Nav(button);
-                return handle_overlay(state, Key::Enter);
-            }
-            return match button {
-                NavButton::Back => handle_overlay(state, Key::Esc),
-                NavButton::Next | NavButton::Finish | NavButton::Skip => {
-                    handle_overlay(state, Key::Enter)
-                }
-            };
         }
         HitTarget::ApprovalChoice(index) => {
             if let Some(Overlay::Approval { view, .. }) = &mut state.overlay {
@@ -261,6 +250,15 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
                 && matches!(state.overlay, Some(Overlay::Onboarding(_)))
                 && let Some(Overlay::Onboarding(mut flow)) = state.overlay.take()
             {
+                if step == OnboardingStep::Extensions {
+                    state.pending_onboarding = Some(*flow);
+                    state.overlay = Some(Overlay::ExtensionSetup(Box::new(
+                        crate::extension_setup::ExtensionSetupFlow::new(
+                            crate::extension_setup::ExtensionSetupContinuation::ReturnToOnboarding,
+                        ),
+                    )));
+                    return Vec::new();
+                }
                 flow.jump_to(step);
                 let effects = maybe_load_onboarding_step_models(state, &mut flow);
                 state.overlay = Some(Overlay::Onboarding(flow));
@@ -716,6 +714,9 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             if is_interrupt || matches!(key, Key::Esc) {
                 return Vec::new();
             }
+            if matches!(key, Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Home | Key::End) {
+                view.clear_notice();
+            }
             match key {
                 Key::Up => view.move_up(),
                 Key::Down => view.move_down(),
@@ -737,8 +738,15 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                         }
                         return Vec::new();
                     }
+                    if let Some(reason) = view
+                        .selected_row()
+                        .and_then(|row| row.unavailable_reason.clone())
+                    {
+                        view.set_notice(reason, false);
+                    }
                 }
                 Key::Char('r') | Key::Char('R') => {
+                    view.set_notice(rust_i18n::t!("skills.refreshing").to_string(), true);
                     state.overlay = Some(Overlay::Skills(view));
                     return vec![Effect::RefreshSkills];
                 }
@@ -807,7 +815,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             Vec::new()
         }
         Some(Overlay::Btw(mut overlay)) => {
-            if is_interrupt || matches!(key, Key::Esc | Key::Enter) {
+            if is_interrupt || matches!(key, Key::Esc) {
                 overlay.close();
                 return Vec::new();
             }
@@ -1307,6 +1315,13 @@ fn handle_plan(
             let outcome = editor.confirm_edit();
             return finish_plan(state, editor, outcome);
         }
+        if matches!(key, Key::Ctrl('u')) {
+            if let Some(inline) = editor.active_editor_mut() {
+                inline.clear();
+            }
+            state.overlay = Some(Overlay::Plan(Box::new(editor)));
+            return Vec::new();
+        }
         if let Some(inline) = editor.active_editor_mut()
             && handle_inline_editor_key(inline, key, action)
         {
@@ -1314,11 +1329,6 @@ fn handle_plan(
             return Vec::new();
         }
         match key {
-            Key::Ctrl('u') => {
-                if let Some(inline) = editor.active_editor_mut() {
-                    inline.clear();
-                }
-            }
             Key::Backspace => editor.edit_backspace(),
             Key::Char(character) => editor.edit_input(&character.to_string()),
             _ => {}
@@ -1802,36 +1812,6 @@ fn handle_extension_setup(
     }
 }
 
-fn commit_onboarding_model(
-    state: &AppState,
-    flow: &mut crate::onboarding::OnboardingFlow,
-) -> Option<Vec<Effect>> {
-    let picker = flow.model_picker.as_mut()?;
-    if let Some(ModelEffortCommit::Set {
-        slot,
-        model,
-        effort,
-        ..
-    }) = picker.commit()
-    {
-        let scope = picker.scope;
-        let session = state.tabs.active_id().unwrap_or("").to_owned();
-        return Some(vec![
-            Effect::SetModel {
-                session,
-                reference: model,
-                scope,
-            },
-            Effect::WriteSetting {
-                key: slot.effort_key().to_owned(),
-                value: format_effort(effort),
-                scope,
-            },
-        ]);
-    }
-    None
-}
-
 fn ensure_onboarding_selection_visible(
     state: &AppState,
     flow: &mut crate::onboarding::OnboardingFlow,
@@ -1949,16 +1929,6 @@ fn handle_onboarding(
         return Vec::new();
     }
 
-    if matches!(key, Key::Tab) {
-        if let Some(picker) = &mut flow.model_picker {
-            picker.numeric_mode = false;
-        }
-        flow.toggle_focus();
-        ensure_onboarding_selection_visible(state, &mut flow);
-        state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
-        return Vec::new();
-    }
-
     let numeric_effort_active = flow.current == OnboardingStep::Model
         && flow
             .model_picker
@@ -1975,65 +1945,13 @@ fn handle_onboarding(
         return Vec::new();
     }
 
-    if let SetupFocus::Nav(button) = flow.focus {
-        match key {
-            Key::Left => flow.nav_left(),
-            Key::Right => flow.nav_right(),
-            Key::Up => {
-                flow.focus = SetupFocus::Content;
-                ensure_onboarding_selection_visible(state, &mut flow);
-            }
-            Key::Enter => match button {
-                NavButton::Back => {
-                    flow.go_back();
-                    let effects = maybe_load_onboarding_step_models(state, &mut flow);
-                    state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
-                    return effects;
-                }
-                NavButton::Skip => {
-                    flow.skip_step();
-                    let effects = maybe_load_onboarding_step_models(state, &mut flow);
-                    state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
-                    return effects;
-                }
-                NavButton::Next => {
-                    if flow.can_advance(has_provider, has_model) {
-                        let mut effects = if flow.current == OnboardingStep::Model
-                            && !has_model
-                            && flow.status_of(OnboardingStep::Model) != crate::onboarding::StepStatus::Done
-                        {
-                            let Some(effects) = commit_onboarding_model(state, &mut flow) else {
-                                state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
-                                return Vec::new();
-                            };
-                            effects
-                        } else {
-                            Vec::new()
-                        };
-                        flow.go_next();
-                        effects.extend(maybe_load_onboarding_step_models(state, &mut flow));
-                        state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
-                        return effects;
-                    }
-                }
-                NavButton::Finish if flow.can_advance(has_provider, has_model) => {
-                    state.pending_onboarding = None;
-                    return Vec::new();
-                }
-                NavButton::Finish => {}
-            },
-            _ => {}
-        }
-        state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
-        return Vec::new();
-    }
-
     match flow.current {
         OnboardingStep::Provider => {
             let count = state.providers.len() + 1;
             match key {
                 Key::Up => flow.move_content_up(count),
-                Key::Down => flow.move_content_down(count),
+                Key::Down | Key::Tab => flow.move_content_down(count),
+                Key::BackTab => flow.move_content_up(count),
                 Key::Enter => {
                     let selected_idx = flow.content_index;
                     state.pending_onboarding = Some(flow);
@@ -2111,7 +2029,8 @@ fn handle_onboarding(
             let modes = permission_modes();
             match key {
                 Key::Up => flow.move_content_up(modes.len()),
-                Key::Down => flow.move_content_down(modes.len()),
+                Key::Down | Key::Tab => flow.move_content_down(modes.len()),
+                Key::BackTab => flow.move_content_up(modes.len()),
                 Key::Enter => {
                     if let Some((mode_id, _, _)) = modes.get(flow.content_index) {
                         flow.return_to_hub(
@@ -2134,7 +2053,8 @@ fn handle_onboarding(
             let modes = edit_modes();
             match key {
                 Key::Up => flow.move_content_up(modes.len()),
-                Key::Down => flow.move_content_down(modes.len()),
+                Key::Down | Key::Tab => flow.move_content_down(modes.len()),
+                Key::BackTab => flow.move_content_up(modes.len()),
                 Key::Enter => {
                     if let Some((mode_id, _, _)) = modes.get(flow.content_index) {
                         flow.return_to_hub(
@@ -2155,10 +2075,11 @@ fn handle_onboarding(
         }
         OnboardingStep::Subagents => {
             let has_backend = state.acp_agents.iter().any(|agent| agent.enabled);
-            let total_rows = 1 + usize::from(has_backend) + state.acp_agents.len();
+            let total_rows = 2 + usize::from(has_backend) + state.acp_agents.len();
             match key {
                 Key::Up => flow.move_content_up(total_rows),
-                Key::Down => flow.move_content_down(total_rows),
+                Key::Down | Key::Tab => flow.move_content_down(total_rows),
+                Key::BackTab => flow.move_content_up(total_rows),
                 Key::Left | Key::Right
                     if has_backend && flow.content_index == 1 =>
                 {
@@ -2190,6 +2111,20 @@ fn handle_onboarding(
                 Key::Char(' ') | Key::Enter => {
                     let idx = flow.content_index;
                     let scope = flow.scope;
+                    let add_row = if has_backend {
+                        2 + state.acp_agents.len()
+                    } else {
+                        1 + state.acp_agents.len()
+                    };
+                    if idx == add_row {
+                        state.pending_onboarding = Some(flow);
+                        let mut setup = crate::extension_setup::ExtensionSetupFlow::new(
+                            crate::extension_setup::ExtensionSetupContinuation::ReturnToOnboarding,
+                        );
+                        setup.open_external_agent();
+                        state.overlay = Some(Overlay::ExtensionSetup(Box::new(setup)));
+                        return Vec::new();
+                    }
                     state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
                     if idx == 0 {
                         let next_val = if state.subagent_general_enabled {
@@ -2239,7 +2174,8 @@ fn handle_onboarding(
             let total = state.extensions.len().max(1);
             match key {
                 Key::Up => flow.move_content_up(total),
-                Key::Down => flow.move_content_down(total),
+                Key::Down | Key::Tab => flow.move_content_down(total),
+                Key::BackTab => flow.move_content_up(total),
                 Key::Char(' ') | Key::Enter => {
                     if let Some(ext) = crate::onboarding::flat_ordered_extensions(&state.extensions)
                         .get(flow.content_index)
@@ -2340,7 +2276,11 @@ fn finish_picker_continuation(
         PickerContinuation::ReturnToOnboarding => {
             if let Some(mut onboarding) = state.pending_onboarding.take() {
                 if advance_onboarding {
-                    onboarding.mark_current_done_and_focus_next();
+                    let index = onboarding.current.index();
+                    onboarding.statuses[index] = crate::onboarding::StepStatus::Done;
+                    onboarding.return_to_hub(index, status_message);
+                } else {
+                    onboarding.return_to_hub(onboarding.current.index(), status_message);
                 }
                 state.overlay = Some(Overlay::Onboarding(Box::new(onboarding)));
             }

@@ -122,10 +122,7 @@ pub fn draw_subtask_screen(
 fn hint_pairs(flow: &SubtaskFlow) -> Vec<(&'static str, String)> {
     match &flow.stage {
         SubtaskStage::SelectAgent { selection, .. } => {
-            let mut hints = vec![
-                ("up", tr(strings::HINT_CHOOSE)),
-                ("down", tr(strings::HINT_CHOOSE)),
-            ];
+            let mut hints = vec![("↑↓", tr(strings::HINT_CHOOSE))];
             if !selection.is_empty() {
                 hints.push(("enter", tr(strings::HINT_SELECT)));
             }
@@ -202,7 +199,7 @@ fn draw_select(
         &PanelSpec {
             title: Some(&tr(strings::LIST_TITLE)),
             badge: None,
-            focused: true,
+            focused: false,
             tone: PanelTone::Default,
             fill_bg: Some(theme.surface_raised),
         },
@@ -244,11 +241,12 @@ fn draw_select(
         });
         let description_width = width.saturating_sub(4).max(1);
         for wrapped in wrap_line(&agent.description, description_width) {
-            lines.push(Line::from(vec![
-                Span::raw(glyphs::EMPTY_GUTTER),
-                Span::raw(glyphs::EMPTY_GUTTER),
-                Span::styled(wrapped, Style::default().fg(theme.text_muted)),
-            ]));
+            lines.push(agent_description_line(
+                wrapped,
+                position == selection.selected_position(),
+                width,
+                theme,
+            ));
             hits.push(ViewportHit {
                 line: lines.len() - 1,
                 start_col: 0,
@@ -286,6 +284,35 @@ fn draw_select(
         );
     }
     input
+}
+
+fn agent_description_line(
+    wrapped: String,
+    focused: bool,
+    width: usize,
+    theme: &Theme,
+) -> Line<'static> {
+    let mut spans = vec![
+        Span::raw(glyphs::EMPTY_GUTTER),
+        Span::raw(glyphs::EMPTY_GUTTER),
+        Span::styled(wrapped, Style::default().fg(theme.text_muted)),
+    ];
+    if focused {
+        for span in &mut spans {
+            span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
+        }
+        let used: usize = spans
+            .iter()
+            .map(|span| display_width(span.content.as_ref()))
+            .sum();
+        if used < width {
+            spans.push(Span::styled(
+                " ".repeat(width - used),
+                Style::default().bg(theme.row_focus_bg),
+            ));
+        }
+    }
+    Line::from(spans)
 }
 
 fn agent_header_line(

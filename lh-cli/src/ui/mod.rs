@@ -6,7 +6,6 @@ pub mod glyphs;
 mod hit_map;
 mod inline_field;
 mod kv_rows;
-mod nav_buttons;
 mod panel;
 mod screen;
 mod scrollbar;
@@ -28,9 +27,6 @@ pub use form_dialog_render::{FormRenderMetrics, render_form_dialog};
 pub use hit_map::{HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarZone};
 pub use inline_field::{draw_inline_field, render_input_line};
 pub use kv_rows::{KvRow, render_kv_row, render_section_header, render_section_header_wide};
-pub use nav_buttons::{
-    NavBarSpec, NavButton, RenderedNavBar, render_nav_bar, render_nav_bar_with_hits,
-};
 pub(crate) use panel::clip_line;
 pub use panel::{PanelSpec, PanelTone, box_lines, render_panel, render_section_box};
 pub use screen::{

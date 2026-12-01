@@ -108,8 +108,14 @@ fn btw_lines(overlay: &BtwOverlay, width: usize, tick: usize, theme: &Theme) -> 
         theme,
     );
     lines.push(Line::default());
+    let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][tick % 10];
+    let answer_title = if overlay.pending {
+        format!("{} · {spinner} {}", tr(strings::ANSWER), tr(strings::STREAMING))
+    } else {
+        format!("{} · {}", tr(strings::ANSWER), tr(strings::DONE))
+    };
     lines.extend(box_lines(
-        Some(&tr(strings::ANSWER)),
+        Some(&answer_title),
         None,
         answer_lines(overlay, inner_width, tick, theme),
         width,
@@ -149,9 +155,9 @@ fn answer_lines(overlay: &BtwOverlay, width: usize, tick: usize, theme: &Theme) 
             Style::default().fg(theme.warning),
         )));
     } else if overlay.pending && overlay.answer.is_empty() {
-        let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][tick % 10];
+        let _ = tick;
         lines.push(Line::from(Span::styled(
-            format!("{spinner} {}", tr(strings::PENDING)),
+            tr(strings::PENDING),
             Style::default().fg(theme.text_muted),
         )));
     } else if lines.is_empty() {

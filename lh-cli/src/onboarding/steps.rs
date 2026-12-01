@@ -1,7 +1,7 @@
 use rust_i18n::t;
 
 use super::strings;
-use crate::{models::ModelEffortPicker, ui::{NavBarSpec, NavButton}};
+use crate::models::ModelEffortPicker;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnboardingStep {
@@ -100,7 +100,6 @@ pub enum StepStatus {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupFocus {
     Content,
-    Nav(NavButton),
 }
 
 #[derive(Clone, Debug)]
@@ -181,70 +180,6 @@ impl OnboardingFlow {
         }
     }
 
-    pub fn nav_spec(&self, has_provider: bool, has_model: bool) -> NavBarSpec {
-        NavBarSpec {
-            show_back: self.current.prev().is_some(),
-            show_skip: matches!(self.current, OnboardingStep::Permissions | OnboardingStep::Editing | OnboardingStep::Subagents),
-            is_last: self.current == OnboardingStep::Extensions,
-            can_advance: self.can_advance(has_provider, has_model),
-            focused: match self.focus {
-                SetupFocus::Nav(button) => Some(button),
-                SetupFocus::Content => None,
-            },
-        }
-    }
-
-    pub fn nav_buttons(&self) -> Vec<NavButton> {
-        let mut buttons = Vec::new();
-        if self.current.prev().is_some() {
-            buttons.push(NavButton::Back);
-        }
-        if matches!(self.current, OnboardingStep::Permissions | OnboardingStep::Editing | OnboardingStep::Subagents) {
-            buttons.push(NavButton::Skip);
-        }
-        if self.current == OnboardingStep::Extensions {
-            buttons.push(NavButton::Finish);
-        } else {
-            buttons.push(NavButton::Next);
-        }
-        buttons
-    }
-
-    pub fn toggle_focus(&mut self) {
-        self.confirm_quit = false;
-        self.focus = match self.focus {
-            SetupFocus::Content => {
-                let default_button = if self.current == OnboardingStep::Extensions {
-                    NavButton::Finish
-                } else {
-                    NavButton::Next
-                };
-                SetupFocus::Nav(default_button)
-            }
-            SetupFocus::Nav(_) => SetupFocus::Content,
-        };
-    }
-
-    pub fn nav_left(&mut self) {
-        let buttons = self.nav_buttons();
-        if let SetupFocus::Nav(current) = self.focus
-            && let Some(pos) = buttons.iter().position(|button| *button == current)
-        {
-            let next_pos = pos.saturating_sub(1);
-            self.focus = SetupFocus::Nav(buttons[next_pos]);
-        }
-    }
-
-    pub fn nav_right(&mut self) {
-        let buttons = self.nav_buttons();
-        if let SetupFocus::Nav(current) = self.focus
-            && let Some(pos) = buttons.iter().position(|button| *button == current)
-        {
-            let next_pos = (pos + 1).min(buttons.len().saturating_sub(1));
-            self.focus = SetupFocus::Nav(buttons[next_pos]);
-        }
-    }
-
     pub fn move_content_up(&mut self, len: usize) {
         if len == 0 {
             self.content_index = 0;
@@ -258,16 +193,8 @@ impl OnboardingFlow {
             self.content_index = 0;
             return;
         }
-        if self.content_index + 1 >= len {
-            let button = if self.current == OnboardingStep::Extensions {
-                NavButton::Finish
-            } else {
-                NavButton::Next
-            };
-            self.focus = SetupFocus::Nav(button);
-        } else {
-            self.content_index += 1;
-        }
+        self.focus = SetupFocus::Content;
+        self.content_index = (self.content_index + 1) % len;
     }
 
     pub fn sync_content_index_for_step(&mut self, mode: &str, edit_mode: &str) {
@@ -308,55 +235,6 @@ impl OnboardingFlow {
         }
     }
 
-    pub fn go_next(&mut self) -> bool {
-        self.confirm_quit = false;
-        if self.current == OnboardingStep::Extensions {
-            self.statuses[OnboardingStep::Extensions.index()] = StepStatus::Done;
-            return true;
-        }
-        self.statuses[self.current.index()] = StepStatus::Done;
-        if let Some(next) = self.current.next() {
-            self.current = next;
-            self.statuses[next.index()] = StepStatus::Current;
-            self.focus = SetupFocus::Content;
-            self.content_index = 0;
-            self.scroll = 0;
-        }
-        false
-    }
-
-    pub fn go_back(&mut self) {
-        self.confirm_quit = false;
-        let Some(prev) = self.current.prev() else {
-            return;
-        };
-        let curr_idx = self.current.index();
-        if self.statuses[curr_idx] == StepStatus::Current {
-            self.statuses[curr_idx] = StepStatus::Upcoming;
-        }
-        self.current = prev;
-        self.statuses[prev.index()] = StepStatus::Current;
-        self.focus = SetupFocus::Content;
-        self.content_index = 0;
-        self.scroll = 0;
-    }
-
-    pub fn skip_step(&mut self) {
-        if !self.current.is_optional() {
-            return;
-        }
-        self.confirm_quit = false;
-        let curr_idx = self.current.index();
-        self.statuses[curr_idx] = StepStatus::Skipped;
-        if let Some(next) = self.current.next() {
-            self.current = next;
-            self.statuses[next.index()] = StepStatus::Current;
-            self.focus = SetupFocus::Content;
-            self.content_index = 0;
-            self.scroll = 0;
-        }
-    }
-
     pub fn jump_to(&mut self, step: OnboardingStep) {
         self.confirm_quit = false;
         let curr_idx = self.current.index();
@@ -371,10 +249,6 @@ impl OnboardingFlow {
         self.scroll = 0;
     }
 
-    pub fn mark_current_done_and_focus_next(&mut self) {
-        self.statuses[self.current.index()] = StepStatus::Done;
-        self.focus = SetupFocus::Nav(NavButton::Next);
-    }
 
     pub fn set_model_picker(&mut self, picker: ModelEffortPicker) {
         self.model_picker = Some(picker);

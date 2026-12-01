@@ -89,7 +89,14 @@ pub fn render(keymap: &Keymap, width: usize, theme: &Theme) -> RenderedHelp {
         command_rows.push((command_lines.len(), command.name.to_owned()));
     }
 
-    let mut lines = box_lines(
+    let mut lines = vec![
+        Line::from(Span::styled(
+            t!("help.status_note").to_string(),
+            Style::default().fg(theme.text_muted),
+        )),
+        Line::default(),
+    ];
+    lines.extend(box_lines(
         Some(t!("help.commands").as_ref()),
         None,
         command_lines,
@@ -97,9 +104,13 @@ pub fn render(keymap: &Keymap, width: usize, theme: &Theme) -> RenderedHelp {
         false,
         PanelTone::Default,
         theme,
-    );
+    ));
     let mut rows = Vec::new();
-    rows.extend(command_rows);
+    rows.extend(
+        command_rows
+            .into_iter()
+            .map(|(line, command)| (line + 2, command)),
+    );
     lines.push(Line::default());
 
     let binding_rows: Vec<(String, &'static str, bool)> = Action::ALL

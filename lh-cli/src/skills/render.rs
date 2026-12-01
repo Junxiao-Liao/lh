@@ -14,7 +14,7 @@ use crate::{
     theme::Theme,
     transcript::{display_width, wrap_line},
     ui::{
-        HitMap, HitTarget, KeyHint, PanelTone, ScreenFrame, ScreenRenderMetrics, box_lines,
+        Callout, CalloutTone, HitMap, HitTarget, KeyHint, PanelTone, ScreenFrame, ScreenRenderMetrics, box_lines,
         glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
         render_action_bar_with_hits, render_screen_with_metrics, render_section_header,
     },
@@ -56,6 +56,9 @@ pub fn draw_skills_screen(
     let refresh_label = t!(strings::ACTION_REFRESH).to_string();
     let close_label = t!(strings::ACTION_CLOSE).to_string();
     let mut hint_pairs = Vec::new();
+    if !view.rows.is_empty() {
+        hint_pairs.push(("↑↓", t!(strings::ACTION_MOVE).to_string()));
+    }
     if view.selected_invocation().is_some() {
         hint_pairs.push(("enter", prefill_label));
     }
@@ -79,7 +82,15 @@ pub fn draw_skills_screen(
             breadcrumbs: &breadcrumbs,
             right_chips: Vec::new(),
             body: layout.lines.clone(),
-            callout: None,
+            callout: view.notice.as_ref().map(|(notice, pending)| Callout {
+                tone: if *pending {
+                    CalloutTone::Info
+                } else {
+                    CalloutTone::Warning
+                },
+                title: None,
+                body: notice.as_str(),
+            }),
             bottom_line: action_bar.line.clone(),
             scroll,
         },

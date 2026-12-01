@@ -113,7 +113,7 @@ pub fn draw_plan_screen(
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 truncate_ellipsis(message, body.width as usize),
-                Style::default().fg(theme.warning),
+                Style::default().fg(if editor.message_is_error { theme.warning } else { theme.success }),
             ))),
             Rect::new(body.x, list_y.saturating_add(list_height), body.width, 1),
         );
@@ -143,7 +143,7 @@ fn draw_plan_editing_body(
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 truncate_ellipsis(message, body.width as usize),
-                Style::default().fg(theme.warning),
+                Style::default().fg(if editor.message_is_error { theme.warning } else { theme.success }),
             ))),
             Rect::new(body.x, y, body.width, 1),
         );
@@ -420,7 +420,7 @@ fn build_rows(editor: &PlanEditor, width: usize, theme: &Theme) -> PlanRows {
                 entry,
                 part,
                 part_index == 0,
-                index == editor.selected,
+                index == editor.selected && editor.edit.is_none(),
                 width,
                 theme,
             ));

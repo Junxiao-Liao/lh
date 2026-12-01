@@ -8,3 +8,5 @@ pub(super) const PENDING: &str = "btw.pending";
 pub(super) const CANCELLED: &str = "btw.cancelled";
 pub(super) const FAILED: &str = "btw.failed";
 pub const EMPTY_QUESTION: &str = "btw.empty_question";
+pub(super) const STREAMING: &str = "btw.streaming";
+pub(super) const DONE: &str = "btw.done";

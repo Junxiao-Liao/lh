@@ -42,16 +42,15 @@ async fn read_listing(path: &Path, id: SessionId) -> Option<SessionListing> {
     if metadata.parent.is_some() {
         return None;
     }
-    let first_message = EntryTree::new(&database)
-        .first_user_text()
-        .await
-        .ok()
-        .flatten();
+    let entry_tree = EntryTree::new(&database);
+    let first_message = entry_tree.first_user_text().await.ok().flatten();
+    let message_count = entry_tree.entry_count().await.unwrap_or(0);
     Some(SessionListing {
         id: metadata.id,
         title: metadata.title,
         created_at: metadata.created_at,
         updated_at: metadata.updated_at,
         first_message,
+        message_count,
     })
 }

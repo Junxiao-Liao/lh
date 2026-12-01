@@ -168,7 +168,9 @@ fn wait_for_visible(pty: &mut Pty, needle: &str) -> String {
 
 fn dismiss_setup(pty: &mut Pty) -> String {
     pty.write("\x1b").unwrap();
-    wait_for(pty, "Quit setup?");
+    let confirm = wait_for(pty, "Quit setup?");
+    assert!(confirm.contains("[ Stay in setup ]"), "quit confirmation offers stay action: {confirm:?}");
+    assert!(confirm.contains("[ Exit anyway ]"), "quit confirmation offers exit action: {confirm:?}");
     pty.write("\r").unwrap();
     wait_for(pty, "/model")
 }
@@ -319,6 +321,8 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     pty.write("\r").unwrap();
     let provider = wait_for(&mut pty, "Connect a provider");
     assert!(provider.contains("Sign in to an installed provider"), "Enter opens provider sub-page: {provider:?}");
+    assert!(provider.contains("ctrl+s"), "provider sub-page shows scope action: {provider:?}");
+    assert!(!provider.contains("tab buttons"), "provider sub-page no longer uses nav-button hints: {provider:?}");
     pty.write("\x1b").unwrap();
     let hub = wait_for(&mut pty, "Setup Checklist");
     assert!(hub.contains("1. Provider"), "Esc returns to checklist hub: {hub:?}");
@@ -345,6 +349,7 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     pty.write("\x1b[B\r").unwrap();
     let subagents = wait_for(&mut pty, "Configure subagents");
     assert!(subagents.contains("General subagent"), "subagent choices render: {subagents:?}");
+    assert!(subagents.contains("+ Add external ACP agent"), "subagent page offers external-agent creation: {subagents:?}");
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Setup Checklist");
 
@@ -417,6 +422,10 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
         "help shows resume alias: {output:?}"
     );
     assert!(output.contains("/skills"), "help shows skills command: {output:?}");
+    assert!(
+        output.contains("Clickanycommandtoprefillthecomposer"),
+        "help explains click-to-prefill at the top: {output:?}"
+    );
     pty.write("\x1b[6~").unwrap();
     pty.write("\x1b[6~").unwrap();
     let scrolled = wait_for_visible(&mut pty, "keybindings");
@@ -429,6 +438,90 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     pty.write("z").unwrap();
     let output = wait_for_visible(&mut pty, "z");
     assert!(output.contains('z'), "composer accepts input after Esc: {output:?}");
+}
+
+
+#[test]
+fn research_warns_when_no_web_tools_are_installed() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("research-no-web-tools");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/research\r").unwrap();
+    let screen = wait_for_screen(
+        &mut pty,
+        |screen| visible(screen).contains("Noweb_searchorweb_fetchextension"),
+        "research warning about missing web tools",
+    );
+    assert!(
+        screen.contains("install or enable"),
+        "research warning explains the next step: {screen:?}"
+    );
+}
+
+#[test]
+fn btw_enter_does_not_close_the_answer_overlay() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("btw-enter");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/btw hello\r").unwrap();
+    let overlay = wait_for(&mut pty, "Answer ·");
+    assert!(overlay.contains("Answer ·"), "btw answer overlay opens: {overlay:?}");
+    pty.write("\r").unwrap();
+    pty.read_for(Duration::from_millis(300));
+    let still_open = pty.screen_text();
+    assert!(still_open.contains("Answer ·"), "enter does not close btw: {still_open:?}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Quick Start");
+}
+
+#[test]
+fn resume_rows_show_relative_time_message_count_and_open_badge() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("resume-metadata");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+    pty.write("hello resume\r").unwrap();
+    pty.read_for(Duration::from_millis(500));
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(250));
+    clear_composer(&mut pty);
+    pty.write("/resume\r").unwrap();
+    let screen = wait_for_screen(
+        &mut pty,
+        |screen| visible(screen).contains("msgs") && visible(screen).contains("open"),
+        "resume row metadata and open badge",
+    );
+    let compact = visible(&screen);
+    assert!(compact.contains("msgs"), "resume shows message counts: {screen:?}");
+    assert!(compact.contains("open"), "resume marks the already-open session: {screen:?}");
+    assert!(
+        compact.contains("now") || compact.contains("mago") || compact.contains("hago"),
+        "resume shows a relative age: {screen:?}"
+    );
+}
+
+
+#[test]
+fn login_no_auth_provider_shows_ready_next_step() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("login-no-auth");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/login\r").unwrap();
+    let provider = wait_for(&mut pty, "mock");
+    assert_eq!(provider.matches("● active").count(), 1, "login has one active input panel: {provider:?}");
+    pty.write("\r").unwrap();
+    let message = wait_for(&mut pty, "ready to use");
+    assert!(
+        message.contains("Choose another") && message.contains("press Esc to close"),
+        "no-auth provider explains the next step: {message:?}"
+    );
 }
 
 #[test]
@@ -647,6 +740,7 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
         "skills overlay to show project skill path",
     );
     assert!(skills.contains("A catalog fixture"), "skills row shows description: {skills:?}");
+    assert!(skills.contains("move"), "skills action bar explains row movement: {skills:?}");
     assert!(skills.contains(".agents/skills/round-five-catalog/SKILL.md"), "skills row shows project path: {skills:?}");
 
     pty.write("\r").unwrap();

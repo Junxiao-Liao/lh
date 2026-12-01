@@ -732,10 +732,12 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
         EngineMessage::PlanWritten(result) => {
             if result.is_ok() && let Some(Overlay::Plan(editor)) = &mut state.overlay {
                 editor.message = Some(t!("app.plan_saved").to_string());
+                editor.message_is_error = false;
             }
             if let Err(error) = result {
                 if let Some(Overlay::Plan(editor)) = &mut state.overlay {
                     editor.message = Some(error);
+                    editor.message_is_error = true;
                 } else {
                     state.set_toast(error, ToastKind::Error);
                 }
@@ -2130,9 +2132,13 @@ fn execute_command_with_typed(
         }
         "research" => match crate::research::parse_direct_args(args) {
             crate::research::DirectResearchArgs::OpenOverlay(depth) => {
-                state.overlay = Some(Overlay::Research(
-                    crate::research::ResearchFlow::with_depth(depth),
-                ));
+                let mut flow = crate::research::ResearchFlow::with_depth(depth);
+                flow.web_tools_available = state.extensions.iter().any(|extension| {
+                    extension.tools.iter().any(|tool| {
+                        matches!(tool.role, lh_core::ToolRole::WebSearch | lh_core::ToolRole::WebFetch)
+                    })
+                });
+                state.overlay = Some(Overlay::Research(flow));
                 Vec::new()
             }
             crate::research::DirectResearchArgs::MissingResumeId => {

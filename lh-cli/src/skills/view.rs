@@ -20,6 +20,7 @@ pub struct SkillsView {
     pub diagnostics: Vec<SkillDiagnostic>,
     pub selected: usize,
     pub scroll_offset: Option<usize>,
+    pub notice: Option<(String, bool)>,
 }
 
 impl SkillsView {
@@ -56,13 +57,18 @@ impl SkillsView {
             diagnostics: catalog.diagnostics.clone(),
             selected: 0,
             scroll_offset: None,
+            notice: None,
         }
     }
 
     pub fn refresh(&mut self, catalog: &lh_core::SkillCatalog) {
         let selected_name = self.selected_row().map(|row| row.name.clone());
         let scroll_offset = self.scroll_offset;
+        let refreshing = matches!(&self.notice, Some((_, true)));
         *self = Self::new(catalog);
+        if refreshing {
+            self.notice = Some((t!(strings::REFRESHED).to_string(), false));
+        }
         if let Some(name) = selected_name
             && let Some(position) = self.rows.iter().position(|row| row.name == name)
         {
@@ -127,6 +133,14 @@ impl SkillsView {
 
     pub fn set_scroll(&mut self, offset: usize) {
         self.scroll_offset = Some(offset);
+    }
+
+    pub fn set_notice(&mut self, text: String, pending: bool) {
+        self.notice = Some((text, pending));
+    }
+
+    pub fn clear_notice(&mut self) {
+        self.notice = None;
     }
 
     pub fn clamp_scroll(&mut self, max_offset: usize) {

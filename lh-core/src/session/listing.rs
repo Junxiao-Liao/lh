@@ -7,4 +7,5 @@ pub struct SessionListing {
     pub created_at: TimestampMs,
     pub updated_at: TimestampMs,
     pub first_message: Option<String>,
+    pub message_count: u64,
 }

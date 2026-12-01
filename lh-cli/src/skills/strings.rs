@@ -15,3 +15,5 @@ pub const EMPTY_BODY: &str = "skills.empty_body";
 pub const READ_ONLY: &str = "skills.read_only";
 pub const BADGE: &str = "skills.badge";
 pub const ARGS_HINT: &str = "skills.args_hint";
+pub(crate) const ACTION_MOVE: &str = "skills.action_move";
+pub(crate) const REFRESHED: &str = "skills.refreshed";

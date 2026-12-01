@@ -16,7 +16,7 @@ use crate::{
         HitMap, HitTarget, KeyHint, KvRow, PanelSpec, PanelTone, ScreenFrame, ScreenRenderMetrics,
         ScrollZone, ScrollbarState, ScrollbarZone, StatusBannerTone, box_lines, glyphs,
         register_action_bar_keys, render_action_bar_with_hits, render_chip_group_with_hits, render_kv_row,
-        render_nav_bar_with_hits, render_screen_with_metrics, render_scrollbar,
+        render_screen_with_metrics, render_scrollbar,
         render_section_box, render_section_header, render_segmented_with_hits, render_status_banner,
     },
 };
@@ -24,6 +24,73 @@ use crate::{
 type SegmentedHitLines = Vec<(usize, usize, usize, usize)>;
 type StepContentRender = (Vec<Line<'static>>, Option<(usize, usize)>, SegmentedHitLines);
 type SubagentStepRender = (Vec<Line<'static>>, SegmentedHitLines);
+
+fn tr(key: &str) -> String {
+    rust_i18n::t!(key).to_string()
+}
+
+fn subpage_hint_pairs(flow: &OnboardingFlow, status: &OnboardingStatus<'_>) -> Vec<(&'static str, String)> {
+    let back = tr(super::strings::HINT_BACK);
+    let scope = tr(super::strings::HINT_SCOPE);
+    match flow.current {
+        OnboardingStep::Provider => vec![
+            ("↑↓", tr(super::strings::HINT_MOVE)),
+            ("enter", tr(super::strings::HINT_OPEN)),
+            ("ctrl+s", scope),
+            ("esc", back),
+        ],
+        OnboardingStep::Model => {
+            let mut enter_label = tr(super::strings::HINT_OPEN);
+            let mut esc_label = back.clone();
+            if let Some(picker) = &flow.model_picker {
+                if picker.in_effort_stage() {
+                    enter_label = tr(super::strings::HINT_SAVE);
+                    esc_label = tr(super::strings::HINT_BACK);
+                } else if picker.is_inherit_selected() {
+                    enter_label = tr(super::strings::HINT_INHERIT);
+                } else if picker.highlighted_supports_reasoning() {
+                    enter_label = tr(super::strings::HINT_NEXT_EFFORT);
+                } else {
+                    enter_label = tr(super::strings::HINT_SELECT_MODEL);
+                }
+            }
+            vec![
+                ("↑↓", tr(super::strings::HINT_MOVE)),
+                ("enter", enter_label),
+                ("ctrl+s", scope),
+                ("esc", esc_label),
+            ]
+        }
+        OnboardingStep::Permissions | OnboardingStep::Editing => vec![
+            ("↑↓", tr(super::strings::HINT_MOVE)),
+            ("enter", tr(super::strings::HINT_SAVE)),
+            ("ctrl+s", scope),
+            ("esc", back),
+        ],
+        OnboardingStep::Subagents => {
+            let has_backend = status.acp_agents.iter().any(|agent| agent.enabled);
+            let add_row = if has_backend {
+                2 + status.acp_agents.len()
+            } else {
+                1 + status.acp_agents.len()
+            };
+            let mut hints = vec![("↑↓", tr(super::strings::HINT_MOVE))];
+            if flow.content_index == add_row {
+                hints.push(("enter", tr(super::strings::HINT_OPEN)));
+            } else if flow.content_index == 1 && has_backend {
+                hints.push(("←→", tr(super::strings::HINT_RUNNER)));
+            } else {
+                hints.push(("space", tr(super::strings::HINT_TOGGLE)));
+            }
+            hints.push(("ctrl+s", scope));
+            hints.push(("esc", back));
+            hints
+        }
+        OnboardingStep::Extensions => vec![
+            ("esc", back),
+        ],
+    }
+}
 
 pub struct OnboardingStatus<'a> {
     pub connected_providers: Vec<&'a str>,
@@ -155,10 +222,12 @@ pub fn draw_onboarding_screen(
     }
 
     let width = area.width as usize;
-    let has_provider = !status.connected_providers.is_empty();
-    let has_model = !status.active_model.is_empty() && status.active_model != "no model";
-    let nav_spec = flow.nav_spec(has_provider, has_model);
-    let nav = render_nav_bar_with_hits(&nav_spec, width, theme);
+    let hint_pairs = subpage_hint_pairs(flow, status);
+    let hints = hint_pairs
+        .iter()
+        .map(|(key, label)| KeyHint { key, label })
+        .collect::<Vec<_>>();
+    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
     let breadcrumbs: Vec<&str> = vec!["lh", "setup"];
     let base = render_screen_with_metrics(
         frame,
@@ -168,25 +237,14 @@ pub fn draw_onboarding_screen(
             right_chips: Vec::new(),
             body: Vec::new(),
             callout: None,
-            bottom_line: nav.line,
+            bottom_line: action_bar.line.clone(),
             scroll: 0,
         },
         theme,
     );
+    register_action_bar_keys(area, base.bottom_row_y, &action_bar, &hints, hit_map);
 
     draw_step_progress(frame, area, flow, theme, hit_map);
-
-    for (start, end, button) in nav.buttons {
-        hit_map.push_target(
-            Rect::new(
-                area.x + start,
-                base.bottom_row_y,
-                end.saturating_sub(start),
-                1,
-            ),
-            HitTarget::NavButton(button),
-        );
-    }
 
     let middle = base.body_area;
     if middle.height < 5 {
@@ -240,12 +298,10 @@ pub fn draw_onboarding_screen(
         cursor_y = cursor_y.saturating_add(1);
     }
 
-    let hints_height = 1u16;
     let card_y = cursor_y;
     let card_height = middle
         .y
         .saturating_add(middle.height)
-        .saturating_sub(hints_height)
         .saturating_sub(card_y);
     if card_height < 3 {
         return (None, base);
@@ -465,19 +521,6 @@ pub fn draw_onboarding_screen(
         }
     }
 
-    let hint_y = middle.y + middle.height.saturating_sub(1);
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            format!(
-                "{}{}",
-                glyphs::EMPTY_GUTTER,
-                rust_i18n::t!(super::strings::KEY_HINTS)
-            ),
-            Style::default().fg(theme.text_faint),
-        ))),
-        Rect::new(middle.x, hint_y, middle.width, 1),
-    );
-
     let cursor = rel_cursor.and_then(|(line_index, prefix_cols)| {
         if line_index < effective_scroll {
             return None;
@@ -536,15 +579,23 @@ fn draw_setup_hub(
     hit_map: &mut HitMap,
 ) -> (Option<(u16, u16, usize, usize)>, ScreenRenderMetrics) {
     let width = area.width as usize;
-    let hints = [
-        ("↑↓", "move"),
-        ("enter", "open/start"),
-        ("ctrl+s", "scope"),
-        ("esc", "exit"),
-    ]
-    .into_iter()
-    .map(|(key, label)| KeyHint { key, label })
-    .collect::<Vec<_>>();
+    let hint_pairs: Vec<(&str, String)> = if flow.confirm_quit {
+        vec![
+            ("enter", tr(super::strings::QUIT_EXIT)),
+            ("esc", tr(super::strings::QUIT_STAY)),
+        ]
+    } else {
+        vec![
+            ("↑↓", tr(super::strings::HINT_MOVE)),
+            ("enter", tr(super::strings::HINT_OPEN)),
+            ("ctrl+s", tr(super::strings::HINT_SCOPE)),
+            ("esc", tr(super::strings::HINT_BACK)),
+        ]
+    };
+    let hints = hint_pairs
+        .iter()
+        .map(|(key, label)| KeyHint { key, label })
+        .collect::<Vec<_>>();
     let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
     let scope_text = match flow.scope {
         lh_core::WriteScope::Project => " scope: project ",
@@ -589,6 +640,37 @@ fn draw_setup_hub(
             frame.render_widget(Paragraph::new(line), Rect::new(body.x, y, body.width, 1));
             y = y.saturating_add(1);
         }
+        let stay_text = format!("[ {} ]", tr(super::strings::QUIT_STAY));
+        let exit_text = format!("[ {} ]", tr(super::strings::QUIT_EXIT));
+        let stay_width = display_width(&stay_text).min(u16::MAX as usize) as u16;
+        let exit_width = display_width(&exit_text).min(u16::MAX as usize) as u16;
+        let buttons_y = y;
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::raw(glyphs::EMPTY_GUTTER),
+                Span::styled(
+                    stay_text.clone(),
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw("  "),
+                Span::styled(
+                    exit_text.clone(),
+                    Style::default()
+                        .fg(theme.warning)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            ])),
+            Rect::new(body.x, buttons_y, body.width, 1),
+        );
+        let button_x = body.x.saturating_add(display_width(glyphs::EMPTY_GUTTER) as u16);
+        hit_map.push_target(Rect::new(button_x, buttons_y, stay_width, 1), HitTarget::OnboardingQuitStay);
+        hit_map.push_target(
+            Rect::new(button_x.saturating_add(stay_width).saturating_add(2), buttons_y, exit_width, 1),
+            HitTarget::OnboardingQuitExit,
+        );
+        y = y.saturating_add(1);
     } else if let Some((message, is_error)) = &flow.status_message {
         let tone = if *is_error { StatusBannerTone::Error } else { StatusBannerTone::Success };
         for line in render_status_banner(message, tone, body.width as usize, theme) {
@@ -955,6 +1037,8 @@ pub(crate) fn row_lines_for_step(
             for index in 0..acp_agents.len() {
                 rows.push((first_agent_line + index, first_agent_row + index));
             }
+            let add_line = first_agent_line + acp_agents.len().max(1);
+            rows.push((add_line, first_agent_row + acp_agents.len()));
             rows
         }
         OnboardingStep::Extensions => {
@@ -1340,6 +1424,26 @@ fn render_subagents_step(
             lines.push(line);
         }
     }
+    let add_row = if has_enabled_acp {
+        2 + status.acp_agents.len()
+    } else {
+        1 + status.acp_agents.len()
+    };
+    let add_focused = content_focused && flow.content_index == add_row;
+    lines.push(render_kv_row(
+        &KvRow {
+            label: rust_i18n::t!(super::strings::ADD_EXTERNAL_AGENT).as_ref(),
+            value: rust_i18n::t!(super::strings::ADD_EXTERNAL_AGENT_DETAIL).as_ref(),
+            meta: "",
+            inherited: false,
+            focused: add_focused,
+            muted_value: false,
+            prefix: None,
+        },
+        28,
+        width,
+        theme,
+    ));
     (lines, backend_hits)
 }
 

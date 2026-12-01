@@ -76,6 +76,7 @@ pub fn draw_research_screen(
         })
         .unwrap_or_default();
     let title = tr(strings::RESEARCH_TITLE);
+    let no_web_tools = tr(strings::NO_WEB_TOOLS);
     let metrics = render_screen_with_metrics(
         frame,
         area,
@@ -100,11 +101,37 @@ pub fn draw_research_screen(
     }
     match &flow.stage {
         ResearchStage::SelectDepth { selection, depths } => {
+            let warning_height = if !flow.web_tools_available && body.height >= 12 { 4 } else { 0 };
+            if warning_height > 0 {
+                let warning_area = Rect::new(body.x, body.y, body.width, warning_height);
+                let (warning_inner, _) = render_section_box(
+                    frame,
+                    warning_area,
+                    &PanelSpec {
+                        title: None,
+                        badge: None,
+                        focused: false,
+                        tone: PanelTone::Warning,
+                        fill_bg: Some(theme.surface_raised),
+                    },
+                    false,
+                    theme,
+                );
+                let warning_lines: Vec<Line<'static>> = wrap_line(
+                    &no_web_tools,
+                    warning_inner.width.saturating_sub(1) as usize,
+                )
+                .into_iter()
+                .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.warning))))
+                .collect();
+                frame.render_widget(Paragraph::new(warning_lines), warning_inner);
+            }
             let hint_height = if body.height >= 8 { 2 } else { 0 };
-            let list_height = body.height.saturating_sub(hint_height);
+            let list_y = body.y.saturating_add(warning_height);
+            let list_height = body.height.saturating_sub(warning_height + hint_height);
             draw_depths(
                 frame,
-                Rect::new(body.x, body.y, body.width, list_height),
+                Rect::new(body.x, list_y, body.width, list_height),
                 flow,
                 selection.selected_position(),
                 depths,
@@ -144,10 +171,7 @@ pub fn draw_research_screen(
 fn hint_pairs(flow: &ResearchFlow) -> Vec<(&'static str, String)> {
     match &flow.stage {
         ResearchStage::SelectDepth { depths, .. } => {
-            let mut hints = vec![
-                ("up", tr(strings::HINT_CHOOSE)),
-                ("down", tr(strings::HINT_CHOOSE)),
-            ];
+            let mut hints = vec![("↑↓", tr(strings::HINT_CHOOSE))];
             if !depths.is_empty() {
                 hints.push(("enter", tr(strings::HINT_SELECT)));
             }

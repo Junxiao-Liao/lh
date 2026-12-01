@@ -124,10 +124,7 @@ pub fn draw_workflow_screen(
 fn hint_pairs(flow: &WorkflowFlow) -> Vec<(&'static str, String)> {
     match &flow.stage {
         WorkflowStage::SelectWorkflow { selection, .. } => {
-            let mut hints = vec![
-                ("up", tr(strings::HINT_CHOOSE)),
-                ("down", tr(strings::HINT_CHOOSE)),
-            ];
+            let mut hints = vec![("↑↓", tr(strings::HINT_CHOOSE))];
             if !selection.is_empty() {
                 hints.push(("enter", tr(strings::HINT_SELECT)));
             }
@@ -204,7 +201,7 @@ fn draw_select(
         &PanelSpec {
             title: Some(&tr(strings::LIST_TITLE)),
             badge: None,
-            focused: true,
+            focused: false,
             tone: PanelTone::Default,
             fill_bg: Some(theme.surface_raised),
         },

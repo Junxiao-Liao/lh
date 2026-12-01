@@ -184,12 +184,42 @@ pub fn draw_tree_screen(
     };
 
     let mut remaining_y = body.y.saturating_add(search_area.height);
-    let remaining_height = body.height.saturating_sub(search_area.height);
+    let mut remaining_height = body.height.saturating_sub(search_area.height);
     if remaining_height == 0 {
         return TreeOverlayRender {
             input,
             screen: metrics,
         };
+    }
+
+    let unavailable_reason = state.selected_node().and_then(|node| match &node.rewind {
+        RewindAction::Unavailable(reason) => Some(*reason),
+        _ => None,
+    });
+    if let Some(reason) = unavailable_reason {
+        let message = tr_replace(
+            strings::UNAVAILABLE_BANNER,
+            &[("{reason}", reason.to_owned())],
+        );
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(glyphs::WARN, Style::default().fg(theme.warning)),
+                Span::raw(" "),
+                Span::styled(
+                    truncate_ellipsis(&message, body.width.saturating_sub(2) as usize),
+                    Style::default().fg(theme.warning),
+                ),
+            ])),
+            Rect::new(body.x, remaining_y, body.width, 1),
+        );
+        remaining_y = remaining_y.saturating_add(1);
+        remaining_height = remaining_height.saturating_sub(1);
+        if remaining_height == 0 {
+            return TreeOverlayRender {
+                input,
+                screen: metrics,
+            };
+        }
     }
 
     let preview_lines = build_preview_lines(state, body.width as usize, theme);

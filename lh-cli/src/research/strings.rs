@@ -34,3 +34,4 @@ pub fn depth_label(depth: lh_core::ResearchDepth) -> String {
         profile.token_budget
     )
 }
+pub(super) const NO_WEB_TOOLS: &str = "research.no_web_tools";

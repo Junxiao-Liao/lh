@@ -45,6 +45,7 @@ pub fn draw_session_picker_screen(
     frame: &mut Frame,
     area: Rect,
     picker: &SessionPicker,
+    tabs: &crate::sessions::Tabs,
     theme: &Theme,
     hit_map: &mut HitMap,
     dragging: bool,
@@ -94,6 +95,7 @@ pub fn draw_session_picker_screen(
         frame,
         Rect::new(body.x, list_y, body.width, list_height),
         picker,
+        tabs,
         theme,
         hit_map,
         dragging,
@@ -179,6 +181,7 @@ fn draw_session_list(
     frame: &mut Frame,
     area: Rect,
     picker: &SessionPicker,
+    tabs: &crate::sessions::Tabs,
     theme: &Theme,
     hit_map: &mut HitMap,
     dragging: bool,
@@ -251,7 +254,8 @@ fn draw_session_list(
     for (position, (listing_index, _)) in visible.iter().enumerate() {
         let focused = position == picker.selection.selected_position();
         let listing = &picker.listings[*listing_index];
-        lines.push(session_row(listing, focused, width, theme));
+        let open = tabs.entries().iter().any(|entry| entry.id == listing.id.as_str());
+        lines.push(session_row(listing, open, focused, width, theme));
         hits.push(ViewportHit {
             line: position,
             start_col: 0,
@@ -290,6 +294,7 @@ fn draw_empty(frame: &mut Frame, area: Rect, text: String, theme: &Theme) {
 
 fn session_row(
     listing: &lh_core::SessionListing,
+    open: bool,
     focused: bool,
     width: usize,
     theme: &Theme,
@@ -346,6 +351,38 @@ fn session_row(
         }
         used += id_budget;
     }
+    if width >= 44 && used + 2 < width {
+        spans.push(Span::raw("  "));
+        used += 2;
+        let metadata = tr_replace(
+            strings::ROW_METADATA,
+            &[
+                ("%{age}", relative_age(listing.updated_at.0)),
+                ("%{count}", listing.message_count.to_string()),
+            ],
+        );
+        if open {
+            spans.push(Span::styled(
+                tr(strings::OPEN_BADGE),
+                Style::default()
+                    .fg(theme.pill_active_fg)
+                    .bg(theme.pill_active_bg)
+                    .add_modifier(Modifier::BOLD),
+            ));
+            spans.push(Span::raw(" "));
+        }
+        let metadata_budget = if width < 72 { 16 } else { 24 };
+        let metadata_text = truncate_ellipsis(&metadata, metadata_budget);
+        let metadata_width = display_width(&metadata_text);
+        spans.push(Span::styled(
+            metadata_text,
+            Style::default().fg(theme.text_muted),
+        ));
+        if metadata_width < metadata_budget {
+            spans.push(Span::raw(" ".repeat(metadata_budget - metadata_width)));
+        }
+        used += metadata_budget + usize::from(open) * 7;
+    }
     if width >= 58 && used + 2 < width {
         spans.push(Span::raw("  "));
         used += 2;
@@ -372,4 +409,17 @@ fn session_row(
         }
     }
     Line::from(spans)
+}
+
+fn relative_age(timestamp_ms: i64) -> String {
+    let elapsed = crate::engine::now_ms().0.saturating_sub(timestamp_ms).max(0);
+    if elapsed < 60_000 {
+        tr(strings::AGE_NOW)
+    } else if elapsed < 3_600_000 {
+        tr_replace(strings::AGE_MINUTES, &[("%{count}", (elapsed / 60_000).to_string())])
+    } else if elapsed < 86_400_000 {
+        tr_replace(strings::AGE_HOURS, &[("%{count}", (elapsed / 3_600_000).to_string())])
+    } else {
+        tr_replace(strings::AGE_DAYS, &[("%{count}", (elapsed / 86_400_000).to_string())])
+    }
 }

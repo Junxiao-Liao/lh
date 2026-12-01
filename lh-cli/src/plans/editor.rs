@@ -17,6 +17,7 @@ pub struct PlanEditor {
     pub edit: Option<Editor>,
     pub editing_new: bool,
     pub message: Option<String>,
+    pub message_is_error: bool,
     pub scroll_offset: Option<usize>,
 }
 
@@ -28,6 +29,7 @@ impl PlanEditor {
             edit: None,
             editing_new: false,
             message: None,
+            message_is_error: false,
             scroll_offset: None,
         }
     }
@@ -100,6 +102,7 @@ impl PlanEditor {
         let content = editor.text().trim().to_owned();
         if content.is_empty() {
             self.message = Some(t!(EMPTY_CONTENT).to_string());
+            self.message_is_error = true;
             self.edit = Some(editor);
             return PlanOutcome::None;
         }

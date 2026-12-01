@@ -636,6 +636,7 @@ pub fn draw_screen(
                 frame,
                 area,
                 picker,
+                &state.tabs,
                 &state.theme,
                 hit_map,
                 state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayList),

@@ -105,6 +105,19 @@ impl EntryTree {
             ))
     }
 
+
+    pub async fn entry_count(&self) -> Result<u64, EntryTreeError> {
+        let mut db = self.database.db();
+        MessageEntryRow::all()
+            .count()
+            .exec(&mut db)
+            .await
+            .map_err(failure::<EntryTreeError>(
+                self.database.path(),
+                t!(OPERATION_PAGE_ENTRIES, after = "None").to_string(),
+            ))
+    }
+
     pub async fn first_user_text(&self) -> Result<Option<String>, EntryTreeError> {
         let mut after = None;
         loop {
