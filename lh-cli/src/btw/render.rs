@@ -30,14 +30,13 @@ pub fn draw_btw_screen(
     frame: &mut Frame,
     area: Rect,
     overlay: &BtwOverlay,
+    tick: usize,
     theme: &Theme,
     hit_map: &mut HitMap,
     dragging: bool,
 ) -> BtwOverlayRender {
     let hint_pairs = [
-        ("up", tr(strings::HINT_SCROLL)),
-        ("down", tr(strings::HINT_SCROLL)),
-        ("enter", tr(strings::HINT_CLOSE)),
+        ("↑↓/pgup/pgdn", tr(strings::HINT_SCROLL)),
         ("esc", tr(strings::HINT_CLOSE)),
     ];
     let hints: Vec<KeyHint> = hint_pairs
@@ -67,9 +66,9 @@ pub fn draw_btw_screen(
     if body.width == 0 || body.height == 0 {
         return BtwOverlayRender { screen: metrics };
     }
-    let mut lines = btw_lines(overlay, body.width as usize, theme);
+    let mut lines = btw_lines(overlay, body.width as usize, tick, theme);
     if lines.len() > body.height as usize && body.width > 1 {
-        lines = btw_lines(overlay, body.width.saturating_sub(1) as usize, theme);
+        lines = btw_lines(overlay, body.width.saturating_sub(1) as usize, tick, theme);
     }
     let window = LineWindow::new(lines);
     draw_line_window(
@@ -86,7 +85,7 @@ pub fn draw_btw_screen(
     BtwOverlayRender { screen: metrics }
 }
 
-fn btw_lines(overlay: &BtwOverlay, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+fn btw_lines(overlay: &BtwOverlay, width: usize, tick: usize, theme: &Theme) -> Vec<Line<'static>> {
     let inner_width = width.saturating_sub(4).max(1);
     let question_lines = wrap_line(&overlay.question, inner_width)
         .into_iter()
@@ -112,7 +111,7 @@ fn btw_lines(overlay: &BtwOverlay, width: usize, theme: &Theme) -> Vec<Line<'sta
     lines.extend(box_lines(
         Some(&tr(strings::ANSWER)),
         None,
-        answer_lines(overlay, inner_width, theme),
+        answer_lines(overlay, inner_width, tick, theme),
         width,
         true,
         PanelTone::Default,
@@ -121,7 +120,7 @@ fn btw_lines(overlay: &BtwOverlay, width: usize, theme: &Theme) -> Vec<Line<'sta
     lines
 }
 
-fn answer_lines(overlay: &BtwOverlay, width: usize, theme: &Theme) -> Vec<Line<'static>> {
+fn answer_lines(overlay: &BtwOverlay, width: usize, tick: usize, theme: &Theme) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     if !overlay.answer.is_empty() {
         lines.extend(
@@ -150,8 +149,9 @@ fn answer_lines(overlay: &BtwOverlay, width: usize, theme: &Theme) -> Vec<Line<'
             Style::default().fg(theme.warning),
         )));
     } else if overlay.pending && overlay.answer.is_empty() {
+        let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][tick % 10];
         lines.push(Line::from(Span::styled(
-            tr(strings::PENDING),
+            format!("{spinner} {}", tr(strings::PENDING)),
             Style::default().fg(theme.text_muted),
         )));
     } else if lines.is_empty() {

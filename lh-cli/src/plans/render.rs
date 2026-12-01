@@ -269,6 +269,7 @@ fn hint_texts(editor: &PlanEditor) -> Vec<(&'static str, String)> {
     if editor.edit.is_some() {
         return vec![
             ("enter", tr(strings::HINT_SAVE)),
+            ("ctrl+u", tr(strings::HINT_CLEAR)),
             ("esc", tr(strings::HINT_CANCEL)),
         ];
     }
@@ -282,7 +283,9 @@ fn hint_texts(editor: &PlanEditor) -> Vec<(&'static str, String)> {
         ("enter", tr(strings::HINT_EDIT)),
         ("space", tr(strings::HINT_STATUS)),
         ("p", tr(strings::HINT_PRIORITY)),
+        ("a", tr(strings::HINT_ADD)),
         ("d", tr(strings::HINT_DELETE)),
+        ("esc", tr(strings::HINT_CLOSE)),
     ]
 }
 
@@ -338,7 +341,7 @@ fn draw_plan_list(
         &PanelSpec {
             title: Some(&tr(strings::LIST_TITLE)),
             badge: if badge.is_empty() { None } else { Some(&badge) },
-            focused: true,
+            focused: editor.edit.is_none(),
             tone: PanelTone::Default,
             fill_bg: Some(theme.surface_raised),
         },

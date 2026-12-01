@@ -18,3 +18,4 @@ pub(super) const HINT_CANCEL: &str = "plans.hint_cancel";
 pub(super) const PRIORITY_HIGH: &str = "plans.priority_high";
 pub(super) const PRIORITY_MEDIUM: &str = "plans.priority_medium";
 pub(super) const PRIORITY_LOW: &str = "plans.priority_low";
+pub(super) const HINT_CLEAR: &str = "plan.hint_clear";

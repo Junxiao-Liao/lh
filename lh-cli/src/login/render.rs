@@ -41,6 +41,7 @@ pub fn draw_login_screen(
     frame: &mut Frame,
     area: Rect,
     flow: &LoginFlow,
+    tick: usize,
     theme: &Theme,
     hit_map: &mut HitMap,
     dragging: bool,
@@ -105,7 +106,7 @@ pub fn draw_login_screen(
             editor,
         } => draw_credential(frame, body, flow, provider_id, editor, theme),
         LoginStage::Subscription { url, .. } => {
-            draw_subscription(frame, body, flow, url, theme);
+            draw_subscription(frame, body, flow, url, tick, theme);
             None
         }
         LoginStage::CustomProvider(form) => draw_custom_provider(
@@ -402,7 +403,7 @@ fn draw_credential(
     input
 }
 
-fn draw_subscription(frame: &mut Frame, area: Rect, flow: &LoginFlow, url: &str, theme: &Theme) {
+fn draw_subscription(frame: &mut Frame, area: Rect, flow: &LoginFlow, url: &str, tick: usize, theme: &Theme) {
     let message_height = if flow.message.is_some() && area.height >= 7 {
         3
     } else {
@@ -438,8 +439,9 @@ fn draw_subscription(frame: &mut Frame, area: Rect, flow: &LoginFlow, url: &str,
             )));
         }
         lines.push(Line::default());
+        let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][tick % 10];
         lines.push(Line::from(Span::styled(
-            tr(strings::SUBSCRIPTION_WAITING),
+            format!("{spinner} {}", tr(strings::SUBSCRIPTION_WAITING)),
             Style::default().fg(theme.text_muted),
         )));
         frame.render_widget(Paragraph::new(lines), inner);

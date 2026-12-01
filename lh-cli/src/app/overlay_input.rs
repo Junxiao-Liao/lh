@@ -1314,6 +1314,11 @@ fn handle_plan(
             return Vec::new();
         }
         match key {
+            Key::Ctrl('u') => {
+                if let Some(inline) = editor.active_editor_mut() {
+                    inline.clear();
+                }
+            }
             Key::Backspace => editor.edit_backspace(),
             Key::Char(character) => editor.edit_input(&character.to_string()),
             _ => {}

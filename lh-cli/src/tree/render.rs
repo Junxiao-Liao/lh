@@ -337,7 +337,7 @@ fn draw_tree_list(
             } else {
                 Some(&showing)
             },
-            focused: true,
+            focused: !state.search_active,
             tone: PanelTone::Default,
             fill_bg: Some(theme.surface_raised),
         },

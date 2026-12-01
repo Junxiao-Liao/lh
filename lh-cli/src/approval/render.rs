@@ -14,14 +14,17 @@ use crate::{
 };
 
 pub fn action_hints(scrollable: bool) -> Vec<KeyHint<'static>> {
-    let mut hints = vec![
+    let mut hints = Vec::new();
+    if scrollable {
+        hints.push(KeyHint {
+            key: "↑↓",
+            label: "scroll",
+        });
+    }
+    hints.extend([
         KeyHint {
-            key: "←→",
+            key: "←→/1-N",
             label: "choose",
-        },
-        KeyHint {
-            key: "1-N",
-            label: "quick",
         },
         KeyHint {
             key: "enter",
@@ -31,13 +34,7 @@ pub fn action_hints(scrollable: bool) -> Vec<KeyHint<'static>> {
             key: "esc",
             label: "deny",
         },
-    ];
-    if scrollable {
-        hints.insert(0, KeyHint {
-            key: "↑↓",
-            label: "scroll",
-        });
-    }
+    ]);
     hints
 }
 

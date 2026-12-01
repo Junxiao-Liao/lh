@@ -286,7 +286,13 @@ pub fn output_lines(
     ]);
     let mut details = vec![
         Span::styled(
-            summary.state.as_str().to_owned(),
+            if summary.state == lh_core::TaskState::Running {
+                let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+                    [((crate::engine::now_ms().0 / 120) % 10) as usize];
+                format!("{spinner} {}", summary.state.as_str())
+            } else {
+                summary.state.as_str().to_owned()
+            },
             Style::default().fg(status_color).add_modifier(Modifier::BOLD),
         ),
         Span::raw("  "),

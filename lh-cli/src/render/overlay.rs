@@ -138,8 +138,8 @@ fn trust_body(summary: &str, width: usize, theme: &Theme) -> Vec<Line<'static>> 
             summary_lines.push(Line::styled(wrapped, Style::default().fg(theme.text_muted)));
         }
     }
-    let notice = "Project extensions run code inside this workspace. Trust only repositories you control.";
-    let notice_lines = crate::transcript::wrap_line(notice, content_width)
+    let notice = t!("app.trust_project_notice").to_string();
+    let notice_lines = crate::transcript::wrap_line(&notice, content_width)
         .into_iter()
         .map(|line| Line::styled(line, Style::default().fg(theme.warning)))
         .collect();
@@ -254,7 +254,7 @@ pub fn draw_dock(
     let mut result = OverlayRenderResult::default();
     match overlay {
         Overlay::Approval { view, scroll, .. } => {
-            let title_left = vec![
+            let mut title_left = vec![
                 Span::styled(
                     "approval",
                     Style::default()
@@ -269,6 +269,12 @@ pub fn draw_dock(
                         .add_modifier(Modifier::BOLD),
                 ),
             ];
+            if !state.pending_approvals.is_empty() {
+                title_left.push(Span::styled(
+                    format!(" · 1 of {}", state.pending_approvals.len() + 1),
+                    Style::default().fg(state.theme.text_muted),
+                ));
+            }
             let lines = crate::approval::render_scrollable_panels(view, width, &state.theme);
             let (pinned, hits) = crate::approval::render_pinned_choices(view, width, &state.theme);
                         let scrollable =
@@ -316,7 +322,15 @@ pub fn draw_dock(
             ];
             let lines = trust_body(summary, width, &state.theme);
             let (pinned, hits) = trust_pinned(selection, width, &state.theme);
-            let hints = [
+            let scrollable = lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
+            let mut hints = Vec::new();
+            if scrollable {
+                hints.push(KeyHint {
+                    key: "pgup/pgdn",
+                    label: "scroll",
+                });
+            }
+            hints.extend([
                 KeyHint {
                     key: "←→/↑↓",
                     label: "choose",
@@ -333,7 +347,7 @@ pub fn draw_dock(
                     key: "esc",
                     label: "deny",
                 },
-            ];
+            ]);
             let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
             let bottom = action_bar.line.clone();
             let metrics = crate::ui::render_dock_with_pinned(
@@ -406,7 +420,7 @@ pub fn draw_dock(
                 },
                 KeyHint {
                     key: "esc",
-                    label: "skip",
+                    label: "cancel",
                 },
             ];
             let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
@@ -559,6 +573,7 @@ pub fn draw_screen(
                 frame,
                 area,
                 flow,
+                state.tick as usize,
                 &state.theme,
                 hit_map,
                 state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayList),
@@ -651,6 +666,7 @@ pub fn draw_screen(
                 frame,
                 area,
                 overlay,
+                state.tick as usize,
                 &state.theme,
                 hit_map,
                 state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),

@@ -730,6 +730,9 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             Vec::new()
         }
         EngineMessage::PlanWritten(result) => {
+            if result.is_ok() && let Some(Overlay::Plan(editor)) = &mut state.overlay {
+                editor.message = Some(t!("app.plan_saved").to_string());
+            }
             if let Err(error) = result {
                 if let Some(Overlay::Plan(editor)) = &mut state.overlay {
                     editor.message = Some(error);
