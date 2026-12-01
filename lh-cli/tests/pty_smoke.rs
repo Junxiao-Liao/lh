@@ -328,7 +328,12 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     assert!(hub.contains("1. Provider"), "Esc returns to checklist hub: {hub:?}");
 
     pty.write("\x1b[B\r").unwrap();
-    let model = wait_for(&mut pty, "Choose your primary model");
+    wait_for(&mut pty, "Choose your primary model");
+    let model = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Choose your primary model") && screen.contains("m1"),
+        "model sub-page catalog",
+    );
     assert!(model.contains("m1"), "model sub-page renders catalog: {model:?}");
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Setup Checklist");
