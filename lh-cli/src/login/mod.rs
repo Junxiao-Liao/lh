@@ -6,7 +6,7 @@ pub mod strings;
 mod store;
 
 pub use custom_provider::{
-    CustomProviderForm, CustomProviderPlan, CustomProviderSpec, CustomProviderStep,
+    CustomProviderForm, CustomProviderPlan, CustomProviderSpec,
     plan_custom_provider,
 };
 pub use custom_provider_io::write_custom_provider;

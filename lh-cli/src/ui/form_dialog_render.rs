@@ -175,7 +175,7 @@ pub fn render_form_dialog(
                 }
             }
             (FormControl::Choice { options }, Some(FormFieldState::Choice { selected })) => {
-                let option_refs: Vec<&str> = options.iter().map(String::as_str).collect();
+                let option_refs: Vec<&str> = options.iter().map(|option| option.label.as_str()).collect();
                 let rendered = render_segmented_with_hits(&option_refs, *selected, focused, theme);
                 for (start, end, option) in &rendered.ranges {
                     targets.push((

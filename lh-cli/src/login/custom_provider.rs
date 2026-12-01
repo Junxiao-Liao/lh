@@ -1,7 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use crate::{composer::Editor, selection::Selection};
-
 pub const WIRE_FORMATS: &[(&str, &str)] = &[
     ("chat-completions", super::strings::WIRE_FORMAT_CHAT_COMPLETIONS),
     ("responses", super::strings::WIRE_FORMAT_RESPONSES),
@@ -24,6 +22,7 @@ pub struct CustomProviderSpec {
     pub catalog_url: Option<String>,
     pub static_models: Vec<String>,
     pub api_key: Option<String>,
+    pub description: String,
 }
 
 #[derive(Clone, Debug)]
@@ -35,26 +34,9 @@ pub struct CustomProviderPlan {
     pub api_key: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CustomProviderStep {
-    Id,
-    Format,
-    BaseUrl,
-    AuthKind,
-    CatalogOrModels,
-    ApiKey,
-}
-
 #[derive(Clone, Debug)]
 pub struct CustomProviderForm {
-    pub step: CustomProviderStep,
-    pub id: Editor,
-    pub format_selection: Selection,
-    pub base_url: Editor,
-    pub auth_selection: Selection,
-    pub catalog_or_models: Editor,
-    pub api_key: Editor,
-    pub error: Option<String>,
+    pub dialog: crate::ui::FormDialog,
 }
 
 impl Default for CustomProviderForm {
@@ -65,183 +47,92 @@ impl Default for CustomProviderForm {
 
 impl CustomProviderForm {
     pub fn new() -> Self {
-        let format_labels = WIRE_FORMATS
+        let format_options = WIRE_FORMATS
             .iter()
-            .map(|(id, desc)| format!("{id} - {}", rust_i18n::t!(*desc)))
-            .collect();
-        let auth_labels = AUTH_KINDS
+            .map(|(value, key)| ((*value).to_owned(), rust_i18n::t!(*key).to_string()))
+            .collect::<Vec<_>>();
+        let auth_options = AUTH_KINDS
             .iter()
-            .map(|(id, desc)| format!("{id} - {}", rust_i18n::t!(*desc)))
-            .collect();
+            .map(|(value, key)| ((*value).to_owned(), rust_i18n::t!(*key).to_string()))
+            .collect::<Vec<_>>();
+        let fields = vec![
+            crate::ui::FormFieldSpec::text(
+                "id",
+                &rust_i18n::t!(super::strings::CUSTOM_STEP_ID),
+                true,
+            )
+            .with_placeholder(&rust_i18n::t!(super::strings::CUSTOM_ID_PLACEHOLDER)),
+            crate::ui::FormFieldSpec::choice_with_labels(
+                "format",
+                &rust_i18n::t!(super::strings::CUSTOM_STEP_FORMAT),
+                &format_options,
+            )
+            .with_default("chat-completions"),
+            crate::ui::FormFieldSpec::text(
+                "base_url",
+                &rust_i18n::t!(super::strings::CUSTOM_STEP_BASE_URL),
+                true,
+            )
+            .with_placeholder(&rust_i18n::t!(super::strings::CUSTOM_BASE_URL_PLACEHOLDER)),
+            crate::ui::FormFieldSpec::choice_with_labels(
+                "auth",
+                &rust_i18n::t!(super::strings::CUSTOM_STEP_AUTH),
+                &auth_options,
+            )
+            .with_default("api-key"),
+            crate::ui::FormFieldSpec::text(
+                "catalog_or_models",
+                &rust_i18n::t!(super::strings::CUSTOM_STEP_MODELS),
+                false,
+            )
+            .with_placeholder(&rust_i18n::t!(super::strings::CUSTOM_MODELS_PLACEHOLDER))
+            .with_help(&rust_i18n::t!(super::strings::CUSTOM_MODELS_HELP)),
+            crate::ui::FormFieldSpec::masked_text(
+                "api_key",
+                &rust_i18n::t!(super::strings::CUSTOM_STEP_API_KEY),
+                false,
+            )
+            .with_placeholder(&rust_i18n::t!(super::strings::CUSTOM_API_KEY_FORM_PLACEHOLDER))
+            .with_help(&rust_i18n::t!(super::strings::CUSTOM_API_KEY_HELP)),
+            crate::ui::FormFieldSpec::text(
+                "description",
+                &rust_i18n::t!(super::strings::CUSTOM_STEP_DESCRIPTION),
+                false,
+            )
+            .with_placeholder(&rust_i18n::t!(super::strings::CUSTOM_DESCRIPTION_PLACEHOLDER)),
+        ];
+        let spec = crate::ui::FormSpec::new(
+            &rust_i18n::t!(super::strings::CUSTOM_FORM_TITLE),
+            &rust_i18n::t!(super::strings::CUSTOM_FORM_SUBMIT),
+            fields,
+        )
+        .with_intro(&rust_i18n::t!(super::strings::CUSTOM_FORM_INTRO))
+        .with_validator(validate_custom_provider_values);
         Self {
-            step: CustomProviderStep::Id,
-            id: Editor::new(),
-            format_selection: Selection::new(format_labels),
-            base_url: Editor::new(),
-            auth_selection: Selection::new(auth_labels),
-            catalog_or_models: Editor::new(),
-            api_key: Editor::new(),
-            error: None,
+            dialog: crate::ui::FormDialog::new(spec),
         }
     }
 
-    pub fn active_editor(&self) -> Option<&Editor> {
-        match self.step {
-            CustomProviderStep::Id => Some(&self.id),
-            CustomProviderStep::BaseUrl => Some(&self.base_url),
-            CustomProviderStep::CatalogOrModels => Some(&self.catalog_or_models),
-            CustomProviderStep::ApiKey => Some(&self.api_key),
-            CustomProviderStep::Format | CustomProviderStep::AuthKind => None,
-        }
-    }
-
-    pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
-        match self.step {
-            CustomProviderStep::Id => Some(&mut self.id),
-            CustomProviderStep::BaseUrl => Some(&mut self.base_url),
-            CustomProviderStep::CatalogOrModels => Some(&mut self.catalog_or_models),
-            CustomProviderStep::ApiKey => Some(&mut self.api_key),
-            CustomProviderStep::Format | CustomProviderStep::AuthKind => None,
-        }
-    }
-
-    pub fn move_up(&mut self) {
-        match self.step {
-            CustomProviderStep::Format => self.format_selection.move_up(),
-            CustomProviderStep::AuthKind => self.auth_selection.move_up(),
-            _ => {}
-        }
-    }
-
-    pub fn move_down(&mut self) {
-        match self.step {
-            CustomProviderStep::Format => self.format_selection.move_down(),
-            CustomProviderStep::AuthKind => self.auth_selection.move_down(),
-            _ => {}
-        }
-    }
-
-    pub fn input(&mut self, text: &str) {
-        let cleaned = text.replace(['\r', '\n'], "");
-        if let Some(editor) = self.active_editor_mut() {
-            editor.insert(&cleaned);
-        }
-    }
-
-    pub fn backspace(&mut self) {
-        if let Some(editor) = self.active_editor_mut() {
-            editor.backspace();
-        }
-    }
-
-    pub fn selected_format(&self) -> &'static str {
-        self.format_selection
-            .selected_index()
-            .and_then(|idx| WIRE_FORMATS.get(idx))
-            .map(|(id, _)| *id)
-            .unwrap_or("chat-completions")
-    }
-
-    pub fn selected_auth(&self) -> &'static str {
-        self.auth_selection
-            .selected_index()
-            .and_then(|idx| AUTH_KINDS.get(idx))
-            .map(|(id, _)| *id)
-            .unwrap_or("api-key")
-    }
-
-    pub fn step_back(&mut self) -> bool {
-        self.error = None;
-        match self.step {
-            CustomProviderStep::Id => true,
-            CustomProviderStep::Format => {
-                self.step = CustomProviderStep::Id;
-                false
-            }
-            CustomProviderStep::BaseUrl => {
-                self.step = CustomProviderStep::Format;
-                false
-            }
-            CustomProviderStep::AuthKind => {
-                self.step = CustomProviderStep::BaseUrl;
-                false
-            }
-            CustomProviderStep::CatalogOrModels => {
-                self.step = CustomProviderStep::AuthKind;
-                false
-            }
-            CustomProviderStep::ApiKey => {
-                self.step = CustomProviderStep::CatalogOrModels;
-                false
-            }
-        }
-    }
-
-    pub fn advance(&mut self) -> Option<CustomProviderSpec> {
-        self.error = None;
-        match self.step {
-            CustomProviderStep::Id => {
-                let id = self.id.text().trim().to_ascii_lowercase();
-                if let Err(detail) = validate_provider_id(&id) {
-                    self.error = Some(detail);
-                    return None;
-                }
-                self.id.set_text(&id);
-                self.step = CustomProviderStep::Format;
-                None
-            }
-            CustomProviderStep::Format => {
-                self.step = CustomProviderStep::BaseUrl;
-                None
-            }
-            CustomProviderStep::BaseUrl => {
-                let url = self.base_url.text().trim().to_owned();
-                if !url.starts_with("http://") && !url.starts_with("https://") {
-                    self.error = Some(rust_i18n::t!(super::strings::ERROR_BASE_URL).to_string());
-                    return None;
-                }
-                self.base_url.set_text(url.trim_end_matches('/'));
-                self.step = CustomProviderStep::AuthKind;
-                None
-            }
-            CustomProviderStep::AuthKind => {
-                if self.catalog_or_models.is_empty() && self.selected_format() != "gemini" {
-                    let base = self.base_url.text();
-                    self.catalog_or_models.set_text(&format!("{base}/models"));
-                }
-                self.step = CustomProviderStep::CatalogOrModels;
-                None
-            }
-            CustomProviderStep::CatalogOrModels => {
-                if self.selected_auth() == "none" {
-                    return Some(self.build_spec(None));
-                }
-                self.step = CustomProviderStep::ApiKey;
-                None
-            }
-            CustomProviderStep::ApiKey => {
-                let raw_key = self.api_key.text().trim().to_owned();
-                let api_key = (!raw_key.is_empty()).then_some(raw_key);
-                Some(self.build_spec(api_key))
-            }
-        }
-    }
-
-    fn build_spec(&self, api_key: Option<String>) -> CustomProviderSpec {
-        let id = self.id.text().trim().to_ascii_lowercase();
-        let format = self.selected_format().to_owned();
-        let base_url = self.base_url.text().trim().trim_end_matches('/').to_owned();
-        let auth_kind = self.selected_auth().to_owned();
-        let env_var = if auth_kind == "api-key" {
-            Some(default_env_var(&id))
-        } else {
-            None
-        };
-        let raw_models = self.catalog_or_models.text().trim().to_owned();
+    pub fn spec_from_values(values: &crate::ui::FormValues) -> CustomProviderSpec {
+        let id = values
+            .text("id")
+            .unwrap_or_default()
+            .trim()
+            .to_ascii_lowercase();
+        let format = values.choice("format").unwrap_or("chat-completions").to_owned();
+        let base_url = values
+            .text("base_url")
+            .unwrap_or_default()
+            .trim()
+            .trim_end_matches('/')
+            .to_owned();
+        let auth_kind = values.choice("auth").unwrap_or("api-key").to_owned();
+        let env_var = (auth_kind == "api-key").then(|| default_env_var(&id));
+        let raw_models = values.text("catalog_or_models").unwrap_or_default().trim();
         let (catalog_url, static_models) = if raw_models.is_empty() {
             (Some(format!("{base_url}/models")), Vec::new())
         } else if raw_models.starts_with("http://") || raw_models.starts_with("https://") {
-            (Some(raw_models), Vec::new())
+            (Some(raw_models.to_owned()), Vec::new())
         } else {
             let models = raw_models
                 .split(',')
@@ -251,6 +142,13 @@ impl CustomProviderForm {
                 .collect();
             (None, models)
         };
+        let raw_key = values.text("api_key").unwrap_or_default().trim();
+        let api_key = (!raw_key.is_empty()).then(|| raw_key.to_owned());
+        let description = values
+            .text("description")
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
         CustomProviderSpec {
             id,
             format,
@@ -260,8 +158,34 @@ impl CustomProviderForm {
             catalog_url,
             static_models,
             api_key,
+            description,
         }
     }
+}
+
+fn validate_custom_provider_values(
+    values: &crate::ui::FormValues,
+) -> Vec<crate::ui::FormFieldError> {
+    let mut errors = Vec::new();
+    let id = values
+        .text("id")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if let Err(message) = validate_provider_id(&id) {
+        errors.push(crate::ui::FormFieldError {
+            field_id: "id".to_owned(),
+            message,
+        });
+    }
+    let base_url = values.text("base_url").unwrap_or_default().trim();
+    if !base_url.starts_with("http://") && !base_url.starts_with("https://") {
+        errors.push(crate::ui::FormFieldError {
+            field_id: "base_url".to_owned(),
+            message: rust_i18n::t!(super::strings::ERROR_BASE_URL).to_string(),
+        });
+    }
+    errors
 }
 
 pub fn validate_provider_id(id: &str) -> Result<(), String> {
@@ -300,8 +224,12 @@ pub fn plan_custom_provider(home: &Path, spec: &CustomProviderSpec) -> Result<Cu
     toml.push_str(&format!("name = \"{}\"\n", escape_toml(&spec.id)));
     toml.push_str("version = \"0.1.0\"\n");
     toml.push_str(&format!(
-        "description = \"Custom {} provider created via /connect\"\n",
-        escape_toml(&spec.format)
+        "description = \"{}\"\n",
+        escape_toml(if spec.description.trim().is_empty() {
+            "Custom API provider created in lh"
+        } else {
+            spec.description.as_str()
+        })
     ));
     toml.push_str("entry = \"main.lua\"\n");
     toml.push_str("primitives = []\n");

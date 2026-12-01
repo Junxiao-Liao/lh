@@ -99,30 +99,16 @@ impl LoginFlow {
     }
 
     pub fn move_up(&mut self) {
-        match &mut self.stage {
-            LoginStage::SelectProvider { selection, .. } => {
-                selection.move_up();
-                self.scroll_offset = None;
-            }
-            LoginStage::CustomProvider(form) => {
-                form.move_up();
-                self.scroll_offset = None;
-            }
-            _ => {}
+        if let LoginStage::SelectProvider { selection, .. } = &mut self.stage {
+            selection.move_up();
+            self.scroll_offset = None;
         }
     }
 
     pub fn move_down(&mut self) {
-        match &mut self.stage {
-            LoginStage::SelectProvider { selection, .. } => {
-                selection.move_down();
-                self.scroll_offset = None;
-            }
-            LoginStage::CustomProvider(form) => {
-                form.move_down();
-                self.scroll_offset = None;
-            }
-            _ => {}
+        if let LoginStage::SelectProvider { selection, .. } = &mut self.stage {
+            selection.move_down();
+            self.scroll_offset = None;
         }
     }
 
@@ -181,14 +167,7 @@ impl LoginFlow {
                 }
             }
             LoginStage::Subscription { .. } => LoginOutcome::None,
-            LoginStage::CustomProvider(form) => {
-                let outcome = match form.advance() {
-                    Some(spec) => LoginOutcome::CreateCustomProvider(spec),
-                    None => LoginOutcome::None,
-                };
-                self.scroll_offset = None;
-                outcome
-            }
+            LoginStage::CustomProvider(_) => LoginOutcome::None,
         }
     }
 
@@ -206,7 +185,9 @@ impl LoginFlow {
             LoginStage::EnterCredential { editor, .. } => {
                 editor.insert(&cleaned);
             }
-            LoginStage::CustomProvider(form) => form.input(&cleaned),
+            LoginStage::CustomProvider(form) => {
+                form.dialog.handle_paste(&cleaned);
+            }
             LoginStage::Subscription { .. } => {}
         }
     }
@@ -224,7 +205,7 @@ impl LoginFlow {
             LoginStage::EnterCredential { editor, .. } => {
                 editor.backspace();
             }
-            LoginStage::CustomProvider(form) => form.backspace(),
+            LoginStage::CustomProvider(_) => {}
             LoginStage::Subscription { .. } => {}
         }
     }
@@ -259,7 +240,7 @@ impl LoginFlow {
         match &self.stage {
             LoginStage::SelectProvider { filter_editor, .. } => Some(filter_editor),
             LoginStage::EnterCredential { editor, .. } => Some(editor),
-            LoginStage::CustomProvider(form) => form.active_editor(),
+            LoginStage::CustomProvider(_) => None,
             LoginStage::Subscription { .. } => None,
         }
     }
@@ -268,7 +249,7 @@ impl LoginFlow {
         match &mut self.stage {
             LoginStage::SelectProvider { filter_editor, .. } => Some(filter_editor),
             LoginStage::EnterCredential { editor, .. } => Some(editor),
-            LoginStage::CustomProvider(form) => form.active_editor_mut(),
+            LoginStage::CustomProvider(_) => None,
             LoginStage::Subscription { .. } => None,
         }
     }
@@ -283,21 +264,18 @@ impl LoginFlow {
     pub fn cancel(&mut self) -> LoginOutcome {
         match &mut self.stage {
             LoginStage::SelectProvider { .. } => LoginOutcome::Close,
-            LoginStage::CustomProvider(form) => {
-                let at_first_step = form.step_back();
-                if self.direct_from_onboarding && at_first_step {
+            LoginStage::CustomProvider(_) => {
+                if self.direct_from_onboarding {
                     return LoginOutcome::Close;
                 }
-                if at_first_step {
-                    self.message = None;
-                    self.message_is_error = false;
-                    self.stage = LoginStage::SelectProvider {
-                        selection: build_provider_selection(&self.choices_backup, self.logout),
-                        choices: self.choices_backup.clone(),
-                        filter_editor: Editor::new(),
-                    };
-                    self.scroll_offset = None;
-                }
+                self.message = None;
+                self.message_is_error = false;
+                self.stage = LoginStage::SelectProvider {
+                    selection: build_provider_selection(&self.choices_backup, self.logout),
+                    choices: self.choices_backup.clone(),
+                    filter_editor: Editor::new(),
+                };
+                self.scroll_offset = None;
                 LoginOutcome::None
             }
             LoginStage::EnterCredential { .. } | LoginStage::Subscription { .. } => {

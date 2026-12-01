@@ -391,26 +391,44 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
                 activate |= was_selected;
             }
         }
-        HitTarget::LoginChoiceRow(index) => {
+        HitTarget::LoginChoiceRow(_) => {
+            activate = false;
+        }
+        HitTarget::FormField(field) => {
             if let Some(Overlay::Login(flow)) = &mut state.overlay
                 && let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage
             {
-                match form.step {
-                    crate::login::CustomProviderStep::Format => {
-                        let was_selected = form.format_selection.selected_position() == index;
-                        form.format_selection.select_position(index);
-                        flow.scroll_offset = None;
-                        activate |= was_selected;
-                    }
-                    crate::login::CustomProviderStep::AuthKind => {
-                        let was_selected = form.auth_selection.selected_position() == index;
-                        form.auth_selection.select_position(index);
-                        flow.scroll_offset = None;
-                        activate |= was_selected;
-                    }
-                    _ => activate = false,
-                }
+                form.dialog.focus_field(field);
             }
+            activate = false;
+        }
+        HitTarget::FormChoiceOption { field, option } => {
+            if let Some(Overlay::Login(flow)) = &mut state.overlay
+                && let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage
+            {
+                form.dialog.choose_option(field, option);
+            }
+            activate = false;
+        }
+        HitTarget::FormToggleOption { field, option } => {
+            if let Some(Overlay::Login(flow)) = &mut state.overlay
+                && let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage
+            {
+                form.dialog.toggle_option(field, option);
+            }
+            activate = false;
+        }
+        HitTarget::FormSubmit => {
+            if matches!(state.overlay, Some(Overlay::Login(_))) {
+                return handle_overlay(state, Key::CtrlEnter);
+            }
+            activate = false;
+        }
+        HitTarget::FormCancel => {
+            if matches!(state.overlay, Some(Overlay::Login(_))) {
+                return handle_overlay(state, Key::Esc);
+            }
+            activate = false;
         }
         HitTarget::SubtaskRow(index) => {
             if let Some(Overlay::Subtask(flow)) = &mut state.overlay
@@ -1571,6 +1589,26 @@ fn handle_login(
         }
         state.overlay = Some(Overlay::Login(flow));
         return Vec::new();
+    }
+    if let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage {
+        match form.dialog.handle_key(key) {
+            crate::ui::FormOutcome::Submitted(values) => {
+                let spec = crate::login::CustomProviderForm::spec_from_values(&values);
+                state.overlay = Some(Overlay::Login(flow));
+                return vec![Effect::CreateCustomProvider(spec)];
+            }
+            crate::ui::FormOutcome::Cancelled => {
+                if matches!(flow.cancel(), LoginOutcome::Close) {
+                    return cancel_login_continuation(state, flow.continuation);
+                }
+                state.overlay = Some(Overlay::Login(flow));
+                return Vec::new();
+            }
+            crate::ui::FormOutcome::Consumed | crate::ui::FormOutcome::Ignored => {
+                state.overlay = Some(Overlay::Login(flow));
+                return Vec::new();
+            }
+        }
     }
     if let Some(editor) = flow.active_editor_mut()
         && handle_inline_editor_key(editor, key, action)

@@ -5,8 +5,14 @@ pub type FormValidator = fn(&FormValues) -> Vec<FormFieldError>;
 #[derive(Clone, Debug)]
 pub enum FormControl {
     Text { masked: bool },
-    Choice { options: Vec<String> },
+    Choice { options: Vec<FormChoiceOption> },
     MultiToggle { options: Vec<String> },
+}
+
+#[derive(Clone, Debug)]
+pub struct FormChoiceOption {
+    pub value: String,
+    pub label: String,
 }
 
 #[derive(Clone, Debug)]
@@ -41,12 +47,26 @@ impl FormFieldSpec {
     }
 
     pub fn choice(id: &str, label: &str, options: &[&str]) -> Self {
+        let options = options
+            .iter()
+            .map(|option| ((*option).to_owned(), (*option).to_owned()))
+            .collect::<Vec<_>>();
+        Self::choice_with_labels(id, label, &options)
+    }
+
+    pub fn choice_with_labels(id: &str, label: &str, options: &[(String, String)]) -> Self {
         Self {
             id: id.to_owned(),
             label: label.to_owned(),
             required: true,
             control: FormControl::Choice {
-                options: options.iter().map(|option| (*option).to_owned()).collect(),
+                options: options
+                    .iter()
+                    .map(|(value, label)| FormChoiceOption {
+                        value: value.clone(),
+                        label: label.clone(),
+                    })
+                    .collect(),
             },
             default: None,
             placeholder: None,
@@ -90,6 +110,7 @@ pub struct FormFieldError {
     pub message: String,
 }
 
+#[derive(Clone, Debug)]
 pub struct FormSpec {
     pub title: String,
     pub intro: Option<String>,
@@ -224,6 +245,7 @@ pub enum FormOutcome {
     Submitted(FormValues),
 }
 
+#[derive(Clone, Debug)]
 pub struct FormDialog {
     spec: FormSpec,
     states: Vec<FormFieldState>,
@@ -527,7 +549,7 @@ impl FormDialog {
                         };
                         let value = options
                             .get(*selected)
-                            .cloned()
+                            .map(|option| option.value.clone())
                             .or_else(|| field.default.clone())
                             .unwrap_or_default();
                         FormValue::Choice {
