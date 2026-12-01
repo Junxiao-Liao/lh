@@ -612,7 +612,14 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     pty.write("\r").unwrap();
     wait_for_screen(&mut pty, |screen| !screen.contains("type to filter"), "wheel-only commit to close the model picker");
     pty.write("/model\r").unwrap();
-    let reopened = wait_for(&mut pty, "type to filter");
+    let reopened = wait_for_screen(
+        &mut pty,
+        |screen| {
+            line_containing(screen, "m1")
+                .is_some_and(|line| line.contains('›') && line.contains('✓'))
+        },
+        "reopened picker to reload m1 as the selected active model",
+    );
     let reopened_m1 = line_containing(&reopened, "m1").unwrap_or_else(|| panic!("m1 remains in the reopened initial range: {reopened:?}"));
     assert!(reopened_m1.contains('›'), "reopened picker keeps the selection gutter on m1: {reopened:?}");
     assert!(reopened_m1.contains('✓'), "Enter after wheel-only scrolling still commits active m1: {reopened:?}");
