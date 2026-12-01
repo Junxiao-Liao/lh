@@ -3,7 +3,7 @@ resolver = "3"
 members = ["lh-core", "lh-cli"]
 
 [workspace.package]
-version = "0.0.1-rc8"
+version = "0.0.1-rc9"
 edition = "2024"
 
 [workspace.lints.rust]
