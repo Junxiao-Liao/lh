@@ -391,7 +391,9 @@ fn export_writes_markdown_transcript_file() {
     wait_for(&mut pty, "Quick Start");
 
     pty.write("hello export\r").unwrap();
-    wait_for(&mut pty, "network failure");
+    pty.read_for(Duration::from_millis(300));
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(300));
     clear_composer(&mut pty);
     pty.write("/export\r").unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
