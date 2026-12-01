@@ -2,7 +2,6 @@ use lh_core::WriteScope;
 
 use super::{
     extension_view::ConfigSnapshot,
-    external_agent_form::{ExternalAgentForm, ExternalAgentSpec},
     grants::GrantEntry,
     pages::{
         ConfigItem, ConfigItemAction, ConfigPageId, ConfigRoute, build_extension_items,
@@ -46,7 +45,6 @@ pub enum ConfigEdit {
         filter_editor: Editor,
     },
     ModelEffort(Box<ModelEffortPicker>),
-    ExternalAgent(Box<ExternalAgentForm>),
     ConfirmRevoke(GrantEntry),
     ConfirmRemoveExternal {
         name: String,
@@ -82,6 +80,7 @@ pub enum ConfigOutcome {
         slot: ModelSlot,
         scope: WriteScope,
     },
+    OpenExtensionSetup,
     OpenLogin,
     Close,
 }
@@ -517,10 +516,7 @@ impl ConfigSurface {
                     scope: self.target_scope,
                 }
             }
-            ConfigItemAction::AddExternalAgent => {
-                self.edit = Some(ConfigEdit::ExternalAgent(Box::default()));
-                ConfigOutcome::None
-            }
+            ConfigItemAction::AddExtension => ConfigOutcome::OpenExtensionSetup,
             ConfigItemAction::RemoveExternalAgent { name } => {
                 self.edit = Some(ConfigEdit::ConfirmRemoveExternal { name });
                 ConfigOutcome::None
@@ -584,9 +580,6 @@ impl ConfigSurface {
                     self.model_list_scroll = None;
                 }
             }
-            Some(ConfigEdit::ExternalAgent(form)) => {
-                form.input(&cleaned);
-            }
             _ => {}
         }
     }
@@ -613,9 +606,6 @@ impl ConfigSurface {
                     self.model_list_scroll = None;
                 }
             }
-            Some(ConfigEdit::ExternalAgent(form)) => {
-                form.backspace();
-            }
             _ => {}
         }
     }
@@ -633,7 +623,6 @@ impl ConfigSurface {
                     Some(&picker.search_editor)
                 }
             }
-            Some(ConfigEdit::ExternalAgent(form)) => Some(form.active_editor()),
             Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
                 None
             }
@@ -654,7 +643,6 @@ impl ConfigSurface {
                     Some(&mut picker.search_editor)
                 }
             }
-            Some(ConfigEdit::ExternalAgent(form)) => Some(form.active_editor_mut()),
             Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
                 None
             }
@@ -734,16 +722,6 @@ impl ConfigSurface {
                     }
                 }
             }
-            Some(ConfigEdit::ExternalAgent(mut form)) => match form.advance() {
-                Some(spec) => ConfigOutcome::WriteMany {
-                    entries: external_agent_entries(spec),
-                    scope: self.target_scope,
-                },
-                None => {
-                    self.edit = Some(ConfigEdit::ExternalAgent(form));
-                    ConfigOutcome::None
-                }
-            },
             Some(ConfigEdit::ConfirmRevoke(entry)) => ConfigOutcome::Revoke(entry),
             Some(ConfigEdit::ConfirmRemoveExternal { name }) => ConfigOutcome::ResetMany {
                 keys: vec![
@@ -767,15 +745,8 @@ impl ConfigSurface {
         if matches!(self.edit, Some(ConfigEdit::ModelEffort(_))) {
             self.model_list_scroll = None;
         }
-        match self.edit.take() {
-            Some(ConfigEdit::ExternalAgent(mut form)) => {
-                if !form.step_back() {
-                    self.edit = Some(ConfigEdit::ExternalAgent(form));
-                }
-                return ConfigOutcome::None;
-            }
-            Some(_) => return ConfigOutcome::None,
-            None => {}
+        if self.edit.take().is_some() {
+            return ConfigOutcome::None;
         }
         match &self.route {
             ConfigRoute::Extension(_) => {
@@ -899,28 +870,3 @@ fn page_index(page: ConfigPageId) -> usize {
         .unwrap_or(0)
 }
 
-fn external_agent_entries(spec: ExternalAgentSpec) -> Vec<(String, String)> {
-    let mut entries = vec![
-        (
-            format!("subagents.external.{}.enabled", spec.name),
-            "true".to_owned(),
-        ),
-        (
-            format!("subagents.external.{}.command", spec.name),
-            spec.command,
-        ),
-    ];
-    if let Some(args) = spec.args {
-        entries.push((format!("subagents.external.{}.args", spec.name), args));
-    }
-    if let Some(env) = spec.env {
-        entries.push((format!("subagents.external.{}.env", spec.name), env));
-    }
-    if let Some(description) = spec.description {
-        entries.push((
-            format!("subagents.external.{}.description", spec.name),
-            description,
-        ));
-    }
-    entries
-}

@@ -540,6 +540,20 @@ pub fn draw_screen(
                 manages_scroll_zones: true,
             }
         }
+        Overlay::ExtensionSetup(flow) => {
+            let screen = crate::extension_setup::draw_extension_setup_screen(
+                frame,
+                area,
+                flow,
+                &state.theme,
+                hit_map,
+            );
+            OverlayRenderResult {
+                input: None,
+                screen: Some(screen),
+                manages_scroll_zones: false,
+            }
+        }
         Overlay::Login(flow) => {
             let rendered = crate::login::draw_login_screen(
                 frame,

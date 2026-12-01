@@ -127,7 +127,8 @@
 "config.label_available_scripts" = "Available scripts"
 "config.label_available_search_tools" = "Available search tools"
 "config.label_available_fetch_tools" = "Available fetch tools"
-"config.label_add_external" = "+ Add external ACP subagent"
+"config.label_add_extension" = "+ Add your own extension"
+"config.desc_add_extension" = "Create, install, or build a custom extension"
 "config.label_add_custom_key" = "+ Set raw config key"
 "config.state_unset" = "(unset)"
 "config.state_none" = "none"
@@ -141,14 +142,8 @@
 "config.title_set_raw_key" = "Set Raw Key"
 "config.title_confirm_revoke" = "Confirm Revoke"
 "config.title_confirm_remove" = "Confirm Remove"
-"config.title_add_external" = "Add External ACP Agent - {step} of 5"
 "config.title_config" = "Config"
 "config.title_extensions" = "Extensions"
-"config.prompt_external_name" = "Short name (for example claude or codex):"
-"config.prompt_external_command" = "Executable command (for example claude-agent-acp or codex-acp):"
-"config.prompt_external_args" = "Optional CLI arguments (space-separated or JSON array; blank for none):"
-"config.prompt_external_env" = "Optional extra env vars (KEY=VAL,KEY2=VAL2 or JSON object; blank for none):"
-"config.prompt_external_description" = "Optional description shown to the parent model (enter saves):"
 "config.prompt_confirm_revoke" = "Press enter to permanently revoke this stored grant."
 "config.prompt_confirm_remove" = "Press enter to remove all stored settings for this external agent in the active scope."
 "config.prompt_filter" = "type to filter"
@@ -204,7 +199,6 @@
 "config.desc_runner_disabled" = "{names} off - enable them in Extensions or below. Subagent models and efforts live in Config > Models."
 "config.desc_general_subagent" = "Allow delegating full-tool write-capable tasks to the built-in 'general' subagent."
 "config.desc_install_acp" = "Install official ACP extensions (claude, codex, agy) or add a custom external ACP subagent below."
-"config.desc_add_external" = "Interactively register a custom external ACP coding harness as a delegated subagent."
 "config.desc_external_enabled" = "Enable this custom external ACP harness as a subagent backend."
 "config.desc_external_command" = "Executable path or binary name launched over ACP stdio."
 "config.desc_external_args" = "JSON array of CLI arguments passed to this external ACP harness."
@@ -318,6 +312,39 @@
 "login.error_provider_id_empty" = "Provider ID cannot be empty (example: deepseek, ollama, my-proxy)"
 "login.error_provider_id_invalid" = "Provider ID must start with a letter or digit and use only a-z, 0-9, '-' or '_'"
 "login.error_empty_key" = "API key cannot be empty"
+"extension_setup.title" = "Add your own extension"
+"extension_setup.menu_intro" = "Create, install, or build an extension. Required provider setup stays available in the setup checklist."
+"extension_setup.reference" = "Extension directories: ~/.local/share/lh/extensions/ and .agents/extensions/ · CLI: lh ext new <name>, lh install <url|path>, /reload"
+"extension_setup.agent_title" = "Create External ACP Agent"
+"extension_setup.agent_submit" = "Create Agent"
+"extension_setup.starter_title" = "Create Starter Lua Extension"
+"extension_setup.starter_submit" = "Create & Reload"
+"extension_setup.install_title" = "Install Extension"
+"extension_setup.install_submit" = "Install & Reload"
+"extension_setup.field_name" = "Name"
+"extension_setup.field_command" = "Command"
+"extension_setup.field_args" = "Args"
+"extension_setup.field_env" = "Env"
+"extension_setup.field_description" = "Description"
+"extension_setup.field_scope" = "Scope"
+"extension_setup.field_kind" = "Kind"
+"extension_setup.field_version" = "Version"
+"extension_setup.field_primitives" = "Primitives"
+"extension_setup.field_source" = "Source"
+"extension_setup.error_name" = "Use a non-empty name without spaces or dots; 'lh' is reserved"
+"extension_setup.error_command" = "Command cannot be empty"
+"extension_setup.error_env" = "Use a JSON object or comma-separated KEY=VALUE pairs"
+"extension_setup.error_source" = "Enter a Git URL or local directory"
+"extension_setup.menu_custom_provider" = "Custom LLM Provider"
+"extension_setup.menu_external_agent" = "External ACP Agent"
+"extension_setup.menu_starter_lua" = "Starter Lua Extension"
+"extension_setup.menu_install" = "Install existing extension"
+"extension_setup.menu_ai_authoring" = "Build with lh"
+"extension_setup.hint_fields" = "fields"
+"extension_setup.hint_save" = "save"
+"extension_setup.hint_back" = "back"
+"extension_setup.hint_move" = "move"
+"extension_setup.hint_open" = "open"
 "diff.file_count" = "%{count} files"
 "help.commands" = "commands"
 "help.keybindings" = "keybindings"
@@ -525,6 +552,7 @@ Options:
 lh ext - copy/override, sync, diff, and revert extensions
 
 Usage:
+  lh ext new   <name> [--local]
   lh ext copy <name> [-l|--local] [--as <new-name>]  Copy an extension to edit without breaking upstream sync
   lh ext sync [name] [-l|--local] | --official       Re-fetch git/local extensions or refresh built-in official extensions
   lh ext diff <name> [-l|--local]                    Show unified diff between an editable override and upstream
@@ -589,6 +617,23 @@ Options:
 
 Note:
   To remove an editable override created with `lh ext copy`, use `lh ext revert <name>`."""
+"ext.new_usage" = """
+Create a starter Lua extension.
+
+Usage:
+  lh ext new <name> [options]
+
+Options:
+  -l, --local   Create in the current project (.agents/extensions/) instead of user scope
+
+The scaffold includes extension.toml and main.lua for a tool extension. Edit those files,
+then run /reload in the TUI or restart lh. Use `lh install <path>` for existing extensions.
+
+Examples:
+  lh ext new my_tool
+  lh ext new project_tool --local
+"""
+
 "ext.copy_usage" = """
 lh ext copy - copy an extension into an editable override or new-name fork
 
@@ -655,6 +700,7 @@ Arguments:
 Options:
   -l, --local  Remove the project override (.agents/extensions-overrides/<name>/) and revoke its trust record instead of user scope.
   -h, --help   Show this help message"""
+"ext.created" = "created starter extension %{name} (%{scope}) at %{path}"
 "ext.installed" = "installed %{name} (%{scope}) from %{source}"
 "ext.removed" = "removed %{name} (%{scope})"
 "ext.copied_override" = "created editable override %{name} (%{scope}) at %{path}"

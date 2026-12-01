@@ -19,6 +19,7 @@ pub enum HelpTopic {
     List,
     Remove,
     Ext,
+    ExtNew,
     ExtCopy,
     ExtSync,
     ExtDiff,
@@ -57,6 +58,10 @@ pub enum CliCommand {
     List,
     Remove {
         target: String,
+        scope: InstallScope,
+    },
+    ExtNew {
+        name: String,
         scope: InstallScope,
     },
     ExtCopy {
@@ -240,6 +245,7 @@ fn parse_help(args: &[String]) -> Result<CliCommand, CliParseError> {
         "uninstall" => Ok(CliCommand::Help(HelpTopic::Uninstall)),
         "ext" => match args.get(1).map(String::as_str) {
             None => Ok(CliCommand::Help(HelpTopic::Ext)),
+            Some("new") => Ok(CliCommand::Help(HelpTopic::ExtNew)),
             Some("copy") => Ok(CliCommand::Help(HelpTopic::ExtCopy)),
             Some("sync") => Ok(CliCommand::Help(HelpTopic::ExtSync)),
             Some("diff") => Ok(CliCommand::Help(HelpTopic::ExtDiff)),
@@ -545,18 +551,45 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
         "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::Ext)),
         "help" => match args.get(1).map(String::as_str) {
             None => Ok(CliCommand::Help(HelpTopic::Ext)),
+            Some("new") => Ok(CliCommand::Help(HelpTopic::ExtNew)),
             Some("copy") => Ok(CliCommand::Help(HelpTopic::ExtCopy)),
             Some("sync") => Ok(CliCommand::Help(HelpTopic::ExtSync)),
             Some("diff") => Ok(CliCommand::Help(HelpTopic::ExtDiff)),
             Some("revert") => Ok(CliCommand::Help(HelpTopic::ExtRevert)),
             Some(other) => Err(CliParseError::UnknownExtSubcommand(other.to_owned())),
         },
+        "new" => parse_ext_new(&args[1..]),
         "copy" => parse_ext_copy(&args[1..]),
         "sync" => parse_ext_sync(&args[1..]),
         "diff" => parse_ext_diff(&args[1..]),
         "revert" => parse_ext_revert(&args[1..]),
         other => Err(CliParseError::UnknownExtSubcommand(other.to_owned())),
     }
+}
+
+
+fn parse_ext_new(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let mut scope = InstallScope::User;
+    let mut name: Option<String> = None;
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtNew)),
+            "-l" | "--local" => scope = InstallScope::Project,
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if name.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                name = Some(other.to_owned());
+            }
+        }
+    }
+    let Some(name) = name else {
+        return Err(CliParseError::MissingValue("ext new <name>".to_owned()));
+    };
+    Ok(CliCommand::ExtNew { name, scope })
 }
 
 fn parse_ext_copy(args: &[String]) -> Result<CliCommand, CliParseError> {

@@ -8,7 +8,6 @@ use ratatui::{
 use rust_i18n::t;
 
 use super::{
-    external_agent_form::ExternalAgentStep,
     pages::{ConfigItem, ConfigItemAction, ConfigPageGroup, ConfigPageId, ConfigRoute, build_page_items},
     strings::EMPTY,
     surface::{ConfigEdit, ConfigPane, ConfigSurface},
@@ -837,42 +836,6 @@ fn build_edit_window(
             selection,
             filter_editor,
         }) => choice_window(key, label, selection, filter_editor, width, theme),
-        Some(ConfigEdit::ExternalAgent(form)) => {
-            let step_num = match form.step {
-                ExternalAgentStep::Name => 1,
-                ExternalAgentStep::Command => 2,
-                ExternalAgentStep::Args => 3,
-                ExternalAgentStep::Env => 4,
-                ExternalAgentStep::Description => 5,
-            };
-            let prompt = match form.step {
-                ExternalAgentStep::Name => tr(super::strings::PROMPT_EXTERNAL_NAME),
-                ExternalAgentStep::Command => tr(super::strings::PROMPT_EXTERNAL_COMMAND),
-                ExternalAgentStep::Args => tr(super::strings::PROMPT_EXTERNAL_ARGS),
-                ExternalAgentStep::Env => tr(super::strings::PROMPT_EXTERNAL_ENV),
-                ExternalAgentStep::Description => tr(super::strings::PROMPT_EXTERNAL_DESCRIPTION),
-            };
-            let title = tr(super::strings::TITLE_ADD_EXTERNAL).replace("{step}", &step_num.to_string());
-            let (mut window, adjust) = edit_input_window(
-                &title,
-                &prompt,
-                "value",
-                form.active_editor(),
-                width,
-                theme,
-            );
-            if let Some(error) = &form.error {
-                let insert_at = window.lines.len().saturating_sub(1);
-                window.lines.insert(
-                    insert_at,
-                    Line::from(Span::styled(
-                        format!("  {} {error}", glyphs::FAIL),
-                        Style::default().fg(theme.error),
-                    )),
-                );
-            }
-            (window, adjust)
-        }
         Some(ConfigEdit::ConfirmRevoke(entry)) => {
             let body = tr_replace(
                 super::strings::CONFIRM_REVOKE_BODY,
@@ -1303,7 +1266,7 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                             Some(tr(super::strings::ACTION_REMOVE))
                         }
                         ConfigItemAction::ConnectProvider
-                        | ConfigItemAction::AddExternalAgent
+                        | ConfigItemAction::AddExtension
                         | ConfigItemAction::AddCustomKey => Some(tr(super::strings::ACTION_ADD)),
                         ConfigItemAction::EditText { .. } | ConfigItemAction::PickChoice { .. } => {
                             Some(tr(super::strings::ACTION_EDIT))

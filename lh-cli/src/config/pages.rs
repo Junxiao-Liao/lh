@@ -127,7 +127,7 @@ pub enum ConfigItemAction {
     PickModelSlot(ModelSlot),
     EditText { key: String, label: String },
     ToggleToolInList { key: String, tool_name: String, enabled: bool },
-    AddExternalAgent,
+    AddExtension,
     RemoveExternalAgent { name: String },
     RevokeGrant(GrantEntry),
     AddCustomKey,
@@ -592,21 +592,21 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         }
     }
 
-    items.push(section_header(&tr(super::strings::SECTION_CUSTOM_ACP)));
     items.push(ConfigItem {
-        label: tr(super::strings::LABEL_ADD_EXTERNAL),
+        label: tr(super::strings::LABEL_ADD_EXTENSION),
         value: String::new(),
         source: None,
         inherited: false,
         prefix: None,
         meta: None,
         warning: false,
-        description: tr(super::strings::DESC_ADD_EXTERNAL),
+        description: tr(super::strings::DESC_ADD_EXTENSION),
         reset_key: None,
-        action: ConfigItemAction::AddExternalAgent,
+        action: ConfigItemAction::AddExtension,
         space_action: None,
     });
 
+    items.push(section_header(&tr(super::strings::SECTION_CUSTOM_ACP)));
     for name in &custom_agents {
         let enabled_key = format!("subagents.external.{name}.enabled");
         let cmd_key = format!("subagents.external.{name}.command");

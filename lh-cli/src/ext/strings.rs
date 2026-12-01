@@ -2,6 +2,7 @@ pub const USAGE: &str = "ext.usage";
 pub const INSTALL_USAGE: &str = "ext.install_usage";
 pub const LIST_USAGE: &str = "ext.list_usage";
 pub const REMOVE_USAGE: &str = "ext.remove_usage";
+pub const NEW_USAGE: &str = "ext.new_usage";
 pub const COPY_USAGE: &str = "ext.copy_usage";
 pub const SYNC_USAGE: &str = "ext.sync_usage";
 pub const DIFF_USAGE: &str = "ext.diff_usage";
@@ -20,3 +21,5 @@ pub const MISSING_VALUE: &str = "ext.missing_value";
 pub const UNKNOWN_OPTION: &str = "ext.unknown_option";
 pub const UNEXPECTED_ARG: &str = "ext.unexpected_arg";
 pub const UNKNOWN_SUBCOMMAND: &str = "ext.unknown_subcommand";
+
+pub const CREATED: &str = "ext.created";

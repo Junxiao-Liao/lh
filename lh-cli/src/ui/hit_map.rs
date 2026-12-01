@@ -42,6 +42,7 @@ pub enum HitTarget {
     ModelEffortOption(usize),
     OnboardingStep(usize),
     OnboardingRow(usize),
+    ExtensionSetupRow(usize),
     ConfigRailPage(usize),
     ConfigScope(usize),
     ConfigBodyRow(usize),

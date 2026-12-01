@@ -226,6 +226,18 @@ pub fn scaffold_extension(
     Ok(plan)
 }
 
+pub fn scaffold_starter_extension(
+    workspace_root: &Path,
+    home: &Path,
+    scope: extensions::InstallScope,
+    spec: &extensions::StarterExtensionSpec,
+) -> Result<extensions::ScaffoldPlan, extensions::InstallError> {
+    let directory = extensions::install::scope_directory(workspace_root, home, scope).join(&spec.name);
+    let plan = extensions::install::plan_starter_scaffold(&directory, spec)?;
+    extensions::install::write_scaffold(&plan)?;
+    Ok(plan)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn install_extension(
     workspace_root: &Path,

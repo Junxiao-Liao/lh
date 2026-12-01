@@ -10,7 +10,7 @@ use crate::cli_ui;
 use super::{
     cli_parse::HelpTopic,
     strings::{
-        COPIED_FORK, COPIED_OVERRIDE, COPY_USAGE, DIFF_EMPTY, DIFF_USAGE, INSTALLED,
+        COPIED_FORK, COPIED_OVERRIDE, CREATED, NEW_USAGE, COPY_USAGE, DIFF_EMPTY, DIFF_USAGE, INSTALLED,
         INSTALL_USAGE, LIST_USAGE, NONE, PROJECT_HEADING, REMOVED, REMOVE_USAGE, REVERTED,
         REVERT_USAGE, SYNC_EMPTY, SYNC_USAGE, USAGE, USER_HEADING,
     },
@@ -29,6 +29,7 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::List => LIST_USAGE,
         HelpTopic::Remove => REMOVE_USAGE,
         HelpTopic::Ext => USAGE,
+        HelpTopic::ExtNew => NEW_USAGE,
         HelpTopic::ExtCopy => COPY_USAGE,
         HelpTopic::ExtSync => SYNC_USAGE,
         HelpTopic::ExtDiff => DIFF_USAGE,
@@ -54,6 +55,18 @@ pub fn format_installed(record: &InstallRecord) -> String {
         name = record.extension_name.as_str(),
         scope = record.scope.as_str(),
         source = detail.as_str()
+    )
+    .to_string();
+    cli_ui::format_ok(&text, stdout_styled())
+}
+
+
+pub fn format_created(plan: &lh_core::ScaffoldPlan, scope: InstallScope) -> String {
+    let text = t!(
+        CREATED,
+        name = plan.name.as_str(),
+        scope = scope.as_str(),
+        path = plan.directory.display().to_string()
     )
     .to_string();
     cli_ui::format_ok(&text, stdout_styled())

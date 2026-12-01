@@ -343,8 +343,46 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     wait_for(&mut pty, "Setup Checklist");
 
     pty.write("\x1b[B\r").unwrap();
-    let extensions = wait_for(&mut pty, "Installed extensions");
-    assert!(extensions.contains("extension") || extensions.contains("mockpty"), "extension sub-page opens: {extensions:?}");
+    let extensions = wait_for(&mut pty, "Add your own extension");
+    assert!(extensions.contains("Custom LLM Provider"), "extension menu offers custom providers: {extensions:?}");
+    assert!(extensions.contains("Starter Lua Extension"), "extension menu offers starter scaffolds: {extensions:?}");
+    assert!(extensions.contains("Install existing extension"), "extension menu offers installs: {extensions:?}");
+    assert!(extensions.contains("Build with lh"), "extension menu offers AI authoring: {extensions:?}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Setup Checklist");
+}
+
+
+#[test]
+fn setup_extension_hub_creates_starter_lua_extension_from_form() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("starter-form");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "ask anything");
+    pty.write("/setup\r").unwrap();
+    wait_for(&mut pty, "Setup Checklist");
+    for _ in 0..5 {
+        pty.write("\x1b[B").unwrap();
+    }
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "Add your own extension");
+    pty.write("\x1b[B").unwrap();
+    pty.write("\x1b[B").unwrap();
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "Create Starter Lua Extension");
+    pty.write("pty_tool").unwrap();
+    for _ in 0..6 {
+        pty.write("\t").unwrap();
+    }
+    pty.write("\r").unwrap();
+    let screen = wait_for(&mut pty, "extension pty_tool ready");
+    assert!(screen.contains("Add your own extension"), "successful creation returns to the extension menu: {screen:?}");
+    let manifest = fixture.home.join(".local/share/lh/extensions/pty_tool/extension.toml");
+    assert!(manifest.is_file(), "starter manifest exists at {manifest:?}");
+    let text = std::fs::read_to_string(manifest).unwrap();
+    assert!(text.contains("name = \"pty_tool\""));
+    assert!(fixture.home.join(".local/share/lh/extensions/pty_tool/main.lua").is_file());
 }
 
 #[test]

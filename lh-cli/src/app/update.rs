@@ -469,7 +469,12 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             Ok(()) => {
                 let continuation = login_continuation(state);
                 state.current_provider = provider.clone();
-                state.overlay = None;
+                if let Some(Overlay::ExtensionSetup(flow)) = &mut state.overlay {
+                    flow.status_message = Some((format!("Saved custom provider '{provider}' to {saved_path}"), false));
+                    flow.stage = crate::extension_setup::ExtensionSetupStage::Menu;
+                } else {
+                    state.overlay = None;
+                }
                 let notice = format!(
                     "Saved custom provider extension '{provider}' to {saved_path} (reloading providers...)"
                 );
@@ -491,6 +496,28 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                 Vec::new()
             }
         },
+        EngineMessage::StarterExtensionCreated { name, result }
+        | EngineMessage::ExtensionInstalled { name, result } => {
+            let success = result.is_ok();
+            let message = match result {
+                Ok(path) => format!("extension {name} ready: {path}"),
+                Err(error) => format!("extension {name} failed: {error}"),
+            };
+            if let Some(Overlay::ExtensionSetup(flow)) = &mut state.overlay {
+                flow.status_message = Some((message.clone(), !success));
+                flow.stage = crate::extension_setup::ExtensionSetupStage::Menu;
+                Vec::new()
+            } else if success {
+                state.set_toast(message, ToastKind::Success);
+                Vec::new()
+            } else {
+                state.set_toast(message, ToastKind::Error);
+                Vec::new()
+            }
+            .into_iter()
+            .chain(success.then_some(Effect::ReloadExtensions))
+            .collect()
+        }
         EngineMessage::SubscriptionUrl { provider, url } => {
             match url {
                 Ok(url) => {

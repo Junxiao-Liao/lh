@@ -109,7 +109,8 @@ fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
         (&["remove", "--help"], &["lh remove", "--local", "revert"]),
         (&["exec", "-h"], &["lh exec", "--json", "--jsonl", "--model", "--quiet", "--allow-mutations", "--help"]),
         (&["acp", "-h"], &["lh acp", "Agent Client Protocol", "--help"]),
-        (&["ext", "--help"], &["copy", "sync", "diff", "revert", "Precedence"]),
+        (&["ext", "--help"], &["new", "copy", "sync", "diff", "revert", "Precedence"]),
+        (&["ext", "new", "-h"], &["lh ext new", "--local", "starter Lua extension"]),
         (&["ext", "copy", "-h"], &["lh ext copy", "--as", "extensions-overrides"]),
         (&["ext", "sync", "--help"], &["lh ext sync", "--local", "extensions-overrides"]),
         (&["ext", "diff", "-h"], &["lh ext diff", "--local", "unified diff"]),
@@ -135,6 +136,35 @@ fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
         }
     }
     assert!(!fixture.root.join(".agents/sessions").exists());
+}
+
+
+#[test]
+fn ext_new_scaffolds_user_and_project_extensions() {
+    let fixture = CliFixture::new("new");
+    let user = fixture.run_lh(&["ext", "new", "my_tool"]);
+    assert!(
+        user.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&user.stderr)
+    );
+    let user_manifest = fixture
+        .home
+        .join(".local/share/lh/extensions/my_tool/extension.toml");
+    assert!(user_manifest.is_file());
+    let text = fs::read_to_string(user_manifest).unwrap();
+    assert!(text.contains("name = \"my_tool\""));
+    assert!(text.contains("kinds = [\"tool\"]"));
+    assert!(fixture.home.join(".local/share/lh/extensions/my_tool/main.lua").is_file());
+
+    let project = fixture.run_lh(&["ext", "new", "project_tool", "--local"]);
+    assert!(
+        project.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&project.stderr)
+    );
+    assert!(fixture.root.join(".agents/extensions/project_tool/extension.toml").is_file());
+    assert!(fixture.root.join(".agents/extensions/project_tool/main.lua").is_file());
 }
 
 #[test]

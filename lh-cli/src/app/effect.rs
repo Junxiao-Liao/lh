@@ -28,6 +28,14 @@ pub enum Effect {
     RemoveCredential { provider: String, method: String },
     BeginSubscription { provider: String, method: String },
     CreateCustomProvider(CustomProviderSpec),
+    CreateStarterExtension {
+        spec: lh_core::StarterExtensionSpec,
+        scope: lh_core::InstallScope,
+    },
+    InstallExtension {
+        source: String,
+        scope: lh_core::InstallScope,
+    },
     RefreshProviders,
     SetModel { session: String, reference: String, scope: WriteScope },
     LoadModels {

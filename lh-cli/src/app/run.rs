@@ -1111,6 +1111,48 @@ async fn execute_one(
                 });
             });
         }
+        Effect::CreateStarterExtension { spec, scope } => {
+            let workspace_root = handles.workspace_root.clone();
+            let home = handles.home.clone();
+            let tx = handles.engine_tx.clone();
+            let name = spec.name.clone();
+            tokio::spawn(async move {
+                let result = lh_core::bootstrap::scaffold_starter_extension(
+                    &workspace_root,
+                    &home,
+                    scope,
+                    &spec,
+                )
+                .map(|plan| plan.directory.display().to_string())
+                .map_err(|error| error.to_string());
+                let _ = tx.send(EngineMessage::StarterExtensionCreated { name, result });
+            });
+        }
+        Effect::InstallExtension { source, scope } => {
+            let workspace_root = handles.workspace_root.clone();
+            let current_dir = handles.current_dir.clone();
+            let home = handles.home.clone();
+            let user = handles.user.clone();
+            let project = handles.project.clone();
+            let tx = handles.engine_tx.clone();
+            let name = source.clone();
+            tokio::spawn(async move {
+                let result = lh_core::bootstrap::install_extension(
+                    &workspace_root,
+                    &home,
+                    &current_dir,
+                    scope,
+                    &source,
+                    &user,
+                    &project,
+                    now_ms(),
+                )
+                .await
+                .map(|record| format!("{} at {}", record.extension_name, record.source_spec))
+                .map_err(|error| error.to_string());
+                let _ = tx.send(EngineMessage::ExtensionInstalled { name, result });
+            });
+        }
         Effect::RefreshProviders => {
             background::spawn_refresh_providers(handles);
         }

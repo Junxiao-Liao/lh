@@ -2,7 +2,7 @@ use std::path::Path;
 
 use super::{
     source::validate_extension_name,
-    types::{InstallError, ScaffoldFile, ScaffoldPlan},
+    types::{InstallError, ScaffoldFile, ScaffoldPlan, StarterExtensionSpec},
 };
 
 pub fn plan_scaffold(
@@ -37,4 +37,97 @@ pub fn plan_scaffold(
             },
         ],
     })
+}
+
+pub fn plan_starter_scaffold(
+    target_directory: &Path,
+    spec: &StarterExtensionSpec,
+) -> Result<ScaffoldPlan, InstallError> {
+    let name = validate_extension_name(spec.name.trim())?;
+    let kind = spec.kind.trim();
+    if !matches!(kind, "tool" | "command" | "hook") {
+        return Err(InstallError::InvalidSource(format!(
+            "starter extension kind must be tool, command, or hook, got {kind}"
+        )));
+    }
+    let version = empty_default(spec.version.trim(), "0.1.0");
+    let description = empty_default(spec.description.trim(), "Custom lh extension");
+    let mut primitives = Vec::new();
+    for primitive in &spec.primitives {
+        let value = primitive.trim();
+        if value.is_empty() {
+            continue;
+        }
+        if !matches!(value, "exec" | "fetch" | "read-file" | "write-file" | "log" | "time") {
+            return Err(InstallError::InvalidSource(format!(
+                "unknown extension primitive {value}"
+            )));
+        }
+        if !primitives.iter().any(|existing| existing == value) {
+            primitives.push(value.to_owned());
+        }
+    }
+    let primitive_text = if primitives.is_empty() {
+        "[]".to_owned()
+    } else {
+        format!(
+            "[{}]",
+            primitives
+                .iter()
+                .map(|primitive| format!("\"{}\"", escape_toml(primitive)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let manifest = format!(
+        "name = \"{}\"\nversion = \"{}\"\ndescription = \"{}\"\nentry = \"main.lua\"\nprimitives = {}\nkinds = [\"{}\"]\n",
+        escape_toml(&name),
+        escape_toml(version),
+        escape_toml(description),
+        primitive_text,
+        escape_toml(kind)
+    );
+    let entry = starter_entry(&name, kind, description);
+    Ok(ScaffoldPlan {
+        name,
+        directory: target_directory.to_path_buf(),
+        files: vec![
+            ScaffoldFile {
+                relative_path: "extension.toml",
+                contents: manifest,
+            },
+            ScaffoldFile {
+                relative_path: "main.lua",
+                contents: entry,
+            },
+        ],
+    })
+}
+
+fn empty_default<'a>(value: &'a str, default: &'a str) -> &'a str {
+    if value.is_empty() { default } else { value }
+}
+
+fn starter_entry(name: &str, kind: &str, description: &str) -> String {
+    let name = escape_lua(name);
+    let description = escape_lua(description);
+    match kind {
+        "command" => format!(
+            "register_command(\n    \"{name}\",\n    \"{description}\",\n    function(args)\n        return \"{name} is ready; edit main.lua to implement this command\"\n    end\n)\n"
+        ),
+        "hook" => format!(
+            "register_hook(\n    \"session-start\",\n    function(event)\n        log(\"{name} session-start hook ran\")\n        return event\n    end\n)\n"
+        ),
+        _ => format!(
+            "register_tool(\n    \"{name}\",\n    \"{description}\",\n    {{\n        type = \"object\",\n        properties = {{\n            message = {{ type = \"string\", description = \"Message to echo back\" }},\n        }},\n    }},\n    function(args)\n        if args and args.message then\n            return args.message\n        end\n        return \"hello from {name}\"\n    end\n)\n"
+        ),
+    }
+}
+
+fn escape_toml(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+}
+
+fn escape_lua(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
 }

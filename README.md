@@ -39,7 +39,7 @@ lh uninstall
 | `/model` | Search and select the session model |
 | `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
 | `/config` | Browse nine grouped settings pages with conditional model slots, project/global scope and extension controls |
-| `/setup` | Walk through six full-width pages: Provider, Model & Effort, Permissions, Editing, Subagents, Extensions |
+| `/setup` | Review the setup checklist and focused pages for Provider, Model & Effort, Permissions, Editing, Subagents, and Extensions |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit |
@@ -75,5 +75,5 @@ In the composer, `@` searches hidden and gitignored workspace files as well as o
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
 | `lh list` | List installed and overridden user/project extensions |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
-| `lh ext <copy\|sync\|diff\|revert>` | Override, sync (`--official` for built-in pack), diff, or revert extensions |
+| `lh ext <new\|copy\|sync\|diff\|revert>` | Create starter extensions, override, sync (`--official` for built-in pack), diff, or revert extensions |
 | `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |

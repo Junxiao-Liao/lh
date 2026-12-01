@@ -7,7 +7,7 @@ use crate::engine::now_ms;
 use super::{
     cli_parse::CliCommand,
     format::{
-        format_copied, format_diff, format_installed, format_listed, format_removed,
+        format_copied, format_created, format_diff, format_installed, format_listed, format_removed,
         format_reverted, format_synced,
     },
 };
@@ -69,6 +69,13 @@ pub async fn run_cli_command(
             .await
             .map_err(|error| error.to_string())?;
             Ok(format_removed(&name, scope))
+        }
+        CliCommand::ExtNew { name, scope } => {
+            let workspace_root = workspace_for_scope(cwd, scope)?;
+            let spec = lh_core::StarterExtensionSpec::named(name);
+            let plan = bootstrap::scaffold_starter_extension(&workspace_root, home, scope, &spec)
+                .map_err(|error| error.to_string())?;
+            Ok(format_created(&plan, scope))
         }
         CliCommand::ExtCopy {
             name,

@@ -55,6 +55,7 @@ fn main() {
         CliCommand::Install { .. }
         | CliCommand::List
         | CliCommand::Remove { .. }
+        | CliCommand::ExtNew { .. }
         | CliCommand::ExtCopy { .. }
         | CliCommand::ExtSync { .. }
         | CliCommand::ExtDiff { .. }
@@ -103,6 +104,7 @@ fn error_help_topic(args: &[String]) -> HelpTopic {
             "ext" => {
                 if let Some(pos) = args.iter().position(|item| item == "ext") {
                     return match args.get(pos + 1).map(String::as_str) {
+                        Some("new") => HelpTopic::ExtNew,
                         Some("copy") => HelpTopic::ExtCopy,
                         Some("sync") => HelpTopic::ExtSync,
                         Some("diff") => HelpTopic::ExtDiff,

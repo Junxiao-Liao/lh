@@ -144,6 +144,27 @@ pub struct ScaffoldPlan {
     pub files: Vec<ScaffoldFile>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StarterExtensionSpec {
+    pub name: String,
+    pub kind: String,
+    pub version: String,
+    pub description: String,
+    pub primitives: Vec<String>,
+}
+
+impl StarterExtensionSpec {
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            kind: "tool".to_owned(),
+            version: "0.1.0".to_owned(),
+            description: "Custom lh extension".to_owned(),
+            primitives: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum InstallError {
     InvalidName(String),

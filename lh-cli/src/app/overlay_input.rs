@@ -41,6 +41,7 @@ pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     let single_line = cleaned.replace('\n', " ");
     match &mut state.overlay {
         Some(Overlay::Login(flow)) => flow.input(&cleaned.replace('\n', "")),
+        Some(Overlay::ExtensionSetup(flow)) => flow.handle_paste(&cleaned),
         Some(Overlay::Config(surface)) => {
             if surface.edit.is_some() {
                 surface.edit_input(&single_line);
@@ -278,6 +279,13 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
                     || matches!(flow.current, OnboardingStep::Subagents | OnboardingStep::Extensions);
             }
         }
+        HitTarget::ExtensionSetupRow(index) => {
+            if let Some(Overlay::ExtensionSetup(flow)) = &mut state.overlay {
+                let was_selected = flow.selection.selected_position() == index;
+                flow.selection.select_position(index);
+                activate |= was_selected;
+            }
+        }
         HitTarget::ConfigRailPage(index) => {
             if let Some(Overlay::Config(surface)) = &mut state.overlay
                 && surface.edit.is_none()
@@ -396,37 +404,61 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
             activate = false;
         }
         HitTarget::FormField(field) => {
-            if let Some(Overlay::Login(flow)) = &mut state.overlay
-                && let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage
-            {
-                form.dialog.focus_field(field);
+            match &mut state.overlay {
+                Some(Overlay::Login(flow)) => {
+                    if let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage {
+                        form.dialog.focus_field(field);
+                    }
+                }
+                Some(Overlay::ExtensionSetup(flow)) => {
+                    if let Some(dialog) = flow.active_form_dialog() {
+                        dialog.focus_field(field);
+                    }
+                }
+                _ => {}
             }
             activate = false;
         }
         HitTarget::FormChoiceOption { field, option } => {
-            if let Some(Overlay::Login(flow)) = &mut state.overlay
-                && let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage
-            {
-                form.dialog.choose_option(field, option);
+            match &mut state.overlay {
+                Some(Overlay::Login(flow)) => {
+                    if let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage {
+                        form.dialog.choose_option(field, option);
+                    }
+                }
+                Some(Overlay::ExtensionSetup(flow)) => {
+                    if let Some(dialog) = flow.active_form_dialog() {
+                        dialog.choose_option(field, option);
+                    }
+                }
+                _ => {}
             }
             activate = false;
         }
         HitTarget::FormToggleOption { field, option } => {
-            if let Some(Overlay::Login(flow)) = &mut state.overlay
-                && let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage
-            {
-                form.dialog.toggle_option(field, option);
+            match &mut state.overlay {
+                Some(Overlay::Login(flow)) => {
+                    if let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage {
+                        form.dialog.toggle_option(field, option);
+                    }
+                }
+                Some(Overlay::ExtensionSetup(flow)) => {
+                    if let Some(dialog) = flow.active_form_dialog() {
+                        dialog.toggle_option(field, option);
+                    }
+                }
+                _ => {}
             }
             activate = false;
         }
         HitTarget::FormSubmit => {
-            if matches!(state.overlay, Some(Overlay::Login(_))) {
+            if matches!(state.overlay, Some(Overlay::Login(_) | Overlay::ExtensionSetup(_))) {
                 return handle_overlay(state, Key::CtrlEnter);
             }
             activate = false;
         }
         HitTarget::FormCancel => {
-            if matches!(state.overlay, Some(Overlay::Login(_))) {
+            if matches!(state.overlay, Some(Overlay::Login(_) | Overlay::ExtensionSetup(_))) {
                 return handle_overlay(state, Key::Esc);
             }
             activate = false;
@@ -1163,6 +1195,12 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             }
             handle_login(state, flow, key, action)
         }
+        Some(Overlay::ExtensionSetup(flow)) => {
+            if is_interrupt {
+                return Vec::new();
+            }
+            handle_extension_setup(state, *flow, key)
+        }
         Some(Overlay::Onboarding(flow)) => {
             if is_interrupt {
                 state.pending_onboarding = None;
@@ -1550,6 +1588,17 @@ fn finish_config(
             state.overlay = Some(Overlay::Config(Box::new(surface)));
             vec![Effect::LoadConfigModelSlot { slot, scope }]
         }
+        ConfigOutcome::OpenExtensionSetup => {
+            let continuation = crate::extension_setup::ExtensionSetupContinuation::ReturnToConfig {
+                route: surface.route.clone(),
+                scope: surface.target_scope,
+                onboarding_entry_page: surface.onboarding_entry_page,
+            };
+            state.overlay = Some(Overlay::ExtensionSetup(Box::new(
+                crate::extension_setup::ExtensionSetupFlow::new(continuation),
+            )));
+            Vec::new()
+        }
         ConfigOutcome::OpenLogin => {
             state.overlay = Some(Overlay::Login(LoginFlow::with_continuation(
                 state.providers.clone(),
@@ -1671,6 +1720,70 @@ fn handle_login(
     Vec::new()
 }
 
+fn close_extension_setup(
+    state: &mut AppState,
+    continuation: crate::extension_setup::ExtensionSetupContinuation,
+) -> Vec<Effect> {
+    match continuation {
+        crate::extension_setup::ExtensionSetupContinuation::Close => Vec::new(),
+        crate::extension_setup::ExtensionSetupContinuation::ReturnToOnboarding => {
+            if let Some(onboarding) = state.pending_onboarding.take() {
+                state.overlay = Some(Overlay::Onboarding(Box::new(onboarding)));
+            }
+            Vec::new()
+        }
+        crate::extension_setup::ExtensionSetupContinuation::ReturnToConfig {
+            route,
+            scope,
+            onboarding_entry_page,
+        } => vec![Effect::LoadConfig(Some(ConfigOpenTarget {
+            route,
+            scope,
+            onboarding_entry_page,
+            status_message: None,
+        }))],
+    }
+}
+
+fn handle_extension_setup(
+    state: &mut AppState,
+    mut flow: crate::extension_setup::ExtensionSetupFlow,
+    key: Key,
+) -> Vec<Effect> {
+    use crate::extension_setup::ExtensionSetupOutcome;
+    match flow.handle_key(key) {
+        ExtensionSetupOutcome::None => {
+            state.overlay = Some(Overlay::ExtensionSetup(Box::new(flow)));
+            Vec::new()
+        }
+        ExtensionSetupOutcome::Close => close_extension_setup(state, flow.continuation),
+        ExtensionSetupOutcome::OpenAiAuthoring => {
+            state.pending_onboarding = None;
+            if let Some(session) = state.active_session_mut() {
+                session.composer.set_text("/extension-authoring ");
+            }
+            Vec::new()
+        }
+        ExtensionSetupOutcome::CreateCustomProvider(spec) => {
+            state.overlay = Some(Overlay::ExtensionSetup(Box::new(flow)));
+            vec![Effect::CreateCustomProvider(spec)]
+        }
+        ExtensionSetupOutcome::WriteExternalAgent { entries, scope } => {
+            let mut effects = close_extension_setup(state, flow.continuation);
+            effects.push(Effect::WriteSettingMany { entries, scope });
+            effects
+        }
+        ExtensionSetupOutcome::CreateStarter { spec, scope } => {
+            state.overlay = Some(Overlay::ExtensionSetup(Box::new(flow)));
+            vec![Effect::CreateStarterExtension { spec, scope }]
+        }
+        ExtensionSetupOutcome::Install { source, scope } => {
+            state.overlay = Some(Overlay::ExtensionSetup(Box::new(flow)));
+            vec![Effect::InstallExtension { source, scope }]
+        }
+    }
+}
+
 fn commit_onboarding_model(
     state: &AppState,
     flow: &mut crate::onboarding::OnboardingFlow,
@@ -1789,6 +1902,15 @@ fn handle_onboarding(
                         true,
                     ));
                 } else if let Some(step) = OnboardingStep::ALL.get(selected).copied() {
+                    if step == OnboardingStep::Extensions {
+                        state.pending_onboarding = Some(flow);
+                        state.overlay = Some(Overlay::ExtensionSetup(Box::new(
+                            crate::extension_setup::ExtensionSetupFlow::new(
+                                crate::extension_setup::ExtensionSetupContinuation::ReturnToOnboarding,
+                            ),
+                        )));
+                        return Vec::new();
+                    }
                     flow.open_step(step);
                     flow.sync_content_index_for_step(&state.mode, &state.edit_mode);
                     let effects = maybe_load_onboarding_step_models(state, &mut flow);

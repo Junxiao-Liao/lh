@@ -51,7 +51,7 @@ pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::{
     AcpAgentDeclaration, ConfigKeyDecl, CopyResult, ExtensionError, FailClosedTrust, GitSource,
     InstallError, InstallRecord, InstallScope, InstallSource, InstallSourceKind, InstallStore,
-    ListedExtension, LoadedExtension, LoadedExtensions, ScaffoldFile, ScaffoldPlan,
+    ListedExtension, LoadedExtension, LoadedExtensions, ScaffoldFile, ScaffoldPlan, StarterExtensionSpec,
     ScriptedExtension, SecretDecl, SyncEntry, TrustDecider, VerifyReport,
     capability::{
         CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration,

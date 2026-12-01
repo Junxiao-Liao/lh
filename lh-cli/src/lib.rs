@@ -18,6 +18,7 @@ pub mod config;
 pub mod context;
 pub mod diff;
 pub mod engine;
+pub mod extension_setup;
 pub mod exec;
 pub mod ext;
 pub mod fuzzy;

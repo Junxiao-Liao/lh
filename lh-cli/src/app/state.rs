@@ -102,6 +102,14 @@ pub enum EngineMessage {
         saved_path: String,
         result: Result<(), String>,
     },
+    StarterExtensionCreated {
+        name: String,
+        result: Result<String, String>,
+    },
+    ExtensionInstalled {
+        name: String,
+        result: Result<String, String>,
+    },
     SubscriptionUrl {
         provider: String,
         url: Result<String, String>,
@@ -339,6 +347,7 @@ pub enum Overlay {
     SessionPicker(SessionPicker),
     ModelEffort(Box<ModelEffortPicker>),
     Login(LoginFlow),
+    ExtensionSetup(Box<crate::extension_setup::ExtensionSetupFlow>),
     Onboarding(Box<crate::onboarding::OnboardingFlow>),
     Help {
         scroll: usize,
