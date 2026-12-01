@@ -2429,7 +2429,8 @@ fn apply_login_continuation(
                 if let Some(message) = status_message {
                     flow.status_message = Some((message, false));
                 }
-                flow.mark_current_done_and_focus_next();
+                let message = flow.status_message.take().map(|(message, _)| message);
+                flow.return_to_hub(1, message);
                 effects.extend(overlay_input::maybe_load_onboarding_step_models(
                     state, &mut flow,
                 ));

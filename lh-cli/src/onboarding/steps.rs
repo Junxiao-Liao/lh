@@ -114,6 +114,7 @@ pub struct OnboardingFlow {
     pub content_index: usize,
     pub model_picker: Option<ModelEffortPicker>,
     pub confirm_quit: bool,
+    pub in_hub: bool,
 }
 
 impl OnboardingFlow {
@@ -139,6 +140,7 @@ impl OnboardingFlow {
             content_index: 0,
             model_picker: None,
             confirm_quit: false,
+            in_hub: true,
             scroll: 0,
             scope: lh_core::WriteScope::Project,
             status_message: None,
@@ -285,6 +287,27 @@ impl OnboardingFlow {
     }
 
 
+    pub fn open_step(&mut self, step: OnboardingStep) {
+        self.confirm_quit = false;
+        self.in_hub = false;
+        self.current = step;
+        self.focus = SetupFocus::Content;
+        self.content_index = 0;
+        self.scroll = 0;
+    }
+
+    pub fn return_to_hub(&mut self, selected_row: usize, message: Option<String>) {
+        self.confirm_quit = false;
+        self.in_hub = true;
+        self.focus = SetupFocus::Content;
+        self.content_index = selected_row.min(6);
+        self.scroll = 0;
+        self.model_picker = None;
+        if let Some(message) = message {
+            self.status_message = Some((message, false));
+        }
+    }
+
     pub fn go_next(&mut self) -> bool {
         self.confirm_quit = false;
         if self.current == OnboardingStep::Extensions {
@@ -341,6 +364,7 @@ impl OnboardingFlow {
             self.statuses[curr_idx] = StepStatus::Upcoming;
         }
         self.current = step;
+        self.in_hub = false;
         self.statuses[step.index()] = StepStatus::Current;
         self.focus = SetupFocus::Content;
         self.content_index = 0;

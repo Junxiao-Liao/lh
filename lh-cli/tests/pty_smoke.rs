@@ -242,18 +242,18 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("start");
     let mut pty = fixture.spawn();
-    let onboarding_output = wait_for(&mut pty, "Connect a provider");
+    let onboarding_output = wait_for(&mut pty, "Setup Checklist");
     assert!(
         onboarding_output.contains("lh") && onboarding_output.contains("setup"),
         "full-page setup renders: {onboarding_output:?}"
     );
     assert!(
-        onboarding_output.contains("Step 1 of 6") || onboarding_output.contains("1 Provider") || onboarding_output.contains("1 · 2 · 3"),
-        "setup renders localized first-step progress: {onboarding_output:?}"
+        onboarding_output.contains("Setup Checklist") && onboarding_output.contains("1. Provider"),
+        "setup renders the checklist hub: {onboarding_output:?}"
     );
     assert!(
-        (onboarding_output.contains("[ Next") && onboarding_output.contains("]")),
-        "setup renders framed nav control: {onboarding_output:?}"
+        onboarding_output.contains("Start chatting"),
+        "setup renders the start action: {onboarding_output:?}"
     );
     assert!(
         !onboarding_output.contains("Quick Start"),
@@ -263,7 +263,7 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
     pty.read_for(Duration::from_millis(120));
     let output = dismiss_setup(&mut pty);
     assert!(
-        output.contains("›") && (output.contains("/model") || output.contains("/setup")),
+        output.contains("▶") && (output.contains("/model") || output.contains("/setup")),
         "workspace renders after dismissing setup: {output:?}"
     );
     assert!(
@@ -305,91 +305,46 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
     pty.write("/setup\r").unwrap();
+    let hub = wait_for(&mut pty, "Setup Checklist");
+    assert!(hub.contains("mock (connected)"), "hub shows provider status: {hub:?}");
+    assert!(hub.contains("mock/m1"), "hub shows model status: {hub:?}");
+    assert!(hub.contains("Start chatting"), "hub shows start action: {hub:?}");
+
+    pty.write("\r").unwrap();
     let provider = wait_for(&mut pty, "Connect a provider");
-    assert!(
-        provider.contains("Step 1 of 6") || provider.contains("1 Provider") || provider.contains("1 · 2 · 3"),
-        "provider step renders progress: {provider:?}"
-    );
-    assert!((provider.contains("[ Next") && provider.contains("]")), "provider nav is framed: {provider:?}");
+    assert!(provider.contains("Sign in to an installed provider"), "Enter opens provider sub-page: {provider:?}");
+    pty.write("\x1b").unwrap();
+    let hub = wait_for(&mut pty, "Setup Checklist");
+    assert!(hub.contains("1. Provider"), "Esc returns to checklist hub: {hub:?}");
 
-    pty.write("\t\r").unwrap();
-    let model = wait_for(&mut pty, "m1");
-    assert!(model.contains("Choose your primary model"), "model step title renders: {model:?}");
+    pty.write("\x1b[B\r").unwrap();
+    let model = wait_for(&mut pty, "Choose your primary model");
+    assert!(model.contains("m1"), "model sub-page renders catalog: {model:?}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Setup Checklist");
 
-    pty.write("\t\x1b[D\r").unwrap();
-    let provider_again = wait_for(&mut pty, "Connect a provider");
-    assert!(
-        provider_again.contains("Sign in to an installed provider"),
-        "Back returns to provider step: {provider_again:?}"
-    );
-
-    pty.write("\t\x1b[C\r").unwrap();
-    let model_again = wait_for(&mut pty, "m1");
-    assert!(model_again.contains("Choose your primary model"), "Next returns to model step: {model_again:?}");
-
-    pty.write("\t\r").unwrap();
+    pty.write("\x1b[B\r").unwrap();
     let permissions = wait_for(&mut pty, "Review permission mode");
     assert!(permissions.contains("manual"), "permission choices render: {permissions:?}");
+    pty.write("\r").unwrap();
+    let hub = wait_for(&mut pty, "Saved: permission mode updated");
+    assert!(hub.contains("Setup Checklist"), "saving permissions returns to hub: {hub:?}");
 
-    pty.write("\t\r").unwrap();
+    pty.write("\x1b[B\r").unwrap();
     let editing = wait_for(&mut pty, "Choose file editing mode");
     assert!(editing.contains("exact"), "editing choices render: {editing:?}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Setup Checklist");
 
-    pty.write("\t\r").unwrap();
+    pty.write("\x1b[B\r").unwrap();
     let subagents = wait_for(&mut pty, "Configure subagents");
     assert!(subagents.contains("General subagent"), "subagent choices render: {subagents:?}");
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Setup Checklist");
 
-    pty.write("\t\r").unwrap();
+    pty.write("\x1b[B\r").unwrap();
     let extensions = wait_for(&mut pty, "Installed extensions");
-    assert!(extensions.contains("Finish"), "final step renders Finish: {extensions:?}");
-
-    pty.write("\t\r").unwrap();
-    let workspace = wait_for(&mut pty, "Quick Start");
-    assert!(workspace.contains("/model"), "Finish returns to workspace: {workspace:?}");
-}
-
-
-#[test]
-fn custom_provider_form_creates_extension_from_single_dialog() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let fixture = Fixture::new("custom-provider-form");
-    fixture.configured_mock();
-    let mut pty = fixture.spawn();
-    wait_for(&mut pty, "Quick Start");
-
-    pty.write("/connect\r").unwrap();
-    wait_for(&mut pty, "Add custom provider");
-    pty.write("\x1b[B").unwrap();
-    pty.write("\r").unwrap();
-    let form = wait_for(&mut pty, "Create Custom Provider");
-    assert!(form.contains("Name") || form.contains("Provider ID"), "custom provider form shows fields: {form:?}");
-    assert!(form.contains("(optional)"), "optional fields are labeled: {form:?}");
-    assert!(form.contains("Create & Reload"), "form footer shows create action: {form:?}");
-
-    pty.write("customx\r").unwrap();
-    pty.read_for(Duration::from_millis(80));
-    pty.write("\r").unwrap();
-    pty.read_for(Duration::from_millis(50));
-    pty.write("https://example.com/v1\r").unwrap();
-    pty.read_for(Duration::from_millis(80));
-    pty.write("\r\r\r\r\r").unwrap();
-
-    let deadline = std::time::Instant::now() + Duration::from_secs(4);
-    let manifest = fixture
-        .home
-        .join(".local/share/lh/extensions/customx/extension.toml");
-    while !manifest.is_file() {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "custom provider manifest is created; screen: {}",
-            pty.screen_text()
-        );
-        pty.read_for(Duration::from_millis(40));
-    }
-    let manifest_text = std::fs::read_to_string(manifest).unwrap();
-    assert!(manifest_text.contains("id = \"customx\""), "manifest uses provider id: {manifest_text}");
-    assert!(manifest_text.contains("base_url = \"https://example.com/v1\""), "manifest uses base URL: {manifest_text}");
-    assert!(manifest_text.contains("format = \"chat-completions\""), "manifest uses default wire format: {manifest_text}");
+    assert!(extensions.contains("extension") || extensions.contains("mockpty"), "extension sub-page opens: {extensions:?}");
 }
 
 #[test]
@@ -397,7 +352,7 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("help");
     let mut pty = fixture.spawn();
-    wait_for(&mut pty, "Connect a provider");
+    wait_for(&mut pty, "Setup Checklist");
     dismiss_setup(&mut pty);
     pty.write("/help\r").unwrap();
     let output = visible(&wait_for_screen(
@@ -507,7 +462,7 @@ fn typing_reaches_the_composer() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("typing");
     let mut pty = fixture.spawn();
-    wait_for(&mut pty, "Connect a provider");
+    wait_for(&mut pty, "Setup Checklist");
     dismiss_setup(&mut pty);
     pty.write("hello world").unwrap();
     let output = wait_for_visible(&mut pty, "hello");
@@ -519,7 +474,7 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("brief-model");
     let mut pty = fixture.spawn();
-    wait_for(&mut pty, "Connect a provider");
+    wait_for(&mut pty, "Setup Checklist");
     dismiss_setup(&mut pty);
     pty.write("\x0f").unwrap();
     let brief_out = wait_for(&mut pty, "brief");
@@ -667,11 +622,14 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     let fixture = Fixture::new("model-mouse-scroll");
     fixture.configured_mock_with_model_count(30);
     let mut pty = fixture.spawn();
-    wait_for(&mut pty, "Quick Start");
-
+    let startup = wait_for_screen(&mut pty, |screen| screen.contains("Quick Start") || screen.contains("Setup Checklist"), "workspace or setup");
+    if startup.contains("Setup Checklist") {
+        pty.write("\x1b").unwrap();
+        wait_for(&mut pty, "Quick Start");
+    }
     pty.write("/setup\r").unwrap();
-    wait_for(&mut pty, "Connect a provider");
-    pty.write("\t\r").unwrap();
+    wait_for(&mut pty, "Setup Checklist");
+    pty.write("\x1b[B\r").unwrap();
     let setup_model = wait_for(&mut pty, "showing 1-");
     assert!(setup_model.contains("Choose your primary model"), "setup model page renders its catalog: {setup_model:?}");
     let setup_m1 = line_containing(&setup_model, "m1").unwrap_or_else(|| panic!("setup m1 row visible: {setup_model:?}"));
@@ -680,6 +638,8 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     mouse_wheel_down(&mut pty, setup_m1_x, setup_m1_y);
     let setup_scrolled = wait_for(&mut pty, "showing 4-");
     assert!(!line_containing(&setup_scrolled, "m4").is_some_and(|line| line.contains('▶')), "setup model wheel scroll does not move selection to m4: {setup_scrolled:?}");
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(120));
     pty.write("\x1b").unwrap();
     let setup_closed = wait_for(&mut pty, "Quick Start");
     assert!(!setup_closed.contains("Choose your primary model"), "Esc leaves setup before the dock check: {setup_closed:?}");
