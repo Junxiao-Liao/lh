@@ -9,7 +9,7 @@ use crate::{
         MANIFEST_INVALID_CONFIG_KEY, MANIFEST_INVALID_PROVIDER, MANIFEST_INVALID_SECRET,
         MANIFEST_INVALID_TOML, MANIFEST_UNKNOWN_KIND, MANIFEST_UNKNOWN_PRIMITIVE,
     },
-    provider::{AuthEntry, ModelEntry, ProviderDeclaration, ThinkingStyle},
+    provider::{AuthEntry, FormatRule, ModelEntry, ProviderDeclaration, ThinkingStyle, formats},
 };
 
 use super::acp_agent::{AcpAgentDeclaration, RawAcpAgent, parse_acp_agent};
@@ -286,10 +286,18 @@ fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError
         }
         extra_headers.push((name, value));
     }
+    if formats::resolve(&raw.format).is_none() {
+        return Err(invalid(format!("unknown provider format {}", raw.format)));
+    }
     let models = raw
         .models
         .into_iter()
         .map(parse_provider_model)
+        .collect::<Result<Vec<_>, _>>()?;
+    let format_rules = raw
+        .format_rules
+        .into_iter()
+        .map(parse_format_rule)
         .collect::<Result<Vec<_>, _>>()?;
     Ok(ProviderDeclaration {
         id: raw.id,
@@ -298,6 +306,7 @@ fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError
         catalog_url: raw.catalog_url,
         catalog_reader: raw.catalog_reader,
         models,
+        format_rules,
         auth,
         extra_headers,
     })
@@ -319,6 +328,13 @@ fn parse_provider_model(raw: RawProviderModel) -> Result<ModelEntry, ManifestErr
             )));
         }
     };
+    if let Some(format) = raw.format.as_deref()
+        && formats::resolve(format).is_none()
+    {
+        return Err(ManifestError::InvalidProvider(format!(
+            "unknown provider format {format}"
+        )));
+    }
     Ok(ModelEntry {
         id: raw.id,
         display_name: raw.display_name,
@@ -327,6 +343,25 @@ fn parse_provider_model(raw: RawProviderModel) -> Result<ModelEntry, ManifestErr
         thinking_levels: raw.thinking_levels,
         thinking_style,
         input_image: raw.input_image,
+        format: raw.format,
+    })
+}
+
+fn parse_format_rule(raw: RawFormatRule) -> Result<FormatRule, ManifestError> {
+    if raw.pattern.trim().is_empty() {
+        return Err(ManifestError::InvalidProvider(
+            "provider format rule pattern must not be empty".into(),
+        ));
+    }
+    if formats::resolve(&raw.format).is_none() {
+        return Err(ManifestError::InvalidProvider(format!(
+            "unknown provider format {}",
+            raw.format
+        )));
+    }
+    Ok(FormatRule {
+        pattern: raw.pattern,
+        format: raw.format,
     })
 }
 
@@ -437,6 +472,8 @@ struct RawProvider {
     #[serde(default)]
     models: Vec<RawProviderModel>,
     #[serde(default)]
+    format_rules: Vec<RawFormatRule>,
+    #[serde(default)]
     auth: Option<RawAuth>,
     #[serde(default)]
     extra_headers: BTreeMap<String, String>,
@@ -457,6 +494,14 @@ struct RawProviderModel {
     thinking_style: Option<String>,
     #[serde(default)]
     input_image: Option<bool>,
+    #[serde(default)]
+    format: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawFormatRule {
+    pattern: String,
+    format: String,
 }
 
 #[derive(Deserialize)]

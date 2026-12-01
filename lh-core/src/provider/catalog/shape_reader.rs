@@ -64,6 +64,17 @@ fn read_entries(array: &[Value], id_field: &str, name_field: &str) -> CatalogRea
                         .iter()
                         .any(|modality| modality.as_str() == Some("image"))
                 }),
+            format: item
+                .get("endpoints")
+                .and_then(Value::as_array)
+                .filter(|endpoints| {
+                    endpoints.iter().any(|endpoint| {
+                        endpoint
+                            .as_str()
+                            .is_some_and(|endpoint| endpoint.ends_with("/responses"))
+                    })
+                })
+                .map(|_| "responses".to_owned()),
         });
     }
     read

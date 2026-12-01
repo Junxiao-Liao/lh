@@ -58,7 +58,7 @@ pub fn open_project_database(workspace_root: &Path) -> ProjectDatabase {
     approval::register_project(&mut models);
     extensions::register_project(&mut models);
     ProjectDatabase {
-        database: LazyDatabase::new(project_config_database(workspace_root), models),
+        database: LazyDatabase::new(project_config_database(workspace_root), models, false),
     }
 }
 
@@ -68,7 +68,7 @@ pub fn open_user_database(home: &Path) -> UserDatabase {
     provider::catalog::register(&mut models);
     extensions::register_user(&mut models);
     UserDatabase {
-        database: LazyDatabase::new(user_config_database(home), models),
+        database: LazyDatabase::new(user_config_database(home), models, true),
     }
 }
 
@@ -76,7 +76,7 @@ pub fn open_auth_database(home: &Path) -> AuthDatabase {
     let mut models = toasty::ModelSet::new();
     provider::credentials::register(&mut models);
     AuthDatabase {
-        database: LazyDatabase::new(user_auth_database(home), models),
+        database: LazyDatabase::new(user_auth_database(home), models, false),
     }
 }
 

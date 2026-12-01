@@ -30,6 +30,7 @@ struct MockLlmServer {
     port: u16,
     shutdown: Arc<AtomicBool>,
     requests: Arc<Mutex<Vec<String>>>,
+    paths: Arc<Mutex<Vec<String>>>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
@@ -40,10 +41,12 @@ impl MockLlmServer {
         listener.set_nonblocking(true).unwrap();
         let shutdown = Arc::new(AtomicBool::new(false));
         let requests = Arc::new(Mutex::new(Vec::new()));
+        let paths = Arc::new(Mutex::new(Vec::new()));
         let queue = Arc::new(Mutex::new(VecDeque::from(turns)));
         let review_text = Arc::new(review_reply.to_owned());
         let flag = Arc::clone(&shutdown);
         let captured = Arc::clone(&requests);
+        let captured_paths = Arc::clone(&paths);
         let handle = thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
@@ -51,7 +54,8 @@ impl MockLlmServer {
                         let queue = Arc::clone(&queue);
                         let review_text = Arc::clone(&review_text);
                         let captured = Arc::clone(&captured);
-                        thread::spawn(move || serve_http(stream, &queue, &review_text, &captured));
+                        let captured_paths = Arc::clone(&captured_paths);
+                        thread::spawn(move || serve_http(stream, &queue, &review_text, &captured, &captured_paths));
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(10));
@@ -64,6 +68,7 @@ impl MockLlmServer {
             port,
             shutdown,
             requests,
+            paths,
             handle: Some(handle),
         }
     }
@@ -74,6 +79,10 @@ impl MockLlmServer {
 
     fn captured_requests(&self) -> Vec<String> {
         self.requests.lock().unwrap().clone()
+    }
+
+    fn captured_paths(&self) -> Vec<String> {
+        self.paths.lock().unwrap().clone()
     }
 }
 
@@ -91,11 +100,14 @@ fn serve_http(
     queue: &Mutex<VecDeque<MockTurnReply>>,
     review_text: &str,
     captured: &Mutex<Vec<String>>,
+    captured_paths: &Mutex<Vec<String>>,
 ) {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     let mut content_length = 0usize;
     let mut header_end = None;
+    let mut request_target = String::new();
+    let mut request_method = String::new();
     loop {
         match stream.read(&mut chunk) {
             Ok(0) => break,
@@ -106,6 +118,12 @@ fn serve_http(
                 {
                     header_end = Some(pos + 4);
                     let headers = String::from_utf8_lossy(&buf[..pos]);
+                    let request_line = headers.lines().next().unwrap_or("");
+                    let mut request_parts = request_line.split_whitespace();
+                    request_method = request_parts.next().unwrap_or("").to_owned();
+                    let target = request_parts.next().unwrap_or("").to_owned();
+                    request_target = target.clone();
+                    captured_paths.lock().unwrap().push(target);
                     for line in headers.lines() {
                         if let Some((name, val)) = line.split_once(':')
                             && name.eq_ignore_ascii_case("content-length")
@@ -127,6 +145,20 @@ fn serve_http(
         .map(|end| &buf[end..buf.len().min(end + content_length)])
         .unwrap_or(&[]);
     let body: Value = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
+    if request_method == "GET" && request_target.ends_with("/models") {
+        let payload = json!({
+            "data": [{
+                "id": "m4",
+                "name": "Mock responses catalog model",
+                "context_length": 32768,
+                "endpoints": ["/api/v1/chat/completions", "/api/v1/responses"],
+                "architecture": { "input_modalities": ["text"] }
+            }]
+        })
+        .to_string();
+        write_http(&mut stream, "application/json", &payload);
+        return;
+    }
     let body_str = body.to_string();
     if body_str.contains("command approval reviewer") {
         let payload = json!({
@@ -148,7 +180,35 @@ fn serve_http(
         .unwrap_or(MockTurnReply::Text {
             text: "fallback done".to_owned(),
         });
+    let is_responses = request_target.ends_with("/responses");
     match reply {
+        MockTurnReply::Text { text } if is_responses => {
+            let event1 = json!({
+                "type": "response.output_text.delta",
+                "delta": text
+            });
+            let event2 = json!({
+                "type": "response.output_item.done",
+                "item": {
+                    "type": "message",
+                    "content": [{ "type": "output_text", "text": text }]
+                }
+            });
+            let event3 = json!({
+                "type": "response.completed",
+                "response": {
+                    "usage": { "input_tokens": 12, "output_tokens": 5 }
+                }
+            });
+            let sse = format!("data: {event1}
+
+data: {event2}
+
+data: {event3}
+
+");
+            write_http(&mut stream, "text/event-stream", &sse);
+        }
         MockTurnReply::Text { text } => {
             let event1 = json!({
                 "choices": [{ "delta": { "content": text }, "finish_reason": Value::Null }]
@@ -241,6 +301,54 @@ impl CoreFixture {
         assert!(
             install_out.status.success(),
             "install mock extension failed: {}",
+            String::from_utf8_lossy(&install_out.stderr)
+        );
+    }
+
+    fn install_mock_provider_with_catalog_detection(&self, base_url: &str) {
+        let ext_src = self.base.join("mock-catalog-ext");
+        fs::create_dir_all(&ext_src).unwrap();
+        fs::write(
+            ext_src.join("extension.toml"),
+            format!(
+                "name = \"mockcatalog\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"mock\"\nbase_url = \"{base_url}\"\nformat = \"chat-completions\"\ncatalog_url = \"{base_url}/models\"\ncatalog_reader = \"openai-list\"\n[provider.auth]\nkind = \"none\"\n"
+            ),
+        )
+        .unwrap();
+        fs::write(ext_src.join("main.lua"), "return {}\n").unwrap();
+        let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+            .args(["install", ext_src.to_str().unwrap()])
+            .current_dir(&self.root)
+            .env("HOME", &self.home)
+            .output()
+            .unwrap();
+        assert!(
+            install_out.status.success(),
+            "install catalog detection extension failed: {}",
+            String::from_utf8_lossy(&install_out.stderr)
+        );
+    }
+
+    fn install_mock_provider_with_format_override(&self, base_url: &str) {
+        let ext_src = self.base.join("mock-format-ext");
+        fs::create_dir_all(&ext_src).unwrap();
+        fs::write(
+            ext_src.join("extension.toml"),
+            format!(
+                "name = \"mockformat\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"mock\"\nbase_url = \"{base_url}\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n[[provider.models]]\nid = \"m2\"\ncontext_window = 32768\ninput_image = false\nformat = \"responses\"\n[[provider.format_rules]]\npattern = \"m3*\"\nformat = \"responses\"\n[[provider.models]]\nid = \"m3\"\ncontext_window = 32768\ninput_image = false\n"
+            ),
+        )
+        .unwrap();
+        fs::write(ext_src.join("main.lua"), "return {}\n").unwrap();
+        let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+            .args(["install", ext_src.to_str().unwrap()])
+            .current_dir(&self.root)
+            .env("HOME", &self.home)
+            .output()
+            .unwrap();
+        assert!(
+            install_out.status.success(),
+            "install format override extension failed: {}",
             String::from_utf8_lossy(&install_out.stderr)
         );
     }
@@ -739,4 +847,122 @@ async fn acp_direct_skill_invocation_expands_into_user_prompt() {
     );
 
     let _ = client.child.kill().await;
+}
+
+#[test]
+fn exec_per_model_format_override_dispatches_to_responses_endpoint() {
+    let fixture = CoreFixture::new("format-override");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Text {
+                text: "default format done".to_owned(),
+            },
+            MockTurnReply::Text {
+                text: "responses format done".to_owned(),
+            },
+            MockTurnReply::Text {
+                text: "rule format done".to_owned(),
+            },
+        ],
+        "allow",
+    );
+    fixture.install_mock_provider_with_format_override(&server.base_url());
+
+    fixture.configure_model("mock/m1");
+    let default_output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "Use the default format"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        default_output.status.success(),
+        "default format exec failed: {}",
+        String::from_utf8_lossy(&default_output.stderr)
+    );
+
+    fixture.configure_model("mock/m2");
+    let responses_output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "Use the responses format"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        responses_output.status.success(),
+        "responses format exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&responses_output.stdout),
+        String::from_utf8_lossy(&responses_output.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&responses_output.stdout).unwrap();
+    assert_eq!(parsed["final_text"], "responses format done");
+
+
+    fixture.configure_model("mock/m3");
+    let rule_output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "Use the rule format"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        rule_output.status.success(),
+        "rule format exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&rule_output.stdout),
+        String::from_utf8_lossy(&rule_output.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&rule_output.stdout).unwrap();
+    assert_eq!(parsed["final_text"], "rule format done");
+
+    let paths = server.captured_paths();
+    assert!(
+        paths.iter().any(|path| path.ends_with("/chat/completions")),
+        "default model uses chat completions: {paths:?}"
+    );
+    assert_eq!(
+        paths.iter().filter(|path| path.ends_with("/responses")).count(),
+        2,
+        "static and rule overrides use responses: {paths:?}"
+    );
+}
+
+#[test]
+fn exec_catalog_endpoint_detection_routes_model_to_responses() {
+    let fixture = CoreFixture::new("catalog-format-detection");
+    let server = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "catalog responses done".to_owned(),
+        }],
+        "allow",
+    );
+    fixture.install_mock_provider_with_catalog_detection(&server.base_url());
+    fixture.configure_model("mock/m4");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "Use the catalog detected format"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "catalog detection exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(parsed["final_text"], "catalog responses done");
+    let paths = server.captured_paths();
+    assert!(
+        paths.iter().any(|path| path.ends_with("/models")),
+        "catalog is fetched before dispatch: {paths:?}"
+    );
+    assert!(
+        paths.iter().any(|path| path.ends_with("/responses")),
+        "catalog endpoint detection uses responses: {paths:?}"
+    );
 }

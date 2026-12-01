@@ -78,7 +78,11 @@ Project extensions (`.agents/extensions/` and `.agents/extensions-overrides/`) a
 [provider]
 id = "ollama"
 base_url = "http://127.0.0.1:11434/v1"
-format = "chat-completions" # chat-completions | responses | messages | gemini
+format = "chat-completions" # default: chat-completions | responses | messages | gemini
+# Optional per-model family overrides, matched by exact id or prefix glob:
+# [[provider.format_rules]]
+# pattern = "openai/gpt-5*"
+# format = "responses"
 # Optional remote catalog:
 # catalog_url = "https://api.example.com/v1/models"
 # catalog_reader = "openai-list"
@@ -99,6 +103,8 @@ output_limit = 8192
 thinking_levels = ["low", "medium", "high"]
 thinking_style = "effort" # effort | budget
 input_image = false
+# Optional wire format override for this model:
+# format = "responses"
 ```
 
 ## Lua 5.4 runtime and bound API
@@ -119,7 +125,7 @@ input_image = false
 - `register_hook(name, function(payload) ... end)`
   - Events: `"session_start"`, `"session_end"`, `"turn_start"`, `"turn_end"`, `"before_tool_call"` (return string to deny, `nil`/`true` to allow), `"after_tool_result"`.
 - `register_catalog_reader(name, function(body) ... end)`
-  - Return array of `{ id, display_name, context_window, output_limit, thinking_levels, thinking_style, input_image }`.
+  - Return array of `{ id, display_name, context_window, output_limit, thinking_levels, thinking_style, input_image, format }`; `format` is optional and overrides the provider default for that model.
 
 ### `fetch(options)` primitive
 - Call with `fetch({ url = "...", method = "GET"|"POST"|..., headers = { ... }, body = "...", max_bytes = 524288, timeout_seconds = 30, max_redirects = 5 })` (or `fetch("https://...")`).

@@ -76,6 +76,7 @@ fn parse_entries(value: &Json) -> Result<CatalogRead, String> {
             input_image: item["input_image"].as_bool().or_else(|| {
                 item["input_image"].as_i64().map(|value| value != 0)
             }),
+            format: item["format"].as_str().map(str::to_owned),
         });
     }
     Ok(read)

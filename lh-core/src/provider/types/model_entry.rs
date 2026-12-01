@@ -9,6 +9,7 @@ pub struct ModelEntry {
     pub thinking_levels: Vec<String>,
     pub thinking_style: Option<ThinkingStyle>,
     pub input_image: Option<bool>,
+    pub format: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

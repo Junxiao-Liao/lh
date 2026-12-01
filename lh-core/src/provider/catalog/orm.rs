@@ -25,6 +25,7 @@ pub(super) struct ModelEntryRow {
     pub(super) thinking_style: Option<String>,
     pub(super) thinking_levels: String,
     pub(super) input_image: Option<bool>,
+    pub(super) format: Option<String>,
 }
 
 pub(crate) fn register(set: &mut toasty::ModelSet) {

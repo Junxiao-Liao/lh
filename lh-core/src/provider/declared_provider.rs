@@ -12,6 +12,7 @@ use crate::{
         Provider, ProviderDeclaration, ProviderError, ProviderErrorKind,
         catalog::CatalogFetcher,
         credentials::{Credential, CredentialStore, resolve_credential},
+        effective_format_name,
         formats::{self, WireFormat},
         http::{self, HttpClient, RetryPolicy},
         login::{LoginFlow, LoginRegistry},
@@ -21,7 +22,6 @@ use crate::{
 
 pub struct DeclaredProvider {
     declaration: ProviderDeclaration,
-    format: Arc<dyn WireFormat>,
     credentials: CredentialStore,
     catalog: CatalogFetcher,
     http: HttpClient,
@@ -36,12 +36,12 @@ impl DeclaredProvider {
         http: HttpClient,
         login_flows: LoginRegistry,
     ) -> Result<Self, ProviderError> {
-        let format = formats::resolve(&declaration.format).ok_or_else(|| {
-            ProviderError::resolution(format!(
+        if formats::resolve(&declaration.format).is_none() {
+            return Err(ProviderError::resolution(format!(
                 "provider {} names unknown format {}",
                 declaration.id, declaration.format
-            ))
-        })?;
+            )));
+        }
         let login_flow = match &declaration.auth {
             AuthEntry::Login { flow } => {
                 let resolved = login_flows.resolve(flow).ok_or_else(|| {
@@ -56,7 +56,6 @@ impl DeclaredProvider {
         };
         Ok(Self {
             declaration,
-            format: Arc::from(format),
             credentials,
             catalog,
             http,
@@ -112,7 +111,7 @@ impl DeclaredProvider {
         raw_model: &str,
         headers: &[(String, String)],
         now: TimestampMs,
-    ) -> Result<(String, ModelCapabilities), ProviderError> {
+    ) -> Result<(String, ModelCapabilities, Option<String>), ProviderError> {
         let entries = if self.declaration.catalog_url.is_some() {
             match self.catalog.cached(&self.declaration.id).await? {
                 Some(entries) => entries,
@@ -140,7 +139,7 @@ impl DeclaredProvider {
             }
             _ => raw_model.to_owned(),
         };
-        let capabilities = entries
+        let entry = entries
             .iter()
             .find(|entry| entry.id == wire_model)
             .or_else(|| {
@@ -148,10 +147,12 @@ impl DeclaredProvider {
                     .models
                     .iter()
                     .find(|entry| entry.id == wire_model)
-            })
+            });
+        let capabilities = entry
             .map(|entry| entry.capabilities())
             .unwrap_or_default();
-        Ok((wire_model, capabilities))
+        let format = entry.and_then(|entry| entry.format.clone());
+        Ok((wire_model, capabilities, format))
     }
 
     async fn run(
@@ -165,10 +166,23 @@ impl DeclaredProvider {
         if cancel.load(Ordering::Relaxed) {
             return Err(ProviderError::cancelled(&self.declaration.id));
         }
-        let headers = auth_headers(&self.declaration, credential);
-        let (wire_model, capabilities) = self
-            .resolve_wire_model_and_capabilities(&request.model, &headers, now)
+        let catalog_headers = auth_headers(&self.declaration, credential);
+        let (wire_model, capabilities, format_override) = self
+            .resolve_wire_model_and_capabilities(&request.model, &catalog_headers, now)
             .await?;
+        let format_name = effective_format_name(
+            &self.declaration,
+            &wire_model,
+            format_override.as_deref(),
+        );
+        let resolved_format = formats::resolve(format_name).ok_or_else(|| {
+            ProviderError::resolution(format!(
+                "provider {} names unknown format {format_name}",
+                self.declaration.id
+            ))
+        })?;
+        let format: Arc<dyn WireFormat> = Arc::from(resolved_format);
+        let headers = auth_headers_for_format(&self.declaration, credential, format_name);
         let endpoint = self.declaration.base_url.trim_end_matches('/');
         let endpoint_hash = Sha256::digest(endpoint.as_bytes());
         let source_model = format!("{endpoint_hash:x}:{}/{}", self.declaration.id, wire_model);
@@ -179,26 +193,24 @@ impl DeclaredProvider {
                 return true;
             };
             blocks.retain(|block| {
-                block.format == self.format.name()
+                block.format == format.name()
                     && block.source_model.as_deref().is_none_or(|source| source == source_model)
             });
             !blocks.is_empty()
         });
         let mut http_request = match &stream {
             Some(_) => {
-                self.format
-                    .build_stream_request(&self.declaration.base_url, &wire_request, &capabilities)?
+                format.build_stream_request(&self.declaration.base_url, &wire_request, &capabilities)?
             }
             None => {
-                self.format
-                    .build_request(&self.declaration.base_url, &wire_request, &capabilities)?
+                format.build_request(&self.declaration.base_url, &wire_request, &capabilities)?
             }
         };
         for (name, value) in &headers {
             http_request = http_request.with_header(name, value);
         }
         let http = self.http.clone();
-        let format = Arc::clone(&self.format);
+        let format = Arc::clone(&format);
         let provider = self.declaration.id.clone();
         let cancel_blocking = Arc::clone(&cancel);
         let handle = tokio::task::spawn_blocking(move || match stream {
@@ -305,6 +317,14 @@ pub fn auth_headers(
     declaration: &ProviderDeclaration,
     credential: &Credential,
 ) -> Vec<(String, String)> {
+    auth_headers_for_format(declaration, credential, &declaration.format)
+}
+
+pub fn auth_headers_for_format(
+    declaration: &ProviderDeclaration,
+    credential: &Credential,
+    format_name: &str,
+) -> Vec<(String, String)> {
     let mut headers = Vec::new();
     match credential {
         Credential::None => {}
@@ -320,13 +340,13 @@ pub fn auth_headers(
                 ),
                 (Some(header), None) => (header.to_owned(), api_key.expose().to_owned()),
                 (None, Some(prefix)) => {
-                    let default_header = default_auth_header(&declaration.format);
+                    let default_header = default_auth_header(format_name);
                     (
                         default_header.to_owned(),
                         format!("{prefix}{}", api_key.expose()),
                     )
                 }
-                (None, None) => match declaration.format.as_str() {
+                (None, None) => match format_name {
                     "messages" => ("x-api-key".to_owned(), api_key.expose().to_owned()),
                     "gemini" => ("x-goog-api-key".to_owned(), api_key.expose().to_owned()),
                     _ => (

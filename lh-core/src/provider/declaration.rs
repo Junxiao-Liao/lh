@@ -9,8 +9,15 @@ pub struct ProviderDeclaration {
     pub catalog_url: Option<String>,
     pub catalog_reader: Option<String>,
     pub models: Vec<ModelEntry>,
+    pub format_rules: Vec<FormatRule>,
     pub auth: AuthEntry,
     pub extra_headers: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormatRule {
+    pub pattern: String,
+    pub format: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
