@@ -579,14 +579,8 @@ impl ConfigSurface {
                 selection.set_filter(&filter_editor.text());
             }
             Some(ConfigEdit::ModelEffort(picker)) => {
-                let numeric_input = !cleaned.is_empty()
-                    && cleaned.chars().all(|ch| ch.is_ascii_digit() || ch == '.');
-                if picker.numeric_mode
-                    || (picker.focus == crate::models::ModelEffortFocus::Effort && numeric_input)
-                {
-                    picker.effort_input(&cleaned);
-                } else {
-                    picker.filter_input(&cleaned);
+                crate::models::handle_model_effort_paste(picker, &cleaned);
+                if picker.in_model_stage() {
                     self.model_list_scroll = None;
                 }
             }
@@ -612,7 +606,7 @@ impl ConfigSurface {
                 selection.set_filter(&filter_editor.text());
             }
             Some(ConfigEdit::ModelEffort(picker)) => {
-                if picker.numeric_mode {
+                if picker.in_effort_stage() {
                     picker.effort_backspace();
                 } else {
                     picker.filter_backspace();
@@ -633,7 +627,7 @@ impl ConfigSurface {
             }
             Some(ConfigEdit::Choice { filter_editor, .. }) => Some(filter_editor),
             Some(ConfigEdit::ModelEffort(picker)) => {
-                if picker.numeric_mode {
+                if picker.in_effort_stage() {
                     Some(&picker.effort_editor)
                 } else {
                     Some(&picker.search_editor)
@@ -654,7 +648,7 @@ impl ConfigSurface {
             }
             Some(ConfigEdit::Choice { filter_editor, .. }) => Some(filter_editor),
             Some(ConfigEdit::ModelEffort(picker)) => {
-                if picker.numeric_mode {
+                if picker.in_effort_stage() {
                     Some(&mut picker.effort_editor)
                 } else {
                     Some(&mut picker.search_editor)

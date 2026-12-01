@@ -270,47 +270,46 @@ pub fn draw_onboarding_screen(
     let mut model_scroll: Option<(usize, usize, usize, usize, usize)> = None;
     let (lines, rel_cursor, input_x_offset) = if flow.current == OnboardingStep::Model {
         if let Some(picker) = &flow.model_picker {
-            let (effort_lines, hits, effort_cursor) =
-                render_effort_panel(picker, content_width, content_focused, theme);
-            let compact_effort = viewport < effort_lines.len();
-            let effort_content_offset = usize::from(!compact_effort);
-            let displayed_effort_lines = if compact_effort {
-                effort_lines.get(1).cloned().into_iter().collect::<Vec<_>>()
+            if picker.in_effort_stage() {
+                let (lines, hits, effort_cursor) =
+                    render_effort_panel(picker, content_width, content_focused, theme);
+                effort_hits = hits
+                    .into_iter()
+                    .map(|(start, end, index)| (start, end, index, 1usize))
+                    .collect();
+                let cursor = effort_cursor;
+                (lines, cursor, 2u16)
             } else {
-                effort_lines
-            };
-            let model_list_height = viewport.saturating_sub(displayed_effort_lines.len());
-            let mut list_budget = model_list_height.saturating_sub(4).max(1);
-            if picker.selection.len() > list_budget {
-                list_budget = model_list_height.saturating_sub(5).max(1);
+                let model_list_height = viewport;
+                let mut list_budget = model_list_height.saturating_sub(4).max(1);
+                if picker.selection.len() > list_budget {
+                    list_budget = model_list_height.saturating_sub(5).max(1);
+                }
+                let list = render_model_list_panel(
+                    picker,
+                    content_width,
+                    list_budget,
+                    content_focused,
+                    theme,
+                );
+                model_scroll = Some((
+                    list.total_items,
+                    list.list_height,
+                    list.list_offset,
+                    list.list_start_line,
+                    model_list_height,
+                ));
+                model_rows = list
+                    .row_hits
+                    .iter()
+                    .copied()
+                    .filter(|(line_index, _)| *line_index < model_list_height)
+                    .collect();
+                let cursor = list
+                    .cursor
+                    .and_then(|(line, col)| (line < model_list_height).then_some((line, col)));
+                (list.lines, cursor, 2u16)
             }
-            let list = render_model_list_panel(picker, content_width, list_budget, content_focused, theme);
-            model_scroll = Some((list.total_items, list.list_height, list.list_offset, list.list_start_line, model_list_height));
-            let effort_start = model_list_height;
-            let mut lines = list.lines;
-            lines.truncate(model_list_height);
-            lines.resize_with(effort_start, Line::default);
-            lines.extend(displayed_effort_lines);
-            model_rows = list
-                .row_hits
-                .into_iter()
-                .filter(|(line_index, _)| *line_index < model_list_height)
-                .collect();
-            effort_hits = hits
-                .into_iter()
-                .map(|(start, end, index)| (start, end, index, effort_start + effort_content_offset))
-                .collect();
-            let cursor = if picker.numeric_mode {
-                effort_cursor.map(|(line, col)| {
-                    let line = if compact_effort { 0 } else { line };
-                    (effort_start + line, col)
-                })
-            } else {
-                list.cursor.and_then(|(line, col)| {
-                    (line < model_list_height).then_some((line, col))
-                })
-            };
-            (lines, cursor, 2u16)
         } else {
             let current = if status.active_model.is_empty() || status.active_model == "no model" {
                 rust_i18n::t!(super::strings::UNSET).to_string()

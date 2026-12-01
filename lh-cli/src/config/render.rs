@@ -16,7 +16,7 @@ use super::{
 use crate::{
     ui::viewport::{LineWindow, ViewportCursor, ViewportHit, draw_line_window},
     composer::Editor,
-    models::{ModelEffortFocus, render_effort_panel, render_model_list_panel_at},
+    models::{render_effort_panel, render_model_list_panel_at},
     selection::Selection,
     theme::Theme,
     transcript::display_width,
@@ -735,11 +735,35 @@ fn build_edit_window(
 ) -> (LineWindow, Option<ModelListViewport>) {
     match &surface.edit {
         Some(ConfigEdit::ModelEffort(picker)) => {
-            let (effort_lines, effort_hits, effort_cursor) =
-                render_effort_panel(picker, width, true, theme);
-            let list_budget = viewport_height
-                .saturating_sub(effort_lines.len() + 5)
-                .max(4);
+            if picker.in_effort_stage() {
+                let (effort_lines, effort_hits, effort_cursor) =
+                    render_effort_panel(picker, width, true, theme);
+                let hits = effort_hits
+                    .into_iter()
+                    .map(|(start, end, index)| ViewportHit {
+                        line: 1,
+                        start_col: start + 2,
+                        end_col: end + 2,
+                        target: HitTarget::ModelEffortOption(index),
+                    })
+                    .collect();
+                let cursor = effort_cursor.map(|(line, prefix)| ViewportCursor {
+                    line,
+                    prefix_cols: prefix,
+                    input_width: width.saturating_sub(4).max(1),
+                });
+                let follow_line = cursor.map(|cursor| cursor.line);
+                return (
+                    LineWindow {
+                        lines: effort_lines,
+                        hits,
+                        cursor,
+                        follow_line,
+                    },
+                    None,
+                );
+            }
+            let list_budget = viewport_height.saturating_sub(5).max(4);
             let list = render_model_list_panel_at(
                 picker,
                 width,
@@ -755,9 +779,8 @@ fn build_edit_window(
                 offset: list.list_offset,
                 width,
             };
-            let mut lines = list.lines;
             let row_hits = list.row_hits.clone();
-            let mut hits: Vec<ViewportHit> = row_hits
+            let hits: Vec<ViewportHit> = row_hits
                 .iter()
                 .copied()
                 .map(|(line, position)| ViewportHit {
@@ -767,40 +790,26 @@ fn build_edit_window(
                     target: HitTarget::ModelRow(position),
                 })
                 .collect();
-            let effort_base = lines.len() + 1;
-            lines.push(Line::default());
-            lines.extend(effort_lines);
-            for (start, end, index) in effort_hits {
-                hits.push(ViewportHit {
-                    line: effort_base + 1,
-                    start_col: start + 2,
-                    end_col: end + 2,
-                    target: HitTarget::ModelEffortOption(index),
-                });
-            }
-            let cursor = if picker.numeric_mode {
-                effort_cursor.map(|(line, prefix)| ViewportCursor {
-                    line: effort_base + line,
-                    prefix_cols: prefix,
-                    input_width: width.saturating_sub(4).max(1),
-                })
-            } else {
-                list.cursor.map(|(line, prefix)| ViewportCursor {
-                    line,
-                    prefix_cols: prefix,
-                    input_width: width.saturating_sub(4).max(1),
-                })
-            };
-            let follow_line = if picker.numeric_mode {
-                cursor.map(|cursor| cursor.line)
-            } else {
-                list.row_hits
-                    .iter()
-                    .find(|(_, position)| *position == picker.selection.selected_position())
-                    .map(|(line, _)| *line)
-                    .or_else(|| cursor.map(|cursor| cursor.line))
-            };
-            (LineWindow { lines, hits, cursor, follow_line }, Some(list_viewport))
+            let cursor = list.cursor.map(|(line, prefix)| ViewportCursor {
+                line,
+                prefix_cols: prefix,
+                input_width: width.saturating_sub(4).max(1),
+            });
+            let follow_line = list
+                .row_hits
+                .iter()
+                .find(|(_, position)| *position == picker.selection.selected_position())
+                .map(|(line, _)| *line)
+                .or_else(|| cursor.map(|cursor| cursor.line));
+            (
+                LineWindow {
+                    lines: list.lines,
+                    hits,
+                    cursor,
+                    follow_line,
+                },
+                Some(list_viewport),
+            )
         }
         Some(ConfigEdit::NewKey { editor }) => {
             edit_input_window(
@@ -1217,18 +1226,27 @@ fn build_callout(
 fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static str, String)> {
     match &surface.edit {
         Some(ConfigEdit::ModelEffort(picker)) => {
+            if picker.in_effort_stage() {
+                return vec![
+                    ("←→/↑↓", tr(super::strings::ACTION_CHOOSE)),
+                    ("enter", tr(super::strings::ACTION_SAVE)),
+                    ("ctrl+s", tr(super::strings::ACTION_SCOPE)),
+                    ("esc", tr(super::strings::ACTION_BACK_TO_MODELS)),
+                ];
+            }
             let enter_label = if picker.is_inherit_selected() {
                 tr(super::strings::ACTION_INHERIT)
+            } else if picker.highlighted_supports_reasoning() {
+                tr(super::strings::ACTION_NEXT_EFFORT)
             } else {
                 tr(super::strings::ACTION_SELECT)
             };
-            let mut hints = vec![("enter", enter_label)];
-            if picker.focus == ModelEffortFocus::Effort || picker.highlighted_supports_reasoning() {
-                hints.push(("←→", tr(super::strings::ACTION_EFFORT)));
-            }
-            hints.push(("ctrl+s", tr(super::strings::ACTION_SCOPE)));
-            hints.push(("esc", tr(super::strings::ACTION_BACK)));
-            hints
+            vec![
+                ("↑↓", tr(super::strings::ACTION_MOVE)),
+                ("enter", enter_label),
+                ("ctrl+s", tr(super::strings::ACTION_SCOPE)),
+                ("esc", tr(super::strings::ACTION_BACK)),
+            ]
         }
         Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
             vec![

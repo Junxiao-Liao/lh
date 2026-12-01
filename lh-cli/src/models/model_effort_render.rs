@@ -6,9 +6,9 @@ use ratatui::{
 };
 
 use super::{
-    cascade::ModelSlot,
+    cascade::short_model_name,
     effort::format_effort,
-    model_effort::{ModelEffortFocus, ModelEffortPicker},
+    model_effort::{ModelEffortStage, ModelEffortPicker},
 };
 use crate::{
     composer::Editor,
@@ -21,139 +21,6 @@ use crate::{
         truncate_ellipsis,
     },
 };
-
-pub fn render_model_effort_body(
-    picker: &ModelEffortPicker,
-    width: usize,
-    list_budget: usize,
-    content_focused: bool,
-    theme: &Theme,
-) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
-    let mut lines = Vec::new();
-    let filter_line_idx = lines.len();
-    let filter_focused = content_focused && picker.focus == ModelEffortFocus::Models && !picker.numeric_mode;
-    lines.push(render_input_row(
-        "filter",
-        &picker.search_editor,
-        "type to filter",
-        filter_focused,
-        width,
-        theme,
-    ));
-    let filter_cursor = content_focused.then_some((filter_line_idx, 10));
-
-    if picker.loading {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{}Loading model catalogs from installed providers...",
-                glyphs::EMPTY_GUTTER
-            ),
-            Style::default().fg(theme.text_muted),
-        )));
-        return (lines, filter_cursor);
-    }
-
-    if picker.providers.is_empty() {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{}{} No provider extensions are installed.",
-                glyphs::EMPTY_GUTTER,
-                glyphs::WARN
-            ),
-            Style::default()
-                .fg(theme.warning)
-                .add_modifier(Modifier::BOLD),
-        )));
-        return (lines, filter_cursor);
-    }
-
-    if picker.models.is_empty() {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{}{} No models available from installed providers yet.",
-                glyphs::EMPTY_GUTTER,
-                glyphs::WARN
-            ),
-            Style::default().fg(theme.warning),
-        )));
-        for warning in picker.warnings.iter().take(2) {
-            for wrapped in crate::transcript::wrap_line(warning, width.saturating_sub(4).max(16)) {
-                lines.push(Line::from(Span::styled(
-                    format!("{}{wrapped}", glyphs::EMPTY_GUTTER),
-                    Style::default().fg(theme.text_faint),
-                )));
-            }
-        }
-        return (lines, filter_cursor);
-    }
-
-    if picker.selection.is_empty() {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{}No models match '{}'.",
-                glyphs::EMPTY_GUTTER,
-                picker.selection.filter()
-            ),
-            Style::default().fg(theme.warning),
-        )));
-        return (lines, filter_cursor);
-    }
-
-    let effective_budget = list_budget.max(3);
-    let focused_pos = picker.selection.selected_position();
-    let (start, slice) = picker.selection.window(effective_budget);
-    for (offset, (orig_idx, _)) in slice.into_iter().enumerate() {
-        let is_selected = start + offset == focused_pos && content_focused;
-        if picker.has_inherit_row && orig_idx == 0 {
-            lines.push(render_inherit_row(picker, is_selected, width, theme));
-        } else {
-            let model_idx = if picker.has_inherit_row {
-                orig_idx - 1
-            } else {
-                orig_idx
-            };
-            if let Some((provider, entry)) = picker.models.get(model_idx) {
-                lines.push(render_model_row(
-                    picker,
-                    provider,
-                    entry,
-                    is_selected,
-                    width,
-                    theme,
-                ));
-            }
-        }
-    }
-
-    let total = picker.selection.len();
-    if total > effective_budget {
-        let end = (start + effective_budget).min(total);
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{}showing {}-{end} of {total}",
-                glyphs::EMPTY_GUTTER,
-                start + 1
-            ),
-            Style::default().fg(theme.text_faint),
-        )));
-    }
-
-    lines.push(Line::default());
-    let effort_line_idx = lines.len();
-    let (effort_line, effort_cursor_col) = render_effort_row(picker, width, content_focused, theme);
-    lines.push(effort_line);
-
-    let cursor = if picker.numeric_mode && content_focused {
-        Some((effort_line_idx, effort_cursor_col))
-    } else {
-        filter_cursor
-    };
-    (lines, cursor)
-}
 
 type EffortHit = (usize, usize, usize);
 type EffortPanelRender = (Vec<Line<'static>>, Vec<EffortHit>, Option<(usize, usize)>);
@@ -187,7 +54,7 @@ pub(crate) fn render_model_list_panel_at(
     manual_offset: Option<usize>,
 ) -> ModelListRender {
     let content_width = width.saturating_sub(4).max(1);
-    let focused = content_focused && picker.focus == ModelEffortFocus::Models;
+    let focused = content_focused && picker.stage == ModelEffortStage::ChooseModel;
     let mut content = Vec::new();
     content.push(render_input_row(
         "filter",
@@ -331,7 +198,7 @@ fn render_effort_row_with_hits(
     content_focused: bool,
     theme: &Theme,
 ) -> (Line<'static>, usize, Vec<(usize, usize, usize)>) {
-    let effort_focused = content_focused && picker.focus == ModelEffortFocus::Effort;
+    let effort_focused = content_focused && picker.stage == ModelEffortStage::ChooseEffort;
     let gutter = row_gutter(effort_focused, true, theme);
     let label_style = if effort_focused {
         Style::default()
@@ -390,7 +257,7 @@ fn render_effort_row_with_hits(
     let segmented = render_segmented_with_hits(
         &option_refs,
         selected,
-        effort_focused || picker.slot == ModelSlot::Primary || picker.highlighted_model().is_some(),
+        effort_focused,
         theme,
     );
     let hits = segmented
@@ -410,12 +277,18 @@ pub(crate) fn render_effort_panel(
 ) -> EffortPanelRender {
     let content_width = width.saturating_sub(4).max(1);
     let (row, prefix_cols, hits) = render_effort_row_with_hits(picker, content_width, content_focused, theme);
+    let model_name = picker
+        .highlighted_reference()
+        .or_else(|| picker.active_model.clone())
+        .map(|reference| short_model_name(&reference).to_owned())
+        .unwrap_or_else(|| "selected model".to_owned());
+    let title = format!("Effort · {model_name}");
     let lines = box_lines(
-        Some("Effort"),
+        Some(&title),
         None,
         vec![row],
         width,
-        content_focused && picker.focus == ModelEffortFocus::Effort,
+        content_focused && picker.stage == ModelEffortStage::ChooseEffort,
         PanelTone::Default,
         theme,
     );
@@ -429,9 +302,12 @@ pub fn model_effort_dock_content_height(
     width: usize,
     theme: &Theme,
 ) -> usize {
-    let (pinned, _, _) = render_effort_panel(picker, width, true, theme);
+    if picker.in_effort_stage() {
+        let (lines, _, _) = render_effort_panel(picker, width, true, theme);
+        return lines.len() + 4;
+    }
     let list = render_model_list_panel(picker, width, 8, true, theme);
-    list.lines.len() + pinned.len() + 4
+    list.lines.len() + 4
 }
 
 pub fn render_model_effort_dock(
@@ -447,6 +323,11 @@ pub fn render_model_effort_dock(
     }
     let width = area.width as usize;
     let slot_name = picker.slot.label().to_ascii_lowercase();
+    let step_name = if picker.in_effort_stage() {
+        "step 2 of 2 · choose effort"
+    } else {
+        "step 1 of 2 · choose model"
+    };
     let title_left = vec![
         Span::styled(
             "model",
@@ -456,6 +337,8 @@ pub fn render_model_effort_dock(
         ),
         Span::styled(" · ", Style::default().fg(theme.text_faint)),
         Span::styled(slot_name, Style::default().fg(theme.text_muted)),
+        Span::styled(" · ", Style::default().fg(theme.text_faint)),
+        Span::styled(step_name, Style::default().fg(theme.text_muted)),
     ];
     let scope_idx = match picker.scope {
         lh_core::WriteScope::Project => 0,
@@ -470,33 +353,54 @@ pub fn render_model_effort_dock(
     );
     let title_right = chips.spans;
 
-    let (pinned, effort_hits, effort_cursor) = render_effort_panel(picker, width, true, theme);
     let middle_height = (area.height as usize).saturating_sub(4);
-    let body_height = middle_height.saturating_sub(pinned.len());
-    let roomy_budget = body_height.saturating_sub(4).max(1);
-    let total_items = picker.selection.len();
-    let list_budget = if total_items <= roomy_budget {
-        roomy_budget
+    let mut list_render = None;
+    let mut effort_render = None;
+    let body_lines = if picker.in_effort_stage() {
+        let (lines, hits, cursor) = render_effort_panel(picker, width, true, theme);
+        effort_render = Some((hits, cursor));
+        lines
     } else {
-        body_height.saturating_sub(5).max(1)
+        let roomy_budget = middle_height.saturating_sub(4).max(1);
+        let total_items = picker.selection.len();
+        let list_budget = if total_items <= roomy_budget {
+            roomy_budget
+        } else {
+            middle_height.saturating_sub(5).max(1)
+        };
+        let list = render_model_list_panel(picker, width, list_budget, true, theme);
+        let lines = list.lines.clone();
+        list_render = Some(list);
+        lines
     };
-    let list = render_model_list_panel(picker, width, list_budget, true, theme);
 
-    let enter_label = if picker.is_inherit_selected() {
-        "inherit"
+    let mut hints = Vec::new();
+    if picker.in_effort_stage() {
+        hints.push(KeyHint {
+            key: "←→/↑↓",
+            label: "choose",
+        });
+        hints.push(KeyHint {
+            key: "enter",
+            label: "save",
+        });
     } else {
-        "select"
-    };
-    let mut hints = vec![
-        KeyHint {
-            key: "tab",
-            label: "focus",
-        },
-        KeyHint {
+        hints.push(KeyHint {
+            key: "↑↓",
+            label: "move",
+        });
+        let enter_label = if picker.is_inherit_selected() {
+            "inherit"
+        } else if picker.highlighted_supports_reasoning() {
+            "next: effort"
+        } else {
+            "select"
+        };
+        hints.push(KeyHint {
             key: "enter",
             label: enter_label,
-        },
-    ];
+        });
+    }
     if picker.auto_mode_skip {
         hints.push(KeyHint {
             key: "ctrl+k",
@@ -510,26 +414,22 @@ pub fn render_model_effort_dock(
     }
     hints.push(KeyHint {
         key: "esc",
-        label: "cancel",
+        label: if picker.in_effort_stage() {
+            "back to models"
+        } else {
+            "cancel"
+        },
     });
-    if picker.highlighted_supports_reasoning() {
-        hints.push(KeyHint {
-            key: "←→",
-            label: "effort",
-        });
-    }
 
     let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
     let bottom_line = action_bar.line.clone();
-    let mut body_lines = list.lines.clone();
-    body_lines.truncate(body_height);
     let metrics = render_dock_with_pinned(
         frame,
         area,
         title_left.clone(),
         title_right.clone(),
         body_lines,
-        pinned,
+        Vec::new(),
         bottom_line,
         0,
         theme,
@@ -542,7 +442,9 @@ pub fn render_model_effort_dock(
         for (start, end, index) in chips.ranges {
             hit_map.push_target(
                 Rect::new(
-                    area.x.saturating_add(right_start.min(u16::MAX as usize) as u16).saturating_add(start as u16),
+                    area.x
+                        .saturating_add(right_start.min(u16::MAX as usize) as u16)
+                        .saturating_add(start as u16),
                     metrics.title_row_y,
                     end.saturating_sub(start).min(u16::MAX as usize) as u16,
                     1,
@@ -552,86 +454,94 @@ pub fn render_model_effort_dock(
         }
     }
 
-    let visible_list_rows = list
-        .list_height
-        .min((metrics.body_area.height as usize).saturating_sub(list.list_start_line));
-    let visible_row_end = list.list_start_line.saturating_add(visible_list_rows);
-    if visible_list_rows > 0 {
-        hit_map.push_scroll_zone(
-            Rect::new(
-                metrics.body_area.x,
-                metrics.body_area.y.saturating_add(list.list_start_line as u16),
-                metrics.body_area.width,
-                visible_list_rows as u16,
-            ),
-            crate::ui::ScrollZone::OverlayList,
-        );
-    }
-    for (line_index, position) in &list.row_hits {
-        if *line_index >= visible_row_end {
-            continue;
-        }
-        hit_map.push_target(
-            Rect::new(
-                metrics.body_area.x + 1,
-                metrics.body_area.y.saturating_add(*line_index as u16),
-                metrics.body_area.width.saturating_sub(2),
-                1,
-            ),
-            HitTarget::ModelRow(*position),
-        );
-    }
-
-    if list.total_items > visible_list_rows && visible_list_rows > 0 {
-        let track = Rect::new(
-            metrics.body_area.x.saturating_add(metrics.body_area.width).saturating_sub(2),
-            metrics.body_area.y.saturating_add(list.list_start_line as u16),
-            1,
-            visible_list_rows as u16,
-        );
-        if let Some(scrollbar) = render_scrollbar(
-            frame,
-            track,
-            ScrollbarState {
-                total_items: list.total_items,
-                viewport_items: visible_list_rows,
-                offset: list.list_offset,
-            },
-            theme,
-            dragging_scrollbar == Some(ScrollbarZone::OverlayList),
-        ) {
-            hit_map.push_scrollbar(
-                ScrollbarZone::OverlayList,
-                scrollbar,
-                visible_list_rows,
+    if let Some(list) = &list_render {
+        let visible_list_rows = list
+            .list_height
+            .min((metrics.body_area.height as usize).saturating_sub(list.list_start_line));
+        let visible_row_end = list.list_start_line.saturating_add(visible_list_rows);
+        if visible_list_rows > 0 {
+            hit_map.push_scroll_zone(
+                Rect::new(
+                    metrics.body_area.x,
+                    metrics
+                        .body_area
+                        .y
+                        .saturating_add(list.list_start_line as u16),
+                    metrics.body_area.width,
+                    visible_list_rows as u16,
+                ),
+                crate::ui::ScrollZone::OverlayList,
             );
         }
+        for (line_index, position) in &list.row_hits {
+            if *line_index >= visible_row_end {
+                continue;
+            }
+            hit_map.push_target(
+                Rect::new(
+                    metrics.body_area.x + 1,
+                    metrics.body_area.y.saturating_add(*line_index as u16),
+                    metrics.body_area.width.saturating_sub(2),
+                    1,
+                ),
+                HitTarget::ModelRow(*position),
+            );
+        }
+
+        if list.total_items > visible_list_rows && visible_list_rows > 0 {
+            let track = Rect::new(
+                metrics
+                    .body_area
+                    .x
+                    .saturating_add(metrics.body_area.width)
+                    .saturating_sub(2),
+                metrics
+                    .body_area
+                    .y
+                    .saturating_add(list.list_start_line as u16),
+                1,
+                visible_list_rows as u16,
+            );
+            if let Some(scrollbar) = render_scrollbar(
+                frame,
+                track,
+                ScrollbarState {
+                    total_items: list.total_items,
+                    viewport_items: visible_list_rows,
+                    offset: list.list_offset,
+                },
+                theme,
+                dragging_scrollbar == Some(ScrollbarZone::OverlayList),
+            ) {
+                hit_map.push_scrollbar(ScrollbarZone::OverlayList, scrollbar, visible_list_rows);
+            }
+        }
     }
 
-    if metrics.pinned_area.height > 1 {
+    if let Some((effort_hits, effort_cursor)) = effort_render {
         for (start, end, index) in effort_hits {
             hit_map.push_target(
                 Rect::new(
-                    metrics.pinned_area.x.saturating_add(2 + start as u16),
-                    metrics.pinned_area.y + 1,
+                    metrics.body_area.x.saturating_add(2 + start as u16),
+                    metrics.body_area.y + 1,
                     end.saturating_sub(start).min(u16::MAX as usize) as u16,
                     1,
                 ),
                 HitTarget::ModelEffortOption(index),
             );
         }
-    }
-    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
-
-    if picker.numeric_mode {
-        effort_cursor.and_then(|(line_index, prefix_cols)| {
-            (line_index < metrics.pinned_area.height as usize).then_some((
-                metrics.pinned_area.y.saturating_add(line_index as u16),
-                metrics.pinned_area.x + 2,
+        register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+        return effort_cursor.and_then(|(line_index, prefix_cols)| {
+            (line_index < metrics.body_area.height as usize).then_some((
+                metrics.body_area.y.saturating_add(line_index as u16),
+                metrics.body_area.x + 2,
                 prefix_cols,
             ))
-        })
-    } else {
+        });
+    }
+
+    register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+    list_render.and_then(|list| {
         list.cursor.and_then(|(line_index, prefix_cols)| {
             (line_index < metrics.body_area.height as usize).then_some((
                 metrics.body_area.y.saturating_add(line_index as u16),
@@ -639,7 +549,7 @@ pub fn render_model_effort_dock(
                 prefix_cols,
             ))
         })
-    }
+    })
 }
 
 fn render_inherit_row(
@@ -656,7 +566,7 @@ fn render_inherit_row(
     let label = format!("{}inherit {parent_name}", glyphs::INHERIT);
     let summary = picker.inherited_summary.as_deref().unwrap_or("(unset)");
 
-    let gutter = row_gutter(is_selected, picker.focus == ModelEffortFocus::Models, theme);
+    let gutter = row_gutter(is_selected, picker.stage == ModelEffortStage::ChooseModel, theme);
     let label_style = if is_selected {
         Style::default()
             .fg(theme.text_strong)
@@ -683,7 +593,7 @@ fn render_inherit_row(
             Style::default().fg(theme.text_faint),
         ));
     }
-    Line::from(spans)
+    finish_selectable_row(Line::from(spans), is_selected, width, theme)
 }
 
 fn render_model_row(
@@ -700,7 +610,7 @@ fn render_model_row(
         || entry.thinking_style.is_some()
         || !lh_core::infer_thinking(&reference, None).0.is_empty();
 
-    let gutter = row_gutter(is_selected, picker.focus == ModelEffortFocus::Models, theme);
+    let gutter = row_gutter(is_selected, picker.stage == ModelEffortStage::ChooseModel, theme);
     let label_style = if is_selected {
         Style::default()
             .fg(theme.text_strong)
@@ -769,17 +679,35 @@ fn render_model_row(
         }
     }
 
-    Line::from(spans)
+    finish_selectable_row(Line::from(spans), is_selected, width, theme)
 }
 
-fn render_effort_row(
-    picker: &ModelEffortPicker,
+fn finish_selectable_row(
+    line: Line<'static>,
+    focused: bool,
     width: usize,
-    content_focused: bool,
     theme: &Theme,
-) -> (Line<'static>, usize) {
-    let (line, prefix_cols, _) = render_effort_row_with_hits(picker, width, content_focused, theme);
-    (line, prefix_cols)
+) -> Line<'static> {
+    if !focused {
+        return line;
+    }
+    let mut spans = line.spans;
+    if theme.row_focus_bg != ratatui::style::Color::Reset {
+        for span in &mut spans {
+            span.style = span.style.bg(theme.row_focus_bg);
+        }
+    }
+    let used: usize = spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum();
+    if used < width {
+        spans.push(Span::styled(
+            " ".repeat(width - used),
+            Style::default().bg(theme.row_focus_bg),
+        ));
+    }
+    Line::from(spans)
 }
 
 fn row_gutter(is_selected: bool, active_focus: bool, theme: &Theme) -> Span<'static> {

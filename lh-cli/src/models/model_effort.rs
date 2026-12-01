@@ -8,9 +8,9 @@ use super::{
 use crate::{composer::Editor, selection::Selection};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ModelEffortFocus {
-    Models,
-    Effort,
+pub enum ModelEffortStage {
+    ChooseModel,
+    ChooseEffort,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,7 +32,7 @@ pub struct ModelEffortPicker {
     pub continuation: PickerContinuation,
     pub scope: WriteScope,
     pub loading: bool,
-    pub focus: ModelEffortFocus,
+    pub stage: ModelEffortStage,
     pub providers: Vec<String>,
     pub warnings: Vec<String>,
     pub models: Vec<(String, ModelEntry)>,
@@ -57,7 +57,7 @@ impl ModelEffortPicker {
         initial_effort: f64,
         providers: Vec<String>,
         scope: WriteScope,
-        focus: ModelEffortFocus,
+        stage: ModelEffortStage,
         continuation: PickerContinuation,
     ) -> Self {
         let clamped = clamp_effort(initial_effort);
@@ -76,7 +76,7 @@ impl ModelEffortPicker {
             continuation,
             scope,
             loading: true,
-            focus,
+            stage,
             providers,
             warnings: Vec::new(),
             models: Vec::new(),
@@ -103,7 +103,7 @@ impl ModelEffortPicker {
         warnings: Vec<String>,
         models: Vec<(String, ModelEntry)>,
         scope: WriteScope,
-        focus: ModelEffortFocus,
+        stage: ModelEffortStage,
         continuation: PickerContinuation,
     ) -> Self {
         let mut picker = Self::loading(
@@ -113,7 +113,7 @@ impl ModelEffortPicker {
             initial_effort,
             providers,
             scope,
-            focus,
+            stage,
             continuation,
         );
         picker.set_catalog(picker.providers.clone(), warnings, models);
@@ -200,8 +200,29 @@ impl ModelEffortPicker {
         if self.is_inherit_selected() {
             return false;
         }
-        self.highlighted_model().is_some()
-            || (self.models.is_empty() && self.active_model.is_some())
+        if let Some((provider, entry)) = self.highlighted_model() {
+            if entry.thinking_style.is_some() || !entry.thinking_levels.is_empty() {
+                return true;
+            }
+            let reference = format!("{provider}/{}", entry.id);
+            return !infer_thinking(&reference, None).0.is_empty();
+        }
+        self.active_model
+            .as_deref()
+            .is_some_and(|active| !infer_thinking(active, None).0.is_empty())
+    }
+
+    pub fn in_model_stage(&self) -> bool {
+        self.stage == ModelEffortStage::ChooseModel
+    }
+
+    pub fn in_effort_stage(&self) -> bool {
+        self.stage == ModelEffortStage::ChooseEffort
+    }
+
+    pub fn back_to_models(&mut self) {
+        self.stage = ModelEffortStage::ChooseModel;
+        self.numeric_mode = false;
     }
 
     pub fn highlighted_effort_options(&self) -> (Vec<String>, usize) {
@@ -269,31 +290,14 @@ impl ModelEffortPicker {
 
     pub fn advance_to_effort_for_commit(&mut self) -> bool {
         if self.is_inherit_selected()
-            || self.focus != ModelEffortFocus::Models
+            || self.stage != ModelEffortStage::ChooseModel
             || !self.highlighted_supports_reasoning()
         {
             return false;
         }
-        self.focus = ModelEffortFocus::Effort;
+        self.stage = ModelEffortStage::ChooseEffort;
         self.prepare_effort_focus();
         true
-    }
-
-    pub fn toggle_focus(&mut self) {
-        self.focus = match self.focus {
-            ModelEffortFocus::Models => {
-                if self.highlighted_supports_reasoning() {
-                    self.prepare_effort_focus();
-                    ModelEffortFocus::Effort
-                } else {
-                    ModelEffortFocus::Models
-                }
-            }
-            ModelEffortFocus::Effort => {
-                self.numeric_mode = false;
-                ModelEffortFocus::Models
-            }
-        };
     }
 
     pub fn toggle_scope(&mut self) {
@@ -396,7 +400,7 @@ impl ModelEffortPicker {
             return Some(ModelEffortCommit::Inherit { slot: self.slot });
         }
         let model = self.highlighted_reference().or_else(|| {
-            (self.focus == ModelEffortFocus::Effort)
+            (self.stage == ModelEffortStage::ChooseEffort)
                 .then(|| self.active_model.clone())
                 .flatten()
         })?;

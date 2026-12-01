@@ -369,9 +369,9 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
             };
             let auto_mode_skip = matches!(target, ModelPickerTarget::AutoModeReviewer);
             let focus = if focus_effort {
-                crate::models::ModelEffortFocus::Effort
+                crate::models::ModelEffortStage::ChooseEffort
             } else {
-                crate::models::ModelEffortFocus::Models
+                crate::models::ModelEffortStage::ChooseModel
             };
             let mut picker = crate::models::ModelEffortPicker::new(
                 slot,
@@ -430,7 +430,7 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
                         catalog.warnings,
                         catalog.entries,
                         flow.scope,
-                        crate::models::ModelEffortFocus::Models,
+                        crate::models::ModelEffortStage::ChooseModel,
                         PickerContinuation::ReturnToOnboarding,
                     ));
                 }
@@ -1956,7 +1956,7 @@ fn execute_command_with_typed(
                     state.thinking,
                     provider_names,
                     WriteScope::Project,
-                    crate::models::ModelEffortFocus::Models,
+                    crate::models::ModelEffortStage::ChooseModel,
                     PickerContinuation::Close,
                 ),
             )));
@@ -1987,7 +1987,7 @@ fn execute_command_with_typed(
                         state.thinking,
                         provider_names,
                         WriteScope::Project,
-                        crate::models::ModelEffortFocus::Effort,
+                        crate::models::ModelEffortStage::ChooseEffort,
                         PickerContinuation::Close,
                     ),
                 )));
@@ -2267,7 +2267,7 @@ fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
         state.thinking,
         provider_names,
         WriteScope::Project,
-        crate::models::ModelEffortFocus::Models,
+        crate::models::ModelEffortStage::ChooseModel,
         PickerContinuation::EnterAutoMode,
     );
     picker.auto_mode_skip = true;

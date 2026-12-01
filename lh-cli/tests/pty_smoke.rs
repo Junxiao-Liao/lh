@@ -194,9 +194,15 @@ fn mouse_wheel_down(pty: &mut Pty, x: usize, y: usize) {
 
 fn thumb_position(screen: &str) -> Option<(usize, usize)> {
     screen.lines().enumerate().find_map(|(row, line)| {
-        line.char_indices()
-            .find(|(_, character)| *character == '┃')
-            .map(|(byte, _)| (UnicodeWidthStr::width(&line[..byte]) + 1, row + 1))
+        let positions = line
+            .chars()
+            .enumerate()
+            .filter_map(|(column, character)| (character == '┃' && column > 1).then_some(column))
+            .collect::<Vec<_>>();
+        positions
+            .windows(2)
+            .find(|pair| pair[1] == pair[0] + 1)
+            .map(|pair| (pair[0] + 1, row + 1))
     })
 }
 
@@ -625,11 +631,11 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     let setup_model = wait_for(&mut pty, "showing 1-");
     assert!(setup_model.contains("Choose your primary model"), "setup model page renders its catalog: {setup_model:?}");
     let setup_m1 = line_containing(&setup_model, "m1").unwrap_or_else(|| panic!("setup m1 row visible: {setup_model:?}"));
-    assert!(setup_m1.contains('›'), "setup m1 initially holds the selection gutter: {setup_model:?}");
+    assert!(setup_m1.contains('▶'), "setup m1 initially holds the selection gutter: {setup_model:?}");
     let (setup_m1_x, setup_m1_y) = text_position(&setup_model, "m1").unwrap();
     mouse_wheel_down(&mut pty, setup_m1_x, setup_m1_y);
     let setup_scrolled = wait_for(&mut pty, "showing 4-");
-    assert!(!line_containing(&setup_scrolled, "m4").is_some_and(|line| line.contains('›')), "setup model wheel scroll does not move selection to m4: {setup_scrolled:?}");
+    assert!(!line_containing(&setup_scrolled, "m4").is_some_and(|line| line.contains('▶')), "setup model wheel scroll does not move selection to m4: {setup_scrolled:?}");
     pty.write("\x1b").unwrap();
     let setup_closed = wait_for(&mut pty, "Quick Start");
     assert!(!setup_closed.contains("Choose your primary model"), "Esc leaves setup before the dock check: {setup_closed:?}");
@@ -637,7 +643,7 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     pty.write("/model\r").unwrap();
     let initial = wait_for(&mut pty, "showing 1-");
     let initial_m1 = line_containing(&initial, "m1").unwrap_or_else(|| panic!("m1 row visible: {initial:?}"));
-    assert!(initial_m1.contains('›'), "m1 initially holds the selection gutter: {initial:?}");
+    assert!(initial_m1.contains('▶'), "m1 initially holds the selection gutter: {initial:?}");
     assert!(initial_m1.contains('✓'), "m1 initially holds the active marker: {initial:?}");
     assert!(status_line(&initial).contains("m1"), "boot status line shows m1: {initial:?}");
     let (m1_x, m1_y) = text_position(&initial, "m1").unwrap();
@@ -645,21 +651,21 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     mouse_wheel_down(&mut pty, m1_x, m1_y);
     let scrolled = wait_for(&mut pty, "showing 4-");
     assert!(scrolled.contains("m4"), "wheel scrolls the list range without keyboard selection movement: {scrolled:?}");
-    assert!(!line_containing(&scrolled, "m4").is_some_and(|line| line.contains('›')), "wheel alone does not move the selection gutter to m4: {scrolled:?}");
+    assert!(!line_containing(&scrolled, "m4").is_some_and(|line| line.contains('▶')), "wheel alone does not move the selection gutter to m4: {scrolled:?}");
 
-    pty.write("\r\r").unwrap();
+    pty.write("\r").unwrap();
     wait_for_screen(&mut pty, |screen| !screen.contains("type to filter"), "wheel-only two-step commit to close the model picker");
     pty.write("/model\r").unwrap();
     let reopened = wait_for_screen(
         &mut pty,
         |screen| {
             line_containing(screen, "m1")
-                .is_some_and(|line| line.contains('›') && line.contains('✓'))
+                .is_some_and(|line| line.contains('▶') && line.contains('✓'))
         },
         "reopened picker to reload m1 as the selected active model",
     );
     let reopened_m1 = line_containing(&reopened, "m1").unwrap_or_else(|| panic!("m1 remains in the reopened initial range: {reopened:?}"));
-    assert!(reopened_m1.contains('›'), "reopened picker keeps the selection gutter on m1: {reopened:?}");
+    assert!(reopened_m1.contains('▶'), "reopened picker keeps the selection gutter on m1: {reopened:?}");
     assert!(reopened_m1.contains('✓'), "Enter twice after wheel-only scrolling still commits active m1: {reopened:?}");
     assert!(status_line(&reopened).contains("m1"), "reopened picker keeps status model m1: {reopened:?}");
 
@@ -671,15 +677,15 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     mouse_click(&mut pty, track_x, bottom_row_y);
     let paged = wait_for_screen(
         &mut pty,
-        |screen| screen.contains("showing 6-"),
+        |screen| screen.contains("showing 9-"),
         "track click to page the model list",
     );
     let (thumb_x, thumb_y) = thumb_position(&paged).unwrap_or_else(|| panic!("thumb remains visible after paging: {paged:?}"));
-    let (_, drag_bottom_y) = text_position(&paged, "m7").unwrap_or_else(|| panic!("bottom visible row present after paging: {paged:?}"));
+    let (_, drag_bottom_y) = text_position(&paged, "m13").unwrap_or_else(|| panic!("bottom visible row present after paging: {paged:?}"));
     mouse_drag(&mut pty, thumb_x, thumb_y, thumb_x, drag_bottom_y);
     let dragged = wait_for_screen(
         &mut pty,
-        |screen| screen.contains("showing 29-"),
+        |screen| screen.contains("m29"),
         "thumb drag to reach the end of the model list",
     );
     assert!(dragged.contains("m29"), "dragging the thumb reaches the final model rows: {dragged:?}");
@@ -688,11 +694,11 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     mouse_click(&mut pty, m29_x, m29_y);
     let clicked = wait_for_screen(
         &mut pty,
-        |screen| line_containing(screen, "m29").is_some_and(|line| line.contains('›')),
+        |screen| line_containing(screen, "m29").is_some_and(|line| line.contains('▶')),
         "click to move the selection gutter to m29",
     );
-    assert!(line_containing(&clicked, "m29").is_some_and(|line| line.contains('›')), "clicking a visible row moves the selection gutter to m29: {clicked:?}");
-    pty.write("\r\r").unwrap();
+    assert!(line_containing(&clicked, "m29").is_some_and(|line| line.contains('▶')), "clicking a visible row moves the selection gutter to m29: {clicked:?}");
+    pty.write("\r").unwrap();
     let committed = wait_for_screen(
         &mut pty,
         |screen| !screen.contains("type to filter") && status_line(screen).contains("m29"),

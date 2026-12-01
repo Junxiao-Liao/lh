@@ -11,8 +11,10 @@ use crate::{
     keymap::Action,
     login::{LoginContinuation, LoginFlow, LoginOutcome},
     models::{
-        ModelEffortCommit, ModelEffortFocus, ModelEffortPicker, ModelSlot, PickerContinuation,
-        format_effort, index_to_effort_value,
+        ModelEffortCommit, ModelEffortKeyOutcome, ModelEffortPicker, ModelEffortStage, ModelSlot,
+        PickerContinuation,
+        format_effort, handle_model_effort_key, handle_model_effort_paste, select_effort_option,
+        select_model_row,
     },
     modes::{StudyChoice, StudyPhase},
     onboarding::{OnboardingStep, SetupFocus, edit_modes, permission_modes},
@@ -44,23 +46,13 @@ pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
                 surface.edit_input(&single_line);
             }
         }
-        Some(Overlay::ModelEffort(picker)) => {
-            if picker.numeric_mode {
-                picker.effort_input(&single_line);
-            } else {
-                picker.filter_input(&single_line);
-            }
-        }
+        Some(Overlay::ModelEffort(picker)) => handle_model_effort_paste(picker, text),
         Some(Overlay::Onboarding(flow)) => {
             if flow.current == OnboardingStep::Model
                 && matches!(flow.focus, SetupFocus::Content)
                 && let Some(picker) = &mut flow.model_picker
             {
-                if picker.numeric_mode {
-                    picker.effort_input(&single_line);
-                } else {
-                    picker.filter_input(&single_line);
-                }
+                handle_model_effort_paste(picker, text);
             }
         }
         Some(Overlay::SessionPicker(picker)) => {
@@ -174,12 +166,6 @@ pub fn set_overlay_list_scroll(state: &mut AppState, offset: usize) {
     }
 }
 
-fn select_effort_option(picker: &mut ModelEffortPicker, index: usize) {
-    picker.focus = ModelEffortFocus::Effort;
-    let levels = picker.highlighted_levels();
-    picker.set_effort(index_to_effort_value(index, &levels));
-}
-
 pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: bool) -> Vec<Effect> {
     if matches!(&state.overlay, Some(Overlay::Onboarding(flow)) if flow.confirm_quit) {
         return Vec::new();
@@ -234,34 +220,18 @@ pub fn handle_overlay_click(state: &mut AppState, target: HitTarget, is_double: 
         HitTarget::ModelRow(index) => {
             match &mut state.overlay {
                 Some(Overlay::ModelEffort(picker)) => {
-                    let was_selected = picker.focus == ModelEffortFocus::Models
-                        && picker.selection.selected_position() == index;
-                    picker.numeric_mode = false;
-                    picker.focus = ModelEffortFocus::Models;
-                    picker.selection.select_position(index);
-                    activate |= was_selected;
+                    activate |= select_model_row(picker, index);
                 }
                 Some(Overlay::Onboarding(flow)) => {
                     let content_focused = matches!(flow.focus, SetupFocus::Content);
                     flow.focus = SetupFocus::Content;
                     if let Some(picker) = &mut flow.model_picker {
-                        let was_selected = content_focused
-                            && picker.focus == ModelEffortFocus::Models
-                            && picker.selection.selected_position() == index;
-                        picker.numeric_mode = false;
-                        picker.focus = ModelEffortFocus::Models;
-                        picker.selection.select_position(index);
-                        activate |= was_selected;
+                        activate |= content_focused && select_model_row(picker, index);
                     }
                 }
                 Some(Overlay::Config(surface)) => {
                     if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
-                        let was_selected = picker.focus == ModelEffortFocus::Models
-                            && picker.selection.selected_position() == index;
-                        picker.numeric_mode = false;
-                        picker.focus = ModelEffortFocus::Models;
-                        picker.selection.select_position(index);
-                        activate |= was_selected;
+                        activate |= select_model_row(picker, index);
                     }
                 }
                 _ => {}
@@ -841,82 +811,27 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             Vec::new()
         }
         Some(Overlay::ModelEffort(mut picker)) => {
-            if matches!(key, Key::Esc) && picker.numeric_mode {
-                picker.numeric_mode = false;
-                picker.effort_editor.set_text(&format_effort(picker.effort));
-                state.overlay = Some(Overlay::ModelEffort(picker));
-                return Vec::new();
-            }
-            if is_interrupt || matches!(key, Key::Esc) {
+            if is_interrupt {
                 return finish_picker_continuation(state, picker.continuation, false, None);
             }
-            if matches!(key, Key::Ctrl('k')) && picker.auto_mode_skip {
-                let next_after_auto =
-                    crate::modes::next(ApprovalMode::Auto, cfg!(feature = "bundled"));
-                return vec![write_mode(state, next_after_auto)];
-            }
-            if picker.numeric_mode
-                && handle_inline_editor_key(&mut picker.effort_editor, key, action)
-            {
-                picker.sync_effort_from_editor();
-                state.overlay = Some(Overlay::ModelEffort(picker));
-                return Vec::new();
-            }
-            if !picker.numeric_mode
-                && picker.focus == ModelEffortFocus::Models
-                && !picker.search_editor.is_empty()
-                && handle_inline_editor_key(&mut picker.search_editor, key, action)
-            {
-                picker.sync_filter();
-                state.overlay = Some(Overlay::ModelEffort(picker));
-                return Vec::new();
-            }
-            match key {
-                Key::Tab => picker.toggle_focus(),
-                Key::Ctrl('s') => picker.toggle_scope(),
-                Key::Up => picker.move_up(),
-                Key::Down => picker.move_down(),
-                Key::PageUp => picker.move_page_up(),
-                Key::PageDown => picker.move_page_down(),
-                Key::Left => picker.step_effort_left(),
-                Key::Right => picker.step_effort_right(),
-                Key::Enter => {
-                    if !picker.advance_to_effort_for_commit()
-                        && let Some(commit) = picker.commit()
-                    {
-                        let scope = picker.scope;
-                        let continuation = picker.continuation;
-                        return apply_model_effort_commit(state, commit, scope, continuation);
-                    }
+            let scope = picker.scope;
+            let continuation = picker.continuation.clone();
+            match handle_model_effort_key(&mut picker, key, action) {
+                ModelEffortKeyOutcome::Close => {
+                    return finish_picker_continuation(state, continuation, false, None);
                 }
-                Key::Backspace => {
-                    if picker.numeric_mode {
-                        picker.effort_backspace();
-                    } else {
-                        picker.filter_backspace();
-                    }
+                ModelEffortKeyOutcome::SkipAutoMode => {
+                    let next_after_auto =
+                        crate::modes::next(ApprovalMode::Auto, cfg!(feature = "bundled"));
+                    return vec![write_mode(state, next_after_auto)];
                 }
-                Key::Ctrl('u') => {
-                    if picker.numeric_mode {
-                        picker.effort_editor.clear();
-                        picker.sync_effort_from_editor();
-                    } else {
-                        picker.search_editor.clear();
-                        picker.sync_filter();
-                    }
+                ModelEffortKeyOutcome::Commit(commit) => {
+                    return apply_model_effort_commit(state, commit, scope, continuation);
                 }
-                Key::Char(ch) => {
-                    if (picker.focus == ModelEffortFocus::Effort || picker.numeric_mode)
-                        && (ch.is_ascii_digit() || ch == '.')
-                    {
-                        picker.effort_input(&ch.to_string());
-                    } else if !picker.numeric_mode {
-                        picker.filter_input(&ch.to_string());
-                    }
+                ModelEffortKeyOutcome::Consumed => {
+                    state.overlay = Some(Overlay::ModelEffort(picker));
                 }
-                _ => {}
             }
-            state.overlay = Some(Overlay::ModelEffort(picker));
             Vec::new()
         }
         Some(Overlay::Tree(mut tree)) => {
@@ -1406,41 +1321,42 @@ fn handle_config(
     action: Option<Action>,
 ) -> Vec<Effect> {
     if matches!(surface.edit, Some(ConfigEdit::ModelEffort(_))) {
-        match key {
-            Key::Esc => {
-                surface.cancel();
-                state.overlay = Some(Overlay::Config(Box::new(surface)));
-                return Vec::new();
-            }
-            Key::Tab | Key::Ctrl('s') => {
-                surface.toggle_scope();
-                if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
-                    picker.scope = surface.target_scope;
+        if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
+            match handle_model_effort_key(picker, key, action) {
+                ModelEffortKeyOutcome::Close => {
+                    surface.cancel();
                 }
-                state.overlay = Some(Overlay::Config(Box::new(surface)));
-                return Vec::new();
-            }
-            Key::Up => surface.move_up(),
-            Key::Down => surface.move_down(),
-            Key::PageUp => surface.move_page_up(),
-            Key::PageDown => surface.move_page_down(),
-            Key::Left => surface.step_left(),
-            Key::Right => surface.step_right(),
-            Key::Ctrl('u') => {
-                if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
-                    picker.search_editor.clear();
-                    picker.sync_filter();
-                    surface.model_list_scroll = None;
-                    surface.editor_scroll = None;
+                ModelEffortKeyOutcome::Commit(commit) => {
+                    let outcome = match commit {
+                        ModelEffortCommit::Inherit { slot } => ConfigOutcome::ResetSlot {
+                            slot,
+                            scope: picker.scope,
+                        },
+                        ModelEffortCommit::Set {
+                            slot,
+                            model,
+                            effort,
+                            ..
+                        } => ConfigOutcome::WriteMany {
+                            entries: vec![
+                                (slot.model_key().to_owned(), model),
+                                (slot.effort_key().to_owned(), format_effort(effort)),
+                            ],
+                            scope: picker.scope,
+                        },
+                    };
+                    surface.edit = None;
+                    return finish_config(state, surface, outcome);
+                }
+                ModelEffortKeyOutcome::SkipAutoMode => {}
+                ModelEffortKeyOutcome::Consumed => {
+                    surface.target_scope = picker.scope;
+                    if matches!(key, Key::Char(_) | Key::Backspace | Key::Ctrl('u')) {
+                        surface.model_list_scroll = None;
+                        surface.editor_scroll = None;
+                    }
                 }
             }
-            Key::Backspace => surface.edit_backspace(),
-            Key::Char(ch) => surface.edit_input(&ch.to_string()),
-            Key::Enter => {
-                let outcome = surface.confirm_edit();
-                return finish_config(state, surface, outcome);
-            }
-            _ => {}
         }
         state.overlay = Some(Overlay::Config(Box::new(surface)));
         return Vec::new();
@@ -1608,7 +1524,7 @@ fn finish_config(
                 resolved.effort,
                 provider_names,
                 scope,
-                ModelEffortFocus::Models,
+                ModelEffortStage::ChooseModel,
                 PickerContinuation::Close,
             );
             surface.open_model_effort(picker);
@@ -1828,7 +1744,12 @@ fn handle_onboarding(
             .model_picker
             .as_ref()
             .is_some_and(|picker| picker.numeric_mode);
-    if matches!(key, Key::Esc) && !numeric_effort_active {
+    let effort_stage_active = flow.current == OnboardingStep::Model
+        && flow
+            .model_picker
+            .as_ref()
+            .is_some_and(|picker| picker.in_effort_stage());
+    if matches!(key, Key::Esc) && !numeric_effort_active && !effort_stage_active {
         if has_provider && has_model {
             state.pending_onboarding = None;
             return Vec::new();
@@ -1934,73 +1855,36 @@ fn handle_onboarding(
                 return effects;
             }
             if let Some(picker) = &mut flow.model_picker {
-                let editor_handled = if picker.numeric_mode {
-                    if matches!(key, Key::Esc) {
-                        picker.numeric_mode = false;
-                        true
-                    } else if handle_inline_editor_key(&mut picker.effort_editor, key, action) {
-                        picker.sync_effort_from_editor();
-                        true
-                    } else {
-                        false
-                    }
-                } else if picker.focus == ModelEffortFocus::Models
-                    && !picker.search_editor.is_empty()
-                    && handle_inline_editor_key(&mut picker.search_editor, key, action)
-                {
-                    picker.sync_filter();
-                    true
-                } else {
-                    false
-                };
-                match key {
-                    Key::Up => picker.move_up(),
-                    Key::Down
-                        if picker.selection.selected_position() + 1 >= picker.selection.len() =>
-                    {
-                        picker.numeric_mode = false;
-                        flow.focus = SetupFocus::Nav(NavButton::Next);
-                    }
-                    Key::Down => picker.move_down(),
-                    Key::PageUp => picker.move_page_up(),
-                    Key::PageDown => picker.move_page_down(),
-                    Key::Left if !editor_handled => picker.step_effort_left(),
-                    Key::Right if !editor_handled => picker.step_effort_right(),
-                    Key::Backspace => {
-                        if picker.numeric_mode {
-                            picker.effort_backspace();
-                        } else {
-                            picker.filter_backspace();
-                        }
-                    }
-                    Key::Ctrl('u') => {
-                        if picker.numeric_mode {
-                            picker.effort_editor.clear();
-                            picker.sync_effort_from_editor();
-                        } else {
-                            picker.search_editor.clear();
-                            picker.sync_filter();
-                        }
-                    }
-                    Key::Char(ch) => {
-                        if (picker.focus == ModelEffortFocus::Effort || picker.numeric_mode)
-                            && (ch.is_ascii_digit() || ch == '.')
+                match handle_model_effort_key(picker, key, action) {
+                    ModelEffortKeyOutcome::Commit(commit) => {
+                        if let ModelEffortCommit::Set {
+                            slot,
+                            model,
+                            effort,
+                            ..
+                        } = commit
                         {
-                            picker.effort_input(&ch.to_string());
-                        } else if !picker.numeric_mode {
-                            picker.filter_input(&ch.to_string());
-                        }
-                    }
-                    Key::Enter => {
-                        if !picker.advance_to_effort_for_commit()
-                            && let Some(effects) = commit_onboarding_model(state, &mut flow)
-                        {
+                            let scope = picker.scope;
+                            let session = state.tabs.active_id().unwrap_or("").to_owned();
                             flow.mark_current_done_and_focus_next();
                             state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
-                            return effects;
+                            return vec![
+                                Effect::SetModel {
+                                    session,
+                                    reference: model,
+                                    scope,
+                                },
+                                Effect::WriteSetting {
+                                    key: slot.effort_key().to_owned(),
+                                    value: format_effort(effort),
+                                    scope,
+                                },
+                            ];
                         }
                     }
-                    _ => {}
+                    ModelEffortKeyOutcome::Close
+                    | ModelEffortKeyOutcome::SkipAutoMode
+                    | ModelEffortKeyOutcome::Consumed => {}
                 }
             }
         }
@@ -2179,7 +2063,7 @@ pub(crate) fn maybe_load_onboarding_step_models(
         state.thinking,
         provider_names,
         flow.scope,
-        ModelEffortFocus::Models,
+        ModelEffortStage::ChooseModel,
         PickerContinuation::ReturnToOnboarding,
     ));
     vec![Effect::LoadOnboardingModels { scope: flow.scope }]
