@@ -81,6 +81,7 @@ pub enum ConfigOutcome {
         scope: WriteScope,
     },
     OpenExtensionSetup,
+    ReloadExtensions,
     OpenLogin,
     Close,
 }
@@ -350,11 +351,8 @@ impl ConfigSurface {
         self.rail_index = index.min(ConfigPageId::ALL.len().saturating_sub(1));
         let page = self.active_rail_page();
         self.route = ConfigRoute::Page(page);
-        self.pane = if is_split {
-            ConfigPane::Rail
-        } else {
-            ConfigPane::Body
-        };
+        let _ = is_split;
+        self.pane = ConfigPane::Body;
         self.reset_scroll_offsets();
         self.rebuild_items(0);
     }
@@ -517,6 +515,7 @@ impl ConfigSurface {
                 }
             }
             ConfigItemAction::AddExtension => ConfigOutcome::OpenExtensionSetup,
+            ConfigItemAction::ReloadExtensions => ConfigOutcome::ReloadExtensions,
             ConfigItemAction::RemoveExternalAgent { name } => {
                 self.edit = Some(ConfigEdit::ConfirmRemoveExternal { name });
                 ConfigOutcome::None

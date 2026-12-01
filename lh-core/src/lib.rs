@@ -55,7 +55,7 @@ pub use extensions::{
     ScriptedExtension, SecretDecl, SyncEntry, TrustDecider, VerifyReport,
     capability::{
         CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration,
-        extension_secret_provider_id,
+        default_secret_env_var, extension_secret_provider_id,
     },
     extension_config_key_name,
     lua::EffectHandler,

@@ -1472,6 +1472,15 @@ fn handle_config(
                 state.overlay = Some(Overlay::Config(Box::new(surface)));
                 return Vec::new();
             }
+            Key::Tab => {
+                if surface.pane == crate::config::ConfigPane::Rail {
+                    surface.focus_body();
+                } else {
+                    surface.focus_rail();
+                }
+                state.overlay = Some(Overlay::Config(Box::new(surface)));
+                return Vec::new();
+            }
             _ => {}
         }
     }
@@ -1587,6 +1596,10 @@ fn finish_config(
             surface.open_model_effort(picker);
             state.overlay = Some(Overlay::Config(Box::new(surface)));
             vec![Effect::LoadConfigModelSlot { slot, scope }]
+        }
+        ConfigOutcome::ReloadExtensions => {
+            state.overlay = Some(Overlay::Config(Box::new(surface)));
+            vec![Effect::ReloadExtensions]
         }
         ConfigOutcome::OpenExtensionSetup => {
             let continuation = crate::extension_setup::ExtensionSetupContinuation::ReturnToConfig {
@@ -2345,6 +2358,9 @@ fn config_key_from_hint(key: &str) -> Option<Key> {
         "space" => Some(Key::Char(' ')),
         "ctrl+s" => Some(Key::Ctrl('s')),
         "ctrl+r" => Some(Key::Ctrl('r')),
+        "tab" => Some(Key::Tab),
+        "left" => Some(Key::Left),
+        "right" => Some(Key::Right),
         _ => None,
     }
 }

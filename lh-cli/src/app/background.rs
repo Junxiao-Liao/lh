@@ -142,7 +142,7 @@ pub fn spawn_load_skill(
 pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<ConfigOpenTarget>) {
     let configuration = handles.writer.configuration();
     let keys = config_keys(handles);
-    let extensions = refresh_extension_summaries(&handles.loaded_extensions, configuration);
+    let mut extensions = refresh_extension_summaries(&handles.loaded_extensions, configuration);
     let acp_agents: Vec<AcpAgentSummary> = extensions
         .iter()
         .filter_map(|ext| ext.acp_agent.clone())
@@ -156,6 +156,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
         .filter(|val| !val.trim().is_empty())
         .collect();
     let catalog_store = handles.catalog_store.clone();
+    let credentials = handles.credentials.clone();
     let project_grants = handles.project_grants.clone();
     let project_trust = handles.project_trust.clone();
     let session_grants = state
@@ -184,6 +185,17 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
         };
         #[cfg(not(feature = "bundled"))]
         let sandbox_range = None;
+
+        for extension in &mut extensions {
+            let provider = lh_core::extension_secret_provider_id(&extension.name);
+            for secret in &mut extension.secrets {
+                let stored = matches!(
+                    credentials.get(&provider, &secret.name).await,
+                    Ok(Some(lh_core::Credential::ApiKey { .. }))
+                );
+                secret.configured = stored || std::env::var(&secret.env_var).is_ok_and(|value| !value.is_empty());
+            }
+        }
 
         let mut model_levels = HashMap::new();
         for reference in model_refs {

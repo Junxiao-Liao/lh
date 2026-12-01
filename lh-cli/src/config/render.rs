@@ -50,6 +50,16 @@ fn tr_replace(key: &str, replacements: &[(&str, String)]) -> String {
     text
 }
 
+fn dimmed_theme(theme: &Theme) -> Theme {
+    let mut dimmed = theme.clone();
+    dimmed.text = theme.text_muted;
+    dimmed.text_strong = theme.text_muted;
+    dimmed.accent = theme.text_muted;
+    dimmed.title = theme.text_muted;
+    dimmed.row_focus_bg = ratatui::style::Color::Reset;
+    dimmed
+}
+
 pub fn draw_config_screen(
     frame: &mut Frame,
     area: Rect,
@@ -264,8 +274,13 @@ fn draw_split_content(
         theme,
     );
 
+    let rail_active = surface.pane == ConfigPane::Rail && surface.edit.is_none();
+    let body_active = surface.pane == ConfigPane::Body || surface.edit.is_some();
+    let dimmed = dimmed_theme(theme);
+    let rail_theme = if rail_active { theme } else { &dimmed };
+    let body_theme = if body_active { theme } else { &dimmed };
     let rail_width = rail_inner.width as usize;
-    let rail_window = build_rail_window(surface, rail_width.saturating_sub(1).max(1), theme);
+    let rail_window = build_rail_window(surface, rail_width.saturating_sub(1).max(1), rail_theme);
     draw_line_window(
         frame,
         rail_inner,
@@ -281,7 +296,7 @@ fn draw_split_content(
     let body_width = body_inner.width as usize;
     let viewport_height = body_inner.height as usize;
     let (window, model_list) = if surface.edit.is_some() {
-        build_edit_window(surface, body_width.saturating_sub(1).max(1), viewport_height, theme)
+        build_edit_window(surface, body_width.saturating_sub(1).max(1), viewport_height, body_theme)
     } else if surface.route == ConfigRoute::Hub {
         let preview = build_page_items(surface.active_rail_page(), &surface.snapshot);
         let preview_selectable: Vec<usize> = preview
@@ -296,7 +311,7 @@ fn draw_split_content(
                 None,
                 false,
                 body_width.saturating_sub(1).max(1),
-                theme,
+                body_theme,
             ),
             None,
         )
@@ -308,7 +323,7 @@ fn draw_split_content(
                 Some(surface.selection.selected_position()),
                 surface.pane == ConfigPane::Body,
                 body_width.saturating_sub(1).max(1),
-                theme,
+                body_theme,
             ),
             None,
         )
@@ -523,13 +538,19 @@ fn build_rail_window(surface: &ConfigSurface, width: usize, theme: &Theme) -> Li
             } else {
                 Style::default().fg(theme.text_muted)
             };
-            lines.push(Line::from(vec![
+            let title = truncate_ellipsis(&page.title(), width.saturating_sub(2));
+            let title_width = display_width(&title);
+            let mut spans = vec![
                 gutter,
-                Span::styled(
-                    truncate_ellipsis(&page.title(), width.saturating_sub(2)),
-                    style,
-                ),
-            ]));
+                Span::styled(title, style),
+                Span::raw(" ".repeat(width.saturating_sub(2 + title_width))),
+            ];
+            if rail_focused && is_current && theme.row_focus_bg != ratatui::style::Color::Reset {
+                for span in &mut spans {
+                    span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
+                }
+            }
+            lines.push(Line::from(spans));
             if surface.edit.is_none() {
                 hits.push(ViewportHit {
                     line: lines.len() - 1,
@@ -682,7 +703,7 @@ fn finish_section(
     let section_is_focused = focus_rows && section_focus.is_some();
     let boxed = crate::ui::box_lines(
         title.as_deref(),
-        None,
+        Some(""),
         std::mem::take(section_lines),
         width,
         section_is_focused,
@@ -1226,11 +1247,15 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
             if surface.pane == ConfigPane::Rail && is_split {
                 return vec![
                     ("enter", tr(super::strings::ACTION_OPEN)),
+                    ("tab", tr(super::strings::ACTION_EDIT_SETTINGS)),
                     ("esc", tr(super::strings::ACTION_CLOSE)),
                 ];
             }
 
             let mut hints = Vec::new();
+            if is_split {
+                hints.push(("tab", tr(super::strings::ACTION_CATEGORIES)));
+            }
             if let Some(selected) = surface.selected_item() {
                 if let Some(ConfigItemAction::ToggleAcpAgent { enabled, .. }) =
                     &selected.space_action
@@ -1267,6 +1292,7 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                         }
                         ConfigItemAction::ConnectProvider
                         | ConfigItemAction::AddExtension
+                        | ConfigItemAction::ReloadExtensions
                         | ConfigItemAction::AddCustomKey => Some(tr(super::strings::ACTION_ADD)),
                         ConfigItemAction::EditText { .. } | ConfigItemAction::PickChoice { .. } => {
                             Some(tr(super::strings::ACTION_EDIT))

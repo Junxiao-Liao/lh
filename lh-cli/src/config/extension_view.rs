@@ -25,6 +25,7 @@ pub struct ExtensionSummary {
     pub provider_base_url: Option<String>,
     pub tools: Vec<ExtensionToolInfo>,
     pub config_keys: Vec<ConfigKeyDecl>,
+    pub secrets: Vec<ExtensionSecretSummary>,
     pub acp_agent: Option<AcpAgentSummary>,
 }
 
@@ -101,9 +102,30 @@ impl ExtensionSummary {
                 })
                 .collect(),
             config_keys: ext.config_keys.clone(),
+            secrets: ext
+                .secrets
+                .iter()
+                .map(|secret| ExtensionSecretSummary {
+                    name: secret.name.clone(),
+                    env_var: secret
+                        .env_var
+                        .clone()
+                        .unwrap_or_else(|| lh_core::default_secret_env_var(&ext.name, &secret.name)),
+                    description: secret.description.clone(),
+                    configured: false,
+                })
+                .collect(),
             acp_agent,
         }
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct ExtensionSecretSummary {
+    pub name: String,
+    pub env_var: String,
+    pub description: Option<String>,
+    pub configured: bool,
 }
 
 #[derive(Clone, Debug)]

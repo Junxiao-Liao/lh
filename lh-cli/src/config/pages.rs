@@ -128,6 +128,7 @@ pub enum ConfigItemAction {
     EditText { key: String, label: String },
     ToggleToolInList { key: String, tool_name: String, enabled: bool },
     AddExtension,
+    ReloadExtensions,
     RemoveExternalAgent { name: String },
     RevokeGrant(GrantEntry),
     AddCustomKey,
@@ -446,6 +447,33 @@ pub fn build_extension_items(
         ));
     }
 
+    if !ext.secrets.is_empty() {
+        items.push(section_header(&tr(super::strings::SECTION_SECRETS)));
+        for secret in &ext.secrets {
+            let status = if secret.configured {
+                tr(super::strings::STATE_CONFIGURED)
+            } else {
+                tr(super::strings::STATE_MISSING)
+            };
+            let description = secret.description.clone().unwrap_or_else(|| {
+                tr_replace(
+                    super::strings::DESC_EXTENSION_SECRET,
+                    &[("{env}", secret.env_var.clone())],
+                )
+            });
+            let mut item = info_item(
+                &tr_replace(
+                    super::strings::LABEL_EXTENSION_SECRET,
+                    &[("{name}", secret.name.clone())],
+                ),
+                &format!("{} · {}", secret.env_var, status),
+                &description,
+            );
+            item.warning = !secret.configured;
+            items.push(item);
+        }
+    }
+
     items.push(section_header(&tr(super::strings::SECTION_SETTINGS)));
     let mut has_settings = false;
     if let Some(acp) = &ext.acp_agent {
@@ -619,7 +647,7 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             &enabled_key,
             &tr_replace(
                 super::strings::LABEL_EXTERNAL_FIELD,
-                &[("format_theme_alerts", name.clone()), ("enabled", "enabled".to_owned())],
+                &[("{name}", name.clone()), ("{field}", "enabled".to_owned())],
             ),
             &tr(super::strings::DESC_EXTERNAL_ENABLED),
         ));
@@ -628,7 +656,7 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             &cmd_key,
             &tr_replace(
                 super::strings::LABEL_EXTERNAL_FIELD,
-                &[("format_theme_alerts", name.clone()), ("command", "command".to_owned())],
+                &[("{name}", name.clone()), ("{field}", "command".to_owned())],
             ),
             &tr(super::strings::DESC_EXTERNAL_COMMAND),
         ));
@@ -637,7 +665,7 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             &args_key,
             &tr_replace(
                 super::strings::LABEL_EXTERNAL_FIELD,
-                &[("format_theme_alerts", name.clone()), ("args", "args".to_owned())],
+                &[("{name}", name.clone()), ("{field}", "args".to_owned())],
             ),
             &tr(super::strings::DESC_EXTERNAL_ARGS),
         ));
@@ -646,7 +674,7 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             &env_key,
             &tr_replace(
                 super::strings::LABEL_EXTERNAL_FIELD,
-                &[("format_theme_alerts", name.clone()), ("env", "env".to_owned())],
+                &[("{name}", name.clone()), ("{field}", "env".to_owned())],
             ),
             &tr(super::strings::DESC_EXTERNAL_ENV),
         ));
@@ -655,7 +683,7 @@ fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             &desc_key,
             &tr_replace(
                 super::strings::LABEL_EXTERNAL_FIELD,
-                &[("format_theme_alerts", name.clone()), ("description", "description".to_owned())],
+                &[("{name}", name.clone()), ("{field}", "description".to_owned())],
             ),
             &tr(super::strings::DESC_EXTERNAL_DESCRIPTION),
         ));
@@ -855,12 +883,25 @@ fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
 }
 
 fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
+    let mut items = vec![
+        action_item(
+            &tr(super::strings::LABEL_ADD_EXTENSION),
+            &tr(super::strings::DESC_ADD_EXTENSION),
+            ConfigItemAction::AddExtension,
+        ),
+        action_item(
+            &tr(super::strings::LABEL_RELOAD_EXTENSIONS),
+            &tr(super::strings::DESC_RELOAD_EXTENSIONS),
+            ConfigItemAction::ReloadExtensions,
+        ),
+    ];
     if snapshot.extensions.is_empty() {
-        return vec![info_item(
+        items.push(info_item(
             &tr(super::strings::LABEL_NO_EXTENSIONS),
             "",
             &tr(super::strings::DESC_NO_EXTENSIONS),
-        )];
+        ));
+        return items;
     }
 
     let providers: Vec<&ExtensionSummary> = snapshot
@@ -884,7 +925,6 @@ fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         .filter(|ext| ext.provider_id.is_none() && ext.acp_agent.is_none() && ext.tools.is_empty())
         .collect();
 
-    let mut items = Vec::new();
     if !providers.is_empty() {
         items.push(section_header(&tr(super::strings::SECTION_PROVIDERS)));
         for ext in providers {
@@ -910,6 +950,23 @@ fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
         }
     }
     items
+}
+
+
+fn action_item(label: &str, description: &str, action: ConfigItemAction) -> ConfigItem {
+    ConfigItem {
+        label: label.to_owned(),
+        value: String::new(),
+        source: None,
+        inherited: false,
+        prefix: None,
+        meta: None,
+        warning: false,
+        description: description.to_owned(),
+        reset_key: None,
+        action,
+        space_action: None,
+    }
 }
 
 fn extension_row(ext: &ExtensionSummary) -> ConfigItem {

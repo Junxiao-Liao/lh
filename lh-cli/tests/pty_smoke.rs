@@ -43,11 +43,17 @@ impl Fixture {
     }
 
     fn spawn(&self) -> Pty {
-        Pty::spawn(
+        self.spawn_sized(80, 24)
+    }
+
+    fn spawn_sized(&self, cols: u16, rows: u16) -> Pty {
+        Pty::spawn_sized(
             binary(),
             &[],
             &[("HOME", self.home.to_str().unwrap()), ("TERM", "xterm-256color")],
             &self.root,
+            cols,
+            rows,
         )
         .unwrap()
     }
@@ -582,6 +588,37 @@ fn config_opens_through_completion_and_routes_to_subagents() {
     assert!(subagents.contains("General subagent"), "subagents page renders general row: {subagents:?}");
     assert!(compact.contains("✓on"), "general subagent defaults on: {subagents:?}");
     assert!(compact.contains("Subagents"), "subagents page is rendered: {subagents:?}");
+}
+
+
+#[test]
+fn config_split_view_pane_focus_tab_and_extension_actions_work() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("config-split");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn_sized(120, 34);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    let body = wait_for(&mut pty, "Model & Effort Cascade");
+    assert_eq!(body.matches("● active").count(), 1, "exactly one config pane is active: {body:?}");
+    assert!(body.contains("tab categories"), "body pane advertises returning to categories: {body:?}");
+
+    pty.write("\t").unwrap();
+    let rail = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("tab edit settings"),
+        "tab to focus the config rail",
+    );
+    assert_eq!(rail.matches("● active").count(), 1, "tab moves the single active pane to the rail: {rail:?}");
+
+    for _ in 0..6 {
+        pty.write("\x1b[B").unwrap();
+    }
+    pty.write("\r").unwrap();
+    let extensions = wait_for(&mut pty, "Reload extensions");
+    assert!(extensions.contains("Add your own extension"), "extensions page exposes creation: {extensions:?}");
+    assert!(extensions.contains("↻ Reload extensions"), "extensions page exposes reload: {extensions:?}");
+    assert_eq!(extensions.matches("● active").count(), 1, "opening a rail page focuses exactly one body pane: {extensions:?}");
 }
 
 #[test]

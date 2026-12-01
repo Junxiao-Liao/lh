@@ -23,9 +23,20 @@ pub struct Pty {
 
 impl Pty {
     pub fn spawn(program: &str, args: &[&str], envs: &[(&str, &str)], cwd: &Path) -> io::Result<Pty> {
+        Self::spawn_sized(program, args, envs, cwd, 80, 24)
+    }
+
+    pub fn spawn_sized(
+        program: &str,
+        args: &[&str],
+        envs: &[(&str, &str)],
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+    ) -> io::Result<Pty> {
         let winsize = Winsize {
-            ws_row: 24,
-            ws_col: 80,
+            ws_row: rows,
+            ws_col: cols,
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
@@ -55,7 +66,7 @@ impl Pty {
         Ok(Pty {
             master: File::from(pty.master),
             child,
-            screen: TerminalScreen::new(80, 24),
+            screen: TerminalScreen::new(cols as usize, rows as usize),
         })
     }
 

@@ -5,7 +5,7 @@ use super::{effect::Effect, overlay_input, state::*};
 use crate::{
     commands,
     composer::{Menu, MenuKind, detect_trigger},
-    config::ConfigRoute,
+    config::{ConfigPageId, ConfigRoute},
     keymap::Action,
     login::{LoginContinuation, ProviderChoice},
     models::{ModelPickerTarget, PickerContinuation},
@@ -445,10 +445,15 @@ fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
         }
         EngineMessage::ConfigLoaded { snapshot, target } => {
             if let Some(target) = target {
+                let route = if state.width >= 100 && matches!(target.route, ConfigRoute::Hub) {
+                    ConfigRoute::Page(ConfigPageId::Models)
+                } else {
+                    target.route
+                };
                 let mut surface = crate::config::ConfigSurface::at_route(
                     *snapshot,
                     target.scope,
-                    target.route,
+                    route,
                     target.onboarding_entry_page,
                 );
                 if let Some(message) = target.status_message {

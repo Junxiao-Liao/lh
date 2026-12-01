@@ -582,7 +582,7 @@ pub fn extension_secret_provider_id(extension_name: &str) -> String {
     format!("ext:{extension_name}")
 }
 
-fn default_secret_env_var(extension_name: &str, secret_name: &str) -> String {
+pub fn default_secret_env_var(extension_name: &str, secret_name: &str) -> String {
     format!(
         "LH_SECRET_{}_{}",
         extension_name.to_ascii_uppercase().replace('-', "_"),
