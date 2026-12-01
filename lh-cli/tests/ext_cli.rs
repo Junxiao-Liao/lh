@@ -312,13 +312,11 @@ fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
 }
 
 #[test]
-fn ext_new_and_ext_check_are_absent() {
+fn ext_check_is_absent_and_resume_rejects_conflicting_selectors() {
     let fixture = CliFixture::new("absent");
-    for sub in ["new", "check"] {
-        let out = fixture.run_lh(&["ext", sub, "./anything"]);
-        assert!(!out.status.success());
-        assert_eq!(out.status.code(), Some(2));
-    }
+    let out = fixture.run_lh(&["ext", "check", "./anything"]);
+    assert!(!out.status.success());
+    assert_eq!(out.status.code(), Some(2));
     let conflict = fixture.run_lh(&["resume", "--last", "s-123"]);
     assert!(!conflict.status.success());
     assert_eq!(conflict.status.code(), Some(2));
