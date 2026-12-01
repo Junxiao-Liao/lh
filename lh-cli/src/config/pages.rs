@@ -7,7 +7,7 @@ use super::{
     surface::KeyRow,
 };
 use crate::{
-    models::{ModelSlot, effort_label, resolve_slot, short_model_name},
+    models::{ModelSlot, format_effort, resolve_slot, short_model_name},
     ui::glyphs,
 };
 
@@ -231,22 +231,7 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             _ => true,
         })
         .collect();
-    let mut items = vec![
-        section_header(&tr(super::strings::SECTION_MODEL_CASCADE)),
-        ConfigItem {
-            label: tr(super::strings::LABEL_SLOT),
-            value: tr(super::strings::LABEL_MODEL_EFFORT),
-            source: None,
-            inherited: false,
-            prefix: None,
-            meta: Some(tr(super::strings::LABEL_SCOPE)),
-            warning: false,
-            description: tr(super::strings::DESC_MODEL_CASCADE),
-            reset_key: None,
-            action: ConfigItemAction::InfoOnly,
-            space_action: None,
-        },
-    ];
+    let mut items = vec![section_header(&tr(super::strings::SECTION_MODEL_CASCADE))];
     for &slot in &visible_slots {
         let resolved = resolve_slot(slot, &snapshot.keys);
         let value = match &resolved.model {
@@ -1213,7 +1198,7 @@ fn resolved_effort_label(snapshot: &ConfigSnapshot, model_ref: &str, effort: f64
             return level.clone();
         }
     }
-    effort_label(effort).to_owned()
+    format_effort(effort)
 }
 
 fn clip_chars(text: &str, max_chars: usize) -> String {

@@ -77,6 +77,7 @@ pub enum Effect {
     },
     Notify { message: String },
     Copy { text: String },
+    ExportTranscript { session: String },
     SetMouseCapture(bool),
     Redraw,
     LoadAgents { direct_args: Option<String> },

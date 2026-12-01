@@ -200,13 +200,8 @@ impl ModelEffortPicker {
         if self.is_inherit_selected() {
             return false;
         }
-        if let Some((_, entry)) = self.highlighted_model() {
-            return !self.highlighted_levels().is_empty() || entry.thinking_style.is_some();
-        }
-        if self.models.is_empty() && self.active_model.is_some() {
-            return !self.highlighted_levels().is_empty() || self.focus == ModelEffortFocus::Effort;
-        }
-        false
+        self.highlighted_model().is_some()
+            || (self.models.is_empty() && self.active_model.is_some())
     }
 
     pub fn highlighted_effort_options(&self) -> (Vec<String>, usize) {
@@ -225,16 +220,7 @@ impl ModelEffortPicker {
                 .unwrap_or(0);
             return (options, selected);
         }
-        let fallback = vec![
-            "off".to_owned(),
-            "low".to_owned(),
-            "medium".to_owned(),
-            "high".to_owned(),
-            "max".to_owned(),
-        ];
-        let label = effort_label(self.effort);
-        let selected = fallback.iter().position(|item| item == label).unwrap_or(0);
-        (fallback, selected)
+        (Vec::new(), 0)
     }
 
     pub fn set_effort(&mut self, value: f64) {
@@ -272,10 +258,32 @@ impl ModelEffortPicker {
         }
     }
 
+    pub fn prepare_effort_focus(&mut self) {
+        if self.highlighted_levels().is_empty() {
+            self.numeric_mode = true;
+            if self.effort_editor.text().trim().is_empty() {
+                self.effort_editor.set_text(&format_effort(self.effort));
+            }
+        }
+    }
+
+    pub fn advance_to_effort_for_commit(&mut self) -> bool {
+        if self.is_inherit_selected()
+            || self.focus != ModelEffortFocus::Models
+            || !self.highlighted_supports_reasoning()
+        {
+            return false;
+        }
+        self.focus = ModelEffortFocus::Effort;
+        self.prepare_effort_focus();
+        true
+    }
+
     pub fn toggle_focus(&mut self) {
         self.focus = match self.focus {
             ModelEffortFocus::Models => {
                 if self.highlighted_supports_reasoning() {
+                    self.prepare_effort_focus();
                     ModelEffortFocus::Effort
                 } else {
                     ModelEffortFocus::Models
@@ -387,13 +395,11 @@ impl ModelEffortPicker {
         if self.is_inherit_selected() {
             return Some(ModelEffortCommit::Inherit { slot: self.slot });
         }
-        let model = self
-            .highlighted_reference()
-            .or_else(|| {
-                (self.focus == ModelEffortFocus::Effort)
-                    .then(|| self.active_model.clone())
-                    .flatten()
-            })?;
+        let model = self.highlighted_reference().or_else(|| {
+            (self.focus == ModelEffortFocus::Effort)
+                .then(|| self.active_model.clone())
+                .flatten()
+        })?;
         let (effort, effort_label) = self.resolved_commit_effort();
         Some(ModelEffortCommit::Set {
             slot: self.slot,
@@ -426,7 +432,7 @@ impl ModelEffortPicker {
                 .cloned()
                 .unwrap_or_else(|| effort_label(value).to_owned())
         } else {
-            effort_label(value).to_owned()
+            format_effort(value)
         };
         (value, label)
     }

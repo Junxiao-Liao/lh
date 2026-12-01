@@ -440,6 +440,7 @@ pub struct AppState {
     pub last_ctrl_c_ms: Option<u64>,
     pub drag_selection: Option<DragSelection>,
     pub screen_selection: Option<ScreenSelection>,
+    pub hover_target: Option<crate::ui::HitTarget>,
     pub active_scrollbar_drag: Option<crate::ui::ScrollbarZone>,
     pub scope_policy: crate::config::ScopePolicy,
     pub mode: String,

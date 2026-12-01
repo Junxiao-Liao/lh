@@ -116,7 +116,7 @@ impl Action {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Command(_) => "command",
-            Self::PathRead(_) => "path",
+            Self::PathRead(_) => "path-read",
             Self::PathWrite(_) => "path-write",
             Self::Egress(_) => "egress",
             Self::MemoryWrite(_) => "memory-write",

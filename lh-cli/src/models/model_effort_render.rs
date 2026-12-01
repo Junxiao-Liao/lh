@@ -7,7 +7,7 @@ use ratatui::{
 
 use super::{
     cascade::ModelSlot,
-    effort::{effort_label, format_effort},
+    effort::format_effort,
     model_effort::{ModelEffortFocus, ModelEffortPicker},
 };
 use crate::{
@@ -373,12 +373,16 @@ fn render_effort_row_with_hits(
 
     let (options, selected) = picker.highlighted_effort_options();
     if options.is_empty() {
-        let text = format!(
-            "{} ({})",
+        spans.push(Span::styled(
             format_effort(picker.effort),
-            effort_label(picker.effort)
-        );
-        spans.push(Span::styled(text, Style::default().fg(theme.text)));
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled(
+            "  0..1 (type digits, ←→ step)",
+            Style::default().fg(theme.text_faint),
+        ));
         return (Line::from(spans), prefix_cols, Vec::new());
     }
 

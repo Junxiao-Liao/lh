@@ -39,6 +39,7 @@ pub enum MouseAction {
     Down,
     Drag,
     Up,
+    Move,
     ScrollUp,
     ScrollDown,
 }

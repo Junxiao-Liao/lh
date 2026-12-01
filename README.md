@@ -48,6 +48,7 @@ lh uninstall
 | `/compact [instructions]` | Compact conversation context at the next boundary |
 | `/context` | Show the next request's sections and free space |
 | `/copy` | Copy the last assistant message |
+| `/export` | Export the session transcript as a Markdown file in the workspace |
 | `/learn-auto` | Study the project for auto mode |
 | `/subtask` | Delegate a task to a subagent |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |

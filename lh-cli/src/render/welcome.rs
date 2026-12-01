@@ -57,7 +57,7 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
-                format!(" {}", env!("CARGO_PKG_VERSION")),
+                format!(" {}", crate::update::current_version()),
                 Style::default().fg(theme.text_faint),
             ),
         ]),

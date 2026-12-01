@@ -383,6 +383,42 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
 }
 
 #[test]
+fn export_writes_markdown_transcript_file() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fixture = Fixture::new("export-markdown");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("hello export\r").unwrap();
+    wait_for(&mut pty, "network failure");
+    clear_composer(&mut pty);
+    pty.write("/export\r").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    let exported = loop {
+        let found = std::fs::read_dir(&fixture.root)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("lh-transcript-") && name.ends_with(".md"))
+            });
+        if let Some(path) = found {
+            break path;
+        }
+        assert!(std::time::Instant::now() < deadline, "export creates a Markdown transcript file");
+        pty.read_for(Duration::from_millis(30));
+    };
+    let markdown = std::fs::read_to_string(exported).expect("read exported transcript");
+    assert!(markdown.starts_with("# lh transcript"), "export writes a Markdown transcript: {markdown:?}");
+    assert!(markdown.contains("hello export"), "export includes the user message: {markdown:?}");
+}
+
+#[test]
 fn double_esc_on_empty_composer_and_cli_resume_work() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("resume-esc");
@@ -609,8 +645,8 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     assert!(scrolled.contains("m4"), "wheel scrolls the list range without keyboard selection movement: {scrolled:?}");
     assert!(!line_containing(&scrolled, "m4").is_some_and(|line| line.contains('›')), "wheel alone does not move the selection gutter to m4: {scrolled:?}");
 
-    pty.write("\r").unwrap();
-    wait_for_screen(&mut pty, |screen| !screen.contains("type to filter"), "wheel-only commit to close the model picker");
+    pty.write("\r\r").unwrap();
+    wait_for_screen(&mut pty, |screen| !screen.contains("type to filter"), "wheel-only two-step commit to close the model picker");
     pty.write("/model\r").unwrap();
     let reopened = wait_for_screen(
         &mut pty,
@@ -622,7 +658,7 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     );
     let reopened_m1 = line_containing(&reopened, "m1").unwrap_or_else(|| panic!("m1 remains in the reopened initial range: {reopened:?}"));
     assert!(reopened_m1.contains('›'), "reopened picker keeps the selection gutter on m1: {reopened:?}");
-    assert!(reopened_m1.contains('✓'), "Enter after wheel-only scrolling still commits active m1: {reopened:?}");
+    assert!(reopened_m1.contains('✓'), "Enter twice after wheel-only scrolling still commits active m1: {reopened:?}");
     assert!(status_line(&reopened).contains("m1"), "reopened picker keeps status model m1: {reopened:?}");
 
     let (m1_x, m1_y) = text_position(&reopened, "m1").unwrap();
@@ -654,7 +690,7 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
         "click to move the selection gutter to m29",
     );
     assert!(line_containing(&clicked, "m29").is_some_and(|line| line.contains('›')), "clicking a visible row moves the selection gutter to m29: {clicked:?}");
-    pty.write("\r").unwrap();
+    pty.write("\r\r").unwrap();
     let committed = wait_for_screen(
         &mut pty,
         |screen| !screen.contains("type to filter") && status_line(screen).contains("m29"),

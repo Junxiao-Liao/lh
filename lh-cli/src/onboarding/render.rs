@@ -255,7 +255,7 @@ pub fn draw_onboarding_screen(
             badge: None,
             focused: flow.focus == SetupFocus::Content,
             tone: PanelTone::Default,
-            fill_bg: None,
+            fill_bg: (flow.focus == SetupFocus::Content).then_some(theme.surface_raised),
         },
         true,
         theme,

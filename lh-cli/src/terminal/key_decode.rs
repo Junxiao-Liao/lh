@@ -20,6 +20,7 @@ fn decode_mouse(mouse: MouseEvent) -> Option<MouseInput> {
         MouseEventKind::Down(MouseButton::Left) => MouseAction::Down,
         MouseEventKind::Drag(MouseButton::Left) => MouseAction::Drag,
         MouseEventKind::Up(MouseButton::Left) => MouseAction::Up,
+        MouseEventKind::Moved => MouseAction::Move,
         MouseEventKind::ScrollUp => MouseAction::ScrollUp,
         MouseEventKind::ScrollDown => MouseAction::ScrollDown,
         _ => return None,

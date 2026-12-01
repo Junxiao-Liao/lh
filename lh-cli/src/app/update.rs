@@ -1286,7 +1286,7 @@ fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
                     }
                     Vec::new()
                 }
-                MouseAction::Down | MouseAction::Drag | MouseAction::Up => Vec::new(),
+                MouseAction::Down | MouseAction::Drag | MouseAction::Up | MouseAction::Move => Vec::new(),
             }
         }
         Input::Key(key) => {
@@ -1915,6 +1915,10 @@ fn execute_command_with_typed(
         "context" => {
             let session = state.tabs.active_id().unwrap_or("").to_owned();
             vec![Effect::LoadContext { session }]
+        }
+        "export" => {
+            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            vec![Effect::ExportTranscript { session }]
         }
         "learn-auto" => {
             let session = state.tabs.active_id().unwrap_or("").to_owned();

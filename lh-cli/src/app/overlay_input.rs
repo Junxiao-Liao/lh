@@ -881,7 +881,9 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Left => picker.step_effort_left(),
                 Key::Right => picker.step_effort_right(),
                 Key::Enter => {
-                    if let Some(commit) = picker.commit() {
+                    if !picker.advance_to_effort_for_commit()
+                        && let Some(commit) = picker.commit()
+                    {
                         let scope = picker.scope;
                         let continuation = picker.continuation;
                         return apply_model_effort_commit(state, commit, scope, continuation);
@@ -1990,8 +1992,9 @@ fn handle_onboarding(
                         }
                     }
                     Key::Enter => {
-                        let commit_effects = commit_onboarding_model(state, &mut flow);
-                        if let Some(effects) = commit_effects {
+                        if !picker.advance_to_effort_for_commit()
+                            && let Some(effects) = commit_onboarding_model(state, &mut flow)
+                        {
                             flow.mark_current_done_and_focus_next();
                             state.overlay = Some(Overlay::Onboarding(Box::new(flow)));
                             return effects;

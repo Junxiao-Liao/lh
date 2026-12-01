@@ -50,8 +50,18 @@ pub fn plan(
             read_only: !harness_write,
         },
     ];
+    let tmpfs = vec![
+        TmpfsMount {
+            guest: "/tmp".to_owned(),
+            size_mb: (memory_mb / 4).clamp(64, 512),
+        },
+        TmpfsMount {
+            guest: "/var/tmp".to_owned(),
+            size_mb: (memory_mb / 8).clamp(32, 256),
+        },
+    ];
     for path in granted_paths {
-        if path.starts_with(workspace_root) {
+        if path.starts_with(workspace_root) || guest_private_path(path, &tmpfs) {
             continue;
         }
         binds.push(BindMount {
@@ -60,13 +70,16 @@ pub fn plan(
             read_only: true,
         });
     }
-    let tmpfs = vec![TmpfsMount {
-        guest: "/tmp".to_owned(),
-        size_mb: (memory_mb / 4).clamp(64, 512),
-    }];
     MountPlan {
         binds,
         tmpfs,
         identity,
     }
+}
+
+fn guest_private_path(path: &Path, tmpfs: &[TmpfsMount]) -> bool {
+    tmpfs.iter().any(|mount| {
+        let root = Path::new(&mount.guest);
+        path == root || path.starts_with(root)
+    })
 }

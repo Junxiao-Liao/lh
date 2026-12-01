@@ -43,6 +43,7 @@ struct PointerState {
     scrollbar_drag: Option<(ScrollbarZone, u16)>,
     dragged: bool,
     last_click: Option<(Instant, HitTarget)>,
+    last_transcript_click: Option<(Instant, usize, usize, usize)>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -205,6 +206,17 @@ async fn process_event<B: Backend>(
     let mut outcome = EventOutcome::default();
 
     if let Event::Input(Input::Mouse(mouse)) = &event {
+        if mouse.action == MouseAction::Move {
+            let target = last_metrics
+                .as_ref()
+                .and_then(|metrics| metrics.hit_map.hit_test(mouse.column, mouse.row))
+                .cloned();
+            if state.hover_target != target {
+                state.hover_target = target;
+                outcome.needs_redraw = true;
+            }
+            return outcome;
+        }
         if matches!(mouse.action, MouseAction::ScrollUp | MouseAction::ScrollDown) {
             let zone = last_metrics
                 .as_ref()
@@ -499,30 +511,23 @@ fn pointer_up(
     let mut copy_effect = None;
     if pointer.dragged {
         update_selection_position(state, mouse.column, mouse.row, metrics, true);
-        if let Some(selection) = state.drag_selection.take()
+        if let Some(selection) = state.drag_selection
             && let Some(markdown) = extract_markdown(&metrics.all_lines, &selection)
+                .map(|text| crate::transcript::trim_copied_edges(&text))
+                .filter(|text| !text.is_empty())
         {
-            let lines = markdown.lines().count().max(1);
-            let chars = markdown.chars().count();
-            state.set_toast(
-                format!("copied selection ({lines} lines, {chars} chars)"),
-                ToastKind::Success,
-            );
-            copy_effect = Some(Effect::Copy { text: markdown });
-        } else if let Some(selection) = state.screen_selection.take()
+            copy_effect = Some(copy_selection_effect(state, markdown));
+        } else if let Some(selection) = state.screen_selection
             && let Some(text) = extract_screen_text(&metrics.frame_buffer, &selection)
+                .map(|text| crate::transcript::trim_copied_edges(&text))
+                .filter(|text| !text.is_empty())
         {
-            let lines = text.lines().count().max(1);
-            let chars = text.chars().count();
-            state.set_toast(
-                format!("copied selection ({lines} lines, {chars} chars)"),
-                ToastKind::Success,
-            );
-            copy_effect = Some(Effect::Copy { text });
+            copy_effect = Some(copy_selection_effect(state, text));
         }
     } else if let Some(pending) = pointer.pending_target.take() {
         state.drag_selection = None;
         state.screen_selection = None;
+        pointer.last_transcript_click = None;
         if metrics.hit_map.hit_test(mouse.column, mouse.row) == Some(&pending) {
             let now = Instant::now();
             let is_double = pointer
@@ -546,11 +551,54 @@ fn pointer_up(
                 None,
             );
         }
+    } else if point_in_transcript(mouse.column, mouse.row, metrics) {
+        let (line, column) = transcript_position(mouse.column, mouse.row, metrics);
+        let now = Instant::now();
+        let count = pointer
+            .last_transcript_click
+            .as_ref()
+            .filter(|(when, last_line, last_column, _)| {
+                now.duration_since(*when) <= Duration::from_millis(400)
+                    && *last_line == line
+                    && last_column.abs_diff(column) <= 1
+            })
+            .map(|(_, _, _, count)| (*count + 1).min(3))
+            .unwrap_or(1);
+        pointer.last_transcript_click = Some((now, line, column, count));
+        if count >= 2
+            && let Some(rendered) = metrics.all_lines.get(line)
+            && let Some((start, end)) = if count == 2 {
+                crate::transcript::word_selection(rendered, column)
+            } else {
+                crate::transcript::line_selection(rendered)
+            }
+        {
+            let mut selection = DragSelection::start(line, start);
+            selection.finish(line, end);
+            state.drag_selection = Some(selection);
+            state.screen_selection = None;
+            if let Some(markdown) = extract_markdown(&metrics.all_lines, &selection)
+                .map(|text| crate::transcript::trim_copied_edges(&text))
+                .filter(|text| !text.is_empty())
+            {
+                copy_effect = Some(copy_selection_effect(state, markdown));
+            }
+        }
     }
 
     pointer.press_origin = None;
     pointer.dragged = false;
     (Vec::new(), copy_effect)
+}
+
+fn copy_selection_effect(state: &mut AppState, text: String) -> Effect {
+    let lines = text.lines().count().max(1);
+    let chars = text.chars().count();
+    state.set_toast(
+        format!("copied selection ({lines} lines, {chars} chars)"),
+        ToastKind::Success,
+    );
+    Effect::Copy { text }
 }
 
 fn point_in_transcript(col: u16, row: u16, metrics: &RenderMetrics) -> bool {
@@ -1304,6 +1352,16 @@ async fn execute_one(
         Effect::Copy { text } => {
             let _ = terminal::copy_text(&text);
         }
+        Effect::ExportTranscript { session } => match export_transcript(state, handles, &session).await {
+            Ok(path) => state.set_toast(
+                rust_i18n::t!("app.exported", path = path.display().to_string()),
+                ToastKind::Success,
+            ),
+            Err(error) => state.set_toast(
+                rust_i18n::t!("app.export_failed", detail = error.as_str()),
+                ToastKind::Error,
+            ),
+        },
         Effect::SetMouseCapture(enabled) => {
             on_mouse_capture(enabled);
         }
@@ -1577,6 +1635,43 @@ fn parse_workflow_arguments(text: &str) -> (serde_json::Value, Option<u64>) {
         return (value, budget);
     }
     (serde_json::json!({ "text": trimmed }), None)
+}
+
+async fn export_transcript(
+    state: &AppState,
+    handles: &Handles,
+    session: &str,
+) -> Result<std::path::PathBuf, String> {
+    let (blocks, model) = match handles.bridges.get(session) {
+        Some(bridge) => {
+            let blocks = background::load_history_blocks(bridge.runner()).await;
+            let model = state
+                .sessions
+                .get(session)
+                .map(|session_state| session_state.model.clone())
+                .or_else(|| handles.default_model.clone())
+                .unwrap_or_else(|| "no model".to_owned());
+            (blocks, model)
+        }
+        None => open_read_only(handles, session).await?,
+    };
+    let markdown = crate::transcript::transcript_markdown(session, &model, &blocks);
+    let name: String = session
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                ch
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let path = handles
+        .workspace_root
+        .join(format!("lh-transcript-{name}.md"));
+    std::fs::write(&path, markdown)
+        .map_err(|error| error.to_string())?;
+    Ok(path)
 }
 
 async fn open_read_only(handles: &Handles, id: &str) -> Result<(Vec<Block>, String), String> {

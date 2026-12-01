@@ -43,9 +43,16 @@ pub fn render_panel(
     } else {
         tone_color(spec.tone, theme).unwrap_or(theme.border)
     };
+    let border_style = if spec.focused {
+        Style::default()
+            .fg(border_color)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(border_color)
+    };
     let mut block = Block::bordered()
         .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(border_color));
+        .border_style(border_style);
     if let Some(fill) = spec.fill_bg {
         block = block.style(Style::default().bg(fill));
     }

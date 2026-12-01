@@ -128,6 +128,14 @@ impl HitMap {
             .map(|(_, target)| target)
     }
 
+    pub fn rect_for_target(&self, target: &HitTarget) -> Option<Rect> {
+        self.targets
+            .iter()
+            .rev()
+            .find(|(_, candidate)| candidate == target)
+            .map(|(rect, _)| *rect)
+    }
+
     pub fn scroll_zone_at(&self, col: u16, row: u16) -> Option<ScrollZone> {
         self.scroll_zones
             .iter()

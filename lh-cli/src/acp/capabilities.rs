@@ -18,11 +18,11 @@ pub const CONFIG_MODEL_ID: &str = "model";
 pub const SESSION_PLAN_ID: &str = "session-plan";
 
 pub fn v1_agent_info() -> v1::schema::Implementation {
-    v1::schema::Implementation::new("lh", env!("CARGO_PKG_VERSION")).title("lh")
+    v1::schema::Implementation::new("lh", crate::update::current_version()).title("lh")
 }
 
 pub fn v2_agent_info() -> v2::schema::Implementation {
-    v2::schema::Implementation::new("lh", env!("CARGO_PKG_VERSION")).title("lh")
+    v2::schema::Implementation::new("lh", crate::update::current_version()).title("lh")
 }
 
 pub fn v1_agent_capabilities() -> v1::schema::AgentCapabilities {

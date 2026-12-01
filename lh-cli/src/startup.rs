@@ -405,6 +405,7 @@ pub async fn initialize(
         last_ctrl_c_ms: None,
         drag_selection: None,
         screen_selection: None,
+        hover_target: None,
         active_scrollbar_drag: None,
         scope_policy: ScopePolicy::new(),
         mode,

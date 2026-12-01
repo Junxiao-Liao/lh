@@ -579,7 +579,11 @@ impl ConfigSurface {
                 selection.set_filter(&filter_editor.text());
             }
             Some(ConfigEdit::ModelEffort(picker)) => {
-                if picker.numeric_mode {
+                let numeric_input = !cleaned.is_empty()
+                    && cleaned.chars().all(|ch| ch.is_ascii_digit() || ch == '.');
+                if picker.numeric_mode
+                    || (picker.focus == crate::models::ModelEffortFocus::Effort && numeric_input)
+                {
                     picker.effort_input(&cleaned);
                 } else {
                     picker.filter_input(&cleaned);
@@ -708,28 +712,34 @@ impl ConfigSurface {
                     scope: self.target_scope,
                 }
             }
-            Some(ConfigEdit::ModelEffort(picker)) => match picker.commit() {
-                Some(ModelEffortCommit::Inherit { slot }) => ConfigOutcome::ResetSlot {
-                    slot,
-                    scope: picker.scope,
-                },
-                Some(ModelEffortCommit::Set {
-                    slot,
-                    model,
-                    effort,
-                    ..
-                }) => ConfigOutcome::WriteMany {
-                    entries: vec![
-                        (slot.model_key().to_owned(), model),
-                        (slot.effort_key().to_owned(), format_effort(effort)),
-                    ],
-                    scope: picker.scope,
-                },
-                None => {
+            Some(ConfigEdit::ModelEffort(mut picker)) => {
+                if picker.advance_to_effort_for_commit() {
                     self.edit = Some(ConfigEdit::ModelEffort(picker));
-                    ConfigOutcome::None
+                    return ConfigOutcome::None;
                 }
-            },
+                match picker.commit() {
+                    Some(ModelEffortCommit::Inherit { slot }) => ConfigOutcome::ResetSlot {
+                        slot,
+                        scope: picker.scope,
+                    },
+                    Some(ModelEffortCommit::Set {
+                        slot,
+                        model,
+                        effort,
+                        ..
+                    }) => ConfigOutcome::WriteMany {
+                        entries: vec![
+                            (slot.model_key().to_owned(), model),
+                            (slot.effort_key().to_owned(), format_effort(effort)),
+                        ],
+                        scope: picker.scope,
+                    },
+                    None => {
+                        self.edit = Some(ConfigEdit::ModelEffort(picker));
+                        ConfigOutcome::None
+                    }
+                }
+            }
             Some(ConfigEdit::ExternalAgent(mut form)) => match form.advance() {
                 Some(spec) => ConfigOutcome::WriteMany {
                     entries: external_agent_entries(spec),
@@ -850,9 +860,6 @@ impl ConfigSurface {
         self.editor_scroll = None;
         self.model_list_scroll = None;
     }
-
-
-
 
     pub fn set_body_scroll(&mut self, offset: usize) {
         self.body_scroll = Some(offset);

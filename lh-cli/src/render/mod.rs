@@ -1,4 +1,5 @@
 mod chrome;
+mod hover;
 mod overlay;
 mod welcome;
 
@@ -112,6 +113,12 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         let result = overlay::draw_screen(frame, state, active_overlay, area, &mut metrics.hit_map);
         metrics.overlay_input = result.input;
         register_overlay_hits(&mut metrics.hit_map, area, &result, overlay_shows_keys_shortcut(active_overlay));
+        hover::apply_hover_highlight(
+            frame.buffer_mut(),
+            &metrics.hit_map,
+            state.hover_target.as_ref(),
+            &state.theme,
+        );
         metrics.frame_buffer = frame.buffer_mut().clone();
         apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
         return metrics;
@@ -377,6 +384,12 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         }
     }
 
+    hover::apply_hover_highlight(
+        frame.buffer_mut(),
+        &metrics.hit_map,
+        state.hover_target.as_ref(),
+        &state.theme,
+    );
     metrics.frame_buffer = frame.buffer_mut().clone();
     apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
 
