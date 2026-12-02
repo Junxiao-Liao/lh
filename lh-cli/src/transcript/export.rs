@@ -15,7 +15,8 @@ fn render_block(block: &Block, output: &mut String) {
     match block {
         Block::User { text } => {
             output.push_str("## User\n\n");
-            push_text(text, output);
+            let display = crate::skills::display_text(text);
+            push_text(&display, output);
         }
         Block::Assistant { thinking, text } => {
             output.push_str("## Assistant\n\n");

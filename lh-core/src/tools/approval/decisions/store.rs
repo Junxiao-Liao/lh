@@ -59,7 +59,7 @@ async fn insert(
 ) -> toasty::Result<ApprovalDecision> {
     let row = toasty::create!(ApprovalDecisionRow {
         call_entry: decision.call_entry,
-        action_kind: ActionKindRow::parse(&decision.action_kind)
+        action_kind: ActionKindRow::parse_runtime(&decision.action_kind)
             .ok_or_else(|| unknown("action kind", &decision.action_kind))?,
         resource: decision.resource.as_str(),
         verdict: VerdictRow::parse(&decision.verdict)
@@ -90,7 +90,7 @@ impl From<ApprovalDecisionRow> for ApprovalDecision {
         Self {
             seq: row.decision_seq,
             call_entry: row.call_entry,
-            action_kind: row.action_kind.as_str().to_owned(),
+            action_kind: row.action_kind.as_runtime_str().to_owned(),
             resource: row.resource,
             verdict: row.verdict.as_str().to_owned(),
             reason: row.reason,

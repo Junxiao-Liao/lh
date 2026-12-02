@@ -7,7 +7,7 @@ use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
 pub(super) enum ActionKindRow {
     Command,
     #[column(variant = "path")]
-    PathScope,
+    PathRead,
     #[column(variant = "path-write")]
     PathWrite,
     Egress,
@@ -70,10 +70,10 @@ pub(crate) fn register(set: &mut toasty::ModelSet) {
 }
 
 impl ActionKindRow {
-    pub(super) fn parse(value: &str) -> Option<Self> {
+    pub(super) fn parse_runtime(value: &str) -> Option<Self> {
         match value {
             "command" => Some(Self::Command),
-            "path" => Some(Self::PathScope),
+            "path" | "path-read" => Some(Self::PathRead),
             "path-write" => Some(Self::PathWrite),
             "egress" => Some(Self::Egress),
             "memory-write" => Some(Self::MemoryWrite),
@@ -86,10 +86,10 @@ impl ActionKindRow {
         }
     }
 
-    pub(super) fn as_str(self) -> &'static str {
+    pub(super) fn as_runtime_str(self) -> &'static str {
         match self {
             Self::Command => "command",
-            Self::PathScope => "path",
+            Self::PathRead => "path-read",
             Self::PathWrite => "path-write",
             Self::Egress => "egress",
             Self::MemoryWrite => "memory-write",

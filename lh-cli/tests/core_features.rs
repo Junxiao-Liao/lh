@@ -507,6 +507,11 @@ impl AcpClient {
 fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
     let fixture = CoreFixture::new("exec-tools");
     fs::write(fixture.root.join("hello.txt"), "before line\n").unwrap();
+    fs::write(
+        fixture.root.join("read-note.txt"),
+        "read-only content reached the model\n",
+    )
+    .unwrap();
     let skill_dir = fixture.root.join(".agents/skills/round-five-nested");
     fs::create_dir_all(&skill_dir).unwrap();
     fs::write(
@@ -522,7 +527,7 @@ fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
             MockTurnReply::ToolCall {
                 call_id: "r1".to_owned(),
                 name: "read".to_owned(),
-                args: json!({ "path": "hello.txt" }),
+                args: json!({ "path": "read-note.txt" }),
             },
             MockTurnReply::ToolCall {
                 call_id: "e1".to_owned(),
@@ -614,6 +619,10 @@ register_tool(
     );
 
     let all_requests = server.captured_requests().join("\n");
+    assert!(
+        all_requests.contains("read-only content reached the model"),
+        "read tool output reaches the next model request: {all_requests}"
+    );
     assert!(all_requests.contains("hello-from-bash"));
     assert!(all_requests.contains("extension-authoring"));
     assert!(all_requests.contains("ROUND_FIVE_NESTED_BODY marker."));
@@ -634,6 +643,37 @@ register_tool(
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
     assert!(!log_lines.is_empty());
+
+    let session_db_path = lh_core::sessions_directory(&fixture.root)
+        .join(format!("{session_id}.db"));
+    let audit_rows = tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let raw = turso::Builder::new_local(session_db_path.to_str().unwrap())
+            .build()
+            .await
+            .unwrap()
+            .connect()
+            .unwrap();
+        let mut rows = raw
+            .query("SELECT action_kind, outcome, resource FROM approval_decision", ())
+            .await
+            .unwrap();
+        let mut audit_rows = Vec::new();
+        while let Some(row) = rows.next().await.unwrap() {
+            audit_rows.push((
+                row.get::<String>(0).unwrap(),
+                row.get::<String>(1).unwrap(),
+                row.get::<String>(2).unwrap(),
+            ));
+        }
+        drop(raw);
+        audit_rows
+    });
+    let read_audit = audit_rows
+        .iter()
+        .find(|(_, _, resource)| resource.ends_with("read-note.txt"))
+        .unwrap_or_else(|| panic!("read approval is audited: {audit_rows:?}"));
+    assert_eq!(read_audit.0.as_str(), "path");
+    assert_eq!(read_audit.1.as_str(), "allowed");
 }
 
 #[tokio::test]

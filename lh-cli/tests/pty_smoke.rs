@@ -534,11 +534,30 @@ fn export_writes_markdown_transcript_file() {
     let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("export-markdown");
     fixture.configured_mock();
+    let skill_dir = fixture.root.join(".agents/skills/export-skill");
+    std::fs::create_dir_all(&skill_dir).unwrap();
+    std::fs::write(
+        skill_dir.join("SKILL.md"),
+        "---\nname: export-skill\ndescription: An export fixture\n---\n\nEXPORT_SKILL_EXPANDED_BODY marker.\n",
+    )
+    .unwrap();
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
 
     pty.write("hello export\r").unwrap();
     pty.read_for(Duration::from_millis(300));
+    pty.write("\x1b").unwrap();
+    pty.read_for(Duration::from_millis(300));
+    clear_composer(&mut pty);
+    pty.write("/export-skill export arguments\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("/export-skill export arguments")
+                && screen.contains("[skill export-skill]")
+        },
+        "compact skill invocation in the transcript",
+    );
     pty.write("\x1b").unwrap();
     pty.read_for(Duration::from_millis(300));
     clear_composer(&mut pty);
@@ -565,6 +584,18 @@ fn export_writes_markdown_transcript_file() {
     let markdown = std::fs::read_to_string(exported).expect("read exported transcript");
     assert!(markdown.starts_with("# lh transcript"), "export writes a Markdown transcript: {markdown:?}");
     assert!(markdown.contains("hello export"), "export includes the user message: {markdown:?}");
+    assert!(
+        markdown.contains("/export-skill export arguments"),
+        "export keeps the compact skill invocation: {markdown:?}"
+    );
+    assert!(
+        !markdown.contains("<!-- lh-skill:v1"),
+        "export omits the internal skill marker: {markdown:?}"
+    );
+    assert!(
+        !markdown.contains("EXPORT_SKILL_EXPANDED_BODY"),
+        "export omits the expanded skill body: {markdown:?}"
+    );
 }
 
 #[test]
