@@ -45,6 +45,7 @@ impl Drop for StubServer {
 }
 
 fn serve(mut stream: std::net::TcpStream) {
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut buffer = Vec::new();
     let mut chunk = [0u8; 4096];

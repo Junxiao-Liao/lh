@@ -52,6 +52,7 @@ impl MockLlmServer {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
                         let queue = Arc::clone(&queue);
                         let review_text = Arc::clone(&review_text);
                         let seen = Arc::clone(&seen);

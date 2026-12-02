@@ -52,6 +52,10 @@ impl CallbackServer {
             }
         };
 
+        stream
+            .set_nonblocking(false)
+            .map_err(|error| error.to_string())?;
+
         let mut request_line = String::new();
         BufReader::new(&stream)
             .read_line(&mut request_line)
