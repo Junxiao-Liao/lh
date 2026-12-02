@@ -190,6 +190,8 @@ struct TerminalScreen {
     state: ParseState,
     csi: String,
     pending: Vec<u8>,
+    alternate_screen: bool,
+    frame_text: Option<String>,
 }
 
 impl TerminalScreen {
@@ -203,6 +205,8 @@ impl TerminalScreen {
             state: ParseState::Ground,
             csi: String::new(),
             pending: Vec::new(),
+            alternate_screen: false,
+            frame_text: None,
         }
     }
 
@@ -324,9 +328,15 @@ impl TerminalScreen {
             .collect();
         let first = values.first().copied().unwrap_or(1);
         if private && first == 1049 && matches!(final_ch, 'h' | 'l') {
+            self.alternate_screen = final_ch == 'h';
+            self.frame_text = None;
             self.clear_all();
             self.cursor_row = 0;
             self.cursor_col = 0;
+            return;
+        }
+        if private && first == 25 && matches!(final_ch, 'h' | 'l') {
+            self.frame_text = Some(self.live_text());
             return;
         }
         match final_ch {
@@ -408,6 +418,14 @@ impl TerminalScreen {
     }
 
     fn text(&self) -> String {
+        if self.alternate_screen {
+            self.frame_text.clone().unwrap_or_default()
+        } else {
+            self.live_text()
+        }
+    }
+
+    fn live_text(&self) -> String {
         self.cells
             .iter()
             .map(|row| row.iter().collect::<String>().trim_end().to_owned())
