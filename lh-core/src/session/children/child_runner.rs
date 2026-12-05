@@ -5,10 +5,10 @@ use std::{
 };
 
 use crate::{
-    agents::{ChildSpawnRequest, configured_effort_override, prompt_for, tool_policy},
+    agents::{AgentDefinition, ChildSpawnRequest, configured_effort_override, prompt_for, tool_policy},
     configuration::{ConfigurationKey, SharedConfiguration},
     entry_tree::{EntryKind, entry_text},
-    extensions::LoadedExtension,
+    extensions::{LoadedExtension, LoadedExtensions},
     provider::{CatalogStore, ProviderFactory, ThinkingValue, Usage, keys::ThinkingKey},
     session::{
         RequestUsages, Session, TITLE_LIMIT,
@@ -17,8 +17,8 @@ use crate::{
     session_events::TaskState,
     store::{SessionDatabase, SessionId, TimestampMs},
     tools::{
-        Answerer, ProjectGrantStore, QuestionAsker, Reviewer, ToolRegistry,
-        UnavailableAsker, tasks::current_timestamp,
+        Answerer, ProjectGrantStore, QuestionAsker, Reviewer, ToolRegistry, UnavailableAsker,
+        tasks::current_timestamp,
     },
 };
 
@@ -28,8 +28,9 @@ pub type ChildDatabaseOpener = Arc<
             TimestampMs,
         ) -> std::pin::Pin<
             Box<
-                dyn std::future::Future<Output = Result<SessionDatabase, crate::session::SessionError>>
-                    + Send,
+                dyn std::future::Future<
+                        Output = Result<SessionDatabase, crate::session::SessionError>,
+                    > + Send,
             >,
         > + Send
         + Sync,
@@ -60,6 +61,27 @@ pub struct ChildRunOutput {
     pub report: String,
     pub usage: Option<Usage>,
     pub database: Option<SessionDatabase>,
+}
+
+#[cfg(feature = "sandbox")]
+fn build_child_context(assembly: &ChildAssembly, agent: &AgentDefinition) -> ChildContext {
+    ChildContext {
+        agent_prompt: prompt_for(agent.name).unwrap_or_default(),
+        policy: tool_policy(agent.access),
+        allowed_tools: agent.tools,
+        parent_usage: RequestUsages::new(&assembly.parent_database),
+        sandbox: Arc::clone(&assembly.sandbox),
+    }
+}
+
+#[cfg(not(feature = "sandbox"))]
+fn build_child_context(assembly: &ChildAssembly, agent: &AgentDefinition) -> ChildContext {
+    ChildContext {
+        agent_prompt: prompt_for(agent.name).unwrap_or_default(),
+        policy: tool_policy(agent.access),
+        allowed_tools: agent.tools,
+        parent_usage: RequestUsages::new(&assembly.parent_database),
+    }
 }
 
 pub async fn run(
@@ -138,24 +160,17 @@ pub async fn run(
         apply_model: None,
         provider_factory: None,
     };
-    let child = ChildContext {
-        agent_prompt: prompt_for(agent.name).unwrap_or_default(),
-        policy: tool_policy(agent.access),
-        allowed_tools: agent.tools,
-        parent_usage: RequestUsages::new(&assembly.parent_database),
-        #[cfg(feature = "sandbox")]
-        sandbox: Arc::clone(&assembly.sandbox),
-    };
+    let child = build_child_context(assembly, agent);
     let engine = SessionEngine::assemble_child(
         assembly.workspace_root.clone(),
         database.clone(),
         ownership,
         capabilities,
         assembly.project_grants.clone(),
-        crate::extensions::LoadedExtensions {
+        Arc::new(LoadedExtensions {
             extensions: assembly.extensions.clone(),
             errors: Vec::new(),
-        },
+        }),
         Arc::clone(&interrupt),
         child,
     );
@@ -209,7 +224,8 @@ async fn drive_turns(
         if tasks.is_empty() && !runner.has_pending_input().await {
             return Ok(());
         }
-        while !runner.has_pending_input().await && !interrupt.load(std::sync::atomic::Ordering::Relaxed)
+        while !runner.has_pending_input().await
+            && !interrupt.load(std::sync::atomic::Ordering::Relaxed)
         {
             if runner.background_tasks().await?.is_empty() {
                 return Ok(());
@@ -226,10 +242,7 @@ async fn drive_turns(
 }
 
 async fn last_assistant_text(runner: &SessionRunner) -> Option<String> {
-    let entries = runner
-        .history_page(None, NonZeroU16::MAX)
-        .await
-        .ok()?;
+    let entries = runner.history_page(None, NonZeroU16::MAX).await.ok()?;
     let entry = entries
         .iter()
         .rev()

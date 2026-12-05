@@ -15,5 +15,5 @@ pub use context_report::{
 pub use error::RequestConstructionError;
 pub use memory_section::render_memory_section;
 pub use plan_section::render_plan_section;
-pub use request::{PrefixSections, build};
+pub use request::{PrefixSections, build_from_entries};
 pub use skills_section::render_skills_section;

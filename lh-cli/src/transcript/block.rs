@@ -1,5 +1,8 @@
 use lh_core::PlanEntry;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BlockId(pub u64);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolStatus {
     Running,
@@ -52,35 +55,6 @@ pub enum Block {
 }
 
 impl Block {
-    pub fn signature(&self) -> String {
-        match self {
-            Block::User { text } => format!("u:{text}"),
-            Block::Assistant { thinking, text } => format!(
-                "a:{}:{text}",
-                thinking.as_deref().unwrap_or("")
-            ),
-            Block::Streaming { thinking, text } => format!("st:{thinking}:{text}"),
-            Block::System { text, visibility } => format!("s:{visibility:?}:{text}"),
-            Block::Plan { entries } => format!("p:{entries:?}"),
-            Block::Tool {
-                call_id,
-                tool_name,
-                operation,
-                status,
-                duration_ms,
-                output,
-                output_file,
-                live_tail,
-                masked,
-            } => format!(
-                "t:{call_id}:{tool_name}:{operation}:{status:?}:{duration_ms}:{masked}:{}:{}:{}",
-                output.as_deref().unwrap_or(""),
-                output_file.as_deref().unwrap_or(""),
-                live_tail.as_deref().unwrap_or("")
-            ),
-        }
-    }
-
     pub fn tool_call_id(&self) -> Option<&str> {
         match self {
             Block::Tool { call_id, .. } => Some(call_id),

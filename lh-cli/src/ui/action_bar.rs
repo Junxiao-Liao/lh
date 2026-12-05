@@ -4,7 +4,7 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::{HitMap, HitTarget, glyphs::EMPTY_GUTTER, screen::truncate_ellipsis};
+use super::{HitMap, HitTarget, glyphs::EMPTY_GUTTER, text::truncate_ellipsis};
 use crate::{terminal::Key, theme::Theme, transcript::display_width};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

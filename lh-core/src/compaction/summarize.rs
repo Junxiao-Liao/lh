@@ -1,4 +1,4 @@
-use std::sync::{Arc, atomic::AtomicBool};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     provider::{ModelMessage, ModelRequest, Provider, Usage},
@@ -19,7 +19,7 @@ pub async fn summarize(
     thinking: f64,
     input: &str,
     instructions: Option<&str>,
-    cancel: Arc<AtomicBool>,
+    cancel: CancellationToken,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<SummaryCall, CompactionError> {
     let request = ModelRequest {

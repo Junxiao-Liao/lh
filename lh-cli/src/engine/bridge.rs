@@ -116,10 +116,7 @@ impl SessionBridge {
                 Err(error) => TurnOutcome::Failed(error.to_string()),
             };
             turn_running.store(false, Ordering::SeqCst);
-            #[cfg(feature = "bundled")]
-            let sandbox_summary = runner.sandbox_cached_range().map(|range| range.summary());
-            #[cfg(not(feature = "bundled"))]
-            let sandbox_summary = None;
+            let sandbox_summary = cached_sandbox_summary(&runner);
             let _ = engine_tx.send(EngineMessage::TurnFinished {
                 session,
                 outcome,
@@ -131,4 +128,14 @@ impl SessionBridge {
     pub async fn close(&self) {
         self.runner.end_session().await;
     }
+}
+
+#[cfg(feature = "bundled")]
+fn cached_sandbox_summary(runner: &SessionRunner) -> Option<String> {
+    runner.sandbox_cached_range().map(|range| range.summary())
+}
+
+#[cfg(not(feature = "bundled"))]
+fn cached_sandbox_summary(_runner: &SessionRunner) -> Option<String> {
+    None
 }

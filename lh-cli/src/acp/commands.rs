@@ -1,19 +1,23 @@
-use std::{
-    num::NonZeroU16,
-    path::Path,
-    sync::{Arc, atomic::AtomicBool},
-};
+use std::{num::NonZeroU16, path::PathBuf};
 
 use lh_core::{
-    EntryKind, EntryOrdinal, ResearchDepth, ResearchLaunch, SessionRunner, SubtaskOutcome,
-    SubtaskRequest, TimestampMs,
+    EntryOrdinal, EntryPayload, ResearchDepth, ResearchLaunch, SubtaskOutcome, SubtaskRequest,
+    TimestampMs, decode_entry,
 };
 use rust_i18n::t;
 
 use crate::{
     commands::{ArgShape, find, parse, registry, strings},
     engine::now_ms,
+    skills::slash_available,
 };
+
+use super::{domain::CommandDescriptor, runtime::AcpSession};
+
+pub const ACP_COMMANDS: &[&str] = &[
+    "session", "plan", "context", "compact", "btw", "tree", "research", "subtask", "reload",
+    "skills", "config", "export", "help",
+];
 
 pub enum SlashDisposition {
     NotSlash,
@@ -22,35 +26,73 @@ pub enum SlashDisposition {
     ForwardPrompt { text: String },
 }
 
-pub struct SlashContext<'a> {
-    pub workspace_root: &'a Path,
-    pub current_dir: &'a Path,
-    pub home: &'a Path,
+pub fn available_commands(catalog: &lh_core::SkillCatalog) -> Vec<CommandDescriptor> {
+    let mut items = Vec::new();
+    let registered = registry();
+    for &name in ACP_COMMANDS {
+        if name == "session" {
+            items.push(CommandDescriptor {
+                name: "session".to_owned(),
+                description: "show current session metadata".to_owned(),
+                input_hint: None,
+            });
+            continue;
+        }
+        if let Some(command) = registered.iter().find(|cmd| cmd.name == name) {
+            let input_hint = match name {
+                "export" => Some("optional output path".to_owned()),
+                "tree" => Some("optional entry ordinal (e.g. #4)".to_owned()),
+                _ => command_input_hint(command.args).map(str::to_owned),
+            };
+            items.push(CommandDescriptor {
+                name: command.name.to_owned(),
+                description: t!(command.description_key).to_string(),
+                input_hint,
+            });
+        }
+    }
+    let skill_hint = t!(crate::skills::strings::ARGS_HINT).to_string();
+    for skill in catalog
+        .summaries
+        .iter()
+        .filter(|skill| slash_available(&skill.name))
+    {
+        items.push(CommandDescriptor {
+            name: skill.name.clone(),
+            description: skill.description.clone(),
+            input_hint: Some(skill_hint.clone()),
+        });
+    }
+    items
 }
 
 pub async fn try_execute_slash(
     input: &str,
-    runner: &SessionRunner,
+    session: &AcpSession,
     now: TimestampMs,
-    context: SlashContext<'_>,
 ) -> SlashDisposition {
     let Some(invocation) = parse(input) else {
         return SlashDisposition::NotSlash;
     };
-    if find(&invocation.name).is_some() {
-        return execute_command(&invocation.name, &invocation.args, runner, now).await;
+    if ACP_COMMANDS.contains(&invocation.name.as_str()) || find(&invocation.name).is_some() {
+        return execute_command(&invocation.name, &invocation.args, session, now).await;
     }
-    if !crate::skills::slash_available(&invocation.name) {
+    if !slash_available(&invocation.name) {
         return SlashDisposition::Failed {
             message: t!(strings::UNKNOWN, name = invocation.name.as_str()).to_string(),
         };
     }
-    let Some(skill) = lh_core::bootstrap::load_skill(
-        context.workspace_root,
-        Some(context.current_dir),
-        Some(context.home),
-        &invocation.name,
-    ) else {
+    let root = session.workspace.root.clone();
+    let cwd = session.cwd.clone();
+    let home = session.workspace.home.clone();
+    let skill_name = invocation.name.clone();
+    let loaded = tokio::task::spawn_blocking(move || {
+        lh_core::bootstrap::load_skill(&root, Some(&cwd), Some(&home), &skill_name)
+    })
+    .await
+    .ok()
+    .flatten();
+    let Some(skill) = loaded else {
         return SlashDisposition::Failed {
             message: t!(strings::UNKNOWN, name = invocation.name.as_str()).to_string(),
         };
@@ -69,10 +111,11 @@ pub async fn try_execute_slash(
 async fn execute_command(
     name: &str,
     arguments: &str,
-    runner: &SessionRunner,
+    session: &AcpSession,
     now: TimestampMs,
 ) -> SlashDisposition {
     let trimmed = arguments.trim();
+    let runner = &session.runner;
     match name {
         "session" => match runner.metadata().await {
             Ok(meta) => SlashDisposition::Handled {
@@ -124,11 +167,7 @@ async fn execute_command(
             },
         },
         "compact" => {
-            let instructions = if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_owned())
-            };
+            let instructions = (!trimmed.is_empty()).then(|| trimmed.to_owned());
             let mut clock = now_ms;
             match runner.request_compaction(instructions, &mut clock).await {
                 Ok(outcome) => SlashDisposition::Handled {
@@ -144,7 +183,7 @@ async fn execute_command(
                 return usage_failure(name);
             }
             let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-            let cancel = Arc::new(AtomicBool::new(false));
+            let cancel = tokio_util::sync::CancellationToken::new();
             let mut clock = now_ms;
             match runner.side_request(trimmed, tx, cancel, &mut clock).await {
                 Ok(answer) => SlashDisposition::Handled {
@@ -162,17 +201,13 @@ async fn execute_command(
                     Ok(entries) => {
                         let lines: Vec<String> = entries
                             .iter()
-                            .filter(|entry| {
-                                matches!(
-                                    entry.kind,
-                                    EntryKind::UserMessage | EntryKind::AssistantMessage
-                                )
-                            })
-                            .map(|entry| {
-                                let label = serde_json::from_str::<String>(&entry.payload)
-                                    .unwrap_or_default();
-                                let preview: String = label.chars().take(60).collect();
-                                format!("#{} {preview}", entry.ordinal.0)
+                            .filter_map(|entry| match decode_entry(entry) {
+                                EntryPayload::UserMessage(text)
+                                | EntryPayload::AssistantMessage(text) => {
+                                    let preview: String = text.chars().take(60).collect();
+                                    Some(format!("#{} {preview}", entry.ordinal.0))
+                                }
+                                _ => None,
                             })
                             .collect();
                         SlashDisposition::Handled {
@@ -191,7 +226,10 @@ async fn execute_command(
                 let Ok(ordinal) = trimmed.trim_start_matches('#').parse::<i64>() else {
                     return usage_failure(name);
                 };
-                match runner.set_active_leaf(Some(EntryOrdinal(ordinal)), now).await {
+                match runner
+                    .set_active_leaf(Some(EntryOrdinal(ordinal)), now)
+                    .await
+                {
                     Ok(()) => SlashDisposition::Handled {
                         output: format!("active leaf moved to entry #{ordinal}"),
                     },
@@ -266,22 +304,140 @@ async fn execute_command(
                 },
             }
         }
+        "reload" => match session.reload_workspace().await {
+            Ok(summary) => SlashDisposition::Handled { output: summary },
+            Err(error) => SlashDisposition::Failed {
+                message: error.to_string(),
+            },
+        },
+        "skills" => {
+            let catalog = session.skill_catalog().await;
+            if catalog.summaries.is_empty() {
+                SlashDisposition::Handled {
+                    output: "no skills discovered".to_owned(),
+                }
+            } else {
+                let lines: Vec<String> = catalog
+                    .summaries
+                    .iter()
+                    .map(|skill| format!("/{} - {}", skill.name, skill.description))
+                    .collect();
+                SlashDisposition::Handled {
+                    output: lines.join("\n"),
+                }
+            }
+        }
+        "config" => SlashDisposition::Handled {
+            output: session.config_summary().await,
+        },
+        "export" => export_session_markdown(session, trimmed).await,
         "help" => {
-            let acp_supported = [
-                "session", "plan", "context", "compact", "btw", "tree", "research", "subtask",
-                "help",
-            ];
-            let lines: Vec<String> = registry()
+            let catalog = session.skill_catalog().await;
+            let lines: Vec<String> = available_commands(&catalog)
                 .into_iter()
-                .filter(|command| acp_supported.contains(&command.name))
-                .map(|command| format!("/{} - {}", command.name, t!(command.description_key)))
+                .map(|command| format!("/{} - {}", command.name, command.description))
                 .collect();
             SlashDisposition::Handled {
                 output: lines.join("\n"),
             }
         }
+        "model" => SlashDisposition::Failed {
+            message: "use the ACP Model selector (session/set_config_option model) to change models".to_owned(),
+        },
+        "effort" | "thinking" => SlashDisposition::Failed {
+            message: "use the ACP Reasoning effort selector (session/set_config_option thought_level)".to_owned(),
+        },
+        "login" | "connect" => SlashDisposition::Failed {
+            message: "run `lh login` in a terminal or use ACP terminal authentication".to_owned(),
+        },
+        "logout" => SlashDisposition::Failed {
+            message: "use ACP auth/logout or run `lh login` in a terminal".to_owned(),
+        },
+        "new" | "resume" => SlashDisposition::Failed {
+            message: "use your ACP client's session controls to create or resume sessions".to_owned(),
+        },
         other => SlashDisposition::Failed {
             message: format!("/{other} is only available in the interactive TUI"),
+        },
+    }
+}
+
+async fn export_session_markdown(session: &AcpSession, raw_path: &str) -> SlashDisposition {
+    let entries = match session.active_entries().await {
+        Ok(entries) => entries,
+        Err(error) => {
+            return SlashDisposition::Failed {
+                message: error.to_string(),
+            };
+        }
+    };
+    let target = if raw_path.is_empty() {
+        session
+            .workspace
+            .root
+            .join(format!("lh-session-{}.md", session.id))
+    } else {
+        let candidate = PathBuf::from(raw_path);
+        if candidate.is_absolute() {
+            candidate
+        } else {
+            session.cwd.join(candidate)
+        }
+    };
+    let mut markdown = format!("# Session {}\n\n", session.id);
+    for entry in &entries {
+        match decode_entry(entry) {
+            EntryPayload::UserMessage(text) => {
+                let display = crate::skills::display_text(&text);
+                markdown.push_str("## User\n\n");
+                markdown.push_str(&display);
+                markdown.push_str("\n\n");
+            }
+            EntryPayload::AssistantMessage(text) => {
+                markdown.push_str("## Assistant\n\n");
+                markdown.push_str(&text);
+                markdown.push_str("\n\n");
+            }
+            EntryPayload::ToolCall(call) => {
+                markdown.push_str(&format!(
+                    "### Tool Call: `{}`\n\n```json\n{}\n```\n\n",
+                    call.tool_name, call.arguments
+                ));
+            }
+            EntryPayload::ToolResult(result) => {
+                let body = result.bounded_output.as_deref().unwrap_or("");
+                markdown.push_str(&format!(
+                    "### Tool Result: `{}` ({:?})\n\n{}\n\n",
+                    result.tool_name, result.execution_outcome, body
+                ));
+            }
+            EntryPayload::SubtaskReport(report) => {
+                markdown.push_str(&format!(
+                    "### Subtask: `{}`\n\n{}\n\n",
+                    report.agent,
+                    lh_core::render_subtask_report(&report)
+                ));
+            }
+            _ => {}
+        }
+    }
+    let write_target = target.clone();
+    match tokio::task::spawn_blocking(move || {
+        if let Some(parent) = write_target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&write_target, markdown)
+    })
+    .await
+    {
+        Ok(Ok(())) => SlashDisposition::Handled {
+            output: format!("exported transcript to {}", target.display()),
+        },
+        Ok(Err(error)) => SlashDisposition::Failed {
+            message: format!("failed to export transcript: {error}"),
+        },
+        Err(error) => SlashDisposition::Failed {
+            message: format!("failed to export transcript: {error}"),
         },
     }
 }
@@ -296,6 +452,15 @@ fn format_compaction_outcome(outcome: lh_core::CompactionOutcome) -> String {
         }
         lh_core::CompactionOutcome::Compacted { .. } => "context compacted".to_owned(),
         lh_core::CompactionOutcome::Failed { reason } => format!("compaction failed: {reason}"),
+    }
+}
+
+fn command_input_hint(shape: ArgShape) -> Option<&'static str> {
+    match shape {
+        ArgShape::None => None,
+        ArgShape::Text => Some("arguments"),
+        ArgShape::Selection => Some("selection"),
+        ArgShape::ChoiceThenText => Some("choice and arguments"),
     }
 }
 

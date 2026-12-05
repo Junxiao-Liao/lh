@@ -1,13 +1,13 @@
-use std::{collections::HashMap, sync::atomic::AtomicBool};
+use std::collections::HashMap;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
-use super::format::{WireFormat, cancelled, join_base, selected_level};
+use super::format::{StreamDecoder, WireFormat, join_base, selected_level};
 use crate::provider::{
     FinishReason, ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent,
     ProviderError, ReasoningBlock, ResponseFormat, ThinkingStyle, ToolCall, Usage,
-    http::{HttpRequest, SseStream},
+    http::{HttpRequest, SseEvent},
 };
 
 pub struct Gemini;
@@ -91,52 +91,72 @@ impl WireFormat for Gemini {
         })
     }
 
-    fn parse_stream(
-        &self,
-        provider: &str,
-        stream: &mut SseStream,
+    fn new_stream_decoder(&self, provider: &str) -> Box<dyn StreamDecoder> {
+        Box::new(GeminiStreamDecoder {
+            provider: provider.to_owned(),
+            text_parts: Vec::new(),
+            tool_calls: Vec::new(),
+            reasoning: Vec::new(),
+            usage: None,
+            finish_reason: None,
+        })
+    }
+}
+
+struct GeminiStreamDecoder {
+    provider: String,
+    text_parts: Vec<String>,
+    tool_calls: Vec<ToolCall>,
+    reasoning: Vec<ReasoningBlock>,
+    usage: Option<Usage>,
+    finish_reason: Option<FinishReason>,
+}
+
+impl StreamDecoder for GeminiStreamDecoder {
+    fn on_event(
+        &mut self,
+        event: &SseEvent,
         events: &dyn Fn(ModelStreamEvent),
-        cancel: &AtomicBool,
-    ) -> Result<ModelResponse, ProviderError> {
-        let mut text_parts = Vec::new();
-        let mut tool_calls = Vec::new();
-        let mut reasoning = Vec::new();
-        let mut usage = None;
-        let mut finish_reason = None;
-        while let Some(event) = stream.next_event() {
-            cancelled(cancel, provider)?;
-            let event =
-                event.map_err(|error| ProviderError::network(provider, error.to_string()))?;
-            if event.data.trim().is_empty() || event.data == "[DONE]" {
-                continue;
-            }
-            let data: Value = serde_json::from_str(&event.data)
-                .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
-            if let Some(meta) = data.get("usageMetadata") {
-                let parsed = parse_usage(meta);
-                events(ModelStreamEvent::Usage(parsed));
-                usage = Some(parsed);
-            }
-            let Some(candidate) = data.pointer("/candidates/0") else {
-                continue;
-            };
-            if let Some(parts) = candidate.pointer("/content/parts").and_then(Value::as_array) {
-                extract_parts(parts, &mut text_parts, &mut tool_calls, &mut reasoning, events);
-            }
-            if let Some(reason) = candidate.get("finishReason").and_then(Value::as_str) {
-                finish_reason = Some(parse_finish_reason(reason, !tool_calls.is_empty()));
-            }
+    ) -> Result<bool, ProviderError> {
+        if event.data.trim().is_empty() || event.data == "[DONE]" {
+            return Ok(false);
         }
+        let data: Value = serde_json::from_str(&event.data)
+            .map_err(|error| ProviderError::invalid_request(&self.provider, error.to_string()))?;
+        if let Some(meta) = data.get("usageMetadata") {
+            let parsed = parse_usage(meta);
+            events(ModelStreamEvent::Usage(parsed));
+            self.usage = Some(parsed);
+        }
+        let Some(candidate) = data.pointer("/candidates/0") else {
+            return Ok(false);
+        };
+        if let Some(parts) = candidate.pointer("/content/parts").and_then(Value::as_array) {
+            extract_parts(
+                parts,
+                &mut self.text_parts,
+                &mut self.tool_calls,
+                &mut self.reasoning,
+                events,
+            );
+        }
+        if let Some(reason) = candidate.get("finishReason").and_then(Value::as_str) {
+            self.finish_reason = Some(parse_finish_reason(reason, !self.tool_calls.is_empty()));
+        }
+        Ok(false)
+    }
+
+    fn finish(self: Box<Self>) -> Result<ModelResponse, ProviderError> {
         Ok(ModelResponse {
-            text: if text_parts.is_empty() {
+            text: if self.text_parts.is_empty() {
                 None
             } else {
-                Some(text_parts.concat())
+                Some(self.text_parts.concat())
             },
-            tool_calls,
-            usage,
-            finish_reason,
-            reasoning,
+            tool_calls: self.tool_calls,
+            usage: self.usage,
+            finish_reason: self.finish_reason,
+            reasoning: self.reasoning,
         })
     }
 }

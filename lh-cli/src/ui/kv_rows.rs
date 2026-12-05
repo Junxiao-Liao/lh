@@ -5,7 +5,7 @@ use ratatui::{
 
 use super::{
     glyphs::{EMPTY_GUTTER, FOCUS_GUTTER, INHERIT},
-    screen::truncate_ellipsis,
+    text::truncate_ellipsis,
 };
 use crate::{theme::Theme, transcript::display_width};
 

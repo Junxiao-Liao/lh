@@ -3,12 +3,10 @@
 
 mod common;
 
-use std::{process::Command, sync::Mutex, time::Duration};
+use std::{process::Command, time::Duration};
 
 use common::pty::{Pty, strip_ansi};
 use unicode_width::UnicodeWidthStr;
-
-static SERIAL: Mutex<()> = Mutex::new(());
 
 fn visible(text: &str) -> String {
     strip_ansi(text).chars().filter(|c| !c.is_whitespace()).collect()
@@ -233,21 +231,13 @@ fn wait_for_screen(
     predicate: impl Fn(&str) -> bool,
     description: &str,
 ) -> String {
-    let deadline = std::time::Instant::now() + Duration::from_secs(4);
-    while std::time::Instant::now() < deadline {
-        pty.read_for(Duration::from_millis(30));
-        let screen = pty.screen_text();
-        if predicate(&screen) {
-            return screen;
-        }
-    }
-    let screen = pty.screen_text();
-    panic!("timed out waiting for {description}; visible screen: {screen:?}");
+    pty.wait_for_screen(predicate, description, Duration::from_secs(4))
+        .unwrap_or_else(|error| panic!("{error}"));
+    pty.screen_text()
 }
 
 #[test]
 fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("start");
     let mut pty = fixture.spawn();
     let onboarding_output = wait_for(&mut pty, "Setup Checklist");
@@ -307,7 +297,6 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
 
 #[test]
 fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("setup-traversal");
     fixture.configured_mock();
     let mut pty = fixture.spawn();
@@ -371,7 +360,6 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
 
 #[test]
 fn setup_extension_hub_creates_starter_lua_extension_from_form() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("starter-form");
     fixture.configured_mock();
     let mut pty = fixture.spawn();
@@ -403,7 +391,6 @@ fn setup_extension_hub_creates_starter_lua_extension_from_form() {
 
 #[test]
 fn slash_help_opens_the_help_view_and_esc_closes_it() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("help");
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Setup Checklist");
@@ -448,7 +435,6 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
 
 #[test]
 fn research_warns_when_no_web_tools_are_installed() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("research-no-web-tools");
     fixture.configured_mock();
     let mut pty = fixture.spawn();
@@ -467,7 +453,6 @@ fn research_warns_when_no_web_tools_are_installed() {
 
 #[test]
 fn btw_enter_does_not_close_the_answer_overlay() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("btw-enter");
     fixture.configured_mock();
     let mut pty = fixture.spawn();
@@ -485,7 +470,6 @@ fn btw_enter_does_not_close_the_answer_overlay() {
 
 #[test]
 fn resume_rows_show_relative_time_message_count_and_open_badge() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("resume-metadata");
     fixture.configured_mock();
     let mut pty = fixture.spawn();
@@ -513,7 +497,6 @@ fn resume_rows_show_relative_time_message_count_and_open_badge() {
 
 #[test]
 fn login_no_auth_provider_shows_ready_next_step() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("login-no-auth");
     fixture.configured_mock();
     let mut pty = fixture.spawn();
@@ -531,7 +514,6 @@ fn login_no_auth_provider_shows_ready_next_step() {
 
 #[test]
 fn export_writes_markdown_transcript_file() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("export-markdown");
     fixture.configured_mock();
     let skill_dir = fixture.root.join(".agents/skills/export-skill");
@@ -600,7 +582,6 @@ fn export_writes_markdown_transcript_file() {
 
 #[test]
 fn double_esc_on_empty_composer_and_cli_resume_work() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("resume-esc");
     let mut pty = Pty::spawn(
         binary(),
@@ -632,7 +613,6 @@ fn double_esc_on_empty_composer_and_cli_resume_work() {
 
 #[test]
 fn typing_reaches_the_composer() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("typing");
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Setup Checklist");
@@ -649,16 +629,30 @@ fn typing_reaches_the_composer() {
 
 #[test]
 fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("brief-model");
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Setup Checklist");
-    dismiss_setup(&mut pty);
+    let initial = dismiss_setup(&mut pty);
+    assert!(
+        status_line(&initial).contains("brief"),
+        "TUI defaults to brief mode: {initial:?}"
+    );
     pty.write("\x0f").unwrap();
-    let brief_out = wait_for(&mut pty, "brief");
-    assert!(brief_out.contains("brief"), "Ctrl+O enables brief mode: {brief_out:?}");
+    let full_out = wait_for(&mut pty, "full mode");
+    assert!(
+        !status_line(&full_out).contains("brief"),
+        "Ctrl+O switches from default brief mode to full mode: {full_out:?}"
+    );
     pty.write("\x0f").unwrap();
-    pty.read_for(Duration::from_millis(200));
+    let brief_out = wait_for_screen(
+        &mut pty,
+        |screen| status_line(screen).contains("brief"),
+        "Ctrl+O to restore brief mode",
+    );
+    assert!(
+        status_line(&brief_out).contains("brief"),
+        "second Ctrl+O restores brief mode: {brief_out:?}"
+    );
     pty.write("/model\r").unwrap();
     let model_out = wait_for_screen(
         &mut pty,
@@ -683,7 +677,6 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
 
 #[test]
 fn config_opens_through_completion_and_routes_to_subagents() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("config-pages");
     fixture.configured_mock();
     let mut pty = fixture.spawn();
@@ -722,7 +715,6 @@ fn config_opens_through_completion_and_routes_to_subagents() {
 
 #[test]
 fn config_split_view_pane_focus_tab_and_extension_actions_work() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("config-split");
     fixture.configured_mock();
     let mut pty = fixture.spawn_sized(120, 34);
@@ -752,7 +744,6 @@ fn config_split_view_pane_focus_tab_and_extension_actions_work() {
 
 #[test]
 fn skills_catalog_prefill_completion_and_file_completion_work() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("skills-completion");
     fixture.configured_mock();
     let skill_dir = fixture.root.join(".agents/skills/round-five-catalog");
@@ -828,7 +819,6 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
 
 #[test]
 fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
-    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let fixture = Fixture::new("model-mouse-scroll");
     fixture.configured_mock_with_model_count(30);
     let mut pty = fixture.spawn();

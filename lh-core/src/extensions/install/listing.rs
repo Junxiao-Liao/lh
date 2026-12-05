@@ -1,0 +1,268 @@
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    extensions::{
+        loader::source_hash,
+        manifest::{self, TrustStore},
+    },
+    project_state::{
+        project_extensions_directory, project_extensions_overrides_directory,
+        user_extensions_directory, user_extensions_overrides_directory,
+    },
+};
+
+use super::{
+    source::validate_extension_name,
+    store::InstallStore,
+    types::{InstallError, InstallRecord, InstallScope, ListedExtension},
+};
+
+pub async fn list_extensions(
+    workspace_root: &Path,
+    home: &Path,
+    user_store: &InstallStore,
+    project_store: &InstallStore,
+    trust_store: &TrustStore,
+) -> Result<Vec<ListedExtension>, InstallError> {
+    let user_records: HashMap<String, InstallRecord> = user_store
+        .list()
+        .await?
+        .into_iter()
+        .map(|record| (record.extension_name.clone(), record))
+        .collect();
+    let project_records: HashMap<String, InstallRecord> = project_store
+        .list()
+        .await?
+        .into_iter()
+        .map(|record| (record.extension_name.clone(), record))
+        .collect();
+    let trust_map: HashMap<String, String> = trust_store
+        .list()
+        .await?
+        .into_iter()
+        .map(|record| (record.name, record.source_hash))
+        .collect();
+
+    let workspace_root = workspace_root.to_path_buf();
+    let home = home.to_path_buf();
+    let err_path = project_extensions_directory(&workspace_root);
+    tokio::task::spawn_blocking(move || {
+        scan_installed_extensions(
+            &workspace_root,
+            &home,
+            &user_records,
+            &project_records,
+            &trust_map,
+        )
+    })
+    .await
+    .map_err(|error| InstallError::Io {
+        operation: "list installed extensions",
+        path: err_path,
+        detail: error.to_string(),
+    })
+}
+
+pub fn locate_extension(
+    workspace_root: &Path,
+    home: &Path,
+    name: &str,
+    scope: Option<InstallScope>,
+) -> Option<(PathBuf, InstallScope, bool)> {
+    let validated = validate_extension_name(name.trim()).ok()?;
+    let candidates: Vec<(PathBuf, InstallScope, bool)> = match scope {
+        Some(InstallScope::Project) => vec![
+            (
+                project_extensions_overrides_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                true,
+            ),
+            (
+                project_extensions_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                false,
+            ),
+        ],
+        Some(InstallScope::User) => vec![
+            (
+                user_extensions_overrides_directory(home).join(&validated),
+                InstallScope::User,
+                true,
+            ),
+            (
+                user_extensions_directory(home).join(&validated),
+                InstallScope::User,
+                false,
+            ),
+        ],
+        None => vec![
+            (
+                project_extensions_overrides_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                true,
+            ),
+            (
+                project_extensions_directory(workspace_root).join(&validated),
+                InstallScope::Project,
+                false,
+            ),
+            (
+                user_extensions_overrides_directory(home).join(&validated),
+                InstallScope::User,
+                true,
+            ),
+            (
+                user_extensions_directory(home).join(&validated),
+                InstallScope::User,
+                false,
+            ),
+        ],
+    };
+    candidates
+        .into_iter()
+        .find(|(path, _, _)| path.join("extension.toml").is_file())
+}
+
+fn scan_installed_extensions(
+    workspace_root: &Path,
+    home: &Path,
+    user_records: &HashMap<String, InstallRecord>,
+    project_records: &HashMap<String, InstallRecord>,
+    trust_map: &HashMap<String, String>,
+) -> Vec<ListedExtension> {
+    let layers = [
+        (
+            InstallScope::Project,
+            true,
+            "project override",
+            project_extensions_overrides_directory(workspace_root),
+            None,
+        ),
+        (
+            InstallScope::Project,
+            false,
+            "project",
+            project_extensions_directory(workspace_root),
+            Some(project_records),
+        ),
+        (
+            InstallScope::User,
+            true,
+            "user override",
+            user_extensions_overrides_directory(home),
+            None,
+        ),
+        (
+            InstallScope::User,
+            false,
+            "user",
+            user_extensions_directory(home),
+            Some(user_records),
+        ),
+    ];
+
+    let mut active_owner: HashMap<String, &'static str> = HashMap::new();
+    let mut listed = Vec::new();
+    for (scope, is_override, layer_label, root, records) in layers {
+        for directory in extension_subdirectories(&root) {
+            let fallback_name = directory
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| directory.display().to_string());
+            let manifest_path = directory.join("extension.toml");
+            let (name, version, manifest_error, trusted) = match fs::read_to_string(&manifest_path)
+            {
+                Ok(manifest_text) => match manifest::parse(&manifest_text) {
+                    Ok(parsed) => {
+                        let trusted = if scope == InstallScope::Project {
+                            let hash = match &parsed.entry {
+                                None => Some(source_hash(&manifest_text, "")),
+                                Some(entry) => {
+                                    let entry_path = directory.join(entry);
+                                    fs::read_to_string(&entry_path).ok().map(|entry_source| {
+                                        source_hash(&manifest_text, &entry_source)
+                                    })
+                                }
+                            };
+                            let entry_trusted = hash.is_some_and(|hash| {
+                                trust_map
+                                    .get(&parsed.name)
+                                    .is_some_and(|stored| stored == &hash)
+                            });
+                            Some(entry_trusted)
+                        } else {
+                            None
+                        };
+                        (parsed.name, Some(parsed.version), None, trusted)
+                    }
+                    Err(error) => (
+                        fallback_name.clone(),
+                        None,
+                        Some(error.to_string()),
+                        (scope == InstallScope::Project).then_some(false),
+                    ),
+                },
+                Err(error) => (
+                    fallback_name.clone(),
+                    None,
+                    Some(error.to_string()),
+                    (scope == InstallScope::Project).then_some(false),
+                ),
+            };
+            let shadowed_by = if manifest_error.is_none() {
+                if let Some(winner) = active_owner.get(&name) {
+                    Some((*winner).to_owned())
+                } else {
+                    active_owner.insert(name.clone(), layer_label);
+                    None
+                }
+            } else {
+                None
+            };
+            let provenance = records.and_then(|map| {
+                map.get(&name)
+                    .or_else(|| map.get(&fallback_name))
+                    .cloned()
+            });
+            listed.push(ListedExtension {
+                name,
+                version,
+                scope,
+                is_override,
+                shadowed_by,
+                directory,
+                provenance,
+                trusted,
+                manifest_error,
+            });
+        }
+    }
+    listed.sort_by(|left, right| {
+        left.scope
+            .cmp(&right.scope)
+            .then(left.is_override.cmp(&right.is_override).reverse())
+            .then(left.name.cmp(&right.name))
+    });
+    listed
+}
+
+fn extension_subdirectories(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut directories: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| {
+            path.is_dir()
+                && !path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+        })
+        .collect();
+    directories.sort();
+    directories
+}

@@ -1,7 +1,7 @@
 use rust_i18n::t;
 
 use super::{
-    orm::{CredentialRow, HostIdentityRow},
+    orm::{CredentialKindRow, CredentialRow, CredentialScopeRow, HostIdentityRow},
     types::{Credential, LoginTokens, Secret},
 };
 use crate::{
@@ -75,17 +75,36 @@ impl CredentialStore {
         else {
             return Ok(None);
         };
-        let rows = CredentialRow::filter_by_provider_id(provider_id.to_owned())
+        let rows = CredentialRow::filter_by_provider_id_and_auth_method(
+            provider_id.to_owned(),
+            auth_method.to_owned(),
+        )
+        .exec(&mut db)
+        .await
+        .map_err(failure::<CredentialError>(
+            self.database.path(),
+            t!(CREDENTIAL_READ),
+        ))?;
+        let Some(row) = rows.into_iter().next() else {
+            return Ok(None);
+        };
+        let scopes = if row.kind == CredentialKindRow::Login {
+            let mut scope_rows = CredentialScopeRow::filter_by_provider_id_and_auth_method(
+                provider_id.to_owned(),
+                auth_method.to_owned(),
+            )
             .exec(&mut db)
             .await
             .map_err(failure::<CredentialError>(
                 self.database.path(),
                 t!(CREDENTIAL_READ),
             ))?;
-        Ok(rows
-            .into_iter()
-            .find(|row| row.auth_method == auth_method)
-            .and_then(credential_from_row))
+            scope_rows.sort_by_key(|scope| scope.position);
+            scope_rows.into_iter().map(|scope| scope.scope).collect()
+        } else {
+            Vec::new()
+        };
+        Ok(credential_from_row(row, scopes))
     }
 
     pub async fn put(
@@ -100,22 +119,55 @@ impl CredentialStore {
             .writable()
             .await
             .map_err(CredentialError::Database)?;
-        let row = row_from_credential(provider_id, auth_method, credential, now);
+        let (row, scopes) = row_from_credential(provider_id, auth_method, credential, now);
+        let mut tx = db.transaction().await.map_err(failure::<CredentialError>(
+            self.database.path(),
+            t!(CREDENTIAL_WRITE),
+        ))?;
         CredentialRow::upsert_by_provider_id_and_auth_method(
             provider_id.to_owned(),
             auth_method.to_owned(),
         )
+        .kind(row.kind)
         .api_key(row.api_key)
         .access_token(row.access_token)
         .refresh_token(row.refresh_token)
         .id_token(row.id_token)
         .client_id(row.client_id)
         .expires_at_ms(row.expires_at_ms)
-        .scopes(row.scopes)
         .updated_at_ms(now)
-        .exec(&mut db)
+        .exec(&mut tx)
         .await
         .map_err(failure::<CredentialError>(
+            self.database.path(),
+            t!(CREDENTIAL_WRITE),
+        ))?;
+        CredentialScopeRow::filter_by_provider_id_and_auth_method(
+            provider_id.to_owned(),
+            auth_method.to_owned(),
+        )
+        .delete()
+        .exec(&mut tx)
+        .await
+        .map_err(failure::<CredentialError>(
+            self.database.path(),
+            t!(CREDENTIAL_WRITE),
+        ))?;
+        for (position, scope) in scopes.into_iter().enumerate() {
+            toasty::create!(CredentialScopeRow {
+                provider_id: provider_id.to_owned(),
+                auth_method: auth_method.to_owned(),
+                position: position as i64,
+                scope,
+            })
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<CredentialError>(
+                self.database.path(),
+                t!(CREDENTIAL_WRITE),
+            ))?;
+        }
+        tx.commit().await.map_err(failure::<CredentialError>(
             self.database.path(),
             t!(CREDENTIAL_WRITE),
         ))?;
@@ -136,14 +188,69 @@ impl CredentialStore {
         else {
             return Ok(());
         };
+        let mut tx = db.transaction().await.map_err(failure::<CredentialError>(
+            self.database.path(),
+            t!(CREDENTIAL_DELETE),
+        ))?;
+        CredentialScopeRow::filter_by_provider_id_and_auth_method(
+            provider_id.to_owned(),
+            auth_method.to_owned(),
+        )
+        .delete()
+        .exec(&mut tx)
+        .await
+        .map_err(failure::<CredentialError>(
+            self.database.path(),
+            t!(CREDENTIAL_DELETE),
+        ))?;
         CredentialRow::filter_by_provider_id_and_auth_method(
             provider_id.to_owned(),
             auth_method.to_owned(),
         )
         .delete()
-        .exec(&mut db)
+        .exec(&mut tx)
         .await
         .map_err(failure::<CredentialError>(
+            self.database.path(),
+            t!(CREDENTIAL_DELETE),
+        ))?;
+        tx.commit().await.map_err(failure::<CredentialError>(
+            self.database.path(),
+            t!(CREDENTIAL_DELETE),
+        ))?;
+        Ok(())
+    }
+
+    pub async fn clear_all(&self) -> Result<(), CredentialError> {
+        let Some(mut db) = self
+            .database
+            .existing()
+            .await
+            .map_err(CredentialError::Database)?
+        else {
+            return Ok(());
+        };
+        let mut tx = db.transaction().await.map_err(failure::<CredentialError>(
+            self.database.path(),
+            t!(CREDENTIAL_DELETE),
+        ))?;
+        CredentialScopeRow::all()
+            .delete()
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<CredentialError>(
+                self.database.path(),
+                t!(CREDENTIAL_DELETE),
+            ))?;
+        CredentialRow::all()
+            .delete()
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<CredentialError>(
+                self.database.path(),
+                t!(CREDENTIAL_DELETE),
+            ))?;
+        tx.commit().await.map_err(failure::<CredentialError>(
             self.database.path(),
             t!(CREDENTIAL_DELETE),
         ))?;
@@ -188,25 +295,21 @@ impl CredentialStore {
     }
 }
 
-fn credential_from_row(row: CredentialRow) -> Option<Credential> {
-    if let Some(api_key) = row.api_key {
-        return Some(Credential::ApiKey {
+fn credential_from_row(row: CredentialRow, scopes: Vec<String>) -> Option<Credential> {
+    match row.kind {
+        CredentialKindRow::None => Some(Credential::None),
+        CredentialKindRow::ApiKey => row.api_key.map(|api_key| Credential::ApiKey {
             api_key: Secret::new(api_key),
-        });
+        }),
+        CredentialKindRow::Login => Some(Credential::Login(LoginTokens {
+            access_token: Secret::new(row.access_token?),
+            refresh_token: Secret::new(row.refresh_token?),
+            id_token: row.id_token.unwrap_or_default(),
+            client_id: row.client_id.unwrap_or_default(),
+            expires_at_ms: row.expires_at_ms.unwrap_or(TimestampMs(0)),
+            scopes,
+        })),
     }
-    let access_token = row.access_token?;
-    let refresh_token = row.refresh_token?;
-    Some(Credential::Login(LoginTokens {
-        access_token: Secret::new(access_token),
-        refresh_token: Secret::new(refresh_token),
-        id_token: row.id_token.unwrap_or_default(),
-        client_id: row.client_id.unwrap_or_default(),
-        expires_at_ms: row.expires_at_ms.unwrap_or(TimestampMs(0)),
-        scopes: row
-            .scopes
-            .map(|text| text.split_whitespace().map(str::to_owned).collect())
-            .unwrap_or_default(),
-    }))
 }
 
 fn row_from_credential(
@@ -214,30 +317,35 @@ fn row_from_credential(
     auth_method: &str,
     credential: &Credential,
     now: TimestampMs,
-) -> CredentialRow {
+) -> (CredentialRow, Vec<String>) {
     let mut row = CredentialRow {
         provider_id: provider_id.to_owned(),
         auth_method: auth_method.to_owned(),
+        kind: CredentialKindRow::None,
         api_key: None,
         access_token: None,
         refresh_token: None,
         id_token: None,
         client_id: None,
         expires_at_ms: None,
-        scopes: None,
         updated_at_ms: now,
     };
+    let mut scopes = Vec::new();
     match credential {
         Credential::None => {}
-        Credential::ApiKey { api_key } => row.api_key = Some(api_key.expose().to_owned()),
+        Credential::ApiKey { api_key } => {
+            row.kind = CredentialKindRow::ApiKey;
+            row.api_key = Some(api_key.expose().to_owned());
+        }
         Credential::Login(tokens) => {
+            row.kind = CredentialKindRow::Login;
             row.access_token = Some(tokens.access_token.expose().to_owned());
             row.refresh_token = Some(tokens.refresh_token.expose().to_owned());
             row.id_token = Some(tokens.id_token.clone());
             row.client_id = Some(tokens.client_id.clone());
             row.expires_at_ms = Some(tokens.expires_at_ms);
-            row.scopes = Some(tokens.scopes.join(" "));
+            scopes = tokens.scopes.clone();
         }
     }
-    row
+    (row, scopes)
 }

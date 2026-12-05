@@ -1,0 +1,180 @@
+use std::sync::{Arc, atomic::Ordering};
+
+use crate::{
+    agents::ChildSpawner,
+    entry_tree::{EntryKind, text_payload},
+    research::{
+        PassageId, ResearchLaunch, ResearchListing, ResearchOutcome, ResearchRunRequest,
+        ResearchUsageRecorder, RetainedPassage,
+    },
+    session_events::{ResearchRunId, WorkflowRunId},
+    store::TimestampMs,
+    workflows::{WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsError},
+};
+
+use super::{
+    engine::SessionEngine,
+    error::TurnLoopError,
+    subtask::{self, SubtaskOutcome, SubtaskRequest},
+    tool_wiring::SessionResearchUsageRecorder,
+};
+
+pub(super) async fn request_subtask(
+    engine: &SessionEngine,
+    request: SubtaskRequest,
+    now: TimestampMs,
+) -> Result<SubtaskOutcome, TurnLoopError> {
+    if engine.turn_active.load(Ordering::Relaxed) {
+        subtask::park(engine, request);
+        return Ok(SubtaskOutcome::Pending);
+    }
+    subtask::run(engine, &request, now).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn run_workflow(
+    engine: &SessionEngine,
+    name: &str,
+    origin: WorkflowOrigin,
+    script: &str,
+    arguments: serde_json::Value,
+    budget_tokens: Option<u64>,
+    resume: Option<WorkflowRunId>,
+    now: TimestampMs,
+) -> Result<WorkflowOutcome, TurnLoopError> {
+    let unavailable = || {
+        TurnLoopError::Workflows(WorkflowsError::Script {
+            detail: "delegation is unavailable in this session".to_owned(),
+        })
+    };
+    let Some(children) = &engine.children else {
+        return Err(unavailable());
+    };
+    let Some(factory) = &engine.provider_factory else {
+        return Err(unavailable());
+    };
+    let call_entry = match engine
+        .entry_tree
+        .active_leaf()
+        .await
+        .map_err(TurnLoopError::EntryTree)?
+    {
+        Some(leaf) => leaf,
+        None => {
+            let entry = engine
+                .entry_tree
+                .append(
+                    EntryKind::UserMessage,
+                    &text_payload(&format!("/workflow {name}")).map_err(TurnLoopError::EntryTree)?,
+                    now,
+                )
+                .await
+                .map_err(TurnLoopError::EntryTree)?;
+            engine.context_cache.push_entry(entry.clone());
+            entry.ordinal
+        }
+    };
+    crate::workflows::run(WorkflowRun {
+        run_id: resume,
+        name: name.to_owned(),
+        origin,
+        script: script.to_owned(),
+        arguments,
+        backend: None,
+        budget_tokens,
+        approver: engine.approval.approver(),
+        call_entry,
+        spawner: Arc::clone(children) as Arc<dyn ChildSpawner>,
+        configuration: engine.configuration.clone(),
+        catalog: engine.catalog.clone(),
+        providers: factory.providers().clone(),
+        database: engine.database.clone(),
+        events: Arc::clone(&engine.events),
+        interrupt: engine.interrupt_signal.flag(),
+        now,
+    })
+    .await
+    .map_err(TurnLoopError::Workflows)
+}
+
+pub(super) async fn run_research(
+    engine: &SessionEngine,
+    mut launch: ResearchLaunch,
+    now: TimestampMs,
+) -> Result<ResearchOutcome, TurnLoopError> {
+    let call_entry = match engine
+        .entry_tree
+        .active_leaf()
+        .await
+        .map_err(TurnLoopError::EntryTree)?
+    {
+        Some(leaf) => leaf,
+        None => {
+            let prompt_line = launch
+                .question
+                .as_deref()
+                .map(|q| format!("/research {q}"))
+                .or_else(|| {
+                    launch
+                        .resume
+                        .as_ref()
+                        .map(|id| format!("/research resume {}", id.as_str()))
+                })
+                .unwrap_or_else(|| "/research".to_owned());
+            let entry = engine
+                .entry_tree
+                .append(
+                    EntryKind::UserMessage,
+                    &text_payload(&prompt_line).map_err(TurnLoopError::EntryTree)?,
+                    now,
+                )
+                .await
+                .map_err(TurnLoopError::EntryTree)?;
+            engine.context_cache.push_entry(entry.clone());
+            entry.ordinal
+        }
+    };
+    if launch.parent_session_id.is_none() {
+        launch.parent_session_id = Some(engine.database.id().clone());
+    }
+    let model = engine
+        .model
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let usage_recorder: Arc<dyn ResearchUsageRecorder> =
+        Arc::new(SessionResearchUsageRecorder::new(engine.usage.clone()));
+    crate::research::run(ResearchRunRequest {
+        workspace_root: engine.workspace_root.clone(),
+        launch,
+        provider: Arc::clone(&engine.provider),
+        model,
+        thinking: engine.thinking_value(),
+        provider_factory: engine.provider_factory.clone(),
+        configuration: engine.configuration.clone(),
+        tools: Arc::clone(&engine.research_tools),
+        approver: engine.approval.approver(),
+        call_entry,
+        output: &engine.output_recorder,
+        events: Arc::clone(&engine.events),
+        usage_recorder: Some(usage_recorder),
+        interrupt: engine.interrupt_signal.flag(),
+        now,
+    })
+    .await
+    .map_err(TurnLoopError::Research)
+}
+
+pub(super) async fn list_research_runs(engine: &SessionEngine) -> Vec<ResearchListing> {
+    crate::research::list_research_runs(&engine.workspace_root).await
+}
+
+pub(super) async fn read_research_passage(
+    engine: &SessionEngine,
+    run_id: &ResearchRunId,
+    passage_id: &PassageId,
+) -> Result<RetainedPassage, TurnLoopError> {
+    crate::research::read_retained_passage(&engine.workspace_root, run_id, passage_id)
+        .await
+        .map_err(TurnLoopError::Research)
+}

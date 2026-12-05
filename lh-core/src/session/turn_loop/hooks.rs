@@ -47,7 +47,6 @@ pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
     if engine.child_prompt.is_some() {
         return;
     }
-    #[cfg(feature = "sandbox")]
     engine.sandbox.begin_turn().await;
     for extension in &engine.extensions.extensions {
         let Some(scripted) = &extension.scripted else {
@@ -72,7 +71,6 @@ pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize) {
     if engine.child_prompt.is_some() {
         return;
     }
-    #[cfg(feature = "sandbox")]
     engine.sandbox.end_turn().await;
     for extension in &engine.extensions.extensions {
         let Some(scripted) = &extension.scripted else {
@@ -165,7 +163,6 @@ pub(super) async fn interrupted(engine: &SessionEngine) {
     if engine.child_prompt.is_some() {
         return;
     }
-    #[cfg(feature = "sandbox")]
     engine.sandbox.stop().await;
     if let Some(children) = &engine.children {
         children.terminate_all(now).await;
@@ -178,7 +175,6 @@ pub(super) async fn session_end(engine: &SessionEngine) {
     if engine.child_prompt.is_some() {
         return;
     }
-    #[cfg(feature = "sandbox")]
     engine.sandbox.stop().await;
     if let Some(children) = &engine.children {
         children.terminate_all(now).await;
@@ -198,7 +194,9 @@ pub(super) async fn session_end(engine: &SessionEngine) {
             )
             .await;
         }
-        scripted.runtime.close().await;
+        if engine.owns_extensions {
+            scripted.runtime.close().await;
+        }
     }
 }
 

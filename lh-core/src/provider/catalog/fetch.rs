@@ -50,17 +50,11 @@ impl CatalogFetcher {
             ProviderError::catalog(&provider, format!("unknown catalog reader {reader_name}"))
         })?;
 
-        let http = self.http.clone();
-        let request_url = url.clone();
-        let outcome = tokio::task::spawn_blocking(move || {
-            let mut request = HttpRequest::get(request_url);
-            for (name, value) in auth_headers {
-                request = request.with_header(&name, &value);
-            }
-            http.send(&request)
-        })
-        .await
-        .map_err(|error| ProviderError::catalog(&provider, error.to_string()))?;
+        let mut request = HttpRequest::get(url.clone());
+        for (name, value) in auth_headers {
+            request = request.with_header(&name, &value);
+        }
+        let outcome = self.http.send(&request).await;
 
         match outcome {
             Ok(response) if response.status < 400 => {

@@ -23,12 +23,9 @@ impl ReleaseVariant {
 }
 
 pub fn current_variant() -> ReleaseVariant {
-    #[cfg(feature = "bundled")]
-    {
+    if cfg!(feature = "bundled") {
         ReleaseVariant::Bundled
-    }
-    #[cfg(not(feature = "bundled"))]
-    {
+    } else {
         ReleaseVariant::Slim
     }
 }

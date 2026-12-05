@@ -198,7 +198,7 @@ fn build_archive(payload: &[u8], _temp_dir: &Path) -> Vec<u8> {
         builder.append_data(&mut header, "lh", payload).unwrap();
         builder.finish().unwrap();
     }
-    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     encoder.write_all(&tar_bytes).unwrap();
     encoder.finish().unwrap()
 }

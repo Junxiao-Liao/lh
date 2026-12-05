@@ -16,7 +16,7 @@ mod subagent_tool;
 mod subtask_report;
 
 pub use backend::{BUILTIN_BACKEND, BackendName, BackendResolutionError, DelegationBackend, ResolvedTarget, default_backend_name, resolve_backend, resolve_named_backend, resolve_target};
-pub use catalog::{CatalogEntry, DelegationCatalog, OtherBackendSummary, all_catalog_entries, builtin, catalog_entries, parent_catalog};
+pub use catalog::{AgentDefinition, CatalogEntry, DelegationCatalog, OtherBackendSummary, all_catalog_entries, builtin, catalog_entries, parent_catalog};
 pub use child_spawner::{ChildCompletion, ChildRunResult, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner};
 pub use error::AgentsError;
 pub use external::{ExternalEntry, all_external_entries};

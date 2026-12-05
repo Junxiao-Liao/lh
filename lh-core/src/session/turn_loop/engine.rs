@@ -1,36 +1,40 @@
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex, RwLock, atomic::AtomicBool},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
 
 use crate::{
-    tools::tasks::TaskRegistry,
     configuration::SharedConfiguration,
     entry_tree::EntryTree,
-    extensions::{ExtensionManagerTool, LoadedExtensions, TrustDecider, capability::ExtensionTool},
+    extensions::{ExtensionManagerTool, LoadedExtensions, TrustDecider},
     input_admission::InputAdmission,
     project_memory::ProjectMemory,
-    provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, Usage},
-    research::ResearchUsageRecorder,
-    session::{
-        ChildAssembly, ChildDatabaseOpener, ChildRegistry, RequestUsages, Session,
-        SessionOwnership,
-    },
+    provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, ToolDefinition},
+    session::{ChildDatabaseOpener, ChildRegistry, RequestUsages, Session, SessionOwnership},
     session_debug_log::SessionDebugLog,
-    session_events::{EventSink, SessionEvent},
+    session_events::EventSink,
     session_plan::{PlanWriter, SessionPlan},
-    skills::{SkillTool, discover as discover_skills},
     store::SessionDatabase,
     tools::{
-        Answerer, ApprovalGate, AskTool, BashExecutor, BashTool, EditSnapshots, EditTool,
-        FileAccess, FullReads, MemoryTool, OutputFiles, OutputRecorder, PathWriteLocks, PlanTool,
-        ProjectGrantStore, QuestionAsker, ReadTool, Reviewer, ToolPolicy, ToolRegistry, WriteTool,
+        Answerer, ApprovalGate, OutputFiles, OutputRecorder, PathWriteLocks, ProjectGrantStore,
+        QuestionAsker, Reviewer, ToolPolicy, ToolRegistry, tasks::TaskRegistry,
     },
 };
-#[cfg(not(feature = "sandbox"))]
-use crate::tools::{HostBashExecutor, HostFileAccess};
 
-use super::{context::LiveContexts, plan_updates::PlanUpdates};
+use super::{
+    context::LiveContexts,
+    execution_backend::{SandboxHandle, build_child_assembly, build_execution_backend},
+    interrupt::InterruptSignal,
+    plan_updates::PlanUpdates,
+    request_assembly::SessionContextCache,
+    tool_wiring::{
+        register_delegation_tools, register_extension_tools, register_primary_tools,
+        register_research_tool, register_workspace_tools,
+    },
+};
 
 pub struct ExtensionRequest {
     pub home: PathBuf,
@@ -81,18 +85,20 @@ pub struct SessionEngine {
     pub(super) ownership: Arc<SessionOwnership>,
     pub(super) provider: Arc<dyn Provider>,
     pub(super) model: Arc<RwLock<String>>,
-    pub(super) thinking: f64,
+    pub(super) thinking: AtomicU64,
     pub(super) tools: ToolRegistry,
+    pub(super) tool_definitions: Arc<Vec<ToolDefinition>>,
     pub(super) research_tools: Arc<ToolRegistry>,
     pub(super) tasks: Arc<TaskRegistry>,
     pub(super) approval: Arc<ApprovalGate>,
     pub(super) events: Arc<dyn EventSink>,
-    pub(super) interrupt_state: Arc<AtomicBool>,
+    pub(super) interrupt_signal: Arc<InterruptSignal>,
     pub(super) turn_active: Arc<AtomicBool>,
     pub(super) pending_compaction: Arc<Mutex<Option<Option<String>>>>,
     pub(super) pending_subtask: Arc<Mutex<Option<super::subtask::SubtaskRequest>>>,
     pub(super) provider_factory: Option<ProviderFactory>,
-    pub(super) extensions: LoadedExtensions,
+    pub(super) extensions: Arc<LoadedExtensions>,
+    pub(super) owns_extensions: bool,
     pub(super) configuration: SharedConfiguration,
     pub(super) children: Option<Arc<ChildRegistry>>,
     pub(super) child_prompt: Option<String>,
@@ -103,11 +109,19 @@ pub struct SessionEngine {
     pub(super) session_id: String,
     pub(super) debug_log: Arc<SessionDebugLog>,
     pub(super) session_started: AtomicBool,
-    #[cfg(feature = "sandbox")]
-    pub(super) sandbox: Arc<crate::sandbox::SessionSandbox>,
+    pub(super) context_cache: SessionContextCache,
+    pub(super) sandbox: SandboxHandle,
 }
 
 impl SessionEngine {
+    pub(super) fn thinking_value(&self) -> f64 {
+        f64::from_bits(self.thinking.load(Ordering::Relaxed))
+    }
+
+    pub(super) fn set_thinking_value(&self, value: f64) {
+        self.thinking.store(value.to_bits(), Ordering::Relaxed);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn assemble(
         workspace_root: PathBuf,
@@ -115,7 +129,8 @@ impl SessionEngine {
         ownership: Arc<SessionOwnership>,
         capabilities: SessionCapabilities,
         project_grants: ProjectGrantStore,
-        extensions: LoadedExtensions,
+        extensions: Arc<LoadedExtensions>,
+        owns_extensions: bool,
         extension_credentials: Option<CredentialStore>,
         extension_manager: Option<Arc<ExtensionManagerTool>>,
         interrupt_state: Arc<AtomicBool>,
@@ -128,6 +143,7 @@ impl SessionEngine {
             capabilities,
             project_grants,
             extensions,
+            owns_extensions,
             extension_credentials,
             extension_manager,
             interrupt_state,
@@ -144,7 +160,8 @@ impl SessionEngine {
         ownership: Arc<SessionOwnership>,
         capabilities: SessionCapabilities,
         project_grants: ProjectGrantStore,
-        extensions: LoadedExtensions,
+        extensions: Arc<LoadedExtensions>,
+        owns_extensions: bool,
         extension_credentials: Option<CredentialStore>,
         extension_manager: Option<Arc<ExtensionManagerTool>>,
         interrupt_state: Arc<AtomicBool>,
@@ -158,6 +175,7 @@ impl SessionEngine {
             capabilities,
             project_grants,
             extensions,
+            owns_extensions,
             extension_credentials,
             extension_manager,
             interrupt_state,
@@ -174,7 +192,7 @@ impl SessionEngine {
         ownership: Arc<SessionOwnership>,
         capabilities: SessionCapabilities,
         project_grants: ProjectGrantStore,
-        extensions: LoadedExtensions,
+        extensions: Arc<LoadedExtensions>,
         interrupt_state: Arc<AtomicBool>,
         child: ChildContext,
     ) -> Self {
@@ -186,6 +204,7 @@ impl SessionEngine {
             capabilities,
             project_grants,
             extensions,
+            false,
             None,
             None,
             interrupt_state,
@@ -202,7 +221,8 @@ impl SessionEngine {
         ownership: Arc<SessionOwnership>,
         capabilities: SessionCapabilities,
         project_grants: ProjectGrantStore,
-        extensions: LoadedExtensions,
+        extensions: Arc<LoadedExtensions>,
+        owns_extensions: bool,
         extension_credentials: Option<CredentialStore>,
         extension_manager: Option<Arc<ExtensionManagerTool>>,
         interrupt_state: Arc<AtomicBool>,
@@ -235,185 +255,92 @@ impl SessionEngine {
             Arc::new(PlanUpdates::new(plan.clone(), Arc::clone(&events)));
         let memory = ProjectMemory::new(&workspace_root);
         if child.is_none() {
-            tools.register(Arc::new(PlanTool::new(Arc::clone(&plan_writer))));
-            tools.register(Arc::new(AskTool::new(Arc::clone(&asker))));
-            tools.register(Arc::new(MemoryTool::new(
-                memory.clone(),
+            register_primary_tools(
+                &mut tools,
                 &workspace_root,
+                current_dir.as_ref(),
+                extension_home.as_ref(),
                 &session_id,
-            )));
-            tools.register(Arc::new(SkillTool::new(
-                workspace_root.clone(),
-                current_dir.clone(),
-                extension_home.clone(),
-            )));
-            if let Some(manager) = extension_manager {
-                tools.register(manager);
-            }
-            for diagnostic in discover_skills(
-                &workspace_root,
-                current_dir.as_deref(),
-                extension_home.as_deref(),
-            )
-            .diagnostics
-            {
-                events.emit(SessionEvent::SystemNotice {
-                    message: format!("{}: {}", diagnostic.path.display(), diagnostic.detail),
-                });
-            }
+                &plan_writer,
+                &asker,
+                &memory,
+                extension_manager,
+                &events,
+            );
         }
-        let allowed = |name: &str| match &child {
-            Some(child) => child.allowed_tools.contains(&name),
-            None => true,
-        };
-        let full_reads = FullReads::new();
         let write_locks = PathWriteLocks::new();
-        let snapshots = EditSnapshots::new();
-        #[cfg(feature = "sandbox")]
-        let (bash_executor, file_access, sandbox) = {
-            use crate::{
-                project_state::sandbox_cache_directory,
-                sandbox::{GuestBashExecutor, GuestFileAccess, SessionSandbox},
-                tools::SessionGrants,
-            };
-            let supervisor = match &child {
-                Some(child) => Arc::clone(&child.sandbox),
-                None => {
-                    let grants = Arc::new(super::sandbox_grants::SandboxGrantReader::new(
-                        SessionGrants::new(&database),
-                        project_grants.clone(),
-                        workspace_root.clone(),
-                    ));
-                    let home = std::env::var_os("HOME")
-                        .map(PathBuf::from)
-                        .unwrap_or_else(|| workspace_root.clone());
-                    Arc::new(
-                        SessionSandbox::new(
-                            workspace_root.clone(),
-                            session_id.clone(),
-                            sandbox_cache_directory(&home),
-                            configuration.clone(),
-                            grants,
-                        )
-                        .with_debug_log(Arc::clone(&debug_log)),
-                    )
-                }
-            };
-            (
-                Arc::new(GuestBashExecutor::new(supervisor.clone())) as Arc<dyn BashExecutor>,
-                Arc::new(GuestFileAccess::new(supervisor.clone())) as Arc<dyn FileAccess>,
-                supervisor,
-            )
-        };
-        #[cfg(not(feature = "sandbox"))]
-        let (bash_executor, file_access) = (
-            Arc::new(HostBashExecutor) as Arc<dyn BashExecutor>,
-            Arc::new(HostFileAccess) as Arc<dyn FileAccess>,
+        let backend = build_execution_backend(
+            &workspace_root,
+            &session_id,
+            &database,
+            &project_grants,
+            &configuration,
+            &debug_log,
+            child.as_ref(),
         );
         let tasks = Arc::new(
             TaskRegistry::new(
                 &database,
                 &workspace_root,
                 &session_id,
-                bash_executor,
+                backend.bash_executor,
                 Arc::clone(&events),
                 configuration.clone(),
             )
             .with_debug_log(Arc::clone(&debug_log)),
         );
-        if allowed("bash") {
-            tools.register(Arc::new(BashTool::new(&workspace_root, Arc::clone(&tasks))));
-        }
-        if allowed("read") {
-            tools.register(Arc::new(ReadTool::new(
-                &workspace_root,
-                &session_id,
-                configuration.clone(),
-                full_reads.clone(),
-                snapshots.clone(),
-                file_access.clone(),
-            )));
-        }
-        if allowed("edit") {
-            tools.register(Arc::new(
-                EditTool::new(
-                    &workspace_root,
-                    &session_id,
-                    configuration.clone(),
-                    full_reads.clone(),
-                    write_locks.clone(),
-                    snapshots.clone(),
-                    apply_provider.unwrap_or_else(|| Arc::clone(&provider)),
-                    apply_model.unwrap_or_else(|| model.clone()),
-                    file_access.clone(),
-                )
-                .with_thinking(thinking)
-                .with_debug_log(Arc::clone(&debug_log)),
-            ));
-        }
-        if allowed("write") {
-            tools.register(Arc::new(WriteTool::new(
-                &workspace_root,
-                &session_id,
-                full_reads,
-                write_locks.clone(),
-                snapshots,
-                file_access,
-            )));
-        }
-        for extension in &extensions.extensions {
-            if let Some(scripted) = &extension.scripted {
-                for tool in &scripted.tools {
-                    tools.register(Arc::new(ExtensionTool::new(
-                        extension.name.clone(),
-                        Arc::clone(&scripted.runtime),
-                        tool.clone(),
-                        scripted.declared.clone(),
-                        extension.config_keys.clone(),
-                        extension.secrets.clone(),
-                        workspace_root.clone(),
-                        session_id.clone(),
-                        write_locks.clone(),
-                        Some(configuration.clone()),
-                        extension_credentials.clone(),
-                    )));
-                }
-            }
-        }
-        for error in &extensions.errors {
-            events.emit(SessionEvent::SystemNotice {
-                message: error.to_string(),
-            });
-        }
-        let approval = {
-            let gate = ApprovalGate::new(&workspace_root, &database, project_grants.clone())
+        register_workspace_tools(
+            &mut tools,
+            child.as_ref(),
+            &workspace_root,
+            &session_id,
+            &configuration,
+            &tasks,
+            &backend.file_access,
+            &write_locks,
+            &provider,
+            &model,
+            apply_provider,
+            apply_model,
+            thinking,
+            &debug_log,
+        );
+        register_extension_tools(
+            &mut tools,
+            &extensions,
+            &workspace_root,
+            &session_id,
+            &write_locks,
+            &configuration,
+            extension_credentials.as_ref(),
+            &events,
+        );
+        let approval = Arc::new(
+            ApprovalGate::new(&workspace_root, &database, project_grants.clone())
                 .with_reviewer(Arc::clone(&reviewer))
                 .with_answerer(Arc::clone(&answerer))
                 .with_configuration(configuration.clone())
                 .with_debug_log(Arc::clone(&debug_log))
-                .with_policy(policy);
-            Arc::new(gate)
-        };
+                .with_policy(policy),
+        );
         let children = match (&child, &provider_factory, child_opener) {
             (None, Some(factory), Some(opener)) => {
-                let assembly = ChildAssembly {
-                    workspace_root: workspace_root.clone(),
-                    parent_id: database.id().clone(),
-                    parent_database: database.clone(),
-                    configuration: configuration.clone(),
-                    provider_factory: factory.clone(),
-                    catalog: catalog.clone(),
-                    reviewer: Arc::clone(&reviewer),
-                    answerer: Arc::clone(&answerer),
-                    project_grants: project_grants.clone(),
-                    extensions: extensions.extensions.clone(),
-                    events: Arc::clone(&events),
+                let assembly = build_child_assembly(
+                    &workspace_root,
+                    &database,
+                    &configuration,
+                    factory,
+                    &catalog,
+                    &reviewer,
+                    &answerer,
+                    &project_grants,
+                    &extensions.extensions,
+                    &events,
                     thinking,
                     opener,
-                    parent_gate: Arc::clone(&approval),
-                    #[cfg(feature = "sandbox")]
-                    sandbox: Arc::clone(&sandbox),
-                };
+                    &approval,
+                    &backend.sandbox,
+                );
                 Some(Arc::new(ChildRegistry::with_debug_log(
                     &database,
                     assembly,
@@ -423,41 +350,35 @@ impl SessionEngine {
             _ => None,
         };
         if let (Some(children), Some(factory)) = (&children, &provider_factory) {
-            let spawner = Arc::clone(children) as Arc<dyn crate::agents::ChildSpawner>;
-            tools.register(Arc::new(crate::agents::SubagentTool::new(
-                Arc::clone(&spawner),
-                configuration.clone(),
-                catalog.clone(),
-                factory.providers().clone(),
-            )));
-            tools.register(Arc::new(crate::workflows::WorkflowTool::new(
-                spawner,
-                configuration.clone(),
-                catalog.clone(),
-                factory.providers().clone(),
-                database.clone(),
-                Arc::clone(&events),
-            )));
+            register_delegation_tools(
+                &mut tools,
+                children,
+                factory,
+                &configuration,
+                &catalog,
+                &database,
+                &events,
+            );
         }
         let model_lock = Arc::new(RwLock::new(model));
         let research_tools = Arc::new(tools.clone());
         let usage_store = RequestUsages::new(&database);
         if child.is_none() {
-            let usage_recorder: Arc<dyn ResearchUsageRecorder> =
-                Arc::new(SessionResearchUsageRecorder::new(usage_store.clone()));
-            tools.register(Arc::new(crate::research::ResearchTool::new(
-                workspace_root.clone(),
-                database.id().clone(),
-                Arc::clone(&provider),
-                Arc::clone(&model_lock),
+            register_research_tool(
+                &mut tools,
+                &workspace_root,
+                &database,
+                &provider,
+                &model_lock,
                 thinking,
-                provider_factory.clone(),
-                configuration.clone(),
-                Arc::clone(&research_tools),
-                Arc::clone(&events),
-                Some(usage_recorder),
-            )));
+                provider_factory.as_ref(),
+                &configuration,
+                &research_tools,
+                &events,
+                &usage_store,
+            );
         }
+        let tool_definitions = Arc::new(tools.definitions());
         Self {
             session: Session::new(&database),
             database: database.clone(),
@@ -475,17 +396,19 @@ impl SessionEngine {
             ownership,
             provider,
             model: model_lock,
-            thinking,
+            thinking: AtomicU64::new(thinking.to_bits()),
             tools,
+            tool_definitions,
             research_tools,
             tasks,
             events,
-            interrupt_state,
+            interrupt_signal: Arc::new(InterruptSignal::new(interrupt_state)),
             turn_active: Arc::new(AtomicBool::new(false)),
             pending_compaction: Arc::new(Mutex::new(None)),
             pending_subtask: Arc::new(Mutex::new(None)),
             provider_factory,
             extensions,
+            owns_extensions,
             configuration,
             children,
             child_prompt: child.as_ref().map(|child| child.agent_prompt.clone()),
@@ -496,41 +419,8 @@ impl SessionEngine {
             session_id,
             debug_log,
             session_started: AtomicBool::new(false),
-            #[cfg(feature = "sandbox")]
-            sandbox,
+            context_cache: SessionContextCache::new(),
+            sandbox: backend.sandbox,
         }
-    }
-}
-
-pub(super) struct SessionResearchUsageRecorder {
-    usage: RequestUsages,
-}
-
-impl SessionResearchUsageRecorder {
-    pub(super) fn new(usage: RequestUsages) -> Self {
-        Self { usage }
-    }
-}
-
-#[async_trait::async_trait]
-impl ResearchUsageRecorder for SessionResearchUsageRecorder {
-    async fn record(
-        &self,
-        model: &str,
-        usage: Option<Usage>,
-        duration_ms: u64,
-        now: crate::store::TimestampMs,
-    ) {
-        let _ = self
-            .usage
-            .record(
-                crate::session_events::RequestKind::Research,
-                model,
-                None,
-                usage,
-                duration_ms,
-                now,
-            )
-            .await;
     }
 }

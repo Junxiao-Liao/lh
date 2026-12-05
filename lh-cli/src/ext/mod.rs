@@ -1,16 +1,16 @@
-mod cli_parse;
-mod format;
 mod official;
+mod official_catalog;
+mod output;
 mod run;
 pub mod strings;
 
-pub use cli_parse::{CliCommand, CliParseError, HelpTopic, ResumeTarget, parse_args};
-pub use format::{
-    format_copied, format_diff, format_help, format_installed, format_listed, format_removed,
-    format_reverted, format_synced,
-};
 pub use official::{
-    OFFICIAL_EXTENSIONS, OfficialSyncReport, ensure_auto_installed, format_official_sync_summary,
-    install_official, parse_official_spec, reconcile_official_extensions,
+    OfficialSyncReport, ensure_auto_installed, format_official_sync_summary, install_official,
+    parse_official_spec, reconcile_official_extensions,
 };
-pub use run::run_cli_command;
+pub use official_catalog::OFFICIAL_EXTENSIONS;
+pub use output::{
+    format_copied, format_diff, format_installed, format_listed, format_removed, format_reverted,
+    format_synced,
+};
+pub use run::{run_cli_command, try_run_sync_cli_command};

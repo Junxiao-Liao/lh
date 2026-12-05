@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use rust_i18n::t;
-use sha2::{Digest, Sha256};
 
 use crate::cli_ui;
 
@@ -313,20 +312,6 @@ pub fn find_expected_checksum(checksums_text: &str, asset: &str) -> Result<Strin
     Err(UpdateError::ChecksumMissing(asset.to_owned()))
 }
 
-pub fn verify_sha256(bytes: &[u8], expected_hex: &str, asset: &str) -> Result<(), UpdateError> {
-    let digest = Sha256::digest(bytes);
-    let actual = hex_encode(&digest);
-    let expected = expected_hex.to_ascii_lowercase();
-    if actual != expected {
-        return Err(UpdateError::ChecksumMismatch {
-            asset: asset.to_owned(),
-            expected,
-            actual,
-        });
-    }
-    Ok(())
-}
-
 pub fn format_update_outcome(
     outcome: &UpdateOutcome,
     user_data_dir: &Path,
@@ -431,14 +416,4 @@ fn format_first_line_ok(text: &str, styled: bool) -> String {
         Some((first, rest)) => format!("{}\n{rest}", cli_ui::format_ok(first, styled)),
         None => cli_ui::format_ok(text, styled),
     }
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &byte in bytes {
-        out.push(HEX[(byte >> 4) as usize] as char);
-        out.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    out
 }

@@ -2,7 +2,9 @@ use std::{error::Error, fmt, io, path::PathBuf};
 
 use rust_i18n::t;
 
-use super::strings::{CREATE_DIRECTORY, DATABASE, INVALID_ID, INVALID_PAYLOAD};
+use super::strings::{
+    CREATE_DIRECTORY, DATABASE, INVALID_ID, INVALID_PAYLOAD, UNSUPPORTED_SCHEMA_VERSION,
+};
 
 #[derive(Debug)]
 pub enum DatabaseError {
@@ -16,6 +18,11 @@ pub enum DatabaseError {
         path: PathBuf,
         operation: String,
         source: toasty::Error,
+    },
+    UnsupportedSchemaVersion {
+        path: PathBuf,
+        found: i64,
+        supported: i64,
     },
 }
 
@@ -41,6 +48,20 @@ impl fmt::Display for DatabaseError {
                     path = path.display(),
                     operation = operation.as_str(),
                     source = source
+                )
+            ),
+            Self::UnsupportedSchemaVersion {
+                path,
+                found,
+                supported,
+            } => write!(
+                f,
+                "{}",
+                t!(
+                    UNSUPPORTED_SCHEMA_VERSION,
+                    path = path.display(),
+                    found = found,
+                    supported = supported
                 )
             ),
         }

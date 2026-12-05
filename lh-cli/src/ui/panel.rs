@@ -13,7 +13,7 @@ use super::{
         BOX_VERTICAL, THICK_BOTTOM_LEFT, THICK_BOTTOM_RIGHT, THICK_HORIZONTAL, THICK_TOP_LEFT,
         THICK_TOP_RIGHT, THICK_VERTICAL,
     },
-    screen::truncate_ellipsis,
+    text::truncate_ellipsis,
 };
 use crate::{theme::Theme, transcript::display_width};
 

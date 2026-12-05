@@ -655,7 +655,10 @@ register_tool(
             .connect()
             .unwrap();
         let mut rows = raw
-            .query("SELECT action_kind, outcome, resource FROM approval_decision", ())
+            .query(
+                "SELECT action_kind, outcome, resource, verdict, call_entry FROM approval_decision",
+                (),
+            )
             .await
             .unwrap();
         let mut audit_rows = Vec::new();
@@ -664,6 +667,8 @@ register_tool(
                 row.get::<String>(0).unwrap(),
                 row.get::<String>(1).unwrap(),
                 row.get::<String>(2).unwrap(),
+                row.get::<String>(3).unwrap(),
+                row.get::<i64>(4).unwrap(),
             ));
         }
         drop(raw);
@@ -671,10 +676,15 @@ register_tool(
     });
     let read_audit = audit_rows
         .iter()
-        .find(|(_, _, resource)| resource.ends_with("read-note.txt"))
+        .find(|(_, _, resource, _, _)| resource.ends_with("read-note.txt"))
         .unwrap_or_else(|| panic!("read approval is audited: {audit_rows:?}"));
-    assert_eq!(read_audit.0.as_str(), "path");
+    assert_eq!(read_audit.0.as_str(), "path-read");
     assert_eq!(read_audit.1.as_str(), "allowed");
+    assert_eq!(read_audit.3.as_str(), "static_allow");
+    assert!(
+        read_audit.4 > 0,
+        "read approval links to call_entry: {read_audit:?}"
+    );
 }
 
 #[tokio::test]
@@ -1005,5 +1015,139 @@ fn exec_catalog_endpoint_detection_routes_model_to_responses() {
     assert!(
         paths.iter().any(|path| path.ends_with("/responses")),
         "catalog endpoint detection uses responses: {paths:?}"
+    );
+}
+
+#[test]
+fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
+    let fixture = CoreFixture::new("wire-protocol-config");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Text {
+                text: "global protocol responses".to_owned(),
+            },
+            MockTurnReply::Text {
+                text: "global per-model chat".to_owned(),
+            },
+            MockTurnReply::Text {
+                text: "project per-model responses".to_owned(),
+            },
+        ],
+        "allow",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "");
+    fixture.configure_model("mock/m1");
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let project = lh_core::bootstrap::open_project_database(&fixture.root);
+        let user = lh_core::bootstrap::open_user_database(&fixture.home);
+        let mut writer =
+            lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
+                .await
+                .unwrap();
+        writer
+            .set(
+                "protocol",
+                "responses",
+                lh_core::WriteScope::Global,
+                lh_core::TimestampMs(2),
+            )
+            .await
+            .unwrap();
+    });
+
+    let global_cfg_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "Use global protocol key"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        global_cfg_out.status.success(),
+        "global protocol exec failed: {}",
+        String::from_utf8_lossy(&global_cfg_out.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&global_cfg_out.stdout).unwrap();
+    assert_eq!(parsed["final_text"], "global protocol responses");
+
+    rt.block_on(async {
+        let project = lh_core::bootstrap::open_project_database(&fixture.root);
+        let user = lh_core::bootstrap::open_user_database(&fixture.home);
+        let store = lh_core::bootstrap::open_model_protocol_store(&project, &user);
+        store
+            .set(
+                lh_core::WriteScope::Global,
+                "mock/m1",
+                lh_core::WireProtocol::ChatCompletions,
+                lh_core::TimestampMs(3),
+            )
+            .await
+            .unwrap();
+    });
+
+    let global_model_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "Use global per-model override"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        global_model_out.status.success(),
+        "global per-model override exec failed: {}",
+        String::from_utf8_lossy(&global_model_out.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&global_model_out.stdout).unwrap();
+    assert_eq!(parsed["final_text"], "global per-model chat");
+
+    rt.block_on(async {
+        let project = lh_core::bootstrap::open_project_database(&fixture.root);
+        let user = lh_core::bootstrap::open_user_database(&fixture.home);
+        let store = lh_core::bootstrap::open_model_protocol_store(&project, &user);
+        store
+            .set(
+                lh_core::WriteScope::Project,
+                "mock/m1",
+                lh_core::WireProtocol::Responses,
+                lh_core::TimestampMs(4),
+            )
+            .await
+            .unwrap();
+    });
+
+    let project_model_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "Use project per-model override"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        project_model_out.status.success(),
+        "project per-model override exec failed: {}",
+        String::from_utf8_lossy(&project_model_out.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&project_model_out.stdout).unwrap();
+    assert_eq!(parsed["final_text"], "project per-model responses");
+
+    let paths = server.captured_paths();
+    assert_eq!(
+        paths.len(),
+        3,
+        "expected exactly 3 wire requests: {paths:?}"
+    );
+    assert!(
+        paths[0].ends_with("/responses"),
+        "global protocol=responses routes to /responses: {paths:?}"
+    );
+    assert!(
+        paths[1].ends_with("/chat/completions"),
+        "global model_protocol=chat-completions overrides global protocol: {paths:?}"
+    );
+    assert!(
+        paths[2].ends_with("/responses"),
+        "project model_protocol=responses overrides global model_protocol: {paths:?}"
     );
 }

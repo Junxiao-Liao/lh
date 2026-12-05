@@ -47,6 +47,7 @@ impl SourceKind {
 pub struct DiscoveredExtension {
     pub directory: PathBuf,
     pub manifest: Manifest,
+    pub raw_manifest: String,
     pub source: SourceKind,
 }
 
@@ -121,6 +122,7 @@ fn load_one(directory: PathBuf, source: SourceKind) -> Result<DiscoveredExtensio
     Ok(DiscoveredExtension {
         directory,
         manifest,
+        raw_manifest: text,
         source,
     })
 }

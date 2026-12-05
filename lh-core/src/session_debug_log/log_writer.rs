@@ -1,6 +1,6 @@
 use std::{
-    fs::{self, OpenOptions},
-    io::{self, Write},
+    fs::{self, File, OpenOptions},
+    io::{self, BufWriter, Write},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -26,12 +26,18 @@ use super::{
     strings::WRITE_FAILED,
 };
 
+struct WriterState {
+    dir_created: bool,
+    writer: Option<BufWriter<File>>,
+    current_bytes: u64,
+}
+
 pub struct SessionDebugLog {
     session_id: String,
     output_dir: Option<PathBuf>,
     configuration: Option<SharedConfiguration>,
     fallback_bounds: RotationBounds,
-    write_lock: Mutex<()>,
+    state: Mutex<WriterState>,
     failure_reported: AtomicBool,
 }
 
@@ -51,7 +57,11 @@ impl SessionDebugLog {
                 max_bytes: DEFAULT_MAX_BYTES,
                 max_files: DEFAULT_MAX_FILES,
             },
-            write_lock: Mutex::new(()),
+            state: Mutex::new(WriterState {
+                dir_created: false,
+                writer: None,
+                current_bytes: 0,
+            }),
             failure_reported: AtomicBool::new(false),
         })
     }
@@ -66,7 +76,11 @@ impl SessionDebugLog {
             output_dir: Some(output_dir),
             configuration: None,
             fallback_bounds: bounds,
-            write_lock: Mutex::new(()),
+            state: Mutex::new(WriterState {
+                dir_created: false,
+                writer: None,
+                current_bytes: 0,
+            }),
             failure_reported: AtomicBool::new(false),
         })
     }
@@ -80,7 +94,11 @@ impl SessionDebugLog {
                 max_bytes: DEFAULT_MAX_BYTES,
                 max_files: DEFAULT_MAX_FILES,
             },
-            write_lock: Mutex::new(()),
+            state: Mutex::new(WriterState {
+                dir_created: false,
+                writer: None,
+                current_bytes: 0,
+            }),
             failure_reported: AtomicBool::new(false),
         })
     }
@@ -98,21 +116,23 @@ impl SessionDebugLog {
             return;
         };
         let bounds = self.bounds();
-        let _guard = self
-            .write_lock
+        let mut state = self
+            .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Err(error) = append_line(output_dir, &line, bounds)
-            && !self.failure_reported.swap(true, Ordering::Relaxed)
-        {
-            eprintln!(
-                "{}",
-                t!(
-                    WRITE_FAILED,
-                    path = active_log_path(output_dir).display(),
-                    error = error
-                )
-            );
+        if let Err(error) = append_line(output_dir, &mut state, &line, bounds) {
+            state.writer = None;
+            state.dir_created = false;
+            if !self.failure_reported.swap(true, Ordering::Relaxed) {
+                eprintln!(
+                    "{}",
+                    t!(
+                        WRITE_FAILED,
+                        path = active_log_path(output_dir).display(),
+                        error = error
+                    )
+                );
+            }
         }
     }
 
@@ -124,25 +144,48 @@ impl SessionDebugLog {
     }
 }
 
-fn append_line(output_dir: &Path, line: &str, bounds: RotationBounds) -> io::Result<()> {
-    fs::create_dir_all(output_dir)?;
+fn append_line(
+    output_dir: &Path,
+    state: &mut WriterState,
+    line: &str,
+    bounds: RotationBounds,
+) -> io::Result<()> {
+    if !state.dir_created {
+        fs::create_dir_all(output_dir)?;
+        state.dir_created = true;
+    }
     let active_path = active_log_path(output_dir);
-    let current_bytes = match fs::metadata(&active_path) {
-        Ok(metadata) => metadata.len(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
-        Err(error) => return Err(error),
-    };
-    if needs_rotation(current_bytes, line.len() as u64, bounds) {
+    if state.writer.is_none() {
+        let current_bytes = match fs::metadata(&active_path) {
+            Ok(metadata) => metadata.len(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => 0,
+            Err(error) => return Err(error),
+        };
+        state.current_bytes = current_bytes;
+    }
+    let incoming = line.len() as u64;
+    if needs_rotation(state.current_bytes, incoming, bounds) {
+        if let Some(mut writer) = state.writer.take() {
+            let _ = writer.flush();
+        }
         let indices = existing_rotated_indices(output_dir)?;
         for step in plan_rotation(output_dir, bounds, &indices) {
             apply_step(&step)?;
         }
+        state.current_bytes = 0;
     }
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&active_path)?;
-    file.write_all(line.as_bytes())?;
+    if state.writer.is_none() {
+        let file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&active_path)?;
+        state.writer = Some(BufWriter::new(file));
+    }
+    if let Some(writer) = state.writer.as_mut() {
+        writer.write_all(line.as_bytes())?;
+        writer.flush()?;
+        state.current_bytes = state.current_bytes.saturating_add(incoming);
+    }
     Ok(())
 }
 

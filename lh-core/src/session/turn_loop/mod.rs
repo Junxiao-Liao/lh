@@ -1,12 +1,16 @@
-mod completed_turn;
 mod compaction_pass;
+mod compaction_plan;
+mod completed_turn;
 mod context;
+mod delegation;
 mod engine;
 mod error;
+mod execution_backend;
 mod hooks;
 mod interrupt;
 mod plan_updates;
 mod recovery;
+mod request_assembly;
 mod runner;
 #[cfg(feature = "sandbox")]
 mod sandbox_grants;
@@ -14,9 +18,11 @@ mod side_request;
 mod strings;
 mod submit;
 mod subtask;
+mod tool_wiring;
+mod turn_step;
 
-pub use completed_turn::CompletedTurn;
 pub use compaction_pass::CompactionOutcome;
+pub use completed_turn::CompletedTurn;
 
 pub use engine::{ExtensionRequest, SessionCapabilities};
 pub use error::TurnLoopError;

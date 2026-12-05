@@ -21,7 +21,7 @@ pub async fn load_images(
     match loaded {
         Ok(Ok(bytes)) => vec![ImagePart {
             mime: image.mime.clone(),
-            bytes,
+            bytes: std::sync::Arc::from(bytes),
         }],
         _ => Vec::new(),
     }

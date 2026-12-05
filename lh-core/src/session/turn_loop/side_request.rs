@@ -1,10 +1,8 @@
-use std::sync::{
-    Arc, Mutex,
-    atomic::AtomicBool,
-};
+use std::sync::{Arc, Mutex};
 
 use rust_i18n::t;
 use tokio::sync::mpsc::{self, UnboundedSender};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     entry_tree::EntryOrdinal,
@@ -17,7 +15,7 @@ use crate::{
 use super::{
     engine::SessionEngine,
     error::TurnLoopError,
-    runner::assemble_request,
+    request_assembly::assemble_request,
     strings::SIDE_QUESTION,
 };
 
@@ -33,7 +31,7 @@ pub async fn run(
     engine: &SessionEngine,
     question: &str,
     events: UnboundedSender<ModelStreamEvent>,
-    cancel: Arc<AtomicBool>,
+    cancel: CancellationToken,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<SideAnswer, TurnLoopError> {
     let leaf = engine
@@ -63,7 +61,7 @@ pub async fn run(
                 .read()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clone(),
-            thinking: engine.thinking,
+            thinking: engine.thinking_value(),
             system: if plan.is_empty() {
                 Vec::new()
             } else {
@@ -93,7 +91,7 @@ pub async fn run(
     let start = now();
     let result = engine
         .provider
-        .complete_stream(&request, inner_tx, Arc::clone(&cancel))
+        .complete_stream(&request, inner_tx, cancel)
         .await;
     let duration_ms = now().0.saturating_sub(start.0).max(0) as u64;
     let _ = forwarder.await;

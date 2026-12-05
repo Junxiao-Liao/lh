@@ -12,7 +12,10 @@ use super::{
 };
 use crate::{
     entry_tree::create_in_tx,
-    store::{SessionDatabase, SessionId, TimestampMs, failure},
+    store::{
+        SCHEMA_VERSION, SessionDatabase, SessionId, TimestampMs, failure, read_user_version,
+        set_user_version,
+    },
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,49 +98,59 @@ pub(crate) async fn initialize(
     id: &SessionId,
     now: TimestampMs,
 ) -> Result<(), SessionError> {
-    match SessionMetadataRow::all().exec(db).await {
-        Ok(rows) => {
-            let Some(row) = rows.into_iter().next() else {
-                return Err(SessionError::UnexpectedSchema {
-                    path: path.to_path_buf(),
-                });
-            };
-            if row.session_id != id.as_str() {
-                return Err(SessionError::SessionMismatch {
-                    path: path.to_path_buf(),
-                    expected: id.as_str().into(),
-                    found: row.session_id,
-                });
-            }
-            Ok(())
+    let operation = t!(OPERATION_INITIALIZE).to_string();
+    let version = read_user_version(db, path, &operation).await?;
+    if version > SCHEMA_VERSION {
+        return Err(crate::store::DatabaseError::UnsupportedSchemaVersion {
+            path: path.to_path_buf(),
+            found: version,
+            supported: SCHEMA_VERSION,
         }
-        Err(_) => {
-            let operation = t!(OPERATION_INITIALIZE).to_string();
-            db.push_schema()
-                .await
-                .map_err(failure::<SessionError>(path, operation.clone()))?;
-            let mut tx = db
-                .transaction()
-                .await
-                .map_err(failure::<SessionError>(path, operation.clone()))?;
-            toasty::create!(SessionMetadataRow {
-                session_id: id.as_str(),
-                parent_session_id: None,
-                created_at_ms: now,
-                updated_at_ms: now,
-            })
-            .exec(&mut tx)
+        .into());
+    }
+    if version == 0 {
+        db.push_schema()
             .await
             .map_err(failure::<SessionError>(path, operation.clone()))?;
-            create_in_tx(&mut tx, id, now)
-                .await
-                .map_err(failure::<SessionError>(path, operation.clone()))?;
-            tx.commit()
-                .await
-                .map_err(failure::<SessionError>(path, operation))?;
-            Ok(())
-        }
+        let mut tx = db
+            .transaction()
+            .await
+            .map_err(failure::<SessionError>(path, operation.clone()))?;
+        toasty::create!(SessionMetadataRow {
+            session_id: id.as_str(),
+            parent_session_id: None,
+            created_at_ms: now,
+            updated_at_ms: now,
+        })
+        .exec(&mut tx)
+        .await
+        .map_err(failure::<SessionError>(path, operation.clone()))?;
+        create_in_tx(&mut tx, id, now)
+            .await
+            .map_err(failure::<SessionError>(path, operation.clone()))?;
+        tx.commit()
+            .await
+            .map_err(failure::<SessionError>(path, operation.clone()))?;
+        set_user_version(db, path, &operation, SCHEMA_VERSION).await?;
+        return Ok(());
     }
+    let rows = SessionMetadataRow::all()
+        .exec(db)
+        .await
+        .map_err(failure::<SessionError>(path, operation))?;
+    let Some(row) = rows.into_iter().next() else {
+        return Err(SessionError::UnexpectedSchema {
+            path: path.to_path_buf(),
+        });
+    };
+    if row.session_id != id.as_str() {
+        return Err(SessionError::SessionMismatch {
+            path: path.to_path_buf(),
+            expected: id.as_str().into(),
+            found: row.session_id,
+        });
+    }
+    Ok(())
 }
 
 async fn read(db: &mut toasty::Db, id: &str) -> toasty::Result<SessionMetadata> {

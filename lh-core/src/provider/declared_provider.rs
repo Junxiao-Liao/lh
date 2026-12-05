@@ -1,21 +1,21 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::UnboundedSender;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
+    configuration::SharedConfiguration,
     provider::{
-        AuthEntry, ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent,
-        Provider, ProviderDeclaration, ProviderError, ProviderErrorKind,
+        AuthEntry, ModelCapabilities, ModelMessage, ModelProtocolStore, ModelRequest,
+        ModelResponse, ModelStreamEvent, ProtocolKey, Provider, ProviderDeclaration, ProviderError,
+        ProviderErrorKind, WireProtocol,
         catalog::CatalogFetcher,
         credentials::{Credential, CredentialStore, resolve_credential},
-        effective_format_name,
         formats::{self, WireFormat},
         http::{self, HttpClient, RetryPolicy},
         login::{LoginFlow, LoginRegistry},
+        resolve_effective_format_name,
     },
     store::TimestampMs,
 };
@@ -26,6 +26,8 @@ pub struct DeclaredProvider {
     catalog: CatalogFetcher,
     http: HttpClient,
     login_flow: Option<Arc<dyn LoginFlow>>,
+    configuration: Option<SharedConfiguration>,
+    protocols: Option<ModelProtocolStore>,
 }
 
 impl DeclaredProvider {
@@ -60,7 +62,19 @@ impl DeclaredProvider {
             catalog,
             http,
             login_flow,
+            configuration: None,
+            protocols: None,
         })
+    }
+
+    pub fn with_protocol_sources(
+        mut self,
+        configuration: SharedConfiguration,
+        protocols: ModelProtocolStore,
+    ) -> Self {
+        self.configuration = Some(configuration);
+        self.protocols = Some(protocols);
+        self
     }
 
     async fn resolve_credential(&self) -> Result<Credential, ProviderError> {
@@ -155,33 +169,60 @@ impl DeclaredProvider {
         Ok((wire_model, capabilities, format))
     }
 
+    async fn resolve_protocol_overrides(
+        &self,
+        raw_model: &str,
+        wire_model: &str,
+    ) -> (Option<WireProtocol>, WireProtocol) {
+        let global = self
+            .configuration
+            .as_ref()
+            .map(|config| ProtocolKey::resolve(&config.get()))
+            .unwrap_or(WireProtocol::Auto);
+        let Some(store) = &self.protocols else {
+            return (None, global);
+        };
+        let qualified = format!("{}/{wire_model}", self.declaration.id);
+        let candidates = [raw_model, qualified.as_str(), wire_model];
+        for candidate in candidates {
+            if let Ok(Some((protocol, _))) = store.resolve(candidate).await {
+                return (Some(protocol), global);
+            }
+        }
+        (None, global)
+    }
+
     async fn run(
         &self,
         request: &ModelRequest,
         credential: &Credential,
         now: TimestampMs,
-        cancel: Arc<AtomicBool>,
+        cancel: CancellationToken,
         stream: Option<UnboundedSender<ModelStreamEvent>>,
     ) -> Result<ModelResponse, ProviderError> {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.is_cancelled() {
             return Err(ProviderError::cancelled(&self.declaration.id));
         }
         let catalog_headers = auth_headers(&self.declaration, credential);
         let (wire_model, capabilities, format_override) = self
             .resolve_wire_model_and_capabilities(&request.model, &catalog_headers, now)
             .await?;
-        let format_name = effective_format_name(
+        let (model_protocol, global_protocol) = self
+            .resolve_protocol_overrides(&request.model, &wire_model)
+            .await;
+        let format_name = resolve_effective_format_name(
             &self.declaration,
             &wire_model,
             format_override.as_deref(),
+            model_protocol,
+            global_protocol,
         );
-        let resolved_format = formats::resolve(format_name).ok_or_else(|| {
+        let format: Box<dyn WireFormat> = formats::resolve(format_name).ok_or_else(|| {
             ProviderError::resolution(format!(
                 "provider {} names unknown format {format_name}",
                 self.declaration.id
             ))
         })?;
-        let format: Arc<dyn WireFormat> = Arc::from(resolved_format);
         let headers = auth_headers_for_format(&self.declaration, credential, format_name);
         let endpoint = self.declaration.base_url.trim_end_matches('/');
         let endpoint_hash = Sha256::digest(endpoint.as_bytes());
@@ -194,14 +235,19 @@ impl DeclaredProvider {
             };
             blocks.retain(|block| {
                 block.format == format.name()
-                    && block.source_model.as_deref().is_none_or(|source| source == source_model)
+                    && block
+                        .source_model
+                        .as_deref()
+                        .is_none_or(|source| source == source_model)
             });
             !blocks.is_empty()
         });
         let mut http_request = match &stream {
-            Some(_) => {
-                format.build_stream_request(&self.declaration.base_url, &wire_request, &capabilities)?
-            }
+            Some(_) => format.build_stream_request(
+                &self.declaration.base_url,
+                &wire_request,
+                &capabilities,
+            )?,
             None => {
                 format.build_request(&self.declaration.base_url, &wire_request, &capabilities)?
             }
@@ -209,60 +255,53 @@ impl DeclaredProvider {
         for (name, value) in &headers {
             http_request = http_request.with_header(name, value);
         }
-        let http = self.http.clone();
-        let format = Arc::clone(&format);
-        let provider = self.declaration.id.clone();
-        let cancel_blocking = Arc::clone(&cancel);
-        let handle = tokio::task::spawn_blocking(move || match stream {
-            Some(events) => http::execute_stream(
-                &http,
-                &*format,
-                &provider,
-                &http_request,
-                RetryPolicy::default(),
-                &|event| {
-                    let _ = events.send(event);
-                },
-                &cancel_blocking,
-            ),
-            None => http::execute_with_cancel(
-                &http,
-                &*format,
-                &provider,
-                &http_request,
-                RetryPolicy::default(),
-                &cancel_blocking,
-            ),
-        });
-        let provider_id = self.declaration.id.clone();
-        tokio::select! {
-            joined = handle => {
-                let mut response = joined.map_err(|error| ProviderError::network(&provider_id, error.to_string()))??;
-                for block in &mut response.reasoning {
-                    block.source_model = Some(source_model.clone());
-                }
-                Ok(response)
+        let mut response = match stream {
+            Some(events) => {
+                http::execute_stream(
+                    &self.http,
+                    &*format,
+                    &self.declaration.id,
+                    &http_request,
+                    RetryPolicy::default(),
+                    &|event| {
+                        let _ = events.send(event);
+                    },
+                    &cancel,
+                )
+                .await?
             }
-            _ = wait_for_cancel(cancel) => {
-                Err(ProviderError::cancelled(&provider_id))
+            None => {
+                http::execute_with_cancel(
+                    &self.http,
+                    &*format,
+                    &self.declaration.id,
+                    &http_request,
+                    RetryPolicy::default(),
+                    &cancel,
+                )
+                .await?
             }
+        };
+        for block in &mut response.reasoning {
+            block.source_model = Some(source_model.clone());
         }
+        Ok(response)
     }
 
     async fn complete_with(
         &self,
         request: &ModelRequest,
-        cancel: Arc<AtomicBool>,
+        cancel: CancellationToken,
         stream: Option<UnboundedSender<ModelStreamEvent>>,
     ) -> Result<ModelResponse, ProviderError> {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.is_cancelled() {
             return Err(ProviderError::cancelled(&self.declaration.id));
         }
         let now = wall_clock_ms();
         let credential = self.resolve_credential().await?;
         let credential = self.ensure_fresh(credential, now).await?;
         match self
-            .run(request, &credential, now, Arc::clone(&cancel), stream.clone())
+            .run(request, &credential, now, cancel.clone(), stream.clone())
             .await
         {
             Err(error)
@@ -282,23 +321,17 @@ impl DeclaredProvider {
     }
 }
 
-async fn wait_for_cancel(cancel: Arc<AtomicBool>) {
-    while !cancel.load(Ordering::Relaxed) {
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-}
-
 #[async_trait::async_trait]
 impl Provider for DeclaredProvider {
     async fn complete(&self, request: &ModelRequest) -> Result<ModelResponse, ProviderError> {
-        self.complete_with(request, Arc::new(AtomicBool::new(false)), None)
+        self.complete_with(request, CancellationToken::new(), None)
             .await
     }
 
     async fn complete_cancellable(
         &self,
         request: &ModelRequest,
-        cancel: Arc<AtomicBool>,
+        cancel: CancellationToken,
     ) -> Result<ModelResponse, ProviderError> {
         self.complete_with(request, cancel, None).await
     }
@@ -307,7 +340,7 @@ impl Provider for DeclaredProvider {
         &self,
         request: &ModelRequest,
         events: UnboundedSender<ModelStreamEvent>,
-        cancel: Arc<AtomicBool>,
+        cancel: CancellationToken,
     ) -> Result<ModelResponse, ProviderError> {
         self.complete_with(request, cancel, Some(events)).await
     }

@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SseEvent {
     pub event: Option<String>,
@@ -7,46 +9,128 @@ pub struct SseEvent {
 #[derive(Default)]
 pub struct SseParser {
     event: Option<String>,
-    data: Vec<String>,
+    data: String,
+    has_data: bool,
     pending: String,
+    utf8_tail: Vec<u8>,
 }
 
 impl SseParser {
-    pub fn push(&mut self, chunk: &str) -> Vec<SseEvent> {
-        self.pending.push_str(chunk);
-        let mut events = Vec::new();
-        while let Some(newline) = self.pending.find('\n') {
-            let line: String = self.pending.drain(..=newline).collect();
-            let line = line.trim_end_matches(['\n', '\r']);
-            if let Some(event) = self.feed_line(line) {
-                events.push(event);
+    pub fn push_bytes(&mut self, bytes: &[u8], out: &mut VecDeque<SseEvent>) {
+        if self.utf8_tail.is_empty() {
+            self.push_utf8_slice(bytes, out);
+            return;
+        }
+        self.utf8_tail.extend_from_slice(bytes);
+        let combined = std::mem::take(&mut self.utf8_tail);
+        self.push_utf8_slice(&combined, out);
+    }
+
+    pub fn finish_eof(&mut self, out: &mut VecDeque<SseEvent>) {
+        if !self.utf8_tail.is_empty() {
+            let tail = std::mem::take(&mut self.utf8_tail);
+            self.pending.push_str(&String::from_utf8_lossy(&tail));
+        }
+        if !self.pending.is_empty() {
+            let tail = std::mem::take(&mut self.pending);
+            let line = tail.trim_end_matches(['\n', '\r']);
+            if let Some(event) =
+                feed_line(&mut self.event, &mut self.data, &mut self.has_data, line)
+            {
+                out.push_back(event);
             }
         }
-        events
+        if let Some(event) = finish_event(&mut self.event, &mut self.data, &mut self.has_data) {
+            out.push_back(event);
+        }
     }
 
-    fn feed_line(&mut self, line: &str) -> Option<SseEvent> {
-        if line.is_empty() {
-            return self.finish();
+    fn push_utf8_slice(&mut self, mut bytes: &[u8], out: &mut VecDeque<SseEvent>) {
+        while !bytes.is_empty() {
+            match std::str::from_utf8(bytes) {
+                Ok(text) => {
+                    self.pending.push_str(text);
+                    break;
+                }
+                Err(error) => {
+                    let valid = error.valid_up_to();
+                    if valid > 0
+                        && let Ok(prefix) = std::str::from_utf8(&bytes[..valid])
+                    {
+                        self.pending.push_str(prefix);
+                    }
+                    if let Some(invalid_len) = error.error_len() {
+                        self.pending.push('\u{FFFD}');
+                        bytes = &bytes[valid + invalid_len..];
+                    } else {
+                        self.utf8_tail.extend_from_slice(&bytes[valid..]);
+                        break;
+                    }
+                }
+            }
         }
-        if let Some(value) = line.strip_prefix("event:") {
-            self.event = Some(value.trim().to_owned());
-        } else if let Some(value) = line.strip_prefix("data:") {
-            self.data
-                .push(value.strip_prefix(' ').unwrap_or(value).to_owned());
-        }
-        None
+        self.drain_lines(out);
     }
 
-    fn finish(&mut self) -> Option<SseEvent> {
-        if self.data.is_empty() && self.event.is_none() {
-            return None;
+    fn drain_lines(&mut self, out: &mut VecDeque<SseEvent>) {
+        let mut cursor = 0usize;
+        while let Some(rel) = self.pending.as_bytes()[cursor..]
+            .iter()
+            .position(|&byte| byte == b'\n')
+        {
+            let line_end = cursor + rel;
+            let trimmed_end = if line_end > cursor && self.pending.as_bytes()[line_end - 1] == b'\r'
+            {
+                line_end - 1
+            } else {
+                line_end
+            };
+            let line = &self.pending[cursor..trimmed_end];
+            if let Some(event) =
+                feed_line(&mut self.event, &mut self.data, &mut self.has_data, line)
+            {
+                out.push_back(event);
+            }
+            cursor = line_end + 1;
         }
-        let event = SseEvent {
-            event: self.event.take(),
-            data: self.data.join("\n"),
-        };
-        self.data.clear();
-        Some(event)
+        if cursor > 0 {
+            self.pending.drain(..cursor);
+        }
     }
+}
+
+fn feed_line(
+    event_name: &mut Option<String>,
+    data: &mut String,
+    has_data: &mut bool,
+    line: &str,
+) -> Option<SseEvent> {
+    if line.is_empty() {
+        return finish_event(event_name, data, has_data);
+    }
+    if let Some(value) = line.strip_prefix("event:") {
+        *event_name = Some(value.trim().to_owned());
+    } else if let Some(value) = line.strip_prefix("data:") {
+        if *has_data {
+            data.push('\n');
+        }
+        data.push_str(value.strip_prefix(' ').unwrap_or(value));
+        *has_data = true;
+    }
+    None
+}
+
+fn finish_event(
+    event_name: &mut Option<String>,
+    data: &mut String,
+    has_data: &mut bool,
+) -> Option<SseEvent> {
+    if !*has_data && event_name.is_none() {
+        return None;
+    }
+    *has_data = false;
+    Some(SseEvent {
+        event: event_name.take(),
+        data: std::mem::take(data),
+    })
 }

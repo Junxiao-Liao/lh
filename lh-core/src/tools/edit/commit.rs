@@ -1,0 +1,170 @@
+use std::collections::BTreeSet;
+
+use rust_i18n::t;
+
+use crate::{
+    project_state::{session_output_directory, session_output_recorded_path},
+    provider::ToolCall,
+    tools::{
+        ToolCallContext,
+        edit::{
+            edit_result,
+            edit_tool::EditTool,
+            mode::EditMode,
+            prepare::{Payload, Prepared},
+            strings::EDIT_STALE,
+        },
+        files,
+        results::{
+            DEFAULT_OUTPUT_LIMITS, FileWrite, OutputFileId, ToolResult, bound_head, save_spool,
+        },
+        strings::WRITE_FAILED,
+    },
+};
+
+impl EditTool {
+    pub(super) async fn commit(
+        &self,
+        call: &ToolCall,
+        operation: String,
+        mode: EditMode,
+        prepared: Vec<Prepared>,
+        context: &ToolCallContext<'_>,
+    ) -> ToolResult {
+        let mut writes = Vec::new();
+        let mut diff = String::new();
+        let mut notices = String::new();
+        for file in prepared {
+            let _guard = self.write_locks.lock(&file.target.resolved).await;
+            let current = self.read_existing(&file.target.resolved).await;
+            let current_revision = match &current {
+                Ok(Some(bytes)) => Some(files::revision(bytes)),
+                _ => None,
+            };
+            let stale = match (&file.target.payload, &current_revision) {
+                (Payload::Patch(patch), None) if patch.create => false,
+                (_, Some(revision)) => *revision != file.revision,
+                (_, None) => true,
+            };
+            if stale {
+                notices.push_str(&t!(
+                    EDIT_STALE,
+                    path = file.target.display.as_str(),
+                    expected = file.revision.as_str(),
+                    actual = current_revision.unwrap_or_default().as_str()
+                ));
+                notices.push('\n');
+                writes.push(FileWrite {
+                    path: file.target.display.clone(),
+                    revision: file.revision.clone(),
+                    committed: false,
+                });
+                continue;
+            }
+            let encoded = (!file.delete).then(|| files::encode(&file.original, &file.new_text));
+            let outcome = match &encoded {
+                Some(bytes) => {
+                    self.file_access
+                        .write_atomic(&file.target.resolved, bytes)
+                        .await
+                }
+                None => self.file_access.remove(&file.target.resolved).await,
+            };
+            let committed = outcome.is_ok();
+            if let Err(detail) = outcome {
+                notices.push_str(&t!(
+                    WRITE_FAILED,
+                    path = file.target.display.as_str(),
+                    detail = detail.as_str()
+                ));
+                notices.push('\n');
+            }
+            let new_revision = match (&encoded, committed) {
+                (Some(bytes), true) => files::revision(bytes),
+                _ => file.revision.clone(),
+            };
+            writes.push(FileWrite {
+                path: file.target.display.clone(),
+                revision: new_revision,
+                committed,
+            });
+            if committed {
+                self.after_write(&file, mode);
+                diff.push_str(&files::unified_diff(
+                    &file.target.display,
+                    &file.original.text,
+                    &file.new_text,
+                ));
+            }
+        }
+        let bounded_output = bound_head(&diff, &DEFAULT_OUTPUT_LIMITS);
+        let omission = bounded_output.omission;
+        let bounded = bounded_output.text;
+        let mut output_file = None;
+        let mut output_unavailable = false;
+        if omission.is_some() {
+            let file_stem = format!("edit-{}", context.call_entry.0);
+            let file_name = format!("{file_stem}.diff");
+            let spool_path =
+                session_output_directory(&self.workspace_root, &self.session_id).join(&file_name);
+            let recorded = session_output_recorded_path(&self.session_id, &file_name);
+            match OutputFileId::new(&file_stem) {
+                Ok(id) => match save_spool(
+                    &spool_path,
+                    diff.as_bytes(),
+                    context.output,
+                    &id,
+                    &recorded,
+                    context.now,
+                )
+                .await
+                {
+                    Ok(reference) => output_file = Some(reference),
+                    Err(_) => output_unavailable = true,
+                },
+                Err(_) => output_unavailable = true,
+            }
+        }
+        let bounded = match (notices.is_empty(), bounded) {
+            (true, text) => text,
+            (false, Some(text)) => Some(format!("{notices}{text}")),
+            (false, None) => Some(notices),
+        };
+        edit_result::committed(
+            call,
+            operation,
+            mode.as_str(),
+            writes,
+            bounded,
+            omission,
+            output_file,
+            output_unavailable,
+        )
+    }
+
+    fn after_write(&self, file: &Prepared, mode: EditMode) {
+        self.full_reads.forget(&file.target.resolved);
+        if mode == EditMode::Hashline {
+            let carried = self
+                .snapshots
+                .head(&file.target.resolved)
+                .and_then(|snapshot| snapshot.seen)
+                .map(|seen| {
+                    let mut carried = BTreeSet::new();
+                    for run in files::line_runs(&file.original.text, &file.new_text) {
+                        for offset in 0..run.len {
+                            let old_line = (run.old_start + offset) as u64 + 1;
+                            if seen.contains(&old_line) {
+                                carried.insert((run.new_start + offset) as u64 + 1);
+                            }
+                        }
+                    }
+                    carried
+                });
+            self.snapshots
+                .record_write(&file.target.resolved, &file.new_text, carried);
+        } else {
+            self.snapshots.invalidate(&file.target.resolved);
+        }
+    }
+}

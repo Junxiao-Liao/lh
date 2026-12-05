@@ -1,0 +1,273 @@
+use ratatui::{
+    style::{Modifier, Style},
+    text::{Line, Span},
+};
+use rust_i18n::t;
+
+use super::{
+    model::{ConfigItem, ConfigPageGroup, ConfigPageId, ConfigPane},
+    strings::EMPTY,
+    surface::ConfigSurface,
+};
+use crate::{
+    theme::Theme,
+    ui::viewport::{LineWindow, ViewportHit},
+    ui::{
+        HitTarget, KvRow, PanelTone, display_width, glyphs, render_kv_row,
+        render_section_header_wide, truncate_ellipsis,
+    },
+};
+
+pub(super) fn build_rail_window(
+    surface: &ConfigSurface,
+    width: usize,
+    theme: &Theme,
+) -> LineWindow {
+    let mut lines = Vec::new();
+    let mut hits = Vec::new();
+    let mut follow_line = None;
+    let selected_page = surface.active_rail_page();
+    let rail_focused = surface.pane == ConfigPane::Rail && surface.edit.is_none();
+
+    for (group_index, &group) in ConfigPageGroup::ALL.iter().enumerate() {
+        if group_index > 0 {
+            lines.push(Line::default());
+        }
+        lines.push(render_section_header_wide(&group.title(), width, theme));
+        for &page in ConfigPageId::ALL {
+            if page.group() != group {
+                continue;
+            }
+            let page_index = ConfigPageId::ALL
+                .iter()
+                .position(|candidate| *candidate == page)
+                .unwrap_or(0);
+            let is_current = page == selected_page;
+            if is_current {
+                follow_line = Some(lines.len());
+            }
+            let gutter = if is_current {
+                Span::styled(
+                    glyphs::FOCUS_GUTTER,
+                    Style::default()
+                        .fg(if rail_focused {
+                            theme.accent
+                        } else {
+                            theme.text_muted
+                        })
+                        .add_modifier(Modifier::BOLD),
+                )
+            } else {
+                Span::raw(glyphs::EMPTY_GUTTER)
+            };
+            let style = if is_current {
+                Style::default()
+                    .fg(theme.text_strong)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.text_muted)
+            };
+            let title = truncate_ellipsis(&page.title(), width.saturating_sub(2));
+            let title_width = display_width(&title);
+            let mut spans = vec![
+                gutter,
+                Span::styled(title, style),
+                Span::raw(" ".repeat(width.saturating_sub(2 + title_width))),
+            ];
+            if rail_focused && is_current && theme.row_focus_bg != ratatui::style::Color::Reset {
+                for span in &mut spans {
+                    span.style = span.style.patch(Style::default().bg(theme.row_focus_bg));
+                }
+            }
+            lines.push(Line::from(spans));
+            if surface.edit.is_none() {
+                hits.push(ViewportHit {
+                    line: lines.len() - 1,
+                    start_col: 0,
+                    end_col: width,
+                    target: HitTarget::ConfigRailPage(page_index),
+                });
+            }
+        }
+    }
+    LineWindow {
+        lines,
+        hits,
+        cursor: None,
+        follow_line,
+    }
+}
+
+struct SectionAccumulator<'a> {
+    lines: Vec<Line<'static>>,
+    hits: Vec<ViewportHit>,
+    follow_line: Option<usize>,
+    selectable_items: &'a [usize],
+    width: usize,
+    focus_rows: bool,
+    theme: &'a Theme,
+}
+
+impl<'a> SectionAccumulator<'a> {
+    fn finish(
+        &mut self,
+        title: Option<String>,
+        section_lines: &mut Vec<Line<'static>>,
+        section_hits: &mut Vec<(usize, usize)>,
+        section_focus: &mut Option<usize>,
+    ) {
+        if section_lines.is_empty() && title.is_none() {
+            return;
+        }
+        if !self.lines.is_empty() {
+            self.lines.push(Line::default());
+        }
+        let base = self.lines.len();
+        let section_is_focused = self.focus_rows && section_focus.is_some();
+        let boxed = crate::ui::box_lines(
+            title.as_deref(),
+            Some(""),
+            std::mem::take(section_lines),
+            self.width,
+            section_is_focused,
+            PanelTone::Default,
+            self.theme,
+        );
+        self.lines.extend(boxed);
+        for (row, selection_position) in std::mem::take(section_hits) {
+            if self.selectable_items.get(selection_position).is_some() {
+                self.hits.push(ViewportHit {
+                    line: base + 1 + row,
+                    start_col: 0,
+                    end_col: self.width,
+                    target: HitTarget::ConfigBodyRow(selection_position),
+                });
+            }
+        }
+        if self.focus_rows
+            && let Some(row) = section_focus.take()
+        {
+            self.follow_line = Some(base + 1 + row);
+        }
+    }
+}
+
+pub(super) fn build_items_window(
+    items: &[ConfigItem],
+    selectable_items: &[usize],
+    selected_position: Option<usize>,
+    focus_rows: bool,
+    width: usize,
+    theme: &Theme,
+) -> LineWindow {
+    let label_width = items
+        .iter()
+        .filter(|item| !item.is_section_header())
+        .map(|item| {
+            display_width(item.prefix.as_deref().unwrap_or("")) + display_width(&item.label) + 2
+        })
+        .max()
+        .unwrap_or(14)
+        .clamp(14, 24);
+    let content_width = width.saturating_sub(4).max(1);
+    let selected_item_index =
+        selected_position.and_then(|position| selectable_items.get(position).copied());
+
+    let mut acc = SectionAccumulator {
+        lines: Vec::new(),
+        hits: Vec::new(),
+        follow_line: None,
+        selectable_items,
+        width,
+        focus_rows,
+        theme,
+    };
+    let mut section_title: Option<String> = None;
+    let mut section_lines: Vec<Line<'static>> = Vec::new();
+    let mut section_hits: Vec<(usize, usize)> = Vec::new();
+    let mut section_focus: Option<usize> = None;
+    let mut saw_section = false;
+
+    for (item_index, item) in items.iter().enumerate() {
+        if item.is_section_header() {
+            acc.finish(
+                section_title.take(),
+                &mut section_lines,
+                &mut section_hits,
+                &mut section_focus,
+            );
+            section_title = Some(item.label.clone());
+            saw_section = true;
+            continue;
+        }
+        let selection_position = selectable_items
+            .iter()
+            .position(|candidate| *candidate == item_index);
+        let focused = focus_rows && selected_item_index == Some(item_index);
+        if focused {
+            section_focus = Some(section_lines.len());
+        }
+        let muted_value = matches!(
+            item.value.as_str(),
+            "(unset)" | "none" | "none found" | "none installed"
+        ) || item.value.ends_with("off");
+        let row = KvRow {
+            label: &item.label,
+            value: &item.value,
+            meta: item.meta.as_deref().unwrap_or(""),
+            inherited: item.inherited,
+            focused,
+            muted_value,
+            prefix: item.prefix.as_deref(),
+        };
+        let mut line = render_kv_row(&row, label_width, content_width, theme);
+        tint_toggle_value(&mut line, theme);
+        if item.warning {
+            tint_warning_meta(&mut line, theme);
+        }
+        if item.is_selectable()
+            && let Some(position) = selection_position
+        {
+            section_hits.push((section_lines.len(), position));
+        }
+        section_lines.push(line);
+    }
+    acc.finish(
+        section_title.take(),
+        &mut section_lines,
+        &mut section_hits,
+        &mut section_focus,
+    );
+
+    if acc.lines.is_empty() && !saw_section {
+        acc.lines.push(Line::from(Span::styled(
+            format!("{}{}", glyphs::EMPTY_GUTTER, t!(EMPTY)),
+            Style::default().fg(theme.text_faint),
+        )));
+    }
+    LineWindow {
+        lines: acc.lines,
+        hits: acc.hits,
+        cursor: None,
+        follow_line: acc.follow_line,
+    }
+}
+
+fn tint_toggle_value(line: &mut Line<'static>, theme: &Theme) {
+    for span in &mut line.spans {
+        let text = span.content.trim_start();
+        if text.starts_with(glyphs::ON) {
+            span.style = span.style.fg(theme.success);
+        } else if text.starts_with(glyphs::OFF) {
+            span.style = span.style.fg(theme.text_muted);
+        }
+    }
+}
+
+fn tint_warning_meta(line: &mut Line<'static>, theme: &Theme) {
+    for span in &mut line.spans {
+        if span.content.contains("not found") || span.content.contains("yolo") {
+            span.style = span.style.fg(theme.warning);
+        }
+    }
+}

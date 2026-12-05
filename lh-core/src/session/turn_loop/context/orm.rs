@@ -13,6 +13,7 @@ pub(super) struct LiveContextRow {
     pub(super) start_entry: EntryOrdinal,
     pub(super) reason: ContextReason,
     pub(super) started_at_ms: TimestampMs,
+    #[index]
     pub(super) completed_at_ms: Option<TimestampMs>,
 }
 

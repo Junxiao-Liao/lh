@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use rust_i18n::t;
 
 use super::{
@@ -12,6 +14,8 @@ use crate::{
     },
 };
 
+static SESSION_GRANTS_GENERATION: AtomicU64 = AtomicU64::new(0);
+
 #[derive(Clone)]
 pub struct SessionGrants {
     database: SessionDatabase,
@@ -24,18 +28,24 @@ impl SessionGrants {
         }
     }
 
+    pub(crate) fn generation() -> u64 {
+        SESSION_GRANTS_GENERATION.load(Ordering::Acquire)
+    }
+
     pub async fn record(
         &self,
         columns: &GrantColumns,
         now: TimestampMs,
     ) -> Result<GrantRow, ApprovalError> {
         let mut db = self.database.db();
-        insert(&mut db, columns, now)
+        let row = insert(&mut db, columns, now)
             .await
             .map_err(failure::<ApprovalError>(
                 self.database.path(),
                 t!(OPERATION_RECORD_GRANT, kind = columns.kind.as_str()).to_string(),
-            ))
+            ))?;
+        SESSION_GRANTS_GENERATION.fetch_add(1, Ordering::Release);
+        Ok(row)
     }
 
     pub async fn grants(&self) -> Result<Vec<GrantRow>, ApprovalError> {
@@ -51,7 +61,9 @@ impl SessionGrants {
         revoke(&mut db, id).await.map_err(failure::<ApprovalError>(
             self.database.path(),
             t!(OPERATION_REVOKE_GRANT, id = format!("{id:?}")).to_string(),
-        ))
+        ))?;
+        SESSION_GRANTS_GENERATION.fetch_add(1, Ordering::Release);
+        Ok(())
     }
 }
 

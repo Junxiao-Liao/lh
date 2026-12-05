@@ -2,19 +2,26 @@ mod block;
 mod copy_text;
 mod drag_selection;
 mod export;
+mod from_entries;
 mod markdown;
 mod model;
 mod render;
 mod rendered_line;
 mod strings;
+mod table;
 mod tool_summary;
 
-pub use block::{Block, SystemVisibility, ToolStatus};
+pub use block::{Block, BlockId, SystemVisibility, ToolStatus};
 pub use copy_text::{line_selection, trim_copied_edges, word_selection};
 pub use drag_selection::{DragSelection, apply_highlight, extract_markdown};
 pub use export::transcript_markdown;
-pub use markdown::{char_display_width, display_width, markdown_lines, render_markdown, wrap_line, wrap_with_joins};
+pub use from_entries::entries_to_blocks;
+pub use markdown::{
+    char_display_width, display_width, markdown_lines, render_markdown, wrap_line, wrap_with_joins,
+};
 pub use model::{DEFAULT_BLOCK_LIMIT, Transcript};
-pub use render::{RenderCache, RenderedViewport, render_viewport, total_lines};
+pub use render::{
+    RenderCache, RenderedLineIndex, RenderedViewport, render_viewport, total_lines,
+};
 pub use rendered_line::RenderedLine;
 pub use tool_summary::summarize_tool;

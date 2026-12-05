@@ -1,9 +1,5 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
-
 use tokio::sync::mpsc::UnboundedSender;
+use tokio_util::sync::CancellationToken;
 
 use super::{ModelRequest, ModelResponse, ModelStreamEvent, ProviderError};
 
@@ -14,9 +10,9 @@ pub trait Provider: Send + Sync {
     async fn complete_cancellable(
         &self,
         request: &ModelRequest,
-        cancel: Arc<AtomicBool>,
+        cancel: CancellationToken,
     ) -> Result<ModelResponse, ProviderError> {
-        if cancel.load(Ordering::Relaxed) {
+        if cancel.is_cancelled() {
             return Err(ProviderError::cancelled("provider"));
         }
         self.complete(request).await
@@ -26,7 +22,7 @@ pub trait Provider: Send + Sync {
         &self,
         request: &ModelRequest,
         events: UnboundedSender<ModelStreamEvent>,
-        cancel: Arc<AtomicBool>,
+        cancel: CancellationToken,
     ) -> Result<ModelResponse, ProviderError> {
         let response = self.complete_cancellable(request, cancel).await?;
         for block in &response.reasoning {

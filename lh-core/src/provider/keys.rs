@@ -3,8 +3,8 @@ use rust_i18n::t;
 use crate::configuration::{Configuration, ConfigurationKey, KeyEntry};
 
 use super::{
-    ModelReference, ThinkingValue,
-    strings::{INVALID_MODEL, INVALID_THINKING},
+    ModelReference, ThinkingValue, WireProtocol,
+    strings::{INVALID_MODEL, INVALID_PROTOCOL, INVALID_THINKING},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +58,36 @@ impl ThinkingKey {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProtocolKey;
+
+impl ConfigurationKey for ProtocolKey {
+    const NAME: &'static str = "protocol";
+    type Value = WireProtocol;
+    fn parse(text: &str) -> Option<WireProtocol> {
+        WireProtocol::parse(text)
+    }
+    fn default_text() -> Option<&'static str> {
+        Some("auto")
+    }
+    fn invalid_message(value: &str) -> String {
+        t!(INVALID_PROTOCOL, value = value).to_string()
+    }
+}
+
+impl ProtocolKey {
+    pub fn resolve(configuration: &Configuration) -> WireProtocol {
+        configuration
+            .resolved_text(Self::NAME)
+            .and_then(WireProtocol::parse)
+            .unwrap_or(WireProtocol::Auto)
+    }
+}
+
 pub fn config_keys() -> Vec<KeyEntry> {
-    vec![KeyEntry::of::<ModelKey>(), KeyEntry::of::<ThinkingKey>()]
+    vec![
+        KeyEntry::of::<ModelKey>(),
+        KeyEntry::of::<ThinkingKey>(),
+        KeyEntry::of::<ProtocolKey>(),
+    ]
 }

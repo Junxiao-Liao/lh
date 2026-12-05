@@ -465,7 +465,7 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         false
     );
     assert_eq!(init["result"]["authMethods"][0]["id"], "login");
-    assert_eq!(init["result"]["authMethods"][0]["args"], json!(["login"]));
+    assert_eq!(init["result"]["authMethods"][0]["args"], json!(["--login"]));
 
     let created = client
         .call(
@@ -480,12 +480,30 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
     assert_eq!(created["result"]["modes"]["currentModeId"], "manual");
 
-    client
+    let advertised = client
         .wait_for_update(
             |u| u["params"]["update"]["sessionUpdate"] == "available_commands_update",
             |_, _| json!({}),
         )
         .await;
+    let advertised_names: Vec<&str> = advertised["params"]["update"]["availableCommands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|cmd| cmd["name"].as_str())
+        .collect();
+    for expected in ["session", "reload", "skills", "config", "export"] {
+        assert!(
+            advertised_names.contains(&expected),
+            "ACP advertises runnable command {expected}: {advertised_names:?}"
+        );
+    }
+    for excluded in ["setup", "login", "resume", "new", "model", "effort"] {
+        assert!(
+            !advertised_names.contains(&excluded),
+            "ACP omits TUI-only command {excluded}: {advertised_names:?}"
+        );
+    }
 
     let mut saw_perm_options = Vec::new();
     let mut saw_elicitation = false;
@@ -730,7 +748,132 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
         )
         .await;
     let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
-    assert!(created["result"]["configOptions"].is_array());
+    let config_options = created["result"]["configOptions"].as_array().unwrap();
+    assert!(
+        config_options
+            .iter()
+            .any(|opt| opt["configId"] == "thought_level"),
+        "v2 session/new exposes thought_level configOption: {config_options:?}"
+    );
+
+    let thought_cfg = client
+        .call(
+            "session/set_config_option",
+            json!({
+                "sessionId": session_id,
+                "configId": "thought_level",
+                "type": "id",
+                "value": "high"
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        thought_cfg["result"]["configOptions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|opt| opt["configId"] == "thought_level" && opt["currentValue"] == "high"),
+        "thought_level updates to high: {thought_cfg:?}"
+    );
+
+    let cfg_slash_id = client
+        .send_request(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "/config" }]
+            }),
+        )
+        .await;
+    client.wait_for_id(cfg_slash_id, &mut |_, _| json!({})).await;
+    client
+        .wait_for_update(
+            |u| {
+                u["params"]["update"]["sessionUpdate"] == "state_update"
+                    && u["params"]["update"]["state"] == "idle"
+                    && u["params"]["update"]["stopReason"] == "end_turn"
+            },
+            |_, _| json!({}),
+        )
+        .await;
+    let skills_slash_id = client
+        .send_request(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "/skills" }]
+            }),
+        )
+        .await;
+    client
+        .wait_for_id(skills_slash_id, &mut |_, _| json!({}))
+        .await;
+    client
+        .wait_for_update(
+            |u| {
+                u["params"]["update"]["sessionUpdate"] == "state_update"
+                    && u["params"]["update"]["state"] == "idle"
+                    && u["params"]["update"]["stopReason"] == "end_turn"
+            },
+            |_, _| json!({}),
+        )
+        .await;
+    let reload_slash_id = client
+        .send_request(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "/reload" }]
+            }),
+        )
+        .await;
+    client
+        .wait_for_id(reload_slash_id, &mut |_, _| json!({}))
+        .await;
+    client
+        .wait_for_update(
+            |u| {
+                u["params"]["update"]["sessionUpdate"] == "state_update"
+                    && u["params"]["update"]["state"] == "idle"
+                    && u["params"]["update"]["stopReason"] == "end_turn"
+            },
+            |_, _| json!({}),
+        )
+        .await;
+    let export_path = fixture.root.join("acp-export.md");
+    let export_slash_id = client
+        .send_request(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": format!("/export {}", export_path.display()) }]
+            }),
+        )
+        .await;
+    client
+        .wait_for_id(export_slash_id, &mut |_, _| json!({}))
+        .await;
+    client
+        .wait_for_update(
+            |u| {
+                u["params"]["update"]["sessionUpdate"] == "state_update"
+                    && u["params"]["update"]["state"] == "idle"
+                    && u["params"]["update"]["stopReason"] == "end_turn"
+            },
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        export_path.is_file(),
+        "ACP /export writes transcript file at {}",
+        export_path.display()
+    );
+
+    let logout = client
+        .call("auth/logout", json!({}), |_, _| json!({}))
+        .await;
+    assert!(logout.get("error").is_none(), "v2 auth/logout succeeds: {logout:?}");
 
     let cfg = client
         .call(

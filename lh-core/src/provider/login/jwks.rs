@@ -11,11 +11,9 @@ pub struct Jwks {
 }
 
 pub async fn fetch(http: &HttpClient, uri: &str) -> Result<Jwks, ProviderError> {
-    let uri = uri.to_owned();
-    let http = http.clone();
-    let response = tokio::task::spawn_blocking(move || http.send(&HttpRequest::get(uri)))
+    let response = http
+        .send(&HttpRequest::get(uri.to_owned()))
         .await
-        .map_err(|error| ProviderError::login("openai", error.to_string()))?
         .map_err(|error| ProviderError::login("openai", error.to_string()))?;
     if response.status >= 400 {
         return Err(ProviderError::login(

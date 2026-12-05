@@ -1017,3 +1017,76 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
     let replacement_messages = replacement_bodies[0]["messages"].as_array().unwrap();
     assert_transcript_without_reasoning(replacement_messages, "replacement-endpoint");
 }
+
+#[test]
+fn exec_loads_explicit_ext_flag_tool() {
+    let fixture = ExecFixture::new("explicit-ext");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "ext-call-1".to_owned(),
+                name: "explicit_ping".to_owned(),
+                args: serde_json::json!({ "word": "flag-works" }),
+            },
+            MockTurnReply::Text {
+                text: "Explicit extension tool ran.".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url(), "[provider.auth]\nkind = \"none\"\n");
+    fixture.configure_model("mock/m1");
+
+    let ext_dir = fixture.base.join("adhoc-ext");
+    fs::create_dir_all(&ext_dir).unwrap();
+    fs::write(
+        ext_dir.join("extension.toml"),
+        "name = \"adhoc\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        ext_dir.join("main.lua"),
+        r#"
+register_tool(
+    "explicit_ping",
+    "Echoes the provided word",
+    {
+        type = "object",
+        properties = { word = { type = "string" } },
+        required = { "word" }
+    },
+    function(args)
+        return "explicit-pong:" .. tostring(args.word or "")
+    end
+)
+"#,
+    )
+    .unwrap();
+
+    let output = fixture.run_exec(
+        &[
+            "--json",
+            "--ext",
+            ext_dir.to_str().unwrap(),
+            "Call explicit_ping",
+        ],
+        None,
+        &[],
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "exec --ext failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(parsed["status"], "completed");
+    assert_eq!(parsed["final_text"], "Explicit extension tool ran.");
+    let all_requests = server.recorded_requests().join("\n");
+    assert!(
+        all_requests.contains("explicit-pong:flag-works"),
+        "explicit --ext tool output reached the model: {all_requests}"
+    );
+}

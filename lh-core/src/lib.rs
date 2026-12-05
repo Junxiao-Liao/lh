@@ -65,17 +65,17 @@ pub use project_state::{
     StateError, ensure_state_tree, resolve_workspace_root, sandbox_cache_directory,
     sessions_directory, user_data_directory,
 };
-pub use provider::keys::{ModelKey, ThinkingKey};
+pub use provider::keys::{ModelKey, ProtocolKey, ThinkingKey};
 pub use provider::{
     AuthEntry, CatalogFetcher, CatalogReader, CatalogStore, Credential, CredentialStore,
     DecisionChoice, DecisionModel, DecisionProvider, DecisionRequest, DecisionResponse,
     DeclaredProvider, Endpoints, FinishReason, ImagePart, LoginAttempt, LoginFlow, LoginRegistry,
-    LoginTokens, ModelCapabilities, ModelEntry, ModelMessage, ModelReference, ModelRequest,
-    ModelResponse, ModelStreamEvent, OpenAiLogin, Provider, ProviderDeclaration, ProviderError,
-    ProviderErrorKind, ProviderFactory, ProviderSet, ReaderRegistry, ReasoningBlock,
-    ResolvedProvider, ResponseFormat, Secret, ThinkingStyle, ThinkingValue, ToolCall,
-    ToolDefinition, Usage, api_key_env_var, auth_headers, infer_thinking, resolve_credential,
-    select_level,
+    LoginTokens, ModelCapabilities, ModelEntry, ModelMessage, ModelProtocolOverride,
+    ModelProtocolStore, ModelReference, ModelRequest, ModelResponse, ModelStreamEvent, OpenAiLogin,
+    ProtocolStoreError, Provider, ProviderDeclaration, ProviderError, ProviderErrorKind,
+    ProviderFactory, ProviderSet, ReaderRegistry, ReasoningBlock, ResolvedProvider, ResponseFormat,
+    Secret, ThinkingStyle, ThinkingValue, ToolCall, ToolDefinition, Usage, WireProtocol,
+    api_key_env_var, auth_headers, infer_thinking, resolve_credential, select_level,
 };
 pub use request_construction::{
     ContextReport, ContextSection, ContextSectionKind, RequestConstructionError, UsageBaseline,
@@ -92,8 +92,8 @@ pub use research::{
 #[cfg(feature = "sandbox")]
 pub use sandbox::AccessRange;
 pub use session::{
-    KindTotals, ReadOnlySession, SessionError, SessionListing, SessionMetadata, SessionOwnership,
-    UsageTotals,
+    EntryPayload, KindTotals, ReadOnlySession, SessionError, SessionListing, SessionMetadata,
+    SessionOwnership, UsageTotals, decode_entry,
     turn_loop::{
         CompactionOutcome, CompletedTurn, ExtensionRequest, Interrupt, SessionCapabilities,
         SessionRunner, SideAnswer, SubmitHandle, SubtaskOutcome, SubtaskRequest, TurnLoopError,

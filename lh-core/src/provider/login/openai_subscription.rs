@@ -231,11 +231,10 @@ impl OpenAiLogin {
     }
 
     async fn discover(&self) -> Result<WellKnown, ProviderError> {
-        let url = self.endpoints.well_known.clone();
-        let http = self.http.clone();
-        let response = tokio::task::spawn_blocking(move || http.send(&HttpRequest::get(url)))
+        let response = self
+            .http
+            .send(&HttpRequest::get(self.endpoints.well_known.clone()))
             .await
-            .map_err(login)?
             .map_err(login)?;
         if response.status >= 400 {
             return Err(login(format!(
@@ -264,11 +263,7 @@ impl OpenAiLogin {
             "application/x-www-form-urlencoded",
             form.to_owned(),
         );
-        let http = self.http.clone();
-        let response = tokio::task::spawn_blocking(move || http.send(&request))
-            .await
-            .map_err(login)?
-            .map_err(login)?;
+        let response = self.http.send(&request).await.map_err(login)?;
         Ok((response.status, response.body))
     }
 }

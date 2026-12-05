@@ -23,6 +23,15 @@ pub enum Effect {
     ResetConfig { key: String, scope: WriteScope },
     ResetConfigMany { keys: Vec<String>, scope: WriteScope },
     ResetSettingMany { keys: Vec<String>, scope: WriteScope },
+    SetModelProtocol {
+        model_ref: String,
+        protocol: lh_core::WireProtocol,
+        scope: WriteScope,
+    },
+    ClearModelProtocol {
+        model_ref: String,
+        scope: WriteScope,
+    },
     RevokeGrant(GrantEntry),
     StoreApiKey { provider: String, key: String },
     RemoveCredential { provider: String, method: String },
@@ -64,7 +73,7 @@ pub enum Effect {
     SideRequest {
         session: String,
         question: String,
-        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        cancel: tokio_util::sync::CancellationToken,
     },
     LoadContext { session: String },
     RequestCompaction { session: String, instructions: Option<String> },

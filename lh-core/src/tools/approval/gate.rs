@@ -4,55 +4,53 @@ use std::{
 };
 
 use rust_i18n::t;
+use tokio::sync::RwLock;
 
 use crate::{
     configuration::{Configuration, SharedConfiguration},
     entry_tree::EntryOrdinal,
-    session_debug_log::{CacheOutcome, DebugEventKind, SessionDebugLog},
+    session_debug_log::{DebugEventKind, SessionDebugLog},
     store::{SessionDatabase, TimestampMs},
 };
 
 use super::{
-    action::{Action, ExecutionLocation},
-    child_policy::{self, ToolPolicy},
-    answerer::{Answer, Answerer, ApprovalPrompt, UnavailableAnswerer},
+    action::Action,
+    answerer::{Answerer, UnavailableAnswerer},
     approver::Approver,
-    command_tokens::{self, CommandTokens},
-    decisions::{ApprovalDecisions, NewApprovalDecision},
-    grant_key::{self, GrantKey, GrantKeyError, GrantRecord},
+    child_policy::{self, ToolPolicy},
+    decisions::ApprovalDecisions,
+    grant_key::{GrantKey, GrantRecord},
     grant_matching,
     grants::{ProjectGrantStore, SessionGrants},
     mode::{ApprovalMode, ApprovalModeKey},
     mode_transform::{self, Coverage, VerdictEffect},
     path_resolution,
-    path_scope::is_within,
-    policy::{self, GateOutcome, PolicyDecision},
-    review_retry,
+    policy::{self, PolicyDecision},
+    prepare::{self, GrantPaths},
+    review_loop,
     reviewer::{FailClosedReviewer, ReviewRequest, Reviewer},
-    reviewer_keys::ReviewerModelKey,
     shell_kind::ShellKind,
-    static_gate,
-    strings::{
-        ANSWER_UNAVAILABLE, AUDIT_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE,
-        REJECTED_WITH_REASON, REVIEWER_BROKEN, YOLO_AUDIT_LOST,
-    },
-    verdict::{
-        AllowBasis, AuditOutcome, AuditVerdict, Decision, GrantScope, StoredGrantScope, Verdict,
-        VerdictKind,
-    },
+    strings::{GRANT_STORE_UNAVAILABLE, REVIEWER_BROKEN},
+    verdict::{AllowBasis, AuditVerdict, Decision, StoredGrantScope, Verdict, VerdictKind},
 };
 
+struct CachedSessionGrants {
+    generation: u64,
+    records: Vec<GrantRecord>,
+}
+
 pub struct ApprovalGate {
-    workspace_root: PathBuf,
-    project_grants: ProjectGrantStore,
-    session_grants: SessionGrants,
-    decisions: ApprovalDecisions,
+    pub(super) workspace_root: PathBuf,
+    pub(super) project_grants: ProjectGrantStore,
+    pub(super) session_grants: SessionGrants,
+    cached_session_grants: RwLock<Option<CachedSessionGrants>>,
+    pub(super) decisions: ApprovalDecisions,
     reviewer: Arc<dyn Reviewer>,
-    answerer: Arc<dyn Answerer>,
+    pub(super) answerer: Arc<dyn Answerer>,
     configuration: SharedConfiguration,
-    policy: ToolPolicy,
-    notices: Mutex<Vec<String>>,
-    debug_log: Arc<SessionDebugLog>,
+    pub(super) policy: ToolPolicy,
+    pub(super) notices: Mutex<Vec<String>>,
+    pub(super) debug_log: Arc<SessionDebugLog>,
     last_mode: Mutex<ApprovalMode>,
     shell: ShellKind,
 }
@@ -67,6 +65,7 @@ impl ApprovalGate {
         Self {
             project_grants,
             session_grants: SessionGrants::new(database),
+            cached_session_grants: RwLock::new(None),
             decisions: ApprovalDecisions::new(database),
             workspace_root,
             reviewer: Arc::new(FailClosedReviewer),
@@ -123,6 +122,10 @@ impl ApprovalGate {
         )
     }
 
+    pub(super) async fn invalidate_session_grants_cache(&self) {
+        *self.cached_session_grants.write().await = None;
+    }
+
     pub(crate) fn mode(&self) -> ApprovalMode {
         ApprovalModeKey::resolve(&self.configuration.get())
             .resolved_for_variant(cfg!(feature = "sandbox"))
@@ -159,7 +162,7 @@ impl ApprovalGate {
         now: TimestampMs,
     ) -> Decision {
         let mode = self.observe_mode("approval_gate", now);
-        let prepared = self.prepare(action);
+        let prepared = prepare::prepare(action, &self.workspace_root, self.shell);
         if let Some(reason_key) = child_policy::denial(self.policy, action, prepared.gate_outcome) {
             return self
                 .deny(
@@ -174,7 +177,7 @@ impl ApprovalGate {
         if let PolicyDecision::Allow(basis) = policy::evaluate(prepared.gate_outcome, None, None) {
             return self.allow(call_entry, action, basis, None, now).await;
         }
-        let harness_state_write = self.is_harness_state_write(action);
+        let harness_state_write = prepare::is_harness_state_write(action, &self.workspace_root);
         let coverage = match self.policy {
             ToolPolicy::Headless { .. } => Coverage::ConsultGrants,
             _ => mode_transform::coverage(mode, action, harness_state_write),
@@ -248,7 +251,15 @@ impl ApprovalGate {
             recent_paths: &[],
             recent_hosts: &[],
         };
-        let Some(verdict) = self.review_with_retries(&request, now).await else {
+        let Some(verdict) = review_loop::review_with_retries(
+            self.reviewer.as_ref(),
+            &self.configuration,
+            &self.debug_log,
+            &request,
+            now,
+        )
+        .await
+        else {
             return self
                 .deny(
                     call_entry,
@@ -260,7 +271,7 @@ impl ApprovalGate {
                 .await;
         };
         let effect = match self.policy {
-            ToolPolicy::Headless { allow_mutations } => headless_verdict_effect(
+            ToolPolicy::Headless { allow_mutations } => prepare::headless_verdict_effect(
                 action,
                 &prepared,
                 harness_state_write,
@@ -299,196 +310,44 @@ impl ApprovalGate {
         }
     }
 
-    async fn review_with_retries(
-        &self,
-        request: &ReviewRequest<'_>,
-        now: TimestampMs,
-    ) -> Option<Verdict> {
-        let model = ReviewerModelKey::resolve_with_fallback(&self.configuration.get())
-            .map(|reference| reference.as_str().to_owned())
-            .unwrap_or_else(|| "unavailable".to_owned());
-        let mut retry = 0;
-        loop {
-            let started = std::time::Instant::now();
-            match self.reviewer.review(request).await {
-                Ok(verdict) => {
-                    self.debug_log.record(
-                        now,
-                        DebugEventKind::ProviderRequested {
-                            purpose: "reviewer".to_owned(),
-                            model,
-                            duration_ms: started.elapsed().as_millis() as u64,
-                            outcome: "completed".to_owned(),
-                            uncached_input_tokens: None,
-                            cache_read_tokens: None,
-                            cache_write_tokens: None,
-                            output_tokens: None,
-                            reasoning_tokens: None,
-                            cache_outcome: CacheOutcome::Unavailable,
-                            error_kind: None,
-                        },
-                    );
-                    return Some(verdict);
-                }
-                Err(error) if retry < review_retry::MAX_RETRIES => {
-                    self.debug_log.record(
-                        now,
-                        DebugEventKind::Error {
-                            operation: "approval_reviewer_retry".to_owned(),
-                            context: Some(format!("{model} retry={retry}")),
-                            message: error.to_string(),
-                        },
-                    );
-                    tokio::time::sleep(review_retry::retry_delay(retry)).await;
-                    retry += 1;
-                }
-                Err(error) => {
-                    let duration_ms = started.elapsed().as_millis() as u64;
-                    self.debug_log.record(
-                        now,
-                        DebugEventKind::ProviderRequested {
-                            purpose: "reviewer".to_owned(),
-                            model: model.clone(),
-                            duration_ms,
-                            outcome: "failed".to_owned(),
-                            uncached_input_tokens: None,
-                            cache_read_tokens: None,
-                            cache_write_tokens: None,
-                            output_tokens: None,
-                            reasoning_tokens: None,
-                            cache_outcome: CacheOutcome::Unavailable,
-                            error_kind: Some("review_error".to_owned()),
-                        },
-                    );
-                    self.debug_log.record(
-                        now,
-                        DebugEventKind::Error {
-                            operation: "approval_reviewer".to_owned(),
-                            context: Some(model),
-                            message: error.to_string(),
-                        },
-                    );
-                    return None;
-                }
-            }
-        }
-    }
-
-    fn prepare(&self, action: &Action) -> PreparedAction {
-        match action {
-            Action::Command(command) => {
-                let working_directory =
-                    path_resolution::canonicalize_or_keep(&command.working_directory);
-                let tokens = command_tokens::parse_for(self.shell, &command.command).ok();
-                let gate_outcome = self.static_gate_outcome(tokens.as_ref(), &working_directory);
-                let grant_paths = match tokens.as_ref() {
-                    Some(tokens) => {
-                        let raw_paths = if static_gate::has_rule_for(self.shell, tokens) {
-                            static_gate::path_arguments_for(self.shell, tokens)
-                        } else {
-                            Some(grant_key::path_arguments(tokens))
-                        };
-                        let resolved: Option<Vec<PathBuf>> = match raw_paths {
-                            Some(raw_paths) => raw_paths
-                                .into_iter()
-                                .map(|raw| path_resolution::resolve(&working_directory, raw).ok())
-                                .collect(),
-                            None => None,
-                        };
-                        match resolved {
-                            Some(paths) => GrantPaths::Resolved(paths),
-                            None => GrantPaths::Unresolved,
-                        }
-                    }
-                    None => GrantPaths::Unresolved,
-                };
-                PreparedAction {
-                    tokens,
-                    working_directory,
-                    grant_paths,
-                    gate_outcome,
-                }
-            }
-            Action::PathRead(read) => {
-                let path = path_resolution::canonicalize_or_keep(&read.path);
-                let gate_outcome = if is_within(&self.workspace_root, &path) {
-                    GateOutcome::Allowlisted
-                } else {
-                    GateOutcome::NotAllowlisted
-                };
-                PreparedAction {
-                    tokens: None,
-                    working_directory: self.workspace_root.clone(),
-                    grant_paths: GrantPaths::NotApplicable,
-                    gate_outcome,
-                }
-            }
-            _ => PreparedAction {
-                tokens: None,
-                working_directory: self.workspace_root.clone(),
-                grant_paths: GrantPaths::NotApplicable,
-                gate_outcome: GateOutcome::NotAllowlisted,
-            },
-        }
-    }
-
-    fn static_gate_outcome(
-        &self,
-        tokens: Option<&CommandTokens>,
-        working_directory: &Path,
-    ) -> GateOutcome {
-        let Some(tokens) = tokens else {
-            return GateOutcome::NotAllowlisted;
-        };
-        let Some(raw_paths) = static_gate::path_arguments_for(self.shell, tokens) else {
-            return GateOutcome::NotAllowlisted;
-        };
-        let resolved: Option<Vec<PathBuf>> = raw_paths
-            .into_iter()
-            .map(|raw| path_resolution::resolve(working_directory, raw).ok())
-            .collect();
-        match resolved {
-            Some(paths)
-                if paths
-                    .iter()
-                    .all(|path| is_within(&self.workspace_root, path)) =>
+    async fn load_session_grants(&self) -> Result<Vec<GrantRecord>, StoreFailure> {
+        let generation = SessionGrants::generation();
+        {
+            let guard = self.cached_session_grants.read().await;
+            if let Some(cached) = guard.as_ref()
+                && cached.generation == generation
             {
-                GateOutcome::Allowlisted
+                return Ok(cached.records.clone());
             }
-            _ => GateOutcome::NotAllowlisted,
         }
-    }
-
-    fn is_harness_state_write(&self, action: &Action) -> bool {
-        if action.location() != ExecutionLocation::Sandbox {
-            return false;
-        }
-        match action {
-            Action::PathWrite(write) => {
-                let agents = crate::project_state::project_agents_directory(&self.workspace_root);
-                is_within(&agents, &write.path)
-            }
-            _ => false,
-        }
-    }
-
-    async fn load_grants(&self) -> Result<Vec<GrantRecord>, StoreFailure> {
-        let session_rows = self
+        let rows = self
             .session_grants
             .grants()
             .await
             .map_err(|_| StoreFailure)?;
+        let records: Vec<GrantRecord> = rows
+            .iter()
+            .filter_map(|row| GrantKey::from_row(row, StoredGrantScope::Session).ok())
+            .collect();
+        if SessionGrants::generation() == generation {
+            let mut guard = self.cached_session_grants.write().await;
+            *guard = Some(CachedSessionGrants {
+                generation,
+                records: records.clone(),
+            });
+        }
+        Ok(records)
+    }
+
+    async fn load_grants(&self) -> Result<Vec<GrantRecord>, StoreFailure> {
+        let session_records = self.load_session_grants().await?;
         let project_rows = self
             .project_grants
             .grants()
             .await
             .map_err(|_| StoreFailure)?;
-        let mut grants = Vec::with_capacity(session_rows.len() + project_rows.len());
-        for row in session_rows {
-            if let Ok(record) = GrantKey::from_row(&row, StoredGrantScope::Session) {
-                grants.push(record);
-            }
-        }
+        let mut grants = Vec::with_capacity(session_records.len() + project_rows.len());
+        grants.extend(session_records);
         for row in project_rows {
             if let Ok(record) = GrantKey::from_row(&row, StoredGrantScope::Project) {
                 grants.push(record);
@@ -496,346 +355,6 @@ impl ApprovalGate {
         }
         Ok(grants)
     }
-
-    async fn ask_user(
-        &self,
-        action: &Action,
-        prepared: &PreparedAction,
-        verdict: &Verdict,
-        call_entry: EntryOrdinal,
-        now: TimestampMs,
-    ) -> Decision {
-        let grant_key = match &prepared.grant_paths {
-            GrantPaths::Unresolved => Err(GrantKeyError::UnresolvedPath),
-            GrantPaths::Resolved(paths) => {
-                GrantKey::for_action(action, prepared.tokens.as_ref(), paths)
-            }
-            GrantPaths::NotApplicable => {
-                GrantKey::for_action(action, prepared.tokens.as_ref(), &[])
-            }
-        };
-        let scopes: &[GrantScope] = if !grant_key.is_ok() {
-            &[GrantScope::Once]
-        } else if self.is_harness_state_write(action) {
-            &[GrantScope::Once, GrantScope::Session]
-        } else if matches!(action, Action::WorkflowFanout(_)) {
-            &[GrantScope::Once, GrantScope::Project]
-        } else {
-            &[GrantScope::Once, GrantScope::Session, GrantScope::Project]
-        };
-        let prompt = ApprovalPrompt {
-            action,
-            verdict,
-            location: action.location(),
-            scopes,
-            grant_key: grant_key.as_ref().ok(),
-        };
-        let answer = match self.answerer.decide(&prompt).await {
-            Ok(answer) => answer,
-            Err(_) => {
-                return self
-                    .deny(
-                        call_entry,
-                        action,
-                        AuditVerdict::Unavailable,
-                        t!(ANSWER_UNAVAILABLE).to_string(),
-                        now,
-                    )
-                    .await;
-            }
-        };
-        match answer {
-            Answer::Reject => {
-                self.deny(
-                    call_entry,
-                    action,
-                    audit_verdict(verdict),
-                    t!(REJECTED_WITH_REASON, reason = verdict.reason()).to_string(),
-                    now,
-                )
-                .await
-            }
-            Answer::Once => {
-                self.allow(
-                    call_entry,
-                    action,
-                    AllowBasis::UserGrant {
-                        scope: GrantScope::Once,
-                        verdict: verdict.kind(),
-                    },
-                    Some(verdict.reason()),
-                    now,
-                )
-                .await
-            }
-            Answer::Forever(scope) => {
-                let Ok(key) = grant_key else {
-                    return self
-                        .deny(
-                            call_entry,
-                            action,
-                            AuditVerdict::Unavailable,
-                            t!(GRANT_UNAVAILABLE).to_string(),
-                            now,
-                        )
-                        .await;
-                };
-                if !scopes.contains(&scope.grant_scope()) {
-                    return self
-                        .deny(
-                            call_entry,
-                            action,
-                            AuditVerdict::Unavailable,
-                            t!(ANSWER_UNAVAILABLE).to_string(),
-                            now,
-                        )
-                        .await;
-                }
-                let stored: Result<(), ()> = match scope {
-                    StoredGrantScope::Session => self
-                        .session_grants
-                        .record(&key.columns(), now)
-                        .await
-                        .map(|_| ())
-                        .map_err(|_| ()),
-                    StoredGrantScope::Project => self
-                        .project_grants
-                        .record(&key.columns(), now)
-                        .await
-                        .map(|_| ())
-                        .map_err(|_| ()),
-                };
-                match stored {
-                    Ok(()) => {
-                        self.allow(
-                            call_entry,
-                            action,
-                            AllowBasis::UserGrant {
-                                scope: scope.grant_scope(),
-                                verdict: verdict.kind(),
-                            },
-                            Some(verdict.reason()),
-                            now,
-                        )
-                        .await
-                    }
-                    Err(_) => {
-                        self.deny(
-                            call_entry,
-                            action,
-                            AuditVerdict::Unavailable,
-                            t!(GRANT_STORE_UNAVAILABLE).to_string(),
-                            now,
-                        )
-                        .await
-                    }
-                }
-            }
-        }
-    }
-
-    async fn allow(
-        &self,
-        call_entry: EntryOrdinal,
-        action: &Action,
-        basis: AllowBasis,
-        reason: Option<&str>,
-        now: TimestampMs,
-    ) -> Decision {
-        let mode = self.mode();
-        let record = NewApprovalDecision {
-            call_entry,
-            action_kind: action.kind().to_owned(),
-            resource: action.resource(),
-            verdict: basis.audit_verdict().as_str().to_owned(),
-            reason: reason.map(str::to_owned),
-            outcome: AuditOutcome::Allowed.as_str().to_owned(),
-            grant_scope: basis.grant_scope().map(|scope| scope.as_str().to_owned()),
-        };
-        let decision = match self.decisions.record(&record, now).await {
-            Ok(_) => Decision::Allowed { basis },
-            Err(_) if mode == ApprovalMode::Yolo && !matches!(self.policy, ToolPolicy::Headless { .. }) => {
-                self.notices
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .push(t!(YOLO_AUDIT_LOST).to_string());
-                Decision::Allowed { basis }
-            }
-            Err(_) => Decision::Denied {
-                reason: t!(AUDIT_UNAVAILABLE).to_string(),
-            },
-        };
-        self.log_decision(call_entry, action, mode, &record, &decision, now);
-        decision
-    }
-
-    async fn deny(
-        &self,
-        call_entry: EntryOrdinal,
-        action: &Action,
-        verdict: AuditVerdict,
-        reason: String,
-        now: TimestampMs,
-    ) -> Decision {
-        let mode = self.mode();
-        let record = NewApprovalDecision {
-            call_entry,
-            action_kind: action.kind().to_owned(),
-            resource: action.resource(),
-            verdict: verdict.as_str().to_owned(),
-            reason: Some(audit_reason(&reason)),
-            outcome: AuditOutcome::Denied.as_str().to_owned(),
-            grant_scope: None,
-        };
-        let decision = match self.decisions.record(&record, now).await {
-            Ok(_) => Decision::Denied { reason },
-            Err(_) => Decision::Denied {
-                reason: t!(AUDIT_UNAVAILABLE).to_string(),
-            },
-        };
-        self.log_decision(call_entry, action, mode, &record, &decision, now);
-        decision
-    }
-
-    fn log_decision(
-        &self,
-        call_entry: EntryOrdinal,
-        action: &Action,
-        mode: ApprovalMode,
-        record: &NewApprovalDecision,
-        decision: &Decision,
-        now: TimestampMs,
-    ) {
-        let outcome = match decision {
-            Decision::Allowed { .. } => "allowed",
-            Decision::Denied { .. } => "denied",
-        };
-        let location = match action.location() {
-            ExecutionLocation::Host => "host",
-            ExecutionLocation::Sandbox => "sandbox",
-        };
-        self.debug_log.record(
-            now,
-            DebugEventKind::ApprovalDecided {
-                call_entry: call_entry.0,
-                action_kind: record.action_kind.clone(),
-                resource: record.resource.clone(),
-                location: location.to_owned(),
-                mode: mode.as_str().to_owned(),
-                verdict: record.verdict.clone(),
-                outcome: outcome.to_owned(),
-                grant_scope: record.grant_scope.clone(),
-                reason: record.reason.clone(),
-            },
-        );
-    }
-}
-
-struct PreparedAction {
-    tokens: Option<CommandTokens>,
-    working_directory: PathBuf,
-    grant_paths: GrantPaths,
-    gate_outcome: GateOutcome,
-}
-
-enum GrantPaths {
-    NotApplicable,
-    Resolved(Vec<PathBuf>),
-    Unresolved,
 }
 
 struct StoreFailure;
-
-fn audit_verdict(verdict: &Verdict) -> AuditVerdict {
-    match verdict.kind() {
-        VerdictKind::Allow => AuditVerdict::ReviewerAllow,
-        VerdictKind::Ask => AuditVerdict::ReviewerAsk,
-    }
-}
-
-fn headless_verdict_effect(
-    action: &Action,
-    prepared: &PreparedAction,
-    harness_state_write: bool,
-    verdict: VerdictKind,
-    allow_mutations: bool,
-    workspace_root: &Path,
-) -> VerdictEffect {
-    if verdict == VerdictKind::Ask || is_credential_boundary(action, prepared) {
-        return VerdictEffect::AskUser;
-    }
-    if !allow_mutations {
-        return mode_transform::verdict_effect(
-            ApprovalMode::Manual,
-            action,
-            harness_state_write,
-            VerdictKind::Allow,
-        );
-    }
-    if matches!(action, Action::MemoryWrite(_)) || harness_state_write {
-        return VerdictEffect::DowngradeToAsk;
-    }
-    match action {
-        Action::PathWrite(write) => {
-            let path = path_resolution::canonicalize_or_keep(&write.path);
-            if is_within(workspace_root, &path) {
-                VerdictEffect::Run
-            } else {
-                VerdictEffect::DowngradeToAsk
-            }
-        }
-        Action::Command(_) => {
-            let in_workspace = is_within(workspace_root, &prepared.working_directory)
-                && match &prepared.grant_paths {
-                    GrantPaths::Resolved(paths) => {
-                        paths.iter().all(|path| is_within(workspace_root, path))
-                    }
-                    GrantPaths::NotApplicable => true,
-                    GrantPaths::Unresolved => false,
-                };
-            if in_workspace {
-                VerdictEffect::Run
-            } else {
-                VerdictEffect::DowngradeToAsk
-            }
-        }
-        _ => mode_transform::verdict_effect(
-            ApprovalMode::Manual,
-            action,
-            harness_state_write,
-            VerdictKind::Allow,
-        ),
-    }
-}
-
-fn is_credential_boundary(action: &Action, prepared: &PreparedAction) -> bool {
-    let touches_auth_db = |path: &Path| {
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name == "auth.db")
-    };
-    match action {
-        Action::PathRead(read) => {
-            let path = path_resolution::canonicalize_or_keep(&read.path);
-            touches_auth_db(&path)
-        }
-        Action::PathWrite(write) => {
-            let path = path_resolution::canonicalize_or_keep(&write.path);
-            touches_auth_db(&path)
-        }
-        Action::Command(command) => {
-            let resolved_auth = match &prepared.grant_paths {
-                GrantPaths::Resolved(paths) => paths.iter().any(|path| touches_auth_db(path)),
-                GrantPaths::NotApplicable | GrantPaths::Unresolved => false,
-            };
-            resolved_auth
-                || command.command.contains("auth.db")
-                || command.command.contains(".lh/auth")
-        }
-        _ => false,
-    }
-}
-
-fn audit_reason(reason: &str) -> String {
-    reason.chars().take(200).collect()
-}

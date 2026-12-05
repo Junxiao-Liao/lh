@@ -3,9 +3,12 @@ use std::{
     path::PathBuf,
 };
 
-use lh_core::{Answer, SessionEvent};
+use lh_core::Answer;
 use tokio::sync::oneshot;
 
+pub use super::event::{
+    ConfigOpenTarget, EngineMessage, PendingSessionAction, SessionOpened, TurnOutcome,
+};
 use crate::{
     approval::ApprovalView,
     composer::{Editor, Menu},
@@ -13,12 +16,13 @@ use crate::{
     diff::Diff,
     keymap::Keymap,
     login::LoginFlow,
-    models::{LoadedModelCatalog, ModelEffortPicker, ModelPickerTarget, ModelSlot},
+    models::ModelEffortPicker,
     sessions::{SessionPicker, Tabs},
     terminal::ScreenSelection,
     theme::Theme,
     transcript::{DragSelection, Transcript},
     tree::TreeState,
+    ui::{approval_grace_deadline_ms, is_approval_in_grace},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,225 +59,6 @@ impl Toast {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct ConfigOpenTarget {
-    pub route: crate::config::ConfigRoute,
-    pub scope: lh_core::WriteScope,
-    pub onboarding_entry_page: Option<crate::config::ConfigPageId>,
-    pub status_message: Option<String>,
-}
-
-pub enum EngineMessage {
-    Session {
-        session: String,
-        event: SessionEvent,
-    },
-    TurnFinished {
-        session: String,
-        outcome: TurnOutcome,
-        sandbox_summary: Option<String>,
-    },
-    Approval {
-        request: crate::approval::ApprovalRequest,
-        answer: oneshot::Sender<Answer>,
-    },
-    SessionsLoaded(Vec<lh_core::SessionListing>),
-    ModelsLoaded {
-        target: ModelPickerTarget,
-        scope: lh_core::WriteScope,
-        focus_effort: bool,
-        catalog: LoadedModelCatalog,
-    },
-    ConfigModelSlotLoaded {
-        slot: ModelSlot,
-        scope: lh_core::WriteScope,
-        catalog: LoadedModelCatalog,
-    },
-    OnboardingModelsLoaded {
-        scope: lh_core::WriteScope,
-        catalog: LoadedModelCatalog,
-    },
-    ConfigLoaded {
-        snapshot: Box<crate::config::ConfigSnapshot>,
-        target: Option<ConfigOpenTarget>,
-    },
-    CustomProviderCreated {
-        provider: String,
-        saved_path: String,
-        result: Result<(), String>,
-    },
-    StarterExtensionCreated {
-        name: String,
-        result: Result<String, String>,
-    },
-    ExtensionInstalled {
-        name: String,
-        result: Result<String, String>,
-    },
-    SubscriptionUrl {
-        provider: String,
-        url: Result<String, String>,
-    },
-    SubscriptionDone {
-        provider: String,
-        result: Result<(), String>,
-    },
-    CredentialStored {
-        provider: String,
-        result: Result<(), String>,
-    },
-    CredentialRemoved {
-        provider: String,
-        result: Result<(), String>,
-    },
-    ProvidersRefreshed(Vec<crate::login::ProviderChoice>),
-    ConfigWritten(Result<String, String>),
-    GrantRevoked(Result<(), String>),
-    ModelSet {
-        reference: String,
-        scope: lh_core::WriteScope,
-        result: Result<(), String>,
-    },
-    ModelWindowLoaded {
-        session: String,
-        window: Option<u64>,
-    },
-    HistoryLoaded {
-        session: String,
-        blocks: Vec<crate::transcript::Block>,
-    },
-    TreeLoaded {
-        session: String,
-        entries: Vec<lh_core::MessageEntry>,
-        active_leaf: Option<lh_core::EntryOrdinal>,
-    },
-    Rewound {
-        session: String,
-        prefill: Option<String>,
-        result: Result<(), String>,
-    },
-    PlanLoaded {
-        session: String,
-        entries: Vec<lh_core::PlanEntry>,
-    },
-    PlanWritten(Result<(), String>),
-    BtwDelta {
-        session: String,
-        text: String,
-    },
-    BtwFinished {
-        session: String,
-        result: Result<lh_core::SideAnswer, String>,
-    },
-    ContextLoaded {
-        session: String,
-        report: Result<Box<lh_core::ContextReport>, String>,
-        totals: Option<Box<lh_core::UsageTotals>>,
-    },
-    TaskOutputLoaded {
-        session: String,
-        output: Result<crate::tasks::TaskOutput, String>,
-    },
-    CompactionRequested {
-        session: String,
-        result: Result<lh_core::CompactionOutcome, String>,
-    },
-    FilesLoaded {
-        request_id: u64,
-        session: String,
-        prefix: String,
-        files: Vec<String>,
-    },
-    MemoryPresence {
-        session: String,
-        present: bool,
-    },
-    AgentsLoaded {
-        agents: Vec<lh_core::CatalogEntry>,
-        direct_args: Option<String>,
-    },
-    WorkflowsLoaded {
-        files: Vec<lh_core::WorkflowFile>,
-        direct_args: Option<String>,
-    },
-    SkillsLoaded(lh_core::SkillCatalog),
-    SkillLoaded {
-        session: String,
-        name: String,
-        args: String,
-        typed: Option<String>,
-        skill: Option<lh_core::SkillDocument>,
-    },
-    SubtaskFinished {
-        session: String,
-        result: Result<Box<lh_core::SubtaskOutcome>, String>,
-    },
-    WorkflowFinished {
-        session: String,
-        result: Result<lh_core::WorkflowOutcome, String>,
-    },
-    ResearchFinished {
-        session: String,
-        result: Result<Box<lh_core::ResearchOutcome>, String>,
-    },
-    ReadOnlyLoaded {
-        session: String,
-        blocks: Vec<crate::transcript::Block>,
-        model: String,
-    },
-    TrustPrompt {
-        name: String,
-        summary: String,
-        answer: oneshot::Sender<bool>,
-    },
-    SessionOpened(Box<SessionOpened>),
-    SubmitFailed {
-        session: String,
-        text: String,
-        error: String,
-    },
-}
-
-pub struct SessionOpened {
-    pub id: String,
-    pub result: Result<crate::engine::SessionBridge, String>,
-    pub after: PendingSessionAction,
-}
-
-pub enum PendingSessionAction {
-    Submit {
-        text: String,
-    },
-    OpenHistory,
-    LoadMemoryPresence,
-    SideRequest {
-        question: String,
-        cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    },
-    RunSubtask {
-        backend: String,
-        agent: String,
-        task: String,
-    },
-    RunWorkflow {
-        name: String,
-        path: std::path::PathBuf,
-        origin: lh_core::WorkflowOrigin,
-        arguments: String,
-    },
-    RunResearch {
-        launch: Box<lh_core::ResearchLaunch>,
-    },
-    Reloaded,
-}
-
-#[derive(Clone, Debug)]
-pub enum TurnOutcome {
-    Completed(usize),
-    Interrupted,
-    Failed(String),
-}
-
 pub struct SessionState {
     pub id: String,
     pub transcript: Transcript,
@@ -291,7 +76,6 @@ pub struct SessionState {
     pub has_request: bool,
     pub tasks: Vec<lh_core::TaskSummary>,
     pub children: Vec<lh_core::ChildSummary>,
-    #[cfg(feature = "bundled")]
     pub sandbox_summary: Option<String>,
 }
 
@@ -314,7 +98,6 @@ impl SessionState {
             has_request: false,
             tasks: Vec::new(),
             children: Vec::new(),
-            #[cfg(feature = "bundled")]
             sandbox_summary: None,
         }
     }
@@ -341,6 +124,7 @@ pub enum Overlay {
         view: ApprovalView,
         answer: oneshot::Sender<Answer>,
         scroll: usize,
+        opened_at_ms: u64,
     },
     Config(Box<ConfigSurface>),
     Skills(Box<crate::skills::SkillsView>),
@@ -428,9 +212,8 @@ impl GenerationStats {
 pub struct AppState {
     pub tabs: Tabs,
     pub sessions: HashMap<String, SessionState>,
-    pub overlay: Option<Overlay>,
+    pub overlay_stack: Vec<Overlay>,
     pub pending_approvals: VecDeque<(ApprovalView, oneshot::Sender<Answer>)>,
-    pub suspended_overlay: Option<Box<Overlay>>,
     pub footer: crate::tasks::FooterState,
     pub theme: Theme,
     pub keymap: Keymap,
@@ -450,7 +233,7 @@ pub struct AppState {
     pub drag_selection: Option<DragSelection>,
     pub screen_selection: Option<ScreenSelection>,
     pub hover_target: Option<crate::ui::HitTarget>,
-    pub active_scrollbar_drag: Option<crate::ui::ScrollbarZone>,
+    pub active_scrollbar_drag: Option<crate::ui::ScrollZone>,
     pub scope_policy: crate::config::ScopePolicy,
     pub mode: String,
     pub study: crate::modes::StudyPhase,
@@ -463,7 +246,6 @@ pub struct AppState {
     pub subagent_general_enabled: bool,
     pub acp_agents: Vec<AcpAgentSummary>,
     pub extensions: Vec<ExtensionSummary>,
-    pub pending_onboarding: Option<crate::onboarding::OnboardingFlow>,
     pub workspace_name: String,
     pub providers: Vec<crate::login::ProviderChoice>,
     pub current_provider: String,
@@ -475,6 +257,61 @@ pub struct AppState {
 }
 
 impl AppState {
+    pub fn active_overlay(&self) -> Option<&Overlay> {
+        self.overlay_stack.last()
+    }
+
+    pub fn active_overlay_mut(&mut self) -> Option<&mut Overlay> {
+        self.overlay_stack.last_mut()
+    }
+
+    pub fn has_overlay(&self) -> bool {
+        !self.overlay_stack.is_empty()
+    }
+
+    pub fn push_overlay(&mut self, overlay: Overlay) {
+        self.overlay_stack.push(overlay);
+    }
+
+    pub fn pop_overlay(&mut self) -> Option<Overlay> {
+        self.overlay_stack.pop()
+    }
+
+    pub fn replace_overlay(&mut self, overlay: Overlay) {
+        if self.overlay_stack.is_empty() {
+            self.overlay_stack.push(overlay);
+        } else if let Some(top) = self.overlay_stack.last_mut() {
+            *top = overlay;
+        }
+    }
+
+    pub fn clear_overlays(&mut self) {
+        self.overlay_stack.clear();
+    }
+
+    pub fn find_onboarding_mut(&mut self) -> Option<&mut crate::onboarding::OnboardingFlow> {
+        self.overlay_stack.iter_mut().rev().find_map(|overlay| {
+            if let Overlay::Onboarding(flow) = overlay {
+                Some(flow.as_mut())
+            } else {
+                None
+            }
+        })
+    }
+
+    pub fn drop_suspended_onboarding(&mut self) {
+        self.overlay_stack
+            .retain(|overlay| !matches!(overlay, Overlay::Onboarding(_)));
+    }
+
+    pub fn approval_grace_deadline_ms(&self, now_ms: u64) -> Option<u64> {
+        let Some(Overlay::Approval { opened_at_ms, .. }) = self.active_overlay() else {
+            return None;
+        };
+        is_approval_in_grace(*opened_at_ms, now_ms)
+            .then(|| approval_grace_deadline_ms(*opened_at_ms))
+    }
+
     pub fn active_session(&self) -> Option<&SessionState> {
         self.tabs.active_id().and_then(|id| self.sessions.get(id))
     }
@@ -492,7 +329,7 @@ impl AppState {
         self.toast = Some(Toast::sticky(text, kind));
     }
 
-    pub fn clear_expired_toast(&mut self) {
+    pub fn clear_expired_toast(&mut self) -> bool {
         let now = crate::engine::now_ms().0.max(0) as u64;
         if self
             .toast
@@ -501,6 +338,9 @@ impl AppState {
             .is_some_and(|exp| now >= exp)
         {
             self.toast = None;
+            true
+        } else {
+            false
         }
     }
 }

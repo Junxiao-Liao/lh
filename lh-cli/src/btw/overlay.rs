@@ -1,4 +1,4 @@
-use std::sync::{Arc, atomic::AtomicBool};
+use tokio_util::sync::CancellationToken;
 
 pub struct BtwOverlay {
     pub question: String,
@@ -7,11 +7,11 @@ pub struct BtwOverlay {
     pub cancelled: bool,
     pub error: Option<String>,
     pub scroll: usize,
-    pub cancel: Arc<AtomicBool>,
+    pub cancel: CancellationToken,
 }
 
 impl BtwOverlay {
-    pub fn new(question: &str, cancel: Arc<AtomicBool>) -> Self {
+    pub fn new(question: &str, cancel: CancellationToken) -> Self {
         Self {
             question: question.to_owned(),
             answer: String::new(),
@@ -38,7 +38,7 @@ impl BtwOverlay {
     }
 
     pub fn close(&mut self) {
-        self.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.cancel.cancel();
         self.cancelled = true;
         self.pending = false;
     }

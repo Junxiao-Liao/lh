@@ -10,11 +10,14 @@ path = "src/main.rs"
 [dependencies]
 agent-client-protocol = { version = "=5.3.0", features = ["stdio", "unstable_protocol_v2"] }
 async-trait = "0.1"
+base64 = "0.23"
 crossterm = "0.29"
 flate2 = "1"
+futures-util = "0.3"
 ignore = "0.4"
 lh-core = { path = "../lh-core" }
-ratatui = "0.30"
+ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache", "underline-color"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "stream", "system-proxy"] }
 rust-i18n = "4"
 self-replace = "1"
 serde = { version = "1.0", features = ["derive"] }
@@ -23,9 +26,8 @@ sha2 = "0.10"
 tar = "0.4"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["compat"] }
-toml = "0.8"
+toml = "1.2"
 unicode-width = "0.2"
-ureq = { version = "3", features = ["json"] }
 which = "8"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
@@ -38,7 +40,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"
 turso = "0.7"
 
 [target.'cfg(unix)'.dev-dependencies]
-nix = { version = "0.31", default-features = false, features = ["fs", "signal", "term"] }
+nix = { version = "0.31", default-features = false, features = ["fs", "poll", "signal", "term"] }
 
 [lints]
 workspace = true

@@ -38,7 +38,7 @@ lh uninstall
 | `/logout` | Remove a stored credential |
 | `/model` | Search and select the session model |
 | `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
-| `/config` | Browse nine grouped settings pages with conditional model slots, project/global scope and extension controls |
+| `/config` | Browse nine grouped settings pages with conditional model slots, global/per-model wire protocol overrides, project/global scope and extension controls |
 | `/setup` | Review the setup checklist and focused pages for Provider, Model & Effort, Permissions, Editing, Subagents, and Extensions |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id |
@@ -69,7 +69,8 @@ In the composer, `@` searches hidden and gitignored workspace files as well as o
 | `lh [-e <path>]... [--no-alt-screen] [<prompt>]` | Start the interactive TUI (optional dev extensions, inline mode, or initial prompt) |
 | `lh resume [--last \| <id>] [-e <path>]...` | Open the TUI session picker, or resume the latest / given session |
 | `lh exec [options] [<prompt>]` | Run one prompt headlessly (`--model`, `-e`, `--json`, `--jsonl`, `--quiet`, `--session`, `--allow-mutations`; merges piped stdin) |
-| `lh acp` | Serve the [Agent Client Protocol](https://agentclientprotocol.com/) (v1 and v2) over stdio |
+| `lh login [provider]` | Sign in to a configured provider interactively from the terminal |
+| `lh acp [--login]` | Serve the [Agent Client Protocol](https://agentclientprotocol.com/) (v1 and v2) over stdio (or run terminal login with `--login`) |
 | `lh update [--version <tag>] [--check]` | Update `lh` in place for the installed release variant and refresh unmodified official extensions |
 | `lh uninstall [-y\|--yes] [--remove-data]` | Remove the `lh` binary (asks whether to also remove user-space files) |
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |

@@ -1,5 +1,6 @@
 pub const USAGE: &str = "cli.usage";
 pub const RESUME_USAGE: &str = "cli.resume_usage";
+pub const LOGIN_USAGE: &str = "cli.login_usage";
 pub const HELP_USAGE: &str = "cli.help_usage";
 pub const EXEC_USAGE: &str = "cli.exec_usage";
 pub const ACP_USAGE: &str = "cli.acp_usage";

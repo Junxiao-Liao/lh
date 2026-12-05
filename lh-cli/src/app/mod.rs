@@ -1,10 +1,25 @@
 pub mod background;
+mod composer_input;
+mod config_sync;
 pub mod effect;
+mod engine_reply;
+pub mod event;
+mod executor;
+mod frame_scheduler;
+mod overlay_config;
 mod overlay_input;
+mod overlay_onboarding;
+mod overlay_pointer;
+mod pointer;
+mod pointer_dispatch;
 pub mod run;
+mod session_event;
+mod session_open;
+mod slash_command;
 pub mod state;
 pub mod update;
 
 pub use effect::Effect;
+pub use event::Event;
 pub use state::{AppState, EngineMessage, Overlay, SessionState, Toast, ToastKind, TurnOutcome};
-pub use update::{Event, provider_choices, update};
+pub use update::{provider_choices, update};

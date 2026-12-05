@@ -2,7 +2,7 @@ use rust_i18n::t;
 
 use super::{
     error::AgentsError,
-    orm::ChildRunRow,
+    orm::{ChildDispositionRow, ChildRunRow, ChildTaskStateRow},
     strings::{
         OPERATION_LIST_CHILDREN, OPERATION_READ_CHILD, OPERATION_RECONCILE_CHILDREN,
         OPERATION_RECORD_CHILD, OPERATION_UPDATE_CHILD,
@@ -60,8 +60,8 @@ impl ChildRuns {
             backend: record.backend.as_str(),
             agent: record.agent.as_str(),
             label: record.label.as_str(),
-            disposition: record.disposition.as_str(),
-            state: record.state.as_str(),
+            disposition: ChildDispositionRow::from(record.disposition),
+            state: ChildTaskStateRow::from(record.state),
             model: record.model.as_str(),
             native_session_id: record.native_session_id.clone(),
             created_at_ms: record.created_at,
@@ -93,7 +93,14 @@ impl ChildRuns {
 
     pub async fn active(&self) -> Result<Vec<ChildRunRecord>, AgentsError> {
         let mut db = self.database.db();
-        let rows = ChildRunRow::all()
+        let queued = ChildRunRow::filter_by_state(ChildTaskStateRow::Queued)
+            .exec(&mut db)
+            .await
+            .map_err(failure::<AgentsError>(
+                self.database.path(),
+                t!(OPERATION_LIST_CHILDREN).to_string(),
+            ))?;
+        let running = ChildRunRow::filter_by_state(ChildTaskStateRow::Running)
             .exec(&mut db)
             .await
             .map_err(failure::<AgentsError>(
@@ -101,13 +108,10 @@ impl ChildRuns {
                 t!(OPERATION_LIST_CHILDREN).to_string(),
             ))?;
         let mut records = Vec::new();
-        for row in rows {
-            let record: ChildRunRecord = row.try_into()?;
-            if record.state.is_active() {
-                records.push(record);
-            }
+        for row in queued.into_iter().chain(running) {
+            records.push(row.try_into()?);
         }
-        records.sort_by_key(|record| std::cmp::Reverse(record.created_at));
+        records.sort_by_key(|record: &ChildRunRecord| std::cmp::Reverse(record.created_at));
         Ok(records)
     }
 
@@ -121,7 +125,7 @@ impl ChildRuns {
         let mut db = self.database.db();
         ChildRunRow::filter_by_child_id(child_id.as_str())
             .update()
-            .state(state.as_str())
+            .state(ChildTaskStateRow::from(state))
             .started_at_ms(started_at)
             .ended_at_ms(ended_at)
             .exec(&mut db)
@@ -144,9 +148,9 @@ impl ChildRuns {
         ChildRunRow::filter_by_child_id(child_id.as_str())
             .update()
             .label(label)
-            .disposition(disposition.as_str())
+            .disposition(ChildDispositionRow::from(disposition))
             .model(model)
-            .state(TaskState::Queued.as_str())
+            .state(ChildTaskStateRow::Queued)
             .started_at_ms(None)
             .ended_at_ms(None)
             .exec(&mut db)
@@ -186,8 +190,8 @@ impl ChildRuns {
         let mut db = self.database.db();
         ChildRunRow::filter_by_child_id(child_id.as_str())
             .update()
-            .state(state.as_str())
-            .disposition(disposition.as_str())
+            .state(ChildTaskStateRow::from(state))
+            .disposition(ChildDispositionRow::from(disposition))
             .ended_at_ms(Some(ended_at))
             .exec(&mut db)
             .await
@@ -200,19 +204,30 @@ impl ChildRuns {
 
     pub async fn reconcile_interrupted(&self, now: TimestampMs) -> Result<usize, AgentsError> {
         let active = self.active().await?;
+        if active.is_empty() {
+            return Ok(0);
+        }
         let mut db = self.database.db();
+        let mut tx = db.transaction().await.map_err(failure::<AgentsError>(
+            self.database.path(),
+            t!(OPERATION_RECONCILE_CHILDREN).to_string(),
+        ))?;
         for record in &active {
             ChildRunRow::filter_by_child_id(record.child_id.as_str())
                 .update()
-                .state(TaskState::Interrupted.as_str())
+                .state(ChildTaskStateRow::Interrupted)
                 .ended_at_ms(Some(now))
-                .exec(&mut db)
+                .exec(&mut tx)
                 .await
                 .map_err(failure::<AgentsError>(
                     self.database.path(),
                     t!(OPERATION_RECONCILE_CHILDREN).to_string(),
                 ))?;
         }
+        tx.commit().await.map_err(failure::<AgentsError>(
+            self.database.path(),
+            t!(OPERATION_RECONCILE_CHILDREN).to_string(),
+        ))?;
         Ok(active.len())
     }
 }
@@ -226,15 +241,8 @@ impl TryFrom<ChildRunRow> for ChildRunRecord {
             backend: row.backend,
             agent: row.agent,
             label: row.label,
-            disposition: ChildDisposition::parse(&row.disposition).ok_or_else(|| {
-                AgentsError::InvalidDisposition {
-                    value: row.disposition.clone(),
-                }
-            })?,
-            state: TaskState::parse(&row.state)
-                .ok_or_else(|| AgentsError::InvalidState {
-                    value: row.state.clone(),
-                })?,
+            disposition: row.disposition.into(),
+            state: row.state.into(),
             model: row.model,
             native_session_id: row.native_session_id,
             created_at: row.created_at_ms,

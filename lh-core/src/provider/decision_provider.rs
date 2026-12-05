@@ -52,19 +52,18 @@ impl DecisionModel for DecisionProvider {
         for (name, value) in auth_headers(&self.declaration, &credential) {
             http_request = http_request.with_header(&name, &value);
         }
-        let http = self.http.clone();
-        let provider = provider.clone();
-        let response = tokio::task::spawn_blocking(move || http.send(&http_request))
+        let response = self
+            .http
+            .send(&http_request)
             .await
-            .map_err(|error| ProviderError::network(&provider, error.to_string()))?
-            .map_err(|error| ProviderError::network(&provider, error.to_string()))?;
+            .map_err(|error| ProviderError::network(provider, error.to_string()))?;
         if response.status >= 400 {
             return Err(decision::classify_error(
-                &provider,
+                provider,
                 response.status,
                 &response.body,
             ));
         }
-        decision::parse_response(&provider, &response.body)
+        decision::parse_response(provider, &response.body)
     }
 }

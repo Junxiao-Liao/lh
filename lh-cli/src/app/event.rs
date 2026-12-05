@@ -1,0 +1,247 @@
+use lh_core::{Answer, SessionEvent};
+use tokio::sync::oneshot;
+
+use crate::{
+    models::{LoadedModelCatalog, ModelPickerTarget, ModelSlot},
+    terminal::Input,
+    ui::{HitTarget, ScrollZone},
+};
+
+#[derive(Clone, Debug)]
+pub struct ConfigOpenTarget {
+    pub route: crate::config::ConfigRoute,
+    pub scope: lh_core::WriteScope,
+    pub onboarding_entry_page: Option<crate::config::ConfigPageId>,
+    pub status_message: Option<String>,
+}
+
+pub enum Event {
+    Input(Input),
+    Engine(EngineMessage),
+    MouseClick {
+        target: HitTarget,
+        is_double: bool,
+    },
+    MouseScroll {
+        zone: Option<ScrollZone>,
+        up: bool,
+    },
+    ScrollbarSet {
+        zone: ScrollZone,
+        offset: usize,
+        max_offset: usize,
+    },
+    Tick,
+}
+
+pub enum EngineMessage {
+    Session {
+        session: String,
+        event: SessionEvent,
+    },
+    TurnFinished {
+        session: String,
+        outcome: TurnOutcome,
+        sandbox_summary: Option<String>,
+    },
+    Approval {
+        request: crate::approval::ApprovalRequest,
+        answer: oneshot::Sender<Answer>,
+    },
+    SessionsLoaded(Vec<lh_core::SessionListing>),
+    ModelsLoaded {
+        target: ModelPickerTarget,
+        scope: lh_core::WriteScope,
+        focus_effort: bool,
+        catalog: LoadedModelCatalog,
+    },
+    ConfigModelSlotLoaded {
+        slot: ModelSlot,
+        scope: lh_core::WriteScope,
+        catalog: LoadedModelCatalog,
+    },
+    OnboardingModelsLoaded {
+        scope: lh_core::WriteScope,
+        catalog: LoadedModelCatalog,
+    },
+    ConfigLoaded {
+        snapshot: Box<crate::config::ConfigSnapshot>,
+        target: Option<ConfigOpenTarget>,
+    },
+    CustomProviderCreated {
+        provider: String,
+        saved_path: String,
+        result: Result<(), String>,
+    },
+    StarterExtensionCreated {
+        name: String,
+        result: Result<String, String>,
+    },
+    ExtensionInstalled {
+        name: String,
+        result: Result<String, String>,
+    },
+    SubscriptionUrl {
+        provider: String,
+        url: Result<String, String>,
+    },
+    SubscriptionDone {
+        provider: String,
+        result: Result<(), String>,
+    },
+    CredentialStored {
+        provider: String,
+        result: Result<(), String>,
+    },
+    CredentialRemoved {
+        provider: String,
+        result: Result<(), String>,
+    },
+    ProvidersRefreshed(Vec<crate::login::ProviderChoice>),
+    ConfigWritten(Result<String, String>),
+    GrantRevoked(Result<(), String>),
+    ModelSet {
+        reference: String,
+        scope: lh_core::WriteScope,
+        result: Result<(), String>,
+    },
+    ModelWindowLoaded {
+        session: String,
+        window: Option<u64>,
+    },
+    HistoryLoaded {
+        session: String,
+        blocks: Vec<crate::transcript::Block>,
+    },
+    TreeLoaded {
+        session: String,
+        entries: Vec<lh_core::MessageEntry>,
+        active_leaf: Option<lh_core::EntryOrdinal>,
+    },
+    Rewound {
+        session: String,
+        prefill: Option<String>,
+        result: Result<(), String>,
+    },
+    PlanLoaded {
+        session: String,
+        entries: Vec<lh_core::PlanEntry>,
+    },
+    PlanWritten(Result<(), String>),
+    BtwDelta {
+        session: String,
+        text: String,
+    },
+    BtwFinished {
+        session: String,
+        result: Result<lh_core::SideAnswer, String>,
+    },
+    ContextLoaded {
+        session: String,
+        report: Result<Box<lh_core::ContextReport>, String>,
+        totals: Option<Box<lh_core::UsageTotals>>,
+    },
+    TaskOutputLoaded {
+        session: String,
+        output: Result<crate::tasks::TaskOutput, String>,
+    },
+    CompactionRequested {
+        session: String,
+        result: Result<lh_core::CompactionOutcome, String>,
+    },
+    FilesLoaded {
+        request_id: u64,
+        session: String,
+        prefix: String,
+        files: Vec<String>,
+    },
+    MemoryPresence {
+        session: String,
+        present: bool,
+    },
+    AgentsLoaded {
+        agents: Vec<lh_core::CatalogEntry>,
+        direct_args: Option<String>,
+    },
+    WorkflowsLoaded {
+        files: Vec<lh_core::WorkflowFile>,
+        direct_args: Option<String>,
+    },
+    SkillsLoaded(lh_core::SkillCatalog),
+    SkillLoaded {
+        session: String,
+        name: String,
+        args: String,
+        typed: Option<String>,
+        skill: Option<lh_core::SkillDocument>,
+    },
+    SubtaskFinished {
+        session: String,
+        result: Result<Box<lh_core::SubtaskOutcome>, String>,
+    },
+    WorkflowFinished {
+        session: String,
+        result: Result<lh_core::WorkflowOutcome, String>,
+    },
+    ResearchFinished {
+        session: String,
+        result: Result<Box<lh_core::ResearchOutcome>, String>,
+    },
+    ReadOnlyLoaded {
+        session: String,
+        blocks: Vec<crate::transcript::Block>,
+        model: String,
+    },
+    TrustPrompt {
+        name: String,
+        summary: String,
+        answer: oneshot::Sender<bool>,
+    },
+    SessionOpened(Box<SessionOpened>),
+    SubmitFailed {
+        session: String,
+        text: String,
+        error: String,
+    },
+    ExportFinished(Result<std::path::PathBuf, String>),
+}
+
+pub struct SessionOpened {
+    pub id: String,
+    pub result: Result<crate::engine::SessionBridge, String>,
+    pub after: PendingSessionAction,
+}
+
+pub enum PendingSessionAction {
+    Submit {
+        text: String,
+    },
+    OpenHistory,
+    LoadMemoryPresence,
+    SideRequest {
+        question: String,
+        cancel: tokio_util::sync::CancellationToken,
+    },
+    RunSubtask {
+        backend: String,
+        agent: String,
+        task: String,
+    },
+    RunWorkflow {
+        name: String,
+        path: std::path::PathBuf,
+        origin: lh_core::WorkflowOrigin,
+        arguments: String,
+    },
+    RunResearch {
+        launch: Box<lh_core::ResearchLaunch>,
+    },
+    Reloaded,
+}
+
+#[derive(Clone, Debug)]
+pub enum TurnOutcome {
+    Completed(usize),
+    Interrupted,
+    Failed(String),
+}

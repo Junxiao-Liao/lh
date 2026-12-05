@@ -10,7 +10,9 @@ pub(super) struct MessageEntryRow {
     #[key]
     #[auto]
     pub(super) ordinal: i64,
+    #[index]
     pub(super) parent_ordinal: Option<EntryOrdinal>,
+    #[index]
     pub(super) kind: EntryKind,
     pub(super) payload: String,
     pub(super) created_at_ms: TimestampMs,

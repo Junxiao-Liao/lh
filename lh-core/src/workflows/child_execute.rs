@@ -1,0 +1,158 @@
+use std::sync::Arc;
+
+use serde_json::Value as Json;
+
+use crate::{
+    agents::{ChildRunResult, ChildSpawnOutcome, ChildSpawnRequest},
+    entry_tree::EntryOrdinal,
+    session_events::{SessionEvent, TaskState, WorkflowRunState},
+    store::TimestampMs,
+    tools::{DEFAULT_OUTPUT_LIMITS, bound_head},
+};
+
+use super::{
+    child_prepare::SpawnPrepared,
+    primitives::{RunState, SCHEMA_RETRIES},
+    schema::{self, CompiledSchema},
+    store::WorkflowChildRecord,
+};
+
+pub(super) enum ChildOutcome {
+    Report { report: String, value: Option<Json> },
+    Failure { status: TaskState, report: String },
+}
+
+pub(super) async fn execute_child(
+    state: Arc<RunState>,
+    prepared: SpawnPrepared,
+    call_entry: EntryOrdinal,
+    now: TimestampMs,
+) -> ChildOutcome {
+    let (child_id, completion) = match state.spawner.spawn(prepared.request.clone()).await {
+        Ok(ChildSpawnOutcome::Running {
+            summary,
+            completion,
+        }) => (summary.child_id, completion),
+        Ok(ChildSpawnOutcome::Completed(result)) => {
+            return finish_child(&state, &prepared, result).await;
+        }
+        Err(error) => {
+            return ChildOutcome::Failure {
+                status: TaskState::Failed,
+                report: error.to_string(),
+            };
+        }
+    };
+    state.lock().children.push(child_id.clone());
+    let _ = state
+        .store
+        .record_child(&WorkflowChildRecord {
+            run_id: state.run_id.clone(),
+            start_order: prepared.start_order,
+            prompt_digest: prepared.digest.clone(),
+            child_session_id: child_id.clone(),
+            agent: prepared.request.agent.clone(),
+            label: prepared.label.clone(),
+            report: None,
+            created_at: now,
+        })
+        .await;
+    let mut summary = state.summary(WorkflowRunState::Running);
+    summary.phase = prepared.phase.clone().or(summary.phase);
+    state.events.emit(SessionEvent::WorkflowUpdated {
+        workflow: summary,
+    });
+    let Some(mut result) = completion.wait().await else {
+        return ChildOutcome::Failure {
+            status: TaskState::Unknown,
+            report: "the child completion was lost".to_owned(),
+        };
+    };
+    if let Some(schema) = &prepared.schema
+        && result.status == TaskState::Completed
+    {
+        match CompiledSchema::compile(schema) {
+            Err(error) => {
+                result.status = TaskState::Failed;
+                result.report = format!("{}\n[{error}]", result.report);
+            }
+            Ok(compiled) => {
+                let mut attempts = 0;
+                while result.status == TaskState::Completed {
+                    let parsed = schema::parse_object(&result.report)
+                        .and_then(|value| compiled.validate(&value).map(|()| value));
+                    match parsed {
+                        Ok(value) => {
+                            result.report = serde_json::to_string(&value).unwrap_or(result.report);
+                            break;
+                        }
+                        Err(error) => {
+                            attempts += 1;
+                            if attempts > SCHEMA_RETRIES {
+                                result.status = TaskState::Failed;
+                                result.report = format!(
+                                    "{}\n[schema validation failed after {SCHEMA_RETRIES} retries: {error}]",
+                                    result.report
+                                );
+                                break;
+                            }
+                            let repair = format!(
+                                "Your previous reply was not a valid JSON object for the required schema: {error}. Reply with only the corrected JSON object, no prose."
+                            );
+                            let continuation = ChildSpawnRequest {
+                                task: repair,
+                                child_id: Some(child_id.clone()),
+                                call_entry,
+                                now,
+                                ..prepared.request.clone()
+                            };
+                            match state.spawner.spawn(continuation).await {
+                                Ok(ChildSpawnOutcome::Running { completion, .. }) => {
+                                    match completion.wait().await {
+                                        Some(next) => result = next,
+                                        None => break,
+                                    }
+                                }
+                                Ok(ChildSpawnOutcome::Completed(next)) => result = next,
+                                Err(error) => {
+                                    result.status = TaskState::Failed;
+                                    result.report = error.to_string();
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    finish_child(&state, &prepared, result).await
+}
+
+async fn finish_child(
+    state: &Arc<RunState>,
+    prepared: &SpawnPrepared,
+    result: ChildRunResult,
+) -> ChildOutcome {
+    let bounded = bound_head(&result.report, &DEFAULT_OUTPUT_LIMITS);
+    let report = bounded.text.unwrap_or_default();
+    if result.status == TaskState::Completed {
+        let _ = state
+            .store
+            .set_child_report(&state.run_id, prepared.start_order, &report)
+            .await;
+    }
+    if let Some(usage) = result.usage {
+        state.lock().spent_tokens += usage.total_input() + usage.output;
+    }
+    match result.status {
+        TaskState::Completed => {
+            let value = prepared
+                .schema
+                .as_ref()
+                .and_then(|_| schema::parse_object(&report).ok());
+            ChildOutcome::Report { report, value }
+        }
+        status => ChildOutcome::Failure { status, report },
+    }
+}

@@ -1,4 +1,5 @@
 pub(crate) mod children;
+mod decoded_entry;
 mod error;
 mod list;
 mod listing;
@@ -13,6 +14,7 @@ mod usage_totals;
 
 pub mod turn_loop;
 
+pub use decoded_entry::{EntryPayload, decode_entry};
 pub use error::SessionError;
 pub use list::list_sessions;
 pub use listing::SessionListing;

@@ -1,18 +1,32 @@
+use std::{
+    fs::File,
+    io::{BufReader, BufWriter, Read, Write},
+    path::Path,
+};
+
 use super::{plan::ArchiveFormat, types::UpdateError};
 
-pub fn extract_binary(
-    archive_bytes: &[u8],
+const MAX_BINARY_BYTES: u64 = 512 * 1024 * 1024;
+
+pub fn extract_binary_to_file(
+    archive_path: &Path,
     format: ArchiveFormat,
     binary_name: &str,
-) -> Result<Vec<u8>, UpdateError> {
+    dest_path: &Path,
+) -> Result<(), UpdateError> {
     match format {
-        ArchiveFormat::TarGz => extract_tar_gz(archive_bytes, binary_name),
-        ArchiveFormat::Zip => extract_zip(archive_bytes, binary_name),
+        ArchiveFormat::TarGz => extract_tar_gz_to_file(archive_path, binary_name, dest_path),
+        ArchiveFormat::Zip => extract_zip_to_file(archive_path, binary_name, dest_path),
     }
 }
 
-fn extract_tar_gz(archive_bytes: &[u8], binary_name: &str) -> Result<Vec<u8>, UpdateError> {
-    let decoder = flate2::read::GzDecoder::new(archive_bytes);
+fn extract_tar_gz_to_file(
+    archive_path: &Path,
+    binary_name: &str,
+    dest_path: &Path,
+) -> Result<(), UpdateError> {
+    let file = File::open(archive_path).map_err(|error| UpdateError::Archive(error.to_string()))?;
+    let decoder = flate2::read::GzDecoder::new(BufReader::new(file));
     let mut archive = tar::Archive::new(decoder);
     let entries = archive
         .entries()
@@ -32,7 +46,7 @@ fn extract_tar_gz(archive_bytes: &[u8], binary_name: &str) -> Result<Vec<u8>, Up
                     "archive entry {binary_name} is not a regular file"
                 )));
             }
-            return read_entry_bytes(&mut entry, binary_name);
+            return copy_bounded(&mut entry, binary_name, dest_path);
         }
     }
     Err(UpdateError::Archive(format!(
@@ -40,21 +54,26 @@ fn extract_tar_gz(archive_bytes: &[u8], binary_name: &str) -> Result<Vec<u8>, Up
     )))
 }
 
-fn extract_zip(archive_bytes: &[u8], binary_name: &str) -> Result<Vec<u8>, UpdateError> {
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(archive_bytes))
-        .map_err(|error| UpdateError::Archive(error.to_string()))?;
+fn extract_zip_to_file(
+    archive_path: &Path,
+    binary_name: &str,
+    dest_path: &Path,
+) -> Result<(), UpdateError> {
+    let file = File::open(archive_path).map_err(|error| UpdateError::Archive(error.to_string()))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|error| UpdateError::Archive(error.to_string()))?;
     for index in 0..archive.len() {
-        let mut file = archive
+        let mut entry = archive
             .by_index(index)
             .map_err(|error| UpdateError::Archive(error.to_string()))?;
-        let normalized = file.name().trim_start_matches("./");
+        let normalized = entry.name().trim_start_matches("./");
         if normalized == binary_name {
-            if !file.is_file() || file.is_symlink() {
+            if !entry.is_file() || entry.is_symlink() {
                 return Err(UpdateError::Archive(format!(
                     "archive entry {binary_name} is not a regular file"
                 )));
             }
-            return read_entry_bytes(&mut file, binary_name);
+            return copy_bounded(&mut entry, binary_name, dest_path);
         }
     }
     Err(UpdateError::Archive(format!(
@@ -62,18 +81,39 @@ fn extract_zip(archive_bytes: &[u8], binary_name: &str) -> Result<Vec<u8>, Updat
     )))
 }
 
-fn read_entry_bytes<R: std::io::Read>(
+fn copy_bounded<R: Read>(
     reader: &mut R,
     binary_name: &str,
-) -> Result<Vec<u8>, UpdateError> {
-    let mut bytes = Vec::new();
-    reader
-        .read_to_end(&mut bytes)
+    dest_path: &Path,
+) -> Result<(), UpdateError> {
+    let output = File::create(dest_path).map_err(|error| UpdateError::Archive(error.to_string()))?;
+    let mut writer = BufWriter::new(output);
+    let mut buffer = [0u8; 64 * 1024];
+    let mut total: u64 = 0;
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|error| UpdateError::Archive(error.to_string()))?;
+        if read == 0 {
+            break;
+        }
+        total = total.saturating_add(read as u64);
+        if total > MAX_BINARY_BYTES {
+            return Err(UpdateError::Archive(format!(
+                "archive entry {binary_name} exceeded limit of {MAX_BINARY_BYTES} bytes"
+            )));
+        }
+        writer
+            .write_all(&buffer[..read])
+            .map_err(|error| UpdateError::Archive(error.to_string()))?;
+    }
+    writer
+        .flush()
         .map_err(|error| UpdateError::Archive(error.to_string()))?;
-    if bytes.is_empty() {
+    if total == 0 {
         return Err(UpdateError::Archive(format!(
             "archive entry {binary_name} is empty"
         )));
     }
-    Ok(bytes)
+    Ok(())
 }

@@ -1,5 +1,3 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use base64::{Engine, engine::general_purpose::STANDARD};
 use rust_i18n::t;
 use serde_json::Value;
@@ -7,18 +5,10 @@ use serde_json::Value;
 use crate::provider::{
     ImagePart, ModelCapabilities, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
     ThinkingValue,
-    http::{HttpRequest, SseStream},
+    http::{HttpRequest, SseEvent},
     select_level,
     strings::IMAGE_DOWNGRADED,
 };
-
-pub(crate) fn cancelled(cancel: &AtomicBool, provider: &str) -> Result<(), ProviderError> {
-    if cancel.load(Ordering::Relaxed) {
-        Err(ProviderError::cancelled(provider))
-    } else {
-        Ok(())
-    }
-}
 
 pub(crate) fn vision_enabled(capabilities: &ModelCapabilities) -> bool {
     capabilities.input_image == Some(true)
@@ -30,6 +20,16 @@ pub(crate) fn image_note() -> String {
 
 pub(crate) fn data_url(part: &ImagePart) -> String {
     format!("data:{};base64,{}", part.mime, STANDARD.encode(&part.bytes))
+}
+
+pub trait StreamDecoder: Send {
+    fn on_event(
+        &mut self,
+        event: &SseEvent,
+        events: &dyn Fn(ModelStreamEvent),
+    ) -> Result<bool, ProviderError>;
+
+    fn finish(self: Box<Self>) -> Result<ModelResponse, ProviderError>;
 }
 
 pub trait WireFormat: Send + Sync {
@@ -57,13 +57,7 @@ pub trait WireFormat: Send + Sync {
 
     fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError>;
 
-    fn parse_stream(
-        &self,
-        provider: &str,
-        stream: &mut SseStream,
-        events: &dyn Fn(ModelStreamEvent),
-        cancel: &AtomicBool,
-    ) -> Result<ModelResponse, ProviderError>;
+    fn new_stream_decoder(&self, provider: &str) -> Box<dyn StreamDecoder>;
 
     fn classify_error(&self, provider: &str, status: u16, body: &str) -> ProviderError {
         classify_status(provider, status, body)

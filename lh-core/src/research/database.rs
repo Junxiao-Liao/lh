@@ -4,12 +4,12 @@ use rust_i18n::t;
 
 use crate::{
     project_state::{research_directory, research_run_database},
-    store::{DatabaseError, TimestampMs, connect, failure},
+    store::{TimestampMs, connect, ensure_schema_version},
 };
 
 use super::{
     error::ResearchError,
-    orm::{self, ResearchRunRow},
+    orm,
     strings::OPERATION_INITIALIZE,
     types::ResearchRunId,
 };
@@ -73,13 +73,8 @@ pub async fn open_existing_research_database(
 }
 
 async fn ensure_schema(db: &mut toasty::Db, path: &Path) -> Result<(), ResearchError> {
-    if ResearchRunRow::all().exec(db).await.is_ok() {
-        return Ok(());
-    }
     let operation = t!(OPERATION_INITIALIZE).to_string();
-    db.push_schema()
-        .await
-        .map_err(failure::<DatabaseError>(path, operation))?;
+    ensure_schema_version(db, path, &operation).await?;
     Ok(())
 }
 

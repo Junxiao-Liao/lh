@@ -2,7 +2,7 @@ use rust_i18n::t;
 
 use super::{
     error::BackgroundTaskError,
-    orm::BackgroundTaskRow,
+    orm::{BackgroundTaskRow, TaskDispositionRow, TaskStateRow},
     strings::{
         OPERATION_LIST_TASKS, OPERATION_READ_TASK, OPERATION_RECONCILE_TASKS, OPERATION_RECORD_TASK,
         OPERATION_UPDATE_TASK,
@@ -64,8 +64,8 @@ impl TaskStore {
             task_id: record.task_id.as_str(),
             command: record.command.as_str(),
             description: record.description.clone(),
-            disposition: record.disposition.as_str(),
-            state: record.state.as_str(),
+            disposition: TaskDispositionRow::from(record.disposition),
+            state: TaskStateRow::from(record.state),
             output_path: record.output_path.clone(),
             exit_code: record.exit_code,
             created_at_ms: record.created_at,
@@ -93,26 +93,31 @@ impl TaskStore {
             ))?
             .into_iter()
             .next();
-        row.map(TryInto::try_into).transpose()
+        Ok(row.map(Into::into))
     }
 
     pub async fn active(&self) -> Result<Vec<TaskRecord>, BackgroundTaskError> {
         let mut db = self.database.db();
-        let rows = BackgroundTaskRow::all()
-            .order_by(BackgroundTaskRow::fields().created_at_ms().desc())
+        let queued = BackgroundTaskRow::filter_by_state(TaskStateRow::Queued)
             .exec(&mut db)
             .await
             .map_err(failure::<BackgroundTaskError>(
                 self.database.path(),
                 t!(OPERATION_LIST_TASKS).to_string(),
             ))?;
-        let mut records = Vec::new();
-        for row in rows {
-            let record: TaskRecord = row.try_into()?;
-            if record.state.is_active() {
-                records.push(record);
-            }
-        }
+        let running = BackgroundTaskRow::filter_by_state(TaskStateRow::Running)
+            .exec(&mut db)
+            .await
+            .map_err(failure::<BackgroundTaskError>(
+                self.database.path(),
+                t!(OPERATION_LIST_TASKS).to_string(),
+            ))?;
+        let mut records: Vec<TaskRecord> = queued
+            .into_iter()
+            .chain(running)
+            .map(Into::into)
+            .collect();
+        records.sort_by_key(|record| std::cmp::Reverse(record.created_at));
         Ok(records)
     }
 
@@ -127,7 +132,7 @@ impl TaskStore {
         let mut db = self.database.db();
         BackgroundTaskRow::filter_by_task_id(task_id.as_str())
             .update()
-            .state(state.as_str())
+            .state(TaskStateRow::from(state))
             .exit_code(exit_code)
             .started_at_ms(started_at)
             .ended_at_ms(ended_at)
@@ -159,47 +164,51 @@ impl TaskStore {
         now: TimestampMs,
     ) -> Result<usize, BackgroundTaskError> {
         let active = self.active().await?;
+        if active.is_empty() {
+            return Ok(0);
+        }
         let mut db = self.database.db();
+        let mut tx = db
+            .transaction()
+            .await
+            .map_err(failure::<BackgroundTaskError>(
+                self.database.path(),
+                t!(OPERATION_RECONCILE_TASKS).to_string(),
+            ))?;
         for record in &active {
             BackgroundTaskRow::filter_by_task_id(record.task_id.as_str())
                 .update()
-                .state(TaskState::Interrupted.as_str())
+                .state(TaskStateRow::Interrupted)
                 .ended_at_ms(Some(now))
-                .exec(&mut db)
+                .exec(&mut tx)
                 .await
                 .map_err(failure::<BackgroundTaskError>(
                     self.database.path(),
                     t!(OPERATION_RECONCILE_TASKS).to_string(),
                 ))?;
         }
+        tx.commit().await.map_err(failure::<BackgroundTaskError>(
+            self.database.path(),
+            t!(OPERATION_RECONCILE_TASKS).to_string(),
+        ))?;
         Ok(active.len())
     }
 }
 
-impl TryFrom<BackgroundTaskRow> for TaskRecord {
-    type Error = BackgroundTaskError;
-
-    fn try_from(row: BackgroundTaskRow) -> Result<Self, Self::Error> {
-        let disposition = TaskDisposition::parse(&row.disposition).ok_or_else(|| {
-            BackgroundTaskError::InvalidDisposition {
-                value: row.disposition.clone(),
-            }
-        })?;
-        let state = TaskState::parse(&row.state).ok_or_else(|| BackgroundTaskError::InvalidState {
-            value: row.state.clone(),
-        })?;
-        Ok(Self {
+impl From<BackgroundTaskRow> for TaskRecord {
+    fn from(row: BackgroundTaskRow) -> Self {
+        Self {
             task_id: TaskId::trusted(row.task_id),
             command: row.command,
             description: row.description,
-            disposition,
-            state,
+            disposition: row.disposition.into(),
+            state: row.state.into(),
             output_path: row.output_path,
             exit_code: row.exit_code,
             created_at: row.created_at_ms,
             started_at: row.started_at_ms,
             ended_at: row.ended_at_ms,
             stall_notified: row.stall_notified,
-        })
+        }
     }
 }

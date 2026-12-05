@@ -1,0 +1,59 @@
+use rust_i18n::t;
+
+use crate::store::failure;
+
+use super::{
+    database::ResearchDatabase,
+    error::ResearchError,
+    orm::{GapStatusRow, ResearchGapRow},
+    row_mapping::gap_from_row,
+    strings::{OPERATION_READ_GAPS, OPERATION_WRITE_GAP},
+    types::GapRecord,
+};
+
+pub(super) async fn upsert_gap(
+    database: &ResearchDatabase,
+    gap: &GapRecord,
+) -> Result<(), ResearchError> {
+    let mut db = database.db();
+    let mut tx = db.transaction().await.map_err(failure::<ResearchError>(
+        database.path(),
+        t!(OPERATION_WRITE_GAP).to_string(),
+    ))?;
+    ResearchGapRow::upsert_by_gap_id(gap.gap_id.as_str())
+        .description(gap.description.as_str())
+        .priority(i64::from(gap.priority))
+        .status(GapStatusRow::from(gap.status))
+        .evidence_summary(gap.evidence_summary.clone())
+        .created_round(i64::from(gap.created_round))
+        .updated_round(i64::from(gap.updated_round))
+        .exec(&mut tx)
+        .await
+        .map_err(failure::<ResearchError>(
+            database.path(),
+            t!(OPERATION_WRITE_GAP).to_string(),
+        ))?;
+    tx.commit().await.map_err(failure::<ResearchError>(
+        database.path(),
+        t!(OPERATION_WRITE_GAP).to_string(),
+    ))?;
+    Ok(())
+}
+
+pub(super) async fn list_gaps(database: &ResearchDatabase) -> Result<Vec<GapRecord>, ResearchError> {
+    let mut db = database.db();
+    let rows = ResearchGapRow::all()
+        .exec(&mut db)
+        .await
+        .map_err(failure::<ResearchError>(
+            database.path(),
+            t!(OPERATION_READ_GAPS).to_string(),
+        ))?;
+    let mut gaps: Vec<GapRecord> = rows.into_iter().map(gap_from_row).collect();
+    gaps.sort_by(|left, right| {
+        left.priority
+            .cmp(&right.priority)
+            .then_with(|| left.gap_id.cmp(&right.gap_id))
+    });
+    Ok(gaps)
+}

@@ -21,7 +21,7 @@ impl GrantKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Command => "command",
-            Self::Path => "path",
+            Self::Path => "path-read",
             Self::PathWrite => "path-write",
             Self::Egress => "egress",
             Self::SubagentModel => "subagent-model",

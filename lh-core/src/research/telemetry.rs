@@ -1,0 +1,164 @@
+use std::sync::Arc;
+
+use crate::{
+    provider::Usage,
+    session_events::{
+        EventSink, RequestKind, ResearchRunState, ResearchSummary, SessionEvent, StopReason,
+    },
+    store::TimestampMs,
+};
+
+use super::{
+    budget::BudgetSnapshot,
+    citation_check::ATTRIBUTION_NOTE,
+    citation_types::VerificationReport,
+    error::ResearchError,
+    runner::ResearchUsageRecorder,
+    store::ResearchStore,
+    types::{ResearchOutcome, ResearchRunRecord},
+};
+
+pub(super) async fn current_budget(
+    store: &ResearchStore,
+    run_record: &ResearchRunRecord,
+) -> Result<BudgetSnapshot, ResearchError> {
+    let steps = store.steps().await?;
+    Ok(BudgetSnapshot::from_steps(
+        run_record.token_budget,
+        run_record.reserve_percent,
+        run_record.max_tool_calls,
+        &steps,
+    ))
+}
+
+pub(super) async fn emit_and_record_usage(
+    events: &Arc<dyn EventSink>,
+    usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
+    model: &str,
+    usage: Option<Usage>,
+    duration_ms: u64,
+    now: TimestampMs,
+) {
+    if let Some(recorder) = usage_recorder {
+        recorder.record(model, usage, duration_ms, now).await;
+    }
+    events.emit(SessionEvent::RequestCompleted {
+        kind: RequestKind::Research,
+        usage,
+        duration_ms,
+    });
+}
+
+pub(super) async fn emit_event(
+    events: &Arc<dyn EventSink>,
+    store: &ResearchStore,
+    run_record: &ResearchRunRecord,
+    phase: Option<&str>,
+    started: bool,
+) -> Result<(), ResearchError> {
+    let budget = current_budget(store, run_record).await?;
+    let passages = store.passages().await?;
+    let summary = build_summary(run_record, phase, budget.tokens_spent, passages.len());
+    if started {
+        events.emit(SessionEvent::ResearchStarted { research: summary });
+    } else {
+        events.emit(SessionEvent::ResearchUpdated { research: summary });
+    }
+    Ok(())
+}
+
+pub(super) fn build_summary(
+    run_record: &ResearchRunRecord,
+    phase: Option<&str>,
+    tokens_spent: u64,
+    passages_retained: usize,
+) -> ResearchSummary {
+    ResearchSummary {
+        run_id: run_record.run_id.clone(),
+        question: run_record.question.clone(),
+        depth: run_record.depth,
+        state: run_record.state,
+        stop_reason: run_record.stop_reason,
+        phase: phase.map(str::to_owned),
+        round: run_record.current_round,
+        tokens_spent,
+        token_budget: run_record.token_budget,
+        passages_retained,
+    }
+}
+
+pub(super) async fn finish_interrupted(
+    events: &Arc<dyn EventSink>,
+    store: &ResearchStore,
+    run_record: &mut ResearchRunRecord,
+    now: TimestampMs,
+) -> Result<ResearchOutcome, ResearchError> {
+    run_record.state = ResearchRunState::Interrupted;
+    run_record.stop_reason = Some(StopReason::Interrupted);
+    run_record.updated_at = now;
+    run_record.ended_at = Some(now);
+    store.update_run(run_record).await?;
+    let budget = current_budget(store, run_record).await?;
+    let passages = store.passages().await?;
+    let summary = build_summary(
+        run_record,
+        Some("interrupted"),
+        budget.tokens_spent,
+        passages.len(),
+    );
+    events.emit(SessionEvent::ResearchCompleted {
+        research: summary,
+        notification: format!(
+            "Research {} interrupted ({}/{} tokens, {} passages retained). Resume with run_id {}.",
+            run_record.run_id.as_str(),
+            budget.tokens_spent,
+            run_record.token_budget,
+            passages.len(),
+            run_record.run_id.as_str()
+        ),
+    });
+    Ok(ResearchOutcome {
+        run_id: run_record.run_id.clone(),
+        depth: run_record.depth,
+        state: ResearchRunState::Interrupted,
+        stop_reason: StopReason::Interrupted,
+        tokens_spent: budget.tokens_spent,
+        token_budget: run_record.token_budget,
+        tool_calls: budget.tool_calls,
+        passages_retained: passages.len(),
+        report_markdown: String::new(),
+        verification: VerificationReport {
+            pass_number: 0,
+            claims: Vec::new(),
+            attribution_note: ATTRIBUTION_NOTE.to_owned(),
+        },
+    })
+}
+
+pub(super) async fn build_completed_outcome(
+    store: &ResearchStore,
+    record: &ResearchRunRecord,
+) -> Result<ResearchOutcome, ResearchError> {
+    let budget = current_budget(store, record).await?;
+    let passages = store.passages().await?;
+    let verification = store
+        .latest_verification()
+        .await?
+        .unwrap_or_else(|| VerificationReport {
+            pass_number: 0,
+            claims: Vec::new(),
+            attribution_note: ATTRIBUTION_NOTE.to_owned(),
+        });
+    Ok(ResearchOutcome {
+        run_id: record.run_id.clone(),
+        depth: record.depth,
+        state: record.state,
+        stop_reason: record.stop_reason.unwrap_or(StopReason::AnsweredGaps),
+        tokens_spent: budget.tokens_spent,
+        token_budget: record.token_budget,
+        tool_calls: budget.tool_calls,
+        passages_retained: passages.len(),
+        report_markdown: record.report_markdown.clone().unwrap_or_default(),
+        verification,
+    })
+}

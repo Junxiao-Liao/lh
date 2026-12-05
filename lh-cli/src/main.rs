@@ -1,14 +1,14 @@
 use std::{io::IsTerminal, path::PathBuf};
 
 use lh_cli::{
-    acp, app, exec,
-    ext::{CliCommand, HelpTopic, format_help, parse_args, run_cli_command},
-    paths, startup, terminal, update,
+    acp, app,
+    cli::{CliCommand, HelpTopic, ResumeTarget, error_help_topic, format_help, parse_args},
+    exec,
+    ext::{run_cli_command, try_run_sync_cli_command},
+    login, paths, startup, terminal, update,
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
 use tokio::sync::mpsc;
-
-rust_i18n::i18n!("locales");
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -24,6 +24,10 @@ fn main() {
     match command {
         CliCommand::Help(topic) => println!("{}", format_help(topic)),
         CliCommand::Version => println!("{}", update::version_line()),
+        CliCommand::Login { provider } => {
+            let code = run_login(provider.as_deref());
+            std::process::exit(code);
+        }
         CliCommand::Update(options) => {
             let home = paths::home();
             match update::run_update(&options, &home) {
@@ -77,7 +81,9 @@ fn main() {
                 } else {
                     HelpTopic::Main
                 };
-                eprintln!("lh: interactive TUI requires a terminal (use `lh exec` for non-interactive runs)\n");
+                eprintln!(
+                    "lh: interactive TUI requires a terminal (use `lh exec` for non-interactive runs)\n"
+                );
                 eprintln!("{}", format_help(topic));
                 std::process::exit(2);
             }
@@ -89,49 +95,39 @@ fn main() {
     }
 }
 
-fn error_help_topic(args: &[String]) -> HelpTopic {
-    for arg in args {
-        match arg.as_str() {
-            "help" => return HelpTopic::Help,
-            "resume" => return HelpTopic::Resume,
-            "install" => return HelpTopic::Install,
-            "list" => return HelpTopic::List,
-            "remove" => return HelpTopic::Remove,
-            "exec" => return HelpTopic::Exec,
-            "acp" => return HelpTopic::Acp,
-            "update" => return HelpTopic::Update,
-            "uninstall" => return HelpTopic::Uninstall,
-            "ext" => {
-                if let Some(pos) = args.iter().position(|item| item == "ext") {
-                    return match args.get(pos + 1).map(String::as_str) {
-                        Some("new") => HelpTopic::ExtNew,
-                        Some("copy") => HelpTopic::ExtCopy,
-                        Some("sync") => HelpTopic::ExtSync,
-                        Some("diff") => HelpTopic::ExtDiff,
-                        Some("revert") => HelpTopic::ExtRevert,
-                        _ => HelpTopic::Ext,
-                    };
-                }
-                return HelpTopic::Ext;
-            }
-            _ => {}
-        }
-    }
-    HelpTopic::Main
-}
-
 fn run_ext(command: CliCommand) -> Result<(), String> {
+    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+    let home = paths::home();
+    if let Some(sync_result) = try_run_sync_cli_command(&command, &cwd, &home) {
+        let output = sync_result?;
+        if !output.is_empty() {
+            println!("{output}");
+        }
+        return Ok(());
+    }
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|error| error.to_string())?;
-    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-    let home = paths::home();
     let output = runtime.block_on(run_cli_command(command, &cwd, &home))?;
     if !output.is_empty() {
         println!("{output}");
     }
     Ok(())
+}
+
+fn run_login(provider: Option<&str>) -> i32 {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("lh: {error}");
+            return 1;
+        }
+    };
+    runtime.block_on(login::run_cli_login(provider))
 }
 
 fn run_exec(options: exec::ExecOptions) -> i32 {
@@ -164,7 +160,7 @@ fn run_acp() -> i32 {
 
 fn run_tui(
     explicit_extensions: Vec<PathBuf>,
-    resume: Option<lh_cli::ext::ResumeTarget>,
+    resume: Option<ResumeTarget>,
     alt_screen: bool,
     initial_prompt: Option<String>,
 ) -> Result<(), String> {

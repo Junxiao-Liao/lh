@@ -9,19 +9,16 @@ use lh_core::user_data_directory;
 use crate::cli_ui;
 
 use super::{
-    archive::extract_binary,
-    fetch::{
-        fetch_archive_with_progress, fetch_checksums, fetch_latest_release_metadata,
-        fetch_tag_release_metadata,
-    },
+    archive::extract_binary_to_file,
+    fetch::UpdateHttpClient,
     plan::{
         ReleaseEndpoints, asset_name, find_expected_checksum, format_uninstall_outcome,
         format_uninstall_plan, format_update_outcome, is_up_to_date, platform_target,
-        same_release, validate_tag, verify_sha256,
+        same_release, validate_tag,
     },
     replace::{
-        directory_size_bytes, remove_executable, remove_user_data_directory, replace_executable,
-        resolve_target_executable,
+        directory_size_bytes, remove_executable, remove_user_data_directory,
+        replace_executable_from_staged, resolve_target_executable,
     },
     types::{
         UninstallOptions, UninstallOutcome, UpdateError, UpdateOptions, UpdateOutcome,
@@ -32,6 +29,15 @@ use super::{
 const PROGRESS_REDRAW_INTERVAL: Duration = Duration::from_millis(50);
 
 pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, UpdateError> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| UpdateError::Download(error.to_string()))?;
+    runtime.block_on(run_update_async(options, home))
+}
+
+async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String, UpdateError> {
+    let client = UpdateHttpClient::new()?;
     let variant = current_variant();
     let target = platform_target(std::env::consts::OS, std::env::consts::ARCH)?;
     let endpoints = ReleaseEndpoints::resolve(
@@ -57,8 +63,12 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
         cli_ui::format_stage(1, total_stages, &check_label, stderr_styled)
     );
     let metadata = match requested_tag.as_deref() {
-        Some(tag) => fetch_tag_release_metadata(&endpoints.tag_metadata_url(tag))?,
-        None => fetch_latest_release_metadata(&endpoints.releases_url())?,
+        Some(tag) => client
+            .fetch_tag_release_metadata(&endpoints.tag_metadata_url(tag))
+            .await?,
+        None => client
+            .fetch_latest_release_metadata(&endpoints.releases_url())
+            .await?,
     };
     let target_tag = validate_tag(&metadata.tag_name)?;
     let current_tag = current_version().to_owned();
@@ -101,63 +111,97 @@ pub fn run_update(options: &UpdateOptions, home: &Path) -> Result<String, Update
     }
 
     let asset = asset_name(variant, target);
-    let checksums_text = fetch_checksums(&endpoints.checksums_url(&target_tag))?;
+    let checksums_text = client
+        .fetch_checksums(&endpoints.checksums_url(&target_tag))
+        .await?;
     let expected_sha256 = find_expected_checksum(&checksums_text, &asset)?;
+
+    let parent = binary_path.parent().ok_or_else(|| {
+        UpdateError::Replace(format!(
+            "cannot determine parent directory for {}",
+            binary_path.display()
+        ))
+    })?;
+    std::fs::create_dir_all(parent).map_err(|error| UpdateError::Replace(error.to_string()))?;
+    let archive_path = parent.join(format!(".lh.archive.{}.tmp", std::process::id()));
+    let staged_path = parent.join(format!(".lh.update.{}.tmp", std::process::id()));
 
     let mut announced = false;
     let mut printed_progress = false;
     let mut last_draw: Option<Instant> = None;
-    let archive_result = fetch_archive_with_progress(
-        &endpoints.asset_url(&target_tag, &asset),
-        &mut |downloaded, total| {
-            if !announced {
-                announced = true;
-                let label = match total {
-                    Some(bytes) => format!(
-                        "Downloading lh {target_tag} ({}, {})",
-                        variant.as_str(),
-                        cli_ui::format_bytes(bytes)
-                    ),
-                    None => format!("Downloading lh {target_tag} ({})", variant.as_str()),
-                };
-                eprintln!("{}", cli_ui::format_stage(2, 5, &label, stderr_styled));
-            }
-            if !stderr_is_tty {
-                return;
-            }
-            let finished = total.is_some_and(|total_bytes| downloaded >= total_bytes);
-            let due = last_draw
-                .is_none_or(|previous| previous.elapsed() >= PROGRESS_REDRAW_INTERVAL);
-            if finished || due {
-                let bar = cli_ui::format_progress_bar(downloaded, total, 24, stderr_styled);
-                if stderr_styled {
-                    eprint!("\r\x1b[K  {bar}");
-                } else {
-                    eprint!("\r  {bar}   ");
+    let download_result = client
+        .download_archive_to_file(
+            &endpoints.asset_url(&target_tag, &asset),
+            &archive_path,
+            &mut |downloaded, total| {
+                if !announced {
+                    announced = true;
+                    let label = match total {
+                        Some(bytes) => format!(
+                            "Downloading lh {target_tag} ({}, {})",
+                            variant.as_str(),
+                            cli_ui::format_bytes(bytes)
+                        ),
+                        None => format!("Downloading lh {target_tag} ({})", variant.as_str()),
+                    };
+                    eprintln!("{}", cli_ui::format_stage(2, 5, &label, stderr_styled));
                 }
-                let _ = std::io::stderr().flush();
-                printed_progress = true;
-                last_draw = Some(Instant::now());
-            }
-        },
-    );
+                if !stderr_is_tty {
+                    return;
+                }
+                let finished = total.is_some_and(|total_bytes| downloaded >= total_bytes);
+                let due = last_draw
+                    .is_none_or(|previous| previous.elapsed() >= PROGRESS_REDRAW_INTERVAL);
+                if finished || due {
+                    let bar = cli_ui::format_progress_bar(downloaded, total, 24, stderr_styled);
+                    if stderr_styled {
+                        eprint!("\r\x1b[K  {bar}");
+                    } else {
+                        eprint!("\r  {bar}   ");
+                    }
+                    let _ = std::io::stderr().flush();
+                    printed_progress = true;
+                    last_draw = Some(Instant::now());
+                }
+            },
+        )
+        .await;
     if printed_progress {
         eprintln!();
     }
-    let archive_bytes = archive_result?;
+    let actual_sha256 = match download_result {
+        Ok(digest) => digest,
+        Err(error) => {
+            let _ = std::fs::remove_file(&archive_path);
+            return Err(error);
+        }
+    };
 
     eprintln!(
         "{}",
         cli_ui::format_stage(3, 5, "Verifying SHA-256 checksum", stderr_styled)
     );
-    verify_sha256(&archive_bytes, &expected_sha256, &asset)?;
+    if actual_sha256 != expected_sha256.to_ascii_lowercase() {
+        let _ = std::fs::remove_file(&archive_path);
+        return Err(UpdateError::ChecksumMismatch {
+            asset,
+            expected: expected_sha256.to_ascii_lowercase(),
+            actual: actual_sha256,
+        });
+    }
 
     eprintln!(
         "{}",
         cli_ui::format_stage(4, 5, "Replacing binary", stderr_styled)
     );
-    let binary_bytes = extract_binary(&archive_bytes, target.format, target.binary_name)?;
-    replace_executable(&binary_path, &binary_bytes)?;
+    let extract_result =
+        extract_binary_to_file(&archive_path, target.format, target.binary_name, &staged_path);
+    let _ = std::fs::remove_file(&archive_path);
+    if let Err(error) = extract_result {
+        let _ = std::fs::remove_file(&staged_path);
+        return Err(error);
+    }
+    replace_executable_from_staged(&binary_path, &staged_path)?;
 
     eprintln!(
         "{}",

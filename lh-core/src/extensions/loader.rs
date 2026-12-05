@@ -121,11 +121,7 @@ async fn load_one(
         return Err(ExtensionError::ProjectProvider { name });
     }
 
-    let manifest_text = std::fs::read_to_string(discovered.directory.join("extension.toml"))
-        .map_err(|error| ExtensionError::DiscoveryRead {
-            name: name.clone(),
-            detail: error.to_string(),
-        })?;
+    let manifest_text = &discovered.raw_manifest;
     let entry_loaded = match &manifest.entry {
         Some(entry_rel) => {
             let entry_path = discovered.directory.join(entry_rel);
@@ -141,7 +137,7 @@ async fn load_one(
 
     if discovered.source.is_project() {
         let hash = source_hash(
-            &manifest_text,
+            manifest_text,
             entry_loaded
                 .as_ref()
                 .map_or("", |(_, source)| source.as_str()),

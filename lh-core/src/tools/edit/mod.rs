@@ -1,3 +1,4 @@
+mod commit;
 mod edit_arguments;
 mod edit_result;
 mod edit_tool;
@@ -7,6 +8,8 @@ mod lazy;
 mod lazy_prompt;
 mod mode;
 mod patch;
+mod prepare;
+mod schema;
 mod search_replace;
 mod strings;
 

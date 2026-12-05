@@ -86,17 +86,7 @@ pub enum ScrollZone {
     ConfigModelList,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScrollbarZone {
-    Transcript,
-    CompletionMenu,
-    TasksFooter,
-    OverlayPrimary,
-    OverlayList,
-    ConfigRail,
-    ConfigBody,
-    ConfigModelList,
-}
+pub type ScrollbarZone = ScrollZone;
 
 #[derive(Clone, Debug, Default)]
 pub struct HitMap {

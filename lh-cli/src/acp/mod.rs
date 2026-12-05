@@ -1,6 +1,7 @@
 mod capabilities;
 mod commands;
 mod config_options;
+mod domain;
 mod elicitation;
 mod permissions;
 mod projection;

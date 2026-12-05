@@ -137,7 +137,8 @@ pub struct ExtensionToolInfo {
 
 #[derive(Clone)]
 pub struct ConfigSnapshot {
-    pub keys: Vec<super::surface::KeyRow>,
+    pub keys: Vec<super::model::KeyRow>,
+    pub model_protocols: Vec<lh_core::ModelProtocolOverride>,
     pub grants: Vec<super::grants::GrantEntry>,
     pub sandbox_range: Option<Vec<String>>,
     pub extensions: Vec<ExtensionSummary>,

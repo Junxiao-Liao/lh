@@ -1,8 +1,9 @@
 use std::{
     collections::VecDeque,
-    io::{BufRead, BufReader, Read},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+
+use tokio_util::sync::CancellationToken;
 
 use super::sse::{SseEvent, SseParser};
 
@@ -58,12 +59,14 @@ pub struct HttpResponse {
 #[derive(Debug)]
 pub enum HttpError {
     Transport(String),
+    Cancelled,
 }
 
 impl std::fmt::Display for HttpError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Transport(detail) => write!(formatter, "http transport failed: {detail}"),
+            Self::Cancelled => write!(formatter, "http request cancelled"),
         }
     }
 }
@@ -72,7 +75,7 @@ impl std::error::Error for HttpError {}
 
 #[derive(Clone)]
 pub struct HttpClient {
-    agent: ureq::Agent,
+    client: reqwest::Client,
 }
 
 impl Default for HttpClient {
@@ -83,27 +86,40 @@ impl Default for HttpClient {
 
 impl HttpClient {
     pub fn new() -> Self {
-        let config = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(300)))
-            .build();
-        Self {
-            agent: ureq::Agent::new_with_config(config),
-        }
+        let client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(30))
+            .timeout(Duration::from_secs(300))
+            .pool_max_idle_per_host(8)
+            .tcp_keepalive(Some(Duration::from_secs(30)))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
+        Self { client }
     }
 
-    pub fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
-        let mut response = self.execute(request)?;
+    pub async fn send(&self, request: &HttpRequest) -> Result<HttpResponse, HttpError> {
+        let token = CancellationToken::new();
+        self.send_cancellable(request, &token).await
+    }
+
+    pub async fn send_cancellable(
+        &self,
+        request: &HttpRequest,
+        cancel: &CancellationToken,
+    ) -> Result<HttpResponse, HttpError> {
+        let response = self.execute(request, cancel).await?;
         let status = response.status().as_u16();
         let retry_after_ms = response
             .headers()
             .get("retry-after")
             .and_then(|value| value.to_str().ok())
             .and_then(|value| parse_retry_after_ms(value, SystemTime::now()));
-        let body = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|error| HttpError::Transport(error.to_string()))?;
+        let body = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(HttpError::Cancelled),
+            result = response.text() => {
+                result.map_err(|error| HttpError::Transport(error.to_string()))?
+            }
+        };
         Ok(HttpResponse {
             status,
             body,
@@ -111,8 +127,12 @@ impl HttpClient {
         })
     }
 
-    pub fn stream(&self, request: &HttpRequest) -> Result<SseStream, HttpError> {
-        let response = self.execute(request)?;
+    pub async fn stream(
+        &self,
+        request: &HttpRequest,
+        cancel: &CancellationToken,
+    ) -> Result<SseStream, HttpError> {
+        let response = self.execute(request, cancel).await?;
         let status = response.status().as_u16();
         let content_type = response
             .headers()
@@ -128,42 +148,41 @@ impl HttpClient {
             status,
             content_type,
             retry_after_ms,
-            reader: BufReader::new(
-                Box::new(response.into_body().into_reader()) as Box<dyn Read + Send>
-            ),
+            response,
             parser: SseParser::default(),
             queue: VecDeque::new(),
             done: false,
         })
     }
 
-    fn execute(
+    async fn execute(
         &self,
         request: &HttpRequest,
-    ) -> Result<ureq::http::Response<ureq::Body>, HttpError> {
-        let result = match request.method {
-            Method::Get => {
-                let mut builder = self.agent.get(&request.url);
-                for (name, value) in &request.headers {
-                    builder = builder.header(name.as_str(), value.as_str());
-                }
-                builder.call()
-            }
-            Method::Post => {
-                let mut builder = self.agent.post(&request.url);
-                for (name, value) in &request.headers {
-                    builder = builder.header(name.as_str(), value.as_str());
-                }
-                if let Some(content_type) = &request.content_type {
-                    builder = builder.content_type(content_type);
-                }
-                match &request.body {
-                    Some(body) => builder.send(body.as_str()),
-                    None => builder.send_empty(),
-                }
-            }
+        cancel: &CancellationToken,
+    ) -> Result<reqwest::Response, HttpError> {
+        if cancel.is_cancelled() {
+            return Err(HttpError::Cancelled);
+        }
+        let mut builder = match request.method {
+            Method::Get => self.client.get(&request.url),
+            Method::Post => self.client.post(&request.url),
         };
-        result.map_err(|error| HttpError::Transport(error.to_string()))
+        for (name, value) in &request.headers {
+            builder = builder.header(name.as_str(), value.as_str());
+        }
+        if let Some(content_type) = &request.content_type {
+            builder = builder.header(reqwest::header::CONTENT_TYPE, content_type.as_str());
+        }
+        if let Some(body) = &request.body {
+            builder = builder.body(body.clone());
+        }
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(HttpError::Cancelled),
+            result = builder.send() => {
+                result.map_err(|error| HttpError::Transport(error.to_string()))
+            }
+        }
     }
 }
 
@@ -171,7 +190,7 @@ pub struct SseStream {
     status: u16,
     content_type: Option<String>,
     retry_after_ms: Option<u64>,
-    reader: BufReader<Box<dyn Read + Send>>,
+    response: reqwest::Response,
     parser: SseParser,
     queue: VecDeque<SseEvent>,
     done: bool,
@@ -192,15 +211,20 @@ impl SseStream {
         self.retry_after_ms
     }
 
-    pub fn read_body(mut self) -> Result<String, HttpError> {
-        let mut body = String::new();
-        self.reader
-            .read_to_string(&mut body)
-            .map_err(|error| HttpError::Transport(error.to_string()))?;
-        Ok(body)
+    pub async fn read_body(self, cancel: &CancellationToken) -> Result<String, HttpError> {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(HttpError::Cancelled),
+            result = self.response.text() => {
+                result.map_err(|error| HttpError::Transport(error.to_string()))
+            }
+        }
     }
 
-    pub fn next_event(&mut self) -> Option<Result<SseEvent, HttpError>> {
+    pub async fn next_event(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Option<Result<SseEvent, HttpError>> {
         loop {
             if let Some(event) = self.queue.pop_front() {
                 return Some(Ok(event));
@@ -208,10 +232,20 @@ impl SseStream {
             if self.done {
                 return None;
             }
-            let mut line = String::new();
-            match self.reader.read_line(&mut line) {
-                Ok(0) => self.done = true,
-                Ok(_) => self.queue.extend(self.parser.push(&line)),
+            let chunk = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {
+                    self.done = true;
+                    return Some(Err(HttpError::Cancelled));
+                }
+                result = self.response.chunk() => result,
+            };
+            match chunk {
+                Ok(Some(bytes)) => self.parser.push_bytes(&bytes, &mut self.queue),
+                Ok(None) => {
+                    self.done = true;
+                    self.parser.finish_eof(&mut self.queue);
+                }
                 Err(error) => {
                     self.done = true;
                     return Some(Err(HttpError::Transport(error.to_string())));

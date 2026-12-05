@@ -11,6 +11,7 @@ pub(super) struct DurableInputRow {
     pub(super) admission_seq: i64,
     pub(super) payload: String,
     pub(super) admitted_at_ms: TimestampMs,
+    #[index]
     pub(super) delivered_to: Option<EntryOrdinal>,
     pub(super) delivered_at_ms: Option<TimestampMs>,
 }

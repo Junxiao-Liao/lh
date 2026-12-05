@@ -5,14 +5,16 @@ mod format;
 mod gemini;
 mod messages;
 mod responses;
+mod stream_driver;
 
 pub use chat_completions::ChatCompletions;
-pub use format::WireFormat;
+pub use format::{StreamDecoder, WireFormat};
 pub use gemini::Gemini;
 pub use messages::Messages;
 pub use responses::Responses;
 
 pub(crate) use format::classify_status;
+pub(crate) use stream_driver::drive_stream;
 
 pub fn resolve(name: &str) -> Option<Box<dyn WireFormat>> {
     match name {

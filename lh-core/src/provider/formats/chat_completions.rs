@@ -1,15 +1,13 @@
-use std::sync::atomic::AtomicBool;
-
 use serde_json::{Value, json};
 
 use super::{
     chat_reasoning::{self, ChatReasoning},
-    format::{WireFormat, cancelled, join_base, selected_level},
+    format::{StreamDecoder, WireFormat, join_base, selected_level},
 };
 use crate::provider::{
     FinishReason, ModelCapabilities, ModelRequest, ModelResponse, ModelStreamEvent, ProviderError,
     ResponseFormat, ThinkingStyle, ToolCall, Usage,
-    http::{HttpRequest, SseStream},
+    http::{HttpRequest, SseEvent},
 };
 
 pub struct ChatCompletions;
@@ -93,88 +91,102 @@ impl WireFormat for ChatCompletions {
         })
     }
 
-    fn parse_stream(
-        &self,
-        provider: &str,
-        stream: &mut SseStream,
+    fn new_stream_decoder(&self, provider: &str) -> Box<dyn StreamDecoder> {
+        Box::new(ChatCompletionsStreamDecoder {
+            provider: provider.to_owned(),
+            text: String::new(),
+            reasoning: ChatReasoning::default(),
+            calls: Vec::new(),
+            usage: None,
+            finish_reason: None,
+        })
+    }
+}
+
+struct ChatCompletionsStreamDecoder {
+    provider: String,
+    text: String,
+    reasoning: ChatReasoning,
+    calls: Vec<PartialCall>,
+    usage: Option<Usage>,
+    finish_reason: Option<FinishReason>,
+}
+
+impl StreamDecoder for ChatCompletionsStreamDecoder {
+    fn on_event(
+        &mut self,
+        event: &SseEvent,
         events: &dyn Fn(ModelStreamEvent),
-        cancel: &AtomicBool,
-    ) -> Result<ModelResponse, ProviderError> {
-        let mut text = String::new();
-        let mut reasoning = ChatReasoning::default();
-        let mut calls: Vec<PartialCall> = Vec::new();
-        let mut usage = None;
-        let mut finish_reason = None;
-        while let Some(event) = stream.next_event() {
-            cancelled(cancel, provider)?;
-            let event =
-                event.map_err(|error| ProviderError::network(provider, error.to_string()))?;
-            if event.data == "[DONE]" {
-                break;
-            }
-            let data: Value = serde_json::from_str(&event.data)
-                .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
-            if let Some(value) = data.get("usage").filter(|value| !value.is_null()) {
-                let parsed = parse_usage(value);
-                events(ModelStreamEvent::Usage(parsed));
-                usage = Some(parsed);
-            }
-            if let Some(reason) = data
-                .pointer("/choices/0/finish_reason")
-                .and_then(Value::as_str)
-            {
-                finish_reason = Some(parse_finish_reason(reason));
-            }
-            let Some(delta) = data.pointer("/choices/0/delta") else {
-                continue;
-            };
-            reasoning.collect(delta, true, events);
-            if let Some(content) = delta.get("content").and_then(Value::as_str) {
-                text.push_str(content);
-                events(ModelStreamEvent::TextDelta(content.to_owned()));
-            }
-            if let Some(fragments) = delta.get("tool_calls").and_then(Value::as_array) {
-                for fragment in fragments {
-                    let index =
-                        fragment.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
-                    if calls.len() <= index {
-                        calls.resize_with(index + 1, PartialCall::default);
-                    }
-                    let call = &mut calls[index];
-                    let call_id = fragment
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned);
-                    if let Some(id) = &call_id {
-                        call.id = id.clone();
-                    }
-                    let tool_name = fragment
-                        .pointer("/function/name")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned);
-                    if let Some(name) = &tool_name {
-                        call.name.push_str(name);
-                    }
-                    let arguments_delta = fragment
-                        .pointer("/function/arguments")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_owned();
-                    if !arguments_delta.is_empty() {
-                        call.arguments.push_str(&arguments_delta);
-                    }
-                    if call_id.is_some() || tool_name.is_some() || !arguments_delta.is_empty() {
-                        events(ModelStreamEvent::ToolCallDelta {
-                            index,
-                            call_id,
-                            tool_name,
-                            arguments_delta,
-                        });
-                    }
+    ) -> Result<bool, ProviderError> {
+        if event.data == "[DONE]" {
+            return Ok(true);
+        }
+        let data: Value = serde_json::from_str(&event.data)
+            .map_err(|error| ProviderError::invalid_request(&self.provider, error.to_string()))?;
+        if let Some(value) = data.get("usage").filter(|value| !value.is_null()) {
+            let parsed = parse_usage(value);
+            events(ModelStreamEvent::Usage(parsed));
+            self.usage = Some(parsed);
+        }
+        if let Some(reason) = data
+            .pointer("/choices/0/finish_reason")
+            .and_then(Value::as_str)
+        {
+            self.finish_reason = Some(parse_finish_reason(reason));
+        }
+        let Some(delta) = data.pointer("/choices/0/delta") else {
+            return Ok(false);
+        };
+        self.reasoning.collect(delta, true, events);
+        if let Some(content) = delta.get("content").and_then(Value::as_str) {
+            self.text.push_str(content);
+            events(ModelStreamEvent::TextDelta(content.to_owned()));
+        }
+        if let Some(fragments) = delta.get("tool_calls").and_then(Value::as_array) {
+            for fragment in fragments {
+                let index = fragment.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                if self.calls.len() <= index {
+                    self.calls.resize_with(index + 1, PartialCall::default);
+                }
+                let call = &mut self.calls[index];
+                let call_id = fragment
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                if let Some(id) = &call_id {
+                    call.id = id.clone();
+                }
+                let tool_name = fragment
+                    .pointer("/function/name")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                if let Some(name) = &tool_name {
+                    call.name.push_str(name);
+                }
+                let arguments_delta = fragment
+                    .pointer("/function/arguments")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                if !arguments_delta.is_empty() {
+                    call.arguments.push_str(&arguments_delta);
+                }
+                if call_id.is_some() || tool_name.is_some() || !arguments_delta.is_empty() {
+                    events(ModelStreamEvent::ToolCallDelta {
+                        index,
+                        call_id,
+                        tool_name,
+                        arguments_delta,
+                    });
                 }
             }
         }
-        let tool_calls: Vec<_> = calls
+        Ok(false)
+    }
+
+    fn finish(self: Box<Self>) -> Result<ModelResponse, ProviderError> {
+        let tool_calls: Vec<_> = self
+            .calls
             .into_iter()
             .filter(|call| !call.id.is_empty())
             .map(|call| ToolCall {
@@ -183,12 +195,16 @@ impl WireFormat for ChatCompletions {
                 arguments: call.arguments,
             })
             .collect();
-        let reasoning = reasoning.finish(&tool_calls);
+        let reasoning = self.reasoning.finish(&tool_calls);
         Ok(ModelResponse {
-            text: if text.is_empty() { None } else { Some(text) },
+            text: if self.text.is_empty() {
+                None
+            } else {
+                Some(self.text)
+            },
             tool_calls,
-            usage,
-            finish_reason,
+            usage: self.usage,
+            finish_reason: self.finish_reason,
             reasoning,
         })
     }

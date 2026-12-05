@@ -2,22 +2,28 @@ use std::collections::HashSet;
 
 use lh_core::PlanEntry;
 
-use super::block::{Block, SystemVisibility, ToolStatus};
+use super::block::{Block, BlockId, SystemVisibility, ToolStatus};
 
 pub const DEFAULT_BLOCK_LIMIT: usize = 2000;
 
 #[derive(Clone, Debug)]
 pub struct Transcript {
     blocks: Vec<Block>,
+    ids: Vec<BlockId>,
+    versions: Vec<u64>,
+    next_id: u64,
     limit: usize,
     scroll_offset: usize,
-    fold_overrides: HashSet<usize>,
+    fold_overrides: HashSet<BlockId>,
 }
 
 impl Transcript {
     pub fn new(limit: usize) -> Self {
         Self {
             blocks: Vec::new(),
+            ids: Vec::new(),
+            versions: Vec::new(),
+            next_id: 1,
             limit,
             scroll_offset: 0,
             fold_overrides: HashSet::new(),
@@ -28,15 +34,42 @@ impl Transcript {
         &self.blocks
     }
 
+    pub fn block_meta(&self, index: usize) -> Option<(BlockId, u64)> {
+        Some((*self.ids.get(index)?, *self.versions.get(index)?))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.blocks.is_empty()
     }
 
     pub fn push(&mut self, block: Block) {
+        let id = BlockId(self.next_id);
+        self.next_id = self.next_id.wrapping_add(1).max(1);
         self.blocks.push(block);
+        self.ids.push(id);
+        self.versions.push(0);
         if self.blocks.len() > self.limit {
             let excess = self.blocks.len() - self.limit;
             self.blocks.drain(..excess);
+            for removed_id in self.ids.drain(..excess) {
+                self.fold_overrides.remove(&removed_id);
+            }
+            self.versions.drain(..excess);
+        }
+    }
+
+    fn pop_last(&mut self) -> Option<Block> {
+        let block = self.blocks.pop()?;
+        if let Some(id) = self.ids.pop() {
+            self.fold_overrides.remove(&id);
+        }
+        self.versions.pop();
+        Some(block)
+    }
+
+    fn bump_version(&mut self, index: usize) {
+        if let Some(version) = self.versions.get_mut(index) {
+            *version = version.wrapping_add(1);
         }
     }
 
@@ -68,7 +101,7 @@ impl Transcript {
 
     pub fn pop_last_user_if(&mut self, text: &str) {
         if matches!(self.blocks.last(), Some(Block::User { text: last }) if last == text) {
-            self.blocks.pop();
+            self.pop_last();
         }
     }
 
@@ -78,6 +111,8 @@ impl Transcript {
         }
         if let Some(Block::Streaming { text, .. }) = self.blocks.last_mut() {
             text.push_str(delta);
+            let last = self.blocks.len() - 1;
+            self.bump_version(last);
         } else {
             self.push(Block::Streaming {
                 thinking: String::new(),
@@ -92,6 +127,8 @@ impl Transcript {
         }
         if let Some(Block::Streaming { thinking, .. }) = self.blocks.last_mut() {
             thinking.push_str(delta);
+            let last = self.blocks.len() - 1;
+            self.bump_version(last);
         } else {
             self.push(Block::Streaming {
                 thinking: delta.to_owned(),
@@ -102,31 +139,36 @@ impl Transcript {
 
     pub fn clear_streaming(&mut self) {
         if matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
-            self.blocks.pop();
+            self.pop_last();
         }
     }
 
     pub fn flush_streaming_before_tool(&mut self) {
-        if let Some(Block::Streaming { thinking, text }) = self.blocks.last().cloned() {
-            self.blocks.pop();
-            if !thinking.trim().is_empty() || !text.trim().is_empty() {
-                let kept_thinking = (!thinking.trim().is_empty()).then_some(thinking);
-                self.push(Block::Assistant {
-                    thinking: kept_thinking,
-                    text,
-                });
-            }
+        if !matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
+            return;
+        }
+        if let Some(Block::Streaming { thinking, text }) = self.pop_last()
+            && (!thinking.trim().is_empty() || !text.trim().is_empty())
+        {
+            let kept_thinking = (!thinking.trim().is_empty()).then_some(thinking);
+            self.push(Block::Assistant {
+                thinking: kept_thinking,
+                text,
+            });
         }
     }
 
     pub fn commit_assistant_message(&mut self, text: String) {
-        let thinking = match self.blocks.last() {
-            Some(Block::Streaming { thinking, .. }) if !thinking.trim().is_empty() => {
-                Some(thinking.clone())
+        let thinking = if matches!(self.blocks.last(), Some(Block::Streaming { .. })) {
+            match self.pop_last() {
+                Some(Block::Streaming { thinking, .. }) if !thinking.trim().is_empty() => {
+                    Some(thinking)
+                }
+                _ => None,
             }
-            _ => None,
+        } else {
+            None
         };
-        self.clear_streaming();
         self.push(Block::Assistant { thinking, text });
     }
 
@@ -146,8 +188,11 @@ impl Transcript {
     }
 
     pub fn tool_progress(&mut self, call_id: &str, tail: &str) {
-        if let Some(Block::Tool { live_tail, .. }) = self.tool_mut(call_id) {
-            *live_tail = Some(tail.to_owned());
+        if let Some(index) = self.tool_index(call_id) {
+            if let Some(Block::Tool { live_tail, .. }) = self.blocks.get_mut(index) {
+                *live_tail = Some(tail.to_owned());
+            }
+            self.bump_version(index);
         }
     }
 
@@ -160,31 +205,36 @@ impl Transcript {
         output: Option<String>,
         output_file: Option<String>,
     ) {
-        if let Some(Block::Tool {
-            status: slot_status,
-            duration_ms: slot_duration,
-            output: slot_output,
-            output_file: slot_file,
-            live_tail,
-            ..
-        }) = self.tool_mut(call_id)
-        {
-            *slot_status = status;
-            *slot_duration = duration_ms;
-            *slot_output = output;
-            *slot_file = output_file;
-            *live_tail = None;
+        if let Some(index) = self.tool_index(call_id) {
+            if let Some(Block::Tool {
+                status: slot_status,
+                duration_ms: slot_duration,
+                output: slot_output,
+                output_file: slot_file,
+                live_tail,
+                ..
+            }) = self.blocks.get_mut(index)
+            {
+                *slot_status = status;
+                *slot_duration = duration_ms;
+                *slot_output = output;
+                *slot_file = output_file;
+                *live_tail = None;
+            }
+            self.bump_version(index);
         }
     }
 
     pub fn plan_updated(&mut self, entries: Vec<PlanEntry>) {
-        if let Some(Block::Plan { entries: slot }) = self
+        if let Some(index) = self
             .blocks
-            .iter_mut()
-            .rev()
-            .find(|block| matches!(block, Block::Plan { .. }))
+            .iter()
+            .rposition(|block| matches!(block, Block::Plan { .. }))
         {
-            *slot = entries;
+            if let Some(Block::Plan { entries: slot }) = self.blocks.get_mut(index) {
+                *slot = entries;
+            }
+            self.bump_version(index);
         } else if !entries.is_empty() {
             self.push(Block::Plan { entries });
         }
@@ -207,13 +257,19 @@ impl Transcript {
     }
 
     pub fn toggle_block_fold(&mut self, index: usize) {
-        if !self.fold_overrides.remove(&index) {
-            self.fold_overrides.insert(index);
+        let Some(&id) = self.ids.get(index) else {
+            return;
+        };
+        if !self.fold_overrides.remove(&id) {
+            self.fold_overrides.insert(id);
         }
     }
 
     pub fn is_block_brief(&self, index: usize, global_brief: bool) -> bool {
-        global_brief ^ self.fold_overrides.contains(&index)
+        let Some(&id) = self.ids.get(index) else {
+            return global_brief;
+        };
+        global_brief ^ self.fold_overrides.contains(&id)
     }
 
     pub fn scroll_offset(&self) -> usize {
@@ -234,10 +290,9 @@ impl Transcript {
         })
     }
 
-    fn tool_mut(&mut self, call_id: &str) -> Option<&mut Block> {
+    fn tool_index(&self, call_id: &str) -> Option<usize> {
         self.blocks
-            .iter_mut()
-            .rev()
-            .find(|block| block.tool_call_id() == Some(call_id))
+            .iter()
+            .rposition(|block| block.tool_call_id() == Some(call_id))
     }
 }

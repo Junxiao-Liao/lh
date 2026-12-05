@@ -1,0 +1,63 @@
+use rust_i18n::t;
+
+use crate::ext::strings::{
+    COPY_USAGE, DIFF_USAGE, INSTALL_USAGE, LIST_USAGE, NEW_USAGE, REMOVE_USAGE, REVERT_USAGE,
+    SYNC_USAGE, USAGE,
+};
+
+use super::types::HelpTopic;
+
+pub fn format_help(topic: HelpTopic) -> String {
+    let key = match topic {
+        HelpTopic::Main => crate::strings::USAGE,
+        HelpTopic::Help => crate::strings::HELP_USAGE,
+        HelpTopic::Resume => crate::strings::RESUME_USAGE,
+        HelpTopic::Login => crate::strings::LOGIN_USAGE,
+        HelpTopic::Install => INSTALL_USAGE,
+        HelpTopic::List => LIST_USAGE,
+        HelpTopic::Remove => REMOVE_USAGE,
+        HelpTopic::Ext => USAGE,
+        HelpTopic::ExtNew => NEW_USAGE,
+        HelpTopic::ExtCopy => COPY_USAGE,
+        HelpTopic::ExtSync => SYNC_USAGE,
+        HelpTopic::ExtDiff => DIFF_USAGE,
+        HelpTopic::ExtRevert => REVERT_USAGE,
+        HelpTopic::Exec => crate::strings::EXEC_USAGE,
+        HelpTopic::Acp => crate::strings::ACP_USAGE,
+        HelpTopic::Update => crate::update::strings::UPDATE_USAGE,
+        HelpTopic::Uninstall => crate::update::strings::UNINSTALL_USAGE,
+    };
+    t!(key).to_string()
+}
+
+pub fn error_help_topic(args: &[String]) -> HelpTopic {
+    for arg in args {
+        match arg.as_str() {
+            "help" => return HelpTopic::Help,
+            "resume" => return HelpTopic::Resume,
+            "login" => return HelpTopic::Login,
+            "install" => return HelpTopic::Install,
+            "list" => return HelpTopic::List,
+            "remove" => return HelpTopic::Remove,
+            "exec" => return HelpTopic::Exec,
+            "acp" => return HelpTopic::Acp,
+            "update" => return HelpTopic::Update,
+            "uninstall" => return HelpTopic::Uninstall,
+            "ext" => {
+                if let Some(pos) = args.iter().position(|item| item == "ext") {
+                    return match args.get(pos + 1).map(String::as_str) {
+                        Some("new") => HelpTopic::ExtNew,
+                        Some("copy") => HelpTopic::ExtCopy,
+                        Some("sync") => HelpTopic::ExtSync,
+                        Some("diff") => HelpTopic::ExtDiff,
+                        Some("revert") => HelpTopic::ExtRevert,
+                        _ => HelpTopic::Ext,
+                    };
+                }
+                return HelpTopic::Ext;
+            }
+            _ => {}
+        }
+    }
+    HelpTopic::Main
+}

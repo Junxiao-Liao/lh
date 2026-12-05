@@ -1,10 +1,18 @@
-use crate::provider::ProviderDeclaration;
+use crate::provider::{ProviderDeclaration, WireProtocol};
 
-pub fn effective_format_name<'a>(
+pub fn resolve_effective_format_name<'a>(
     declaration: &'a ProviderDeclaration,
     wire_model: &str,
     entry_format: Option<&'a str>,
+    model_override: Option<WireProtocol>,
+    global_override: WireProtocol,
 ) -> &'a str {
+    if let Some(format) = model_override.and_then(WireProtocol::explicit_format_name) {
+        return format;
+    }
+    if let Some(format) = global_override.explicit_format_name() {
+        return format;
+    }
     if let Some(format) = entry_format {
         return format;
     }

@@ -7,6 +7,7 @@ pub mod memory;
 pub mod plan;
 pub mod read;
 pub mod results;
+pub mod skill;
 pub mod tasks;
 pub mod write;
 
@@ -22,6 +23,7 @@ pub use memory::MemoryTool;
 pub use plan::PlanTool;
 pub use read::ReadTool;
 pub use results::{ByteCount, ChildReport, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, OutputFile, OutputFileError, OutputFileId, OutputFileReference, OutputFiles, OutputRecorder, OutputSpool, TaskReport, Termination, ToolResult, bound_head, save_spool, tool_call_payload, tool_result_payload};
+pub use skill::SkillTool;
 pub use tool::{Tool, ToolCallContext, ToolRegistry, ToolRole, lost_tool_result};
 pub use write::WriteTool;
 #[cfg(not(feature = "sandbox"))]

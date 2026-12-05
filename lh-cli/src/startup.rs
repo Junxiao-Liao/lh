@@ -6,9 +6,10 @@ use std::{
 
 use lh_core::{
     ApplyModelKey, ApprovalModeKey, AutoStudyStore, ConfigurationWriter, CredentialStore,
-    EditModeKey, FailClosedTrust, KeyEntry, ModelKey, ModelReference, ModelReviewer, OpenAiLogin,
-    ProviderSet, QuestionAsker, ReviewerEffortKey, ReviewerModelKey, SessionId,
-    SharedConfiguration, ThinkingKey, ToolRegistry, UnavailableAsker, bootstrap,
+    EditModeKey, FailClosedTrust, KeyEntry, ModelKey, ModelProtocolStore, ModelReference,
+    ModelReviewer, OpenAiLogin, ProviderSet, QuestionAsker, ReviewerEffortKey, ReviewerModelKey,
+    SessionId, SharedConfiguration, SkillCatalog, ThinkingKey, ToolRegistry, UnavailableAsker,
+    bootstrap,
 };
 use tokio::sync::mpsc;
 
@@ -42,32 +43,84 @@ pub struct ReloadReport {
 }
 
 pub struct Handles {
-    pub workspace_root: PathBuf,
+    pub runtime: bootstrap::WorkspaceRuntime,
     pub current_dir: PathBuf,
-    pub home: PathBuf,
     pub explicit_extensions: Vec<PathBuf>,
-    pub project: bootstrap::ProjectDatabase,
-    pub user: bootstrap::UserDatabase,
-    pub writer: ConfigurationWriter,
     pub auto_study: AutoStudyStore,
-    pub project_grants: lh_core::ProjectGrantStore,
-    pub project_trust: lh_core::TrustStore,
-    pub credentials: CredentialStore,
-    pub catalog: lh_core::CatalogFetcher,
-    pub catalog_store: lh_core::CatalogStore,
-    pub login: OpenAiLogin,
-    pub providers: ProviderSet,
     pub bridges: HashMap<String, SessionBridge>,
     pub engine_tx: mpsc::UnboundedSender<EngineMessage>,
     pub default_model: Option<String>,
     pub thinking: f64,
-    pub shared_configuration: SharedConfiguration,
     pub extension_config_keys: Vec<String>,
     pub loaded_extensions: Vec<crate::config::ExtensionSummary>,
     pub file_completion_job: Option<tokio_util::sync::CancellationToken>,
 }
 
 impl Handles {
+    pub fn workspace_root(&self) -> &std::path::Path {
+        self.runtime.workspace_root()
+    }
+
+    pub fn home(&self) -> &std::path::Path {
+        self.runtime.home()
+    }
+
+    pub fn project(&self) -> &bootstrap::ProjectDatabase {
+        self.runtime.project()
+    }
+
+    pub fn user(&self) -> &bootstrap::UserDatabase {
+        self.runtime.user()
+    }
+
+    pub fn writer(&self) -> &ConfigurationWriter {
+        self.runtime.configuration()
+    }
+
+    pub fn writer_mut(&mut self) -> &mut ConfigurationWriter {
+        self.runtime.configuration_mut()
+    }
+
+    pub fn shared_configuration(&self) -> SharedConfiguration {
+        self.runtime.shared_configuration()
+    }
+
+    pub fn sync_shared_configuration(&self) {
+        self.runtime.sync_shared_configuration();
+    }
+
+    pub fn project_grants(&self) -> &lh_core::ProjectGrantStore {
+        self.runtime.project_grants()
+    }
+
+    pub fn project_trust(&self) -> &lh_core::TrustStore {
+        self.runtime.trust_store()
+    }
+
+    pub fn model_protocols(&self) -> &ModelProtocolStore {
+        self.runtime.protocol_store()
+    }
+
+    pub fn credentials(&self) -> &CredentialStore {
+        self.runtime.credentials()
+    }
+
+    pub fn catalog(&self) -> &lh_core::CatalogFetcher {
+        self.runtime.catalog_fetcher()
+    }
+
+    pub fn catalog_store(&self) -> &lh_core::CatalogStore {
+        self.runtime.catalog_store()
+    }
+
+    pub fn login(&self) -> &OpenAiLogin {
+        self.runtime.openai_login()
+    }
+
+    pub fn providers(&self) -> &ProviderSet {
+        self.runtime.providers()
+    }
+
     pub fn prepare_open_session(&self, id: &str) -> Result<PendingSessionOpen, String> {
         let session_id = SessionId::new(id).map_err(|error| error.to_string())?;
         let model = self
@@ -76,8 +129,8 @@ impl Handles {
             .ok_or_else(|| "no model configured; use /login then /model".to_owned())?;
         let capabilities = self.capabilities(&session_id, &model)?;
         Ok(PendingSessionOpen {
-            workspace_root: self.workspace_root.clone(),
-            project: self.project.clone(),
+            workspace_root: self.workspace_root().to_path_buf(),
+            project: self.project().clone(),
             session_id,
             capabilities,
             engine_tx: self.engine_tx.clone(),
@@ -102,50 +155,35 @@ impl Handles {
     }
 
     pub async fn reload_extensions(&mut self) -> Result<ReloadReport, String> {
-        let extensions = bootstrap::load_extensions(
-            &self.workspace_root,
-            &self.home,
-            &self.project,
+        let runtime = bootstrap::WorkspaceRuntime::open(
+            self.workspace_root().to_path_buf(),
+            self.home().to_path_buf(),
             &self.explicit_extensions,
+            frontend_config_keys(),
             &FailClosedTrust,
             Arc::new(AtomicBool::new(false)),
             now_ms(),
         )
-        .await;
-        let extension_count = extensions.extensions.len();
-        let mut errors: Vec<String> = extensions
+        .await
+        .map_err(|error| error.to_string())?;
+
+        let extension_count = runtime.extensions().extensions.len();
+        let mut errors: Vec<String> = runtime
+            .extensions()
             .errors
             .iter()
             .map(ToString::to_string)
             .collect();
-        let (providers, provider_errors) = bootstrap::build_provider_set(&extensions);
-        errors.extend(provider_errors.into_iter().map(|error| error.to_string()));
-        let catalog = bootstrap::build_catalog_fetcher(&self.user, &extensions);
+        errors.extend(runtime.provider_errors().iter().map(ToString::to_string));
 
-        let ext_entries = bootstrap::extension_config_keys(&extensions);
-        let extension_config_keys: Vec<String> = ext_entries
+        let extension_config_keys: Vec<String> = bootstrap::extension_config_keys(runtime.extensions())
             .iter()
             .map(|entry| entry.name().to_owned())
             .collect();
-        let mut frontend_keys = vec![
-            KeyEntry::of::<KeymapOverridesKey>(),
-            KeyEntry::of::<ThemeKey>(),
-            KeyEntry::of::<NotificationsEnabledKey>(),
-        ];
-        frontend_keys.extend(ext_entries);
-        let writer = bootstrap::open_configuration_writer(
-            self.project.clone(),
-            self.user.clone(),
-            frontend_keys,
-        )
-        .await
-        .map_err(|error| error.to_string())?;
-        let loaded_extensions = summarize_extensions(&extensions, writer.configuration());
-        self.shared_configuration
-            .replace(writer.configuration().clone());
-        self.writer = writer;
-        self.providers = providers;
-        self.catalog = catalog;
+        let loaded_extensions =
+            summarize_extensions(runtime.extensions(), runtime.configuration().configuration());
+
+        self.runtime = runtime;
         self.extension_config_keys = extension_config_keys;
         self.loaded_extensions = loaded_extensions;
 
@@ -154,9 +192,9 @@ impl Handles {
         }
 
         let declarations: Vec<lh_core::ProviderDeclaration> =
-            self.providers.declarations().cloned().collect();
+            self.providers().declarations().cloned().collect();
         let provider_count = declarations.len();
-        let provider_choices = resolve_provider_choices(&declarations, &self.credentials).await;
+        let provider_choices = resolve_provider_choices(&declarations, self.credentials()).await;
         Ok(ReloadReport {
             extension_count,
             provider_count,
@@ -172,60 +210,35 @@ impl Handles {
     ) -> Result<lh_core::SessionCapabilities, String> {
         let reference =
             ModelReference::parse(model).ok_or_else(|| format!("invalid model {model}"))?;
-        let (declaration, _model_id) = self
-            .providers
-            .resolve_model(&reference)
+        let factory = self.runtime.provider_factory();
+        let resolved = factory
+            .resolve(&reference)
             .map_err(|error| error.to_string())?;
-        let provider = bootstrap::build_provider(
-            declaration.clone(),
-            self.credentials.clone(),
-            self.catalog.clone(),
-            self.login.clone(),
-        )
-        .map_err(|error| error.to_string())?;
+        let provider = resolved.provider;
         let tools = ToolRegistry::new();
-        let provider = Arc::new(provider);
-        let reviewer_reference = ReviewerModelKey::resolve(self.writer.configuration())
-            .unwrap_or_else(|| reference.clone());
+        let configuration = self.writer().configuration();
+        let reviewer_reference =
+            ReviewerModelKey::resolve(configuration).unwrap_or_else(|| reference.clone());
         let reviewer_provider = if reviewer_reference == reference {
             Arc::clone(&provider)
         } else {
-            let (declaration, _model_id) = self
-                .providers
-                .resolve_model(&reviewer_reference)
-                .map_err(|error| error.to_string())?;
-            Arc::new(
-                bootstrap::build_provider(
-                    declaration.clone(),
-                    self.credentials.clone(),
-                    self.catalog.clone(),
-                    self.login.clone(),
-                )
-                .map_err(|error| error.to_string())?,
-            )
+            factory
+                .resolve(&reviewer_reference)
+                .map_err(|error| error.to_string())?
+                .provider
         };
         let reviewer = ModelReviewer::new(
             reviewer_provider,
             reviewer_reference.as_str(),
-            ReviewerEffortKey::resolve(self.writer.configuration()).as_f64(),
+            ReviewerEffortKey::resolve(configuration).as_f64(),
         );
-        let apply = match ApplyModelKey::resolve(self.writer.configuration()) {
-            Some(reference) => {
-                let (declaration, _model_id) = self
-                    .providers
-                    .resolve_model(&reference)
-                    .map_err(|error| error.to_string())?;
-                let apply_provider = bootstrap::build_provider(
-                    declaration.clone(),
-                    self.credentials.clone(),
-                    self.catalog.clone(),
-                    self.login.clone(),
-                )
-                .map_err(|error| error.to_string())?;
-                (
-                    Some(Arc::new(apply_provider) as Arc<dyn lh_core::Provider>),
-                    Some(reference.as_str().to_owned()),
-                )
+        let apply = match ApplyModelKey::resolve(configuration) {
+            Some(apply_ref) => {
+                let apply_provider = factory
+                    .resolve(&apply_ref)
+                    .map_err(|error| error.to_string())?
+                    .provider;
+                (Some(apply_provider), Some(apply_ref.as_str().to_owned()))
             }
             None => (None, None),
         };
@@ -236,26 +249,21 @@ impl Handles {
             asker: Arc::new(UnavailableAsker) as Arc<dyn QuestionAsker>,
             tools,
             extensions: Some(lh_core::ExtensionRequest {
-                home: self.home.clone(),
+                home: self.home().to_path_buf(),
                 explicit_paths: self.explicit_extensions.clone(),
                 trust: Arc::new(crate::engine::InteractiveTrustDecider {
                     engine_tx: self.engine_tx.clone(),
                 }),
             }),
-            current_dir: std::env::current_dir().ok(),
+            current_dir: Some(self.current_dir.clone()),
             events: Arc::new(ChannelEventSink::new(id.as_str(), self.engine_tx.clone())),
             model: model.to_owned(),
             thinking: self.thinking,
-            configuration: self.shared_configuration.clone(),
-            catalog: self.catalog_store.clone(),
+            configuration: self.shared_configuration(),
+            catalog: self.catalog_store().clone(),
             apply_provider: apply.0,
             apply_model: apply.1,
-            provider_factory: Some(bootstrap::build_provider_factory(
-                self.providers.clone(),
-                self.credentials.clone(),
-                self.catalog.clone(),
-                self.login.clone(),
-            )),
+            provider_factory: Some(factory.clone()),
         })
     }
 }
@@ -272,43 +280,24 @@ pub async fn initialize(
     let home = paths::home();
     let official_sync = crate::ext::ensure_auto_installed(&home).ok();
 
-    let project = bootstrap::open_project_database(&workspace_root);
-    let user = bootstrap::open_user_database(&home);
-    let auth = bootstrap::open_auth_database(&home);
-    let credentials = bootstrap::open_credential_store(auth);
-    let catalog_store = bootstrap::open_catalog_store(&user);
-
-    let extensions = bootstrap::load_extensions(
-        &workspace_root,
-        &home,
-        &project,
+    let runtime = bootstrap::WorkspaceRuntime::open(
+        workspace_root.clone(),
+        home.clone(),
         &explicit_extensions,
+        frontend_config_keys(),
         &FailClosedTrust,
         Arc::new(AtomicBool::new(false)),
         now_ms(),
     )
-    .await;
-    let (providers, _errors) = bootstrap::build_provider_set(&extensions);
-    let catalog = bootstrap::build_catalog_fetcher(&user, &extensions);
-    let login = bootstrap::build_openai_login(credentials.clone());
+    .await
+    .map_err(|error| error.to_string())?;
 
-    let ext_entries = bootstrap::extension_config_keys(&extensions);
-    let extension_config_keys: Vec<String> = ext_entries
+    let extension_config_keys: Vec<String> = bootstrap::extension_config_keys(runtime.extensions())
         .iter()
         .map(|entry| entry.name().to_owned())
         .collect();
-    let mut frontend_keys = vec![
-        KeyEntry::of::<KeymapOverridesKey>(),
-        KeyEntry::of::<ThemeKey>(),
-        KeyEntry::of::<NotificationsEnabledKey>(),
-    ];
-    frontend_keys.extend(ext_entries);
-    let writer = bootstrap::open_configuration_writer(project.clone(), user.clone(), frontend_keys)
-        .await
-        .map_err(|error| error.to_string())?;
-    let shared_configuration = SharedConfiguration::new(writer.configuration().clone());
-    let configuration = writer.configuration();
-    let loaded_extensions = summarize_extensions(&extensions, configuration);
+    let configuration = runtime.configuration().configuration();
+    let loaded_extensions = summarize_extensions(runtime.extensions(), configuration);
     let acp_agents: Vec<crate::config::AcpAgentSummary> = loaded_extensions
         .iter()
         .filter_map(|ext| ext.acp_agent.clone())
@@ -317,14 +306,9 @@ pub async fn initialize(
         ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
     let thinking = ThinkingKey::resolve(configuration).as_f64();
     let mode = ApprovalModeKey::resolve(configuration)
-        .resolved_for_variant(cfg!(feature = "bundled"))
+        .resolved_for_variant(is_bundled_variant())
         .as_str()
         .to_owned();
-    let auto_study_store = bootstrap::open_auto_study_store(project.clone());
-    let auto_study = auto_study_store
-        .read()
-        .await
-        .map_err(|error| error.to_string())?;
     let reviewer_model = ReviewerModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
     let reviewer_model_configured = reviewer_model.is_some() || default_model.is_some();
     let edit_mode = EditModeKey::resolve(configuration).as_str().to_owned();
@@ -334,17 +318,25 @@ pub async fn initialize(
         .unwrap_or("lh")
         .to_owned();
     let subagent_general_enabled = lh_core::SubagentsGeneralEnabledKey::resolve(configuration);
-    let initial_ctx_window = match default_model.as_deref() {
-        Some(reference) => lookup_cached_window(&catalog_store, reference).await,
-        None => None,
-    };
     let (theme, theme_diagnostic) = active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
     let notifications_enabled = NotificationsEnabledKey::resolve(configuration);
 
+    let auto_study_store = runtime.auto_study_store();
     let declarations: Vec<lh_core::ProviderDeclaration> =
-        providers.declarations().cloned().collect();
-    let providers_choices = resolve_provider_choices(&declarations, &credentials).await;
+        runtime.providers().declarations().cloned().collect();
+    let (auto_study_result, initial_ctx_window, providers_choices) = tokio::join!(
+        auto_study_store.read(),
+        async {
+            match default_model.as_deref() {
+                Some(reference) => lookup_cached_window(runtime.catalog_store(), reference).await,
+                None => None,
+            }
+        },
+        resolve_provider_choices(&declarations, runtime.credentials()),
+    );
+    let auto_study = auto_study_result.map_err(|error| error.to_string())?;
+
     let current_provider = default_model
         .as_deref()
         .and_then(|model| model.split('/').next())
@@ -379,24 +371,32 @@ pub async fn initialize(
         .or(skipped_toast)
         .map(|message| Toast::temporary(message, ToastKind::Warning, 6000));
 
-    let skills = bootstrap::discover_skills(&workspace_root, Some(&start), Some(&home));
+    let (width, height) = crossterm::terminal::size().unwrap_or((80, 24));
+
+    let skills_root = workspace_root.clone();
+    let skills_dir = start.clone();
+    let skills_home = home.clone();
+    let skills_tx = engine_tx.clone();
+    tokio::task::spawn_blocking(move || {
+        let skills = bootstrap::discover_skills(&skills_root, Some(&skills_dir), Some(&skills_home));
+        let _ = skills_tx.send(EngineMessage::SkillsLoaded(skills));
+    });
 
     let state = AppState {
         tabs,
         sessions,
-        overlay: None,
+        overlay_stack: Vec::new(),
         pending_approvals: std::collections::VecDeque::new(),
-        suspended_overlay: None,
         footer: crate::tasks::FooterState::new(),
         theme,
         keymap,
         notifications_enabled,
         terminal_focused: true,
-        width: crossterm::terminal::size().map(|(width, _)| width).unwrap_or(80),
-        height: crossterm::terminal::size().map(|(_, height)| height).unwrap_or(24),
+        width,
+        height,
         running: true,
         toast,
-        brief_mode: false,
+        brief_mode: true,
         copy_mode: false,
         alt_screen,
         tick: 0,
@@ -419,45 +419,48 @@ pub async fn initialize(
         subagent_general_enabled,
         acp_agents,
         extensions: loaded_extensions.clone(),
-        pending_onboarding: None,
         workspace_name,
         providers: providers_choices,
         current_provider,
         thinking,
-        workspace_root: workspace_root.clone(),
-        home: home.clone(),
-        skills,
+        workspace_root,
+        home,
+        skills: SkillCatalog::default(),
         file_completion_request_id: 0,
     };
 
-    let project_grants = bootstrap::open_project_grants(project.clone());
-    let project_trust = bootstrap::open_trust_store(project.clone());
     let handles = Handles {
-        workspace_root,
+        runtime,
         current_dir: start,
-        home,
         explicit_extensions,
-        project,
-        user,
-        writer,
         auto_study: auto_study_store,
-        project_grants,
-        project_trust,
-        credentials,
-        catalog,
-        catalog_store,
-        login,
-        providers,
         bridges: HashMap::new(),
         engine_tx,
         default_model,
         thinking,
-        shared_configuration,
         extension_config_keys,
         loaded_extensions,
         file_completion_job: None,
     };
     Ok((state, handles))
+}
+
+fn frontend_config_keys() -> Vec<KeyEntry> {
+    vec![
+        KeyEntry::of::<KeymapOverridesKey>(),
+        KeyEntry::of::<ThemeKey>(),
+        KeyEntry::of::<NotificationsEnabledKey>(),
+    ]
+}
+
+#[cfg(feature = "bundled")]
+fn is_bundled_variant() -> bool {
+    true
+}
+
+#[cfg(not(feature = "bundled"))]
+fn is_bundled_variant() -> bool {
+    false
 }
 
 pub async fn lookup_cached_window(

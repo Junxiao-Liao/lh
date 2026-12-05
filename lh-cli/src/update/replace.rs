@@ -1,6 +1,5 @@
 use std::{
     fs,
-    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -15,7 +14,7 @@ pub fn resolve_target_executable() -> Result<PathBuf, UpdateError> {
     std::env::current_exe().map_err(|error| UpdateError::Replace(error.to_string()))
 }
 
-pub fn replace_executable(target: &Path, binary_bytes: &[u8]) -> Result<(), UpdateError> {
+pub fn replace_executable_from_staged(target: &Path, staged: &Path) -> Result<(), UpdateError> {
     let parent = target.parent().ok_or_else(|| {
         UpdateError::Replace(format!(
             "cannot determine parent directory for {}",
@@ -23,31 +22,17 @@ pub fn replace_executable(target: &Path, binary_bytes: &[u8]) -> Result<(), Upda
         ))
     })?;
     fs::create_dir_all(parent).map_err(|error| UpdateError::Replace(error.to_string()))?;
-
-    let staged = parent.join(format!(".lh.update.{}.tmp", std::process::id()));
-    let write_result = (|| -> Result<(), UpdateError> {
-        let mut file =
-            fs::File::create(&staged).map_err(|error| UpdateError::Replace(error.to_string()))?;
-        file.write_all(binary_bytes)
-            .map_err(|error| UpdateError::Replace(error.to_string()))?;
-        file.sync_all()
-            .map_err(|error| UpdateError::Replace(error.to_string()))?;
-        set_executable_permissions(&staged)?;
-        Ok(())
-    })();
-    if let Err(error) = write_result {
-        let _ = fs::remove_file(&staged);
+    if let Err(error) = set_executable_permissions(staged) {
+        let _ = fs::remove_file(staged);
         return Err(error);
     }
-
     if is_current_executable(target) {
-        let result = self_replace::self_replace(&staged)
+        let result = self_replace::self_replace(staged)
             .map_err(|error| UpdateError::Replace(error.to_string()));
-        let _ = fs::remove_file(&staged);
+        let _ = fs::remove_file(staged);
         return result;
     }
-
-    swap_into_place(&staged, target)
+    swap_into_place(staged, target)
 }
 
 pub fn remove_executable(target: &Path) -> Result<(), UpdateError> {

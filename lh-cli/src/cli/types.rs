@@ -1,0 +1,120 @@
+use std::path::PathBuf;
+
+use lh_core::InstallScope;
+use rust_i18n::t;
+
+use crate::{
+    exec::ExecOptions,
+    ext::strings::{MISSING_VALUE, UNEXPECTED_ARG, UNKNOWN_OPTION, UNKNOWN_SUBCOMMAND},
+    update::{UninstallOptions, UpdateOptions},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpTopic {
+    Main,
+    Help,
+    Resume,
+    Login,
+    Install,
+    List,
+    Remove,
+    Ext,
+    ExtNew,
+    ExtCopy,
+    ExtSync,
+    ExtDiff,
+    ExtRevert,
+    Exec,
+    Acp,
+    Update,
+    Uninstall,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ResumeTarget {
+    Picker,
+    Last,
+    Session(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CliCommand {
+    Tui {
+        explicit_extensions: Vec<PathBuf>,
+        resume: Option<ResumeTarget>,
+        alt_screen: bool,
+        initial_prompt: Option<String>,
+    },
+    Help(HelpTopic),
+    Version,
+    Login {
+        provider: Option<String>,
+    },
+    Update(UpdateOptions),
+    Uninstall(UninstallOptions),
+    Exec(ExecOptions),
+    Acp,
+    Install {
+        source: String,
+        scope: InstallScope,
+    },
+    List,
+    Remove {
+        target: String,
+        scope: InstallScope,
+    },
+    ExtNew {
+        name: String,
+        scope: InstallScope,
+    },
+    ExtCopy {
+        name: String,
+        scope: InstallScope,
+        as_name: Option<String>,
+    },
+    ExtSync {
+        name: Option<String>,
+        scope: InstallScope,
+        official: bool,
+    },
+    ExtDiff {
+        name: String,
+        scope: InstallScope,
+    },
+    ExtRevert {
+        name: String,
+        scope: InstallScope,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CliParseError {
+    UnknownSubcommand(String),
+    UnknownExtSubcommand(String),
+    UnknownOption(String),
+    MissingValue(String),
+    UnexpectedArgument(String),
+    ConflictingOptions(String),
+}
+
+impl std::fmt::Display for CliParseError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Self::UnknownSubcommand(name) => {
+                t!(crate::strings::UNKNOWN_SUBCOMMAND, name = name.as_str()).to_string()
+            }
+            Self::UnknownExtSubcommand(name) => {
+                t!(UNKNOWN_SUBCOMMAND, name = name.as_str()).to_string()
+            }
+            Self::UnknownOption(option) => {
+                t!(UNKNOWN_OPTION, option = option.as_str()).to_string()
+            }
+            Self::MissingValue(item) => t!(MISSING_VALUE, item = item.as_str()).to_string(),
+            Self::UnexpectedArgument(arg) => t!(UNEXPECTED_ARG, arg = arg.as_str()).to_string(),
+            Self::ConflictingOptions(detail) => detail.clone(),
+        };
+        formatter.write_str(&text)
+    }
+}
+
+impl std::error::Error for CliParseError {}

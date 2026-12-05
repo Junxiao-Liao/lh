@@ -1,3 +1,4 @@
+mod cli_login;
 mod custom_provider;
 mod custom_provider_io;
 mod flow;
@@ -5,6 +6,7 @@ mod render;
 pub mod strings;
 mod store;
 
+pub use cli_login::run_cli_login;
 pub use custom_provider::{
     CustomProviderForm, CustomProviderPlan, CustomProviderSpec,
     plan_custom_provider,

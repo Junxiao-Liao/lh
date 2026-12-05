@@ -1,12 +1,10 @@
-use std::sync::atomic::AtomicBool;
-
 use serde_json::{Value, json};
 
-use super::format::{WireFormat, cancelled, join_base, selected_level};
+use super::format::{StreamDecoder, WireFormat, join_base, selected_level};
 use crate::provider::{
     FinishReason, ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent,
     ProviderError, ReasoningBlock, ResponseFormat, ThinkingStyle, ToolCall, Usage,
-    http::{HttpRequest, SseStream},
+    http::{HttpRequest, SseEvent},
 };
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
@@ -111,161 +109,174 @@ impl WireFormat for Messages {
         ))
     }
 
-    fn parse_stream(
-        &self,
-        provider: &str,
-        stream: &mut SseStream,
+    fn new_stream_decoder(&self, provider: &str) -> Box<dyn StreamDecoder> {
+        Box::new(MessagesStreamDecoder {
+            provider: provider.to_owned(),
+            format_name: self.name(),
+            blocks: Vec::new(),
+            input_usage: Usage::default(),
+            output_tokens: 0,
+            finish_reason: None,
+            tool_call_count: 0,
+        })
+    }
+}
+
+struct MessagesStreamDecoder {
+    provider: String,
+    format_name: &'static str,
+    blocks: Vec<Block>,
+    input_usage: Usage,
+    output_tokens: u64,
+    finish_reason: Option<FinishReason>,
+    tool_call_count: usize,
+}
+
+impl StreamDecoder for MessagesStreamDecoder {
+    fn on_event(
+        &mut self,
+        event: &SseEvent,
         events: &dyn Fn(ModelStreamEvent),
-        cancel: &AtomicBool,
-    ) -> Result<ModelResponse, ProviderError> {
-        let mut blocks: Vec<Block> = Vec::new();
-        let mut input_usage = Usage::default();
-        let mut output_tokens = 0u64;
-        let mut finish_reason = None;
-        let mut tool_call_count = 0usize;
-        while let Some(event) = stream.next_event() {
-            cancelled(cancel, provider)?;
-            let event =
-                event.map_err(|error| ProviderError::network(provider, error.to_string()))?;
-            let data: Value = serde_json::from_str(&event.data)
-                .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
-            let kind = event
-                .event
-                .as_deref()
-                .or_else(|| data.get("type").and_then(Value::as_str));
-            match kind {
-                Some("message_start") => {
-                    if let Some(usage) = data.pointer("/message/usage") {
-                        input_usage = parse_input_usage(usage);
-                        events(ModelStreamEvent::Usage(input_usage));
-                    }
+    ) -> Result<bool, ProviderError> {
+        let data: Value = serde_json::from_str(&event.data)
+            .map_err(|error| ProviderError::invalid_request(&self.provider, error.to_string()))?;
+        let kind = event
+            .event
+            .as_deref()
+            .or_else(|| data.get("type").and_then(Value::as_str));
+        match kind {
+            Some("message_start") => {
+                if let Some(usage) = data.pointer("/message/usage") {
+                    self.input_usage = parse_input_usage(usage);
+                    events(ModelStreamEvent::Usage(self.input_usage));
                 }
-                Some("content_block_start") => {
-                    let block = &data["content_block"];
-                    blocks.push(match block.get("type").and_then(Value::as_str) {
-                        Some("tool_use") => {
-                            let id = block
-                                .get("id")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned();
-                            let name = block
-                                .get("name")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned();
-                            let tool_index = tool_call_count;
-                            tool_call_count += 1;
-                            events(ModelStreamEvent::ToolCallDelta {
-                                index: tool_index,
-                                call_id: Some(id.clone()),
-                                tool_name: Some(name.clone()),
-                                arguments_delta: String::new(),
-                            });
-                            Block::ToolUse {
-                                tool_index,
-                                id,
-                                name,
-                                json: String::new(),
-                            }
-                        }
-                        Some("thinking") => Block::Thinking {
-                            text: block
-                                .get("thinking")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned(),
-                            signature: block
-                                .get("signature")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned(),
-                        },
-                        Some("redacted_thinking") => Block::RedactedThinking {
-                            data: block
-                                .get("data")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned(),
-                        },
-                        _ => Block::Text(String::new()),
-                    });
-                }
-                Some("content_block_delta") => {
-                    let index = data.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
-                    let delta = &data["delta"];
-                    if let Some(block) = blocks.get_mut(index) {
-                        match block {
-                            Block::Text(text) => {
-                                if let Some(part) = delta.get("text").and_then(Value::as_str) {
-                                    text.push_str(part);
-                                    events(ModelStreamEvent::TextDelta(part.to_owned()));
-                                }
-                            }
-                            Block::Thinking { text, signature } => {
-                                if let Some(part) = delta.get("thinking").and_then(Value::as_str) {
-                                    text.push_str(part);
-                                    events(ModelStreamEvent::ThinkingDelta(part.to_owned()));
-                                }
-                                if let Some(sig) = delta.get("signature").and_then(Value::as_str) {
-                                    signature.push_str(sig);
-                                }
-                            }
-                            Block::RedactedThinking { .. } => {}
-                            Block::ToolUse {
-                                tool_index, json, ..
-                            } => {
-                                if let Some(part) =
-                                    delta.get("partial_json").and_then(Value::as_str)
-                                {
-                                    json.push_str(part);
-                                    events(ModelStreamEvent::ToolCallDelta {
-                                        index: *tool_index,
-                                        call_id: None,
-                                        tool_name: None,
-                                        arguments_delta: part.to_owned(),
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-                Some("message_delta") => {
-                    if let Some(reason) = data.pointer("/delta/stop_reason").and_then(Value::as_str)
-                    {
-                        finish_reason = Some(parse_stop_reason(reason));
-                    }
-                    if let Some(output) =
-                        data.pointer("/usage/output_tokens").and_then(Value::as_u64)
-                    {
-                        output_tokens = output;
-                        events(ModelStreamEvent::Usage(Usage {
-                            output: output_tokens,
-                            ..input_usage
-                        }));
-                    }
-                }
-                Some("message_stop") => break,
-                Some("error") => {
-                    let detail = data
-                        .pointer("/error/message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("stream error");
-                    return Err(ProviderError::outage(provider, detail));
-                }
-                _ => {}
             }
+            Some("content_block_start") => {
+                let block = &data["content_block"];
+                self.blocks.push(match block.get("type").and_then(Value::as_str) {
+                    Some("tool_use") => {
+                        let id = block
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        let name = block
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        let tool_index = self.tool_call_count;
+                        self.tool_call_count += 1;
+                        events(ModelStreamEvent::ToolCallDelta {
+                            index: tool_index,
+                            call_id: Some(id.clone()),
+                            tool_name: Some(name.clone()),
+                            arguments_delta: String::new(),
+                        });
+                        Block::ToolUse {
+                            tool_index,
+                            id,
+                            name,
+                            json: String::new(),
+                        }
+                    }
+                    Some("thinking") => Block::Thinking {
+                        text: block
+                            .get("thinking")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                        signature: block
+                            .get("signature")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                    },
+                    Some("redacted_thinking") => Block::RedactedThinking {
+                        data: block
+                            .get("data")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                    },
+                    _ => Block::Text(String::new()),
+                });
+            }
+            Some("content_block_delta") => {
+                let index = data.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                let delta = &data["delta"];
+                if let Some(block) = self.blocks.get_mut(index) {
+                    match block {
+                        Block::Text(text) => {
+                            if let Some(part) = delta.get("text").and_then(Value::as_str) {
+                                text.push_str(part);
+                                events(ModelStreamEvent::TextDelta(part.to_owned()));
+                            }
+                        }
+                        Block::Thinking { text, signature } => {
+                            if let Some(part) = delta.get("thinking").and_then(Value::as_str) {
+                                text.push_str(part);
+                                events(ModelStreamEvent::ThinkingDelta(part.to_owned()));
+                            }
+                            if let Some(sig) = delta.get("signature").and_then(Value::as_str) {
+                                signature.push_str(sig);
+                            }
+                        }
+                        Block::RedactedThinking { .. } => {}
+                        Block::ToolUse {
+                            tool_index, json, ..
+                        } => {
+                            if let Some(part) =
+                                delta.get("partial_json").and_then(Value::as_str)
+                            {
+                                json.push_str(part);
+                                events(ModelStreamEvent::ToolCallDelta {
+                                    index: *tool_index,
+                                    call_id: None,
+                                    tool_name: None,
+                                    arguments_delta: part.to_owned(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            Some("message_delta") => {
+                if let Some(reason) = data.pointer("/delta/stop_reason").and_then(Value::as_str) {
+                    self.finish_reason = Some(parse_stop_reason(reason));
+                }
+                if let Some(output) = data.pointer("/usage/output_tokens").and_then(Value::as_u64) {
+                    self.output_tokens = output;
+                    events(ModelStreamEvent::Usage(Usage {
+                        output: self.output_tokens,
+                        ..self.input_usage
+                    }));
+                }
+            }
+            Some("message_stop") => return Ok(true),
+            Some("error") => {
+                let detail = data
+                    .pointer("/error/message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("stream error");
+                return Err(ProviderError::outage(&self.provider, detail));
+            }
+            _ => {}
         }
+        Ok(false)
+    }
+
+    fn finish(self: Box<Self>) -> Result<ModelResponse, ProviderError> {
         let mut text_parts = Vec::new();
         let mut tool_calls = Vec::new();
         let mut reasoning = Vec::new();
-        for block in blocks {
+        for block in self.blocks {
             match block {
                 Block::Text(text) if !text.is_empty() => text_parts.push(text),
                 Block::Thinking { text, signature } => {
                     if !text.is_empty() || !signature.is_empty() {
                         reasoning.push(ReasoningBlock {
-                            format: self.name().to_owned(),
+                            format: self.format_name.to_owned(),
                             kind: "thinking".to_owned(),
                             text: Some(text),
                             signature: if signature.is_empty() {
@@ -283,7 +294,7 @@ impl WireFormat for Messages {
                 Block::RedactedThinking { data } => {
                     if !data.is_empty() {
                         reasoning.push(ReasoningBlock {
-                            format: self.name().to_owned(),
+                            format: self.format_name.to_owned(),
                             kind: "redacted_thinking".to_owned(),
                             text: None,
                             signature: None,
@@ -307,8 +318,8 @@ impl WireFormat for Messages {
             }
         }
         let usage = Usage {
-            output: output_tokens,
-            ..input_usage
+            output: self.output_tokens,
+            ..self.input_usage
         };
         Ok(ModelResponse {
             text: if text_parts.is_empty() {
@@ -318,7 +329,7 @@ impl WireFormat for Messages {
             },
             tool_calls,
             usage: Some(usage),
-            finish_reason,
+            finish_reason: self.finish_reason,
             reasoning,
         })
     }

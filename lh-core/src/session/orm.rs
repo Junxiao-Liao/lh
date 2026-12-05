@@ -21,6 +21,7 @@ pub(super) struct RequestUsageRow {
     #[key]
     #[auto]
     pub(super) usage_seq: i64,
+    #[index]
     pub(super) kind: RequestKind,
     pub(super) model: String,
     pub(super) leaf_ordinal: Option<i64>,

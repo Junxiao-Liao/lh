@@ -78,6 +78,41 @@ impl EntryTree {
             ))
     }
 
+    pub async fn entries_in_range(
+        &self,
+        start: Option<EntryOrdinal>,
+        end: EntryOrdinal,
+    ) -> Result<Vec<MessageEntry>, EntryTreeError> {
+        let mut db = self.database.db();
+        range(&mut db, start, end)
+            .await
+            .map_err(failure::<EntryTreeError>(
+                self.database.path(),
+                t!(OPERATION_PAGE_ENTRIES, after = format!("{start:?}")).to_string(),
+            ))
+    }
+
+    pub async fn branch_entries(
+        &self,
+        leaf: EntryOrdinal,
+        stop_at: Option<EntryOrdinal>,
+    ) -> Result<Vec<MessageEntry>, EntryTreeError> {
+        let candidates = self.entries_in_range(stop_at, leaf).await?;
+        let mut entries = Vec::new();
+        let mut cursor = Some(leaf);
+        while let Some(ordinal) = cursor {
+            let Ok(index) = candidates.binary_search_by_key(&ordinal, |entry| entry.ordinal) else {
+                break;
+            };
+            let entry = candidates[index].clone();
+            let hit_stop = stop_at == Some(ordinal);
+            cursor = if hit_stop { None } else { entry.parent };
+            entries.push(entry);
+        }
+        entries.reverse();
+        Ok(entries)
+    }
+
     pub async fn active_leaf(&self) -> Result<Option<EntryOrdinal>, EntryTreeError> {
         let mut db = self.database.db();
         leaf::active_leaf(&mut db, self.database.id())
@@ -201,6 +236,24 @@ async fn page(
         .limit(limit.get() as usize)
         .exec(db)
         .await?;
+    Ok(rows.into_iter().map(Into::into).collect())
+}
+
+async fn range(
+    db: &mut toasty::Db,
+    start: Option<EntryOrdinal>,
+    end: EntryOrdinal,
+) -> toasty::Result<Vec<MessageEntry>> {
+    let lower = start.map_or(0, |ordinal| ordinal.0);
+    let rows = MessageEntryRow::filter(
+        MessageEntryRow::fields()
+            .ordinal()
+            .ge(lower)
+            .and(MessageEntryRow::fields().ordinal().le(end.0)),
+    )
+    .order_by(MessageEntryRow::fields().ordinal().asc())
+    .exec(db)
+    .await?;
     Ok(rows.into_iter().map(Into::into).collect())
 }
 

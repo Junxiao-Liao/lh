@@ -82,6 +82,16 @@
 "config.summary_appearance" = "Color theme, unfocused alerts, keymap overrides"
 "config.summary_diagnostics" = "Session debug log rotation, raw custom config keys"
 "config.section_model_cascade" = "Model & Effort Cascade"
+"config.section_wire_protocol" = "Wire Protocol"
+"config.label_global_protocol" = "Global protocol"
+"config.desc_global_protocol" = "Default LLM wire protocol (auto uses each provider's declared format)"
+"config.label_add_model_protocol" = "+ Add model protocol override"
+"config.desc_add_model_protocol" = "Override the wire protocol for a specific provider/model reference"
+"config.desc_model_protocol_override" = "Per-model wire protocol override (auto or Ctrl+R removes override)"
+"config.title_add_model_protocol" = "Model protocol override"
+"config.new_model_protocol_prompt" = "Enter a model reference (provider/model), then pick its wire protocol."
+"config.label_model_ref" = "model"
+"config.prompt_model_ref" = "provider/model"
 "config.section_editing_mode" = "Editing Mode"
 "config.section_policy" = "Policy"
 "config.section_saved_grants" = "Saved Grants & Trust"
@@ -431,8 +441,9 @@ lh - a lightweight agent harness
 Usage:
   lh [-e <path>]... [--no-alt-screen] [<prompt>]   Start the interactive TUI (optionally send an initial prompt)
   lh resume [--last | <id>] [-e <path>]...         Resume a previous session in the TUI (picker by default)
+  lh login [<provider>]                            Sign in to a model provider in the terminal
   lh exec [options] [<prompt>]                     Run one prompt headlessly without the TUI
-  lh acp                                           Run the Agent Client Protocol server over stdio
+  lh acp [--login [<provider>]]                    Run the Agent Client Protocol server over stdio (or terminal login)
   lh update [--version <tag>] [--check]            Update lh to the latest (or specified) release for this variant
   lh uninstall [-y|--yes] [--remove-data]          Remove the lh binary (prompts whether to also remove user-space files)
   lh install <source|official[:name]> [-l|--local] Install an extension from official pack, git, or a local directory
@@ -554,7 +565,16 @@ Exit codes:
 lh acp - serve the Agent Client Protocol (v1 and v2) over stdio
 
 Usage:
-  lh acp
+  lh acp [--login [<provider>]]
+
+Options:
+  --login [<provider>]  Run interactive terminal authentication for ACP clients
+  -h, --help            Show this help message"""
+"cli.login_usage" = """
+lh login - sign in to a model provider in the terminal
+
+Usage:
+  lh login [<provider>]
 
 Options:
   -h, --help  Show this help message"""

@@ -29,6 +29,7 @@ jobs:
       contents: write
     outputs:
       release_sha: ${{ steps.version.outputs.release_sha }}
+      release_tag: ${{ steps.version.outputs.release_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -99,6 +100,7 @@ jobs:
             fi
           fi
           echo "release_sha=$release_sha" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
 
   pipeline:
     name: ${{ matrix.name }}
@@ -277,28 +279,12 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
         run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            tag="$INPUT_TAG"
-          else
-            raw="${GITHUB_REF_NAME#release/}"
-            raw="${raw#release-}"
-            if [ "$raw" = "release" ] || [ -z "$raw" ]; then
-              tag="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
-            elif [ "$raw" != "$GITHUB_REF_NAME" ]; then
-              tag="$raw"
-            else
-              tag=""
-            fi
-          fi
+          set -euo pipefail
+          tag="$RELEASE_TAG"
           if [ -z "$tag" ]; then
             echo "Release tag is empty" >&2
-            exit 1
-          fi
-          if [[ ! "$tag" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]] || [[ "$tag" == *".."* ]] || [ "$tag" = "main" ] || [ "$tag" = "master" ] || [ "$tag" = "HEAD" ]; then
-            echo "Invalid release tag: $tag" >&2
             exit 1
           fi
           if gh release view "$tag" >/dev/null 2>&1; then

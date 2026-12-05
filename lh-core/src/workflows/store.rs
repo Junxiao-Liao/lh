@@ -2,7 +2,7 @@ use rust_i18n::t;
 
 use super::{
     error::WorkflowsError,
-    orm::{WorkflowChildRow, WorkflowRunRow},
+    orm::{WorkflowChildRow, WorkflowOriginRow, WorkflowRunRow, WorkflowRunStateRow},
     script::WorkflowOrigin,
     strings::{
         OPERATION_LIST_CHILDREN, OPERATION_READ_RUN, OPERATION_RECONCILE_RUNS,
@@ -58,12 +58,12 @@ impl WorkflowStore {
         toasty::create!(WorkflowRunRow {
             run_id: record.run_id.as_str(),
             name: record.name.as_str(),
-            origin: record.origin.as_str(),
+            origin: WorkflowOriginRow::from(record.origin),
             script: record.script.as_str(),
             arguments: record.arguments.as_str(),
             backend: record.backend.clone(),
             budget_tokens: record.budget_tokens.map(|value| value as i64),
-            state: record.state.as_str(),
+            state: WorkflowRunStateRow::from(record.state),
             result: record.result.clone(),
             created_at_ms: record.created_at,
             ended_at_ms: record.ended_at,
@@ -104,7 +104,7 @@ impl WorkflowStore {
         let mut db = self.database.db();
         WorkflowRunRow::filter_by_run_id(run_id.as_str())
             .update()
-            .state(state.as_str())
+            .state(WorkflowRunStateRow::from(state))
             .result(result.map(str::to_owned))
             .ended_at_ms(ended_at)
             .exec(&mut db)
@@ -118,45 +118,39 @@ impl WorkflowStore {
 
     pub async fn record_child(&self, record: &WorkflowChildRecord) -> Result<(), WorkflowsError> {
         let mut db = self.database.db();
-        let rows = WorkflowChildRow::all()
-            .exec(&mut db)
+        let mut tx = db.transaction().await.map_err(failure::<WorkflowsError>(
+            self.database.path(),
+            t!(OPERATION_RECORD_CHILD).to_string(),
+        ))?;
+        let runs = WorkflowRunRow::filter_by_run_id(record.run_id.as_str())
+            .exec(&mut tx)
             .await
             .map_err(failure::<WorkflowsError>(
                 self.database.path(),
-                t!(OPERATION_LIST_CHILDREN).to_string(),
+                t!(OPERATION_READ_RUN).to_string(),
             ))?;
-        if let Some(row) = rows.into_iter().find(|row| {
-            row.run_id == record.run_id.as_str() && row.start_order == record.start_order
-        }) {
-            WorkflowChildRow::filter_by_child_seq(row.child_seq)
-                .update()
-                .prompt_digest(record.prompt_digest.as_str())
-                .child_session_id(record.child_session_id.as_str())
-                .agent(record.agent.as_str())
-                .label(record.label.as_str())
-                .report(record.report.clone())
-                .created_at_ms(record.created_at)
-                .exec(&mut db)
-                .await
-                .map_err(failure::<WorkflowsError>(
-                    self.database.path(),
-                    t!(OPERATION_RECORD_CHILD).to_string(),
-                ))?;
-            return Ok(());
+        if runs.is_empty() {
+            return Err(WorkflowsError::RunNotFound {
+                run_id: record.run_id.as_str().to_owned(),
+            });
         }
-        toasty::create!(WorkflowChildRow {
-            run_id: record.run_id.as_str(),
-            start_order: record.start_order,
-            prompt_digest: record.prompt_digest.as_str(),
-            child_session_id: record.child_session_id.as_str(),
-            agent: record.agent.as_str(),
-            label: record.label.as_str(),
-            report: record.report.clone(),
-            created_at_ms: record.created_at,
-        })
-        .exec(&mut db)
+        WorkflowChildRow::upsert_by_run_id_and_start_order(
+            record.run_id.as_str(),
+            record.start_order,
+        )
+        .prompt_digest(record.prompt_digest.as_str())
+        .child_session_id(record.child_session_id.as_str())
+        .agent(record.agent.as_str())
+        .label(record.label.as_str())
+        .report(record.report.clone())
+        .created_at_ms(record.created_at)
+        .exec(&mut tx)
         .await
         .map_err(failure::<WorkflowsError>(
+            self.database.path(),
+            t!(OPERATION_RECORD_CHILD).to_string(),
+        ))?;
+        tx.commit().await.map_err(failure::<WorkflowsError>(
             self.database.path(),
             t!(OPERATION_RECORD_CHILD).to_string(),
         ))?;
@@ -170,20 +164,7 @@ impl WorkflowStore {
         report: &str,
     ) -> Result<(), WorkflowsError> {
         let mut db = self.database.db();
-        let rows = WorkflowChildRow::all()
-            .exec(&mut db)
-            .await
-            .map_err(failure::<WorkflowsError>(
-                self.database.path(),
-                t!(OPERATION_LIST_CHILDREN).to_string(),
-            ))?;
-        let Some(row) = rows
-            .into_iter()
-            .find(|row| row.run_id == run_id.as_str() && row.start_order == start_order)
-        else {
-            return Ok(());
-        };
-        WorkflowChildRow::filter_by_child_seq(row.child_seq)
+        WorkflowChildRow::filter_by_run_id_and_start_order(run_id.as_str(), start_order)
             .update()
             .report(Some(report.to_owned()))
             .exec(&mut db)
@@ -200,18 +181,16 @@ impl WorkflowStore {
         run_id: &WorkflowRunId,
     ) -> Result<Vec<WorkflowChildRecord>, WorkflowsError> {
         let mut db = self.database.db();
-        let rows = WorkflowChildRow::all()
+        let rows = WorkflowChildRow::filter_by_run_id(run_id.as_str())
             .exec(&mut db)
             .await
             .map_err(failure::<WorkflowsError>(
                 self.database.path(),
                 t!(OPERATION_LIST_CHILDREN).to_string(),
             ))?;
-        let mut records: Vec<WorkflowChildRecord> = Vec::new();
+        let mut records: Vec<WorkflowChildRecord> = Vec::with_capacity(rows.len());
         for row in rows {
-            if row.run_id == run_id.as_str() {
-                records.push(row.try_into()?);
-            }
+            records.push(row.try_into()?);
         }
         records.sort_by_key(|record| record.start_order);
         Ok(records)
@@ -219,27 +198,38 @@ impl WorkflowStore {
 
     pub async fn reconcile_interrupted(&self, now: TimestampMs) -> Result<usize, WorkflowsError> {
         let mut db = self.database.db();
-        let rows = WorkflowRunRow::all()
+        let rows = WorkflowRunRow::filter_by_state(WorkflowRunStateRow::Running)
             .exec(&mut db)
             .await
             .map_err(failure::<WorkflowsError>(
                 self.database.path(),
                 t!(OPERATION_RECONCILE_RUNS).to_string(),
             ))?;
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let mut tx = db.transaction().await.map_err(failure::<WorkflowsError>(
+            self.database.path(),
+            t!(OPERATION_RECONCILE_RUNS).to_string(),
+        ))?;
         let mut count = 0;
         for row in rows {
-            let record: WorkflowRunRecord = row.try_into()?;
-            if record.state == WorkflowRunState::Running {
-                self.set_run_state(
-                    &record.run_id,
-                    WorkflowRunState::Interrupted,
-                    record.result.as_deref(),
-                    Some(now),
-                )
-                .await?;
-                count += 1;
-            }
+            WorkflowRunRow::filter_by_run_id(row.run_id.as_str())
+                .update()
+                .state(WorkflowRunStateRow::Interrupted)
+                .ended_at_ms(Some(now))
+                .exec(&mut tx)
+                .await
+                .map_err(failure::<WorkflowsError>(
+                    self.database.path(),
+                    t!(OPERATION_RECONCILE_RUNS).to_string(),
+                ))?;
+            count += 1;
         }
+        tx.commit().await.map_err(failure::<WorkflowsError>(
+            self.database.path(),
+            t!(OPERATION_RECONCILE_RUNS).to_string(),
+        ))?;
         Ok(count)
     }
 }
@@ -251,20 +241,12 @@ impl TryFrom<WorkflowRunRow> for WorkflowRunRecord {
         Ok(Self {
             run_id: WorkflowRunId::new(row.run_id)?,
             name: row.name,
-            origin: WorkflowOrigin::parse(&row.origin).ok_or_else(|| {
-                WorkflowsError::InvalidOrigin {
-                    value: row.origin.clone(),
-                }
-            })?,
+            origin: row.origin.into(),
             script: row.script,
             arguments: row.arguments,
             backend: row.backend,
             budget_tokens: row.budget_tokens.map(|value| value as u64),
-            state: WorkflowRunState::parse(&row.state).ok_or_else(|| {
-                WorkflowsError::InvalidState {
-                    value: row.state.clone(),
-                }
-            })?,
+            state: row.state.into(),
             result: row.result,
             created_at: row.created_at_ms,
             ended_at: row.ended_at_ms,

@@ -2,6 +2,7 @@ use lh_core::{
     CatalogFetcher, Credential, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet,
     TimestampMs, auth_headers,
 };
+use tokio::task::JoinSet;
 
 #[derive(Clone, Debug)]
 pub struct LoadedModelCatalog {
@@ -39,20 +40,37 @@ pub async fn load_all_models(
         .collect();
     declarations.sort_by(|left, right| left.id.cmp(&right.id));
 
-    let mut entries = Vec::new();
-    let mut loaded_providers = Vec::new();
-    let mut warnings = Vec::new();
+    let loaded_providers: Vec<String> = declarations.iter().map(|decl| decl.id.clone()).collect();
+    let mut set = JoinSet::new();
+    for (index, declaration) in declarations.into_iter().enumerate() {
+        let fetcher = fetcher.clone();
+        let credentials = credentials.clone();
+        set.spawn(async move {
+            let id = declaration.id.clone();
+            let result = load_models(&fetcher, &declaration, &credentials, now).await;
+            (index, id, result)
+        });
+    }
 
-    for declaration in declarations {
-        loaded_providers.push(declaration.id.clone());
-        match load_models(fetcher, &declaration, credentials, now).await {
+    let mut ordered: Vec<(usize, String, Result<Vec<ModelEntry>, String>)> = Vec::new();
+    while let Some(joined) = set.join_next().await {
+        if let Ok(item) = joined {
+            ordered.push(item);
+        }
+    }
+    ordered.sort_by_key(|(index, _, _)| *index);
+
+    let mut entries = Vec::new();
+    let mut warnings = Vec::new();
+    for (_, provider_id, result) in ordered {
+        match result {
             Ok(models) => {
                 for model in models {
-                    entries.push((declaration.id.clone(), model));
+                    entries.push((provider_id.clone(), model));
                 }
             }
             Err(error) => {
-                warnings.push(format!("{}: {error}", declaration.id));
+                warnings.push(format!("{provider_id}: {error}"));
             }
         }
     }

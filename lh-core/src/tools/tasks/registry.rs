@@ -8,31 +8,26 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use tokio::sync::oneshot;
-
 use crate::{
     configuration::{ConfigurationKey, SharedConfiguration},
     input_admission::InputAdmission,
     project_state::{session_output_directory, session_output_recorded_path},
     session_debug_log::{DebugEventKind, SessionDebugLog},
-    session_events::{EventSink, SessionEvent, TaskDisposition, TaskId, TaskState, TaskSummary},
+    session_events::{EventSink, TaskDisposition, TaskId, TaskState, TaskSummary},
     store::{SessionDatabase, TimestampMs},
     tools::{
-        BashExecutor, CommandStart, ExecutionLocation, OwnedBashRequest, RawExit, RawRun,
-        TaskControl,
+        BashExecutor, ExecutionLocation, OwnedBashRequest, TaskControl,
         results::{
             ByteCount, OutputFile, OutputFileId, OutputFileReference, OutputFiles, OutputRecorder,
-            OutputSpool,
         },
     },
 };
 
 use super::{
-    completion,
     error::BackgroundTaskError,
-    keys::{BackgroundMaxConcurrentKey, BackgroundStallSecondsKey},
+    keys::BackgroundStallSecondsKey,
     notification, stall,
-    store::{TaskRecord, TaskStore},
+    store::TaskStore,
     watchdog,
 };
 
@@ -43,41 +38,6 @@ pub fn current_timestamp() -> TimestampMs {
             .map(|duration| duration.as_millis() as i64)
             .unwrap_or(0),
     )
-}
-
-pub struct ForegroundStart {
-    pub task_id: TaskId,
-    pub command: String,
-    pub request: OwnedBashRequest,
-}
-
-pub struct ForegroundHandle {
-    pub control: Option<TaskControl>,
-    pub completion: oneshot::Receiver<RawRun>,
-}
-
-pub struct TaskStart {
-    pub task_id: TaskId,
-    pub command: String,
-    pub description: Option<String>,
-    pub disposition: TaskDisposition,
-    pub request: OwnedBashRequest,
-    pub now: TimestampMs,
-}
-
-pub struct BackgroundStart {
-    pub task_id: TaskId,
-    pub state: TaskState,
-    pub output_file: Option<OutputFileReference>,
-    pub failure: Option<RawExit>,
-}
-
-pub struct TaskQuery {
-    pub record: TaskRecord,
-    pub output: Option<String>,
-    pub next_cursor: u64,
-    pub output_file: Option<OutputFileReference>,
-    pub output_unavailable: bool,
 }
 
 pub(crate) struct LiveTask {
@@ -95,13 +55,13 @@ pub(crate) struct LiveTask {
 }
 
 impl LiveTask {
-    fn label(&self) -> String {
+    pub(super) fn label(&self) -> String {
         self.description
             .clone()
             .unwrap_or_else(|| self.command.clone())
     }
 
-    fn summary(&self, task_id: &TaskId) -> TaskSummary {
+    pub(super) fn summary(&self, task_id: &TaskId) -> TaskSummary {
         TaskSummary {
             task_id: task_id.clone(),
             label: self.label(),
@@ -113,20 +73,20 @@ impl LiveTask {
 }
 
 pub struct TaskRegistry {
-    executor: Arc<dyn BashExecutor>,
-    store: TaskStore,
-    output: OutputRecorder,
+    pub(super) executor: Arc<dyn BashExecutor>,
+    pub(super) store: TaskStore,
+    pub(super) output: OutputRecorder,
     output_files: OutputFiles,
     admission: InputAdmission,
-    events: Arc<dyn EventSink>,
-    configuration: SharedConfiguration,
-    workspace_root: PathBuf,
+    pub(super) events: Arc<dyn EventSink>,
+    pub(super) configuration: SharedConfiguration,
+    pub(super) workspace_root: PathBuf,
     session_id: String,
-    live: Mutex<HashMap<TaskId, LiveTask>>,
-    queue: Mutex<VecDeque<TaskId>>,
+    pub(super) live: Mutex<HashMap<TaskId, LiveTask>>,
+    pub(super) queue: Mutex<VecDeque<TaskId>>,
     watchdog_running: AtomicBool,
     shutting_down: AtomicBool,
-    debug_log: Arc<SessionDebugLog>,
+    pub(super) debug_log: Arc<SessionDebugLog>,
 }
 
 impl TaskRegistry {
@@ -173,7 +133,10 @@ impl TaskRegistry {
         self.executor.review(request).await
     }
 
-    pub async fn reconcile_interrupted(&self, now: TimestampMs) -> Result<usize, BackgroundTaskError> {
+    pub async fn reconcile_interrupted(
+        &self,
+        now: TimestampMs,
+    ) -> Result<usize, BackgroundTaskError> {
         let count = self.store.reconcile_interrupted(now).await?;
         if count > 0 {
             self.debug_log.record(
@@ -200,14 +163,6 @@ impl TaskRegistry {
             .collect())
     }
 
-    fn max_concurrent(&self) -> u32 {
-        let configuration = self.configuration.get();
-        configuration
-            .resolved_text(BackgroundMaxConcurrentKey::NAME)
-            .and_then(BackgroundMaxConcurrentKey::parse)
-            .unwrap_or(super::keys::DEFAULT_MAX_CONCURRENT)
-    }
-
     pub fn stall_threshold(&self) -> Duration {
         let configuration = self.configuration.get();
         let seconds = configuration
@@ -217,7 +172,7 @@ impl TaskRegistry {
         Duration::from_secs(u64::from(seconds))
     }
 
-    fn spool_paths(&self, task_id: &TaskId) -> (PathBuf, String, OutputFileId) {
+    pub(super) fn spool_paths(&self, task_id: &TaskId) -> (PathBuf, String, OutputFileId) {
         let stem = task_id.as_str().to_owned();
         let file_name = format!("{stem}.log");
         let path = session_output_directory(&self.workspace_root, &self.session_id).join(&file_name);
@@ -225,331 +180,20 @@ impl TaskRegistry {
         (path, recorded, OutputFileId::trusted(stem))
     }
 
-    pub async fn start_foreground(
-        &self,
-        start: ForegroundStart,
-    ) -> Result<ForegroundHandle, BackgroundTaskError> {
-        let (spool_path, _, _) = self.spool_paths(&start.task_id);
-        let mut request = start.request;
-        request.spool_path = spool_path;
-        match self.executor.spawn(request).await {
-            CommandStart::Failed(run) => {
-                let (tx, rx) = oneshot::channel();
-                let _ = tx.send(run);
-                Ok(ForegroundHandle {
-                    control: None,
-                    completion: rx,
+    pub(super) fn output_reference(&self, task_id: &TaskId) -> Option<OutputFileReference> {
+        self.live
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(task_id)
+            .and_then(|entry| {
+                entry.output_file_id.clone().map(|id| OutputFileReference {
+                    output_file_id: id,
+                    path: entry.output_path.clone().unwrap_or_default(),
                 })
-            }
-            CommandStart::Running { control, completion } => {
-                self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(
-                    start.task_id.clone(),
-                    LiveTask {
-                        command: start.command,
-                        description: None,
-                        disposition: TaskDisposition::Background,
-                        state: TaskState::Running,
-                        control: Some(control.clone()),
-                        pending: None,
-                        output_file_id: None,
-                        output_path: None,
-                        foreground: true,
-                        terminating: false,
-                        stall_notified: false,
-                    },
-                );
-                Ok(ForegroundHandle {
-                    control: Some(control),
-                    completion,
-                })
-            }
-        }
-    }
-
-    pub async fn release_foreground(
-        &self,
-        task_id: &TaskId,
-        run: &mut RawRun,
-        now: TimestampMs,
-    ) -> Option<OutputFileReference> {
-        self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(task_id);
-        let spool = run.spool.take()?;
-        let (_, recorded, id) = self.spool_paths(task_id);
-        match spool.finish(&self.output, &id, &recorded, now).await {
-            Ok(reference) => Some(reference),
-            Err(_) => {
-                run.spool_failed = true;
-                None
-            }
-        }
-    }
-
-    pub async fn detach_foreground(
-        self: &Arc<Self>,
-        task_id: &TaskId,
-        completion: oneshot::Receiver<RawRun>,
-        now: TimestampMs,
-    ) -> Result<BackgroundStart, BackgroundTaskError> {
-        let (control, record) = {
-            let mut live = self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let entry = live.get_mut(task_id).ok_or_else(|| BackgroundTaskError::UnknownTask {
-                task_id: task_id.clone(),
-            })?;
-            entry.foreground = false;
-            entry.disposition = TaskDisposition::Background;
-            let control = entry
-                .control
-                .clone()
-                .ok_or_else(|| BackgroundTaskError::UnknownTask {
-                    task_id: task_id.clone(),
-                })?;
-            let record = TaskRecord {
-                task_id: task_id.clone(),
-                command: entry.command.clone(),
-                description: None,
-                disposition: TaskDisposition::Background,
-                state: TaskState::Running,
-                output_path: None,
-                exit_code: None,
-                created_at: now,
-                started_at: Some(now),
-                ended_at: None,
-                stall_notified: false,
-            };
-            (control, record)
-        };
-        control.ensure_spool();
-        let (_, recorded, id) = self.spool_paths(task_id);
-        let output_file = self.register_output(&id, &recorded, 0, now).await.ok();
-        let record = TaskRecord {
-            output_path: Some(recorded.clone()),
-            ..record
-        };
-        {
-            let mut live = self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some(entry) = live.get_mut(task_id) {
-                entry.output_file_id = Some(id);
-                entry.output_path = Some(recorded);
-            }
-        }
-        self.store.record(&record).await?;
-        self.events.emit(SessionEvent::BackgroundTaskStarted {
-            task: record.summary(),
-        });
-        self.debug_log.record(
-            now,
-            DebugEventKind::TaskLifecycle {
-                task_id: record.task_id.as_str().to_owned(),
-                disposition: record.disposition.as_str().to_owned(),
-                phase: "detached".to_owned(),
-                exit_code: None,
-                location: Some(location_name(self.location()).to_owned()),
-            },
-        );
-        self.ensure_watchdog();
-        let registry = Arc::clone(self);
-        let task_id = task_id.clone();
-        tokio::spawn(async move {
-            completion::watch(registry, task_id, completion).await;
-        });
-        Ok(BackgroundStart {
-            task_id: record.task_id,
-            state: TaskState::Running,
-            output_file,
-            failure: None,
-        })
-    }
-
-    pub async fn start_background(
-        self: &Arc<Self>,
-        start: TaskStart,
-    ) -> Result<BackgroundStart, BackgroundTaskError> {
-        let (spool_path, recorded, id) = self.spool_paths(&start.task_id);
-        let spool = OutputSpool::create(&spool_path).ok();
-        let output_file = match &spool {
-            Some(_) => self.register_output(&id, &recorded, 0, start.now).await.ok(),
-            None => None,
-        };
-        let mut request = start.request;
-        request.spool_path = spool_path;
-        request.spool = spool;
-        let queued = self.running_background_count() >= self.max_concurrent();
-        let state = if queued { TaskState::Queued } else { TaskState::Running };
-        let record = TaskRecord {
-            task_id: start.task_id.clone(),
-            command: start.command.clone(),
-            description: start.description.clone(),
-            disposition: start.disposition,
-            state,
-            output_path: Some(recorded.clone()),
-            exit_code: None,
-            created_at: start.now,
-            started_at: if queued { None } else { Some(start.now) },
-            ended_at: None,
-            stall_notified: false,
-        };
-        self.store.record(&record).await?;
-        self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(
-            start.task_id.clone(),
-            LiveTask {
-                command: start.command,
-                description: start.description,
-                disposition: start.disposition,
-                state,
-                control: None,
-                pending: None,
-                output_file_id: Some(id),
-                output_path: Some(recorded),
-                foreground: false,
-                terminating: false,
-                stall_notified: false,
-            },
-        );
-        self.events.emit(SessionEvent::BackgroundTaskStarted {
-            task: record.summary(),
-        });
-        if queued {
-            self.debug_log.record(
-                start.now,
-                DebugEventKind::TaskLifecycle {
-                    task_id: start.task_id.as_str().to_owned(),
-                    disposition: start.disposition.as_str().to_owned(),
-                    phase: "queued".to_owned(),
-                    exit_code: None,
-                    location: Some(location_name(self.location()).to_owned()),
-                },
-            );
-            if let Some(entry) = self
-                .live
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .get_mut(&start.task_id)
-            {
-                entry.pending = Some(request);
-            }
-            self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push_back(start.task_id.clone());
-            return Ok(BackgroundStart {
-                task_id: start.task_id,
-                state,
-                output_file,
-                failure: None,
-            });
-        }
-        self.dispatch(start.task_id, request).await
-    }
-
-    async fn dispatch(
-        self: &Arc<Self>,
-        task_id: TaskId,
-        request: OwnedBashRequest,
-    ) -> Result<BackgroundStart, BackgroundTaskError> {
-        let output_file = self.output_reference(&task_id);
-        match self.executor.spawn(request).await {
-            CommandStart::Failed(run) => {
-                let exit = run.exit;
-                self.finish_failed_spawn(&task_id, &exit).await?;
-                Ok(BackgroundStart {
-                    task_id,
-                    state: TaskState::Failed,
-                    output_file,
-                    failure: Some(exit),
-                })
-            }
-            CommandStart::Running { control, completion } => {
-                let summary = {
-                    let mut live = self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    let entry = live.get_mut(&task_id).ok_or_else(|| {
-                        BackgroundTaskError::UnknownTask {
-                            task_id: task_id.clone(),
-                        }
-                    })?;
-                    entry.control = Some(control);
-                    entry.state = TaskState::Running;
-                    entry.pending = None;
-                    entry.summary(&task_id)
-                };
-                self.store
-                    .set_state(&task_id, TaskState::Running, None, Some(current_timestamp()), None)
-                    .await?;
-                self.events.emit(SessionEvent::BackgroundTaskUpdated { task: summary.clone() });
-                self.debug_log.record(
-                    current_timestamp(),
-                    DebugEventKind::TaskLifecycle {
-                        task_id: task_id.as_str().to_owned(),
-                        disposition: summary.disposition.as_str().to_owned(),
-                        phase: "running".to_owned(),
-                        exit_code: None,
-                        location: Some(location_name(self.location()).to_owned()),
-                    },
-                );
-                self.ensure_watchdog();
-                let registry = Arc::clone(self);
-                let watch_id = task_id.clone();
-                tokio::spawn(async move {
-                    completion::watch(registry, watch_id, completion).await;
-                });
-                Ok(BackgroundStart {
-                    task_id,
-                    state: TaskState::Running,
-                    output_file,
-                    failure: None,
-                })
-            }
-        }
-    }
-
-    async fn finish_failed_spawn(
-        &self,
-        task_id: &TaskId,
-        exit: &RawExit,
-    ) -> Result<(), BackgroundTaskError> {
-        let state = match exit {
-            RawExit::Denied { .. } | RawExit::Interrupted { started: false } => TaskState::Interrupted,
-            _ => TaskState::Failed,
-        };
-        self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(task_id);
-        self.store
-            .set_state(task_id, state, None, None, Some(current_timestamp()))
-            .await?;
-        if let Some(record) = self.store.task(task_id).await? {
-            self.events.emit(SessionEvent::BackgroundTaskCompleted {
-                task: record.summary(),
-                notification: String::new(),
-            });
-            self.debug_log.record(
-                current_timestamp(),
-                DebugEventKind::TaskLifecycle {
-                    task_id: task_id.as_str().to_owned(),
-                    disposition: record.disposition.as_str().to_owned(),
-                    phase: state.as_str().to_owned(),
-                    exit_code: None,
-                    location: Some(location_name(self.location()).to_owned()),
-                },
-            );
-        }
-        if let RawExit::SpawnFailed { source } = exit {
-            self.debug_log.record(
-                current_timestamp(),
-                DebugEventKind::Error {
-                    operation: "task_spawn".to_owned(),
-                    context: Some(task_id.as_str().to_owned()),
-                    message: source.to_string(),
-                },
-            );
-        }
-        Ok(())
-    }
-
-    fn output_reference(&self, task_id: &TaskId) -> Option<OutputFileReference> {
-        self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(task_id).and_then(|entry| {
-            entry.output_file_id.clone().map(|id| OutputFileReference {
-                output_file_id: id,
-                path: entry.output_path.clone().unwrap_or_default(),
             })
-        })
     }
 
-    async fn register_output(
+    pub(super) async fn register_output(
         &self,
         id: &OutputFileId,
         recorded: &str,
@@ -578,89 +222,19 @@ impl TaskRegistry {
         Ok(())
     }
 
-    fn running_background_count(&self) -> u32 {
-        self.live
-            .lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-            .values()
-            .filter(|entry| !entry.foreground && entry.control.is_some())
-            .count() as u32
-    }
-
-    pub fn background_foreground_command(&self) -> bool {
-        let live = self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        for entry in live.values() {
-            if entry.foreground
-                && let Some(control) = &entry.control
-            {
-                control.request_detach();
-                return true;
-            }
-        }
-        false
-    }
-
-    pub async fn query(
-        &self,
-        task_id: &TaskId,
-        cursor: u64,
-    ) -> Result<TaskQuery, BackgroundTaskError> {
-        let record = self
-            .store
-            .task(task_id)
-            .await?
-            .ok_or_else(|| BackgroundTaskError::UnknownTask {
-                task_id: task_id.clone(),
-            })?;
-        let output_file = record.output_path.as_ref().map(|path| OutputFileReference {
-            output_file_id: OutputFileId::trusted(task_id.as_str().to_owned()),
-            path: path.clone(),
-        });
-        let spool_path = record
-            .output_path
-            .as_ref()
-            .map(|path| self.workspace_root.join(path));
-        let mut output = None;
-        let mut next_cursor = cursor;
-        let mut output_unavailable = false;
-        match spool_path {
-            Some(path) if path.exists() => {
-                let bytes = std::fs::read(&path).unwrap_or_default();
-                let start = (cursor as usize).min(bytes.len());
-                let limit = crate::tools::results::DEFAULT_OUTPUT_LIMITS.max_bytes as usize;
-                let end = (start + limit).min(bytes.len());
-                output = Some(String::from_utf8_lossy(&bytes[start..end]).into_owned());
-                next_cursor = end as u64;
-            }
-            _ => {
-                let control = self
-                    .live
-                    .lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .get(task_id)
-                    .and_then(|entry| entry.control.clone());
-                if let Some(control) = control {
-                    let snapshot = control.snapshot();
-                    output = Some(String::from_utf8_lossy(&snapshot.window).into_owned());
-                    next_cursor = snapshot.total_bytes;
-                    output_unavailable = snapshot.spool_failed;
-                } else {
-                    output_unavailable = record.state.is_active();
-                }
-            }
-        }
-        Ok(TaskQuery {
-            record,
-            output,
-            next_cursor,
-            output_file,
-            output_unavailable,
-        })
-    }
-
     pub async fn terminate_all(&self, now: TimestampMs) {
         self.shutting_down.store(true, Ordering::Relaxed);
-        let queued: Vec<TaskId> = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).drain(..).collect();
+        let queued: Vec<TaskId> = self
+            .queue
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .drain(..)
+            .collect();
         {
-            let mut live = self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut live = self
+                .live
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             for entry in live.values_mut() {
                 entry.terminating = true;
                 if let Some(control) = &entry.control {
@@ -669,7 +243,10 @@ impl TaskRegistry {
             }
         }
         for task_id in queued {
-            self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&task_id);
+            self.live
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&task_id);
             let _ = self
                 .store
                 .set_state(&task_id, TaskState::Interrupted, None, None, Some(now))
@@ -682,7 +259,10 @@ impl TaskRegistry {
     }
 
     pub(crate) fn take_live(&self, task_id: &TaskId) -> Option<LiveTask> {
-        self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(task_id)
+        self.live
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(task_id)
     }
 
     pub(crate) fn events(&self) -> &Arc<dyn EventSink> {
@@ -704,35 +284,7 @@ impl TaskRegistry {
         &self.store
     }
 
-    pub(crate) async fn admit_next_queued(self: &Arc<Self>) {
-        if self.is_shutting_down() {
-            return;
-        }
-        while self.running_background_count() < self.max_concurrent() {
-            let next = self.queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).pop_front();
-            let Some(task_id) = next else { break };
-            let pending = self
-                .live
-                .lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-                .get_mut(&task_id)
-                .and_then(|entry| entry.pending.take());
-            let Some(request) = pending else { continue };
-            let registry = Arc::clone(self);
-            let _ = registry.dispatch_boxed(task_id, request).await;
-        }
-    }
-
-    fn dispatch_boxed(
-        self: &Arc<Self>,
-        task_id: TaskId,
-        request: OwnedBashRequest,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<BackgroundStart, BackgroundTaskError>> + Send + '_>,
-    > {
-        Box::pin(self.dispatch(task_id, request))
-    }
-
-    fn ensure_watchdog(self: &Arc<Self>) {
+    pub(super) fn ensure_watchdog(self: &Arc<Self>) {
         if self.watchdog_running.swap(true, Ordering::Relaxed) {
             return;
         }
@@ -748,19 +300,25 @@ impl TaskRegistry {
 
     pub(crate) fn has_running_background(&self) -> bool {
         self.live
-            .lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .values()
             .any(|entry| !entry.foreground && entry.control.is_some())
     }
 
     pub(crate) fn stall_notices(&self, threshold: Duration) -> Vec<(TaskSummary, String)> {
         let mut notices = Vec::new();
-        let mut live = self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut live = self
+            .live
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         for (task_id, entry) in live.iter_mut() {
             if entry.foreground || entry.control.is_none() {
                 continue;
             }
-            let Some(control) = &entry.control else { continue };
+            let Some(control) = &entry.control else {
+                continue;
+            };
             let snapshot = control.snapshot();
             let tail = String::from_utf8_lossy(&snapshot.window);
             if stall::earns_stall_notice(
@@ -781,12 +339,15 @@ impl TaskRegistry {
         notices
     }
 
-    pub(crate) async fn mark_stall_notified(&self, task_id: &TaskId) -> Result<(), BackgroundTaskError> {
+    pub(crate) async fn mark_stall_notified(
+        &self,
+        task_id: &TaskId,
+    ) -> Result<(), BackgroundTaskError> {
         self.store.mark_stall_notified(task_id).await
     }
 }
 
-fn location_name(location: ExecutionLocation) -> &'static str {
+pub(super) fn location_name(location: ExecutionLocation) -> &'static str {
     match location {
         ExecutionLocation::Host => "host",
         ExecutionLocation::Sandbox => "sandbox",
@@ -795,7 +356,10 @@ fn location_name(location: ExecutionLocation) -> &'static str {
 
 impl Drop for TaskRegistry {
     fn drop(&mut self) {
-        let live = self.live.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let live = self
+            .live
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         for entry in live.values() {
             if let Some(control) = &entry.control {
                 control.kill();

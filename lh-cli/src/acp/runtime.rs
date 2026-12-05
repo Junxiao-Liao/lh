@@ -7,29 +7,28 @@ use std::{
     },
 };
 
-use agent_client_protocol::{Agent, ConnectTo, Error, Result, Stdio, v1, v2};
+use agent_client_protocol::{Agent, ConnectTo, Error, Result, Stdio};
 use lh_core::{
-    ApplyModelKey, ApprovalMode, ApprovalModeKey, CatalogFetcher, CatalogStore, ConfigurationKey,
-    ConfigurationWriter, CredentialStore, EventSink, FailClosedTrust, KeyEntry, MessageEntry,
-    ModelKey, ModelReference, ModelRequest, ModelResponse, ModelReviewer, OpenAiLogin, PlanEntry,
-    Provider, ProviderError, ProviderSet, QuestionError, ReviewerEffortKey,
-    ReviewerModelKey, SessionCapabilities, SessionId, SessionListing, SessionRunner,
-    SharedConfiguration, ThinkingKey, ToolRegistry, TurnLoopError, WriteScope, bootstrap,
+    ApplyModelKey, ApprovalMode, ApprovalModeKey, ConfigurationKey, EditModeKey, EventSink,
+    FailClosedTrust, MessageEntry, ModelKey, ModelReference, ModelRequest, ModelResponse,
+    ModelReviewer, PlanEntry, ProtocolKey, Provider, ProviderError, QuestionError,
+    ReviewerEffortKey, ReviewerModelKey, SessionCapabilities, SessionId, SessionListing,
+    SessionRunner, ThinkingKey, ToolRegistry, TurnLoopError, WriteScope, bootstrap,
 };
-use tokio::sync::{Mutex, Notify, mpsc};
+use tokio::sync::{Mutex, Notify, RwLock, mpsc};
 
-use crate::{engine::now_ms, paths};
+use crate::{engine::now_ms, ext::ensure_auto_installed, paths};
 
 use super::{
-    capabilities::SESSION_PLAN_ID,
-    commands::{SlashContext, SlashDisposition, try_execute_slash},
+    commands::{SlashDisposition, try_execute_slash},
     config_options::{
-        build_v1_config_options, build_v1_mode_state, build_v2_config_options,
-        collect_model_choices, parse_mode_id,
+        build_config_options, collect_model_choices, parse_mode_id, parse_thought_level_id,
+        thinking_to_level_id,
     },
+    domain::{ConfigOptionIr, DomainUpdate, UsageSnapshot},
     elicitation::{AcpAsker, OwnedQuestionRequest, QuestionReplySender},
     permissions::{AcpAnswerer, AnswerReplySender, OwnedPermissionRequest},
-    projection::{AcpEventSink, AcpUpdateTarget, ReplayOptions, v1_usage_update, v2_usage_update},
+    projection::DomainEventSink,
     v1 as acp_v1, v2 as acp_v2,
 };
 
@@ -64,14 +63,7 @@ struct HostState {
 pub struct WorkspaceContext {
     pub root: PathBuf,
     pub home: PathBuf,
-    pub project: bootstrap::ProjectDatabase,
-    pub credentials: CredentialStore,
-    pub catalog: CatalogFetcher,
-    pub catalog_store: CatalogStore,
-    pub login: OpenAiLogin,
-    pub providers: ProviderSet,
-    pub writer: Mutex<ConfigurationWriter>,
-    pub shared_configuration: SharedConfiguration,
+    pub runtime: RwLock<bootstrap::WorkspaceRuntime>,
 }
 
 pub struct AcpSession {
@@ -83,8 +75,9 @@ pub struct AcpSession {
     pub cancelled: Arc<AtomicBool>,
     pub turn_state: StdMutex<TurnQueueState>,
     pub turn_notify: Notify,
-    pending_permissions: StdMutex<Vec<AnswerReplySender>>,
-    pending_questions: StdMutex<Vec<QuestionReplySender>>,
+    next_interaction_id: AtomicU64,
+    pending_permissions: StdMutex<HashMap<u64, AnswerReplySender>>,
+    pending_questions: StdMutex<HashMap<u64, QuestionReplySender>>,
     next_msg_id: AtomicU64,
 }
 
@@ -102,16 +95,17 @@ pub enum PromptSlot {
     Held { ticket: u64, cancel_epoch: u64 },
 }
 
-pub enum SessionBridgePipes {
-    V1 {
-        updates_tx: mpsc::UnboundedSender<v1::schema::SessionUpdate>,
-        updates_rx: mpsc::UnboundedReceiver<v1::schema::SessionUpdate>,
-        options: ReplayOptions,
-    },
-    V2 {
-        updates_tx: mpsc::UnboundedSender<v2::schema::SessionUpdate>,
-        updates_rx: mpsc::UnboundedReceiver<v2::schema::SessionUpdate>,
-    },
+pub enum PromptRunOutcome {
+    Completed,
+    Cancelled,
+    CommandOutput { text: String },
+}
+
+pub struct OpenedSession {
+    pub session: Arc<AcpSession>,
+    pub permissions: mpsc::UnboundedReceiver<OwnedPermissionRequest>,
+    pub questions: mpsc::UnboundedReceiver<OwnedQuestionRequest>,
+    pub updates: mpsc::UnboundedReceiver<DomainUpdate>,
 }
 
 struct UnconfiguredProvider {
@@ -120,9 +114,16 @@ struct UnconfiguredProvider {
 
 #[async_trait::async_trait]
 impl Provider for UnconfiguredProvider {
-    async fn complete(&self, _request: &ModelRequest) -> std::result::Result<ModelResponse, ProviderError> {
+    async fn complete(
+        &self,
+        _request: &ModelRequest,
+    ) -> std::result::Result<ModelResponse, ProviderError> {
         Err(ProviderError::authentication("lh", self.reason.clone()))
     }
+}
+
+fn session_not_found_error(id: &str) -> Error {
+    Error::new(-32002, "Resource not found").data(serde_json::json!({ "sessionId": id }))
 }
 
 impl AcpHost {
@@ -154,9 +155,7 @@ impl AcpHost {
         }
         let built = Arc::new(open_workspace_context(root.clone()).await?);
         let mut guard = self.state.lock().await;
-        Ok(Arc::clone(
-            guard.workspaces.entry(root).or_insert(built),
-        ))
+        Ok(Arc::clone(guard.workspaces.entry(root).or_insert(built)))
     }
 
     pub async fn list_sessions(&self, cwd: Option<&Path>) -> Result<Vec<SessionListing>> {
@@ -185,13 +184,7 @@ impl AcpHost {
         &self,
         cwd: &Path,
         elicitation_supported: bool,
-        pipes: SessionBridgePipes,
-    ) -> Result<(
-        Arc<AcpSession>,
-        mpsc::UnboundedReceiver<OwnedPermissionRequest>,
-        mpsc::UnboundedReceiver<OwnedQuestionRequest>,
-        BridgeStreams,
-    )> {
+    ) -> Result<OpenedSession> {
         let workspace = self.workspace_for(cwd).await?;
         let seq = ACP_SESSION_COUNTER.fetch_add(1, Ordering::Relaxed);
         let raw_id = format!("s-{}-{seq}", now_ms().0);
@@ -202,7 +195,6 @@ impl AcpHost {
             cwd.to_path_buf(),
             session_id,
             elicitation_supported,
-            pipes,
         )
         .await
     }
@@ -212,13 +204,7 @@ impl AcpHost {
         raw_id: &str,
         cwd: &Path,
         elicitation_supported: bool,
-        pipes: SessionBridgePipes,
-    ) -> Result<(
-        Arc<AcpSession>,
-        mpsc::UnboundedReceiver<OwnedPermissionRequest>,
-        mpsc::UnboundedReceiver<OwnedQuestionRequest>,
-        BridgeStreams,
-    )> {
+    ) -> Result<OpenedSession> {
         let session_id = SessionId::new(raw_id)
             .map_err(|error| Error::invalid_params().data(error.to_string()))?;
         {
@@ -234,7 +220,7 @@ impl AcpHost {
             .await
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
         let Some(ro) = existing else {
-            return Err(v2::schema::Error::session_not_found(raw_id.to_owned()).into());
+            return Err(session_not_found_error(raw_id));
         };
         let meta = ro
             .metadata()
@@ -251,7 +237,6 @@ impl AcpHost {
             cwd.to_path_buf(),
             session_id,
             elicitation_supported,
-            pipes,
         )
         .await
     }
@@ -262,15 +247,10 @@ impl AcpHost {
         cwd: PathBuf,
         session_id: SessionId,
         elicitation_supported: bool,
-        pipes: SessionBridgePipes,
-    ) -> Result<(
-        Arc<AcpSession>,
-        mpsc::UnboundedReceiver<OwnedPermissionRequest>,
-        mpsc::UnboundedReceiver<OwnedQuestionRequest>,
-        BridgeStreams,
-    )> {
+    ) -> Result<OpenedSession> {
         let (perm_tx, perm_rx) = mpsc::unbounded_channel();
         let (quest_tx, quest_rx) = mpsc::unbounded_channel();
+        let (updates_tx, updates_rx) = mpsc::unbounded_channel();
         let closed = Arc::new(AtomicBool::new(false));
         let answerer = Arc::new(AcpAnswerer::new(perm_tx, Arc::clone(&closed)));
         let asker = Arc::new(AcpAsker::new(
@@ -278,51 +258,26 @@ impl AcpHost {
             quest_tx,
             Arc::clone(&closed),
         ));
+        let event_sink: Arc<dyn EventSink> = Arc::new(DomainEventSink::new(updates_tx));
 
-        let (event_sink, streams): (Arc<dyn EventSink>, BridgeStreams) = match pipes {
-            SessionBridgePipes::V1 {
-                updates_tx,
-                updates_rx,
-                options,
-            } => (
-                Arc::new(AcpEventSink::new(AcpUpdateTarget::V1 {
-                    tx: updates_tx,
-                    options,
-                })),
-                BridgeStreams::V1(updates_rx),
-            ),
-            SessionBridgePipes::V2 {
-                updates_tx,
-                updates_rx,
-            } => (
-                Arc::new(AcpEventSink::new(AcpUpdateTarget::V2 { tx: updates_tx })),
-                BridgeStreams::V2(updates_rx),
-            ),
+        let runner = {
+            let runtime = workspace.runtime.read().await;
+            let capabilities = build_session_capabilities(
+                &runtime,
+                Some(cwd.clone()),
+                answerer,
+                asker,
+                event_sink,
+            );
+            runtime
+                .open_runner(&session_id, capabilities, now_ms())
+                .await
+                .map_err(|error| match error {
+                    TurnLoopError::Busy { .. } => Error::invalid_params()
+                        .data(format!("session `{}` is already open", session_id.as_str())),
+                    other => Error::internal_error().data(other.to_string()),
+                })?
         };
-
-        let capabilities = build_session_capabilities(
-            &workspace,
-            Some(cwd.clone()),
-            answerer,
-            asker,
-            event_sink,
-        )
-        .await?;
-
-        let runner = bootstrap::open_runner(
-            &workspace.root,
-            workspace.project.clone(),
-            &session_id,
-            capabilities,
-            now_ms(),
-        )
-        .await
-        .map_err(|error| match error {
-            TurnLoopError::Busy { .. } => {
-                Error::invalid_params().data(format!("session `{}` is already open", session_id.as_str()))
-            }
-            other => Error::internal_error().data(other.to_string()),
-        })?;
 
         let session = Arc::new(AcpSession {
             id: session_id.as_str().to_owned(),
@@ -340,8 +295,9 @@ impl AcpHost {
                 next_ticket: 0,
             }),
             turn_notify: Notify::new(),
-            pending_permissions: StdMutex::new(Vec::new()),
-            pending_questions: StdMutex::new(Vec::new()),
+            next_interaction_id: AtomicU64::new(0),
+            pending_permissions: StdMutex::new(HashMap::new()),
+            pending_questions: StdMutex::new(HashMap::new()),
             next_msg_id: AtomicU64::new(0),
         });
 
@@ -352,7 +308,12 @@ impl AcpHost {
         guard
             .sessions
             .insert(session.id.clone(), Arc::clone(&session));
-        Ok((session, perm_rx, quest_rx, streams))
+        Ok(OpenedSession {
+            session,
+            permissions: perm_rx,
+            questions: quest_rx,
+            updates: updates_rx,
+        })
     }
 
     pub async fn get_session(&self, id: &str) -> Result<Arc<AcpSession>> {
@@ -361,7 +322,7 @@ impl AcpHost {
             .sessions
             .get(id)
             .cloned()
-            .ok_or_else(|| v2::schema::Error::session_not_found(id.to_owned()).into())
+            .ok_or_else(|| session_not_found_error(id))
     }
 
     pub async fn close_session(&self, id: &str) -> Result<Option<Arc<AcpSession>>> {
@@ -375,43 +336,75 @@ impl AcpHost {
         Ok(removed)
     }
 
+    pub async fn logout_all(&self) -> Result<()> {
+        let home = paths::home();
+        let auth = bootstrap::open_auth_database(&home);
+        let credentials = bootstrap::open_credential_store(auth);
+        credentials
+            .clear_all()
+            .await
+            .map_err(|error| Error::internal_error().data(error.to_string()))?;
+        Ok(())
+    }
+
     pub async fn shutdown_all(&self) {
-        let sessions: Vec<Arc<AcpSession>> = {
+        let (sessions, workspaces): (Vec<Arc<AcpSession>>, Vec<Arc<WorkspaceContext>>) = {
             let mut guard = self.state.lock().await;
-            guard.sessions.drain().map(|(_, s)| s).collect()
+            let sessions = guard.sessions.drain().map(|(_, s)| s).collect();
+            let workspaces = guard.workspaces.drain().map(|(_, w)| w).collect();
+            (sessions, workspaces)
         };
         for session in sessions {
             session.fail_closed_shutdown().await;
         }
+        for workspace in workspaces {
+            workspace.runtime.read().await.close_extensions().await;
+        }
     }
-}
-
-pub enum BridgeStreams {
-    V1(mpsc::UnboundedReceiver<v1::schema::SessionUpdate>),
-    V2(mpsc::UnboundedReceiver<v2::schema::SessionUpdate>),
 }
 
 impl AcpSession {
-    pub fn skill_catalog(&self) -> lh_core::SkillCatalog {
-        bootstrap::discover_skills(
-            &self.workspace.root,
-            Some(&self.cwd),
-            Some(&self.workspace.home),
-        )
+    pub async fn skill_catalog(&self) -> lh_core::SkillCatalog {
+        let root = self.workspace.root.clone();
+        let cwd = self.cwd.clone();
+        let home = self.workspace.home.clone();
+        tokio::task::spawn_blocking(move || {
+            bootstrap::discover_skills(&root, Some(&cwd), Some(&home))
+        })
+        .await
+        .unwrap_or_default()
     }
 
-    pub fn track_permission(&self, request: &OwnedPermissionRequest) {
+    pub fn track_permission(&self, request: &OwnedPermissionRequest) -> u64 {
+        let id = self.next_interaction_id.fetch_add(1, Ordering::Relaxed) + 1;
         self.pending_permissions
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(Arc::clone(&request.responder));
+            .insert(id, Arc::clone(&request.responder));
+        id
     }
 
-    pub fn track_question(&self, request: &OwnedQuestionRequest) {
+    pub fn release_permission(&self, id: u64) {
+        self.pending_permissions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
+    }
+
+    pub fn track_question(&self, request: &OwnedQuestionRequest) -> u64 {
+        let id = self.next_interaction_id.fetch_add(1, Ordering::Relaxed) + 1;
         self.pending_questions
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(Arc::clone(&request.responder));
+            .insert(id, Arc::clone(&request.responder));
+        id
+    }
+
+    pub fn release_question(&self, id: u64) {
+        self.pending_questions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&id);
     }
 
     pub fn cancel_pending_interactions(&self) {
@@ -421,7 +414,7 @@ impl AcpSession {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
         );
-        for slot in permissions {
+        for (_, slot) in permissions {
             if let Some(tx) = slot
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -436,7 +429,7 @@ impl AcpSession {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
         );
-        for slot in questions {
+        for (_, slot) in questions {
             if let Some(tx) = slot
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -547,43 +540,45 @@ impl AcpSession {
         format!("{prefix}-{seq}")
     }
 
-    pub fn mode_state_v1(&self) -> v1::schema::SessionModeState {
-        let mode = self.runner.approval_mode();
-        build_v1_mode_state(mode, cfg!(feature = "bundled"))
+    pub fn current_mode(&self) -> ApprovalMode {
+        self.runner.approval_mode()
     }
 
-    pub fn config_options_v1(&self) -> Vec<v1::schema::SessionConfigOption> {
+    pub async fn config_options(&self) -> Vec<ConfigOptionIr> {
         let mode = self.runner.approval_mode();
         let current_model = self.runner.model();
-        let models = collect_model_choices(&current_model, &self.workspace.providers);
-        build_v1_config_options(mode, cfg!(feature = "bundled"), &current_model, &models)
-    }
-
-    pub fn config_options_v2(&self) -> Vec<v2::schema::SessionConfigOption> {
-        let mode = self.runner.approval_mode();
-        let current_model = self.runner.model();
-        let models = collect_model_choices(&current_model, &self.workspace.providers);
-        build_v2_config_options(mode, cfg!(feature = "bundled"), &current_model, &models)
+        let thinking = self.runner.thinking();
+        let models = {
+            let runtime = self.workspace.runtime.read().await;
+            collect_model_choices(&current_model, runtime.providers())
+        };
+        build_config_options(
+            mode,
+            cfg!(feature = "bundled"),
+            &current_model,
+            &models,
+            thinking,
+        )
     }
 
     pub async fn set_mode_id(&self, mode_id: &str) -> Result<ApprovalMode> {
         let Some(mode) = parse_mode_id(mode_id, cfg!(feature = "bundled")) else {
             return Err(Error::invalid_params().data(format!("unknown permission mode `{mode_id}`")));
         };
-        let mut writer = self.workspace.writer.lock().await;
-        writer
-            .set(
-                ApprovalModeKey::NAME,
-                mode.as_str(),
-                WriteScope::Project,
-                now_ms(),
-            )
-            .await
-            .map_err(|error| Error::internal_error().data(error.to_string()))?;
-        self.workspace
-            .shared_configuration
-            .replace(writer.configuration().clone());
-        drop(writer);
+        {
+            let mut runtime = self.workspace.runtime.write().await;
+            runtime
+                .configuration_mut()
+                .set(
+                    ApprovalModeKey::NAME,
+                    mode.as_str(),
+                    WriteScope::Project,
+                    now_ms(),
+                )
+                .await
+                .map_err(|error| Error::internal_error().data(error.to_string()))?;
+            runtime.sync_shared_configuration();
+        }
         self.runner.observe_mode(now_ms());
         Ok(mode)
     }
@@ -592,15 +587,97 @@ impl AcpSession {
         let Some(reference) = ModelReference::parse(model_id) else {
             return Err(Error::invalid_params().data(format!("invalid model `{model_id}`")));
         };
-        self.workspace
-            .providers
-            .resolve_model(&reference)
-            .map_err(|error| Error::invalid_params().data(error.to_string()))?;
+        {
+            let runtime = self.workspace.runtime.read().await;
+            runtime
+                .providers()
+                .resolve_model(&reference)
+                .map_err(|error| Error::invalid_params().data(error.to_string()))?;
+        }
         self.runner
             .set_model(model_id, now_ms())
             .await
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
         Ok(())
+    }
+
+    pub async fn set_thought_level_id(&self, level_id: &str) -> Result<()> {
+        let Some(thinking) = parse_thought_level_id(level_id) else {
+            return Err(Error::invalid_params().data(format!(
+                "invalid thought level `{level_id}` (expected off, low, medium, high, max, or 0..1)"
+            )));
+        };
+        {
+            let mut runtime = self.workspace.runtime.write().await;
+            runtime
+                .configuration_mut()
+                .set(
+                    ThinkingKey::NAME,
+                    &thinking.to_string(),
+                    WriteScope::Project,
+                    now_ms(),
+                )
+                .await
+                .map_err(|error| Error::internal_error().data(error.to_string()))?;
+            runtime.sync_shared_configuration();
+        }
+        self.runner.set_thinking(thinking);
+        Ok(())
+    }
+
+    pub async fn reload_workspace(&self) -> Result<String> {
+        let mut runtime = self.workspace.runtime.write().await;
+        runtime
+            .reload_extensions(
+                &[],
+                Vec::new(),
+                &FailClosedTrust,
+                Arc::new(AtomicBool::new(false)),
+                now_ms(),
+            )
+            .await
+            .map_err(|error| Error::internal_error().data(error.to_string()))?;
+        let ext_count = runtime.extensions().extensions.len();
+        let provider_count = runtime.providers().declarations().count();
+        let error_count = runtime.extensions().errors.len() + runtime.provider_errors().len();
+        if error_count == 0 {
+            Ok(format!(
+                "reloaded {ext_count} extensions and {provider_count} providers"
+            ))
+        } else {
+            Ok(format!(
+                "reloaded {ext_count} extensions and {provider_count} providers ({error_count} warnings)"
+            ))
+        }
+    }
+
+    pub async fn config_summary(&self) -> String {
+        let runtime = self.workspace.runtime.read().await;
+        let config = runtime.shared_configuration().get();
+        let model = self.runner.model();
+        let model_display = if model.is_empty() {
+            "(unset)".to_owned()
+        } else {
+            model
+        };
+        let effort = thinking_to_level_id(self.runner.thinking());
+        let protocol = ProtocolKey::resolve(&config).as_str();
+        let mode = self.runner.approval_mode().as_str();
+        let edit_mode = EditModeKey::resolve(&config).as_str();
+        let mut provider_ids: Vec<&str> = runtime
+            .providers()
+            .declarations()
+            .map(|decl| decl.id.as_str())
+            .collect();
+        provider_ids.sort();
+        let providers = if provider_ids.is_empty() {
+            "(none)".to_owned()
+        } else {
+            provider_ids.join(", ")
+        };
+        format!(
+            "model: {model_display}\neffort: {effort}\nprotocol: {protocol}\npermission mode: {mode}\nedit mode: {edit_mode}\nproviders: {providers}"
+        )
     }
 
     pub async fn active_entries(&self) -> Result<Vec<MessageEntry>> {
@@ -617,7 +694,7 @@ impl AcpSession {
             .map_err(|error| Error::internal_error().data(error.to_string()))
     }
 
-    pub async fn usage_update_v1(&self) -> Option<v1::schema::SessionUpdate> {
+    pub async fn usage_snapshot(&self) -> Option<UsageSnapshot> {
         let report = self.runner.context_report().await.ok()?;
         let totals = self.runner.usage_totals().await.ok()?;
         let used = report
@@ -630,37 +707,13 @@ impl AcpSession {
                     + b.reported.output
             })
             .unwrap_or_else(|| {
-                let sum: u64 = [totals.turn, totals.side, totals.summary, totals.research]
+                [totals.turn, totals.side, totals.summary, totals.research]
                     .iter()
                     .map(|k| k.reported)
-                    .sum();
-                sum
+                    .sum()
             });
         let size = report.window.unwrap_or(0);
-        Some(v1_usage_update(used, size))
-    }
-
-    pub async fn usage_update_v2(&self) -> Option<v2::schema::SessionUpdate> {
-        let report = self.runner.context_report().await.ok()?;
-        let totals = self.runner.usage_totals().await.ok()?;
-        let used = report
-            .baseline
-            .as_ref()
-            .map(|b| {
-                b.reported.uncached_input
-                    + b.reported.cache_read
-                    + b.reported.cache_write
-                    + b.reported.output
-            })
-            .unwrap_or_else(|| {
-                let sum: u64 = [totals.turn, totals.side, totals.summary, totals.research]
-                    .iter()
-                    .map(|k| k.reported)
-                    .sum();
-                sum
-            });
-        let size = report.window.unwrap_or(0);
-        Some(v2_usage_update(used, size))
+        Some(UsageSnapshot { used, size })
     }
 
     pub async fn run_prompt_text(&self, prompt: &str) -> Result<PromptRunOutcome> {
@@ -668,12 +721,7 @@ impl AcpSession {
             return Err(Error::invalid_params().data("prompt must not be empty"));
         }
         if prompt.trim_start().starts_with('/') {
-            let context = SlashContext {
-                workspace_root: &self.workspace.root,
-                current_dir: &self.cwd,
-                home: &self.workspace.home,
-            };
-            return match try_execute_slash(prompt, &self.runner, now_ms(), context).await {
+            return match try_execute_slash(prompt, self, now_ms()).await {
                 SlashDisposition::NotSlash => self.execute_model_turn(prompt).await,
                 SlashDisposition::Handled { output } => {
                     Ok(PromptRunOutcome::CommandOutput { text: output })
@@ -698,109 +746,25 @@ impl AcpSession {
     }
 }
 
-pub enum PromptRunOutcome {
-    Completed,
-    Cancelled,
-    CommandOutput { text: String },
-}
-
-pub fn v1_plan_update(entries: &[PlanEntry]) -> v1::schema::SessionUpdate {
-    v1::schema::SessionUpdate::Plan(v1::schema::Plan::new(
-        entries
-            .iter()
-            .map(|entry| {
-                v1::schema::PlanEntry::new(
-                    entry.content.clone(),
-                    match entry.priority {
-                        lh_core::PlanEntryPriority::High => v1::schema::PlanEntryPriority::High,
-                        lh_core::PlanEntryPriority::Medium => v1::schema::PlanEntryPriority::Medium,
-                        lh_core::PlanEntryPriority::Low => v1::schema::PlanEntryPriority::Low,
-                    },
-                    match entry.status {
-                        lh_core::PlanEntryStatus::Pending => v1::schema::PlanEntryStatus::Pending,
-                        lh_core::PlanEntryStatus::InProgress => {
-                            v1::schema::PlanEntryStatus::InProgress
-                        }
-                        lh_core::PlanEntryStatus::Completed => {
-                            v1::schema::PlanEntryStatus::Completed
-                        }
-                    },
-                )
-            })
-            .collect(),
-    ))
-}
-
-pub fn v2_plan_update(entries: &[PlanEntry]) -> v2::schema::SessionUpdate {
-    v2::schema::SessionUpdate::PlanUpdate(v2::schema::PlanUpdate::new(
-        v2::schema::PlanUpdateContent::Items(v2::schema::PlanItems::new(
-            SESSION_PLAN_ID,
-            entries
-                .iter()
-                .map(|entry| {
-                    v2::schema::PlanEntry::new(
-                        entry.content.clone(),
-                        match entry.priority {
-                            lh_core::PlanEntryPriority::High => v2::schema::PlanEntryPriority::High,
-                            lh_core::PlanEntryPriority::Medium => {
-                                v2::schema::PlanEntryPriority::Medium
-                            }
-                            lh_core::PlanEntryPriority::Low => v2::schema::PlanEntryPriority::Low,
-                        },
-                        match entry.status {
-                            lh_core::PlanEntryStatus::Pending => {
-                                v2::schema::PlanEntryStatus::Pending
-                            }
-                            lh_core::PlanEntryStatus::InProgress => {
-                                v2::schema::PlanEntryStatus::InProgress
-                            }
-                            lh_core::PlanEntryStatus::Completed => {
-                                v2::schema::PlanEntryStatus::Completed
-                            }
-                        },
-                    )
-                })
-                .collect(),
-        )),
-    ))
-}
-
 async fn open_workspace_context(root: PathBuf) -> Result<WorkspaceContext> {
     let home = paths::home();
-    let project = bootstrap::open_project_database(&root);
-    let user = bootstrap::open_user_database(&home);
-    let auth = bootstrap::open_auth_database(&home);
-    let credentials = bootstrap::open_credential_store(auth);
-    let catalog_store = bootstrap::open_catalog_store(&user);
-    let extensions = bootstrap::load_extensions(
-        &root,
-        &home,
-        &project,
+    let home_for_sync = home.clone();
+    let _ = tokio::task::spawn_blocking(move || ensure_auto_installed(&home_for_sync)).await;
+    let runtime = bootstrap::WorkspaceRuntime::open(
+        root.clone(),
+        home.clone(),
         &[],
+        Vec::new(),
         &FailClosedTrust,
         Arc::new(AtomicBool::new(false)),
         now_ms(),
     )
-    .await;
-    let (providers, _errors) = bootstrap::build_provider_set(&extensions);
-    let catalog = bootstrap::build_catalog_fetcher(&user, &extensions);
-    let login = bootstrap::build_openai_login(credentials.clone());
-    let frontend_keys: Vec<KeyEntry> = bootstrap::extension_config_keys(&extensions);
-    let writer = bootstrap::open_configuration_writer(project.clone(), user.clone(), frontend_keys)
-        .await
-        .map_err(|error| Error::internal_error().data(error.to_string()))?;
-    let shared_configuration = SharedConfiguration::new(writer.configuration().clone());
+    .await
+    .map_err(|error| Error::internal_error().data(error.to_string()))?;
     Ok(WorkspaceContext {
         root,
         home,
-        project,
-        credentials,
-        catalog,
-        catalog_store,
-        login,
-        providers,
-        writer: Mutex::new(writer),
-        shared_configuration,
+        runtime: RwLock::new(runtime),
     })
 }
 
@@ -812,7 +776,7 @@ struct ResolvedRuntimeProviders {
 }
 
 fn resolve_runtime_providers(
-    workspace: &WorkspaceContext,
+    runtime: &bootstrap::WorkspaceRuntime,
     configuration: &lh_core::Configuration,
     default_model: Option<&str>,
 ) -> ResolvedRuntimeProviders {
@@ -826,26 +790,8 @@ fn resolve_runtime_providers(
             apply_model: None,
         };
     };
-    let (declaration, _) = match workspace.providers.resolve_model(&reference) {
-        Ok(found) => found,
-        Err(error) => {
-            return ResolvedRuntimeProviders {
-                provider: Arc::new(UnconfiguredProvider {
-                    reason: error.to_string(),
-                }),
-                model: reference.as_str().to_owned(),
-                apply_provider: None,
-                apply_model: None,
-            };
-        }
-    };
-    let built = match bootstrap::build_provider(
-        declaration.clone(),
-        workspace.credentials.clone(),
-        workspace.catalog.clone(),
-        workspace.login.clone(),
-    ) {
-        Ok(built) => Arc::new(built),
+    let built = match runtime.provider_factory().resolve(&reference) {
+        Ok(resolved) => resolved.provider,
         Err(error) => {
             return ResolvedRuntimeProviders {
                 provider: Arc::new(UnconfiguredProvider {
@@ -858,18 +804,8 @@ fn resolve_runtime_providers(
         }
     };
     let apply = ApplyModelKey::resolve(configuration).and_then(|apply_ref| {
-        let (decl, _) = workspace.providers.resolve_model(&apply_ref).ok()?;
-        let built_apply = bootstrap::build_provider(
-            decl.clone(),
-            workspace.credentials.clone(),
-            workspace.catalog.clone(),
-            workspace.login.clone(),
-        )
-        .ok()?;
-        Some((
-            Arc::new(built_apply) as Arc<dyn Provider>,
-            apply_ref.as_str().to_owned(),
-        ))
+        let resolved = runtime.provider_factory().resolve(&apply_ref).ok()?;
+        Some((resolved.provider, apply_ref.as_str().to_owned()))
     });
     ResolvedRuntimeProviders {
         provider: built,
@@ -879,14 +815,14 @@ fn resolve_runtime_providers(
     }
 }
 
-async fn build_session_capabilities(
-    workspace: &WorkspaceContext,
+fn build_session_capabilities(
+    runtime: &bootstrap::WorkspaceRuntime,
     current_dir: Option<PathBuf>,
     answerer: Arc<AcpAnswerer>,
     asker: Arc<AcpAsker>,
     events: Arc<dyn EventSink>,
-) -> Result<SessionCapabilities> {
-    let configuration = workspace.shared_configuration.get();
+) -> SessionCapabilities {
+    let configuration = runtime.shared_configuration().get();
     let default_model = ModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
     let thinking = ThinkingKey::resolve(&configuration).as_f64();
 
@@ -895,23 +831,17 @@ async fn build_session_capabilities(
         model,
         apply_provider,
         apply_model,
-    } = resolve_runtime_providers(workspace, &configuration, default_model.as_deref());
+    } = resolve_runtime_providers(runtime, &configuration, default_model.as_deref());
 
-    let reviewer_reference = ReviewerModelKey::resolve(&configuration)
-        .or_else(|| ModelReference::parse(&model));
+    let reviewer_reference =
+        ReviewerModelKey::resolve(&configuration).or_else(|| ModelReference::parse(&model));
     let reviewer_provider = match reviewer_reference.as_ref() {
-        Some(rev_ref) if Some(rev_ref.as_str()) == Some(model.as_str()) => Arc::clone(&provider),
-        Some(rev_ref) => match workspace.providers.resolve_model(rev_ref) {
-            Ok((decl, _)) => bootstrap::build_provider(
-                decl.clone(),
-                workspace.credentials.clone(),
-                workspace.catalog.clone(),
-                workspace.login.clone(),
-            )
-            .map(|p| Arc::new(p) as Arc<dyn Provider>)
+        Some(rev_ref) if rev_ref.as_str() == model.as_str() => Arc::clone(&provider),
+        Some(rev_ref) => runtime
+            .provider_factory()
+            .resolve(rev_ref)
+            .map(|resolved| resolved.provider)
             .unwrap_or_else(|_| Arc::clone(&provider)),
-            Err(_) => Arc::clone(&provider),
-        },
         None => Arc::clone(&provider),
     };
     let reviewer = Arc::new(ModelReviewer::new(
@@ -923,14 +853,14 @@ async fn build_session_capabilities(
         ReviewerEffortKey::resolve(&configuration).as_f64(),
     ));
 
-    Ok(SessionCapabilities {
+    SessionCapabilities {
         provider,
         reviewer,
         answerer,
         asker,
         tools: ToolRegistry::new(),
         extensions: Some(lh_core::ExtensionRequest {
-            home: workspace.home.clone(),
+            home: runtime.home().to_path_buf(),
             explicit_paths: Vec::new(),
             trust: Arc::new(FailClosedTrust),
         }),
@@ -938,15 +868,10 @@ async fn build_session_capabilities(
         events,
         model,
         thinking,
-        configuration: workspace.shared_configuration.clone(),
-        catalog: workspace.catalog_store.clone(),
+        configuration: runtime.shared_configuration(),
+        catalog: runtime.catalog_store().clone(),
         apply_provider,
         apply_model,
-        provider_factory: Some(bootstrap::build_provider_factory(
-            workspace.providers.clone(),
-            workspace.credentials.clone(),
-            workspace.catalog.clone(),
-            workspace.login.clone(),
-        )),
-    })
+        provider_factory: Some(runtime.provider_factory().clone()),
+    }
 }

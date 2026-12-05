@@ -18,7 +18,11 @@ pub(super) const HOST_ID_WRITE: &str = "provider.credential.host_write";
 pub(super) const CATALOG_READ: &str = "provider.catalog.read";
 pub(super) const CATALOG_WRITE: &str = "provider.catalog.write";
 pub(super) const CATALOG_DROP: &str = "provider.catalog.drop";
+pub(super) const PROTOCOL_READ: &str = "provider.protocol.read";
+pub(super) const PROTOCOL_WRITE: &str = "provider.protocol.write";
+pub(super) const PROTOCOL_DELETE: &str = "provider.protocol.delete";
 pub(super) const INVALID_MODEL: &str = "provider.invalid_model";
 pub(super) const INVALID_THINKING: &str = "provider.invalid_thinking";
+pub(super) const INVALID_PROTOCOL: &str = "provider.invalid_protocol";
 
 pub(crate) const IMAGE_DOWNGRADED: &str = "provider.image_downgraded";

@@ -3,6 +3,7 @@
 use std::{
     fs::File,
     io::{self, Read, Write},
+    os::fd::AsFd,
     path::Path,
     process::{Child, Command, Stdio},
     time::{Duration, Instant},
@@ -12,6 +13,7 @@ use unicode_width::UnicodeWidthChar;
 
 use nix::{
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
+    poll::{PollFd, PollFlags, PollTimeout, poll},
     pty::{Winsize, openpty},
 };
 
@@ -75,21 +77,33 @@ impl Pty {
     }
 
     pub fn read_until(&mut self, needle: &str, timeout: Duration) -> io::Result<String> {
+        self.wait_for_screen(|screen| screen.contains(needle), needle, timeout)
+    }
+
+    pub fn wait_for_screen(
+        &mut self,
+        predicate: impl Fn(&str) -> bool,
+        description: &str,
+        timeout: Duration,
+    ) -> io::Result<String> {
         let deadline = Instant::now() + timeout;
         let mut output = Vec::new();
         let mut buffer = [0u8; 4096];
+        if predicate(&self.screen.text()) {
+            return Ok(String::new());
+        }
         while Instant::now() < deadline {
             match self.master.read(&mut buffer) {
-                Ok(0) => std::thread::sleep(Duration::from_millis(10)),
+                Ok(0) => self.wait_readable(deadline),
                 Ok(read) => {
                     output.extend_from_slice(&buffer[..read]);
                     self.screen.push_bytes(&buffer[..read]);
-                    if self.screen.text().contains(needle) {
+                    if predicate(&self.screen.text()) {
                         return Ok(String::from_utf8_lossy(&output).into_owned());
                     }
                 }
                 Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10));
+                    self.wait_readable(deadline);
                 }
                 Err(err) => return Err(err),
             }
@@ -105,7 +119,7 @@ impl Pty {
             .collect();
         Err(io::Error::new(
             io::ErrorKind::TimedOut,
-            format!("timed out waiting for {needle:?}; visible output tail: {tail:?}"),
+            format!("timed out waiting for {description:?}; visible output tail: {tail:?}"),
         ))
     }
 
@@ -115,18 +129,28 @@ impl Pty {
         let mut buffer = [0u8; 4096];
         while Instant::now() < deadline {
             match self.master.read(&mut buffer) {
-                Ok(0) => std::thread::sleep(Duration::from_millis(10)),
+                Ok(0) => self.wait_readable(deadline),
                 Ok(read) => {
                     output.extend_from_slice(&buffer[..read]);
                     self.screen.push_bytes(&buffer[..read]);
                 }
                 Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(10))
+                    self.wait_readable(deadline);
                 }
-                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+                Err(_) => self.wait_readable(deadline),
             }
         }
         String::from_utf8_lossy(&output).to_string()
+    }
+
+    fn wait_readable(&self, deadline: Instant) {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return;
+        }
+        let timeout_ms = remaining.as_millis().min(50) as u16;
+        let mut fds = [PollFd::new(self.master.as_fd(), PollFlags::POLLIN)];
+        let _ = poll(&mut fds, PollTimeout::from(timeout_ms));
     }
 
     pub fn screen_text(&self) -> String {

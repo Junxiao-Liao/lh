@@ -1,4 +1,6 @@
 mod backend;
+mod child_execute;
+mod child_prepare;
 mod discovery;
 mod engine;
 mod error;

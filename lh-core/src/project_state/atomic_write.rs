@@ -13,7 +13,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .ok()
         .map(|metadata| metadata.permissions());
     let mut suffix_bytes = [0u8; 8];
-    rand::thread_rng().fill_bytes(&mut suffix_bytes);
+    rand::rng().fill_bytes(&mut suffix_bytes);
     let suffix = u64::from_le_bytes(suffix_bytes);
     let file_name = path
         .file_name()

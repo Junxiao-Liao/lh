@@ -14,10 +14,11 @@ use super::{
     citation_check::{ATTRIBUTION_NOTE, check_structure},
     citation_types::{CitationVerdictKind, StructuredReport, VerificationReport},
     error::ResearchError,
+    json_call::complete_json_with_retry,
     passage_io::read_passage_text,
     prompt_build::build_judge_request,
     response_parse::parse_judge_reply,
-    runner::{ResearchUsageRecorder, complete_json_with_retry},
+    runner::ResearchUsageRecorder,
     store::ResearchStore,
     types::{PassageRecord, SourceRecord, StepRecord, StepState},
 };

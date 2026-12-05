@@ -6,8 +6,8 @@ use crate::{
 };
 
 use super::{
-    orm::ExtensionInstallRow,
-    types::{InstallError, InstallRecord, InstallScope, InstallSourceKind},
+    orm::{ExtensionInstallRow, InstallSourceKindRow},
+    types::{InstallError, InstallRecord, InstallScope},
 };
 
 #[derive(Clone)]
@@ -44,7 +44,7 @@ impl InstallStore {
             ))?;
         Ok(rows
             .into_iter()
-            .filter_map(|row| row_to_record(row, self.scope))
+            .map(|row| row_to_record(row, self.scope))
             .collect())
     }
 
@@ -68,7 +68,7 @@ impl InstallStore {
             ))?;
         toasty::create!(ExtensionInstallRow {
             extension_name: record.extension_name.clone(),
-            source_kind: record.source_kind.as_str().to_owned(),
+            source_kind: InstallSourceKindRow::from(record.source_kind),
             source_spec: record.source_spec.clone(),
             git_repo: record.git_repo.clone(),
             git_ref: record.git_ref.clone(),
@@ -110,9 +110,13 @@ impl InstallStore {
         else {
             return Ok(false);
         };
+        let mut tx = db.transaction().await.map_err(failure::<InstallError>(
+            self.database.path(),
+            t!(INSTALL_OPERATION_REMOVE),
+        ))?;
         let existing =
             ExtensionInstallRow::filter_by_extension_name(extension_name.to_owned())
-                .exec(&mut db)
+                .exec(&mut tx)
                 .await
                 .map_err(failure::<InstallError>(
                     self.database.path(),
@@ -123,26 +127,29 @@ impl InstallStore {
         }
         ExtensionInstallRow::filter_by_extension_name(extension_name.to_owned())
             .delete()
-            .exec(&mut db)
+            .exec(&mut tx)
             .await
             .map_err(failure::<InstallError>(
                 self.database.path(),
                 t!(INSTALL_OPERATION_REMOVE),
             ))?;
+        tx.commit().await.map_err(failure::<InstallError>(
+            self.database.path(),
+            t!(INSTALL_OPERATION_REMOVE),
+        ))?;
         Ok(true)
     }
 }
 
-fn row_to_record(row: ExtensionInstallRow, scope: InstallScope) -> Option<InstallRecord> {
-    let source_kind = InstallSourceKind::parse(&row.source_kind)?;
-    Some(InstallRecord {
+fn row_to_record(row: ExtensionInstallRow, scope: InstallScope) -> InstallRecord {
+    InstallRecord {
         extension_name: row.extension_name,
         scope,
-        source_kind,
+        source_kind: row.source_kind.into(),
         source_spec: row.source_spec,
         git_repo: row.git_repo,
         git_ref: row.git_ref,
         git_commit: row.git_commit,
         installed_at_ms: row.installed_at_ms,
-    })
+    }
 }

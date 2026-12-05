@@ -6,7 +6,7 @@ use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
 #[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ActionKindRow {
     Command,
-    #[column(variant = "path")]
+    #[column(variant = "path-read")]
     PathRead,
     #[column(variant = "path-write")]
     PathWrite,
@@ -55,6 +55,7 @@ pub(super) struct ApprovalDecisionRow {
     #[key]
     #[auto]
     pub(super) decision_seq: i64,
+    #[index]
     pub(super) call_entry: EntryOrdinal,
     pub(super) action_kind: ActionKindRow,
     pub(super) resource: String,
@@ -73,7 +74,7 @@ impl ActionKindRow {
     pub(super) fn parse_runtime(value: &str) -> Option<Self> {
         match value {
             "command" => Some(Self::Command),
-            "path" | "path-read" => Some(Self::PathRead),
+            "path-read" => Some(Self::PathRead),
             "path-write" => Some(Self::PathWrite),
             "egress" => Some(Self::Egress),
             "memory-write" => Some(Self::MemoryWrite),

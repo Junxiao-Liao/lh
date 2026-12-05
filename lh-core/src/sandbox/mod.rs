@@ -5,6 +5,7 @@ mod exec_mapping;
 mod guest_boot;
 mod guest_exec;
 mod guest_files;
+mod host_ids;
 mod host_memory;
 pub mod keys;
 mod memory_default;

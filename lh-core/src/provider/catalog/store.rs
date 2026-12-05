@@ -1,9 +1,11 @@
+use std::collections::HashMap;
+
 use rust_i18n::t;
 
-use super::orm::{ModelCatalogRow, ModelEntryRow};
+use super::orm::{ModelCatalogRow, ModelEntryRow, ModelThinkingLevelRow, ThinkingStyleRow};
 use crate::{
     provider::{
-        ModelEntry, ThinkingStyle,
+        ModelEntry,
         strings::{CATALOG_DROP, CATALOG_READ, CATALOG_WRITE},
     },
     store::{DatabaseError, LazyDatabase, TimestampMs, failure},
@@ -78,9 +80,32 @@ impl CatalogStore {
                 self.database.path(),
                 t!(CATALOG_READ),
             ))?;
+        let level_rows = ModelThinkingLevelRow::filter_by_provider_id(provider_id.to_owned())
+            .exec(&mut db)
+            .await
+            .map_err(failure::<CatalogError>(
+                self.database.path(),
+                t!(CATALOG_READ),
+            ))?;
+        let mut levels_by_model: HashMap<String, Vec<(i64, String)>> = HashMap::new();
+        for level_row in level_rows {
+            levels_by_model
+                .entry(level_row.model_id)
+                .or_default()
+                .push((level_row.position, level_row.level));
+        }
+        let entries = rows
+            .into_iter()
+            .map(|row| {
+                let mut pairs = levels_by_model.remove(&row.model_id).unwrap_or_default();
+                pairs.sort_by_key(|(pos, _)| *pos);
+                let thinking_levels = pairs.into_iter().map(|(_, level)| level).collect();
+                entry_from_row(row, thinking_levels)
+            })
+            .collect();
         Ok(Some(CachedCatalog {
             fetched_at_ms: catalog.fetched_at_ms,
-            entries: rows.into_iter().map(entry_from_row).collect(),
+            entries,
         }))
     }
 
@@ -100,6 +125,14 @@ impl CatalogStore {
             self.database.path(),
             t!(CATALOG_WRITE),
         ))?;
+        ModelThinkingLevelRow::filter_by_provider_id(provider_id.to_owned())
+            .delete()
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<CatalogError>(
+                self.database.path(),
+                t!(CATALOG_WRITE),
+            ))?;
         ModelEntryRow::filter_by_provider_id(provider_id.to_owned())
             .delete()
             .exec(&mut tx)
@@ -134,9 +167,7 @@ impl CatalogStore {
                 display_name: entry.display_name.clone(),
                 context_window: entry.context_window.map(|value| value as i64),
                 output_limit: entry.output_limit.map(|value| value as i64),
-                thinking_style: entry.thinking_style.map(|style| style.as_str().to_owned()),
-                thinking_levels: serde_json::to_string(&entry.thinking_levels)
-                    .unwrap_or_else(|_| "[]".to_owned()),
+                thinking_style: entry.thinking_style.map(ThinkingStyleRow::from),
                 input_image: entry.input_image,
                 format: entry.format.clone(),
             })
@@ -146,6 +177,20 @@ impl CatalogStore {
                 self.database.path(),
                 t!(CATALOG_WRITE),
             ))?;
+            for (position, level) in entry.thinking_levels.iter().enumerate() {
+                toasty::create!(ModelThinkingLevelRow {
+                    provider_id: provider_id.to_owned(),
+                    model_id: entry.id.clone(),
+                    position: position as i64,
+                    level: level.clone(),
+                })
+                .exec(&mut tx)
+                .await
+                .map_err(failure::<CatalogError>(
+                    self.database.path(),
+                    t!(CATALOG_WRITE),
+                ))?;
+            }
         }
         tx.commit().await.map_err(failure::<CatalogError>(
             self.database.path(),
@@ -163,9 +208,21 @@ impl CatalogStore {
         else {
             return Ok(());
         };
+        let mut tx = db.transaction().await.map_err(failure::<CatalogError>(
+            self.database.path(),
+            t!(CATALOG_DROP),
+        ))?;
+        ModelThinkingLevelRow::filter_by_provider_id(provider_id.to_owned())
+            .delete()
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<CatalogError>(
+                self.database.path(),
+                t!(CATALOG_DROP),
+            ))?;
         ModelEntryRow::filter_by_provider_id(provider_id.to_owned())
             .delete()
-            .exec(&mut db)
+            .exec(&mut tx)
             .await
             .map_err(failure::<CatalogError>(
                 self.database.path(),
@@ -173,24 +230,28 @@ impl CatalogStore {
             ))?;
         ModelCatalogRow::filter_by_provider_id(provider_id.to_owned())
             .delete()
-            .exec(&mut db)
+            .exec(&mut tx)
             .await
             .map_err(failure::<CatalogError>(
                 self.database.path(),
                 t!(CATALOG_DROP),
             ))?;
+        tx.commit().await.map_err(failure::<CatalogError>(
+            self.database.path(),
+            t!(CATALOG_DROP),
+        ))?;
         Ok(())
     }
 }
 
-fn entry_from_row(row: ModelEntryRow) -> ModelEntry {
+fn entry_from_row(row: ModelEntryRow, thinking_levels: Vec<String>) -> ModelEntry {
     ModelEntry {
         id: row.model_id,
         display_name: row.display_name,
         context_window: row.context_window.map(|value| value as u64),
         output_limit: row.output_limit.map(|value| value as u64),
-        thinking_levels: serde_json::from_str(&row.thinking_levels).unwrap_or_default(),
-        thinking_style: row.thinking_style.as_deref().and_then(ThinkingStyle::parse),
+        thinking_levels,
+        thinking_style: row.thinking_style.map(Into::into),
         input_image: row.input_image,
         format: row.format,
     }

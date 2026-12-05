@@ -4,13 +4,20 @@ use std::sync::{
 };
 
 use agent_client_protocol::{v1, v2};
+use base64::Engine;
 use lh_core::{
-    EntryKind, EventSink, ExecutionOutcome, MessageEntry, PlanEntry, PlanEntryPriority,
-    PlanEntryStatus, SessionEvent, TaskState, ToolCall, ToolOutcome, ToolResult,
-    payload_subtask_report, render_subtask_report,
+    EntryPayload, EventSink, ExecutionOutcome, MessageEntry, PlanEntry, PlanEntryPriority,
+    PlanEntryStatus, SessionEvent, TaskState, ToolOutcome, decode_entry, render_subtask_report,
 };
+use tokio::sync::mpsc;
 
-use super::capabilities::SESSION_PLAN_ID;
+use super::{
+    capabilities::SESSION_PLAN_ID,
+    domain::{
+        DomainUpdate, NoticeSeverityIr, PlanItemIr, PlanPriorityIr, PlanStatusIr, ToolKindIr,
+        ToolStatusIr, UsageSnapshot,
+    },
+};
 
 #[derive(Clone, Debug)]
 pub struct ReplayOptions {
@@ -18,71 +25,61 @@ pub struct ReplayOptions {
     pub compaction_supported: bool,
 }
 
-pub fn project_entries_v1(entries: &[MessageEntry]) -> Vec<v1::schema::SessionUpdate> {
+pub fn project_entries(entries: &[MessageEntry]) -> Vec<DomainUpdate> {
     let mut updates = Vec::new();
     for entry in entries {
-        match entry.kind {
-            EntryKind::UserMessage => {
-                if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
-                    let display = crate::skills::display_text(&text).into_owned();
-                    updates.push(v1::schema::SessionUpdate::UserMessageChunk(
-                        v1::schema::ContentChunk::new(v1::schema::ContentBlock::Text(
-                            v1::schema::TextContent::new(display),
-                        )),
-                    ));
-                }
+        let message_id = format!("entry-{}", entry.ordinal.0);
+        match decode_entry(entry) {
+            EntryPayload::UserMessage(text) => {
+                let display = crate::skills::display_text(&text).into_owned();
+                updates.push(DomainUpdate::UserMessage {
+                    message_id,
+                    text: display,
+                });
             }
-            EntryKind::AssistantMessage => {
-                if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
-                    updates.push(v1::schema::SessionUpdate::AgentMessageChunk(
-                        v1::schema::ContentChunk::new(v1::schema::ContentBlock::Text(
-                            v1::schema::TextContent::new(text),
-                        )),
-                    ));
-                }
+            EntryPayload::AssistantMessage(text) => {
+                updates.push(DomainUpdate::AgentMessage { message_id, text });
             }
-            EntryKind::ToolCall => {
-                if let Ok(call) = serde_json::from_str::<ToolCall>(&entry.payload) {
-                    let mut tool_call = v1::schema::ToolCall::new(call.call_id, call.tool_name.clone())
-                        .name(call.tool_name.clone())
-                        .kind(v1_tool_kind(&call.tool_name))
-                        .status(v1::schema::ToolCallStatus::Pending);
-                    if let Ok(raw_input) = serde_json::from_str::<serde_json::Value>(&call.arguments)
-                    {
-                        tool_call = tool_call.raw_input(raw_input);
-                    }
-                    updates.push(v1::schema::SessionUpdate::ToolCall(tool_call));
-                }
+            EntryPayload::ToolCall(call) => {
+                let raw_input = serde_json::from_str::<serde_json::Value>(&call.arguments).ok();
+                updates.push(DomainUpdate::ToolCall {
+                    call_id: call.call_id,
+                    kind: classify_tool_kind(&call.tool_name),
+                    tool_name: call.tool_name,
+                    status: ToolStatusIr::Pending,
+                    raw_input,
+                    terminal_command: None,
+                });
             }
-            EntryKind::ToolResult => {
-                if let Ok(result) = serde_json::from_str::<ToolResult>(&entry.payload) {
-                    let status = v1_tool_status_from_outcome(result.execution_outcome);
-                    let content = result.bounded_output.as_deref().map(|text| {
-                        vec![v1::schema::ToolCallContent::Content(v1::schema::Content::new(
-                            v1::schema::ContentBlock::Text(v1::schema::TextContent::new(text)),
-                        ))]
+            EntryPayload::ToolResult(result) => {
+                let raw_output = serde_json::to_value(result.as_ref()).ok();
+                let child = result.child.clone();
+                updates.push(DomainUpdate::ToolFinished {
+                    call_id: result.call_id,
+                    tool_name: result.tool_name,
+                    status: status_from_execution_outcome(result.execution_outcome),
+                    bounded_output: result.bounded_output,
+                    output_file: result.output_file.map(|file| file.path),
+                    raw_output,
+                });
+                if let Some(child) = child {
+                    updates.push(DomainUpdate::SubagentUpdated {
+                        child_id: child.child_id.as_str().to_owned(),
+                        agent: child.agent,
+                        state: child.status,
+                        label: None,
                     });
-                    let mut fields = v1::schema::ToolCallUpdateFields::new().status(status);
-                    if let Some(content) = content {
-                        fields = fields.content(content);
-                    }
-                    if let Ok(raw) = serde_json::to_value(&result) {
-                        fields = fields.raw_output(raw);
-                    }
-                    updates.push(v1::schema::SessionUpdate::ToolCallUpdate(
-                        v1::schema::ToolCallUpdate::new(result.call_id, fields),
-                    ));
                 }
             }
-            EntryKind::SubtaskReport => {
-                if let Ok(report) = payload_subtask_report(&entry.payload) {
-                    let text = render_subtask_report(&report);
-                    updates.push(v1::schema::SessionUpdate::AgentMessageChunk(
-                        v1::schema::ContentChunk::new(v1::schema::ContentBlock::Text(
-                            v1::schema::TextContent::new(text),
-                        )),
-                    ));
-                }
+            EntryPayload::SubtaskReport(report) => {
+                let text = render_subtask_report(&report);
+                updates.push(DomainUpdate::AgentMessage { message_id, text });
+                updates.push(DomainUpdate::SubagentUpdated {
+                    child_id: report.child_id.as_str().to_owned(),
+                    agent: report.agent,
+                    state: report.status,
+                    label: None,
+                });
             }
             _ => {}
         }
@@ -90,113 +87,24 @@ pub fn project_entries_v1(entries: &[MessageEntry]) -> Vec<v1::schema::SessionUp
     updates
 }
 
-pub fn project_entries_v2(entries: &[MessageEntry]) -> Vec<v2::schema::SessionUpdate> {
-    let mut updates = Vec::new();
-    for entry in entries {
-        match entry.kind {
-            EntryKind::UserMessage => {
-                if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
-                    let display = crate::skills::display_text(&text).into_owned();
-                    let message_id = v2::schema::MessageId::new(format!("entry-{}", entry.ordinal.0));
-                    updates.push(v2::schema::SessionUpdate::UserMessage(
-                        v2::schema::UserMessage::new(message_id).content(vec![
-                            v2::schema::ContentBlock::Text(v2::schema::TextContent::new(display)),
-                        ]),
-                    ));
-                }
-            }
-            EntryKind::AssistantMessage => {
-                if let Ok(text) = serde_json::from_str::<String>(&entry.payload) {
-                    let message_id = v2::schema::MessageId::new(format!("entry-{}", entry.ordinal.0));
-                    updates.push(v2::schema::SessionUpdate::AgentMessage(
-                        v2::schema::AgentMessage::new(message_id).content(vec![
-                            v2::schema::ContentBlock::Text(v2::schema::TextContent::new(text)),
-                        ]),
-                    ));
-                }
-            }
-            EntryKind::ToolCall => {
-                if let Ok(call) = serde_json::from_str::<ToolCall>(&entry.payload) {
-                    let mut tool_call = v2::schema::ToolCallUpdate::new(call.call_id)
-                        .name(call.tool_name.clone())
-                        .title(call.tool_name.clone())
-                        .kind(v2_tool_kind(&call.tool_name))
-                        .status(v2::schema::ToolCallStatus::Pending);
-                    if let Ok(raw_input) = serde_json::from_str::<serde_json::Value>(&call.arguments)
-                    {
-                        tool_call = tool_call.raw_input(raw_input);
-                    }
-                    updates.push(v2::schema::SessionUpdate::ToolCallUpdate(tool_call));
-                }
-            }
-            EntryKind::ToolResult => {
-                if let Ok(result) = serde_json::from_str::<ToolResult>(&entry.payload) {
-                    let status = v2_tool_status_from_outcome(result.execution_outcome);
-                    let mut tool_call = v2::schema::ToolCallUpdate::new(result.call_id.clone())
-                        .status(status);
-                    if let Some(text) = result.bounded_output.as_deref() {
-                        tool_call = tool_call.content(vec![v2::schema::ToolCallContent::Content(
-                            Box::new(v2::schema::Content::new(v2::schema::ContentBlock::Text(
-                                v2::schema::TextContent::new(text),
-                            ))),
-                        )]);
-                    }
-                    if let Ok(raw) = serde_json::to_value(&result) {
-                        tool_call = tool_call.raw_output(raw);
-                    }
-                    updates.push(v2::schema::SessionUpdate::ToolCallUpdate(tool_call));
-                    if let Some(child) = result.child {
-                        updates.push(v2::schema::SessionUpdate::SubagentUpdate(
-                            v2_subagent_update(
-                                child.child_id.as_str(),
-                                &child.agent,
-                                child.status,
-                                None,
-                            ),
-                        ));
-                    }
-                }
-            }
-            EntryKind::SubtaskReport => {
-                if let Ok(report) = payload_subtask_report(&entry.payload) {
-                    updates.push(v2::schema::SessionUpdate::SubagentUpdate(
-                        v2_subagent_update(
-                            report.child_id.as_str(),
-                            &report.agent,
-                            report.status,
-                            None,
-                        ),
-                    ));
-                }
-            }
-            _ => {}
-        }
+pub fn plan_to_domain(entries: &[PlanEntry]) -> DomainUpdate {
+    DomainUpdate::Plan {
+        entries: entries.iter().map(plan_item_ir).collect(),
     }
-    updates
 }
 
-pub enum AcpUpdateTarget {
-    V1 {
-        tx: tokio::sync::mpsc::UnboundedSender<v1::schema::SessionUpdate>,
-        options: ReplayOptions,
-    },
-    V2 {
-        tx: tokio::sync::mpsc::UnboundedSender<v2::schema::SessionUpdate>,
-    },
-}
-
-pub struct AcpEventSink {
-    target: AcpUpdateTarget,
+pub struct DomainEventSink {
+    tx: mpsc::UnboundedSender<DomainUpdate>,
     next_msg: AtomicU64,
     current_assistant_id: Mutex<Option<String>>,
     current_thought_id: Mutex<Option<String>>,
     compaction_seq: AtomicU64,
 }
 
-impl AcpEventSink {
-    pub fn new(target: AcpUpdateTarget) -> Self {
+impl DomainEventSink {
+    pub fn new(tx: mpsc::UnboundedSender<DomainUpdate>) -> Self {
         Self {
-            target,
+            tx,
             next_msg: AtomicU64::new(0),
             current_assistant_id: Mutex::new(None),
             current_thought_id: Mutex::new(None),
@@ -205,7 +113,9 @@ impl AcpEventSink {
     }
 
     fn active_id(&self, slot: &Mutex<Option<String>>, prefix: &str) -> String {
-        let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut guard = slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         match guard.as_ref() {
             Some(existing) => existing.clone(),
             None => {
@@ -218,7 +128,9 @@ impl AcpEventSink {
     }
 
     fn take_or_alloc_id(&self, slot: &Mutex<Option<String>>, prefix: &str) -> String {
-        let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut guard = slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(existing) = guard.take() {
             existing
         } else {
@@ -227,388 +139,516 @@ impl AcpEventSink {
         }
     }
 
-    fn send_v1(&self, update: v1::schema::SessionUpdate) {
-        if let AcpUpdateTarget::V1 { tx, .. } = &self.target {
-            let _ = tx.send(update);
-        }
-    }
-
-    fn send_v2(&self, update: v2::schema::SessionUpdate) {
-        if let AcpUpdateTarget::V2 { tx } = &self.target {
-            let _ = tx.send(update);
-        }
+    fn send(&self, update: DomainUpdate) {
+        let _ = self.tx.send(update);
     }
 }
 
-impl EventSink for AcpEventSink {
+impl EventSink for DomainEventSink {
     fn emit(&self, event: SessionEvent) {
-        match (&self.target, event) {
-            (AcpUpdateTarget::V1 { .. }, SessionEvent::AssistantTextDelta { delta }) => {
-                self.send_v1(v1::schema::SessionUpdate::AgentMessageChunk(
-                    v1::schema::ContentChunk::new(v1::schema::ContentBlock::Text(
-                        v1::schema::TextContent::new(delta),
-                    )),
-                ));
-            }
-            (AcpUpdateTarget::V2 { .. }, SessionEvent::AssistantTextDelta { delta }) => {
+        match event {
+            SessionEvent::AssistantTextDelta { delta } => {
                 let message_id = self.active_id(&self.current_assistant_id, "agent-msg");
-                self.send_v2(v2::schema::SessionUpdate::AgentMessageChunk(
-                    v2::schema::ContentChunk::new(
-                        v2::schema::ContentBlock::Text(v2::schema::TextContent::new(delta)),
-                        message_id,
-                    ),
-                ));
+                self.send(DomainUpdate::AgentMessageChunk { message_id, delta });
             }
-            (AcpUpdateTarget::V1 { .. }, SessionEvent::AssistantThinkingDelta { delta }) => {
-                self.send_v1(v1::schema::SessionUpdate::AgentThoughtChunk(
-                    v1::schema::ContentChunk::new(v1::schema::ContentBlock::Text(
-                        v1::schema::TextContent::new(delta),
-                    )),
-                ));
-            }
-            (AcpUpdateTarget::V2 { .. }, SessionEvent::AssistantThinkingDelta { delta }) => {
+            SessionEvent::AssistantThinkingDelta { delta } => {
                 let message_id = self.active_id(&self.current_thought_id, "agent-thought");
-                self.send_v2(v2::schema::SessionUpdate::AgentThoughtChunk(
-                    v2::schema::ContentChunk::new(
-                        v2::schema::ContentBlock::Text(v2::schema::TextContent::new(delta)),
-                        message_id,
-                    ),
-                ));
+                self.send(DomainUpdate::AgentThoughtChunk { message_id, delta });
             }
-            (AcpUpdateTarget::V2 { .. }, SessionEvent::AssistantMessage { text, .. }) => {
+            SessionEvent::AssistantMessage { text, .. } => {
                 let message_id = self.take_or_alloc_id(&self.current_assistant_id, "agent-msg");
                 *self
                     .current_thought_id
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-                self.send_v2(v2::schema::SessionUpdate::AgentMessage(
-                    v2::schema::AgentMessage::new(message_id).content(vec![
-                        v2::schema::ContentBlock::Text(v2::schema::TextContent::new(text)),
-                    ]),
-                ));
+                self.send(DomainUpdate::AgentMessage { message_id, text });
             }
-            (
-                AcpUpdateTarget::V1 { .. },
-                SessionEvent::ToolCallStarted {
+            SessionEvent::ToolCallStarted {
+                call_id,
+                tool_name,
+                operation,
+                ..
+            } => {
+                let terminal_command = (tool_name == "bash").then(|| operation.clone());
+                self.send(DomainUpdate::ToolCall {
                     call_id,
+                    kind: classify_tool_kind(&tool_name),
                     tool_name,
-                    operation,
-                    ..
-                },
-            ) => {
-                self.send_v1(v1::schema::SessionUpdate::ToolCall(
-                    v1::schema::ToolCall::new(call_id, tool_name.clone())
-                        .name(tool_name.clone())
-                        .kind(v1_tool_kind(&tool_name))
-                        .status(v1::schema::ToolCallStatus::InProgress)
-                        .raw_input(serde_json::json!({ "operation": operation })),
-                ));
+                    status: ToolStatusIr::InProgress,
+                    raw_input: Some(serde_json::json!({ "operation": operation })),
+                    terminal_command,
+                });
             }
-            (
-                AcpUpdateTarget::V2 { .. },
-                SessionEvent::ToolCallStarted {
-                    call_id,
-                    tool_name,
-                    operation,
-                    ..
-                },
-            ) => {
-                let terminal_id = v2::schema::TerminalId::new(call_id.clone());
-                let mut update = v2::schema::ToolCallUpdate::new(call_id.clone())
-                    .name(tool_name.clone())
-                    .title(tool_name.clone())
-                    .kind(v2_tool_kind(&tool_name))
-                    .status(v2::schema::ToolCallStatus::InProgress)
-                    .raw_input(serde_json::json!({ "operation": operation }));
-                if tool_name == "bash" {
-                    update = update.content(vec![v2::schema::ToolCallContent::Terminal(
-                        v2::schema::Terminal::new(terminal_id.clone()),
-                    )]);
-                    self.send_v2(v2::schema::SessionUpdate::ToolCallUpdate(update));
-                    self.send_v2(v2::schema::SessionUpdate::TerminalUpdate(
-                        v2::schema::TerminalUpdate::new(terminal_id).command(operation),
-                    ));
-                } else {
-                    self.send_v2(v2::schema::SessionUpdate::ToolCallUpdate(update));
-                }
-            }
-            (
-                AcpUpdateTarget::V1 { .. },
-                SessionEvent::ToolProgress {
+            SessionEvent::ToolProgress {
+                call_id,
+                output_tail,
+            } => {
+                self.send(DomainUpdate::ToolProgress {
                     call_id,
                     output_tail,
-                },
-            ) => {
-                self.send_v1(v1::schema::SessionUpdate::ToolCallUpdate(
-                    v1::schema::ToolCallUpdate::new(
-                        call_id,
-                        v1::schema::ToolCallUpdateFields::new().content(vec![
-                            v1::schema::ToolCallContent::Content(v1::schema::Content::new(
-                                v1::schema::ContentBlock::Text(v1::schema::TextContent::new(
-                                    output_tail,
-                                )),
-                            )),
-                        ]),
-                    ),
-                ));
+                });
             }
-            (
-                AcpUpdateTarget::V2 { .. },
-                SessionEvent::ToolProgress {
-                    call_id,
-                    output_tail,
-                },
-            ) => {
-                self.send_v2(v2::schema::SessionUpdate::ToolCallContentChunk(
-                    v2::schema::ToolCallContentChunk::new(
-                        call_id,
-                        v2::schema::ContentBlock::Text(v2::schema::TextContent::new(output_tail)),
-                    ),
-                ));
-            }
-            (
-                AcpUpdateTarget::V1 { .. },
-                SessionEvent::ToolResultStored {
-                    call_id,
-                    outcome,
-                    bounded_output,
-                    output_file,
-                    ..
-                },
-            ) => {
-                let mut fields =
-                    v1::schema::ToolCallUpdateFields::new().status(v1_tool_status(outcome));
-                if let Some(text) = bounded_output.as_deref() {
-                    fields = fields.content(vec![v1::schema::ToolCallContent::Content(
-                        v1::schema::Content::new(v1::schema::ContentBlock::Text(
-                            v1::schema::TextContent::new(text),
-                        )),
-                    )]);
-                }
-                if let Some(path) = output_file.as_deref() {
-                    fields = fields.locations(vec![v1::schema::ToolCallLocation::new(path)]);
-                }
-                self.send_v1(v1::schema::SessionUpdate::ToolCallUpdate(
-                    v1::schema::ToolCallUpdate::new(call_id, fields),
-                ));
-            }
-            (
-                AcpUpdateTarget::V2 { .. },
-                SessionEvent::ToolResultStored {
+            SessionEvent::ToolResultStored {
+                call_id,
+                tool_name,
+                outcome,
+                bounded_output,
+                output_file,
+                ..
+            } => {
+                self.send(DomainUpdate::ToolFinished {
                     call_id,
                     tool_name,
-                    outcome,
+                    status: status_from_tool_outcome(outcome),
                     bounded_output,
                     output_file,
-                    ..
-                },
-            ) => {
-                let status = v2_tool_status(outcome);
-                let mut update = v2::schema::ToolCallUpdate::new(call_id.clone()).status(status);
-                if let Some(text) = bounded_output.as_deref() {
-                    update = update.content(vec![v2::schema::ToolCallContent::Content(
-                        Box::new(v2::schema::Content::new(v2::schema::ContentBlock::Text(
-                            v2::schema::TextContent::new(text),
-                        ))),
-                    )]);
-                }
-                if let Some(path) = output_file.as_deref() {
-                    update = update.raw_output(serde_json::json!({
-                        "boundedOutput": bounded_output,
-                        "outputFile": path,
-                    }));
-                }
-                self.send_v2(v2::schema::SessionUpdate::ToolCallUpdate(update));
-                if tool_name == "bash" {
-                    let exit_code = match outcome {
-                        ToolOutcome::Completed => Some(0),
-                        ToolOutcome::Failed => Some(1),
-                        _ => None,
-                    };
-                    let mut terminal_update = v2::schema::TerminalUpdate::new(call_id);
-                    if let Some(text) = bounded_output.as_deref() {
-                        terminal_update = terminal_update.output(
-                            v2::schema::TerminalOutput::new(encode_base64(text.as_bytes())),
-                        );
-                    }
-                    if let Some(code) = exit_code {
-                        terminal_update = terminal_update.exit_status(
-                            v2::schema::TerminalExitStatus::new().exit_code(code),
-                        );
-                    }
-                    self.send_v2(v2::schema::SessionUpdate::TerminalUpdate(terminal_update));
-                }
+                    raw_output: None,
+                });
             }
-            (AcpUpdateTarget::V1 { .. }, SessionEvent::PlanUpdated { entries }) => {
-                self.send_v1(v1::schema::SessionUpdate::Plan(v1::schema::Plan::new(
-                    entries.iter().map(v1_plan_entry).collect(),
-                )));
+            SessionEvent::PlanUpdated { entries } => {
+                self.send(plan_to_domain(&entries));
             }
-            (AcpUpdateTarget::V2 { .. }, SessionEvent::PlanUpdated { entries }) => {
-                self.send_v2(v2::schema::SessionUpdate::PlanUpdate(
-                    v2::schema::PlanUpdate::new(v2::schema::PlanUpdateContent::Items(
-                        v2::schema::PlanItems::new(
-                            SESSION_PLAN_ID,
-                            entries.iter().map(v2_plan_entry).collect(),
-                        ),
-                    )),
-                ));
+            SessionEvent::SystemNotice { message } => {
+                self.send(DomainUpdate::Notice {
+                    severity: NoticeSeverityIr::Info,
+                    message,
+                });
             }
-            (AcpUpdateTarget::V1 { options, .. }, SessionEvent::SystemNotice { message })
-                if options.notices_supported =>
-            {
-                self.send_v1(v1::schema::SessionUpdate::Notice(
-                    v1::schema::Notice::new(v1::schema::NoticeSeverity::Info, message),
-                ));
+            SessionEvent::MemoryRebuildFailed { message } => {
+                self.send(DomainUpdate::Notice {
+                    severity: NoticeSeverityIr::Warning,
+                    message,
+                });
             }
-            (AcpUpdateTarget::V2 { .. }, SessionEvent::SystemNotice { message }) => {
-                self.send_v2(v2::schema::SessionUpdate::Notice(
-                    v2::schema::Notice::new(v2::schema::NoticeSeverity::Info, message),
-                ));
+            SessionEvent::CompactionFailed { message } => {
+                self.send(DomainUpdate::Notice {
+                    severity: NoticeSeverityIr::Error,
+                    message,
+                });
             }
-            (AcpUpdateTarget::V1 { options, .. }, SessionEvent::MemoryRebuildFailed { message })
-                if options.notices_supported =>
-            {
-                self.send_v1(v1::schema::SessionUpdate::Notice(
-                    v1::schema::Notice::new(v1::schema::NoticeSeverity::Warning, message),
-                ));
-            }
-            (AcpUpdateTarget::V2 { .. }, SessionEvent::MemoryRebuildFailed { message }) => {
-                self.send_v2(v2::schema::SessionUpdate::Notice(
-                    v2::schema::Notice::new(v2::schema::NoticeSeverity::Warning, message),
-                ));
-            }
-            (AcpUpdateTarget::V1 { options, .. }, SessionEvent::CompactionCompleted { .. })
-                if options.compaction_supported =>
-            {
+            SessionEvent::CompactionCompleted { .. } => {
                 let id = self.compaction_seq.fetch_add(1, Ordering::Relaxed) + 1;
-                self.send_v1(v1::schema::SessionUpdate::CompactionUpdate(
-                    v1::schema::CompactionUpdate::new(
-                        format!("compaction-{id}"),
-                        v1::schema::CompactionStatus::Completed,
-                    ),
-                ));
+                self.send(DomainUpdate::CompactionCompleted {
+                    id: format!("compaction-{id}"),
+                });
             }
-            (AcpUpdateTarget::V2 { .. }, SessionEvent::CompactionCompleted { .. }) => {
-                let id = self.compaction_seq.fetch_add(1, Ordering::Relaxed) + 1;
-                self.send_v2(v2::schema::SessionUpdate::CompactionUpdate(
-                    v2::schema::CompactionUpdate::new(
-                        format!("compaction-{id}"),
-                        v2::schema::CompactionStatus::Completed,
-                    ),
-                ));
-            }
-            (AcpUpdateTarget::V2 { .. }, SessionEvent::ChildStarted { child })
-            | (AcpUpdateTarget::V2 { .. }, SessionEvent::ChildUpdated { child })
-            | (AcpUpdateTarget::V2 { .. }, SessionEvent::ChildCompleted { child, .. }) => {
-                self.send_v2(v2::schema::SessionUpdate::SubagentUpdate(
-                    v2_subagent_update(
-                        child.child_id.as_str(),
-                        &child.agent,
-                        child.state,
-                        Some(&child.label),
-                    ),
-                ));
+            SessionEvent::ChildStarted { child }
+            | SessionEvent::ChildUpdated { child }
+            | SessionEvent::ChildCompleted { child, .. } => {
+                self.send(DomainUpdate::SubagentUpdated {
+                    child_id: child.child_id.as_str().to_owned(),
+                    agent: child.agent,
+                    state: child.state,
+                    label: Some(child.label),
+                });
             }
             _ => {}
         }
     }
 }
 
-pub fn v1_usage_update(used: u64, size: u64) -> v1::schema::SessionUpdate {
-    v1::schema::SessionUpdate::UsageUpdate(v1::schema::UsageUpdate::new(used, size))
-}
-
-pub fn v2_usage_update(used: u64, size: u64) -> v2::schema::SessionUpdate {
-    v2::schema::SessionUpdate::UsageUpdate(v2::schema::UsageUpdate::new(used, size))
-}
-
-fn v1_tool_kind(name: &str) -> v1::schema::ToolKind {
-    match name {
-        "read" => v1::schema::ToolKind::Read,
-        "edit" | "write" => v1::schema::ToolKind::Edit,
-        "bash" => v1::schema::ToolKind::Execute,
-        "plan" | "ask" => v1::schema::ToolKind::Think,
-        _ => v1::schema::ToolKind::Other,
+pub fn encode_v1_update(
+    update: DomainUpdate,
+    options: &ReplayOptions,
+    is_replay: bool,
+) -> Vec<v1::schema::SessionUpdate> {
+    match update {
+        DomainUpdate::UserMessage { text, .. } => {
+            vec![v1::schema::SessionUpdate::UserMessageChunk(
+                v1::schema::ContentChunk::new(v1::schema::ContentBlock::Text(
+                    v1::schema::TextContent::new(text),
+                )),
+            )]
+        }
+        DomainUpdate::AgentMessage { text, .. } => {
+            if is_replay {
+                vec![v1::schema::SessionUpdate::AgentMessageChunk(
+                    v1::schema::ContentChunk::new(v1::schema::ContentBlock::Text(
+                        v1::schema::TextContent::new(text),
+                    )),
+                )]
+            } else {
+                Vec::new()
+            }
+        }
+        DomainUpdate::AgentMessageChunk { delta, .. } => {
+            vec![v1::schema::SessionUpdate::AgentMessageChunk(
+                v1::schema::ContentChunk::new(v1::schema::ContentBlock::Text(
+                    v1::schema::TextContent::new(delta),
+                )),
+            )]
+        }
+        DomainUpdate::AgentThoughtChunk { delta, .. } => {
+            vec![v1::schema::SessionUpdate::AgentThoughtChunk(
+                v1::schema::ContentChunk::new(v1::schema::ContentBlock::Text(
+                    v1::schema::TextContent::new(delta),
+                )),
+            )]
+        }
+        DomainUpdate::ToolCall {
+            call_id,
+            tool_name,
+            kind,
+            status,
+            raw_input,
+            ..
+        } => {
+            let mut tool_call = v1::schema::ToolCall::new(call_id, tool_name.clone())
+                .name(tool_name)
+                .kind(v1_tool_kind(kind))
+                .status(v1_tool_status(status));
+            if let Some(raw) = raw_input {
+                tool_call = tool_call.raw_input(raw);
+            }
+            vec![v1::schema::SessionUpdate::ToolCall(tool_call)]
+        }
+        DomainUpdate::ToolProgress {
+            call_id,
+            output_tail,
+        } => {
+            vec![v1::schema::SessionUpdate::ToolCallUpdate(
+                v1::schema::ToolCallUpdate::new(
+                    call_id,
+                    v1::schema::ToolCallUpdateFields::new().content(vec![
+                        v1::schema::ToolCallContent::Content(v1::schema::Content::new(
+                            v1::schema::ContentBlock::Text(v1::schema::TextContent::new(
+                                output_tail,
+                            )),
+                        )),
+                    ]),
+                ),
+            )]
+        }
+        DomainUpdate::ToolFinished {
+            call_id,
+            status,
+            bounded_output,
+            output_file,
+            raw_output,
+            ..
+        } => {
+            let mut fields = v1::schema::ToolCallUpdateFields::new().status(v1_tool_status(status));
+            if let Some(text) = bounded_output.as_deref() {
+                fields = fields.content(vec![v1::schema::ToolCallContent::Content(
+                    v1::schema::Content::new(v1::schema::ContentBlock::Text(
+                        v1::schema::TextContent::new(text),
+                    )),
+                )]);
+            }
+            if let Some(path) = output_file.as_deref() {
+                fields = fields.locations(vec![v1::schema::ToolCallLocation::new(path)]);
+            }
+            if let Some(raw) = raw_output {
+                fields = fields.raw_output(raw);
+            }
+            vec![v1::schema::SessionUpdate::ToolCallUpdate(
+                v1::schema::ToolCallUpdate::new(call_id, fields),
+            )]
+        }
+        DomainUpdate::Plan { entries } => {
+            vec![v1::schema::SessionUpdate::Plan(v1::schema::Plan::new(
+                entries.iter().map(v1_plan_entry).collect(),
+            ))]
+        }
+        DomainUpdate::Notice { severity, message } if options.notices_supported => {
+            let sev = match severity {
+                NoticeSeverityIr::Info => v1::schema::NoticeSeverity::Info,
+                NoticeSeverityIr::Warning => v1::schema::NoticeSeverity::Warning,
+                NoticeSeverityIr::Error => v1::schema::NoticeSeverity::Error,
+            };
+            vec![v1::schema::SessionUpdate::Notice(v1::schema::Notice::new(
+                sev, message,
+            ))]
+        }
+        DomainUpdate::CompactionCompleted { id } if options.compaction_supported => {
+            vec![v1::schema::SessionUpdate::CompactionUpdate(
+                v1::schema::CompactionUpdate::new(id, v1::schema::CompactionStatus::Completed),
+            )]
+        }
+        DomainUpdate::Usage(UsageSnapshot { used, size }) => {
+            vec![v1::schema::SessionUpdate::UsageUpdate(
+                v1::schema::UsageUpdate::new(used, size),
+            )]
+        }
+        DomainUpdate::Notice { .. }
+        | DomainUpdate::CompactionCompleted { .. }
+        | DomainUpdate::SubagentUpdated { .. } => Vec::new(),
     }
 }
 
-fn v2_tool_kind(name: &str) -> v2::schema::ToolKind {
-    match name {
-        "read" => v2::schema::ToolKind::Read,
-        "edit" | "write" => v2::schema::ToolKind::Edit,
-        "bash" => v2::schema::ToolKind::Execute,
-        "plan" | "ask" => v2::schema::ToolKind::Think,
-        _ => v2::schema::ToolKind::Other,
-    }
-}
-
-fn v1_tool_status(outcome: ToolOutcome) -> v1::schema::ToolCallStatus {
-    match outcome {
-        ToolOutcome::Completed => v1::schema::ToolCallStatus::Completed,
-        ToolOutcome::Running => v1::schema::ToolCallStatus::InProgress,
-        ToolOutcome::Failed
-        | ToolOutcome::Rejected
-        | ToolOutcome::Interrupted
-        | ToolOutcome::Unknown => v1::schema::ToolCallStatus::Failed,
-    }
-}
-
-fn v2_tool_status(outcome: ToolOutcome) -> v2::schema::ToolCallStatus {
-    match outcome {
-        ToolOutcome::Completed => v2::schema::ToolCallStatus::Completed,
-        ToolOutcome::Running => v2::schema::ToolCallStatus::InProgress,
-        ToolOutcome::Failed
-        | ToolOutcome::Rejected
-        | ToolOutcome::Interrupted
-        | ToolOutcome::Unknown => v2::schema::ToolCallStatus::Failed,
-    }
-}
-
-fn v1_tool_status_from_outcome(outcome: ExecutionOutcome) -> v1::schema::ToolCallStatus {
-    match outcome {
-        ExecutionOutcome::Completed => v1::schema::ToolCallStatus::Completed,
-        ExecutionOutcome::Running => v1::schema::ToolCallStatus::InProgress,
-        ExecutionOutcome::Rejected | ExecutionOutcome::Failed | ExecutionOutcome::Unknown => {
-            v1::schema::ToolCallStatus::Failed
+pub fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionUpdate> {
+    match update {
+        DomainUpdate::UserMessage { message_id, text } => {
+            vec![v2::schema::SessionUpdate::UserMessage(
+                v2::schema::UserMessage::new(v2::schema::MessageId::new(message_id)).content(vec![
+                    v2::schema::ContentBlock::Text(v2::schema::TextContent::new(text)),
+                ]),
+            )]
+        }
+        DomainUpdate::AgentMessage { message_id, text } => {
+            vec![v2::schema::SessionUpdate::AgentMessage(
+                v2::schema::AgentMessage::new(v2::schema::MessageId::new(message_id)).content(vec![
+                    v2::schema::ContentBlock::Text(v2::schema::TextContent::new(text)),
+                ]),
+            )]
+        }
+        DomainUpdate::AgentMessageChunk { message_id, delta } => {
+            vec![v2::schema::SessionUpdate::AgentMessageChunk(
+                v2::schema::ContentChunk::new(
+                    v2::schema::ContentBlock::Text(v2::schema::TextContent::new(delta)),
+                    message_id,
+                ),
+            )]
+        }
+        DomainUpdate::AgentThoughtChunk { message_id, delta } => {
+            vec![v2::schema::SessionUpdate::AgentThoughtChunk(
+                v2::schema::ContentChunk::new(
+                    v2::schema::ContentBlock::Text(v2::schema::TextContent::new(delta)),
+                    message_id,
+                ),
+            )]
+        }
+        DomainUpdate::ToolCall {
+            call_id,
+            tool_name,
+            kind,
+            status,
+            raw_input,
+            terminal_command,
+        } => {
+            let mut tool_update = v2::schema::ToolCallUpdate::new(call_id.clone())
+                .name(tool_name.clone())
+                .title(tool_name)
+                .kind(v2_tool_kind(kind))
+                .status(v2_tool_status(status));
+            if let Some(raw) = raw_input {
+                tool_update = tool_update.raw_input(raw);
+            }
+            if let Some(command) = terminal_command {
+                let terminal_id = v2::schema::TerminalId::new(call_id);
+                tool_update = tool_update.content(vec![v2::schema::ToolCallContent::Terminal(
+                    v2::schema::Terminal::new(terminal_id.clone()),
+                )]);
+                vec![
+                    v2::schema::SessionUpdate::ToolCallUpdate(tool_update),
+                    v2::schema::SessionUpdate::TerminalUpdate(
+                        v2::schema::TerminalUpdate::new(terminal_id).command(command),
+                    ),
+                ]
+            } else {
+                vec![v2::schema::SessionUpdate::ToolCallUpdate(tool_update)]
+            }
+        }
+        DomainUpdate::ToolProgress {
+            call_id,
+            output_tail,
+        } => {
+            vec![v2::schema::SessionUpdate::ToolCallContentChunk(
+                v2::schema::ToolCallContentChunk::new(
+                    call_id,
+                    v2::schema::ContentBlock::Text(v2::schema::TextContent::new(output_tail)),
+                ),
+            )]
+        }
+        DomainUpdate::ToolFinished {
+            call_id,
+            tool_name,
+            status,
+            bounded_output,
+            output_file,
+            raw_output,
+        } => {
+            let mut tool_update =
+                v2::schema::ToolCallUpdate::new(call_id.clone()).status(v2_tool_status(status));
+            if let Some(text) = bounded_output.as_deref() {
+                tool_update = tool_update.content(vec![v2::schema::ToolCallContent::Content(
+                    Box::new(v2::schema::Content::new(v2::schema::ContentBlock::Text(
+                        v2::schema::TextContent::new(text),
+                    ))),
+                )]);
+            }
+            if let Some(raw) = raw_output {
+                tool_update = tool_update.raw_output(raw);
+            } else if let Some(path) = output_file.as_deref() {
+                tool_update = tool_update.raw_output(serde_json::json!({
+                    "boundedOutput": bounded_output,
+                    "outputFile": path,
+                }));
+            }
+            let mut out = vec![v2::schema::SessionUpdate::ToolCallUpdate(tool_update)];
+            if tool_name == "bash" {
+                let exit_code = match status {
+                    ToolStatusIr::Completed => Some(0),
+                    ToolStatusIr::Failed => Some(1),
+                    _ => None,
+                };
+                let mut terminal_update = v2::schema::TerminalUpdate::new(call_id);
+                if let Some(text) = bounded_output.as_deref() {
+                    let encoded =
+                        base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
+                    terminal_update =
+                        terminal_update.output(v2::schema::TerminalOutput::new(encoded));
+                }
+                if let Some(code) = exit_code {
+                    terminal_update = terminal_update
+                        .exit_status(v2::schema::TerminalExitStatus::new().exit_code(code));
+                }
+                out.push(v2::schema::SessionUpdate::TerminalUpdate(terminal_update));
+            }
+            out
+        }
+        DomainUpdate::Plan { entries } => {
+            vec![v2::schema::SessionUpdate::PlanUpdate(
+                v2::schema::PlanUpdate::new(v2::schema::PlanUpdateContent::Items(
+                    v2::schema::PlanItems::new(
+                        SESSION_PLAN_ID,
+                        entries.iter().map(v2_plan_entry).collect(),
+                    ),
+                )),
+            )]
+        }
+        DomainUpdate::Notice { severity, message } => {
+            let sev = match severity {
+                NoticeSeverityIr::Info => v2::schema::NoticeSeverity::Info,
+                NoticeSeverityIr::Warning => v2::schema::NoticeSeverity::Warning,
+                NoticeSeverityIr::Error => v2::schema::NoticeSeverity::Error,
+            };
+            vec![v2::schema::SessionUpdate::Notice(v2::schema::Notice::new(
+                sev, message,
+            ))]
+        }
+        DomainUpdate::CompactionCompleted { id } => {
+            vec![v2::schema::SessionUpdate::CompactionUpdate(
+                v2::schema::CompactionUpdate::new(id, v2::schema::CompactionStatus::Completed),
+            )]
+        }
+        DomainUpdate::SubagentUpdated {
+            child_id,
+            agent,
+            state,
+            label,
+        } => {
+            vec![v2::schema::SessionUpdate::SubagentUpdate(
+                v2_subagent_update(&child_id, &agent, state, label.as_deref()),
+            )]
+        }
+        DomainUpdate::Usage(UsageSnapshot { used, size }) => {
+            vec![v2::schema::SessionUpdate::UsageUpdate(
+                v2::schema::UsageUpdate::new(used, size),
+            )]
         }
     }
 }
 
-fn v2_tool_status_from_outcome(outcome: ExecutionOutcome) -> v2::schema::ToolCallStatus {
+fn classify_tool_kind(name: &str) -> ToolKindIr {
+    match name {
+        "read" => ToolKindIr::Read,
+        "edit" | "write" => ToolKindIr::Edit,
+        "bash" => ToolKindIr::Execute,
+        "plan" | "ask" => ToolKindIr::Think,
+        _ => ToolKindIr::Other,
+    }
+}
+
+fn status_from_tool_outcome(outcome: ToolOutcome) -> ToolStatusIr {
     match outcome {
-        ExecutionOutcome::Completed => v2::schema::ToolCallStatus::Completed,
-        ExecutionOutcome::Running => v2::schema::ToolCallStatus::InProgress,
+        ToolOutcome::Completed => ToolStatusIr::Completed,
+        ToolOutcome::Running => ToolStatusIr::InProgress,
+        ToolOutcome::Failed
+        | ToolOutcome::Rejected
+        | ToolOutcome::Interrupted
+        | ToolOutcome::Unknown => ToolStatusIr::Failed,
+    }
+}
+
+fn status_from_execution_outcome(outcome: ExecutionOutcome) -> ToolStatusIr {
+    match outcome {
+        ExecutionOutcome::Completed => ToolStatusIr::Completed,
+        ExecutionOutcome::Running => ToolStatusIr::InProgress,
         ExecutionOutcome::Rejected | ExecutionOutcome::Failed | ExecutionOutcome::Unknown => {
-            v2::schema::ToolCallStatus::Failed
+            ToolStatusIr::Failed
         }
     }
 }
 
-fn v1_plan_entry(entry: &PlanEntry) -> v1::schema::PlanEntry {
+fn plan_item_ir(entry: &PlanEntry) -> PlanItemIr {
+    PlanItemIr {
+        content: entry.content.clone(),
+        priority: match entry.priority {
+            PlanEntryPriority::High => PlanPriorityIr::High,
+            PlanEntryPriority::Medium => PlanPriorityIr::Medium,
+            PlanEntryPriority::Low => PlanPriorityIr::Low,
+        },
+        status: match entry.status {
+            PlanEntryStatus::Pending => PlanStatusIr::Pending,
+            PlanEntryStatus::InProgress => PlanStatusIr::InProgress,
+            PlanEntryStatus::Completed => PlanStatusIr::Completed,
+        },
+    }
+}
+
+fn v1_tool_kind(kind: ToolKindIr) -> v1::schema::ToolKind {
+    match kind {
+        ToolKindIr::Read => v1::schema::ToolKind::Read,
+        ToolKindIr::Edit => v1::schema::ToolKind::Edit,
+        ToolKindIr::Execute => v1::schema::ToolKind::Execute,
+        ToolKindIr::Think => v1::schema::ToolKind::Think,
+        ToolKindIr::Other => v1::schema::ToolKind::Other,
+    }
+}
+
+fn v2_tool_kind(kind: ToolKindIr) -> v2::schema::ToolKind {
+    match kind {
+        ToolKindIr::Read => v2::schema::ToolKind::Read,
+        ToolKindIr::Edit => v2::schema::ToolKind::Edit,
+        ToolKindIr::Execute => v2::schema::ToolKind::Execute,
+        ToolKindIr::Think => v2::schema::ToolKind::Think,
+        ToolKindIr::Other => v2::schema::ToolKind::Other,
+    }
+}
+
+fn v1_tool_status(status: ToolStatusIr) -> v1::schema::ToolCallStatus {
+    match status {
+        ToolStatusIr::Pending => v1::schema::ToolCallStatus::Pending,
+        ToolStatusIr::InProgress => v1::schema::ToolCallStatus::InProgress,
+        ToolStatusIr::Completed => v1::schema::ToolCallStatus::Completed,
+        ToolStatusIr::Failed => v1::schema::ToolCallStatus::Failed,
+    }
+}
+
+fn v2_tool_status(status: ToolStatusIr) -> v2::schema::ToolCallStatus {
+    match status {
+        ToolStatusIr::Pending => v2::schema::ToolCallStatus::Pending,
+        ToolStatusIr::InProgress => v2::schema::ToolCallStatus::InProgress,
+        ToolStatusIr::Completed => v2::schema::ToolCallStatus::Completed,
+        ToolStatusIr::Failed => v2::schema::ToolCallStatus::Failed,
+    }
+}
+
+fn v1_plan_entry(entry: &PlanItemIr) -> v1::schema::PlanEntry {
     let priority = match entry.priority {
-        PlanEntryPriority::High => v1::schema::PlanEntryPriority::High,
-        PlanEntryPriority::Medium => v1::schema::PlanEntryPriority::Medium,
-        PlanEntryPriority::Low => v1::schema::PlanEntryPriority::Low,
+        PlanPriorityIr::High => v1::schema::PlanEntryPriority::High,
+        PlanPriorityIr::Medium => v1::schema::PlanEntryPriority::Medium,
+        PlanPriorityIr::Low => v1::schema::PlanEntryPriority::Low,
     };
     let status = match entry.status {
-        PlanEntryStatus::Pending => v1::schema::PlanEntryStatus::Pending,
-        PlanEntryStatus::InProgress => v1::schema::PlanEntryStatus::InProgress,
-        PlanEntryStatus::Completed => v1::schema::PlanEntryStatus::Completed,
+        PlanStatusIr::Pending => v1::schema::PlanEntryStatus::Pending,
+        PlanStatusIr::InProgress => v1::schema::PlanEntryStatus::InProgress,
+        PlanStatusIr::Completed => v1::schema::PlanEntryStatus::Completed,
     };
     v1::schema::PlanEntry::new(entry.content.clone(), priority, status)
 }
 
-fn v2_plan_entry(entry: &PlanEntry) -> v2::schema::PlanEntry {
+fn v2_plan_entry(entry: &PlanItemIr) -> v2::schema::PlanEntry {
     let priority = match entry.priority {
-        PlanEntryPriority::High => v2::schema::PlanEntryPriority::High,
-        PlanEntryPriority::Medium => v2::schema::PlanEntryPriority::Medium,
-        PlanEntryPriority::Low => v2::schema::PlanEntryPriority::Low,
+        PlanPriorityIr::High => v2::schema::PlanEntryPriority::High,
+        PlanPriorityIr::Medium => v2::schema::PlanEntryPriority::Medium,
+        PlanPriorityIr::Low => v2::schema::PlanEntryPriority::Low,
     };
     let status = match entry.status {
-        PlanEntryStatus::Pending => v2::schema::PlanEntryStatus::Pending,
-        PlanEntryStatus::InProgress => v2::schema::PlanEntryStatus::InProgress,
-        PlanEntryStatus::Completed => v2::schema::PlanEntryStatus::Completed,
+        PlanStatusIr::Pending => v2::schema::PlanEntryStatus::Pending,
+        PlanStatusIr::InProgress => v2::schema::PlanEntryStatus::InProgress,
+        PlanStatusIr::Completed => v2::schema::PlanEntryStatus::Completed,
     };
     v2::schema::PlanEntry::new(entry.content.clone(), priority, status)
 }
@@ -623,21 +663,15 @@ fn v2_subagent_update(
         TaskState::Running | TaskState::Queued => {
             v2::schema::StateUpdate::Running(v2::schema::RunningStateUpdate::new())
         }
-        TaskState::Completed => {
-            v2::schema::StateUpdate::Idle(
-                v2::schema::IdleStateUpdate::new().stop_reason(v2::schema::StopReason::EndTurn),
-            )
-        }
-        TaskState::Interrupted => {
-            v2::schema::StateUpdate::Idle(
-                v2::schema::IdleStateUpdate::new().stop_reason(v2::schema::StopReason::Cancelled),
-            )
-        }
-        TaskState::Failed | TaskState::Unknown => {
-            v2::schema::StateUpdate::Idle(
-                v2::schema::IdleStateUpdate::new().stop_reason(v2::schema::StopReason::EndTurn),
-            )
-        }
+        TaskState::Completed => v2::schema::StateUpdate::Idle(
+            v2::schema::IdleStateUpdate::new().stop_reason(v2::schema::StopReason::EndTurn),
+        ),
+        TaskState::Interrupted => v2::schema::StateUpdate::Idle(
+            v2::schema::IdleStateUpdate::new().stop_reason(v2::schema::StopReason::Cancelled),
+        ),
+        TaskState::Failed | TaskState::Unknown => v2::schema::StateUpdate::Idle(
+            v2::schema::IdleStateUpdate::new().stop_reason(v2::schema::StopReason::EndTurn),
+        ),
     };
     let mut update = v2::schema::SubagentUpdate::new(child_id.to_owned())
         .title(agent.to_owned())
@@ -646,28 +680,4 @@ fn v2_subagent_update(
         update = update.description(description.to_owned());
     }
     update
-}
-
-fn encode_base64(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
-        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
-        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(TABLE[(triple & 0x3f) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
 }

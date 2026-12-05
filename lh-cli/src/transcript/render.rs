@@ -1,29 +1,64 @@
-use std::collections::HashMap;
+use std::{
+    collections::{HashMap, hash_map::DefaultHasher},
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
 
-use super::{
-    block::{Block, SystemVisibility},
-    markdown::{display_width, render_markdown, wrap_with_joins},
-    rendered_line::RenderedLine,
-    tool_summary::render_tool,
-};
 use crate::{
     theme::Theme,
     ui::{
         PanelTone, box_lines,
         glyphs::{CALLOUT_BAR, COLLAPSED, CONTENT_GUTTER, EXPANDED, FOCUS_GUTTER, HAIRLINE},
+        text::{display_width, truncate_ellipsis, wrap_with_joins},
     },
+};
+
+use super::{
+    block::{Block, BlockId, SystemVisibility, ToolStatus},
+    drag_selection::DragSelection,
+    markdown::render_markdown,
+    model::Transcript,
+    rendered_line::RenderedLine,
+    tool_summary::render_tool,
 };
 
 const MAX_CACHE_ENTRIES: usize = 2048;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct BlockCacheKey {
+    block_id: BlockId,
+    version: u64,
+    width: usize,
+    brief_mode: bool,
+    theme_id: u64,
+    tick_bucket: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct StreamingPrefixKey {
+    block_id: BlockId,
+    prefix_len: usize,
+    width: usize,
+    theme_id: u64,
+}
+
+struct BlockRenderContext<'a> {
+    width: usize,
+    brief_mode: bool,
+    theme: &'a Theme,
+    theme_id: u64,
+    tick: u64,
+}
+
 #[derive(Default)]
 pub struct RenderCache {
-    entries: HashMap<String, Vec<RenderedLine>>,
+    entries: HashMap<BlockCacheKey, Arc<[RenderedLine]>>,
+    streaming_prefix: Option<(StreamingPrefixKey, Arc<[RenderedLine]>)>,
 }
 
 impl RenderCache {
@@ -33,52 +68,211 @@ impl RenderCache {
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.streaming_prefix = None;
     }
 
     fn block_lines(
         &mut self,
+        block_id: BlockId,
+        version: u64,
         block: &Block,
-        width: usize,
-        brief_mode: bool,
-        theme: &Theme,
-        tick: u64,
-    ) -> Vec<RenderedLine> {
-        if matches!(block, Block::Streaming { .. }) {
-            return render_block(block, width, brief_mode, theme, tick);
+        ctx: &BlockRenderContext<'_>,
+    ) -> Arc<[RenderedLine]> {
+        if let Block::Streaming { thinking, text } = block {
+            return self.render_streaming_block(block_id, thinking, text, ctx);
         }
-        let tick_key = if matches!(block, Block::Tool { status: super::block::ToolStatus::Running, .. }) {
-            tick / 2
+        let tick_bucket = if matches!(
+            block,
+            Block::Tool {
+                status: ToolStatus::Running,
+                ..
+            }
+        ) {
+            ctx.tick / 2
         } else {
             0
         };
-        let key = format!(
-            "{}:{width}:{brief_mode}:{tick_key}:{}",
-            theme.name,
-            block.signature()
-        );
+        let key = BlockCacheKey {
+            block_id,
+            version,
+            width: ctx.width,
+            brief_mode: ctx.brief_mode,
+            theme_id: ctx.theme_id,
+            tick_bucket,
+        };
         if let Some(lines) = self.entries.get(&key) {
-            return lines.clone();
+            return Arc::clone(lines);
         }
         if self.entries.len() >= MAX_CACHE_ENTRIES {
             self.entries.clear();
         }
-        let lines = render_block(block, width, brief_mode, theme, tick);
-        self.entries.insert(key, lines.clone());
+        let lines: Arc<[RenderedLine]> = Arc::from(render_block(
+            block,
+            ctx.width,
+            ctx.brief_mode,
+            ctx.theme,
+            ctx.tick,
+        ));
+        self.entries.insert(key, Arc::clone(&lines));
         lines
+    }
+
+    fn render_streaming_block(
+        &mut self,
+        block_id: BlockId,
+        thinking: &str,
+        text: &str,
+        ctx: &BlockRenderContext<'_>,
+    ) -> Arc<[RenderedLine]> {
+        let width = ctx.width.max(12);
+        let mut lines = Vec::new();
+        if !thinking.trim().is_empty() {
+            lines.extend(render_thinking(thinking, width, ctx.brief_mode, ctx.theme));
+        }
+        if !text.is_empty() {
+            if let Some(split_at) = stable_markdown_prefix_end(text) {
+                let key = StreamingPrefixKey {
+                    block_id,
+                    prefix_len: split_at,
+                    width,
+                    theme_id: ctx.theme_id,
+                };
+                let prefix_lines = match &self.streaming_prefix {
+                    Some((cached_key, cached_lines)) if *cached_key == key => {
+                        Arc::clone(cached_lines)
+                    }
+                    _ => {
+                        let rendered: Arc<[RenderedLine]> =
+                            Arc::from(render_markdown(&text[..split_at], width, ctx.theme));
+                        self.streaming_prefix = Some((key, Arc::clone(&rendered)));
+                        rendered
+                    }
+                };
+                lines.extend(prefix_lines.iter().cloned());
+                let tail = &text[split_at..];
+                if !tail.is_empty() {
+                    lines.extend(render_markdown(tail, width, ctx.theme));
+                }
+            } else {
+                lines.extend(render_markdown(text, width, ctx.theme));
+            }
+        }
+        lines.push(RenderedLine::empty());
+        Arc::from(lines)
+    }
+}
+
+fn stable_markdown_prefix_end(text: &str) -> Option<usize> {
+    let mut in_fence = false;
+    let mut last_safe_boundary: Option<usize> = None;
+    let mut offset = 0usize;
+    let mut prev_blank = false;
+    for raw in text.split_inclusive('\n') {
+        let line = raw.trim_end_matches(['\r', '\n']);
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            prev_blank = false;
+        } else if !in_fence && trimmed.is_empty() {
+            if !prev_blank && offset > 0 {
+                last_safe_boundary = Some(offset + raw.len());
+            }
+            prev_blank = true;
+        } else {
+            prev_blank = false;
+        }
+        offset += raw.len();
+    }
+    last_safe_boundary.filter(|&end| end < text.len())
+}
+
+#[derive(Clone, Debug)]
+struct BlockLineRun {
+    start_line: usize,
+    lines: Arc<[RenderedLine]>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct RenderedLineIndex {
+    runs: Vec<BlockLineRun>,
+    total: usize,
+}
+
+impl RenderedLineIndex {
+    pub fn is_empty(&self) -> bool {
+        self.total == 0
+    }
+
+    pub fn len(&self) -> usize {
+        self.total
+    }
+
+    pub fn get(&self, absolute_line: usize) -> Option<&RenderedLine> {
+        if absolute_line >= self.total || self.runs.is_empty() {
+            return None;
+        }
+        let idx = self
+            .runs
+            .partition_point(|run| run.start_line <= absolute_line)
+            .checked_sub(1)?;
+        let run = self.runs.get(idx)?;
+        let rel = absolute_line.checked_sub(run.start_line)?;
+        run.lines.get(rel)
+    }
+
+    pub fn extract_markdown(&self, selection: &DragSelection) -> Option<String> {
+        if !selection.is_non_empty() || self.total == 0 {
+            return None;
+        }
+        let ((start_line, start_col), (end_line, end_col)) = selection.ordered();
+        let last_valid = self.total.saturating_sub(1);
+        let from = start_line.min(last_valid);
+        let to = end_line.min(last_valid);
+        let mut output = String::new();
+        let mut has_prev = false;
+        for abs_line in from..=to {
+            let Some(rendered) = self.get(abs_line) else {
+                continue;
+            };
+            let width = rendered.visible_width();
+            let line_start = if abs_line == from { start_col } else { 0 };
+            let line_end = if abs_line == to { end_col } else { width };
+            let slice = rendered.slice_source(line_start, line_end);
+            if has_prev {
+                if let Some(join) = rendered.join_with_previous {
+                    output.push_str(join);
+                } else {
+                    output.push('\n');
+                }
+            }
+            output.push_str(slice);
+            has_prev = true;
+        }
+        if output.is_empty() {
+            None
+        } else {
+            Some(output)
+        }
     }
 }
 
 pub struct RenderedViewport {
     pub lines: Vec<RenderedLine>,
-    pub all_lines: Vec<RenderedLine>,
+    pub line_index: RenderedLineIndex,
     pub start_line: usize,
     pub total_lines: usize,
     pub clamped_offset: usize,
     pub toggleable_rows: Vec<(usize, usize)>,
 }
 
+fn theme_fingerprint(theme: &Theme) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    theme.name.hash(&mut hasher);
+    hasher.finish()
+}
+
 pub fn render_viewport(
-    transcript: &super::model::Transcript,
+    transcript: &Transcript,
     width: usize,
     height: usize,
     brief_mode: bool,
@@ -86,11 +280,16 @@ pub fn render_viewport(
     cache: &mut RenderCache,
     tick: u64,
 ) -> RenderedViewport {
-    let mut all_lines = Vec::new();
+    let theme_id = theme_fingerprint(theme);
+    let mut runs = Vec::with_capacity(transcript.blocks().len());
     let mut toggleable_rows = Vec::new();
+    let mut total_lines = 0usize;
     for (block_index, block) in transcript.blocks().iter().enumerate() {
+        let (block_id, version) = transcript
+            .block_meta(block_index)
+            .unwrap_or((BlockId(block_index as u64), 0));
         let block_brief = transcript.is_block_brief(block_index, brief_mode);
-        let block_start = all_lines.len();
+        let block_start = total_lines;
         let toggleable = matches!(block, Block::Tool { .. })
             || matches!(
                 block,
@@ -102,23 +301,49 @@ pub fn render_viewport(
         if toggleable {
             toggleable_rows.push((block_start, block_index));
         }
-        all_lines.extend(cache.block_lines(
-            block,
+        let block_ctx = BlockRenderContext {
             width,
-            block_brief,
+            brief_mode: block_brief,
             theme,
+            theme_id,
             tick,
-        ));
+        };
+        let block_lines = cache.block_lines(block_id, version, block, &block_ctx);
+        total_lines += block_lines.len();
+        runs.push(BlockLineRun {
+            start_line: block_start,
+            lines: block_lines,
+        });
     }
-    let total_lines = all_lines.len();
     let max_offset = total_lines.saturating_sub(height);
     let clamped_offset = transcript.scroll_offset().min(max_offset);
     let end = total_lines.saturating_sub(clamped_offset);
     let start_line = end.saturating_sub(height);
-    let lines = all_lines[start_line..end].to_vec();
+    let mut lines = Vec::with_capacity(end.saturating_sub(start_line));
+    if start_line < end && !runs.is_empty() {
+        let first_run = runs
+            .partition_point(|run| run.start_line <= start_line)
+            .saturating_sub(1);
+        for run in &runs[first_run..] {
+            if run.start_line >= end {
+                break;
+            }
+            let run_end = run.start_line + run.lines.len();
+            if run_end <= start_line {
+                continue;
+            }
+            let slice_start = start_line.saturating_sub(run.start_line);
+            let slice_end = end.min(run_end).saturating_sub(run.start_line);
+            lines.extend(run.lines[slice_start..slice_end].iter().cloned());
+        }
+    }
+    let line_index = RenderedLineIndex {
+        runs,
+        total: total_lines,
+    };
     RenderedViewport {
         lines,
-        all_lines,
+        line_index,
         start_line,
         total_lines,
         clamped_offset,
@@ -127,20 +352,31 @@ pub fn render_viewport(
 }
 
 pub fn total_lines(
-    transcript: &super::model::Transcript,
+    transcript: &Transcript,
     width: usize,
     brief_mode: bool,
     theme: &Theme,
     cache: &mut RenderCache,
     tick: u64,
 ) -> usize {
+    let theme_id = theme_fingerprint(theme);
     transcript
         .blocks()
         .iter()
-        .map(|block| {
-            cache
-                .block_lines(block, width, brief_mode, theme, tick)
-                .len()
+        .enumerate()
+        .map(|(block_index, block)| {
+            let (block_id, version) = transcript
+                .block_meta(block_index)
+                .unwrap_or((BlockId(block_index as u64), 0));
+            let block_brief = transcript.is_block_brief(block_index, brief_mode);
+            let block_ctx = BlockRenderContext {
+                width,
+                brief_mode: block_brief,
+                theme,
+                theme_id,
+                tick,
+            };
+            cache.block_lines(block_id, version, block, &block_ctx).len()
         })
         .sum()
 }
@@ -174,7 +410,8 @@ fn render_block(
                 rust_i18n::t!(crate::skills::strings::BADGE, name = name).to_string()
             });
             let mut pending_badge = badge;
-            for (index, (segment, join)) in wrap_with_joins(display, avail).into_iter().enumerate() {
+            for (index, (segment, join)) in wrap_with_joins(display, avail).into_iter().enumerate()
+            {
                 let prefix = if index == 0 { FOCUS_GUTTER } else { "  " };
                 let user_bg = theme.surface_raised;
                 let mut spans = vec![
@@ -236,12 +473,7 @@ fn render_block(
             if let Some(thought) = thinking
                 && !thought.trim().is_empty()
             {
-                lines.extend(render_thinking(
-                    thought,
-                    width,
-                    brief_mode,
-                    theme,
-                ));
+                lines.extend(render_thinking(thought, width, brief_mode, theme));
             }
             if !text.is_empty() {
                 lines.extend(render_markdown(text, width, theme));
@@ -252,12 +484,7 @@ fn render_block(
         Block::Streaming { thinking, text } => {
             let mut lines = Vec::new();
             if !thinking.trim().is_empty() {
-                lines.extend(render_thinking(
-                    thinking,
-                    width,
-                    brief_mode,
-                    theme,
-                ));
+                lines.extend(render_thinking(thinking, width, brief_mode, theme));
             }
             if !text.is_empty() {
                 lines.extend(render_markdown(text, width, theme));
@@ -273,7 +500,7 @@ fn render_block(
                         "{h}{h}{h} compacted · above summarized {h}{h}{h}",
                         h = HAIRLINE
                     );
-                    let display = truncate(&divider, width);
+                    let display = truncate_ellipsis(&divider, width);
                     let spans = if let Some((left, rest)) =
                         display.split_once(" compacted · above summarized ")
                     {
@@ -394,7 +621,7 @@ fn render_thinking(
         let summary = format!("{COLLAPSED}thought ({line_count} lines · ctrl+o full)");
         return vec![RenderedLine::plain(
             Line::from(Span::styled(
-                truncate(&summary, width),
+                truncate_ellipsis(&summary, width),
                 Style::default()
                     .fg(theme.text_faint)
                     .add_modifier(Modifier::ITALIC),
@@ -407,7 +634,7 @@ fn render_thinking(
     let header = format!("{EXPANDED}thinking");
     let mut lines = vec![RenderedLine::plain(
         Line::from(Span::styled(
-            truncate(&header, width),
+            truncate_ellipsis(&header, width),
             Style::default()
                 .fg(theme.text_faint)
                 .add_modifier(Modifier::ITALIC),
@@ -438,25 +665,24 @@ fn render_plan(
     theme: &Theme,
 ) -> Vec<RenderedLine> {
     let header_text = format!("{} [in system prompt]", crate::plans::header(entries));
-    let mut content = vec![
-        (
-            Line::from(Span::styled(
-                truncate(&header_text, width.saturating_sub(4).max(8)),
-                Style::default()
-                    .fg(theme.text_strong)
-                    .add_modifier(Modifier::BOLD),
-            )),
-            header_text,
-            0usize,
-            None,
-        )
-    ];
+    let mut content = vec![(
+        Line::from(Span::styled(
+            truncate_ellipsis(&header_text, width.saturating_sub(4).max(8)),
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD),
+        )),
+        header_text,
+        0usize,
+        None,
+    )];
     for entry in entries {
         let style = Style::default().fg(crate::plans::status_color(entry.status, theme));
         let entry_text = crate::plans::entry_line(entry);
-        for (position, (wrapped, join)) in wrap_with_joins(&entry_text, width.saturating_sub(6).max(8))
-            .into_iter()
-            .enumerate()
+        for (position, (wrapped, join)) in
+            wrap_with_joins(&entry_text, width.saturating_sub(6).max(8))
+                .into_iter()
+                .enumerate()
         {
             let prefix = if position == 0 { "" } else { "  " };
             content.push((
@@ -464,7 +690,11 @@ fn render_plan(
                     Span::raw(prefix),
                     Span::styled(wrapped.clone(), style),
                 ]),
-                if position == 0 { entry_text.clone() } else { wrapped },
+                if position == 0 {
+                    entry_text.clone()
+                } else {
+                    wrapped
+                },
                 prefix.len(),
                 join,
             ));
@@ -495,22 +725,4 @@ fn render_plan(
     }
     lines.push(RenderedLine::empty());
     lines
-}
-
-fn truncate(text: &str, width: usize) -> String {
-    if display_width(text) <= width {
-        return text.to_owned();
-    }
-    let mut result = String::new();
-    let mut used = 0;
-    for character in text.chars() {
-        let char_width = unicode_width::UnicodeWidthChar::width(character).unwrap_or(0);
-        if used + char_width > width.saturating_sub(1) {
-            break;
-        }
-        result.push(character);
-        used += char_width;
-    }
-    result.push('…');
-    result
 }

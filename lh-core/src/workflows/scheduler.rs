@@ -1,32 +1,27 @@
-use std::sync::{Arc, atomic::Ordering};
-
-use mlua::{Function, Lua, Thread, Value, thread::ThreadStatus};
-use serde_json::Value as Json;
-use tokio::sync::mpsc;
-
-use crate::{
-    agents::{
-        ChildRunResult, ChildSpawnOutcome, ChildSpawnRequest, ResolvedTarget, SpawnApprover,
-        configured_effort_override, keys::SubagentsDefaultModelKey, resolve_with_default,
-    },
-    entry_tree::EntryOrdinal,
-    lua::from_lua,
-    provider::{ModelReference, ThinkingValue, keys::ModelKey},
-    session_events::{TaskState, WorkflowRunState},
-    store::TimestampMs,
-    tools::{
-        Action, DEFAULT_OUTPUT_LIMITS, Decision, WorkflowFanoutAction, bound_head,
+use std::{
+    collections::VecDeque,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
     },
 };
 
+use mlua::{Function, Lua, Thread, Value, thread::ThreadStatus};
+use tokio::task::{JoinHandle, JoinSet};
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    agents::SpawnApprover,
+    entry_tree::EntryOrdinal,
+    lua::from_lua,
+    store::TimestampMs,
+};
+
 use super::{
-    backend,
+    child_execute::{ChildOutcome, execute_child},
+    child_prepare::{Prepared, prepare_child},
     error::WorkflowsError,
-    keys::{WorkflowsDefaultEffortKey, WorkflowsDefaultModelKey},
-    primitives::{FANOUT_ASK_THRESHOLD, RunState, SCHEMA_RETRIES, report_value},
-    replay::{self, ReplayDecision},
-    schema,
-    store::WorkflowChildRecord,
+    primitives::{RunState, report_value},
 };
 
 const PIPELINE_ITEM_CHUNK: &str = "local stages, item, index = ...
@@ -36,32 +31,69 @@ for _, stage in ipairs(stages) do
 end
 return result";
 
-pub enum ChildOutcome {
-    Report { report: String, value: Option<Json> },
-    Failure { status: TaskState, report: String },
-}
-
-enum Slot {
+enum TaskSlot {
     Ready(Vec<Value>),
-    Waiting,
-    Done(Value),
+    WaitingChild,
+    WaitingBarrier,
+    Completed,
 }
 
-pub struct SpawnPrepared {
-    request: ChildSpawnRequest,
-    digest: String,
-    start_order: i64,
-    label: String,
-    schema: Option<Json>,
-    phase: Option<String>,
+#[derive(Clone, Copy)]
+enum TaskOwner {
+    Root(usize),
+    Barrier { barrier_id: usize, slot_index: usize },
 }
 
-enum Prepared {
-    Replayed { report: String, value: Option<Json> },
-    Spawn(Box<SpawnPrepared>),
+struct TaskEntry {
+    thread: Option<Thread>,
+    slot: TaskSlot,
+    owner: TaskOwner,
 }
 
-#[allow(clippy::too_many_arguments)]
+struct Barrier {
+    parent_task: usize,
+    remaining: usize,
+    results: Vec<Option<Value>>,
+}
+
+struct InterruptBridge {
+    token: CancellationToken,
+    watcher: JoinHandle<()>,
+}
+
+impl InterruptBridge {
+    fn spawn(interrupt: Arc<AtomicBool>) -> Self {
+        let token = CancellationToken::new();
+        let watcher_token = token.clone();
+        let watcher = tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_millis(50));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                if interrupt.load(Ordering::Relaxed) {
+                    watcher_token.cancel();
+                    break;
+                }
+                tokio::select! {
+                    _ = watcher_token.cancelled() => break,
+                    _ = interval.tick() => {}
+                }
+            }
+        });
+        Self { token, watcher }
+    }
+
+    async fn cancelled(&self) {
+        self.token.cancelled().await;
+    }
+}
+
+impl Drop for InterruptBridge {
+    fn drop(&mut self) {
+        self.token.cancel();
+        self.watcher.abort();
+    }
+}
+
 pub async fn drive_threads(
     lua: &Lua,
     state: &Arc<RunState>,
@@ -71,26 +103,84 @@ pub async fn drive_threads(
     threads: Vec<Thread>,
     initial: Vec<Vec<Value>>,
 ) -> Result<Vec<Value>, WorkflowsError> {
-    let (sender, mut receiver) = mpsc::unbounded_channel::<(usize, ChildOutcome)>();
-    let mut slots: Vec<Slot> = initial.into_iter().map(Slot::Ready).collect();
+    let root_count = threads.len();
+    if root_count == 0 {
+        return Ok(Vec::new());
+    }
+    let mut root_results: Vec<Option<Value>> = (0..root_count).map(|_| None).collect();
+    let mut root_remaining = root_count;
+    let mut tasks: Vec<TaskEntry> = Vec::with_capacity(root_count);
+    let mut ready_queue: VecDeque<usize> = VecDeque::with_capacity(root_count);
+    for (root_index, (thread, args)) in threads.into_iter().zip(initial).enumerate() {
+        tasks.push(TaskEntry {
+            thread: Some(thread),
+            slot: TaskSlot::Ready(args),
+            owner: TaskOwner::Root(root_index),
+        });
+        ready_queue.push_back(root_index);
+    }
+
+    let mut barriers: Vec<Barrier> = Vec::new();
+    let mut join_set: JoinSet<(usize, ChildOutcome)> = JoinSet::new();
+    let interrupt_bridge = InterruptBridge::spawn(Arc::clone(&state.interrupt));
+    let mut pipeline_wrapper: Option<Function> = None;
+
     loop {
-        if state.interrupt.load(Ordering::Relaxed) {
-            return Err(WorkflowsError::Interrupted);
-        }
-        let mut progressed = false;
-        for index in 0..threads.len() {
-            let args = match &slots[index] {
-                Slot::Ready(args) => args.clone(),
-                _ => continue,
+        while let Some(task_id) = ready_queue.pop_front() {
+            if state.interrupt.load(Ordering::Relaxed) {
+                join_set.abort_all();
+                return Err(WorkflowsError::Interrupted);
+            }
+            let args = match std::mem::replace(&mut tasks[task_id].slot, TaskSlot::WaitingChild) {
+                TaskSlot::Ready(args) => args,
+                other => {
+                    tasks[task_id].slot = other;
+                    continue;
+                }
             };
-            progressed = true;
-            let yielded: Value = threads[index]
-                .resume(mlua::MultiValue::from_vec(args))
-                .map_err(|error| WorkflowsError::Script {
-                    detail: error.to_string(),
+            let (status, yielded) = {
+                let thread = tasks[task_id].thread.as_ref().ok_or_else(|| {
+                    WorkflowsError::Script {
+                        detail: "scheduled thread missing".to_owned(),
+                    }
                 })?;
-            match threads[index].status() {
-                ThreadStatus::Finished => slots[index] = Slot::Done(yielded),
+                let yielded: Value = thread
+                    .resume(mlua::MultiValue::from_vec(args))
+                    .map_err(|error| WorkflowsError::Script {
+                        detail: error.to_string(),
+                    })?;
+                (thread.status(), yielded)
+            };
+            match status {
+                ThreadStatus::Finished => {
+                    tasks[task_id].thread = None;
+                    tasks[task_id].slot = TaskSlot::Completed;
+                    match tasks[task_id].owner {
+                        TaskOwner::Root(root_index) => {
+                            root_results[root_index] = Some(yielded);
+                            root_remaining -= 1;
+                        }
+                        TaskOwner::Barrier {
+                            barrier_id,
+                            slot_index,
+                        } => {
+                            let barrier = &mut barriers[barrier_id];
+                            barrier.results[slot_index] = Some(yielded);
+                            barrier.remaining -= 1;
+                            if barrier.remaining == 0 {
+                                let parent_task = barrier.parent_task;
+                                let values: Vec<Value> = barrier
+                                    .results
+                                    .drain(..)
+                                    .map(|entry| entry.unwrap_or(Value::Nil))
+                                    .collect();
+                                let table = sequence_table(lua, values)?;
+                                tasks[parent_task].slot = TaskSlot::Ready(vec![table]);
+                                ready_queue.push_back(parent_task);
+                            }
+                        }
+                    }
+                }
                 ThreadStatus::Resumable => {
                     let request = yielded.as_table().ok_or_else(|| WorkflowsError::Script {
                         detail: "a yielded request must be a table".to_owned(),
@@ -113,18 +203,18 @@ pub async fn drive_threads(
                                         .map_err(|error| WorkflowsError::Script {
                                             detail: error.to_string(),
                                         })?;
-                                    slots[index] = Slot::Ready(vec![value]);
+                                    tasks[task_id].slot = TaskSlot::Ready(vec![value]);
+                                    ready_queue.push_back(task_id);
                                 }
                                 Prepared::Spawn(prepared) => {
                                     let task_state = Arc::clone(state);
-                                    let task_sender = sender.clone();
-                                    tokio::spawn(async move {
+                                    tasks[task_id].slot = TaskSlot::WaitingChild;
+                                    join_set.spawn(async move {
                                         let outcome =
                                             execute_child(task_state, *prepared, call_entry, now)
                                                 .await;
-                                        let _ = task_sender.send((index, outcome));
+                                        (task_id, outcome)
                                     });
-                                    slots[index] = Slot::Waiting;
                                 }
                             }
                         }
@@ -133,30 +223,26 @@ pub async fn drive_threads(
                                 request.get("thunks").map_err(|error| WorkflowsError::Script {
                                     detail: error.to_string(),
                                 })?;
-                            let mut sub_threads = Vec::new();
-                            let mut sub_initial = Vec::new();
+                            let mut children = Vec::new();
                             for thunk in thunks.sequence_values::<Function>() {
                                 let thunk = thunk.map_err(|error| WorkflowsError::Script {
                                     detail: error.to_string(),
                                 })?;
-                                sub_threads.push(lua.create_thread(thunk).map_err(|error| {
+                                let thread = lua.create_thread(thunk).map_err(|error| {
                                     WorkflowsError::Script {
                                         detail: error.to_string(),
                                     }
-                                })?);
-                                sub_initial.push(Vec::new());
+                                })?;
+                                children.push((thread, Vec::new()));
                             }
-                            let results = Box::pin(drive_threads(
+                            enqueue_barrier_children(
                                 lua,
-                                state,
-                                approver,
-                                call_entry,
-                                now,
-                                sub_threads,
-                                sub_initial,
-                            ))
-                            .await?;
-                            slots[index] = Slot::Ready(vec![sequence_table(lua, results)?]);
+                                task_id,
+                                children,
+                                &mut tasks,
+                                &mut barriers,
+                                &mut ready_queue,
+                            )?;
                         }
                         "pipeline" => {
                             let items: mlua::Table =
@@ -167,84 +253,145 @@ pub async fn drive_threads(
                                 request.get("stages").map_err(|error| WorkflowsError::Script {
                                     detail: error.to_string(),
                                 })?;
-                            let wrapper = lua
-                                .load(PIPELINE_ITEM_CHUNK)
-                                .into_function()
-                                .map_err(|error| WorkflowsError::Script {
-                                    detail: error.to_string(),
-                                })?;
-                            let mut sub_threads = Vec::new();
-                            let mut sub_initial = Vec::new();
+                            let wrapper = match &pipeline_wrapper {
+                                Some(func) => func.clone(),
+                                None => {
+                                    let func = lua
+                                        .load(PIPELINE_ITEM_CHUNK)
+                                        .into_function()
+                                        .map_err(|error| WorkflowsError::Script {
+                                            detail: error.to_string(),
+                                        })?;
+                                    pipeline_wrapper = Some(func.clone());
+                                    func
+                                }
+                            };
+                            let mut children = Vec::new();
                             for (index, item) in items.sequence_values::<Value>().enumerate() {
                                 let item = item.map_err(|error| WorkflowsError::Script {
                                     detail: error.to_string(),
                                 })?;
-                                sub_threads.push(lua.create_thread(wrapper.clone()).map_err(
+                                let thread = lua.create_thread(wrapper.clone()).map_err(
                                     |error| WorkflowsError::Script {
                                         detail: error.to_string(),
                                     },
-                                )?);
-                                sub_initial.push(vec![
-                                    Value::Table(stages.clone()),
-                                    item,
-                                    Value::Integer(index as i64 + 1),
-                                ]);
+                                )?;
+                                children.push((
+                                    thread,
+                                    vec![
+                                        Value::Table(stages.clone()),
+                                        item,
+                                        Value::Integer(index as i64 + 1),
+                                    ],
+                                ));
                             }
-                            let results = Box::pin(drive_threads(
+                            enqueue_barrier_children(
                                 lua,
-                                state,
-                                approver,
-                                call_entry,
-                                now,
-                                sub_threads,
-                                sub_initial,
-                            ))
-                            .await?;
-                            slots[index] = Slot::Ready(vec![sequence_table(lua, results)?]);
+                                task_id,
+                                children,
+                                &mut tasks,
+                                &mut barriers,
+                                &mut ready_queue,
+                            )?;
                         }
                         other => {
+                            join_set.abort_all();
                             return Err(WorkflowsError::Script {
                                 detail: format!("unknown orchestration request {other}"),
                             });
                         }
                     }
                 }
-                status => {
+                other => {
+                    join_set.abort_all();
                     return Err(WorkflowsError::Script {
-                        detail: format!("script thread in unexpected state {status:?}"),
+                        detail: format!("script thread in unexpected state {other:?}"),
                     });
                 }
             }
         }
-        if slots.iter().all(|slot| matches!(slot, Slot::Done(_))) {
-            return Ok(slots
+
+        if root_remaining == 0 {
+            return Ok(root_results
                 .into_iter()
-                .map(|slot| match slot {
-                    Slot::Done(value) => value,
-                    _ => Value::Nil,
-                })
+                .map(|entry| entry.unwrap_or(Value::Nil))
                 .collect());
         }
-        if progressed {
-            continue;
+
+        if state.interrupt.load(Ordering::Relaxed) {
+            join_set.abort_all();
+            return Err(WorkflowsError::Interrupted);
         }
-        let received = loop {
-            if state.interrupt.load(Ordering::Relaxed) {
+
+        tokio::select! {
+            biased;
+            _ = interrupt_bridge.cancelled() => {
+                join_set.abort_all();
                 return Err(WorkflowsError::Interrupted);
             }
-            tokio::select! {
-                message = receiver.recv() => break message,
-                () = tokio::time::sleep(std::time::Duration::from_millis(20)) => {}
+            completed = join_set.join_next() => {
+                match completed {
+                    Some(Ok((task_id, outcome))) => {
+                        let value = outcome_value(lua, outcome).map_err(|error| {
+                            WorkflowsError::Script {
+                                detail: error.to_string(),
+                            }
+                        })?;
+                        tasks[task_id].slot = TaskSlot::Ready(vec![value]);
+                        ready_queue.push_back(task_id);
+                    }
+                    Some(Err(error)) => {
+                        join_set.abort_all();
+                        return Err(WorkflowsError::Script {
+                            detail: format!("a child task failed: {error}"),
+                        });
+                    }
+                    None => {
+                        return Err(WorkflowsError::Script {
+                            detail: "a child task was lost".to_owned(),
+                        });
+                    }
+                }
             }
-        };
-        let (index, outcome) = received.ok_or_else(|| WorkflowsError::Script {
-            detail: "a child task was lost".to_owned(),
-        })?;
-        let value = outcome_value(lua, outcome).map_err(|error| WorkflowsError::Script {
-            detail: error.to_string(),
-        })?;
-        slots[index] = Slot::Ready(vec![value]);
+        }
     }
+}
+
+fn enqueue_barrier_children(
+    lua: &Lua,
+    parent_task: usize,
+    children: Vec<(Thread, Vec<Value>)>,
+    tasks: &mut Vec<TaskEntry>,
+    barriers: &mut Vec<Barrier>,
+    ready_queue: &mut VecDeque<usize>,
+) -> Result<(), WorkflowsError> {
+    if children.is_empty() {
+        let empty = sequence_table(lua, Vec::new())?;
+        tasks[parent_task].slot = TaskSlot::Ready(vec![empty]);
+        ready_queue.push_back(parent_task);
+        return Ok(());
+    }
+    let count = children.len();
+    let barrier_id = barriers.len();
+    barriers.push(Barrier {
+        parent_task,
+        remaining: count,
+        results: (0..count).map(|_| None).collect(),
+    });
+    tasks[parent_task].slot = TaskSlot::WaitingBarrier;
+    for (slot_index, (thread, args)) in children.into_iter().enumerate() {
+        let child_task_id = tasks.len();
+        tasks.push(TaskEntry {
+            thread: Some(thread),
+            slot: TaskSlot::Ready(args),
+            owner: TaskOwner::Barrier {
+                barrier_id,
+                slot_index,
+            },
+        });
+        ready_queue.push_back(child_task_id);
+    }
+    Ok(())
 }
 
 fn sequence_table(lua: &Lua, values: Vec<Value>) -> Result<Value, WorkflowsError> {
@@ -273,303 +420,3 @@ fn outcome_value(lua: &Lua, outcome: ChildOutcome) -> Result<Value, crate::lua::
         }
     }
 }
-
-async fn prepare_child(
-    state: &Arc<RunState>,
-    approver: &SpawnApprover<'_>,
-    options: &Json,
-    call_entry: EntryOrdinal,
-    now: TimestampMs,
-) -> Result<Prepared, WorkflowsError> {
-    let requested_agent = options
-        .get("agent")
-        .filter(|value| !value.is_null())
-        .map(|value| {
-            value
-                .as_str()
-                .filter(|agent| !agent.is_empty())
-                .ok_or_else(|| WorkflowsError::Script {
-                    detail: "agent must be a non-empty string".to_owned(),
-                })
-        })
-        .transpose()?;
-    let call_backend = options
-        .get("backend")
-        .filter(|value| !value.is_null())
-        .map(|value| {
-            value
-                .as_str()
-                .filter(|backend| !backend.is_empty())
-                .ok_or_else(|| WorkflowsError::Script {
-                    detail: "backend must be a non-empty string".to_owned(),
-                })
-        })
-        .transpose()?;
-    let prompt = options["prompt"]
-        .as_str()
-        .filter(|prompt| !prompt.is_empty())
-        .ok_or_else(|| WorkflowsError::Script {
-            detail: "agent requires a non-empty prompt".to_owned(),
-        })?;
-    let label = options["label"]
-        .as_str()
-        .filter(|label| !label.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| prompt.chars().take(100).collect());
-    let requested = match options.get("model").filter(|value| !value.is_null()) {
-        Some(value) => Some(
-            value
-                .as_str()
-                .and_then(ModelReference::parse)
-                .ok_or_else(|| WorkflowsError::Script {
-                    detail: "model must be a provider/model reference".to_owned(),
-                })?,
-        ),
-        None => None,
-    };
-    let schema = options
-        .get("schema")
-        .filter(|value| value.is_object())
-        .cloned();
-    let phase = options["phase"]
-        .as_str()
-        .map(str::to_owned)
-        .or_else(|| state.lock().phase.clone());
-    let configuration = state.configuration.get();
-    let (backend_name, target) = backend::resolve_child_target(
-        &configuration,
-        state.backend.as_deref(),
-        call_backend,
-        requested_agent,
-    )
-    .map_err(|detail| WorkflowsError::Script { detail })?;
-    let (agent_name, model, effort, digest_model) = match target {
-        ResolvedTarget::Lh(agent) => {
-            let default_model = WorkflowsDefaultModelKey::resolve(&configuration)
-                .or_else(|| SubagentsDefaultModelKey::resolve(&configuration))
-                .or_else(|| ModelKey::resolve(&configuration));
-            let resolved = resolve_with_default(
-                &configuration,
-                agent.name,
-                requested.as_ref(),
-                default_model,
-            );
-            let model = approver
-                .authorize_resolved(
-                    &configuration,
-                    agent,
-                    resolved,
-                    &label,
-                    &state.providers,
-                    &state.catalog,
-                )
-                .await
-                .map_err(|failure| WorkflowsError::Spawn {
-                    detail: failure.to_string(),
-                })?;
-            let effort = WorkflowsDefaultEffortKey::resolve(&configuration)
-                .or_else(|| configured_effort_override(&configuration, agent.name))
-                .map(ThinkingValue::as_f64);
-            let digest_model = model.as_str().to_owned();
-            (agent.name.to_owned(), Some(model), effort, digest_model)
-        }
-        ResolvedTarget::External(entry) => {
-            approver
-                .authorize_external(&entry, requested.as_ref(), &label)
-                .await
-                .map_err(|failure| WorkflowsError::Spawn {
-                    detail: failure.to_string(),
-                })?;
-            (entry.name, None, None, entry.command)
-        }
-    };
-    let digest = replay::prompt_digest(
-        backend_name.as_str(),
-        &agent_name,
-        prompt,
-        &digest_model,
-        schema.as_ref(),
-    );
-    let fanout = {
-        let mut inner = state.lock();
-        if inner.replay_valid {
-            match replay::decide(&inner.replay, inner.start_order, &digest) {
-                ReplayDecision::Stored { report } => {
-                    let value = schema
-                        .as_ref()
-                        .and_then(|_| schema::parse_object(&report).ok());
-                    inner.start_order += 1;
-                    return Ok(Prepared::Replayed { report, value });
-                }
-                ReplayDecision::Rerun => inner.replay_valid = false,
-            }
-        }
-        (inner.spawned >= FANOUT_ASK_THRESHOLD && !inner.fanout_approved).then(|| inner.spawned + 1)
-    };
-    if let Some(child_count) = fanout {
-        let action = Action::WorkflowFanout(WorkflowFanoutAction {
-            name: state.run_name.clone(),
-            child_count,
-        });
-        match approver
-            .approver
-            .authorize(&action, call_entry, now)
-            .await
-        {
-            Decision::Allowed { .. } => state.lock().fanout_approved = true,
-            Decision::Denied { reason } => {
-                return Err(WorkflowsError::FanoutDenied { reason });
-            }
-        }
-    }
-    let start_order = {
-        let mut inner = state.lock();
-        let start_order = inner.start_order;
-        inner.start_order += 1;
-        inner.spawned += 1;
-        start_order
-    };
-    Ok(Prepared::Spawn(Box::new(SpawnPrepared {
-        request: ChildSpawnRequest {
-            backend: backend_name.as_str().to_owned(),
-            agent: agent_name,
-            task: prompt.to_owned(),
-            label: label.clone(),
-            model,
-            effort,
-            background: true,
-            notify_parent: false,
-            child_id: None,
-            call_entry,
-            now,
-        },
-        digest,
-        start_order,
-        label,
-        schema,
-        phase,
-    })))
-}
-
-async fn execute_child(
-    state: Arc<RunState>,
-    prepared: SpawnPrepared,
-    call_entry: EntryOrdinal,
-    now: TimestampMs,
-) -> ChildOutcome {
-    let (child_id, completion) = match state.spawner.spawn(prepared.request.clone()).await {
-        Ok(ChildSpawnOutcome::Running { summary, completion }) => (summary.child_id, completion),
-        Ok(ChildSpawnOutcome::Completed(result)) => {
-            return finish_child(&state, &prepared, result).await;
-        }
-        Err(error) => {
-            return ChildOutcome::Failure {
-                status: TaskState::Failed,
-                report: error.to_string(),
-            };
-        }
-    };
-    state.lock().children.push(child_id.clone());
-    let _ = state
-        .store
-        .record_child(&WorkflowChildRecord {
-            run_id: state.run_id.clone(),
-            start_order: prepared.start_order,
-            prompt_digest: prepared.digest.clone(),
-            child_session_id: child_id.clone(),
-            agent: prepared.request.agent.clone(),
-            label: prepared.label.clone(),
-            report: None,
-            created_at: now,
-        })
-        .await;
-    let mut summary = state.summary(WorkflowRunState::Running);
-    summary.phase = prepared.phase.clone().or(summary.phase);
-    state.events.emit(crate::session_events::SessionEvent::WorkflowUpdated {
-        workflow: summary,
-    });
-    let Some(mut result) = completion.wait().await else {
-        return ChildOutcome::Failure {
-            status: TaskState::Unknown,
-            report: "the child completion was lost".to_owned(),
-        };
-    };
-    if let Some(schema) = &prepared.schema {
-        let mut attempts = 0;
-        while result.status == TaskState::Completed {
-            let parsed = schema::parse_object(&result.report)
-                .and_then(|value| schema::validate(schema, &value).map(|_| value));
-            match parsed {
-                Ok(value) => {
-                    result.report = serde_json::to_string(&value).unwrap_or(result.report);
-                    break;
-                }
-                Err(error) => {
-                    attempts += 1;
-                    if attempts > SCHEMA_RETRIES {
-                        result.status = TaskState::Failed;
-                        result.report = format!(
-                            "{}\n[schema validation failed after {SCHEMA_RETRIES} retries: {error}]",
-                            result.report
-                        );
-                        break;
-                    }
-                    let repair = format!(
-                        "Your previous reply was not a valid JSON object for the required schema: {error}. Reply with only the corrected JSON object, no prose."
-                    );
-                    let continuation = ChildSpawnRequest {
-                        task: repair,
-                        child_id: Some(child_id.clone()),
-                        call_entry,
-                        now,
-                        ..prepared.request.clone()
-                    };
-                    match state.spawner.spawn(continuation).await {
-                        Ok(ChildSpawnOutcome::Running { completion, .. }) => {
-                            match completion.wait().await {
-                                Some(next) => result = next,
-                                None => break,
-                            }
-                        }
-                        Ok(ChildSpawnOutcome::Completed(next)) => result = next,
-                        Err(error) => {
-                            result.status = TaskState::Failed;
-                            result.report = error.to_string();
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    finish_child(&state, &prepared, result).await
-}
-
-async fn finish_child(
-    state: &Arc<RunState>,
-    prepared: &SpawnPrepared,
-    result: ChildRunResult,
-) -> ChildOutcome {
-    let bounded = bound_head(&result.report, &DEFAULT_OUTPUT_LIMITS);
-    let report = bounded.text.unwrap_or_default();
-    if result.status == TaskState::Completed {
-        let _ = state
-            .store
-            .set_child_report(&state.run_id, prepared.start_order, &report)
-            .await;
-    }
-    if let Some(usage) = result.usage {
-        state.lock().spent_tokens += usage.total_input() + usage.output;
-    }
-    match result.status {
-        TaskState::Completed => {
-            let value = prepared
-                .schema
-                .as_ref()
-                .and_then(|_| schema::parse_object(&report).ok());
-            ChildOutcome::Report { report, value }
-        }
-        status => ChildOutcome::Failure { status, report },
-    }
-}
-

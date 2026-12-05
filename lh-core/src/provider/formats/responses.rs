@@ -1,12 +1,12 @@
-use std::sync::atomic::AtomicBool;
+use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::format::{WireFormat, cancelled, join_base, selected_level};
+use super::format::{StreamDecoder, WireFormat, join_base, selected_level};
 use crate::provider::{
     FinishReason, ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ModelStreamEvent,
     ProviderError, ReasoningBlock, ResponseFormat, ThinkingStyle, ToolCall, Usage,
-    http::{HttpRequest, SseStream},
+    http::{HttpRequest, SseEvent},
 };
 
 pub struct Responses;
@@ -110,182 +110,198 @@ impl WireFormat for Responses {
         ))
     }
 
-    fn parse_stream(
-        &self,
-        provider: &str,
-        stream: &mut SseStream,
+    fn new_stream_decoder(&self, provider: &str) -> Box<dyn StreamDecoder> {
+        Box::new(ResponsesStreamDecoder {
+            provider: provider.to_owned(),
+            format_name: self.name(),
+            text_parts: Vec::new(),
+            tool_calls: Vec::new(),
+            reasoning: Vec::new(),
+            usage: None,
+            finish_reason: None,
+            next_call_index: 0,
+            item_call_indices: HashMap::new(),
+        })
+    }
+}
+
+struct ResponsesStreamDecoder {
+    provider: String,
+    format_name: &'static str,
+    text_parts: Vec<String>,
+    tool_calls: Vec<ToolCall>,
+    reasoning: Vec<ReasoningBlock>,
+    usage: Option<Usage>,
+    finish_reason: Option<FinishReason>,
+    next_call_index: usize,
+    item_call_indices: HashMap<String, usize>,
+}
+
+impl StreamDecoder for ResponsesStreamDecoder {
+    fn on_event(
+        &mut self,
+        event: &SseEvent,
         events: &dyn Fn(ModelStreamEvent),
-        cancel: &AtomicBool,
-    ) -> Result<ModelResponse, ProviderError> {
-        let mut text_parts: Vec<String> = Vec::new();
-        let mut tool_calls: Vec<ToolCall> = Vec::new();
-        let mut reasoning: Vec<ReasoningBlock> = Vec::new();
-        let mut usage = None;
-        let mut finish_reason = None;
-        let mut next_call_index = 0usize;
-        let mut item_call_indices: std::collections::HashMap<String, usize> =
-            std::collections::HashMap::new();
-        while let Some(event) = stream.next_event() {
-            cancelled(cancel, provider)?;
-            let event =
-                event.map_err(|error| ProviderError::network(provider, error.to_string()))?;
-            let data: Value = serde_json::from_str(&event.data)
-                .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
-            let kind = event
-                .event
-                .as_deref()
-                .or_else(|| data.get("type").and_then(Value::as_str));
-            match kind {
-                Some("response.output_text.delta") => {
-                    if let Some(delta) = data.get("delta").and_then(Value::as_str) {
-                        events(ModelStreamEvent::TextDelta(delta.to_owned()));
-                    }
+    ) -> Result<bool, ProviderError> {
+        let data: Value = serde_json::from_str(&event.data)
+            .map_err(|error| ProviderError::invalid_request(&self.provider, error.to_string()))?;
+        let kind = event
+            .event
+            .as_deref()
+            .or_else(|| data.get("type").and_then(Value::as_str));
+        match kind {
+            Some("response.output_text.delta") => {
+                if let Some(delta) = data.get("delta").and_then(Value::as_str) {
+                    events(ModelStreamEvent::TextDelta(delta.to_owned()));
                 }
-                Some("response.reasoning_summary_text.delta") => {
-                    if let Some(delta) = data.get("delta").and_then(Value::as_str) {
-                        events(ModelStreamEvent::ThinkingDelta(delta.to_owned()));
-                    }
+            }
+            Some("response.reasoning_summary_text.delta") => {
+                if let Some(delta) = data.get("delta").and_then(Value::as_str) {
+                    events(ModelStreamEvent::ThinkingDelta(delta.to_owned()));
                 }
-                Some("response.output_item.added") => {
-                    let item = &data["item"];
-                    if item.get("type").and_then(Value::as_str) == Some("function_call") {
-                        let index = next_call_index;
-                        next_call_index += 1;
-                        if let Some(item_id) = item.get("id").and_then(Value::as_str) {
-                            item_call_indices.insert(item_id.to_owned(), index);
-                        }
-                        events(ModelStreamEvent::ToolCallDelta {
-                            index,
-                            call_id: item.get("call_id").and_then(Value::as_str).map(str::to_owned),
-                            tool_name: item.get("name").and_then(Value::as_str).map(str::to_owned),
-                            arguments_delta: String::new(),
-                        });
+            }
+            Some("response.output_item.added") => {
+                let item = &data["item"];
+                if item.get("type").and_then(Value::as_str) == Some("function_call") {
+                    let index = self.next_call_index;
+                    self.next_call_index += 1;
+                    if let Some(item_id) = item.get("id").and_then(Value::as_str) {
+                        self.item_call_indices.insert(item_id.to_owned(), index);
                     }
+                    events(ModelStreamEvent::ToolCallDelta {
+                        index,
+                        call_id: item.get("call_id").and_then(Value::as_str).map(str::to_owned),
+                        tool_name: item.get("name").and_then(Value::as_str).map(str::to_owned),
+                        arguments_delta: String::new(),
+                    });
                 }
-                Some("response.function_call_arguments.delta") => {
-                    if let Some(delta) = data.get("delta").and_then(Value::as_str) {
-                        let index = data
-                            .get("item_id")
-                            .and_then(Value::as_str)
-                            .and_then(|id| item_call_indices.get(id).copied())
-                            .or_else(|| {
-                                data.get("output_index")
-                                    .and_then(Value::as_u64)
-                                    .map(|idx| idx as usize)
-                            })
-                            .unwrap_or(0);
-                        events(ModelStreamEvent::ToolCallDelta {
-                            index,
-                            call_id: None,
-                            tool_name: None,
-                            arguments_delta: delta.to_owned(),
-                        });
-                    }
+            }
+            Some("response.function_call_arguments.delta") => {
+                if let Some(delta) = data.get("delta").and_then(Value::as_str) {
+                    let index = data
+                        .get("item_id")
+                        .and_then(Value::as_str)
+                        .and_then(|id| self.item_call_indices.get(id).copied())
+                        .or_else(|| {
+                            data.get("output_index")
+                                .and_then(Value::as_u64)
+                                .map(|idx| idx as usize)
+                        })
+                        .unwrap_or(0);
+                    events(ModelStreamEvent::ToolCallDelta {
+                        index,
+                        call_id: None,
+                        tool_name: None,
+                        arguments_delta: delta.to_owned(),
+                    });
                 }
-                Some("response.output_item.done") => {
-                    let item = &data["item"];
-                    match item.get("type").and_then(Value::as_str) {
-                        Some("message") => {
-                            if let Some(content) = item.get("content").and_then(Value::as_array) {
-                                for part in content {
-                                    if part.get("type").and_then(Value::as_str)
-                                        == Some("output_text")
-                                        && let Some(text) = part.get("text").and_then(Value::as_str)
-                                    {
-                                        text_parts.push(text.to_owned());
-                                    }
+            }
+            Some("response.output_item.done") => {
+                let item = &data["item"];
+                match item.get("type").and_then(Value::as_str) {
+                    Some("message") => {
+                        if let Some(content) = item.get("content").and_then(Value::as_array) {
+                            for part in content {
+                                if part.get("type").and_then(Value::as_str) == Some("output_text")
+                                    && let Some(text) = part.get("text").and_then(Value::as_str)
+                                {
+                                    self.text_parts.push(text.to_owned());
                                 }
                             }
                         }
-                        Some("function_call") => {
-                            if let Some(call) = function_call(item) {
-                                tool_calls.push(call);
-                            }
+                    }
+                    Some("function_call") => {
+                        if let Some(call) = function_call(item) {
+                            self.tool_calls.push(call);
                         }
-                        Some("reasoning") => {
-                            let summary = item
-                                .get("summary")
-                                .and_then(Value::as_array)
-                                .map(|entries| {
-                                    entries
-                                        .iter()
-                                        .filter_map(|entry| entry.get("text").and_then(Value::as_str))
-                                        .collect::<Vec<_>>()
-                                        .join("\n")
-                                })
-                                .filter(|text| !text.is_empty());
-                            let encrypted = item
-                                .get("encrypted_content")
-                                .and_then(Value::as_str)
-                                .map(str::to_owned);
-                            let id = item.get("id").and_then(Value::as_str).map(str::to_owned);
-                            if summary.is_some() || encrypted.is_some() {
-                                reasoning.push(ReasoningBlock {
-                                    format: self.name().to_owned(),
-                                    kind: "reasoning".to_owned(),
-                                    text: summary,
-                                    signature: None,
-                                    data: encrypted,
-                                    id,
-                                    source_model: None,
-                                    tool_call_ids: Vec::new(),
-                                });
-                            }
-                        }
-                        _ => {}
                     }
-                }
-                Some("response.completed") => {
-                    usage = data.pointer("/response/usage").map(parse_usage);
-                    if let Some(usage) = usage {
-                        events(ModelStreamEvent::Usage(usage));
-                    }
-                    finish_reason = Some(if tool_calls.is_empty() {
-                        FinishReason::Stop
-                    } else {
-                        FinishReason::ToolCalls
-                    });
-                    break;
-                }
-                Some("response.incomplete") => {
-                    usage = data.pointer("/response/usage").map(parse_usage);
-                    if let Some(usage) = usage {
-                        events(ModelStreamEvent::Usage(usage));
-                    }
-                    finish_reason = Some(
-                        match data
-                            .pointer("/response/incomplete_details/reason")
+                    Some("reasoning") => {
+                        let summary = item
+                            .get("summary")
+                            .and_then(Value::as_array)
+                            .map(|entries| {
+                                entries
+                                    .iter()
+                                    .filter_map(|entry| entry.get("text").and_then(Value::as_str))
+                                    .collect::<Vec<_>>()
+                                    .join("\n")
+                            })
+                            .filter(|text| !text.is_empty());
+                        let encrypted = item
+                            .get("encrypted_content")
                             .and_then(Value::as_str)
-                        {
-                            Some("max_output_tokens") => FinishReason::Length,
-                            Some("content_filter") => FinishReason::ContentFilter,
-                            Some(other) => FinishReason::Other(other.to_owned()),
-                            None => FinishReason::Length,
-                        },
-                    );
-                    break;
+                            .map(str::to_owned);
+                        let id = item.get("id").and_then(Value::as_str).map(str::to_owned);
+                        if summary.is_some() || encrypted.is_some() {
+                            self.reasoning.push(ReasoningBlock {
+                                format: self.format_name.to_owned(),
+                                kind: "reasoning".to_owned(),
+                                text: summary,
+                                signature: None,
+                                data: encrypted,
+                                id,
+                                source_model: None,
+                                tool_call_ids: Vec::new(),
+                            });
+                        }
+                    }
+                    _ => {}
                 }
-                Some("response.failed") => {
-                    let detail = data
-                        .pointer("/response/error/message")
-                        .and_then(Value::as_str)
-                        .unwrap_or("response failed");
-                    return Err(ProviderError::outage(provider, detail));
-                }
-                _ => {}
             }
+            Some("response.completed") => {
+                self.usage = data.pointer("/response/usage").map(parse_usage);
+                if let Some(usage) = self.usage {
+                    events(ModelStreamEvent::Usage(usage));
+                }
+                self.finish_reason = Some(if self.tool_calls.is_empty() {
+                    FinishReason::Stop
+                } else {
+                    FinishReason::ToolCalls
+                });
+                return Ok(true);
+            }
+            Some("response.incomplete") => {
+                self.usage = data.pointer("/response/usage").map(parse_usage);
+                if let Some(usage) = self.usage {
+                    events(ModelStreamEvent::Usage(usage));
+                }
+                self.finish_reason = Some(
+                    match data
+                        .pointer("/response/incomplete_details/reason")
+                        .and_then(Value::as_str)
+                    {
+                        Some("max_output_tokens") => FinishReason::Length,
+                        Some("content_filter") => FinishReason::ContentFilter,
+                        Some(other) => FinishReason::Other(other.to_owned()),
+                        None => FinishReason::Length,
+                    },
+                );
+                return Ok(true);
+            }
+            Some("response.failed") => {
+                let detail = data
+                    .pointer("/response/error/message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("response failed");
+                return Err(ProviderError::outage(&self.provider, detail));
+            }
+            _ => {}
         }
-        let text = if text_parts.is_empty() {
+        Ok(false)
+    }
+
+    fn finish(self: Box<Self>) -> Result<ModelResponse, ProviderError> {
+        let text = if self.text_parts.is_empty() {
             None
         } else {
-            Some(text_parts.concat())
+            Some(self.text_parts.concat())
         };
         Ok(ModelResponse {
             text,
-            tool_calls,
-            usage,
-            finish_reason,
-            reasoning,
+            tool_calls: self.tool_calls,
+            usage: self.usage,
+            finish_reason: self.finish_reason,
+            reasoning: self.reasoning,
         })
     }
 }

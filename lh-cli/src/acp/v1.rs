@@ -1,7 +1,4 @@
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 
 use agent_client_protocol::v1::{ConnectionTo, Responder, schema};
 use agent_client_protocol::{Agent, Client, ConnectTo, Error, Result};
@@ -10,16 +7,16 @@ use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 use super::{
     capabilities::{
-        CONFIG_MODE_ID, CONFIG_MODEL_ID, v1_agent_capabilities, v1_agent_info, v1_auth_methods,
-        v1_available_commands, v1_supports_compaction, v1_supports_form_elicitation,
-        v1_supports_notices,
+        CONFIG_MODE_ID, CONFIG_MODEL_ID, CONFIG_THOUGHT_LEVEL_ID, v1_agent_capabilities,
+        v1_agent_info, v1_auth_methods, v1_available_commands, v1_supports_compaction,
+        v1_supports_form_elicitation, v1_supports_notices,
     },
+    config_options::{build_v1_mode_state, to_v1_config_options},
+    domain::DomainUpdate,
     elicitation::OwnedQuestionRequest,
     permissions::{OwnedPermissionRequest, answer_from_option_id, v1_permission_options},
-    projection::{ReplayOptions, project_entries_v1},
-    runtime::{
-        AcpHost, AcpSession, BridgeStreams, PromptRunOutcome, SessionBridgePipes, v1_plan_update,
-    },
+    projection::{ReplayOptions, encode_v1_update, plan_to_domain, project_entries},
+    runtime::{AcpHost, AcpSession, OpenedSession, PromptRunOutcome, PromptSlot},
 };
 
 #[derive(Default)]
@@ -27,6 +24,15 @@ struct V1ConnectionState {
     notices_supported: bool,
     compaction_supported: bool,
     elicitation_supported: bool,
+}
+
+impl V1ConnectionState {
+    fn replay_options(&self) -> ReplayOptions {
+        ReplayOptions {
+            notices_supported: self.notices_supported,
+            compaction_supported: self.compaction_supported,
+        }
+    }
 }
 
 pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
@@ -38,22 +44,33 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         .on_receive_request(
             {
                 let conn_state = Arc::clone(&conn_state);
-                async move |request: schema::InitializeRequest,
-                            responder: Responder<schema::InitializeResponse>,
-                            _connection: ConnectionTo<Client>| {
-                    let mut state = conn_state.lock().await;
-                    state.notices_supported = v1_supports_notices(&request.client_capabilities);
-                    state.compaction_supported =
-                        v1_supports_compaction(&request.client_capabilities);
-                    state.elicitation_supported =
-                        v1_supports_form_elicitation(&request.client_capabilities);
-                    let auth_methods = v1_auth_methods(&request.client_capabilities);
-                    responder.respond(
-                        schema::InitializeResponse::new(request.protocol_version)
-                            .agent_info(v1_agent_info())
-                            .agent_capabilities(v1_agent_capabilities())
-                            .auth_methods(auth_methods),
-                    )
+                async move |req, responder, _conn| handle_initialize(&conn_state, req, responder).await
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let host = Arc::clone(&host);
+                let conn_state = Arc::clone(&conn_state);
+                async move |req, responder, conn| {
+                    handle_new_session(&host, &conn_state, req, responder, conn).await
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let host = Arc::clone(&host);
+                async move |req, responder, _conn| handle_list_sessions(&host, req, responder).await
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let host = Arc::clone(&host);
+                let conn_state = Arc::clone(&conn_state);
+                async move |req, responder, conn| {
+                    handle_load_session(&host, &conn_state, req, responder, conn).await
                 }
             },
             agent_client_protocol::on_receive_request!(),
@@ -62,57 +79,8 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
             {
                 let host = Arc::clone(&host);
                 let conn_state = Arc::clone(&conn_state);
-                async move |request: schema::NewSessionRequest,
-                            responder: Responder<schema::NewSessionResponse>,
-                            connection: ConnectionTo<Client>| {
-                    let (elicitation_supported, options) = {
-                        let state = conn_state.lock().await;
-                        (
-                            state.elicitation_supported,
-                            ReplayOptions {
-                                notices_supported: state.notices_supported,
-                                compaction_supported: state.compaction_supported,
-                            },
-                        )
-                    };
-                    let (updates_tx, updates_rx) = mpsc::unbounded_channel();
-                    let created = host
-                        .create_session(
-                            &request.cwd,
-                            elicitation_supported,
-                            SessionBridgePipes::V1 {
-                                updates_tx,
-                                updates_rx,
-                                options,
-                            },
-                        )
-                        .await;
-                    let (session, perm_rx, quest_rx, streams) = match created {
-                        Ok(tuple) => tuple,
-                        Err(error) => return responder.respond_with_error(error),
-                    };
-                    let modes = session.mode_state_v1();
-                    let config_options = session.config_options_v1();
-                    let available_commands = v1_available_commands(&session.skill_catalog());
-                    spawn_session_bridges(
-                        &connection,
-                        &session,
-                        perm_rx,
-                        quest_rx,
-                        streams,
-                    );
-                    let response = schema::NewSessionResponse::new(session.id.clone())
-                        .modes(modes)
-                        .config_options(config_options);
-                    responder.respond(response)?;
-                    send_update(
-                        &connection,
-                        &session.id,
-                        schema::SessionUpdate::AvailableCommandsUpdate(
-                            schema::AvailableCommandsUpdate::new(available_commands),
-                        ),
-                    )?;
-                    Ok(())
+                async move |req, responder, conn| {
+                    handle_resume_session(&host, &conn_state, req, responder, conn).await
                 }
             },
             agent_client_protocol::on_receive_request!(),
@@ -120,178 +88,10 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         .on_receive_request(
             {
                 let host = Arc::clone(&host);
-                async move |request: schema::ListSessionsRequest,
-                            responder: Responder<schema::ListSessionsResponse>,
-                            _connection: ConnectionTo<Client>| {
-                    if request.cursor.is_some() {
-                        return responder.respond_with_error(
-                            Error::invalid_params().data("unsupported session/list cursor"),
-                        );
-                    }
-                    let listings = match host.list_sessions(request.cwd.as_deref()).await {
-                        Ok(listings) => listings,
-                        Err(error) => return responder.respond_with_error(error),
-                    };
-                    let cwd = request
-                        .cwd
-                        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
-                    let sessions = listings
-                        .into_iter()
-                        .map(|item| {
-                            let mut info =
-                                schema::SessionInfo::new(item.id.as_str().to_owned(), cwd.clone());
-                            if let Some(title) = item.title {
-                                info = info.title(title);
-                            }
-                            info
-                        })
-                        .collect();
-                    responder.respond(schema::ListSessionsResponse::new(sessions))
-                }
-            },
-            agent_client_protocol::on_receive_request!(),
-        )
-        .on_receive_request(
-            {
-                let host = Arc::clone(&host);
-                let conn_state = Arc::clone(&conn_state);
-                async move |request: schema::LoadSessionRequest,
-                            responder: Responder<schema::LoadSessionResponse>,
-                            connection: ConnectionTo<Client>| {
-                    let (elicitation_supported, options) = {
-                        let state = conn_state.lock().await;
-                        (
-                            state.elicitation_supported,
-                            ReplayOptions {
-                                notices_supported: state.notices_supported,
-                                compaction_supported: state.compaction_supported,
-                            },
-                        )
-                    };
-                    let (updates_tx, updates_rx) = mpsc::unbounded_channel();
-                    let attached = host
-                        .attach_existing_session(
-                            request.session_id.0.as_ref(),
-                            &request.cwd,
-                            elicitation_supported,
-                            SessionBridgePipes::V1 {
-                                updates_tx,
-                                updates_rx,
-                                options,
-                            },
-                        )
-                        .await;
-                    let (session, perm_rx, quest_rx, streams) = match attached {
-                        Ok(tuple) => tuple,
-                        Err(error) => return responder.respond_with_error(error),
-                    };
-                    let entries = match session.active_entries().await {
-                        Ok(entries) => entries,
-                        Err(error) => return responder.respond_with_error(error),
-                    };
-                    for update in project_entries_v1(&entries) {
-                        send_update(&connection, &session.id, update)?;
-                    }
-                    if let Ok(plan) = session.active_plan().await
-                        && !plan.is_empty()
-                    {
-                        send_update(&connection, &session.id, v1_plan_update(&plan))?;
-                    }
-                    let available_commands = v1_available_commands(&session.skill_catalog());
-                    send_update(
-                        &connection,
-                        &session.id,
-                        schema::SessionUpdate::AvailableCommandsUpdate(
-                            schema::AvailableCommandsUpdate::new(available_commands),
-                        ),
-                    )?;
-                    if let Some(usage_update) = session.usage_update_v1().await {
-                        send_update(&connection, &session.id, usage_update)?;
-                    }
-                    spawn_session_bridges(
-                        &connection,
-                        &session,
-                        perm_rx,
-                        quest_rx,
-                        streams,
-                    );
-                    let response = schema::LoadSessionResponse::new()
-                        .modes(session.mode_state_v1())
-                        .config_options(session.config_options_v1());
-                    responder.respond(response)
-                }
-            },
-            agent_client_protocol::on_receive_request!(),
-        )
-        .on_receive_request(
-            {
-                let host = Arc::clone(&host);
-                let conn_state = Arc::clone(&conn_state);
-                async move |request: schema::ResumeSessionRequest,
-                            responder: Responder<schema::ResumeSessionResponse>,
-                            connection: ConnectionTo<Client>| {
-                    let (elicitation_supported, options) = {
-                        let state = conn_state.lock().await;
-                        (
-                            state.elicitation_supported,
-                            ReplayOptions {
-                                notices_supported: state.notices_supported,
-                                compaction_supported: state.compaction_supported,
-                            },
-                        )
-                    };
-                    let (updates_tx, updates_rx) = mpsc::unbounded_channel();
-                    let attached = host
-                        .attach_existing_session(
-                            request.session_id.0.as_ref(),
-                            &request.cwd,
-                            elicitation_supported,
-                            SessionBridgePipes::V1 {
-                                updates_tx,
-                                updates_rx,
-                                options,
-                            },
-                        )
-                        .await;
-                    let (session, perm_rx, quest_rx, streams) = match attached {
-                        Ok(tuple) => tuple,
-                        Err(error) => return responder.respond_with_error(error),
-                    };
-                    if let Ok(plan) = session.active_plan().await
-                        && !plan.is_empty()
-                    {
-                        send_update(&connection, &session.id, v1_plan_update(&plan))?;
-                    }
-                    let available_commands = v1_available_commands(&session.skill_catalog());
-                    send_update(
-                        &connection,
-                        &session.id,
-                        schema::SessionUpdate::AvailableCommandsUpdate(
-                            schema::AvailableCommandsUpdate::new(available_commands),
-                        ),
-                    )?;
-                    spawn_session_bridges(
-                        &connection,
-                        &session,
-                        perm_rx,
-                        quest_rx,
-                        streams,
-                    );
-                    let response = schema::ResumeSessionResponse::new()
-                        .modes(session.mode_state_v1())
-                        .config_options(session.config_options_v1());
-                    responder.respond(response)
-                }
-            },
-            agent_client_protocol::on_receive_request!(),
-        )
-        .on_receive_request(
-            {
-                let host = Arc::clone(&host);
-                async move |request: schema::CloseSessionRequest,
+                async move |req: schema::CloseSessionRequest,
                             responder: Responder<schema::CloseSessionResponse>,
-                            _connection: ConnectionTo<Client>| {
-                    let _ = host.close_session(request.session_id.0.as_ref()).await;
+                            _conn: ConnectionTo<Client>| {
+                    let _ = host.close_session(req.session_id.0.as_ref()).await;
                     responder.respond(schema::CloseSessionResponse::new())
                 }
             },
@@ -300,34 +100,15 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         .on_receive_request(
             {
                 let host = Arc::clone(&host);
-                async move |request: schema::SetSessionModeRequest,
-                            responder: Responder<schema::SetSessionModeResponse>,
-                            connection: ConnectionTo<Client>| {
-                    let session = match host.get_session(request.session_id.0.as_ref()).await {
-                        Ok(session) => session,
-                        Err(error) => return responder.respond_with_error(error),
-                    };
-                    if let Err(error) = session.set_mode_id(request.mode_id.0.as_ref()).await {
-                        return responder.respond_with_error(error);
-                    }
-                    let mode_id = request.mode_id.clone();
-                    let options = session.config_options_v1();
-                    responder.respond(schema::SetSessionModeResponse::new())?;
-                    let _ = send_update(
-                        &connection,
-                        &session.id,
-                        schema::SessionUpdate::CurrentModeUpdate(schema::CurrentModeUpdate::new(
-                            mode_id,
-                        )),
-                    );
-                    let _ = send_update(
-                        &connection,
-                        &session.id,
-                        schema::SessionUpdate::ConfigOptionUpdate(
-                            schema::ConfigOptionUpdate::new(options),
-                        ),
-                    );
-                    Ok(())
+                async move |req, responder, conn| handle_set_mode(&host, req, responder, conn).await
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let host = Arc::clone(&host);
+                async move |req, responder, conn| {
+                    handle_set_config_option(&host, req, responder, conn).await
                 }
             },
             agent_client_protocol::on_receive_request!(),
@@ -335,115 +116,7 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         .on_receive_request(
             {
                 let host = Arc::clone(&host);
-                async move |request: schema::SetSessionConfigOptionRequest,
-                            responder: Responder<schema::SetSessionConfigOptionResponse>,
-                            connection: ConnectionTo<Client>| {
-                    let session = match host.get_session(request.session_id.0.as_ref()).await {
-                        Ok(session) => session,
-                        Err(error) => return responder.respond_with_error(error),
-                    };
-                    let value = match &request.value {
-                        schema::SessionConfigOptionValue::ValueId { value } => value.0.as_ref(),
-                        _ => {
-                            return responder.respond_with_error(
-                                Error::invalid_params().data("expected select option value"),
-                            );
-                        }
-                    };
-                    match request.config_id.0.as_ref() {
-                        CONFIG_MODE_ID => {
-                            if let Err(error) = session.set_mode_id(value).await {
-                                return responder.respond_with_error(error);
-                            }
-                            let _ = send_update(
-                                &connection,
-                                &session.id,
-                                schema::SessionUpdate::CurrentModeUpdate(
-                                    schema::CurrentModeUpdate::new(value.to_owned()),
-                                ),
-                            );
-                        }
-                        CONFIG_MODEL_ID => {
-                            if let Err(error) = session.set_model_id(value).await {
-                                return responder.respond_with_error(error);
-                            }
-                        }
-                        other => {
-                            return responder.respond_with_error(
-                                Error::invalid_params()
-                                    .data(format!("unknown config option `{other}`")),
-                            );
-                        }
-                    }
-                    let updated = session.config_options_v1();
-                    responder.respond(schema::SetSessionConfigOptionResponse::new(updated.clone()))?;
-                    let _ = send_update(
-                        &connection,
-                        &session.id,
-                        schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(
-                            updated,
-                        )),
-                    );
-                    Ok(())
-                }
-            },
-            agent_client_protocol::on_receive_request!(),
-        )
-        .on_receive_request(
-            {
-                let host = Arc::clone(&host);
-                async move |request: schema::PromptRequest,
-                            responder: Responder<schema::PromptResponse>,
-                            connection: ConnectionTo<Client>| {
-                    let session = match host.get_session(request.session_id.0.as_ref()).await {
-                        Ok(session) => session,
-                        Err(error) => return responder.respond_with_error(error),
-                    };
-                    let prompt_text = match extract_prompt_text_v1(&request.prompt) {
-                        Ok(text) => text,
-                        Err(error) => return responder.respond_with_error(error),
-                    };
-                    let prompt_conn = connection.clone();
-                    let turn_done = Arc::new(AtomicBool::new(false));
-                    let _ = connection.spawn({
-                        let session = Arc::clone(&session);
-                        let done = Arc::clone(&turn_done);
-                        async move {
-                            let stop_reason = match session.run_prompt_text(&prompt_text).await {
-                                Ok(PromptRunOutcome::Completed) => {
-                                    if let Some(usage) = session.usage_update_v1().await {
-                                        let _ = send_update(&prompt_conn, &session.id, usage);
-                                    }
-                                    schema::StopReason::EndTurn
-                                }
-                                Ok(PromptRunOutcome::Cancelled) => schema::StopReason::Cancelled,
-                                Ok(PromptRunOutcome::CommandOutput { text }) => {
-                                    let _ = send_update(
-                                        &prompt_conn,
-                                        &session.id,
-                                        schema::SessionUpdate::AgentMessageChunk(
-                                            schema::ContentChunk::new(
-                                                schema::ContentBlock::Text(
-                                                    schema::TextContent::new(text),
-                                                ),
-                                            ),
-                                        ),
-                                    );
-                                    schema::StopReason::EndTurn
-                                }
-                                Err(error) => {
-                                    done.store(true, Ordering::Relaxed);
-                                    let _ = responder.respond_with_error(error);
-                                    return Ok(());
-                                }
-                            };
-                            done.store(true, Ordering::Relaxed);
-                            let _ = responder.respond(schema::PromptResponse::new(stop_reason));
-                            Ok(())
-                        }
-                    });
-                    Ok(())
-                }
+                async move |req, responder, conn| handle_prompt(&host, req, responder, conn).await
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -451,8 +124,9 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
             {
                 let host = Arc::clone(&host);
                 async move |notification: schema::CancelNotification,
-                            _connection: ConnectionTo<Client>| {
-                    if let Ok(session) = host.get_session(notification.session_id.0.as_ref()).await {
+                            _conn: ConnectionTo<Client>| {
+                    if let Ok(session) = host.get_session(notification.session_id.0.as_ref()).await
+                    {
                         session.request_cancel();
                     }
                     Ok(())
@@ -462,21 +136,411 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         )
 }
 
+async fn handle_initialize(
+    conn_state: &AsyncMutex<V1ConnectionState>,
+    request: schema::InitializeRequest,
+    responder: Responder<schema::InitializeResponse>,
+) -> Result<()> {
+    let mut state = conn_state.lock().await;
+    state.notices_supported = v1_supports_notices(&request.client_capabilities);
+    state.compaction_supported = v1_supports_compaction(&request.client_capabilities);
+    state.elicitation_supported = v1_supports_form_elicitation(&request.client_capabilities);
+    let auth_methods = v1_auth_methods(&request.client_capabilities);
+    responder.respond(
+        schema::InitializeResponse::new(request.protocol_version)
+            .agent_info(v1_agent_info())
+            .agent_capabilities(v1_agent_capabilities())
+            .auth_methods(auth_methods),
+    )
+}
+
+async fn handle_new_session(
+    host: &AcpHost,
+    conn_state: &AsyncMutex<V1ConnectionState>,
+    request: schema::NewSessionRequest,
+    responder: Responder<schema::NewSessionResponse>,
+    connection: ConnectionTo<Client>,
+) -> Result<()> {
+    let (elicitation_supported, options) = {
+        let state = conn_state.lock().await;
+        (state.elicitation_supported, state.replay_options())
+    };
+    let OpenedSession {
+        session,
+        permissions,
+        questions,
+        updates,
+    } = match host
+        .create_session(&request.cwd, elicitation_supported)
+        .await
+    {
+        Ok(opened) => opened,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    let modes = build_v1_mode_state(session.current_mode(), cfg!(feature = "bundled"));
+    let config_options = to_v1_config_options(&session.config_options().await);
+    let available_commands = v1_available_commands(&session.skill_catalog().await);
+    spawn_session_bridges(&connection, &session, permissions, questions, updates, options);
+    let response = schema::NewSessionResponse::new(session.id.clone())
+        .modes(modes)
+        .config_options(config_options);
+    responder.respond(response)?;
+    send_update(
+        &connection,
+        &session.id,
+        schema::SessionUpdate::AvailableCommandsUpdate(schema::AvailableCommandsUpdate::new(
+            available_commands,
+        )),
+    )?;
+    Ok(())
+}
+
+async fn handle_list_sessions(
+    host: &AcpHost,
+    request: schema::ListSessionsRequest,
+    responder: Responder<schema::ListSessionsResponse>,
+) -> Result<()> {
+    if request.cursor.is_some() {
+        return responder.respond_with_error(
+            Error::invalid_params().data("unsupported session/list cursor"),
+        );
+    }
+    let listings = match host.list_sessions(request.cwd.as_deref()).await {
+        Ok(listings) => listings,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    let cwd = request
+        .cwd
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let sessions = listings
+        .into_iter()
+        .map(|item| {
+            let mut info = schema::SessionInfo::new(item.id.as_str().to_owned(), cwd.clone());
+            if let Some(title) = item.title {
+                info = info.title(title);
+            }
+            info
+        })
+        .collect();
+    responder.respond(schema::ListSessionsResponse::new(sessions))
+}
+
+async fn handle_load_session(
+    host: &AcpHost,
+    conn_state: &AsyncMutex<V1ConnectionState>,
+    request: schema::LoadSessionRequest,
+    responder: Responder<schema::LoadSessionResponse>,
+    connection: ConnectionTo<Client>,
+) -> Result<()> {
+    let (elicitation_supported, options) = {
+        let state = conn_state.lock().await;
+        (state.elicitation_supported, state.replay_options())
+    };
+    let OpenedSession {
+        session,
+        permissions,
+        questions,
+        updates,
+    } = match host
+        .attach_existing_session(
+            request.session_id.0.as_ref(),
+            &request.cwd,
+            elicitation_supported,
+        )
+        .await
+    {
+        Ok(opened) => opened,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    let entries = match session.active_entries().await {
+        Ok(entries) => entries,
+        Err(error) => {
+            let _ = host.close_session(&session.id).await;
+            return responder.respond_with_error(error);
+        }
+    };
+    for domain_update in project_entries(&entries) {
+        for wire in encode_v1_update(domain_update, &options, true) {
+            if let Err(error) = send_update(&connection, &session.id, wire) {
+                let _ = host.close_session(&session.id).await;
+                return Err(error);
+            }
+        }
+    }
+    if let Ok(plan) = session.active_plan().await
+        && !plan.is_empty()
+    {
+        for wire in encode_v1_update(plan_to_domain(&plan), &options, true) {
+            send_update(&connection, &session.id, wire)?;
+        }
+    }
+    let available_commands = v1_available_commands(&session.skill_catalog().await);
+    send_update(
+        &connection,
+        &session.id,
+        schema::SessionUpdate::AvailableCommandsUpdate(schema::AvailableCommandsUpdate::new(
+            available_commands,
+        )),
+    )?;
+    if let Some(usage) = session.usage_snapshot().await {
+        for wire in encode_v1_update(DomainUpdate::Usage(usage), &options, false) {
+            send_update(&connection, &session.id, wire)?;
+        }
+    }
+    let modes = build_v1_mode_state(session.current_mode(), cfg!(feature = "bundled"));
+    let config_options = to_v1_config_options(&session.config_options().await);
+    spawn_session_bridges(&connection, &session, permissions, questions, updates, options);
+    let response = schema::LoadSessionResponse::new()
+        .modes(modes)
+        .config_options(config_options);
+    responder.respond(response)
+}
+
+async fn handle_resume_session(
+    host: &AcpHost,
+    conn_state: &AsyncMutex<V1ConnectionState>,
+    request: schema::ResumeSessionRequest,
+    responder: Responder<schema::ResumeSessionResponse>,
+    connection: ConnectionTo<Client>,
+) -> Result<()> {
+    let (elicitation_supported, options) = {
+        let state = conn_state.lock().await;
+        (state.elicitation_supported, state.replay_options())
+    };
+    let OpenedSession {
+        session,
+        permissions,
+        questions,
+        updates,
+    } = match host
+        .attach_existing_session(
+            request.session_id.0.as_ref(),
+            &request.cwd,
+            elicitation_supported,
+        )
+        .await
+    {
+        Ok(opened) => opened,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    if let Ok(plan) = session.active_plan().await
+        && !plan.is_empty()
+    {
+        for wire in encode_v1_update(plan_to_domain(&plan), &options, true) {
+            send_update(&connection, &session.id, wire)?;
+        }
+    }
+    let available_commands = v1_available_commands(&session.skill_catalog().await);
+    send_update(
+        &connection,
+        &session.id,
+        schema::SessionUpdate::AvailableCommandsUpdate(schema::AvailableCommandsUpdate::new(
+            available_commands,
+        )),
+    )?;
+    let modes = build_v1_mode_state(session.current_mode(), cfg!(feature = "bundled"));
+    let config_options = to_v1_config_options(&session.config_options().await);
+    spawn_session_bridges(&connection, &session, permissions, questions, updates, options);
+    let response = schema::ResumeSessionResponse::new()
+        .modes(modes)
+        .config_options(config_options);
+    responder.respond(response)
+}
+
+async fn handle_set_mode(
+    host: &AcpHost,
+    request: schema::SetSessionModeRequest,
+    responder: Responder<schema::SetSessionModeResponse>,
+    connection: ConnectionTo<Client>,
+) -> Result<()> {
+    let session = match host.get_session(request.session_id.0.as_ref()).await {
+        Ok(session) => session,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    if let Err(error) = session.set_mode_id(request.mode_id.0.as_ref()).await {
+        return responder.respond_with_error(error);
+    }
+    let mode_id = request.mode_id.clone();
+    let options = to_v1_config_options(&session.config_options().await);
+    responder.respond(schema::SetSessionModeResponse::new())?;
+    let _ = send_update(
+        &connection,
+        &session.id,
+        schema::SessionUpdate::CurrentModeUpdate(schema::CurrentModeUpdate::new(mode_id)),
+    );
+    let _ = send_update(
+        &connection,
+        &session.id,
+        schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(options)),
+    );
+    Ok(())
+}
+
+async fn handle_set_config_option(
+    host: &AcpHost,
+    request: schema::SetSessionConfigOptionRequest,
+    responder: Responder<schema::SetSessionConfigOptionResponse>,
+    connection: ConnectionTo<Client>,
+) -> Result<()> {
+    let session = match host.get_session(request.session_id.0.as_ref()).await {
+        Ok(session) => session,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    let value = match &request.value {
+        schema::SessionConfigOptionValue::ValueId { value } => value.0.as_ref(),
+        _ => {
+            return responder.respond_with_error(
+                Error::invalid_params().data("expected select option value"),
+            );
+        }
+    };
+    match request.config_id.0.as_ref() {
+        CONFIG_MODE_ID => {
+            if let Err(error) = session.set_mode_id(value).await {
+                return responder.respond_with_error(error);
+            }
+            let _ = send_update(
+                &connection,
+                &session.id,
+                schema::SessionUpdate::CurrentModeUpdate(schema::CurrentModeUpdate::new(
+                    value.to_owned(),
+                )),
+            );
+        }
+        CONFIG_MODEL_ID => {
+            if let Err(error) = session.set_model_id(value).await {
+                return responder.respond_with_error(error);
+            }
+        }
+        CONFIG_THOUGHT_LEVEL_ID => {
+            if let Err(error) = session.set_thought_level_id(value).await {
+                return responder.respond_with_error(error);
+            }
+        }
+        other => {
+            return responder.respond_with_error(
+                Error::invalid_params().data(format!("unknown config option `{other}`")),
+            );
+        }
+    }
+    let updated = to_v1_config_options(&session.config_options().await);
+    responder.respond(schema::SetSessionConfigOptionResponse::new(updated.clone()))?;
+    let _ = send_update(
+        &connection,
+        &session.id,
+        schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(updated)),
+    );
+    Ok(())
+}
+
+async fn handle_prompt(
+    host: &AcpHost,
+    request: schema::PromptRequest,
+    responder: Responder<schema::PromptResponse>,
+    connection: ConnectionTo<Client>,
+) -> Result<()> {
+    let session = match host.get_session(request.session_id.0.as_ref()).await {
+        Ok(session) => session,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    let prompt_text = match extract_prompt_text_v1(&request.prompt) {
+        Ok(text) => text,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    match session.admit_prompt_slot() {
+        PromptSlot::Immediate => spawn_prompt_v1(session, prompt_text, responder, &connection),
+        PromptSlot::Held {
+            ticket,
+            cancel_epoch,
+        } => {
+            let held_conn = connection.clone();
+            let _ = connection.spawn(async move {
+                match session.wait_for_turn_slot(ticket, cancel_epoch).await {
+                    Ok(()) => {
+                        let _ = spawn_prompt_v1(session, prompt_text, responder, &held_conn);
+                    }
+                    Err(error) => {
+                        let _ = responder.respond_with_error(error);
+                    }
+                }
+                Ok(())
+            });
+            Ok(())
+        }
+    }
+}
+
+fn spawn_prompt_v1(
+    session: Arc<AcpSession>,
+    prompt_text: String,
+    responder: Responder<schema::PromptResponse>,
+    connection: &ConnectionTo<Client>,
+) -> Result<()> {
+    let prompt_conn = connection.clone();
+    let spawn_session = Arc::clone(&session);
+    if let Err(error) = connection.spawn(async move {
+        let stop_reason = match spawn_session.run_prompt_text(&prompt_text).await {
+            Ok(PromptRunOutcome::Completed) => {
+                if let Some(usage) = spawn_session.usage_snapshot().await {
+                    let _ = send_update(
+                        &prompt_conn,
+                        &spawn_session.id,
+                        schema::SessionUpdate::UsageUpdate(schema::UsageUpdate::new(
+                            usage.used, usage.size,
+                        )),
+                    );
+                }
+                if spawn_session.finish_foreground_work() {
+                    schema::StopReason::Cancelled
+                } else {
+                    schema::StopReason::EndTurn
+                }
+            }
+            Ok(PromptRunOutcome::Cancelled) => {
+                spawn_session.finish_foreground_work();
+                schema::StopReason::Cancelled
+            }
+            Ok(PromptRunOutcome::CommandOutput { text }) => {
+                let _ = send_update(
+                    &prompt_conn,
+                    &spawn_session.id,
+                    schema::SessionUpdate::AgentMessageChunk(schema::ContentChunk::new(
+                        schema::ContentBlock::Text(schema::TextContent::new(text)),
+                    )),
+                );
+                spawn_session.finish_foreground_work();
+                schema::StopReason::EndTurn
+            }
+            Err(error) => {
+                spawn_session.finish_foreground_work();
+                let _ = responder.respond_with_error(error);
+                return Ok(());
+            }
+        };
+        let _ = responder.respond(schema::PromptResponse::new(stop_reason));
+        Ok(())
+    }) {
+        session.finish_foreground_work();
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn spawn_session_bridges(
     connection: &ConnectionTo<Client>,
     session: &Arc<AcpSession>,
     mut perm_rx: mpsc::UnboundedReceiver<OwnedPermissionRequest>,
     mut quest_rx: mpsc::UnboundedReceiver<OwnedQuestionRequest>,
-    streams: BridgeStreams,
+    mut updates_rx: mpsc::UnboundedReceiver<DomainUpdate>,
+    options: ReplayOptions,
 ) {
     let update_conn = connection.clone();
     let update_sid = session.id.clone();
-    let BridgeStreams::V1(mut updates_rx) = streams else {
-        return;
-    };
     let _ = connection.spawn(async move {
         while let Some(update) = updates_rx.recv().await {
-            let _ = send_update(&update_conn, &update_sid, update);
+            for wire in encode_v1_update(update, &options, false) {
+                let _ = send_update(&update_conn, &update_sid, wire);
+            }
         }
         Ok(())
     });
@@ -486,7 +550,7 @@ fn spawn_session_bridges(
     let _ = connection.spawn(async move {
         let mut seq = 0u64;
         while let Some(request) = perm_rx.recv().await {
-            perm_session.track_permission(&request);
+            let interaction_id = perm_session.track_permission(&request);
             seq += 1;
             let tool_call = schema::ToolCallUpdate::new(
                 format!("perm-{seq}"),
@@ -502,9 +566,11 @@ fn spawn_session_bridges(
             );
             let offered_scopes = request.scopes.clone();
             let slot = Arc::clone(&request.responder);
+            let release_session = Arc::clone(&perm_session);
             let _ = perm_conn
                 .send_request(rpc_req)
                 .on_receiving_result(move |result| async move {
+                    release_session.release_permission(interaction_id);
                     let outcome = match result {
                         Ok(response) => match response.outcome {
                             schema::RequestPermissionOutcome::Selected(selected) => {
@@ -537,7 +603,7 @@ fn spawn_session_bridges(
     let quest_session = Arc::clone(session);
     let _ = connection.spawn(async move {
         while let Some(request) = quest_rx.recv().await {
-            quest_session.track_question(&request);
+            let interaction_id = quest_session.track_question(&request);
             let schema_def = build_v1_elicitation_schema(&request.prompt);
             let mode = schema::ElicitationFormMode::new(
                 schema::ElicitationSessionScope::new(quest_session.id.clone())
@@ -547,9 +613,11 @@ fn spawn_session_bridges(
             let rpc_req =
                 schema::CreateElicitationRequest::new(mode, request.prompt.question.clone());
             let slot = Arc::clone(&request.responder);
+            let release_session = Arc::clone(&quest_session);
             let _ = quest_conn
                 .send_request(rpc_req)
                 .on_receiving_result(move |result| async move {
+                    release_session.release_question(interaction_id);
                     let answer = match result {
                         Ok(response) => match response.action {
                             schema::ElicitationAction::Accept(accept) => {

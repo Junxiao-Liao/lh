@@ -1,9 +1,8 @@
 use std::{
     collections::HashMap,
-    io::Read,
     path::Path,
     sync::{
-        Arc,
+        OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Duration,
@@ -13,35 +12,50 @@ use serde_json::{Map, Value as Json, json};
 
 use crate::{
     extensions::manifest::SecretDecl,
-    provider::{Credential, CredentialStore},
+    provider::CredentialStore,
     tools::{Action, Decision, EgressAction, ExecutionLocation, OutputFileId, OutputSpool},
 };
 
-use super::effect::EffectContext;
+use super::{
+    effect::EffectContext,
+    fetch_policy::{
+        MAX_SPOOL_BYTES, extract_host, parse_options, redact, resolve_redirect,
+    },
+    fetch_secrets::substitute_secrets,
+};
 
-const DEFAULT_MAX_BYTES: usize = 512 * 1024;
-const MAX_IN_MEMORY_BYTES: usize = 1024 * 1024;
-const MAX_SPOOL_BYTES: u64 = 32 * 1024 * 1024;
-const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
-const MAX_TIMEOUT_SECONDS: u64 = 120;
-const DEFAULT_MAX_REDIRECTS: usize = 5;
-const MAX_REDIRECTS_CAP: usize = 10;
+pub use super::fetch_policy::{default_secret_env_var, extension_secret_provider_id};
 
 static FETCH_SPOOL_SEQ: AtomicU64 = AtomicU64::new(1);
+static FETCH_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 
-struct FetchOptions {
-    method: String,
-    headers: Vec<(String, String)>,
-    body: Option<String>,
-    max_bytes: usize,
-    timeout_seconds: u64,
-    max_redirects: usize,
+fn shared_fetch_client() -> &'static reqwest::Client {
+    FETCH_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(30))
+            .pool_max_idle_per_host(8)
+            .tcp_keepalive(Some(Duration::from_secs(30)))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
 }
 
 struct HeaderEntry {
     name: String,
     value: String,
     sensitive: bool,
+}
+
+struct HopOutcome {
+    status: u16,
+    content_type: String,
+    headers: Vec<(String, String)>,
+    body: String,
+    truncated: bool,
+    bytes_read: u64,
+    redirect_location: Option<String>,
+    spool: Option<OutputSpool>,
 }
 
 pub async fn execute_fetch(
@@ -130,32 +144,22 @@ pub async fn execute_fetch(
         );
         let spool_abs_path = context.workspace_root.join(&spool_rel_path);
 
-        let request_url = current_url.clone();
-        let request_method = method.clone();
         let request_headers: Vec<(String, String)> = headers
             .iter()
             .map(|entry| (entry.name.clone(), entry.value.clone()))
             .collect();
-        let request_body = body.clone();
-        let timeout_seconds = options.timeout_seconds;
-        let max_bytes = options.max_bytes;
-        let interrupt = Arc::clone(&context.interrupt);
-        let spool_path_clone = spool_abs_path.clone();
 
-        let outcome = tokio::task::spawn_blocking(move || {
-            perform_single_hop(
-                &request_url,
-                &request_method,
-                &request_headers,
-                request_body.as_deref(),
-                timeout_seconds,
-                max_bytes,
-                &spool_path_clone,
-                &interrupt,
-            )
-        })
+        let outcome = perform_single_hop(
+            &current_url,
+            &method,
+            &request_headers,
+            body.as_deref(),
+            options.timeout_seconds,
+            options.max_bytes,
+            &spool_abs_path,
+            &context.interrupt,
+        )
         .await
-        .map_err(|error| redact(&error.to_string(), &redacted_secrets))?
         .map_err(|error| redact(&error, &redacted_secrets))?;
 
         if let Some(location) = outcome.redirect_location {
@@ -170,9 +174,7 @@ pub async fn execute_fetch(
             if next_host != host {
                 headers.retain(|entry| !entry.sensitive);
             }
-            if matches!(outcome.status, 301..=303)
-                && !matches!(method.as_str(), "GET" | "HEAD")
-            {
+            if matches!(outcome.status, 301..=303) && !matches!(method.as_str(), "GET" | "HEAD") {
                 method = "GET".to_owned();
                 body = None;
             }
@@ -218,19 +220,8 @@ pub async fn execute_fetch(
     }
 }
 
-struct HopOutcome {
-    status: u16,
-    content_type: String,
-    headers: Vec<(String, String)>,
-    body: String,
-    truncated: bool,
-    bytes_read: u64,
-    redirect_location: Option<String>,
-    spool: Option<OutputSpool>,
-}
-
 #[allow(clippy::too_many_arguments)]
-fn perform_single_hop(
+async fn perform_single_hop(
     url: &str,
     method: &str,
     headers: &[(String, String)],
@@ -240,68 +231,29 @@ fn perform_single_hop(
     spool_path: &Path,
     interrupt: &AtomicBool,
 ) -> Result<HopOutcome, String> {
-    let config = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(timeout_seconds)))
-        .build();
-    let agent = ureq::Agent::new_with_config(config);
-
-    let response = match method {
-        "GET" => {
-            let mut req = agent.get(url);
-            for (name, value) in headers {
-                req = req.header(name.as_str(), value.as_str());
-            }
-            req.call()
-        }
-        "HEAD" => {
-            let mut req = agent.head(url);
-            for (name, value) in headers {
-                req = req.header(name.as_str(), value.as_str());
-            }
-            req.call()
-        }
-        "DELETE" => {
-            let mut req = agent.delete(url);
-            for (name, value) in headers {
-                req = req.header(name.as_str(), value.as_str());
-            }
-            req.call()
-        }
-        "POST" => {
-            let mut req = agent.post(url);
-            for (name, value) in headers {
-                req = req.header(name.as_str(), value.as_str());
-            }
-            match body {
-                Some(payload) => req.send(payload),
-                None => req.send_empty(),
-            }
-        }
-        "PUT" => {
-            let mut req = agent.put(url);
-            for (name, value) in headers {
-                req = req.header(name.as_str(), value.as_str());
-            }
-            match body {
-                Some(payload) => req.send(payload),
-                None => req.send_empty(),
-            }
-        }
-        "PATCH" => {
-            let mut req = agent.patch(url);
-            for (name, value) in headers {
-                req = req.header(name.as_str(), value.as_str());
-            }
-            match body {
-                Some(payload) => req.send(payload),
-                None => req.send_empty(),
-            }
-        }
+    let client = shared_fetch_client();
+    let req_method = match method {
+        "GET" => reqwest::Method::GET,
+        "HEAD" => reqwest::Method::HEAD,
+        "DELETE" => reqwest::Method::DELETE,
+        "POST" => reqwest::Method::POST,
+        "PUT" => reqwest::Method::PUT,
+        "PATCH" => reqwest::Method::PATCH,
         other => return Err(format!("unsupported HTTP method {other}")),
+    };
+    let mut req = client
+        .request(req_method, url)
+        .timeout(Duration::from_secs(timeout_seconds));
+    for (name, value) in headers {
+        req = req.header(name.as_str(), value.as_str());
     }
-    .map_err(|error| format!("fetch transport error: {error}"))?;
+    if let Some(payload) = body {
+        req = req.body(payload.to_owned());
+    }
+    let mut response = req
+        .send()
+        .await
+        .map_err(|error| format!("fetch transport error: {error}"))?;
 
     let status = response.status().as_u16();
     let content_type = response
@@ -334,24 +286,23 @@ fn perform_single_hop(
         });
     }
 
-    let mut reader = response.into_body().into_reader();
     let mut preview = Vec::new();
     let mut spool: Option<OutputSpool> = None;
     let mut total_bytes: u64 = 0;
     let mut truncated = false;
-    let mut buffer = [0u8; 8192];
 
-    loop {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| format!("fetch read error: {error}"))?
+    {
         if interrupt.load(Ordering::Relaxed) {
             return Err("fetch interrupted".to_owned());
         }
-        let read = reader
-            .read(&mut buffer)
-            .map_err(|error| format!("fetch read error: {error}"))?;
+        let read = chunk.len();
         if read == 0 {
-            break;
+            continue;
         }
-        let chunk = &buffer[..read];
         total_bytes = total_bytes.saturating_add(read as u64);
 
         if let Some(active_spool) = spool.as_mut() {
@@ -366,7 +317,7 @@ fn perform_single_hop(
         }
 
         if preview.len() + read <= max_bytes {
-            preview.extend_from_slice(chunk);
+            preview.extend_from_slice(&chunk);
         } else {
             truncated = true;
             let room = max_bytes.saturating_sub(preview.len());
@@ -401,213 +352,4 @@ fn perform_single_hop(
         redirect_location: None,
         spool,
     })
-}
-
-fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String> {
-    let mut method = "GET".to_owned();
-    let mut headers = Vec::new();
-    let mut body = None;
-    let mut max_bytes = DEFAULT_MAX_BYTES;
-    let mut timeout_seconds = DEFAULT_TIMEOUT_SECONDS;
-    let mut max_redirects = DEFAULT_MAX_REDIRECTS;
-
-    if let Some(Json::Object(map)) = value {
-        if let Some(m) = map.get("method").and_then(Json::as_str) {
-            method = m.trim().to_ascii_uppercase();
-        }
-        if let Some(Json::Object(hdrs)) = map.get("headers") {
-            for (k, v) in hdrs {
-                let text = v
-                    .as_str()
-                    .ok_or_else(|| format!("fetch header {k} must be a string"))?;
-                headers.push((k.clone(), text.to_owned()));
-            }
-        }
-        if let Some(raw_body) = map.get("body").filter(|v| !v.is_null()) {
-            body = Some(match raw_body {
-                Json::String(text) => text.clone(),
-                other => other.to_string(),
-            });
-        }
-        if let Some(limit) = map.get("max_bytes").and_then(Json::as_u64) {
-            max_bytes = (limit as usize).clamp(1, MAX_IN_MEMORY_BYTES);
-        }
-        if let Some(timeout) = map.get("timeout_seconds").and_then(Json::as_u64) {
-            timeout_seconds = timeout.clamp(1, MAX_TIMEOUT_SECONDS);
-        }
-        if let Some(limit) = map.get("max_redirects").and_then(Json::as_u64) {
-            max_redirects = (limit as usize).min(MAX_REDIRECTS_CAP);
-        }
-    }
-
-    Ok(FetchOptions {
-        method,
-        headers,
-        body,
-        max_bytes,
-        timeout_seconds,
-        max_redirects,
-    })
-}
-
-pub(crate) fn extract_host(raw_url: &str) -> Result<String, String> {
-    let (scheme, rest) = raw_url
-        .split_once("://")
-        .ok_or_else(|| format!("fetch URL must include http:// or https:// scheme: {raw_url}"))?;
-    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-        return Err(format!("fetch supports only http and https schemes, got {scheme}"));
-    }
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host_port = authority
-        .rsplit_once('@')
-        .map(|(_, hp)| hp)
-        .unwrap_or(authority);
-    let host = if let Some(bracketed) = host_port.strip_prefix('[') {
-        bracketed
-            .split_once(']')
-            .map(|(h, _)| h)
-            .ok_or_else(|| format!("invalid IPv6 host in URL {raw_url}"))?
-    } else {
-        host_port.split(':').next().unwrap_or("")
-    };
-    let host = host.trim().to_ascii_lowercase();
-    if host.is_empty() {
-        return Err(format!("fetch URL has no host: {raw_url}"));
-    }
-    Ok(host)
-}
-
-fn resolve_redirect(base_url: &str, location: &str) -> Result<String, String> {
-    let location = location.trim();
-    if location.starts_with("http://") || location.starts_with("https://") {
-        return Ok(location.to_owned());
-    }
-    let (scheme, rest) = base_url
-        .split_once("://")
-        .ok_or_else(|| "invalid base URL".to_owned())?;
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if location.starts_with("//") {
-        return Ok(format!("{scheme}:{location}"));
-    }
-    if location.starts_with('/') {
-        return Ok(format!("{scheme}://{authority}{location}"));
-    }
-    let base_without_query = base_url.split(['?', '#']).next().unwrap_or(base_url);
-    let prefix = match base_without_query.rfind('/') {
-        Some(idx) if idx >= scheme.len() + 3 => &base_without_query[..=idx],
-        _ => return Ok(format!("{scheme}://{authority}/{location}")),
-    };
-    Ok(format!("{prefix}{location}"))
-}
-
-async fn substitute_secrets(
-    extension_name: &str,
-    target_host: &str,
-    input: &str,
-    secrets: &[SecretDecl],
-    credentials: Option<&CredentialStore>,
-    cache: &mut HashMap<String, String>,
-    redacted: &mut Vec<String>,
-) -> Result<(String, bool), String> {
-    let mut result = String::with_capacity(input.len());
-    let mut rest = input;
-    let mut substituted = false;
-
-    while let Some(start) = rest.find("{{secret:") {
-        result.push_str(&rest[..start]);
-        let after_prefix = &rest[start + "{{secret:".len()..];
-        let Some(end) = after_prefix.find("}}") else {
-            return Err("unclosed {{secret:...}} placeholder".to_owned());
-        };
-        let secret_name = after_prefix[..end].trim();
-        let decl = secrets
-            .iter()
-            .find(|decl| decl.name == secret_name)
-            .ok_or_else(|| {
-                format!(
-                    "extension {extension_name} referenced undeclared secret {secret_name}"
-                )
-            })?;
-        if !host_matches_allowlist(target_host, &decl.hosts) {
-            return Err(format!(
-                "secret {secret_name} is not allowed for host {target_host}"
-            ));
-        }
-        let secret_value = if let Some(cached) = cache.get(secret_name) {
-            cached.clone()
-        } else {
-            let resolved = resolve_extension_secret(extension_name, decl, credentials).await?;
-            if !resolved.is_empty() && !redacted.iter().any(|existing| existing == &resolved) {
-                redacted.push(resolved.clone());
-            }
-            cache.insert(secret_name.to_owned(), resolved.clone());
-            resolved
-        };
-        result.push_str(&secret_value);
-        substituted = true;
-        rest = &after_prefix[end + 2..];
-    }
-    result.push_str(rest);
-    Ok((result, substituted))
-}
-
-async fn resolve_extension_secret(
-    extension_name: &str,
-    decl: &SecretDecl,
-    credentials: Option<&CredentialStore>,
-) -> Result<String, String> {
-    let store_provider = extension_secret_provider_id(extension_name);
-    if let Some(store) = credentials
-        && let Ok(Some(Credential::ApiKey { api_key })) =
-            store.get(&store_provider, &decl.name).await
-    {
-        return Ok(api_key.expose().to_owned());
-    }
-    let env_name = decl
-        .env_var
-        .clone()
-        .unwrap_or_else(|| default_secret_env_var(extension_name, &decl.name));
-    if let Ok(value) = std::env::var(&env_name)
-        && !value.is_empty()
-    {
-        return Ok(value);
-    }
-    Err(format!(
-        "secret {} for extension {extension_name} is not configured (set in auth store or {env_name})",
-        decl.name
-    ))
-}
-
-pub fn extension_secret_provider_id(extension_name: &str) -> String {
-    format!("ext:{extension_name}")
-}
-
-pub fn default_secret_env_var(extension_name: &str, secret_name: &str) -> String {
-    format!(
-        "LH_SECRET_{}_{}",
-        extension_name.to_ascii_uppercase().replace('-', "_"),
-        secret_name.to_ascii_uppercase().replace('-', "_")
-    )
-}
-
-fn host_matches_allowlist(target_host: &str, allowed: &[String]) -> bool {
-    let target = target_host.to_ascii_lowercase();
-    allowed.iter().any(|pattern| {
-        let pattern = pattern.to_ascii_lowercase();
-        if let Some(suffix) = pattern.strip_prefix("*.") {
-            target == suffix || target.ends_with(&format!(".{suffix}"))
-        } else {
-            target == pattern
-        }
-    })
-}
-
-fn redact(text: &str, secrets: &[String]) -> String {
-    let mut output = text.to_owned();
-    for secret in secrets {
-        if !secret.is_empty() {
-            output = output.replace(secret, "<redacted>");
-        }
-    }
-    output
 }

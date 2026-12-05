@@ -93,7 +93,7 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
 
     let mut transcript = String::new();
     let startup_start = Instant::now();
-    let (startup_text, ready) = pty.read_until_text(">", Duration::from_secs(30));
+    let (startup_text, ready) = pty.read_until_text("▶", Duration::from_secs(30));
     let startup = startup_start.elapsed();
     transcript.push_str(&startup_text);
     if !ready {

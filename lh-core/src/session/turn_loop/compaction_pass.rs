@@ -1,10 +1,9 @@
 use crate::{
     compaction::{
-        CompactionSummaryPayload, CompactionError, encode_summary, estimate_entries,
-        reported_context_tokens, select_cut, should_compact, summarize, summarize_input,
-        tail_budget, validate_checkpoint,
+        CompactionError, CompactionSummaryPayload, encode_summary, estimate_entries, summarize,
+        summarize_input, validate_checkpoint,
     },
-    entry_tree::{EntryKind, EntryOrdinal, EntryTreeError},
+    entry_tree::{EntryKind, EntryOrdinal},
     provider::{estimate_request_tokens, estimate_text_tokens},
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent},
@@ -12,10 +11,11 @@ use crate::{
 };
 
 use super::{
+    compaction_plan::{plan_cut, reported_tokens_from_entries},
     context::ContextReason,
     engine::SessionEngine,
     error::TurnLoopError,
-    runner::{assemble_request, chain_entries},
+    request_assembly::{assemble_request_from_entries, chain_entries},
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,29 +49,26 @@ pub async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option<u64>) 
     }
 }
 
-pub async fn context_tokens(
+async fn resolve_context_tokens(
     engine: &SessionEngine,
     entries: &[crate::entry_tree::MessageEntry],
-    request: &crate::provider::ModelRequest,
 ) -> Result<u64, TurnLoopError> {
-    let last_summary = entries
-        .iter()
-        .rev()
-        .find(|entry| entry.kind == EntryKind::CompactionSummary)
-        .map(|entry| entry.ordinal);
-    if let Some(row) = engine
+    let last_turn = engine
         .usage
         .last_turn()
         .await
         .map_err(TurnLoopError::Session)?
-        && let (Some(usage), Some(leaf)) = (row.usage, row.leaf)
-        && last_summary.is_none_or(|summary| leaf >= summary)
-        && let Some(position) = entries.iter().position(|entry| entry.ordinal == leaf)
-    {
-        let trailing = estimate_entries(&entries[position + 1..]);
-        return Ok(reported_context_tokens(usage) + trailing);
+        .and_then(|row| row.usage.zip(row.leaf));
+    if let Some(tokens) = reported_tokens_from_entries(entries, last_turn) {
+        return Ok(tokens);
     }
-    Ok(estimate_request_tokens(request))
+    let plan = engine
+        .plan
+        .entries()
+        .await
+        .map_err(TurnLoopError::SessionPlan)?;
+    let request = assemble_request_from_entries(engine, entries, &plan).await?;
+    Ok(estimate_request_tokens(&request))
 }
 
 pub async fn run_pass(
@@ -81,49 +78,22 @@ pub async fn run_pass(
     trigger: Trigger,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<CompactionOutcome, TurnLoopError> {
-    let instructions = match &trigger {
+    let is_auto = matches!(trigger, Trigger::Auto);
+    let instructions = match trigger {
         Trigger::Auto => None,
-        Trigger::Manual(instructions) => instructions.clone(),
+        Trigger::Manual(instructions) => instructions,
     };
-    let entries = chain_entries(&engine.entry_tree, leaf, start).await?;
+    let entries = chain_entries(engine, leaf, start).await?;
     if entries.is_empty() {
         return Ok(CompactionOutcome::NothingToCompact);
     }
-    let plan = engine
-        .plan
-        .entries()
-        .await
-        .map_err(TurnLoopError::SessionPlan)?;
-    let request = assemble_request(engine, leaf, start, &plan).await?;
     let (window, output_limit) = model_window(engine).await;
-    let tokens = context_tokens(engine, &entries, &request).await?;
-    if matches!(trigger, Trigger::Auto) && !should_compact(tokens, window, output_limit) {
-        return Ok(CompactionOutcome::NothingToCompact);
-    }
-    let budget = match trigger {
-        Trigger::Auto => tail_budget(window.unwrap_or(tokens)),
-        Trigger::Manual(_) => {
-            tail_budget(window.unwrap_or(tokens)).min(estimate_entries(&entries) / 2)
-        }
-    };
-    let Some(cut) = select_cut(&entries, budget) else {
+    let tokens = resolve_context_tokens(engine, &entries).await?;
+    let Some(planned) = plan_cut(&entries, tokens, window, output_limit, is_auto) else {
         return Ok(CompactionOutcome::NothingToCompact);
     };
-    let keep_index = entries
-        .iter()
-        .position(|entry| entry.ordinal == cut.keep_from)
-        .ok_or(TurnLoopError::EntryTree(
-            EntryTreeError::InvalidTranscript {
-                ordinal: cut.keep_from,
-            },
-        ))?;
-    let span = &entries[..keep_index];
-    let kept = &entries[keep_index..];
-    let previous_summary = span
-        .iter()
-        .rev()
-        .find(|entry| entry.kind == EntryKind::CompactionSummary)
-        .map(|entry| entry.ordinal.0);
+    let span = &entries[..planned.keep_index];
+    let kept = &entries[planned.keep_index..];
     let model = engine
         .model
         .read()
@@ -134,10 +104,10 @@ pub async fn run_pass(
     let call = summarize(
         engine.provider.as_ref(),
         &model,
-        engine.thinking,
+        engine.thinking_value(),
         &input,
         instructions.as_deref(),
-        std::sync::Arc::clone(&engine.interrupt_state),
+        engine.interrupt_signal.token(),
         now,
     )
     .await;
@@ -242,8 +212,8 @@ pub async fn run_pass(
     let payload = CompactionSummaryPayload {
         summary: call.text,
         covered_start: entries[0].ordinal.0,
-        covered_end: cut.summarize_through.0,
-        previous_summary,
+        covered_end: planned.summarize_through.0,
+        previous_summary: planned.previous_summary,
     };
     let payload_text =
         encode_summary(&payload).map_err(|source| TurnLoopError::PayloadEncode { source })?;
@@ -269,6 +239,7 @@ pub async fn run_pass(
         .start(summary_entry.ordinal, ContextReason::Compaction, now())
         .await
         .map_err(TurnLoopError::LiveContext)?;
+    engine.context_cache.invalidate_branch();
     engine.events.emit(SessionEvent::CompactionCompleted {
         ordinal: summary_entry.ordinal,
     });

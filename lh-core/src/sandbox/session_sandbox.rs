@@ -56,11 +56,12 @@ impl SessionSandbox {
         grants: Arc<dyn AccessGrants>,
     ) -> Self {
         let user = std::env::var("USER").unwrap_or_else(|_| "user".to_owned());
+        let (uid, gid) = super::host_ids::current_uid_gid();
         let identity = GuestIdentity {
             home: format!("/home/{user}"),
             user,
-            uid: host_id("-u").unwrap_or(1000),
-            gid: host_id("-g").unwrap_or(1000),
+            uid,
+            gid,
         };
         Self {
             workspace_root,
@@ -254,7 +255,8 @@ impl SessionSandbox {
 
     pub async fn invalidate(&self) {
         let mut state = self.state.lock().await;
-        if state.take().is_some() {
+        if let Some(current) = state.take() {
+            let _ = current.sandbox.destroy().await;
             self.debug_log.record(
                 current_timestamp(),
                 DebugEventKind::SandboxLifecycle {
@@ -345,14 +347,6 @@ fn sandbox_name(session_id: &str) -> String {
         name.pop();
     }
     name
-}
-
-fn host_id(flag: &str) -> Option<u32> {
-    let output = std::process::Command::new("id").arg(flag).output().ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim().parse().ok())?
 }
 
 async fn build_sandbox(name: &str, config: &GuestConfig) -> Result<Sandbox, SandboxError> {

@@ -6,7 +6,7 @@ use crate::store::TimestampMs;
 #[derive(Debug, toasty::Embed, Clone, Copy, PartialEq, Eq)]
 pub(super) enum GrantKindRow {
     Command,
-    #[column(variant = "path")]
+    #[column(variant = "path-read")]
     PathScope,
     #[column(variant = "path-write")]
     PathWrite,

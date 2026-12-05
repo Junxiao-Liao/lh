@@ -2,82 +2,18 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
-use unicode_width::UnicodeWidthChar;
 
-use super::rendered_line::RenderedLine;
 use crate::{
     theme::Theme,
     ui::glyphs::{CONTENT_GUTTER, HAIRLINE},
 };
 
-pub fn char_display_width(character: char) -> usize {
-    if character == '\t' {
-        4
-    } else {
-        character.width().unwrap_or(0)
-    }
-}
+pub use crate::ui::text::{char_display_width, display_width, wrap_line, wrap_with_joins};
 
-pub fn display_width(text: &str) -> usize {
-    text.chars().map(char_display_width).sum()
-}
-
-pub fn wrap_line(text: &str, width: usize) -> Vec<String> {
-    wrap_with_joins(text, width)
-        .into_iter()
-        .map(|(segment, _)| segment)
-        .collect()
-}
-
-pub fn wrap_with_joins(text: &str, width: usize) -> Vec<(String, Option<&'static str>)> {
-    if width == 0 {
-        return vec![(String::new(), None)];
-    }
-    let mut lines: Vec<(String, Option<&'static str>)> = Vec::new();
-    let mut current = String::new();
-    let mut current_width = 0usize;
-    let mut last_space: Option<usize> = None;
-    let mut pending_join: Option<&'static str> = None;
-    for character in text.chars() {
-        if character == '\n' {
-            lines.push((std::mem::take(&mut current), pending_join));
-            current_width = 0;
-            last_space = None;
-            pending_join = None;
-            continue;
-        }
-        let char_w = char_display_width(character);
-        if current_width + char_w > width && !current.is_empty() {
-            if let Some(space) = last_space {
-                let remainder = current[space + 1..].to_owned();
-                current.truncate(space);
-                lines.push((std::mem::take(&mut current), pending_join));
-                pending_join = Some(" ");
-                current = remainder;
-                current_width = display_width(&current);
-                last_space = current.rfind(' ');
-                while current_width + char_w > width && !current.is_empty() {
-                    lines.push((std::mem::take(&mut current), pending_join));
-                    pending_join = Some("");
-                    current_width = 0;
-                    last_space = None;
-                }
-            } else {
-                lines.push((std::mem::take(&mut current), pending_join));
-                pending_join = Some("");
-                current_width = 0;
-                last_space = None;
-            }
-        }
-        if character == ' ' {
-            last_space = Some(current.len());
-        }
-        current.push(character);
-        current_width += char_w;
-    }
-    lines.push((current, pending_join));
-    lines
-}
+use super::{
+    rendered_line::RenderedLine,
+    table::{is_table_row, is_table_start, render_table},
+};
 
 pub fn markdown_lines(text: &str, width: usize) -> Vec<String> {
     let theme = crate::theme::default_theme();
@@ -188,7 +124,9 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
                 } else {
                     segment.clone()
                 };
-                out.push(render_inline_line(&segment, &source, "", style, 0, join, theme));
+                out.push(render_inline_line(
+                    &segment, &source, "", style, 0, join, theme,
+                ));
                 heading_line_count += 1;
             }
             if level == 1 && heading_line_count > 0 {
@@ -204,15 +142,17 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
             continue;
         }
 
-        if let Some(quote_rest) = trimmed.strip_prefix("> ").or_else(|| {
-            if trimmed == ">" { Some("") } else { None }
-        }) {
+        if let Some(quote_rest) = trimmed
+            .strip_prefix("> ")
+            .or_else(|| if trimmed == ">" { Some("") } else { None })
+        {
             let quote_style = Style::default()
                 .fg(theme.text_muted)
                 .add_modifier(Modifier::ITALIC);
-            for (pos, (segment, join)) in wrap_with_joins(quote_rest, width.saturating_sub(2).max(1))
-                .into_iter()
-                .enumerate()
+            for (pos, (segment, join)) in
+                wrap_with_joins(quote_rest, width.saturating_sub(2).max(1))
+                    .into_iter()
+                    .enumerate()
             {
                 let source = if pos == 0 {
                     format!("> {segment}")
@@ -251,13 +191,7 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
                     segment.clone()
                 };
                 out.push(render_inline_line(
-                    &segment,
-                    &source,
-                    prefix,
-                    base,
-                    gutter,
-                    join,
-                    theme,
+                    &segment, &source, prefix, base, gutter, join, theme,
                 ));
             }
             index += 1;
@@ -266,7 +200,9 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
 
         let base = Style::default().fg(theme.text);
         for (segment, join) in wrap_with_joins(raw, width) {
-            out.push(render_inline_line(&segment, &segment, "", base, 0, join, theme));
+            out.push(render_inline_line(
+                &segment, &segment, "", base, 0, join, theme,
+            ));
         }
         index += 1;
     }
@@ -278,7 +214,7 @@ fn render_code_fence_top(raw: &str, lang: &str, width: usize, theme: &Theme) -> 
     let mut spans = vec![Span::styled("╭", border)];
     let mut used = 1usize;
     if !lang.is_empty() && width > 6 {
-        let tag = format!("─ {} ", lang);
+        let tag = format!("─ {lang} ");
         let fitted = if display_width(&tag) > width.saturating_sub(2) {
             let mut clipped = String::new();
             let mut tag_width = 0usize;
@@ -360,168 +296,7 @@ fn parse_list_item(raw: &str) -> Option<(&str, &str, &str)> {
     None
 }
 
-fn is_table_row(line: &str) -> bool {
-    let trimmed = line.trim();
-    trimmed.contains('|') && trimmed.split('|').count() >= 3
-}
-
-fn is_table_separator(line: &str) -> bool {
-    let trimmed = line.trim().trim_matches('|');
-    if trimmed.is_empty() {
-        return false;
-    }
-    trimmed.split('|').all(|cell| {
-        let c = cell.trim();
-        !c.is_empty() && c.bytes().all(|b| matches!(b, b'-' | b':' | b' ')) && c.contains('-')
-    })
-}
-
-fn is_table_start(lines: &[&str], index: usize) -> bool {
-    index + 1 < lines.len() && is_table_row(lines[index]) && is_table_separator(lines[index + 1])
-}
-
-fn split_table_cells(row: &str) -> Vec<String> {
-    let trimmed = row.trim();
-    let inner = trimmed.strip_prefix('|').unwrap_or(trimmed);
-    let inner = inner.strip_suffix('|').unwrap_or(inner);
-    inner
-        .split('|')
-        .map(|cell| cell.trim().to_owned())
-        .collect()
-}
-
-fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<RenderedLine> {
-    let parsed: Vec<Vec<String>> = rows.iter().map(|row| split_table_cells(row)).collect();
-    let col_count = parsed.iter().map(Vec::len).max().unwrap_or(0);
-    if col_count == 0 {
-        return Vec::new();
-    }
-    let mut col_widths = vec![3usize; col_count];
-    for (row_idx, cells) in parsed.iter().enumerate() {
-        if row_idx == 1 {
-            continue;
-        }
-        for (col, cell) in cells.iter().enumerate() {
-            col_widths[col] = col_widths[col].max(display_width(cell));
-        }
-    }
-    let borders_total = col_count * 3 + 1;
-    let avail = width.saturating_sub(borders_total).max(col_count * 3);
-    let sum_widths: usize = col_widths.iter().sum();
-    if sum_widths > avail {
-        for w in &mut col_widths {
-            *w = ((*w * avail) / sum_widths).max(3);
-        }
-    }
-
-    let mut out = Vec::new();
-    let border_for = |left: &str, middle: &str, right: &str| {
-        let mut border = String::new();
-        for (col, w) in col_widths.iter().enumerate() {
-            border.push_str(if col == 0 { left } else { middle });
-            border.push_str(&HAIRLINE.repeat(*w + 2));
-        }
-        border.push_str(right);
-        border
-    };
-    out.push(RenderedLine::plain(
-        Line::from(Span::styled(
-            border_for("╭", "┬", "╮"),
-            Style::default().fg(theme.border),
-        )),
-        String::new(),
-        0,
-        None,
-    ));
-    for (row_idx, raw) in rows.iter().enumerate() {
-        if row_idx == 1 {
-            let mut sep = String::new();
-            for (col, w) in col_widths.iter().enumerate() {
-                sep.push_str(if col == 0 { "├─" } else { "─┼─" });
-                sep.push_str(&"─".repeat(*w));
-            }
-            sep.push_str("─┤");
-            out.push(RenderedLine::plain(
-                Line::from(Span::styled(sep, Style::default().fg(theme.border))),
-                (*raw).to_owned(),
-                0,
-                None,
-            ));
-            continue;
-        }
-        let cells = &parsed[row_idx];
-        let cell_style = if row_idx == 0 {
-            Style::default()
-                .fg(theme.text_strong)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(theme.text)
-        };
-        let mut spans = Vec::new();
-        for (col, w) in col_widths.iter().enumerate() {
-            spans.push(Span::styled(
-                if col == 0 { "│ " } else { " │ " },
-                Style::default().fg(theme.border),
-            ));
-            let cell = cells.get(col).map(String::as_str).unwrap_or("");
-            spans.extend(fit_inline_cell(cell, *w, cell_style, theme));
-        }
-        spans.push(Span::styled(" │", Style::default().fg(theme.border)));
-        out.push(RenderedLine::plain(
-            Line::from(spans),
-            (*raw).to_owned(),
-            0,
-            None,
-        ));
-    }
-    out.push(RenderedLine::plain(
-        Line::from(Span::styled(
-            border_for("╰", "┴", "╯"),
-            Style::default().fg(theme.border),
-        )),
-        String::new(),
-        0,
-        None,
-    ));
-    out
-}
-
-fn fit_inline_cell(text: &str, width: usize, base: Style, theme: &Theme) -> Vec<Span<'static>> {
-    let rendered = render_inline_line(text, text, "", base, 0, None, theme);
-    let mut spans = Vec::new();
-    let mut used = 0usize;
-    for span in rendered.line.spans {
-        if used >= width {
-            break;
-        }
-        let remaining = width - used;
-        let content = span.content.as_ref();
-        if display_width(content) <= remaining {
-            used += display_width(content);
-            spans.push(span);
-        } else {
-            let mut clipped = String::new();
-            let mut clipped_width = 0usize;
-            for ch in content.chars() {
-                let ch_width = char_display_width(ch);
-                if clipped_width + ch_width > remaining.saturating_sub(1) {
-                    break;
-                }
-                clipped.push(ch);
-                clipped_width += ch_width;
-            }
-            clipped.push('…');
-            used += display_width(&clipped);
-            spans.push(Span::styled(clipped, span.style));
-        }
-    }
-    if used < width {
-        spans.push(Span::raw(" ".repeat(width - used)));
-    }
-    spans
-}
-
-fn render_inline_line(
+pub(super) fn render_inline_line(
     display_src: &str,
     full_source: &str,
     prefix: &str,
@@ -541,9 +316,7 @@ fn render_inline_line(
         spans.push(Span::styled(prefix.to_owned(), prefix_style));
         col_map.resize(gutter_cols, 0);
     }
-    let source_offset = full_source
-        .len()
-        .saturating_sub(display_src.len());
+    let source_offset = full_source.len().saturating_sub(display_src.len());
     let mut pos = 0usize;
     let bytes = display_src.as_bytes();
     while pos < display_src.len() {
@@ -554,7 +327,13 @@ fn render_inline_line(
             let style = Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD);
-            push_mapped_span(&mut spans, &mut col_map, content, style, source_offset + pos + 1);
+            push_mapped_span(
+                &mut spans,
+                &mut col_map,
+                content,
+                style,
+                source_offset + pos + 1,
+            );
             pos += end_rel + 2;
             continue;
         }
@@ -599,7 +378,13 @@ fn render_inline_line(
             let style = Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::UNDERLINED);
-            push_mapped_span(&mut spans, &mut col_map, label, style, source_offset + pos + 1);
+            push_mapped_span(
+                &mut spans,
+                &mut col_map,
+                label,
+                style,
+                source_offset + pos + 1,
+            );
             let url_text = format!(" ({url})");
             push_mapped_span(
                 &mut spans,
