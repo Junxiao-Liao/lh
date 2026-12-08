@@ -5,7 +5,7 @@ use lh_cli::{
     cli::{CliCommand, HelpTopic, ResumeTarget, error_help_topic, format_help, parse_args},
     exec,
     ext::{run_cli_command, try_run_sync_cli_command},
-    login, paths, startup, terminal, update,
+    login, paths, sandbox_setup, startup, terminal, update,
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
 use tokio::sync::mpsc;
@@ -55,6 +55,16 @@ fn main() {
         CliCommand::Acp => {
             let code = run_acp();
             std::process::exit(code);
+        }
+        CliCommand::SandboxSetup { image } => {
+            let home = paths::home();
+            match sandbox_setup::run_sandbox_setup(image.as_deref(), &home) {
+                Ok(output) => println!("{output}"),
+                Err(error) => {
+                    eprintln!("lh: {error}");
+                    std::process::exit(1);
+                }
+            }
         }
         CliCommand::Install { .. }
         | CliCommand::List

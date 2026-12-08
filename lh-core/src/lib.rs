@@ -90,7 +90,10 @@ pub use research::{
     SourceStatus, StructuredReport, VerificationReport,
 };
 #[cfg(feature = "sandbox")]
-pub use sandbox::AccessRange;
+pub use sandbox::{
+    AccessRange, SandboxError, SandboxSetupReport, keys::DEFAULT_IMAGE as DEFAULT_SANDBOX_IMAGE,
+    keys::SandboxImageKey, kvm_accessible, setup_sandbox,
+};
 pub use session::{
     EntryPayload, KindTotals, ReadOnlySession, SessionError, SessionListing, SessionMetadata,
     SessionOwnership, UsageTotals, decode_entry,

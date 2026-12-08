@@ -25,12 +25,10 @@ pub(super) fn coverage(
         },
         ApprovalMode::Auto => Coverage::ConsultGrants,
         ApprovalMode::MoreAuto => match action {
-            Action::Command(_) | Action::PathWrite(_)
-                if action.location() == ExecutionLocation::Sandbox
-                    && !harness_state_write =>
-            {
+            Action::Command(_) if action.location() == ExecutionLocation::Sandbox => {
                 Coverage::RunUnreviewed
             }
+            Action::PathWrite(_) if !harness_state_write => Coverage::RunUnreviewed,
             _ => Coverage::ConsultGrants,
         },
     }

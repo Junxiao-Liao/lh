@@ -10,7 +10,7 @@ use crate::{
     store::TimestampMs,
     tools::{
         EffectOutcome, ExecutionLocation, ExecutionOutcome, Termination, ToolCallContext,
-        ToolResult, tool_call_payload, tool_result_payload,
+        ToolResult, interrupted_tool_result, tool_call_payload, tool_result_payload,
     },
 };
 
@@ -348,26 +348,54 @@ async fn execute_tool_batch(
                 tool_name: call.tool_name.clone(),
             },
         );
-        let mut result = if let Some(reason) =
-            hooks::before_tool_call(engine, &call.tool_name, &call.arguments).await
-        {
-            hook_denied_result(&call, &reason)
-        } else {
-            let progress = ToolProgress::new(Arc::clone(&engine.events), call.call_id.clone());
-            let context = ToolCallContext {
-                call_entry: entry.ordinal,
-                now: now(),
-                interrupt: engine.interrupt_signal.flag(),
-                approval: engine.approval.approver(),
-                output: &engine.output_recorder,
-                progress,
+        let cancel = engine.interrupt_signal.token();
+        let mut result = {
+            let before_denial = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => {
+                    None
+                }
+                denial = hooks::before_tool_call(engine, &call.tool_name, &call.arguments) => {
+                    denial
+                }
             };
-            let result = engine.tools.execute(&call, &context).await;
-            hooks::after_tool_result(engine, &call.tool_name, &result).await;
-            if call.tool_name == "memory" {
-                engine.context_cache.invalidate_memory();
+            if cancel.is_cancelled() {
+                interrupted_tool_result(&call, engine.tools.execution_location(&call.tool_name))
+            } else if let Some(reason) = before_denial {
+                hook_denied_result(&call, &reason)
+            } else {
+                let progress = ToolProgress::new(Arc::clone(&engine.events), call.call_id.clone());
+                let context = ToolCallContext {
+                    call_entry: entry.ordinal,
+                    now: now(),
+                    interrupt: engine.interrupt_signal.flag(),
+                    cancel: cancel.clone(),
+                    approval: engine.approval.approver(),
+                    output: &engine.output_recorder,
+                    progress,
+                };
+                let result = if call.tool_name == "bash" {
+                    engine.tools.execute(&call, &context).await
+                } else {
+                    tokio::select! {
+                        biased;
+                        _ = cancel.cancelled() => {
+                            interrupted_tool_result(
+                                &call,
+                                engine.tools.execution_location(&call.tool_name),
+                            )
+                        }
+                        result = engine.tools.execute(&call, &context) => result,
+                    }
+                };
+                if !matches!(result.termination, Some(Termination::Interrupted)) {
+                    hooks::after_tool_result(engine, &call.tool_name, &result).await;
+                    if call.tool_name == "memory" {
+                        engine.context_cache.invalidate_memory();
+                    }
+                }
+                result
             }
-            result
         };
         for notice in engine.approval.drain_notices() {
             result.bounded_output = Some(match result.bounded_output.take() {

@@ -74,7 +74,6 @@ pub fn guest_config(
     settings: &SandboxSettings,
     workspace_root: &Path,
     granted_paths: &[PathBuf],
-    harness_write: bool,
     egress_grants: &[String],
     identity: &GuestIdentity,
 ) -> GuestConfig {
@@ -87,7 +86,6 @@ pub fn guest_config(
         mounts: plan(
             workspace_root,
             granted_paths,
-            harness_write,
             settings.memory_mb,
             identity.clone(),
         ),

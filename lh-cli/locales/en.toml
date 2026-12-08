@@ -379,6 +379,8 @@
 "help.unbound" = "(unbound)"
 "help.warnings" = "keymap warnings"
 "app.interrupted" = "turn interrupted; the session can resume"
+"app.interrupting" = "interrupting..."
+"app.interrupting_ctrl_c" = "interrupting... (press Ctrl+C again to quit)"
 "app.rewound" = "conversation rewound; files are unchanged"
 "app.nothing_to_copy" = "nothing to copy"
 "app.no_session" = "no active session"
@@ -444,6 +446,7 @@ Usage:
   lh login [<provider>]                            Sign in to a model provider in the terminal
   lh exec [options] [<prompt>]                     Run one prompt headlessly without the TUI
   lh acp [--login [<provider>]]                    Run the Agent Client Protocol server over stdio (or terminal login)
+  lh sandbox setup [--image <ref>]                 Install the microVM sandbox runtime and cache the guest image (bundled)
   lh update [--version <tag>] [--check]            Update lh to the latest (or specified) release for this variant
   lh uninstall [-y|--yes] [--remove-data]          Remove the lh binary (prompts whether to also remove user-space files)
   lh install <source|official[:name]> [-l|--local] Install an extension from official pack, git, or a local directory
@@ -462,6 +465,28 @@ Extension authoring:
   Official provider and web extensions auto-install on first run (`lh install official`). Ask lh inside the TUI to create or customize extensions and run `/reload` to activate changes live.
 
 Run `lh <command> --help` for detailed usage, options and examples."""
+"cli.sandbox_usage" = """
+lh sandbox - manage the Linux microVM sandbox runtime and cached guest image
+
+Usage:
+  lh sandbox setup [--image <ref>]   Install the microsandbox runtime and cache the guest image
+
+Options:
+  -h, --help  Show this help message
+
+Run `lh sandbox setup --help` for details."""
+"cli.sandbox_setup_usage" = """
+lh sandbox setup - install the microVM sandbox runtime and cache the guest image
+
+Usage:
+  lh sandbox setup [--image <ref>]
+
+Options:
+  --image <ref>  Guest OCI image reference to pull and cache (defaults to the built-in sandbox image)
+  -h, --help     Show this help message
+
+Behavior:
+  On bundled Linux builds, installs the microsandbox runtime into ~/.local/share/lh/cache/sandbox (retrying transient download errors) and pulls the guest image with live progress so the first sandboxed shell command does not stall on downloads. On slim builds, reports that the binary runs directly on the host."""
 "cli.update_usage" = """
 lh update - update lh in place for the installed release variant
 
@@ -474,7 +499,7 @@ Options:
   -h, --help       Show this help message
 
 Behavior:
-  Downloads the release archive matching this binary's compiled variant (bundled or slim) and platform, verifies its SHA256 digest against SHA256SUMS.txt, replaces the executable atomically, and refreshes unmodified official extensions (even when already up to date, unless --check is passed). Sessions, credentials, configuration, custom or locally edited extensions and the sandbox cache are preserved; a failed download or checksum mismatch leaves the current binary untouched without switching variants."""
+  Downloads the release archive matching this binary's compiled variant (bundled or slim) and platform, verifies its SHA256 digest against SHA256SUMS.txt, replaces the executable atomically, refreshes unmodified official extensions, and on bundled Linux builds ensures the microVM sandbox runtime and default image are installed (even when already up to date, unless --check is passed). Sessions, credentials, configuration, custom or locally edited extensions and the sandbox cache are preserved; a failed download or checksum mismatch leaves the current binary untouched without switching variants."""
 "cli.uninstall_usage" = """
 lh uninstall - remove the installed lh binary (and optionally user-space files)
 

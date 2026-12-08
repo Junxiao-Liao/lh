@@ -374,6 +374,7 @@ _version = 1
 "sandbox.invalid_count" = "invalid sandbox size %{value}: expected at least 64 mebibytes"
 "sandbox.runtime_unavailable" = "the sandbox runtime is unavailable: %{detail}"
 "sandbox.boot_failed" = "the sandbox guest failed to start: %{detail}"
+"sandbox.interrupted" = "sandbox startup was interrupted"
 
 "agents.operation.record_child" = "record child run"
 "agents.operation.read_child" = "read child run"

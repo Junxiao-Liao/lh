@@ -1,0 +1,105 @@
+use std::{path::Path, time::Duration};
+
+use microsandbox::{Image, Sandbox};
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    error::SandboxError,
+    runtime::{ensure_backend, runtime_already_installed},
+    session_sandbox::create_with_cancellation,
+};
+
+const IMAGE_PULL_ATTEMPTS: usize = 2;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SandboxSetupReport {
+    pub runtime_installed_now: bool,
+    pub image: String,
+    pub image_pulled_now: bool,
+    pub kvm_available: bool,
+}
+
+pub fn kvm_accessible() -> bool {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/kvm")
+        .is_ok()
+}
+
+pub async fn setup_sandbox(
+    cache_dir: &Path,
+    image: &str,
+    cancel: &CancellationToken,
+    on_progress: &(dyn Fn(&str) + Send + Sync),
+) -> Result<SandboxSetupReport, SandboxError> {
+    if cancel.is_cancelled() {
+        return Err(SandboxError::Interrupted);
+    }
+    let kvm_available = kvm_accessible();
+    let had_runtime = runtime_already_installed(cache_dir).await;
+    ensure_backend(cache_dir, cancel, on_progress).await?;
+    let runtime_installed_now = !had_runtime;
+
+    if Image::get(image).await.is_ok() {
+        return Ok(SandboxSetupReport {
+            runtime_installed_now,
+            image: image.to_owned(),
+            image_pulled_now: false,
+            kvm_available,
+        });
+    }
+
+    for attempt in 1..=IMAGE_PULL_ATTEMPTS {
+        if cancel.is_cancelled() {
+            return Err(SandboxError::Interrupted);
+        }
+        if attempt > 1 {
+            on_progress(&format!(
+                "retrying sandbox image pull ({attempt}/{IMAGE_PULL_ATTEMPTS})..."
+            ));
+        }
+        let builder = Sandbox::builder("lh-setup-warmup")
+            .image(image)
+            .cpus(1)
+            .memory(256)
+            .root_disk(1024)
+            .ephemeral(true)
+            .replace();
+        match create_with_cancellation(builder, cancel, on_progress).await {
+            Ok(sandbox) => {
+                let _ = sandbox.destroy().await;
+                return Ok(SandboxSetupReport {
+                    runtime_installed_now,
+                    image: image.to_owned(),
+                    image_pulled_now: true,
+                    kvm_available,
+                });
+            }
+            Err(SandboxError::Interrupted) => return Err(SandboxError::Interrupted),
+            Err(error) => {
+                if Image::get(image).await.is_ok() {
+                    return Ok(SandboxSetupReport {
+                        runtime_installed_now,
+                        image: image.to_owned(),
+                        image_pulled_now: true,
+                        kvm_available,
+                    });
+                }
+                if attempt < IMAGE_PULL_ATTEMPTS {
+                    tokio::select! {
+                        biased;
+                        _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
+                        _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    }
+                    continue;
+                }
+                return Err(error);
+            }
+        }
+    }
+
+    Err(SandboxError::BootFailed {
+        detail: "sandbox image pull failed".to_owned(),
+    })
+}

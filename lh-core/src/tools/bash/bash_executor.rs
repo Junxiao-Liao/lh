@@ -8,6 +8,7 @@ use std::{
 };
 
 use tokio::sync::oneshot;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     entry_tree::EntryOrdinal,
@@ -33,6 +34,7 @@ pub struct OwnedBashRequest {
     pub working_directory: PathBuf,
     pub timeout: Option<Duration>,
     pub interrupt: Arc<AtomicBool>,
+    pub cancel: CancellationToken,
     pub spool_path: PathBuf,
     pub limits: OutputLimits,
     pub environment: CommandEnvironment,
@@ -142,6 +144,7 @@ impl BashExecutor for HostBashExecutor {
             working_directory,
             timeout,
             interrupt,
+            cancel: _,
             spool_path,
             limits,
             environment,

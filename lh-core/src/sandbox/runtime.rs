@@ -1,18 +1,28 @@
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use microsandbox::{
     LocalBackend, Sandbox,
     backend::set_default_backend,
     sandbox::SandboxStatus,
-    setup::{InstallOptions, ensure_runtime},
+    setup::{InstallOptions, ensure_runtime, is_runtime_installed},
 };
 use tokio::sync::OnceCell;
+use tokio_util::sync::CancellationToken;
 
 use super::error::SandboxError;
 
 static INIT: OnceCell<()> = OnceCell::const_new();
 
-pub async fn ensure_backend(cache_dir: &Path) -> Result<(), SandboxError> {
+const RUNTIME_INSTALL_ATTEMPTS: usize = 3;
+
+pub async fn ensure_backend(
+    cache_dir: &Path,
+    cancel: &CancellationToken,
+    on_progress: &(dyn Fn(&str) + Send + Sync),
+) -> Result<(), SandboxError> {
+    if cancel.is_cancelled() {
+        return Err(SandboxError::Interrupted);
+    }
     INIT.get_or_try_init(|| async {
         let backend = LocalBackend::builder()
             .home(cache_dir)
@@ -21,17 +31,71 @@ pub async fn ensure_backend(cache_dir: &Path) -> Result<(), SandboxError> {
             .map_err(|error| SandboxError::RuntimeUnavailable {
                 detail: error.to_string(),
             })?;
-        ensure_runtime(backend.config(), InstallOptions::default())
-            .await
-            .map_err(|error| SandboxError::RuntimeUnavailable {
-                detail: error.to_string(),
-            })?;
+        install_runtime_with_retries(backend.config(), cancel, on_progress).await?;
         set_default_backend(backend);
-        cleanup_stopped_sandboxes().await;
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
+            _ = cleanup_stopped_sandboxes() => {}
+        }
         Ok::<(), SandboxError>(())
     })
     .await?;
     Ok(())
+}
+
+pub(super) async fn runtime_already_installed(cache_dir: &Path) -> bool {
+    match LocalBackend::builder().home(cache_dir).build().await {
+        Ok(backend) => is_runtime_installed(backend.config()),
+        Err(_) => false,
+    }
+}
+
+async fn install_runtime_with_retries(
+    config: &microsandbox::config::GlobalConfig,
+    cancel: &CancellationToken,
+    on_progress: &(dyn Fn(&str) + Send + Sync),
+) -> Result<(), SandboxError> {
+    if is_runtime_installed(config) {
+        return Ok(());
+    }
+    for attempt in 1..=RUNTIME_INSTALL_ATTEMPTS {
+        if cancel.is_cancelled() {
+            return Err(SandboxError::Interrupted);
+        }
+        if attempt == 1 {
+            on_progress("downloading sandbox runtime...");
+        } else {
+            on_progress(&format!(
+                "retrying sandbox runtime download ({attempt}/{RUNTIME_INSTALL_ATTEMPTS})..."
+            ));
+        }
+        let result = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
+            result = ensure_runtime(config, InstallOptions::default()) => result,
+        };
+        match result {
+            Ok(_) => return Ok(()),
+            Err(error) if attempt < RUNTIME_INSTALL_ATTEMPTS => {
+                let delay = Duration::from_secs(attempt as u64);
+                tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
+                    _ = tokio::time::sleep(delay) => {}
+                }
+                let _ = error;
+            }
+            Err(error) => {
+                return Err(SandboxError::RuntimeUnavailable {
+                    detail: error.to_string(),
+                });
+            }
+        }
+    }
+    Err(SandboxError::RuntimeUnavailable {
+        detail: "runtime installation failed".to_owned(),
+    })
 }
 
 async fn cleanup_stopped_sandboxes() {

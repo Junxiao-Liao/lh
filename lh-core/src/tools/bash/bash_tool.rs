@@ -126,10 +126,15 @@ impl BashTool {
             working_directory: self.workspace_root.clone(),
             location: self.registry.location(),
         });
-        let decision = context
-            .approval
-            .authorize(&action, context.call_entry, context.now)
-            .await;
+        let decision = tokio::select! {
+            biased;
+            _ = context.cancel.cancelled() => {
+                return crate::tools::interrupted_tool_result(call, self.registry.location());
+            }
+            decision = context.approval.authorize(&action, context.call_entry, context.now) => {
+                decision
+            }
+        };
         if let Decision::Denied { reason } = decision {
             return self.rejected_result(call, arguments.command.clone(), reason);
         }
@@ -140,7 +145,14 @@ impl BashTool {
             call_entry: context.call_entry,
             now: context.now,
         };
-        if let Some(reason) = self.registry.review(&review).await {
+        let review_denial = tokio::select! {
+            biased;
+            _ = context.cancel.cancelled() => {
+                return crate::tools::interrupted_tool_result(call, self.registry.location());
+            }
+            denial = self.registry.review(&review) => denial,
+        };
+        if let Some(reason) = review_denial {
             return self.rejected_result(call, arguments.command.clone(), reason);
         }
         let task_id = self.task_id(context);
@@ -156,6 +168,7 @@ impl BashTool {
             working_directory: self.workspace_root.clone(),
             timeout,
             interrupt: Arc::clone(&context.interrupt),
+            cancel: context.cancel.clone(),
             spool_path: PathBuf::new(),
             limits: DEFAULT_OUTPUT_LIMITS,
             environment: CommandEnvironment::Inherited,

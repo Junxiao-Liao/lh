@@ -50,6 +50,7 @@ pub fn parse_args(args: &[String]) -> Result<CliCommand, CliParseError> {
                     "login" => parse_login(rest),
                     "exec" => parse_exec(rest, explicit_extensions),
                     "acp" => parse_acp(rest),
+                    "sandbox" => parse_sandbox(rest),
                     "update" => parse_update(rest),
                     "uninstall" => parse_uninstall(rest),
                     "install" => parse_install(rest),
@@ -127,6 +128,11 @@ fn parse_help(args: &[String]) -> Result<CliCommand, CliParseError> {
         "remove" => Ok(CliCommand::Help(HelpTopic::Remove)),
         "exec" => Ok(CliCommand::Help(HelpTopic::Exec)),
         "acp" => Ok(CliCommand::Help(HelpTopic::Acp)),
+        "sandbox" => match args.get(1).map(String::as_str) {
+            None => Ok(CliCommand::Help(HelpTopic::Sandbox)),
+            Some("setup") => Ok(CliCommand::Help(HelpTopic::SandboxSetup)),
+            Some(other) => Err(CliParseError::UnknownSubcommand(other.to_owned())),
+        },
         "update" => Ok(CliCommand::Help(HelpTopic::Update)),
         "uninstall" => Ok(CliCommand::Help(HelpTopic::Uninstall)),
         "ext" => match args.get(1).map(String::as_str) {
@@ -283,6 +289,46 @@ fn parse_acp(args: &[String]) -> Result<CliCommand, CliParseError> {
     } else {
         Ok(CliCommand::Acp)
     }
+}
+
+fn parse_sandbox(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let Some(sub) = args.first().map(String::as_str) else {
+        return Ok(CliCommand::Help(HelpTopic::Sandbox));
+    };
+    match sub {
+        "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::Sandbox)),
+        "help" => match args.get(1).map(String::as_str) {
+            None => Ok(CliCommand::Help(HelpTopic::Sandbox)),
+            Some("setup") => Ok(CliCommand::Help(HelpTopic::SandboxSetup)),
+            Some(other) => Err(CliParseError::UnknownSubcommand(other.to_owned())),
+        },
+        "setup" => parse_sandbox_setup(&args[1..]),
+        other if other.starts_with('-') => Err(CliParseError::UnknownOption(other.to_owned())),
+        other => Err(CliParseError::UnknownSubcommand(other.to_owned())),
+    }
+}
+
+fn parse_sandbox_setup(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let mut image: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        match args[index].as_str() {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::SandboxSetup)),
+            "--image" => {
+                image = Some(take_option_value(args, index, "--image")?);
+                index += 2;
+            }
+            other if other.starts_with("--image=") => {
+                image = Some(split_inline_value(other)?);
+                index += 1;
+            }
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => return Err(CliParseError::UnexpectedArgument(other.to_owned())),
+        }
+    }
+    Ok(CliCommand::SandboxSetup { image })
 }
 
 fn parse_update(args: &[String]) -> Result<CliCommand, CliParseError> {

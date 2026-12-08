@@ -44,6 +44,7 @@ pub(super) async fn run_read(
         call_entry: ctx.call_entry,
         now: ctx.now,
         interrupt: Arc::clone(&ctx.interrupt),
+        cancel: tokio_util::sync::CancellationToken::new(),
         approval: ctx.approver,
         output: ctx.output,
         progress: ctx.progress.clone(),

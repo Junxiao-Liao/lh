@@ -12,7 +12,7 @@ futures-util = "0.3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 jsonschema = { version = "0.62.0", default-features = false }
 jsonwebtoken = "9"
-microsandbox = { version = "0.7.16", default-features = false, features = ["local", "net", "download-binaries"], optional = true }
+microsandbox = { version = "0.7.16", default-features = false, features = ["local", "net"], optional = true }
 mlua = { version = "0.12.2", features = ["lua54", "vendored", "async", "send"] }
 process-wrap = { version = "10", default-features = false, features = ["std", "process-group", "job-object", "creation-flags"] }
 rand = "0.9"

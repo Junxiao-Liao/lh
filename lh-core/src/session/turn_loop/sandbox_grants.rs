@@ -1,7 +1,6 @@
 use std::path::PathBuf;
 
 use crate::{
-    project_state::project_agents_directory,
     sandbox::AccessGrants,
     tools::{GrantKey, ProjectGrantStore, SessionGrants, StoredGrantScope},
 };
@@ -9,20 +8,11 @@ use crate::{
 pub struct SandboxGrantReader {
     session: SessionGrants,
     project: ProjectGrantStore,
-    workspace_root: PathBuf,
 }
 
 impl SandboxGrantReader {
-    pub fn new(
-        session: SessionGrants,
-        project: ProjectGrantStore,
-        workspace_root: PathBuf,
-    ) -> Self {
-        Self {
-            session,
-            project,
-            workspace_root,
-        }
+    pub fn new(session: SessionGrants, project: ProjectGrantStore) -> Self {
+        Self { session, project }
     }
 
     async fn records(&self) -> Vec<GrantKey> {
@@ -52,14 +42,6 @@ impl AccessGrants for SandboxGrantReader {
                 _ => None,
             })
             .collect()
-    }
-
-    async fn harness_write(&self) -> bool {
-        let agents = project_agents_directory(&self.workspace_root);
-        self.records().await.into_iter().any(|key| match key {
-            GrantKey::PathWrite { path } => path.starts_with(&agents),
-            _ => false,
-        })
     }
 
     async fn egress_hosts(&self) -> Vec<String> {

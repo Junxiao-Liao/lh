@@ -26,6 +26,8 @@ pub enum HelpTopic {
     ExtRevert,
     Exec,
     Acp,
+    Sandbox,
+    SandboxSetup,
     Update,
     Uninstall,
 }
@@ -54,6 +56,9 @@ pub enum CliCommand {
     Uninstall(UninstallOptions),
     Exec(ExecOptions),
     Acp,
+    SandboxSetup {
+        image: Option<String>,
+    },
     Install {
         source: String,
         scope: InstallScope,

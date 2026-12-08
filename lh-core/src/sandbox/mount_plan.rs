@@ -33,7 +33,6 @@ pub struct MountPlan {
 pub fn plan(
     workspace_root: &Path,
     granted_paths: &[PathBuf],
-    harness_write: bool,
     memory_mb: u32,
     identity: GuestIdentity,
 ) -> MountPlan {
@@ -47,7 +46,7 @@ pub fn plan(
         BindMount {
             host: agents.clone(),
             guest: agents,
-            read_only: !harness_write,
+            read_only: true,
         },
     ];
     let tmpfs = vec![

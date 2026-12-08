@@ -4,6 +4,7 @@ use std::{
 };
 
 use rust_i18n::t;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     entry_tree::EntryOrdinal,
@@ -15,7 +16,7 @@ use crate::{
 
 use super::{
     approval::Approver,
-    results::{EffectOutcome, ExecutionOutcome, OutputRecorder, ToolResult},
+    results::{EffectOutcome, ExecutionOutcome, OutputRecorder, Termination, ToolResult},
     strings::{LOST_RESULT, UNKNOWN_TOOL},
 };
 
@@ -69,6 +70,7 @@ pub struct ToolCallContext<'a> {
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
     pub interrupt: Arc<AtomicBool>,
+    pub cancel: CancellationToken,
     pub approval: Approver<'a>,
     pub output: &'a OutputRecorder,
     pub progress: ToolProgress,
@@ -120,6 +122,13 @@ impl ToolRegistry {
             .collect()
     }
 
+    pub fn execution_location(&self, tool_name: &str) -> ExecutionLocation {
+        self.tools
+            .get(tool_name)
+            .map(|tool| tool.execution_location())
+            .unwrap_or(ExecutionLocation::Host)
+    }
+
     pub async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
         match self.tools.get(call.tool_name.as_str()) {
             Some(tool) => tool.execute(call, context).await,
@@ -162,6 +171,29 @@ pub fn lost_tool_result(call: &ToolCall) -> ToolResult {
         termination: None,
         exit_code: None,
         bounded_output: Some(t!(LOST_RESULT).to_string()),
+        omission: None,
+        output_file: None,
+        output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
+        task: None,
+        child: None,
+    }
+}
+
+pub fn interrupted_tool_result(call: &ToolCall, location: ExecutionLocation) -> ToolResult {
+    ToolResult {
+        execution_location: location,
+        call_id: call.call_id.clone(),
+        tool_name: call.tool_name.clone(),
+        operation: call.arguments.clone(),
+        execution_outcome: ExecutionOutcome::Rejected,
+        effect_outcome: EffectOutcome::None,
+        termination: Some(Termination::Interrupted),
+        exit_code: None,
+        bounded_output: None,
         omission: None,
         output_file: None,
         output_unavailable: false,

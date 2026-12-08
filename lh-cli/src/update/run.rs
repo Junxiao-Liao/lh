@@ -57,7 +57,13 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         Some(tag) => format!("Checking release {tag}"),
         None => "Checking latest release".to_owned(),
     };
-    let total_stages = if options.check_only { 1 } else { 5 };
+    let total_stages = if options.check_only {
+        1
+    } else if cfg!(feature = "bundled") {
+        6
+    } else {
+        5
+    };
     eprintln!(
         "{}",
         cli_ui::format_stage(1, total_stages, &check_label, stderr_styled)
@@ -106,6 +112,12 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
                     output.push_str(&cli_ui::format_warn(&note, stdout_styled));
                 }
             }
+            if let Some(note) =
+                ensure_sandbox_after_update(&outcome.binary_path, stdout_styled, stderr_styled, None)
+            {
+                output.push('\n');
+                output.push_str(&note);
+            }
         }
         return Ok(output);
     }
@@ -144,7 +156,10 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
                         ),
                         None => format!("Downloading lh {target_tag} ({})", variant.as_str()),
                     };
-                    eprintln!("{}", cli_ui::format_stage(2, 5, &label, stderr_styled));
+                    eprintln!(
+                        "{}",
+                        cli_ui::format_stage(2, total_stages, &label, stderr_styled)
+                    );
                 }
                 if !stderr_is_tty {
                     return;
@@ -179,7 +194,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
 
     eprintln!(
         "{}",
-        cli_ui::format_stage(3, 5, "Verifying SHA-256 checksum", stderr_styled)
+        cli_ui::format_stage(3, total_stages, "Verifying SHA-256 checksum", stderr_styled)
     );
     if actual_sha256 != expected_sha256.to_ascii_lowercase() {
         let _ = std::fs::remove_file(&archive_path);
@@ -192,7 +207,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
 
     eprintln!(
         "{}",
-        cli_ui::format_stage(4, 5, "Replacing binary", stderr_styled)
+        cli_ui::format_stage(4, total_stages, "Replacing binary", stderr_styled)
     );
     let extract_result =
         extract_binary_to_file(&archive_path, target.format, target.binary_name, &staged_path);
@@ -205,7 +220,12 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
 
     eprintln!(
         "{}",
-        cli_ui::format_stage(5, 5, "Refreshing official extensions", stderr_styled)
+        cli_ui::format_stage(
+            5,
+            total_stages,
+            "Refreshing official extensions",
+            stderr_styled
+        )
     );
     let outcome = UpdateOutcome {
         current_tag,
@@ -238,7 +258,68 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
             ));
         }
     }
+    if let Some(note) = ensure_sandbox_after_update(
+        &binary_path,
+        stdout_styled,
+        stderr_styled,
+        Some((6, total_stages)),
+    ) {
+        output.push('\n');
+        output.push_str(&note);
+    }
     Ok(output)
+}
+
+#[cfg(feature = "bundled")]
+fn ensure_sandbox_after_update(
+    binary_path: &Path,
+    stdout_styled: bool,
+    stderr_styled: bool,
+    stage: Option<(usize, usize)>,
+) -> Option<String> {
+    if std::env::var("LH_SKIP_SANDBOX_SETUP").ok().as_deref() == Some("1") {
+        return None;
+    }
+    if let Some((step, total)) = stage {
+        eprintln!(
+            "{}",
+            cli_ui::format_stage(
+                step,
+                total,
+                "Ensuring microVM sandbox runtime and default image",
+                stderr_styled
+            )
+        );
+    }
+    let mut command = std::process::Command::new(binary_path);
+    command
+        .args(["sandbox", "setup"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::inherit());
+    if !stdout_styled {
+        command.env("NO_COLOR", "1");
+    }
+    match command.output() {
+        Ok(result) if result.status.success() => {
+            let text = String::from_utf8_lossy(&result.stdout);
+            let trimmed = text.trim();
+            (!trimmed.is_empty()).then(|| trimmed.to_owned())
+        }
+        Ok(_) | Err(_) => Some(cli_ui::format_warn(
+            "sandbox setup skipped (run `lh sandbox setup` to retry)",
+            stdout_styled,
+        )),
+    }
+}
+
+#[cfg(not(feature = "bundled"))]
+fn ensure_sandbox_after_update(
+    _binary_path: &Path,
+    _stdout_styled: bool,
+    _stderr_styled: bool,
+    _stage: Option<(usize, usize)>,
+) -> Option<String> {
+    None
 }
 
 pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, UpdateError> {

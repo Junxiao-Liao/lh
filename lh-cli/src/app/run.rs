@@ -159,7 +159,8 @@ pub async fn run<B: Backend>(
         }
     }
     for bridge in handles.bridges.values() {
-        bridge.close().await;
+        bridge.interrupt();
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(3), bridge.close()).await;
     }
     Ok(())
 }

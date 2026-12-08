@@ -5,6 +5,7 @@ use std::{
 
 use microsandbox::{NetworkPolicy, Sandbox};
 use tokio::sync::Mutex;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     configuration::SharedConfiguration,
@@ -17,15 +18,9 @@ use super::{
     error::SandboxError,
     guest_boot,
     mount_plan::GuestIdentity,
+    progress::ProgressTracker,
     settings::{AccessRange, GuestConfig, SandboxSettings, guest_config},
 };
-
-#[derive(Clone, Default, PartialEq, Eq)]
-struct OnceSet {
-    paths: Vec<PathBuf>,
-    hosts: Vec<String>,
-    harness_write: bool,
-}
 
 struct GuestState {
     sandbox: Sandbox,
@@ -41,7 +36,7 @@ pub struct SessionSandbox {
     configuration: SharedConfiguration,
     grants: Arc<dyn AccessGrants>,
     state: Mutex<Option<GuestState>>,
-    once: Mutex<OnceSet>,
+    once_hosts: Mutex<Vec<String>>,
     last_range: RwLock<Option<AccessRange>>,
     turn_settings: Mutex<Option<SandboxSettings>>,
     debug_log: Arc<SessionDebugLog>,
@@ -71,7 +66,7 @@ impl SessionSandbox {
             configuration,
             grants,
             state: Mutex::new(None),
-            once: Mutex::new(OnceSet::default()),
+            once_hosts: Mutex::new(Vec::new()),
             last_range: RwLock::new(None),
             turn_settings: Mutex::new(None),
             debug_log: SessionDebugLog::noop(),
@@ -103,34 +98,36 @@ impl SessionSandbox {
         &self.identity.user
     }
 
-    pub fn identity(&self) -> &GuestIdentity {
-        &self.identity
-    }
-
-    pub async fn guest(&self) -> Result<Sandbox, SandboxError> {
-        let mut state = self.state.lock().await;
-        let mut once = self.once.lock().await;
+    pub async fn guest(
+        &self,
+        cancel: &CancellationToken,
+        on_progress: &(dyn Fn(&str) + Send + Sync),
+    ) -> Result<Sandbox, SandboxError> {
+        if cancel.is_cancelled() {
+            return Err(SandboxError::Interrupted);
+        }
+        let mut state = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
+            guard = self.state.lock() => guard,
+        };
+        let mut once_hosts = self.once_hosts.lock().await;
         let settings = self.settings().await;
         let stored_paths = self.grants.readable_paths().await;
-        let stored_harness_write = self.grants.harness_write().await;
         let stored_egress = self.grants.egress_hosts().await;
         let base = guest_config(
             &settings,
             &self.workspace_root,
             &stored_paths,
-            stored_harness_write,
             &stored_egress,
             &self.identity,
         );
-        let mut full_paths = stored_paths.clone();
-        full_paths.extend(once.paths.iter().cloned());
         let mut full_egress = stored_egress.clone();
-        full_egress.extend(once.hosts.iter().cloned());
+        full_egress.extend(once_hosts.iter().cloned());
         let full = guest_config(
             &settings,
             &self.workspace_root,
-            &full_paths,
-            stored_harness_write || once.harness_write,
+            &stored_paths,
             &full_egress,
             &self.identity,
         );
@@ -142,11 +139,9 @@ impl SessionSandbox {
         if !recreate && let Some(current) = state.as_ref() {
             return Ok(current.sandbox.clone());
         }
-        let base_changed = state.as_ref().is_none_or(|current| current.base != base);
+        let base_changed = state.as_ref().is_some_and(|current| current.base != base);
         let config = if base_changed {
-            once.paths.clear();
-            once.hosts.clear();
-            once.harness_write = false;
+            once_hosts.clear();
             base.clone()
         } else {
             full.clone()
@@ -179,9 +174,31 @@ impl SessionSandbox {
                 },
             );
         }
-        let sandbox = match start_guest(&self.cache_dir, &self.session_id, &config, &settings).await
+        let sandbox = match start_guest(
+            &self.cache_dir,
+            &self.session_id,
+            &config,
+            &settings,
+            cancel,
+            on_progress,
+        )
+        .await
         {
             Ok(sandbox) => sandbox,
+            Err(SandboxError::Interrupted) => {
+                self.debug_log.record(
+                    current_timestamp(),
+                    DebugEventKind::SandboxLifecycle {
+                        phase: "interrupted".to_owned(),
+                        cpus: Some(config.cpus),
+                        memory_mb: Some(config.memory_mb),
+                        disk_mb: Some(config.disk_mb),
+                        open_network: Some(config.open_network),
+                        detail: Some(config.image.clone()),
+                    },
+                );
+                return Err(SandboxError::Interrupted);
+            }
             Err(error) => {
                 let detail = error.to_string();
                 self.debug_log.record(
@@ -206,7 +223,11 @@ impl SessionSandbox {
                 return Err(error);
             }
         };
-        let applied_full = if base_changed { base.clone() } else { full.clone() };
+        let applied_full = if base_changed {
+            base.clone()
+        } else {
+            full.clone()
+        };
         *state = Some(GuestState {
             sandbox: sandbox.clone(),
             base,
@@ -227,30 +248,13 @@ impl SessionSandbox {
         Ok(sandbox)
     }
 
-    pub async fn grant_once_paths(&self, paths: &[PathBuf]) {
-        let mut once = self.once.lock().await;
-        for path in paths {
-            if !once.paths.contains(path) {
-                once.paths.push(path.clone());
-            }
-        }
-    }
-
     pub async fn grant_once_hosts(&self, hosts: &[String]) {
-        let mut once = self.once.lock().await;
+        let mut once = self.once_hosts.lock().await;
         for host in hosts {
-            if !once.hosts.contains(host) {
-                once.hosts.push(host.clone());
+            if !once.contains(host) {
+                once.push(host.clone());
             }
         }
-    }
-
-    pub async fn grant_once_harness_write(&self) {
-        self.once.lock().await.harness_write = true;
-    }
-
-    pub fn workspace_root(&self) -> &std::path::Path {
-        &self.workspace_root
     }
 
     pub async fn invalidate(&self) {
@@ -287,10 +291,7 @@ impl SessionSandbox {
                 },
             );
         }
-        let mut once = self.once.lock().await;
-        once.paths.clear();
-        once.hosts.clear();
-        once.harness_write = false;
+        self.once_hosts.lock().await.clear();
     }
 
     pub fn cached_range(&self) -> Option<AccessRange> {
@@ -303,18 +304,14 @@ impl SessionSandbox {
     pub async fn access_range(&self) -> AccessRange {
         let settings = self.settings().await;
         let stored_paths = self.grants.readable_paths().await;
-        let stored_harness_write = self.grants.harness_write().await;
         let stored_egress = self.grants.egress_hosts().await;
-        let once = self.once.lock().await.clone();
-        let mut paths = stored_paths;
-        paths.extend(once.paths.iter().cloned());
+        let once_hosts = self.once_hosts.lock().await.clone();
         let mut egress = stored_egress;
-        egress.extend(once.hosts.iter().cloned());
+        egress.extend(once_hosts.iter().cloned());
         let config = guest_config(
             &settings,
             &self.workspace_root,
-            &paths,
-            stored_harness_write || once.harness_write,
+            &stored_paths,
             &egress,
             &self.identity,
         );
@@ -323,7 +320,10 @@ impl SessionSandbox {
 
     fn set_range(&self, config: &GuestConfig) {
         let range = AccessRange::from_config(config, &self.workspace_root);
-        *self.last_range.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(range);
+        *self
+            .last_range
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(range);
     }
 }
 
@@ -332,10 +332,16 @@ async fn start_guest(
     session_id: &str,
     config: &GuestConfig,
     settings: &SandboxSettings,
+    cancel: &CancellationToken,
+    on_progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<Sandbox, SandboxError> {
-    super::runtime::ensure_backend(cache_dir).await?;
-    let sandbox = build_sandbox(&sandbox_name(session_id), config).await?;
-    guest_boot::seed(&sandbox, &config.mounts.identity, settings).await?;
+    super::runtime::ensure_backend(cache_dir, cancel, on_progress).await?;
+    let sandbox = build_sandbox(&sandbox_name(session_id), config, cancel, on_progress).await?;
+    if let Err(error) = guest_boot::seed(&sandbox, &config.mounts.identity, settings, cancel).await
+    {
+        let _ = sandbox.destroy().await;
+        return Err(error);
+    }
     Ok(sandbox)
 }
 
@@ -349,7 +355,12 @@ fn sandbox_name(session_id: &str) -> String {
     name
 }
 
-async fn build_sandbox(name: &str, config: &GuestConfig) -> Result<Sandbox, SandboxError> {
+async fn build_sandbox(
+    name: &str,
+    config: &GuestConfig,
+    cancel: &CancellationToken,
+    on_progress: &(dyn Fn(&str) + Send + Sync),
+) -> Result<Sandbox, SandboxError> {
     let mut builder = Sandbox::builder(name)
         .image(config.image.as_str())
         .cpus(config.cpus)
@@ -400,10 +411,53 @@ async fn build_sandbox(name: &str, config: &GuestConfig) -> Result<Sandbox, Sand
     builder = builder
         .network(|network| network.policy(policy))
         .intercept_tls();
-    builder
-        .create()
-        .await
-        .map_err(|error| SandboxError::BootFailed {
-            detail: error.to_string(),
-        })
+    create_with_cancellation(builder, cancel, on_progress).await
+}
+
+pub(super) async fn create_with_cancellation(
+    builder: microsandbox::sandbox::SandboxBuilder,
+    cancel: &CancellationToken,
+    on_progress: &(dyn Fn(&str) + Send + Sync),
+) -> Result<Sandbox, SandboxError> {
+    if cancel.is_cancelled() {
+        return Err(SandboxError::Interrupted);
+    }
+    let (mut progress, mut task) =
+        builder
+            .create_with_progress()
+            .map_err(|error| SandboxError::BootFailed {
+                detail: error.to_string(),
+            })?;
+    let mut tracker = ProgressTracker::new();
+    let mut progress_open = true;
+    loop {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                task.abort();
+                return Err(SandboxError::Interrupted);
+            }
+            event = progress.recv(), if progress_open => {
+                match event {
+                    Some(event) => {
+                        if let Some(message) = tracker.format_event(event) {
+                            on_progress(&message);
+                        }
+                    }
+                    None => progress_open = false,
+                }
+            }
+            result = &mut task => {
+                return match result {
+                    Ok(Ok(sandbox)) => Ok(sandbox),
+                    Ok(Err(error)) => Err(SandboxError::BootFailed {
+                        detail: error.to_string(),
+                    }),
+                    Err(error) => Err(SandboxError::BootFailed {
+                        detail: error.to_string(),
+                    }),
+                };
+            }
+        }
+    }
 }

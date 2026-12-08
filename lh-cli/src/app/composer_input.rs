@@ -267,14 +267,25 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
     }
     let running = state
         .active_session()
-        .is_some_and(|session| session.running_turn);
+        .is_some_and(|session| session.running_turn || session.turn_started_ms.is_some());
     if running {
+        let now = crate::engine::now_ms().0.max(0) as u64;
+        if state
+            .last_ctrl_c_ms
+            .is_some_and(|prev| now.saturating_sub(prev) <= DOUBLE_CTRL_C_WINDOW_MS)
+        {
+            state.last_ctrl_c_ms = None;
+            return vec![Effect::Quit];
+        }
+        state.last_ctrl_c_ms = Some(now);
         let session = state.tabs.active_id().unwrap_or("").to_owned();
         if let StudyPhase::Learning { session: studying } = &state.study
             && studying == &session
         {
             state.study = StudyPhase::Idle;
             state.set_toast(t!(mode_strings::STUDY_CANCELED), ToastKind::Warning);
+        } else {
+            state.set_toast(t!("app.interrupting_ctrl_c"), ToastKind::Info);
         }
         return vec![Effect::Interrupt { session }];
     }
@@ -307,7 +318,7 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
     }
     let running = state
         .active_session()
-        .is_some_and(|session| session.running_turn);
+        .is_some_and(|session| session.running_turn || session.turn_started_ms.is_some());
     if running {
         let session = state.tabs.active_id().unwrap_or("").to_owned();
         if let StudyPhase::Learning { session: studying } = &state.study
@@ -315,6 +326,8 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
         {
             state.study = StudyPhase::Idle;
             state.set_toast(t!(mode_strings::STUDY_CANCELED), ToastKind::Warning);
+        } else {
+            state.set_toast(t!("app.interrupting"), ToastKind::Info);
         }
         return vec![Effect::Interrupt { session }];
     }

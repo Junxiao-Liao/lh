@@ -10,6 +10,7 @@ VARIANT="${LH_VARIANT:-}"
 INSTALL_DIR="${LH_INSTALL_DIR:-$HOME/.local/bin}"
 MODIFY_PATH="ask"
 NON_INTERACTIVE="${LH_NON_INTERACTIVE:-0}"
+SKIP_SANDBOX_SETUP="${LH_SKIP_SANDBOX_SETUP:-0}"
 TMP_DIR=""
 STAGED_BIN=""
 
@@ -26,6 +27,7 @@ Options:
   --dir <path>              Destination directory for the lh binary (default: ~/.local/bin)
   --modify-path             Append the install directory to your shell profile if missing
   --no-modify-path          Do not modify your shell profile even when interactive
+  --skip-sandbox-setup      Skip pre-installing the microVM sandbox runtime and image on bundled builds
   -y, --yes                 Do not prompt interactively; choose default variant and skip PATH edit
   -h, --help                Show this help message
 
@@ -34,6 +36,7 @@ Environment:
   LH_VERSION                Same as --version
   LH_INSTALL_DIR            Same as --dir
   LH_NON_INTERACTIVE        Set to 1 to skip interactive prompts
+  LH_SKIP_SANDBOX_SETUP     Set to 1 to skip microVM sandbox setup on bundled builds
 
 Manage an installed binary with `lh update` and `lh uninstall`.
 EOF
@@ -145,6 +148,10 @@ parse_args() {
         ;;
       --no-modify-path)
         MODIFY_PATH="no"
+        shift
+        ;;
+      --skip-sandbox-setup)
+        SKIP_SANDBOX_SETUP=1
         shift
         ;;
       -y|--yes|--non-interactive)
@@ -558,6 +565,13 @@ main() {
     fi
   elif [ -n "$official_out" ]; then
     printf '%s\n' "$official_out"
+  fi
+
+  if [ "$VARIANT" = "bundled" ] && [ "$SKIP_SANDBOX_SETUP" != "1" ]; then
+    printf 'Setting up microVM sandbox runtime and default image...\n'
+    if ! "$dest" sandbox setup; then
+      printf 'lh install: warning: `lh sandbox setup` failed (non-fatal); run `lh sandbox setup` later to finish sandbox setup\n' >&2
+    fi
   fi
 
   configure_path "$INSTALL_DIR"

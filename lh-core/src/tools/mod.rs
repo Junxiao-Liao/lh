@@ -18,18 +18,18 @@ pub use approval::{Action, Answer, AnswerError, Answerer, ApprovalError, Approva
 pub use ask::{AskTool, QuestionAnswer, QuestionAsker, QuestionError, QuestionOption, QuestionPrompt, UnavailableAsker};
 pub use bash::{BashExecutor, BashRequest, BashTool, CommandEnvironment, CommandStart, DEFAULT_TIMEOUT_SECONDS, OwnedBashRequest, PlatformShellError, RawExit, RawRun, TaskControl, run_command, verify_platform_shell};
 pub use edit::{ApplyEffortKey, ApplyModelKey, EditMode, EditModeKey, EditTool, hashline::EditSnapshots};
-pub use files::{FileAccess, FullReads, PathWriteLocks};
+pub use files::{FileAccess, FullReads, HostFileAccess, PathWriteLocks};
 pub use memory::MemoryTool;
 pub use plan::PlanTool;
 pub use read::ReadTool;
 pub use results::{ByteCount, ChildReport, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, OutputFile, OutputFileError, OutputFileId, OutputFileReference, OutputFiles, OutputRecorder, OutputSpool, TaskReport, Termination, ToolResult, bound_head, save_spool, tool_call_payload, tool_result_payload};
 pub use skill::SkillTool;
-pub use tool::{Tool, ToolCallContext, ToolRegistry, ToolRole, lost_tool_result};
+pub use tool::{
+    Tool, ToolCallContext, ToolRegistry, ToolRole, interrupted_tool_result, lost_tool_result,
+};
 pub use write::WriteTool;
 #[cfg(not(feature = "sandbox"))]
 pub use bash::HostBashExecutor;
-#[cfg(not(feature = "sandbox"))]
-pub use files::HostFileAccess;
 #[cfg(feature = "sandbox")]
 pub use approval::{AllowBasis, GrantKey};
 #[cfg(feature = "sandbox")]

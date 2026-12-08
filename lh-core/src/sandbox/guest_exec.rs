@@ -14,6 +14,7 @@ use crate::tools::{
 
 use super::{
     egress_hosts,
+    error::SandboxError,
     exec_mapping::{self, KillReason},
     session_sandbox::SessionSandbox,
 };
@@ -77,7 +78,7 @@ impl BashExecutor for GuestBashExecutor {
     }
 
     async fn spawn(&self, mut request: OwnedBashRequest) -> CommandStart {
-        if request.interrupt.load(Ordering::Relaxed) {
+        if request.interrupt.load(Ordering::Relaxed) || request.cancel.is_cancelled() {
             return CommandStart::Failed(RawRun {
                 tail: OutputTail::new(request.limits),
                 exit: RawExit::Interrupted { started: false },
@@ -85,8 +86,21 @@ impl BashExecutor for GuestBashExecutor {
                 spool_failed: false,
             });
         }
-        let guest = match self.sandbox.guest().await {
+        let progress = Arc::clone(&request.progress);
+        let guest = match self
+            .sandbox
+            .guest(&request.cancel, &move |status| progress(status))
+            .await
+        {
             Ok(guest) => guest,
+            Err(SandboxError::Interrupted) => {
+                return CommandStart::Failed(RawRun {
+                    tail: OutputTail::new(request.limits),
+                    exit: RawExit::Interrupted { started: false },
+                    spool: None,
+                    spool_failed: false,
+                });
+            }
             Err(error) => {
                 return CommandStart::Failed(RawRun {
                     tail: OutputTail::new(request.limits),
@@ -102,14 +116,23 @@ impl BashExecutor for GuestBashExecutor {
         let command = request.command.clone();
         let workspace = request.working_directory.display().to_string();
         let user = self.sandbox.host_user().to_owned();
-        let handle = guest
-            .exec_stream_with("bash", move |exec| {
+        let handle = tokio::select! {
+            biased;
+            _ = request.cancel.cancelled() => {
+                return CommandStart::Failed(RawRun {
+                    tail: OutputTail::new(limits),
+                    exit: RawExit::Interrupted { started: false },
+                    spool: None,
+                    spool_failed: false,
+                });
+            }
+            handle = guest.exec_stream_with("bash", move |exec| {
                 exec.args(["-c", command.as_str()])
                     .cwd(workspace)
                     .user(user)
                     .stdin_null()
-            })
-            .await;
+            }) => handle,
+        };
         let mut handle = match handle {
             Ok(handle) => handle,
             Err(error) => {
@@ -168,7 +191,10 @@ async fn wait_guest(
 
     loop {
         if killed.is_none() {
-            if request.interrupt.load(Ordering::Relaxed) || terminate.load(Ordering::Relaxed) {
+            if request.interrupt.load(Ordering::Relaxed)
+                || request.cancel.is_cancelled()
+                || terminate.load(Ordering::Relaxed)
+            {
                 let _ = control.kill().await;
                 killed = Some(KillReason::Interrupt);
             } else if deadline.is_some_and(|deadline| Instant::now() >= deadline) {

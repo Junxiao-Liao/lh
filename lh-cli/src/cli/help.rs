@@ -24,6 +24,8 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::ExtRevert => REVERT_USAGE,
         HelpTopic::Exec => crate::strings::EXEC_USAGE,
         HelpTopic::Acp => crate::strings::ACP_USAGE,
+        HelpTopic::Sandbox => crate::strings::SANDBOX_USAGE,
+        HelpTopic::SandboxSetup => crate::strings::SANDBOX_SETUP_USAGE,
         HelpTopic::Update => crate::update::strings::UPDATE_USAGE,
         HelpTopic::Uninstall => crate::update::strings::UNINSTALL_USAGE,
     };
@@ -41,6 +43,15 @@ pub fn error_help_topic(args: &[String]) -> HelpTopic {
             "remove" => return HelpTopic::Remove,
             "exec" => return HelpTopic::Exec,
             "acp" => return HelpTopic::Acp,
+            "sandbox" => {
+                if let Some(pos) = args.iter().position(|item| item == "sandbox") {
+                    return match args.get(pos + 1).map(String::as_str) {
+                        Some("setup") => HelpTopic::SandboxSetup,
+                        _ => HelpTopic::Sandbox,
+                    };
+                }
+                return HelpTopic::Sandbox;
+            }
             "update" => return HelpTopic::Update,
             "uninstall" => return HelpTopic::Uninstall,
             "ext" => {

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    action::{Action, ExecutionLocation},
+    action::Action,
     command_tokens::{self, CommandTokens},
     grant_key,
     mode::ApprovalMode,
@@ -111,7 +111,7 @@ pub(super) fn static_gate_outcome(
 }
 
 pub(super) fn is_harness_state_write(action: &Action, workspace_root: &Path) -> bool {
-    if action.location() != ExecutionLocation::Sandbox {
+    if !cfg!(feature = "sandbox") {
         return false;
     }
     match action {

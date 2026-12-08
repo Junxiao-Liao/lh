@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use microsandbox::Sandbox;
+use tokio_util::sync::CancellationToken;
 
 use super::{error::SandboxError, mount_plan::GuestIdentity, settings::SandboxSettings};
 
@@ -10,20 +11,26 @@ pub async fn seed(
     sandbox: &Sandbox,
     identity: &GuestIdentity,
     settings: &SandboxSettings,
+    cancel: &CancellationToken,
 ) -> Result<(), SandboxError> {
+    if cancel.is_cancelled() {
+        return Err(SandboxError::Interrupted);
+    }
     let user = identity.user.as_str();
     let home = identity.home.as_str();
-    let exists = sandbox
-        .exec_with("id", |exec| exec.args([user]).timeout(BOOT_TIMEOUT))
-        .await
-        .map(|output| output.status().success)
-        .unwrap_or(false);
+    let exists = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
+        result = sandbox.exec_with("id", |exec| exec.args([user]).timeout(BOOT_TIMEOUT)) => {
+            result.map(|output| output.status().success).unwrap_or(false)
+        }
+    };
     if !exists {
-        create_user(sandbox, identity).await?;
+        create_user(sandbox, identity, cancel).await?;
     }
     let uid_gid = format!("{}:{}", identity.uid, identity.gid);
-    run(sandbox, "mkdir", &["-p", home], None, None).await?;
-    run(sandbox, "chown", &[&uid_gid, home], None, None).await?;
+    run(sandbox, "mkdir", &["-p", home], None, None, cancel).await?;
+    run(sandbox, "chown", &[&uid_gid, home], None, None, cancel).await?;
     let (name, email) = resolve_git_identity(settings);
     if let Some(name) = name {
         run(
@@ -32,6 +39,7 @@ pub async fn seed(
             &["config", "--global", "user.name", name.as_str()],
             Some(user),
             Some(home),
+            cancel,
         )
         .await?;
     }
@@ -42,17 +50,22 @@ pub async fn seed(
             &["config", "--global", "user.email", email.as_str()],
             Some(user),
             Some(home),
+            cancel,
         )
         .await?;
     }
     Ok(())
 }
 
-async fn create_user(sandbox: &Sandbox, identity: &GuestIdentity) -> Result<(), SandboxError> {
+async fn create_user(
+    sandbox: &Sandbox,
+    identity: &GuestIdentity,
+    cancel: &CancellationToken,
+) -> Result<(), SandboxError> {
     let user = identity.user.as_str();
     let uid = identity.uid.to_string();
     let gid = identity.gid.to_string();
-    run(sandbox, "groupadd", &["-g", &gid, "-o", user], None, None).await?;
+    run(sandbox, "groupadd", &["-g", &gid, "-o", user], None, None, cancel).await?;
     run(
         sandbox,
         "useradd",
@@ -69,6 +82,7 @@ async fn create_user(sandbox: &Sandbox, identity: &GuestIdentity) -> Result<(), 
         ],
         None,
         None,
+        cancel,
     )
     .await
 }
@@ -79,12 +93,15 @@ async fn run(
     args: &[&str],
     user: Option<&str>,
     home: Option<&str>,
+    cancel: &CancellationToken,
 ) -> Result<(), SandboxError> {
     let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
     let user = user.map(str::to_owned);
     let home = home.map(str::to_owned);
-    let output = sandbox
-        .exec_with(program, move |exec| {
+    let output = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
+        result = sandbox.exec_with(program, move |exec| {
             let exec = exec.args(args).timeout(BOOT_TIMEOUT);
             let exec = match user {
                 Some(user) => exec.user(user),
@@ -94,11 +111,12 @@ async fn run(
                 Some(home) => exec.env("HOME", home),
                 None => exec,
             }
-        })
-        .await
-        .map_err(|error| SandboxError::BootFailed {
-            detail: error.to_string(),
-        })?;
+        }) => {
+            result.map_err(|error| SandboxError::BootFailed {
+                detail: error.to_string(),
+            })?
+        }
+    };
     if output.status().success {
         Ok(())
     } else {

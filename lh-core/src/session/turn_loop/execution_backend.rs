@@ -73,8 +73,8 @@ pub(super) fn build_execution_backend(
 
     use crate::{
         project_state::sandbox_cache_directory,
-        sandbox::{GuestBashExecutor, GuestFileAccess, SessionSandbox},
-        tools::SessionGrants,
+        sandbox::{GuestBashExecutor, SessionSandbox},
+        tools::{HostFileAccess, SessionGrants},
     };
 
     let supervisor = match child {
@@ -83,7 +83,6 @@ pub(super) fn build_execution_backend(
             let grants = Arc::new(super::sandbox_grants::SandboxGrantReader::new(
                 SessionGrants::new(database),
                 project_grants.clone(),
-                workspace_root.to_path_buf(),
             ));
             let home = std::env::var_os("HOME")
                 .map(PathBuf::from)
@@ -102,7 +101,7 @@ pub(super) fn build_execution_backend(
     };
     ExecutionBackend {
         bash_executor: Arc::new(GuestBashExecutor::new(Arc::clone(&supervisor))),
-        file_access: Arc::new(GuestFileAccess::new(Arc::clone(&supervisor))),
+        file_access: Arc::new(HostFileAccess),
         sandbox: SandboxHandle(supervisor),
     }
 }
