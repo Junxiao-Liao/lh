@@ -36,6 +36,16 @@ impl ReadOnlySession {
             .map_err(TurnLoopError::EntryTree)
     }
 
+    pub async fn active_branch_entries(&self) -> Result<Vec<MessageEntry>, TurnLoopError> {
+        let tree = EntryTree::new(&self.database);
+        let Some(leaf) = tree.active_leaf().await.map_err(TurnLoopError::EntryTree)? else {
+            return Ok(Vec::new());
+        };
+        tree.branch_entries(leaf, None)
+            .await
+            .map_err(TurnLoopError::EntryTree)
+    }
+
     pub async fn usage_totals(&self) -> Result<UsageTotals, TurnLoopError> {
         let rows = RequestUsages::new(&self.database).all().await?;
         Ok(usage_totals(&rows))

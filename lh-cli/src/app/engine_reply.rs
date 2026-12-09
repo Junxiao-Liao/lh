@@ -6,6 +6,7 @@ use super::{
     effect::Effect,
     overlay_input,
     session_event::apply_session_event,
+    session_open::populate_transcript,
     slash_command::{finish_skill_command, split_first_token, write_mode},
     state::{
         AppState, ConfigOpenTarget, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome,
@@ -270,6 +271,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         EngineMessage::ReadOnlyLoaded {
             session,
             blocks,
+            rewound_to_start,
             model,
         } => {
             let title = first_user_title(&blocks);
@@ -279,11 +281,12 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 .or_insert_with(|| SessionState::new(&session, &model));
             session_state.read_only = true;
             session_state.model = model;
-            session_state.transcript =
-                crate::transcript::Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
-            for block in blocks {
-                session_state.transcript.push(block);
-            }
+            populate_transcript(
+                &mut session_state.transcript,
+                blocks,
+                rewound_to_start,
+                Vec::new(),
+            );
             state.tabs.open(&session, &title);
             state.clear_overlays();
             Vec::new()
@@ -677,20 +680,6 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             }
             Vec::new()
         }
-        EngineMessage::HistoryLoaded { session, blocks } => {
-            let title = first_user_title(&blocks);
-            if let Some(session_state) = state.sessions.get_mut(&session) {
-                session_state.transcript =
-                    crate::transcript::Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
-                for block in blocks {
-                    session_state.transcript.push(block);
-                }
-            }
-            if !title.is_empty() {
-                state.tabs.set_title(&session, &title);
-            }
-            Vec::new()
-        }
         EngineMessage::TreeLoaded {
             entries,
             active_leaf,
@@ -710,21 +699,37 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             session,
             prefill,
             result,
-        } => match result {
-            Ok(()) => {
-                if let Some(text) = prefill
-                    && let Some(session_state) = state.sessions.get_mut(&session)
-                {
-                    session_state.composer.set_text(&text);
+        } => {
+            match result {
+                Ok(rewound) => {
+                    let title = first_user_title(&rewound.blocks);
+                    if let Some(session_state) = state.sessions.get_mut(&session) {
+                        populate_transcript(
+                            &mut session_state.transcript,
+                            rewound.blocks,
+                            rewound.rewound_to_start,
+                            rewound.plan,
+                        );
+                        if let Some(text) = prefill {
+                            session_state.composer.set_text(&text);
+                        }
+                        session_state.ctx_used = None;
+                        session_state.last_cache_hit = None;
+                        session_state.has_request = false;
+                    }
+                    if state.tabs.active_id() == Some(session.as_str()) {
+                        state.drag_selection = None;
+                        state.screen_selection = None;
+                    }
+                    state.tabs.set_title(&session, &title);
+                    state.set_toast(t!("app.rewound"), ToastKind::Success);
                 }
-                state.set_toast(t!("app.rewound"), ToastKind::Success);
-                vec![Effect::ReloadHistory { session }]
+                Err(error) => {
+                    state.set_toast(error, ToastKind::Error);
+                }
             }
-            Err(error) => {
-                state.set_toast(error, ToastKind::Error);
-                Vec::new()
-            }
-        },
+            Vec::new()
+        }
         EngineMessage::PlanLoaded { entries, .. } => {
             state.push_overlay(Overlay::Plan(Box::new(crate::plans::PlanEditor::new(
                 entries,

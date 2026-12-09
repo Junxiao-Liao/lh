@@ -11,7 +11,6 @@ pub enum Effect {
     Submit { session: String, text: String },
     Interrupt { session: String },
     OpenSession { id: String },
-    ReloadHistory { session: String },
     NewSession,
     CloseSession { id: String },
     WriteConfig { key: String, value: String, scope: WriteScope },

@@ -56,7 +56,7 @@ impl Fixture {
         .unwrap()
     }
 
-    fn install_no_auth_provider_with_model_count(&self, model_count: usize) {
+    fn install_no_auth_provider_with_model_count_and_url(&self, model_count: usize, base_url: &str) {
         let ext_src = self.root.parent().unwrap().join("mock-pty-ext");
         std::fs::create_dir_all(&ext_src).unwrap();
         let models = (1..=model_count)
@@ -69,7 +69,7 @@ impl Fixture {
         std::fs::write(
             ext_src.join("extension.toml"),
             format!(
-                "name = \"mockpty\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"mock\"\nbase_url = \"http://127.0.0.1:9\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n{models}"
+                "name = \"mockpty\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"mock\"\nbase_url = \"{base_url}\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n{models}"
             ),
         )
         .unwrap();
@@ -85,6 +85,10 @@ impl Fixture {
             "install no-auth provider failed: {}",
             String::from_utf8_lossy(&install_out.stderr)
         );
+    }
+
+    fn install_no_auth_provider_with_model_count(&self, model_count: usize) {
+        self.install_no_auth_provider_with_model_count_and_url(model_count, "http://127.0.0.1:9");
     }
 
     fn configure_mock_model(&self) {
@@ -142,6 +146,12 @@ impl Fixture {
 
     fn configured_mock(&self) {
         self.configured_mock_with_model_count(1);
+    }
+
+    fn configured_mock_server(&self, base_url: &str) {
+        self.suppress_official_extensions();
+        self.install_no_auth_provider_with_model_count_and_url(1, base_url);
+        self.configure_mock_model();
     }
 }
 
@@ -909,4 +919,223 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
         "clicked model commit to reach the status line",
     );
     assert!(status_line(&committed).contains("m29"), "final status line shows the clicked model: {committed:?}");
+}
+
+struct MockChatServer {
+    port: u16,
+    shutdown: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl MockChatServer {
+    fn start(replies: Vec<&str>) -> Self {
+        use std::{
+            collections::VecDeque,
+            io::{Read, Write},
+            net::TcpListener,
+            sync::{
+                Arc, Mutex,
+                atomic::{AtomicBool, Ordering},
+            },
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock chat server");
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let queue = Arc::new(Mutex::new(
+            replies.into_iter().map(str::to_owned).collect::<VecDeque<_>>(),
+        ));
+        let flag = Arc::clone(&shutdown);
+        let handle = std::thread::spawn(move || {
+            while !flag.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
+                        let queue = Arc::clone(&queue);
+                        std::thread::spawn(move || {
+                            let mut buf = Vec::new();
+                            let mut chunk = [0u8; 4096];
+                            let mut content_length = 0usize;
+                            let mut header_end = None;
+                            loop {
+                                match stream.read(&mut chunk) {
+                                    Ok(0) => break,
+                                    Ok(n) => {
+                                        buf.extend_from_slice(&chunk[..n]);
+                                        if header_end.is_none()
+                                            && let Some(pos) =
+                                                buf.windows(4).position(|w| w == b"\r\n\r\n")
+                                        {
+                                            header_end = Some(pos + 4);
+                                            let headers = String::from_utf8_lossy(&buf[..pos]);
+                                            for line in headers.lines() {
+                                                if let Some((name, val)) = line.split_once(':')
+                                                    && name.eq_ignore_ascii_case("content-length")
+                                                {
+                                                    content_length = val.trim().parse().unwrap_or(0);
+                                                }
+                                            }
+                                        }
+                                        if let Some(end) = header_end
+                                            && buf.len() >= end + content_length
+                                        {
+                                            break;
+                                        }
+                                    }
+                                    Err(_) => return,
+                                }
+                            }
+                            let text = queue
+                                .lock()
+                                .unwrap()
+                                .pop_front()
+                                .unwrap_or_else(|| "FALLBACK_REPLY".to_owned());
+                            let sse = format!(
+                                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{text}\"}},\"finish_reason\":null}}]}}\n\ndata: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":120,\"completion_tokens\":15}}}}\n\ndata: [DONE]\n\n"
+                            );
+                            let response = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
+                                sse.len()
+                            );
+                            let _ = stream.write_all(response.as_bytes());
+                            let _ = stream.flush();
+                        });
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            port,
+            shutdown,
+            handle: Some(handle),
+        }
+    }
+
+    fn base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+}
+
+impl Drop for MockChatServer {
+    fn drop(&mut self) {
+        self.shutdown
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[test]
+fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch() {
+    let fixture = Fixture::new("tree-rewind-shrink");
+    let server = MockChatServer::start(vec!["ALPHA_REPLY", "BETA_REPLY"]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(100, 30);
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("FIRST_PROMPT\r").unwrap();
+    let after_first = wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("ALPHA_REPLY")
+                && status_line(screen).contains("ctx")
+                && !status_line(screen).contains("running")
+        },
+        "first turn reply and ctx indicator",
+    );
+    assert!(after_first.contains("FIRST_PROMPT"), "first prompt rendered: {after_first:?}");
+
+    pty.write("SECOND_PROMPT\r").unwrap();
+    let after_second = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("BETA_REPLY") && !status_line(screen).contains("running"),
+        "second turn reply",
+    );
+    assert!(after_second.contains("SECOND_PROMPT"), "second prompt rendered: {after_second:?}");
+
+    pty.write("/tree\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Conversation Tree") && screen.contains("BETA_REPLY"),
+        "tree overlay listing both turns",
+    );
+
+    pty.write("\x1b[A\x1b[A").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| line_containing(screen, "ALPHA_REPLY").is_some_and(|line| line.contains('▶')),
+        "selection moved to ALPHA_REPLY",
+    );
+    pty.write("\r").unwrap();
+
+    let rewound = wait_for_screen(
+        &mut pty,
+        |screen| {
+            !screen.contains("Conversation Tree")
+                && screen.contains("conversation rewound")
+                && screen.contains("ALPHA_REPLY")
+                && !screen.contains("BETA_REPLY")
+                && !screen.contains("SECOND_PROMPT")
+        },
+        "transcript to shrink to ALPHA_REPLY after rewind",
+    );
+    assert!(rewound.contains("FIRST_PROMPT"), "first prompt stays rendered: {rewound:?}");
+    assert!(!status_line(&rewound).contains("ctx"), "ctx indicator cleared after rewind: {rewound:?}");
+    assert!(!status_line(&rewound).contains("cache"), "cache indicator cleared after rewind: {rewound:?}");
+
+    pty.write("/export\r").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    let exported = loop {
+        let found = std::fs::read_dir(&fixture.root)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("lh-transcript-") && name.ends_with(".md"))
+            });
+        if let Some(path) = found {
+            break path;
+        }
+        assert!(std::time::Instant::now() < deadline, "export creates a Markdown transcript file");
+        pty.read_for(Duration::from_millis(30));
+    };
+    let markdown = std::fs::read_to_string(exported).expect("read exported transcript");
+    assert!(markdown.contains("FIRST_PROMPT") && markdown.contains("ALPHA_REPLY"), "export contains active branch: {markdown:?}");
+    assert!(!markdown.contains("SECOND_PROMPT") && !markdown.contains("BETA_REPLY"), "export excludes rewound turns: {markdown:?}");
+
+    pty.write("/tree\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Conversation Tree") && screen.contains("FIRST_PROMPT"),
+        "tree overlay reopened",
+    );
+    pty.write("\x1b[A").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| line_containing(screen, "FIRST_PROMPT").is_some_and(|line| line.contains('▶')),
+        "selection moved to FIRST_PROMPT",
+    );
+    pty.write("\r").unwrap();
+
+    let at_start = wait_for_screen(
+        &mut pty,
+        |screen| {
+            !screen.contains("Conversation Tree")
+                && screen.contains("rewound to the start of the conversation")
+                && !screen.contains("ALPHA_REPLY")
+        },
+        "minimal local rewind notice when rewound before first message",
+    );
+    assert!(!at_start.contains("Quick Start"), "welcome screen is not shown when rewound to start: {at_start:?}");
+    assert!(at_start.contains("FIRST_PROMPT"), "composer is prefilled with FIRST_PROMPT: {at_start:?}");
 }

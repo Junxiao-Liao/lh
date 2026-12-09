@@ -4,6 +4,7 @@ use super::{
     background,
     config_sync::{refresh_config_state, write_config_key},
     effect::Effect,
+    event::RewoundTranscript,
     session_open::{
         open_loaded_session, spawn_export_transcript, spawn_open_read_only, spawn_session_open,
     },
@@ -72,9 +73,6 @@ pub async fn execute_one(
                 return;
             }
             open_loaded_session(id, state, handles).await;
-        }
-        Effect::ReloadHistory { session } => {
-            background::spawn_reload_history(handles, session);
         }
         Effect::NewSession => {
             let id = format!("s-{}", now_ms().0);
@@ -494,10 +492,20 @@ pub async fn execute_one(
             let tx = handles.engine_tx.clone();
             tokio::spawn(async move {
                 let result = match runner {
-                    Some(runner) => runner
-                        .set_active_leaf(ordinal, now_ms())
-                        .await
-                        .map_err(|error| error.to_string()),
+                    Some(runner) => match runner.set_active_leaf(ordinal, now_ms()).await {
+                        Ok(()) => {
+                            let (branch, plan) = tokio::join!(
+                                background::load_active_branch(&runner),
+                                runner.plan(),
+                            );
+                            Ok(RewoundTranscript {
+                                blocks: branch.blocks,
+                                rewound_to_start: branch.rewound_to_start,
+                                plan: plan.unwrap_or_default(),
+                            })
+                        }
+                        Err(error) => Err(error.to_string()),
+                    },
                     None => Err("no active session".to_owned()),
                 };
                 let _ = tx.send(EngineMessage::Rewound {

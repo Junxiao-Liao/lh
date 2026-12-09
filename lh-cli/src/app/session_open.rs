@@ -9,12 +9,30 @@ use super::{
         SessionState, ToastKind,
     },
 };
-use crate::{sessions, startup::Handles, transcript::Block};
-
-const PAGE_SIZE: std::num::NonZeroU16 = match std::num::NonZeroU16::new(200) {
-    Some(value) => value,
-    None => std::num::NonZeroU16::MIN,
+use crate::{
+    sessions,
+    startup::Handles,
+    transcript::{Block, Transcript},
 };
+
+pub(super) fn populate_transcript(
+    transcript: &mut Transcript,
+    blocks: Vec<Block>,
+    rewound_to_start: bool,
+    plan: Vec<lh_core::PlanEntry>,
+) {
+    *transcript = Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
+    if blocks.is_empty() && rewound_to_start {
+        transcript.push_local_system(rust_i18n::t!("app.rewound_to_start").to_string());
+    } else {
+        for block in blocks {
+            transcript.push(block);
+        }
+    }
+    if !plan.is_empty() {
+        transcript.push(Block::Plan { entries: plan });
+    }
+}
 
 pub async fn apply_startup_resume(
     target: crate::cli::ResumeTarget,
@@ -166,11 +184,15 @@ pub async fn finish_session_open(
 }
 
 pub async fn open_loaded_session(id: String, state: &mut AppState, handles: &Handles) {
-    let blocks = match handles.bridges.get(&id) {
-        Some(bridge) => background::load_history_blocks(bridge.runner()).await,
-        None => Vec::new(),
+    let branch = match handles.bridges.get(&id) {
+        Some(bridge) => background::load_active_branch(bridge.runner()).await,
+        None => background::LoadedBranch {
+            blocks: Vec::new(),
+            rewound_to_start: false,
+        },
     };
-    let title = blocks
+    let title = branch
+        .blocks
         .iter()
         .find_map(|block| match block {
             Block::User { text } => {
@@ -194,28 +216,27 @@ pub async fn open_loaded_session(id: String, state: &mut AppState, handles: &Han
         .sessions
         .entry(id.clone())
         .or_insert_with(|| SessionState::new(&id, &model));
-    session_state.transcript =
-        crate::transcript::Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
-    for block in blocks {
-        session_state.transcript.push(block);
-    }
+    let mut plan = Vec::new();
     if let Some(bridge) = handles.bridges.get(&id) {
-        let (plan, totals, tasks, children) = tokio::join!(
+        let (loaded_plan, totals, tasks, children) = tokio::join!(
             bridge.runner().plan(),
             bridge.runner().usage_totals(),
             bridge.runner().background_tasks(),
             bridge.runner().children(),
         );
-        let plan = plan.unwrap_or_default();
-        if !plan.is_empty() {
-            session_state.transcript.push(Block::Plan { entries: plan });
-        }
+        plan = loaded_plan.unwrap_or_default();
         if let Ok(totals) = totals {
             session_state.generation = GenerationStats::from_totals(totals);
         }
         session_state.tasks = tasks.unwrap_or_default();
         session_state.children = children;
     }
+    populate_transcript(
+        &mut session_state.transcript,
+        branch.blocks,
+        branch.rewound_to_start,
+        plan,
+    );
     state.tabs.open(&id, &title);
     state.clear_overlays();
 }
@@ -226,10 +247,11 @@ pub fn spawn_open_read_only(handles: &Handles, id: String, fallback_error: Optio
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
         match open_read_only_inner(&workspace_root, default_model.as_deref(), &id).await {
-            Ok((blocks, model)) => {
+            Ok((branch, model)) => {
                 let _ = tx.send(EngineMessage::ReadOnlyLoaded {
                     session: id,
-                    blocks,
+                    blocks: branch.blocks,
+                    rewound_to_start: branch.rewound_to_start,
                     model,
                 });
             }
@@ -272,7 +294,11 @@ async fn export_transcript_inner(
             let model = model_hint.unwrap_or_else(|| "no model".to_owned());
             (blocks, model)
         }
-        None => open_read_only_inner(&workspace_root, model_hint.as_deref(), &session).await?,
+        None => {
+            let (branch, model) =
+                open_read_only_inner(&workspace_root, model_hint.as_deref(), &session).await?;
+            (branch.blocks, model)
+        }
     };
     let markdown = crate::transcript::transcript_markdown(&session, &model, &blocks);
     let name: String = session
@@ -298,28 +324,30 @@ pub async fn open_read_only_inner(
     workspace_root: &std::path::Path,
     default_model: Option<&str>,
     id: &str,
-) -> Result<(Vec<Block>, String), String> {
+) -> Result<(background::LoadedBranch, String), String> {
     let session_id = lh_core::SessionId::new(id).map_err(|error| error.to_string())?;
     let sessions_dir = workspace_root.join(".agents").join("sessions");
     let view = lh_core::bootstrap::open_read_only_session(&sessions_dir, &session_id)
         .await
         .map_err(|error| error.to_string())?;
     let metadata = view.metadata().await.map_err(|error| error.to_string())?;
-    let mut entries = Vec::new();
-    let mut after = None;
-    loop {
-        let page = view
-            .history_page(after, PAGE_SIZE)
+    let entries = view
+        .active_branch_entries()
+        .await
+        .map_err(|error| error.to_string())?;
+    let rewound_to_start = entries.is_empty()
+        && view
+            .history_page(None, std::num::NonZeroU16::MIN)
             .await
-            .map_err(|error| error.to_string())?;
-        if page.is_empty() {
-            break;
-        }
-        after = Some(page[page.len() - 1].ordinal);
-        entries.extend(page);
-    }
+            .is_ok_and(|page| !page.is_empty());
     let model = metadata
         .model
         .unwrap_or_else(|| default_model.unwrap_or("no model").to_owned());
-    Ok((background::entries_to_blocks(&entries), model))
+    Ok((
+        background::LoadedBranch {
+            blocks: background::entries_to_blocks(&entries),
+            rewound_to_start,
+        },
+        model,
+    ))
 }

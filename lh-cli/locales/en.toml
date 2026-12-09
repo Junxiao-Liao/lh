@@ -418,6 +418,7 @@
 "app.interrupting" = "interrupting..."
 "app.interrupting_ctrl_c" = "interrupting... (press Ctrl+C again to quit)"
 "app.rewound" = "conversation rewound; files are unchanged"
+"app.rewound_to_start" = "rewound to the start of the conversation; earlier turns remain in /tree"
 "app.nothing_to_copy" = "nothing to copy"
 "app.no_session" = "no active session"
 "app.no_sessions_to_resume" = "no previous sessions to resume"

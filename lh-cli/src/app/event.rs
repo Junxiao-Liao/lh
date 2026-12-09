@@ -113,10 +113,6 @@ pub enum EngineMessage {
         session: String,
         window: Option<u64>,
     },
-    HistoryLoaded {
-        session: String,
-        blocks: Vec<crate::transcript::Block>,
-    },
     TreeLoaded {
         session: String,
         entries: Vec<lh_core::MessageEntry>,
@@ -125,7 +121,7 @@ pub enum EngineMessage {
     Rewound {
         session: String,
         prefill: Option<String>,
-        result: Result<(), String>,
+        result: Result<RewoundTranscript, String>,
     },
     PlanLoaded {
         session: String,
@@ -194,6 +190,7 @@ pub enum EngineMessage {
     ReadOnlyLoaded {
         session: String,
         blocks: Vec<crate::transcript::Block>,
+        rewound_to_start: bool,
         model: String,
     },
     TrustPrompt {
@@ -208,6 +205,12 @@ pub enum EngineMessage {
         error: String,
     },
     ExportFinished(Result<std::path::PathBuf, String>),
+}
+
+pub struct RewoundTranscript {
+    pub blocks: Vec<crate::transcript::Block>,
+    pub rewound_to_start: bool,
+    pub plan: Vec<lh_core::PlanEntry>,
 }
 
 pub struct SessionOpened {

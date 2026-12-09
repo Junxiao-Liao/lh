@@ -606,7 +606,7 @@ pub(super) fn queue_user_prompt_for_session(
     let Some(session_state) = state.sessions.get_mut(session) else {
         return Vec::new();
     };
-    let is_first_prompt = session_state.transcript.is_empty();
+    let is_first_prompt = !session_state.transcript.has_user_message();
     session_state.queued += 1;
     session_state.transcript.push_user(text.clone());
     if is_first_prompt {

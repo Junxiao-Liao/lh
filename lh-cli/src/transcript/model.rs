@@ -1,4 +1,7 @@
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 use lh_core::PlanEntry;
 
@@ -6,12 +9,17 @@ use super::block::{Block, BlockId, SystemVisibility, ToolStatus};
 
 pub const DEFAULT_BLOCK_LIMIT: usize = 2000;
 
+static NEXT_BLOCK_ID: AtomicU64 = AtomicU64::new(1);
+
+fn next_block_id() -> BlockId {
+    BlockId(NEXT_BLOCK_ID.fetch_add(1, Ordering::Relaxed))
+}
+
 #[derive(Clone, Debug)]
 pub struct Transcript {
     blocks: Vec<Block>,
     ids: Vec<BlockId>,
     versions: Vec<u64>,
-    next_id: u64,
     limit: usize,
     scroll_offset: usize,
     fold_overrides: HashSet<BlockId>,
@@ -23,7 +31,6 @@ impl Transcript {
             blocks: Vec::new(),
             ids: Vec::new(),
             versions: Vec::new(),
-            next_id: 1,
             limit,
             scroll_offset: 0,
             fold_overrides: HashSet::new(),
@@ -42,9 +49,14 @@ impl Transcript {
         self.blocks.is_empty()
     }
 
+    pub fn has_user_message(&self) -> bool {
+        self.blocks
+            .iter()
+            .any(|block| matches!(block, Block::User { .. }))
+    }
+
     pub fn push(&mut self, block: Block) {
-        let id = BlockId(self.next_id);
-        self.next_id = self.next_id.wrapping_add(1).max(1);
+        let id = next_block_id();
         self.blocks.push(block);
         self.ids.push(id);
         self.versions.push(0);

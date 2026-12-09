@@ -354,19 +354,9 @@ pub fn spawn_load_tree(handles: &Handles, session: String) {
     });
 }
 
-pub fn spawn_reload_history(handles: &Handles, session: String) {
-    let runner = handles
-        .bridges
-        .get(&session)
-        .map(|bridge| std::sync::Arc::clone(bridge.runner()));
-    let tx = handles.engine_tx.clone();
-    tokio::spawn(async move {
-        let blocks = match runner {
-            Some(runner) => load_history_blocks(&runner).await,
-            None => Vec::new(),
-        };
-        let _ = tx.send(EngineMessage::HistoryLoaded { session, blocks });
-    });
+pub struct LoadedBranch {
+    pub blocks: Vec<Block>,
+    pub rewound_to_start: bool,
 }
 
 pub fn spawn_load_plan(handles: &Handles, session: String) {
@@ -516,19 +506,21 @@ pub async fn resolve_provider_choices(
     choices
 }
 
-pub async fn load_history_blocks(runner: &lh_core::SessionRunner) -> Vec<Block> {
-    let mut entries = Vec::new();
-    let mut after = None;
-    loop {
-        let Ok(page) = runner.history_page(after, PAGE_SIZE).await else {
-            break;
-        };
-        if page.is_empty() {
-            break;
-        }
-        after = Some(page[page.len() - 1].ordinal);
-        entries.extend(page);
+pub async fn load_active_branch(runner: &lh_core::SessionRunner) -> LoadedBranch {
+    let entries = runner.active_branch_entries().await.unwrap_or_default();
+    let rewound_to_start = entries.is_empty()
+        && runner
+            .history_page(None, std::num::NonZeroU16::MIN)
+            .await
+            .is_ok_and(|page| !page.is_empty());
+    LoadedBranch {
+        blocks: entries_to_blocks(&entries),
+        rewound_to_start,
     }
+}
+
+pub async fn load_history_blocks(runner: &lh_core::SessionRunner) -> Vec<Block> {
+    let entries = runner.active_branch_entries().await.unwrap_or_default();
     entries_to_blocks(&entries)
 }
 
