@@ -50,6 +50,7 @@ pub struct PendingQuestion {
     pub question: String,
     pub options: Vec<QuestionOptionOutput>,
     pub allow_freeform: bool,
+    pub allow_multiple: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

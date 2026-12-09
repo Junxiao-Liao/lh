@@ -573,6 +573,7 @@ fn exec_ask_returns_needs_input_resumes_parent_session_and_rejects_child_id() {
     assert_eq!(asked_json["status"], "needs_input");
     assert_eq!(asked_json["pending_question"]["question"], "Select environment");
     assert_eq!(asked_json["pending_question"]["allow_freeform"], false);
+    assert_eq!(asked_json["pending_question"]["allow_multiple"], false);
     let session_id = asked_json["session_id"].as_str().unwrap();
 
     let resumed = fixture.run_exec(&["--json", "--session", session_id, "staging"], None, &[]);

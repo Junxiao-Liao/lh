@@ -33,6 +33,7 @@ pub mod notifications;
 pub mod onboarding;
 pub mod paths;
 pub mod plans;
+pub mod question;
 pub mod render;
 pub mod research;
 pub mod sandbox_setup;

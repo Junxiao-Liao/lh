@@ -7,9 +7,8 @@ use std::{
 use lh_core::{
     ApplyModelKey, ApprovalModeKey, AutoStudyStore, ConfigurationWriter, CredentialStore,
     EditModeKey, FailClosedTrust, KeyEntry, ModelKey, ModelProtocolStore, ModelReference,
-    ModelReviewer, OpenAiLogin, ProviderSet, QuestionAsker, ReviewerEffortKey, ReviewerModelKey,
-    SessionId, SharedConfiguration, SkillCatalog, ThinkingKey, ToolRegistry, UnavailableAsker,
-    bootstrap,
+    ModelReviewer, OpenAiLogin, ProviderSet, ReviewerEffortKey, ReviewerModelKey, SessionId,
+    SharedConfiguration, SkillCatalog, ThinkingKey, ToolRegistry, bootstrap,
 };
 use tokio::sync::mpsc;
 
@@ -24,6 +23,7 @@ use crate::{
     keymap::{Keymap, KeymapOverridesKey},
     notifications::NotificationsEnabledKey,
     paths,
+    question::InteractiveAsker,
     theme::{ThemeKey, active_theme},
 };
 
@@ -246,7 +246,7 @@ impl Handles {
             provider,
             reviewer: Arc::new(reviewer),
             answerer: Arc::new(InteractiveAnswerer::new(self.engine_tx.clone())),
-            asker: Arc::new(UnavailableAsker) as Arc<dyn QuestionAsker>,
+            asker: Arc::new(InteractiveAsker::new(self.engine_tx.clone())),
             tools,
             extensions: Some(lh_core::ExtensionRequest {
                 home: self.home().to_path_buf(),
@@ -387,6 +387,7 @@ pub async fn initialize(
         sessions,
         overlay_stack: Vec::new(),
         pending_approvals: std::collections::VecDeque::new(),
+        pending_questions: std::collections::VecDeque::new(),
         footer: crate::tasks::FooterState::new(),
         theme,
         keymap,

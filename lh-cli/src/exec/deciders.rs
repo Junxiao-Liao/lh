@@ -88,6 +88,7 @@ impl QuestionAsker for HeadlessAsker {
                 })
                 .collect(),
             allow_freeform: prompt.allow_freeform,
+            allow_multiple: prompt.allow_multiple,
         };
         *self
             .pending

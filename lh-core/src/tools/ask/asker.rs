@@ -7,11 +7,22 @@ pub struct QuestionOption {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuestionItem {
+    pub question: String,
+    pub header: Option<String>,
+    pub options: Vec<QuestionOption>,
+    pub allow_freeform: bool,
+    pub allow_multiple: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestionPrompt {
     pub call_id: String,
     pub question: String,
     pub options: Vec<QuestionOption>,
     pub allow_freeform: bool,
+    pub allow_multiple: bool,
+    pub questions: Vec<QuestionItem>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

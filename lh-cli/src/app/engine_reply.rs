@@ -103,6 +103,24 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 t!("notifications.action_required").to_string(),
             )
         }
+        EngineMessage::Question { prompt, answer } => {
+            let view = crate::question::QuestionView::new(&prompt);
+            if matches!(state.active_overlay(), Some(Overlay::Question { .. })) {
+                state.pending_questions.push_back((view, answer));
+            } else {
+                let opened_at_ms = crate::engine::now_ms().0.max(0) as u64;
+                state.push_overlay(Overlay::Question {
+                    view: Box::new(view),
+                    answer,
+                    opened_at_ms,
+                });
+            }
+            notify(
+                state,
+                NoticeKind::ActionRequired,
+                t!("notifications.action_required").to_string(),
+            )
+        }
         EngineMessage::SessionsLoaded(listings) => {
             state.push_overlay(Overlay::SessionPicker(crate::sessions::SessionPicker::new(
                 listings,

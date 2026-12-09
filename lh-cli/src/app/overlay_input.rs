@@ -1,4 +1,4 @@
-use lh_core::{Answer, ApprovalMode, WriteScope};
+use lh_core::{ApprovalMode, WriteScope};
 
 pub(crate) use super::overlay_onboarding::maybe_load_onboarding_step_models;
 pub use super::overlay_pointer::{
@@ -11,6 +11,7 @@ use super::{
         cancel_login_continuation, handle_config, handle_extension_setup, handle_login,
     },
     overlay_onboarding::handle_onboarding,
+    overlay_prompt::{handle_approval, handle_question, handle_trust},
     state::{AppState, ConfigOpenTarget, Overlay, ToastKind},
     update::{enter_auto_mode, start_study, write_mode},
 };
@@ -23,9 +24,9 @@ use crate::{
     },
     modes::{StudyChoice, StudyPhase},
     onboarding::{OnboardingStep, SetupFocus},
+    question::handle_question_paste,
     terminal::Key,
     tree::RewindAction,
-    ui::{is_approval_commit_key, is_approval_in_grace},
 };
 
 #[cfg(feature = "bundled")]
@@ -38,22 +39,11 @@ fn is_bundled_variant() -> bool {
     false
 }
 
-pub fn finish_approval(state: &mut AppState) {
-    if let Some((view, answer)) = state.pending_approvals.pop_front() {
-        let opened_at_ms = crate::engine::now_ms().0.max(0) as u64;
-        state.push_overlay(Overlay::Approval {
-            view,
-            answer,
-            scroll: 0,
-            opened_at_ms,
-        });
-    }
-}
-
 pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     let cleaned = text.replace("\r\n", "\n").replace('\r', "\n");
     let single_line = cleaned.replace('\n', " ");
     match state.active_overlay_mut() {
+        Some(Overlay::Question { view, .. }) => handle_question_paste(view, text),
         Some(Overlay::Login(flow)) => flow.input(&cleaned.replace('\n', "")),
         Some(Overlay::ExtensionSetup(flow)) => flow.handle_paste(&cleaned),
         Some(Overlay::Config(surface)) => {
@@ -92,6 +82,7 @@ pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
 
 pub fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
     match overlay {
+        Overlay::Question { view, .. } => view.active_editor_mut(),
         Overlay::Config(surface) => surface.active_editor_mut(),
         Overlay::Login(flow) => flow.active_editor_mut(),
         Overlay::ModelEffort(picker) => {
@@ -130,94 +121,23 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
 
     match state.pop_overlay() {
         Some(Overlay::Approval {
-            mut view,
+            view,
             answer,
-            mut scroll,
+            scroll,
             opened_at_ms,
-        }) => {
-            if is_interrupt || matches!(key, Key::Esc) {
-                let _ = answer.send(Answer::Reject);
-                finish_approval(state);
-                return Vec::new();
-            }
-            let now = crate::engine::now_ms().0.max(0) as u64;
-            if is_approval_in_grace(opened_at_ms, now) && is_approval_commit_key(&key) {
-                state.push_overlay(Overlay::Approval {
-                    view,
-                    answer,
-                    scroll,
-                    opened_at_ms,
-                });
-                return Vec::new();
-            }
-            match key {
-                Key::Left => view.selection.move_up(),
-                Key::Right => view.selection.move_down(),
-                Key::Up => scroll = scroll.saturating_sub(1),
-                Key::Down => scroll = scroll.saturating_add(1),
-                Key::PageUp => scroll = scroll.saturating_sub(6),
-                Key::PageDown => scroll = scroll.saturating_add(6),
-                Key::Enter => {
-                    let _ = answer.send(view.answer());
-                    finish_approval(state);
-                    return Vec::new();
-                }
-                Key::Char(ch) => {
-                    if let Some(quick) = view.quick_answer(ch) {
-                        let _ = answer.send(quick);
-                        finish_approval(state);
-                        return Vec::new();
-                    }
-                }
-                _ => {}
-            }
-            state.push_overlay(Overlay::Approval {
-                view,
-                answer,
-                scroll,
-                opened_at_ms,
-            });
-            Vec::new()
-        }
+        }) => handle_approval(state, view, answer, scroll, opened_at_ms, key),
+        Some(Overlay::Question {
+            view,
+            answer,
+            opened_at_ms,
+        }) => handle_question(state, view, answer, opened_at_ms, key, action),
         Some(Overlay::Trust {
             name,
             summary,
             answer,
-            mut selection,
-            mut scroll,
-        }) => {
-            if is_interrupt || matches!(key, Key::Esc) {
-                let _ = answer.send(false);
-                return Vec::new();
-            }
-            match key {
-                Key::Up | Key::Left => selection.move_up(),
-                Key::Down | Key::Right => selection.move_down(),
-                Key::PageUp => scroll = scroll.saturating_sub(6),
-                Key::PageDown => scroll = scroll.saturating_add(6),
-                Key::Enter => {
-                    let _ = answer.send(selection.selected_index() == Some(0));
-                    return Vec::new();
-                }
-                Key::Char('1') => {
-                    let _ = answer.send(true);
-                    return Vec::new();
-                }
-                Key::Char('2') | Key::Char('n') | Key::Char('N') => {
-                    let _ = answer.send(false);
-                    return Vec::new();
-                }
-                _ => {}
-            }
-            state.push_overlay(Overlay::Trust {
-                name,
-                summary,
-                answer,
-                selection,
-                scroll,
-            });
-            Vec::new()
-        }
+            selection,
+            scroll,
+        }) => handle_trust(state, name, summary, answer, selection, scroll, key),
         Some(Overlay::Help { mut scroll }) => {
             if is_interrupt
                 || matches!(key, Key::Esc | Key::Enter | Key::Char('?'))

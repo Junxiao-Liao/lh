@@ -10,6 +10,7 @@ mod overlay_config;
 mod overlay_input;
 mod overlay_onboarding;
 mod overlay_pointer;
+mod overlay_prompt;
 mod pointer;
 mod pointer_dispatch;
 pub mod run;

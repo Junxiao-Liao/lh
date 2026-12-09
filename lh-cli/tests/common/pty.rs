@@ -24,6 +24,7 @@ pub struct Pty {
 }
 
 impl Pty {
+    #[allow(dead_code)]
     pub fn spawn(program: &str, args: &[&str], envs: &[(&str, &str)], cwd: &Path) -> io::Result<Pty> {
         Self::spawn_sized(program, args, envs, cwd, 80, 24)
     }
@@ -169,6 +170,7 @@ impl Drop for Pty {
     }
 }
 
+#[allow(dead_code)]
 pub fn strip_ansi(text: &str) -> String {
     let mut result = String::new();
     let mut chars = text.chars().peekable();

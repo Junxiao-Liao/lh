@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
 };
 
-use lh_core::Answer;
+use lh_core::{Answer, QuestionAnswer};
 use tokio::sync::oneshot;
 
 pub use super::event::{
@@ -17,6 +17,7 @@ use crate::{
     keymap::Keymap,
     login::LoginFlow,
     models::ModelEffortPicker,
+    question::QuestionView,
     sessions::{SessionPicker, Tabs},
     terminal::ScreenSelection,
     theme::Theme,
@@ -126,6 +127,11 @@ pub enum Overlay {
         scroll: usize,
         opened_at_ms: u64,
     },
+    Question {
+        view: Box<QuestionView>,
+        answer: oneshot::Sender<QuestionAnswer>,
+        opened_at_ms: u64,
+    },
     Config(Box<ConfigSurface>),
     Skills(Box<crate::skills::SkillsView>),
     SessionPicker(SessionPicker),
@@ -170,6 +176,7 @@ impl Overlay {
         !matches!(
             self,
             Self::Approval { .. }
+                | Self::Question { .. }
                 | Self::Trust { .. }
                 | Self::ModelEffort(_)
                 | Self::StudyOffer(_)
@@ -214,6 +221,7 @@ pub struct AppState {
     pub sessions: HashMap<String, SessionState>,
     pub overlay_stack: Vec<Overlay>,
     pub pending_approvals: VecDeque<(ApprovalView, oneshot::Sender<Answer>)>,
+    pub pending_questions: VecDeque<(QuestionView, oneshot::Sender<QuestionAnswer>)>,
     pub footer: crate::tasks::FooterState,
     pub theme: Theme,
     pub keymap: Keymap,
@@ -305,11 +313,15 @@ impl AppState {
     }
 
     pub fn approval_grace_deadline_ms(&self, now_ms: u64) -> Option<u64> {
-        let Some(Overlay::Approval { opened_at_ms, .. }) = self.active_overlay() else {
-            return None;
+        let opened_at_ms = match self.active_overlay() {
+            Some(Overlay::Approval { opened_at_ms, .. }) => *opened_at_ms,
+            Some(Overlay::Question {
+                view, opened_at_ms, ..
+            }) if !view.is_editing_text() => *opened_at_ms,
+            _ => return None,
         };
-        is_approval_in_grace(*opened_at_ms, now_ms)
-            .then(|| approval_grace_deadline_ms(*opened_at_ms))
+        is_approval_in_grace(opened_at_ms, now_ms)
+            .then(|| approval_grace_deadline_ms(opened_at_ms))
     }
 
     pub fn active_session(&self) -> Option<&SessionState> {

@@ -245,6 +245,29 @@ pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
                 None => "plan".to_owned(),
             }
         }
+        "ask" => {
+            if let Some(items) = object.get("questions").and_then(serde_json::Value::as_array) {
+                let first = items
+                    .first()
+                    .and_then(serde_json::Value::as_object)
+                    .and_then(|item| str_field(item, &["question"]))
+                    .unwrap_or("");
+                if items.len() > 1 {
+                    format!("ask ({} questions)", items.len())
+                } else if first.is_empty() {
+                    "ask".to_owned()
+                } else {
+                    format!("ask {}", first_line_compact(first, 72))
+                }
+            } else {
+                let question = str_field(object, &["question"]).unwrap_or("");
+                if question.is_empty() {
+                    "ask".to_owned()
+                } else {
+                    format!("ask {}", first_line_compact(question, 72))
+                }
+            }
+        }
         "subtask" => {
             let agent = str_field(object, &["agent"]).unwrap_or("agent");
             let task = str_field(object, &["label", "task"]).unwrap_or("");

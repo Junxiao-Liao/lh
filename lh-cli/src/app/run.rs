@@ -88,13 +88,14 @@ pub async fn run<B: Backend>(
                         .transcript
                         .clamp_scroll(metrics.total_lines, metrics.transcript_area.height as usize);
                 }
-                let max_overlay_scroll = metrics
+                let (overlay_scroll_offset, max_overlay_scroll) = metrics
                     .hit_map
                     .scrollbar_for_zone(ScrollZone::OverlayPrimary)
-                    .map(|(scrollbar, _)| scrollbar.max_offset)
-                    .unwrap_or(0);
+                    .map(|(scrollbar, _)| (scrollbar.offset, scrollbar.max_offset))
+                    .unwrap_or((0, 0));
                 crate::app::overlay_input::clamp_overlay_primary_scroll(
                     &mut state,
+                    overlay_scroll_offset,
                     max_overlay_scroll,
                 );
                 last_metrics = Some(metrics);

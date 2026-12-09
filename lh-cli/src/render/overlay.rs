@@ -221,6 +221,9 @@ pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16, theme
                 + crate::approval::render_pinned_choices(view, width, theme).0.len()
                 + 4
         }
+        Overlay::Question { view, .. } => {
+            crate::question::question_dock_content_height(view, width, theme)
+        }
         Overlay::Trust {
             summary, selection, ..
         } => {
@@ -310,6 +313,23 @@ pub fn draw_dock(
             register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
             register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::ApprovalChoice);
             register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
+        }
+        Overlay::Question {
+            view, opened_at_ms, ..
+        } => {
+            let now = crate::engine::now_ms().0.max(0) as u64;
+            let in_grace = crate::ui::is_approval_in_grace(*opened_at_ms, now);
+            let rendered = crate::question::draw_question_dock(
+                frame,
+                area,
+                view,
+                state.pending_questions.len(),
+                in_grace,
+                &state.theme,
+                hit_map,
+                state.active_scrollbar_drag,
+            );
+            result.input = rendered.input;
         }
         Overlay::Trust {
             name,

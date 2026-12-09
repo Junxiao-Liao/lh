@@ -128,7 +128,7 @@ pub use tools::{
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
     ExternalPermissionAction, MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction,
     PathWriteAction, PlatformShellError, ProjectGrantError, ProjectGrantStore, QuestionAnswer,
-    QuestionAsker, QuestionError, QuestionOption, QuestionPrompt, ReviewError,
+    QuestionAsker, QuestionError, QuestionItem, QuestionOption, QuestionPrompt, ReviewError,
     ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
     SubagentSpawnAction, SubagentWriteAction, TaskReport, Termination, Tool, ToolCallContext,
     ToolPolicy, ToolRegistry, ToolResult, ToolRole, UnavailableAnswerer, UnavailableAsker, Verdict,

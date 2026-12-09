@@ -648,17 +648,7 @@ fn spawn_session_bridges(
                     let answer = match result {
                         Ok(response) => match response.action {
                             schema::ElicitationAction::Accept(accept) => {
-                                let value = accept
-                                    .content
-                                    .as_ref()
-                                    .and_then(|map| map.get("answer"))
-                                    .and_then(|val| match val {
-                                        schema::ElicitationContentValue::String(s) => {
-                                            Some(s.clone())
-                                        }
-                                        _ => None,
-                                    })
-                                    .unwrap_or_default();
+                                let value = extract_elicitation_answer_v2(accept.content.as_ref());
                                 Ok(QuestionAnswer::Answered(value))
                             }
                             schema::ElicitationAction::Decline => Ok(QuestionAnswer::Declined),
@@ -681,11 +671,53 @@ fn spawn_session_bridges(
     });
 }
 
+fn extract_elicitation_answer_v2(
+    content: Option<&std::collections::BTreeMap<String, schema::ElicitationContentValue>>,
+) -> String {
+    let base = content
+        .and_then(|map| map.get("answer"))
+        .map(|val| match val {
+            schema::ElicitationContentValue::String(s) => s.clone(),
+            schema::ElicitationContentValue::StringArray(items) => {
+                if items.len() <= 1 {
+                    items.first().cloned().unwrap_or_default()
+                } else {
+                    items
+                        .iter()
+                        .map(|item| format!("- {item}"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                }
+            }
+            _ => String::new(),
+        })
+        .unwrap_or_default();
+    let note = content
+        .and_then(|map| map.get("note"))
+        .and_then(|val| match val {
+            schema::ElicitationContentValue::String(s) => Some(s.trim()),
+            _ => None,
+        })
+        .filter(|s| !s.is_empty());
+    match note {
+        Some(note) if !base.is_empty() => format!("{base}\nNote: {note}"),
+        Some(note) => format!("Note: {note}"),
+        None => base,
+    }
+}
+
 fn build_v2_elicitation_schema(
     prompt: &lh_core::QuestionPrompt,
 ) -> schema::ElicitationSchema {
     if prompt.options.is_empty() || prompt.allow_freeform {
         return schema::ElicitationSchema::new().string("answer", true);
+    }
+    if prompt.allow_multiple {
+        let labels: Vec<String> = prompt.options.iter().map(|opt| opt.label.clone()).collect();
+        let prop = schema::MultiSelectPropertySchema::new(labels).title("Answer");
+        return schema::ElicitationSchema::new()
+            .property("answer", prop, true)
+            .string("note", false);
     }
     let enum_options: Vec<schema::EnumOption> = prompt
         .options
@@ -701,7 +733,9 @@ fn build_v2_elicitation_schema(
     let prop = schema::StringPropertySchema::new()
         .title("Answer")
         .one_of(enum_options);
-    schema::ElicitationSchema::new().property("answer", prop, true)
+    schema::ElicitationSchema::new()
+        .property("answer", prop, true)
+        .string("note", false)
 }
 
 fn extract_prompt_text_v2(blocks: &[schema::ContentBlock]) -> Result<String> {

@@ -1,4 +1,4 @@
-use lh_core::{Answer, SessionEvent};
+use lh_core::{Answer, QuestionAnswer, QuestionPrompt, SessionEvent};
 use tokio::sync::oneshot;
 
 use crate::{
@@ -47,6 +47,10 @@ pub enum EngineMessage {
     Approval {
         request: crate::approval::ApprovalRequest,
         answer: oneshot::Sender<Answer>,
+    },
+    Question {
+        prompt: QuestionPrompt,
+        answer: oneshot::Sender<QuestionAnswer>,
     },
     SessionsLoaded(Vec<lh_core::SessionListing>),
     ModelsLoaded {

@@ -33,6 +33,12 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
         | (Some(Overlay::Trust { scroll, .. }), MouseAction::ScrollDown) => {
             *scroll = scroll.saturating_add(step);
         }
+        (Some(Overlay::Question { view, .. }), MouseAction::ScrollUp) => {
+            view.scroll_up(step);
+        }
+        (Some(Overlay::Question { view, .. }), MouseAction::ScrollDown) => {
+            view.scroll_down(step);
+        }
         (Some(Overlay::StudyOffer(offer)), MouseAction::ScrollUp) => {
             offer.scroll = offer.scroll.saturating_sub(step);
         }
@@ -50,7 +56,11 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
     Vec::new()
 }
 
-pub fn clamp_overlay_primary_scroll(state: &mut AppState, max_offset: usize) {
+pub fn clamp_overlay_primary_scroll(
+    state: &mut AppState,
+    effective_offset: usize,
+    max_offset: usize,
+) {
     match state.active_overlay_mut() {
         Some(Overlay::Help { scroll })
         | Some(Overlay::Diff { scroll, .. })
@@ -58,6 +68,7 @@ pub fn clamp_overlay_primary_scroll(state: &mut AppState, max_offset: usize) {
         | Some(Overlay::TaskOutput { scroll, .. })
         | Some(Overlay::Approval { scroll, .. })
         | Some(Overlay::Trust { scroll, .. }) => *scroll = (*scroll).min(max_offset),
+        Some(Overlay::Question { view, .. }) => view.clamp_scroll(effective_offset, max_offset),
         Some(Overlay::StudyOffer(offer)) => offer.scroll = offer.scroll.min(max_offset),
         Some(Overlay::Btw(overlay)) => overlay.scroll = overlay.scroll.min(max_offset),
         Some(Overlay::Onboarding(flow)) => flow.scroll = flow.scroll.min(max_offset),
@@ -74,6 +85,7 @@ pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
         | Some(Overlay::TaskOutput { scroll, .. })
         | Some(Overlay::Approval { scroll, .. })
         | Some(Overlay::Trust { scroll, .. }) => *scroll = offset,
+        Some(Overlay::Question { view, .. }) => view.set_scroll(offset),
         Some(Overlay::StudyOffer(offer)) => offer.scroll = offset,
         Some(Overlay::Btw(overlay)) => overlay.scroll = offset,
         Some(Overlay::Onboarding(flow)) => flow.scroll = offset,
@@ -138,6 +150,42 @@ pub fn handle_overlay_click(
                 view.selection.select_position(index);
                 activate = !is_approval_in_grace(*opened_at_ms, now);
             }
+        }
+        HitTarget::QuestionTab(index) => {
+            if let Some(Overlay::Question { view, .. }) = state.active_overlay_mut() {
+                view.go_to_tab(index);
+            }
+            activate = false;
+        }
+        HitTarget::QuestionOption(index) => {
+            let now = crate::engine::now_ms().0.max(0) as u64;
+            if let Some(Overlay::Question {
+                mut view,
+                answer,
+                opened_at_ms,
+            }) = state.pop_overlay()
+            {
+                match crate::question::handle_question_click(&mut view, index, opened_at_ms, now) {
+                    crate::question::QuestionInputOutcome::Answer(reply) => {
+                        let _ = answer.send(reply);
+                        super::overlay_prompt::finish_question(state);
+                    }
+                    crate::question::QuestionInputOutcome::Pending => {
+                        state.push_overlay(Overlay::Question {
+                            view,
+                            answer,
+                            opened_at_ms,
+                        });
+                    }
+                }
+            }
+            activate = false;
+        }
+        HitTarget::QuestionNote => {
+            if let Some(Overlay::Question { view, .. }) = state.active_overlay_mut() {
+                view.open_note();
+            }
+            activate = false;
         }
         HitTarget::TrustChoice(index) => {
             if let Some(Overlay::Trust { selection, .. }) = state.active_overlay_mut() {
