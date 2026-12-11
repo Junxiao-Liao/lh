@@ -3495,7 +3495,7 @@ dependencies = [
 
 [[package]]
 name = "lh-cli"
-version = "0.0.1-rc14"
+version = "0.0.1-rc15"
 dependencies = [
  "agent-client-protocol",
  "async-trait",
@@ -3525,7 +3525,7 @@ dependencies = [
 
 [[package]]
 name = "lh-core"
-version = "0.0.1-rc14"
+version = "0.0.1-rc15"
 dependencies = [
  "agent-client-protocol",
  "async-trait",
