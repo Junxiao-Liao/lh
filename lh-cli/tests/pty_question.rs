@@ -294,7 +294,10 @@ impl Fixture {
         Pty::spawn_sized(
             binary(),
             &[prompt],
-            &[("HOME", self.home.to_str().unwrap()), ("TERM", "xterm-256color")],
+            &[
+                ("HOME", self.home.to_str().unwrap()),
+                ("TERM", "xterm-256color"),
+            ],
             &self.root,
             cols,
             rows,
@@ -316,11 +319,7 @@ fn wait_for(pty: &mut Pty, needle: &str) -> String {
     pty.screen_text()
 }
 
-fn wait_for_screen(
-    pty: &mut Pty,
-    predicate: impl Fn(&str) -> bool,
-    description: &str,
-) -> String {
+fn wait_for_screen(pty: &mut Pty, predicate: impl Fn(&str) -> bool, description: &str) -> String {
     pty.wait_for_screen(predicate, description, Duration::from_secs(6))
         .unwrap_or_else(|error| panic!("{error}"));
     pty.screen_text()
@@ -361,22 +360,26 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
             call_id: "ask_opts_1".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "Proceed with the next release step?",
-                "allow_freeform": true,
-                "options": [
-                    {
-                        "label": "Proceed - resume closure",
-                        "description": "Verify release evidence and update docs."
-                    },
-                    {
-                        "label": "Narrow scope - docs sync",
-                        "description": "Reconcile README and AGENTS only."
-                    },
-                    {
-                        "label": "Choose another task",
-                        "description": "Pick a different milestone row."
-                    }
-                ]
+                        "questions": [
+                                    {
+                                                "question": "Proceed with the next release step?",
+                                                "allow_freeform": true,
+                                                "options": [
+                                                            {
+                                                                        "label": "Proceed - resume closure",
+                                                                        "description": "Verify release evidence and update docs."
+                                                            },
+                                                            {
+                                                                        "label": "Narrow scope - docs sync",
+                                                                        "description": "Reconcile README and AGENTS only."
+                                                            },
+                                                            {
+                                                                        "label": "Choose another task",
+                                                                        "description": "Pick a different milestone row."
+                                                            }
+                                                ]
+                                    }
+                        ]
             }),
         },
         MockTurnReply::Text("Confirmed narrow scope.".to_owned()),
@@ -385,7 +388,10 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
 
     let mut pty = fixture.spawn_with_prompt("Pick a deployment plan", 100, 36);
     let screen = wait_for(&mut pty, "Proceed with the next release step?");
-    assert!(screen.contains("question"), "question dock header renders: {screen:?}");
+    assert!(
+        screen.contains("question"),
+        "question dock header renders: {screen:?}"
+    );
     assert!(
         screen.contains("Proceed - resume closure")
             && screen.contains("Verify release evidence and update docs."),
@@ -428,7 +434,11 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
     );
 
     let requests = server.recorded_requests();
-    assert_eq!(requests.len(), 2, "expected initial turn + post-answer turn");
+    assert_eq!(
+        requests.len(),
+        2,
+        "expected initial turn + post-answer turn"
+    );
     let tools = tool_messages(&requests[1]);
     assert_eq!(tools.len(), 1);
     assert_eq!(tools[0].0, "ask_opts_1");
@@ -475,16 +485,31 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
             call_id: "ask_custom_1".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "Which rollout strategy?",
-                "allow_freeform": true,
-                "options": ["Canary", "Full rollout"]
+                        "questions": [
+                                    {
+                                                "question": "Which rollout strategy?",
+                                                "allow_freeform": true,
+                                                "options": [
+                                                            {
+                                                                        "label": "Canary"
+                                                            },
+                                                            {
+                                                                        "label": "Full rollout"
+                                                            }
+                                                ]
+                                    }
+                        ]
             }),
         },
         MockTurnReply::ToolCall {
             call_id: "ask_freeform_2".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "Enter the target release tag"
+                        "questions": [
+                                    {
+                                                "question": "Enter the target release tag"
+                                    }
+                        ]
             }),
         },
         MockTurnReply::Text("All answers received.".to_owned()),
@@ -561,27 +586,60 @@ fn tui_ask_supports_mouse_click_quick_digit_and_esc_cancel() {
             call_id: "ask_click_1".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "Pick option by click",
-                "options": ["Alpha choice", "Beta choice"],
-                "allow_freeform": false
+                        "questions": [
+                                    {
+                                                "question": "Pick option by click",
+                                                "options": [
+                                                            {
+                                                                        "label": "Alpha choice"
+                                                            },
+                                                            {
+                                                                        "label": "Beta choice"
+                                                            }
+                                                ],
+                                                "allow_freeform": false
+                                    }
+                        ]
             }),
         },
         MockTurnReply::ToolCall {
             call_id: "ask_digit_2".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "Pick option by digit",
-                "options": ["First item", "Second item"],
-                "allow_freeform": false
+                        "questions": [
+                                    {
+                                                "question": "Pick option by digit",
+                                                "options": [
+                                                            {
+                                                                        "label": "First item"
+                                                            },
+                                                            {
+                                                                        "label": "Second item"
+                                                            }
+                                                ],
+                                                "allow_freeform": false
+                                    }
+                        ]
             }),
         },
         MockTurnReply::ToolCall {
             call_id: "ask_cancel_3".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "Cancel this question",
-                "options": ["Continue", "Stop"],
-                "allow_freeform": false
+                        "questions": [
+                                    {
+                                                "question": "Cancel this question",
+                                                "options": [
+                                                            {
+                                                                        "label": "Continue"
+                                                            },
+                                                            {
+                                                                        "label": "Stop"
+                                                            }
+                                                ],
+                                                "allow_freeform": false
+                                    }
+                        ]
             }),
         },
         MockTurnReply::Text("Flow complete.".to_owned()),
@@ -651,16 +709,31 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
             call_id: "ask_paste_1".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "Provide deployment notes or pick a preset.",
-                "allow_freeform": true,
-                "options": ["Use default notes", "Skip notes"]
+                        "questions": [
+                                    {
+                                                "question": "Provide deployment notes or pick a preset.",
+                                                "allow_freeform": true,
+                                                "options": [
+                                                            {
+                                                                        "label": "Use default notes"
+                                                            },
+                                                            {
+                                                                        "label": "Skip notes"
+                                                            }
+                                                ]
+                                    }
+                        ]
             }),
         },
         MockTurnReply::ToolCall {
             call_id: "ask_interrupt_2".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "Interrupt this prompt with Ctrl+C?"
+                        "questions": [
+                                    {
+                                                "question": "Interrupt this prompt with Ctrl+C?"
+                                    }
+                        ]
             }),
         },
         MockTurnReply::Text("Paste and interrupt handled.".to_owned()),
@@ -704,9 +777,20 @@ fn tui_ask_single_select_supports_note_via_n_key() {
             call_id: "ask_note_1".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "How should we proceed with the refactor?",
-                "options": ["Keep current", "Refactor module"],
-                "allow_freeform": false
+                        "questions": [
+                                    {
+                                                "question": "How should we proceed with the refactor?",
+                                                "options": [
+                                                            {
+                                                                        "label": "Keep current"
+                                                            },
+                                                            {
+                                                                        "label": "Refactor module"
+                                                            }
+                                                ],
+                                                "allow_freeform": false
+                                    }
+                        ]
             }),
         },
         MockTurnReply::Text("Noted and refactoring.".to_owned()),
@@ -772,18 +856,36 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
             call_id: "ask_invalid_multi".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "Invalid empty multi?",
-                "allow_multiple": true
+                        "questions": [
+                                    {
+                                                "question": "Invalid empty multi?",
+                                                "allow_multiple": true
+                                    }
+                        ]
             }),
         },
         MockTurnReply::ToolCall {
             call_id: "ask_multi_1".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "question": "Which checks should run?",
-                "options": ["Lint", "Unit checks", "Docs sync"],
-                "allow_multiple": true,
-                "allow_freeform": true
+                        "questions": [
+                                    {
+                                                "question": "Which checks should run?",
+                                                "options": [
+                                                            {
+                                                                        "label": "Lint"
+                                                            },
+                                                            {
+                                                                        "label": "Unit checks"
+                                                            },
+                                                            {
+                                                                        "label": "Docs sync"
+                                                            }
+                                                ],
+                                                "allow_multiple": true,
+                                                "allow_freeform": true
+                                    }
+                        ]
             }),
         },
         MockTurnReply::Text("Checks scheduled.".to_owned()),
@@ -825,7 +927,10 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
         "down moves focus to bottom Next button: {on_next:?}"
     );
     pty.write("\r").unwrap();
-    wait_for(&mut pty, "select at least one option (space or enter to toggle)");
+    wait_for(
+        &mut pty,
+        "select at least one option (space or enter to toggle)",
+    );
     assert_eq!(server.request_count(), 2);
 
     pty.write("\x1b[B").unwrap();
@@ -909,21 +1014,35 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
             call_id: "ask_batch_1".to_owned(),
             name: "ask".to_owned(),
             args: json!({
-                "questions": [
-                    {
-                        "header": "Auth",
-                        "question": "Which auth method?",
-                        "options": ["OAuth 2.0 (Recommended)", "API keys"],
-                        "allow_freeform": false
-                    },
-                    {
-                        "header": "Checks",
-                        "question": "Which checks to enable?",
-                        "options": ["Lint", "Tests"],
-                        "allow_multiple": true,
-                        "allow_freeform": false
-                    }
-                ]
+                        "questions": [
+                                    {
+                                                "header": "Auth",
+                                                "question": "Which auth method?",
+                                                "options": [
+                                                            {
+                                                                        "label": "OAuth 2.0 (Recommended)"
+                                                            },
+                                                            {
+                                                                        "label": "API keys"
+                                                            }
+                                                ],
+                                                "allow_freeform": false
+                                    },
+                                    {
+                                                "header": "Checks",
+                                                "question": "Which checks to enable?",
+                                                "options": [
+                                                            {
+                                                                        "label": "Lint"
+                                                            },
+                                                            {
+                                                                        "label": "Tests"
+                                                            }
+                                                ],
+                                                "allow_multiple": true,
+                                                "allow_freeform": false
+                                    }
+                        ]
             }),
         },
         MockTurnReply::Text("Batch configuration saved.".to_owned()),
@@ -981,8 +1100,12 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
     assert_eq!(tools.len(), 1);
     assert_eq!(tools[0].0, "ask_batch_1");
     assert!(
-        tools[0].1.contains("Q: Which auth method?\nA: OAuth 2.0 (Recommended)\nNote: prefer PKCE")
-            && tools[0].1.contains("Q: Which checks to enable?\nA:\n- Lint\n- Tests"),
+        tools[0]
+            .1
+            .contains("Q: Which auth method?\nA: OAuth 2.0 (Recommended)\nNote: prefer PKCE")
+            && tools[0]
+                .1
+                .contains("Q: Which checks to enable?\nA:\n- Lint\n- Tests"),
         "batch ask delivers structured answers and notes for every question: {:?}",
         tools[0].1
     );

@@ -79,3 +79,5 @@ In the composer, `@` searches hidden and gitignored workspace files as well as o
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
 | `lh ext <new\|copy\|sync\|diff\|revert>` | Create starter extensions, override, sync (`--official` for built-in pack), diff, or revert extensions |
 | `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |
+
+The model can ask one to four questions at once in the TUI or through ACP clients with form elicitation. Headless `lh exec` does not expose the question tool or wait for approval; it reports a denied action that requires approval with exit code 3.

@@ -239,10 +239,11 @@ impl Tool for ResearchTool {
                 "action": {
                     "type": "string",
                     "enum": ["run", "resume", "read_passage", "list"],
-                    "description": "Operation to perform; defaults to run."
+                    "description": "Run (default), resume by run ID, list runs, or read a retained passage by run ID and passage ID."
                 },
                 "question": {
                     "type": "string",
+                    "minLength": 1,
                     "description": "Research question to investigate (required when starting a new run)."
                 },
                 "depth": {
@@ -256,6 +257,7 @@ impl Tool for ResearchTool {
                 },
                 "resume": {
                     "type": "string",
+                    "minLength": 1,
                     "description": "Standalone research run_id to resume without duplicate work or charges."
                 },
                 "parallel": {
@@ -285,7 +287,21 @@ impl Tool for ResearchTool {
                     "description": "Passage id (p-<8hex>) for offline read_passage."
                 }
             },
-            "additionalProperties": false
+            "additionalProperties": false,
+            "anyOf": [
+                { "type": "object", "required": ["question"] },
+                { "type": "object", "required": ["resume"] },
+                {
+                    "type": "object",
+                    "properties": { "action": { "type": "string", "enum": ["list"] } },
+                    "required": ["action"]
+                },
+                {
+                    "type": "object",
+                    "properties": { "action": { "type": "string", "enum": ["read_passage"] } },
+                    "required": ["action", "run_id", "passage_id"]
+                }
+            ]
         })
     }
 

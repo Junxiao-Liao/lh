@@ -59,6 +59,11 @@
 "question.review_title" = "Review your answers"
 "question.review_unanswered_warning" = "You have not answered all questions"
 "question.review_unanswered" = "(unanswered)"
+"question.acp_batch_message" = "Answer these questions."
+"question.acp_other" = "Custom answer: %{question}"
+"question.acp_note" = "Note: %{question}"
+"question.acp_invalid_answer" = "The form reply did not match the available answer fields."
+"question.acp_empty_answer" = "Provide at least one answer before submitting the form."
 "question.review_submit" = "Submit answers"
 "question.review_cancel" = "Cancel"
 "question.review_empty_error" = "answer at least one question before submitting"
@@ -617,17 +622,21 @@ Options:
   -q, --quiet                    Suppress tool progress diagnostics on stderr
   -h, --help                     Show this help message
 
+lh exec does not ask questions or pause for approval.
+
 Exit codes:
   0  Completed successfully
   1  Provider, runtime or tool failure
   2  Invalid invocation or configuration
-  3  Approval required or user input missing
+  3  Approval required (the action was denied)
   4  Interrupted or canceled"""
 "cli.acp_usage" = """
 lh acp - serve the Agent Client Protocol (v1 and v2) over stdio
 
 Usage:
   lh acp [--login [<provider>]]
+
+Clients that advertise form elicitation can answer question batches in one form.
 
 Options:
   --login [<provider>]  Run interactive terminal authentication for ACP clients

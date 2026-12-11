@@ -36,6 +36,10 @@ impl AcpAsker {
 
 #[async_trait::async_trait]
 impl QuestionAsker for AcpAsker {
+    fn supports_questions(&self) -> bool {
+        self.supported
+    }
+
     async fn ask(&self, prompt: &QuestionPrompt) -> Result<QuestionAnswer, QuestionError> {
         if !self.supported {
             return Err(QuestionError::unavailable(

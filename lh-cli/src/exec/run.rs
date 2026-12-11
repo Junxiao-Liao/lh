@@ -28,7 +28,6 @@ pub async fn run(options: ExecOptions) -> i32 {
         model,
         secrets,
         answerer,
-        asker,
         events,
         runtime,
         runner,
@@ -92,27 +91,10 @@ pub async fn run(options: ExecOptions) -> i32 {
         .collect();
 
     let pending_approval = answerer.take_pending();
-    let pending_question = asker.take_pending();
 
     let (status, reason, error, code) = match turn_result {
         Err(TurnLoopError::Interrupted) => interrupted_outcome(&secrets),
         _ if sig_done.load(Ordering::Relaxed) => interrupted_outcome(&secrets),
-        Ok(_) if pending_question.is_some() => {
-            let question_text = pending_question
-                .as_ref()
-                .map(|q| q.question.as_str())
-                .unwrap_or("");
-            let msg = format!("needs_input: {question_text}");
-            (
-                ExecStatus::NeedsInput,
-                Some(msg.clone()),
-                Some(TypedExecError {
-                    kind: ExecErrorKind::NeedsInput,
-                    message: msg,
-                }),
-                exit_code::NEEDS_ACTION,
-            )
-        }
         Ok(_) if pending_approval.is_some() => {
             let approval_desc = pending_approval
                 .as_ref()
@@ -175,7 +157,6 @@ pub async fn run(options: ExecOptions) -> i32 {
         children,
         tasks,
         pending_approval,
-        pending_question,
         error,
     };
 

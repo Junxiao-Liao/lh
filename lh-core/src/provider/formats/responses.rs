@@ -342,7 +342,7 @@ fn item_json(message: &ModelMessage, capabilities: &ModelCapabilities) -> Vec<Va
             "type": "function_call",
             "call_id": call.call_id,
             "name": call.tool_name,
-            "arguments": call.arguments,
+            "arguments": call.replay_arguments(),
         })],
         ModelMessage::ToolResult {
             call_id,

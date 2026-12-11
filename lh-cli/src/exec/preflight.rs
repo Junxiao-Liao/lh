@@ -18,7 +18,7 @@ use crate::{engine::now_ms, ext::ensure_auto_installed, paths, strings};
 
 use super::{
     args::ExecOptions,
-    deciders::{HeadlessAnswerer, HeadlessAsker},
+    deciders::HeadlessAnswerer,
     error::ExecFailure,
     events::HeadlessEventSink,
 };
@@ -31,7 +31,6 @@ pub(super) struct PreparedExec {
     pub model: String,
     pub secrets: Arc<Vec<String>>,
     pub answerer: Arc<HeadlessAnswerer>,
-    pub asker: Arc<HeadlessAsker>,
     pub events: Arc<HeadlessEventSink>,
     pub runtime: bootstrap::WorkspaceRuntime,
     pub runner: SessionRunner,
@@ -151,7 +150,6 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
     };
 
     let answerer = Arc::new(HeadlessAnswerer::new(Arc::clone(&secrets)));
-    let asker = Arc::new(HeadlessAsker::new(Arc::clone(&secrets)));
     let events = Arc::new(HeadlessEventSink::new(
         options.output,
         options.quiet,
@@ -162,7 +160,7 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
         provider,
         reviewer,
         answerer: Arc::clone(&answerer) as Arc<dyn lh_core::Answerer>,
-        asker: Arc::clone(&asker) as Arc<dyn lh_core::QuestionAsker>,
+        asker: Arc::new(lh_core::UnavailableAsker),
         tools: ToolRegistry::new(),
         extensions: Some(lh_core::ExtensionRequest {
             home,
@@ -196,7 +194,6 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
         model,
         secrets,
         answerer,
-        asker,
         events,
         runtime,
         runner,

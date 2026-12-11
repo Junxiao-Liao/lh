@@ -150,6 +150,7 @@ impl Tool for WorkflowTool {
             "properties": {
                 "script": {
                     "type": "string",
+                    "minLength": 1,
                     "description": "The Lua dynamic workflow script; required unless resuming."
                 },
                 "name": {
@@ -170,10 +171,15 @@ impl Tool for WorkflowTool {
                 },
                 "resume": {
                     "type": "string",
+                    "minLength": 1,
                     "description": "A stored run id to resume instead of running a new script."
                 }
             },
-            "additionalProperties": false
+            "additionalProperties": false,
+            "anyOf": [
+                { "type": "object", "required": ["script"] },
+                { "type": "object", "required": ["resume"] }
+            ]
         })
     }
 

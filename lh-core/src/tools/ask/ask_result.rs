@@ -8,18 +8,10 @@ use crate::{
     },
 };
 
-use super::super::strings::{ASK_CANCELLED, ASK_DECLINED, ASK_NEEDS_INPUT};
+use super::super::strings::{ASK_CANCELLED, ASK_DECLINED};
 
 pub fn answered(call: &ToolCall, answer: String) -> ToolResult {
     build(call, ExecutionOutcome::Completed, answer)
-}
-
-pub fn needs_input(call: &ToolCall, question: &str) -> ToolResult {
-    build(
-        call,
-        ExecutionOutcome::Rejected,
-        t!(ASK_NEEDS_INPUT, question = question).to_string(),
-    )
 }
 
 pub fn declined(call: &ToolCall) -> ToolResult {

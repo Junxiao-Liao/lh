@@ -98,7 +98,6 @@ impl ExecFailure {
             children: Vec::new(),
             tasks: Vec::new(),
             pending_approval: None,
-            pending_question: None,
             error: Some(TypedExecError {
                 kind: self.kind,
                 message: clean,

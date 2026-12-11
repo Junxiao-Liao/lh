@@ -18,10 +18,6 @@ pub struct QuestionItem {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuestionPrompt {
     pub call_id: String,
-    pub question: String,
-    pub options: Vec<QuestionOption>,
-    pub allow_freeform: bool,
-    pub allow_multiple: bool,
     pub questions: Vec<QuestionItem>,
 }
 
@@ -68,6 +64,10 @@ impl Error for QuestionError {}
 
 #[async_trait::async_trait]
 pub trait QuestionAsker: Send + Sync {
+    fn supports_questions(&self) -> bool {
+        true
+    }
+
     async fn ask(&self, prompt: &QuestionPrompt) -> Result<QuestionAnswer, QuestionError>;
 }
 
@@ -75,6 +75,10 @@ pub struct UnavailableAsker;
 
 #[async_trait::async_trait]
 impl QuestionAsker for UnavailableAsker {
+    fn supports_questions(&self) -> bool {
+        false
+    }
+
     async fn ask(&self, _prompt: &QuestionPrompt) -> Result<QuestionAnswer, QuestionError> {
         Err(QuestionError::unavailable("no question surface is available"))
     }

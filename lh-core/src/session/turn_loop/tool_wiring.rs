@@ -38,7 +38,9 @@ pub(super) fn register_primary_tools(
     events: &Arc<dyn EventSink>,
 ) {
     tools.register(Arc::new(PlanTool::new(Arc::clone(plan_writer))));
-    tools.register(Arc::new(AskTool::new(Arc::clone(asker))));
+    if asker.supports_questions() {
+        tools.register(Arc::new(AskTool::new(Arc::clone(asker))));
+    }
     tools.register(Arc::new(MemoryTool::new(
         memory.clone(),
         workspace_root,

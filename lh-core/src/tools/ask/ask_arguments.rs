@@ -5,12 +5,10 @@ use rust_i18n::t;
 use super::super::strings::{
     ASK_ALLOW_FREEFORM_BOOL, ASK_ALLOW_MULTIPLE_BOOL, ASK_ARGUMENTS_OBJECT, ASK_DUPLICATE_OPTION,
     ASK_DUPLICATE_QUESTION, ASK_EMPTY_SELECTION, ASK_HEADER_STRING, ASK_MULTIPLE_REQUIRES_OPTIONS,
-    ASK_OPTIONS_ARRAY, ASK_OPTION_ITEM, ASK_QUESTIONS_ARRAY, ASK_QUESTIONS_CONFLICT,
-    ASK_QUESTION_STRING, ASK_UNKNOWN_KEY,
+    ASK_OPTION_ITEM, ASK_OPTIONS_ARRAY, ASK_QUESTION_STRING, ASK_QUESTIONS_ARRAY, ASK_UNKNOWN_KEY,
 };
+use super::ask_schema::MAX_QUESTIONS;
 use super::asker::{QuestionItem, QuestionOption};
-
-const MAX_QUESTIONS: usize = 4;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AskArguments {
@@ -29,63 +27,45 @@ impl AskArgumentError {
 }
 
 pub fn parse_arguments(raw: &str) -> Result<AskArguments, AskArgumentError> {
-    let value: serde_json::Value =
-        serde_json::from_str(raw).map_err(|_| AskArgumentError {
-            message: t!(ASK_ARGUMENTS_OBJECT).to_string(),
-        })?;
+    let value: serde_json::Value = serde_json::from_str(raw).map_err(|_| AskArgumentError {
+        message: t!(ASK_ARGUMENTS_OBJECT).to_string(),
+    })?;
     let Some(object) = value.as_object() else {
         return Err(AskArgumentError {
             message: t!(ASK_ARGUMENTS_OBJECT).to_string(),
         });
     };
-    if let Some(raw_questions) = object.get("questions") {
-        for key in object.keys() {
-            if key != "questions" {
-                if matches!(
-                    key.as_str(),
-                    "question" | "header" | "options" | "allow_freeform" | "allow_multiple"
-                ) {
-                    return Err(AskArgumentError {
-                        message: t!(ASK_QUESTIONS_CONFLICT).to_string(),
-                    });
-                }
-                return Err(AskArgumentError {
-                    message: t!(ASK_UNKNOWN_KEY, key = key).to_string(),
-                });
-            }
+    for key in object.keys() {
+        if key != "questions" {
+            return Err(AskArgumentError {
+                message: t!(ASK_UNKNOWN_KEY, key = key).to_string(),
+            });
         }
-        let Some(items) = raw_questions.as_array() else {
+    }
+    let items = object
+        .get("questions")
+        .and_then(serde_json::Value::as_array)
+        .filter(|items| !items.is_empty() && items.len() <= MAX_QUESTIONS)
+        .ok_or_else(|| AskArgumentError {
+            message: t!(ASK_QUESTIONS_ARRAY).to_string(),
+        })?;
+    let mut questions = Vec::with_capacity(items.len());
+    let mut seen_questions = HashSet::new();
+    for item in items {
+        let Some(item_object) = item.as_object() else {
             return Err(AskArgumentError {
                 message: t!(ASK_QUESTIONS_ARRAY).to_string(),
             });
         };
-        if items.is_empty() || items.len() > MAX_QUESTIONS {
+        let parsed = parse_question_object(item_object)?;
+        if !seen_questions.insert(parsed.question.clone()) {
             return Err(AskArgumentError {
-                message: t!(ASK_QUESTIONS_ARRAY).to_string(),
+                message: t!(ASK_DUPLICATE_QUESTION).to_string(),
             });
         }
-        let mut questions = Vec::with_capacity(items.len());
-        let mut seen_questions = HashSet::new();
-        for item in items {
-            let Some(item_object) = item.as_object() else {
-                return Err(AskArgumentError {
-                    message: t!(ASK_QUESTIONS_ARRAY).to_string(),
-                });
-            };
-            let parsed = parse_question_object(item_object)?;
-            if !seen_questions.insert(parsed.question.clone()) {
-                return Err(AskArgumentError {
-                    message: t!(ASK_DUPLICATE_QUESTION).to_string(),
-                });
-            }
-            questions.push(parsed);
-        }
-        return Ok(AskArguments { questions });
+        questions.push(parsed);
     }
-    let single = parse_question_object(object)?;
-    Ok(AskArguments {
-        questions: vec![single],
-    })
+    Ok(AskArguments { questions })
 }
 
 fn parse_question_object(
@@ -126,7 +106,7 @@ fn parse_question_object(
     let mut options = Vec::new();
     let mut seen_labels = HashSet::new();
     if let Some(raw_options) = object.get("options") {
-        let Some(items) = raw_options.as_array() else {
+        let Some(items) = raw_options.as_array().filter(|items| !items.is_empty()) else {
             return Err(AskArgumentError {
                 message: t!(ASK_OPTIONS_ARRAY).to_string(),
             });
@@ -173,18 +153,6 @@ fn parse_question_object(
 }
 
 fn parse_option(value: &serde_json::Value) -> Result<QuestionOption, AskArgumentError> {
-    if let Some(label) = value.as_str() {
-        let label = label.trim();
-        if label.is_empty() {
-            return Err(AskArgumentError {
-                message: t!(ASK_OPTION_ITEM).to_string(),
-            });
-        }
-        return Ok(QuestionOption {
-            label: label.to_owned(),
-            description: None,
-        });
-    }
     let Some(object) = value.as_object() else {
         return Err(AskArgumentError {
             message: t!(ASK_OPTION_ITEM).to_string(),

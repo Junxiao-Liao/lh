@@ -16,6 +16,8 @@ use super::{
     elicitation::OwnedQuestionRequest,
     permissions::{OwnedPermissionRequest, answer_from_option_id, v1_permission_options},
     projection::{ReplayOptions, encode_v1_update, plan_to_domain, project_entries},
+    question_answers::read_v1_answers,
+    question_form::{build_v1_form, form_message},
     runtime::{AcpHost, AcpSession, OpenedSession, PromptRunOutcome, PromptSlot},
 };
 
@@ -604,14 +606,15 @@ fn spawn_session_bridges(
     let _ = connection.spawn(async move {
         while let Some(request) = quest_rx.recv().await {
             let interaction_id = quest_session.track_question(&request);
-            let schema_def = build_v1_elicitation_schema(&request.prompt);
+            let schema_def = build_v1_form(&request.prompt);
             let mode = schema::ElicitationFormMode::new(
                 schema::ElicitationSessionScope::new(quest_session.id.clone())
                     .tool_call_id(schema::ToolCallId::from(request.prompt.call_id.clone())),
                 schema_def,
             );
             let rpc_req =
-                schema::CreateElicitationRequest::new(mode, request.prompt.question.clone());
+                schema::CreateElicitationRequest::new(mode, form_message(&request.prompt));
+            let prompt = request.prompt;
             let slot = Arc::clone(&request.responder);
             let release_session = Arc::clone(&quest_session);
             let _ = quest_conn
@@ -621,8 +624,7 @@ fn spawn_session_bridges(
                     let answer = match result {
                         Ok(response) => match response.action {
                             schema::ElicitationAction::Accept(accept) => {
-                                let value = extract_elicitation_answer_v1(accept.content.as_ref());
-                                Ok(QuestionAnswer::Answered(value))
+                                read_v1_answers(&prompt, accept.content.as_ref())
                             }
                             schema::ElicitationAction::Decline => Ok(QuestionAnswer::Declined),
                             schema::ElicitationAction::Cancel => Ok(QuestionAnswer::Cancelled),
@@ -642,73 +644,6 @@ fn spawn_session_bridges(
         }
         Ok(())
     });
-}
-
-fn extract_elicitation_answer_v1(
-    content: Option<&std::collections::BTreeMap<String, schema::ElicitationContentValue>>,
-) -> String {
-    let base = content
-        .and_then(|map| map.get("answer"))
-        .map(|val| match val {
-            schema::ElicitationContentValue::String(s) => s.clone(),
-            schema::ElicitationContentValue::StringArray(items) => {
-                if items.len() <= 1 {
-                    items.first().cloned().unwrap_or_default()
-                } else {
-                    items
-                        .iter()
-                        .map(|item| format!("- {item}"))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                }
-            }
-            _ => String::new(),
-        })
-        .unwrap_or_default();
-    let note = content
-        .and_then(|map| map.get("note"))
-        .and_then(|val| match val {
-            schema::ElicitationContentValue::String(s) => Some(s.trim()),
-            _ => None,
-        })
-        .filter(|s| !s.is_empty());
-    match note {
-        Some(note) if !base.is_empty() => format!("{base}\nNote: {note}"),
-        Some(note) => format!("Note: {note}"),
-        None => base,
-    }
-}
-
-fn build_v1_elicitation_schema(
-    prompt: &lh_core::QuestionPrompt,
-) -> schema::ElicitationSchema {
-    if prompt.options.is_empty() || prompt.allow_freeform {
-        return schema::ElicitationSchema::new().string("answer", true);
-    }
-    if prompt.allow_multiple {
-        let labels: Vec<String> = prompt.options.iter().map(|opt| opt.label.clone()).collect();
-        let prop = schema::MultiSelectPropertySchema::new(labels).title("Answer");
-        return schema::ElicitationSchema::new()
-            .property("answer", prop, true)
-            .string("note", false);
-    }
-    let enum_options: Vec<schema::EnumOption> = prompt
-        .options
-        .iter()
-        .map(|opt| {
-            let mut item = schema::EnumOption::new(opt.label.clone(), opt.label.clone());
-            if let Some(desc) = &opt.description {
-                item = item.description(desc.clone());
-            }
-            item
-        })
-        .collect();
-    let prop = schema::StringPropertySchema::new()
-        .title("Answer")
-        .one_of(enum_options);
-    schema::ElicitationSchema::new()
-        .property("answer", prop, true)
-        .string("note", false)
 }
 
 fn extract_prompt_text_v1(blocks: &[schema::ContentBlock]) -> Result<String> {

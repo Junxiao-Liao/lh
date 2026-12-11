@@ -9,7 +9,7 @@ use std::{
     process::{Command, Stdio},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -22,13 +22,21 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 enum MockTurnReply {
-    Text { text: String, delay_ms: u64 },
-    ToolCall { call_id: String, name: String, args: Value },
+    Text {
+        text: String,
+        delay_ms: u64,
+    },
+    ToolCall {
+        call_id: String,
+        name: String,
+        args: Value,
+    },
 }
 
 struct MockLlmServer {
     port: u16,
     shutdown: Arc<AtomicBool>,
+    requests: Arc<Mutex<Vec<String>>>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
@@ -38,9 +46,11 @@ impl MockLlmServer {
         let port = listener.local_addr().unwrap().port();
         listener.set_nonblocking(true).unwrap();
         let shutdown = Arc::new(AtomicBool::new(false));
+        let requests = Arc::new(Mutex::new(Vec::new()));
         let queue = Arc::new(Mutex::new(VecDeque::from(turns)));
         let review_text = Arc::new(review_reply.to_owned());
         let flag = Arc::clone(&shutdown);
+        let req_log = Arc::clone(&requests);
         let handle = thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
@@ -48,7 +58,8 @@ impl MockLlmServer {
                         stream.set_nonblocking(false).unwrap();
                         let queue = Arc::clone(&queue);
                         let review_text = Arc::clone(&review_text);
-                        thread::spawn(move || serve_http(stream, &queue, &review_text));
+                        let req_log = Arc::clone(&req_log);
+                        thread::spawn(move || serve_http(stream, &queue, &review_text, &req_log));
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(10));
@@ -60,12 +71,17 @@ impl MockLlmServer {
         Self {
             port,
             shutdown,
+            requests,
             handle: Some(handle),
         }
     }
 
     fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn recorded_requests(&self) -> Vec<String> {
+        self.requests.lock().unwrap().clone()
     }
 }
 
@@ -82,6 +98,7 @@ fn serve_http(
     mut stream: std::net::TcpStream,
     queue: &Mutex<VecDeque<MockTurnReply>>,
     review_text: &str,
+    requests: &Mutex<Vec<String>>,
 ) {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -118,6 +135,7 @@ fn serve_http(
         .map(|end| &buf[end..buf.len().min(end + content_length)])
         .unwrap_or(&[]);
     let body: Value = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
+    requests.lock().unwrap().push(body.to_string());
     if body.to_string().contains("command approval reviewer") {
         let payload = json!({
             "choices": [{
@@ -403,7 +421,26 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
             MockTurnReply::ToolCall {
                 call_id: "a1".to_owned(),
                 name: "ask".to_owned(),
-                args: json!({ "question": "Which color?" }),
+                args: json!({
+                    "questions": [
+                        {
+                            "question": "Which color?",
+                            "options": [
+                                { "label": "blue", "description": "Use the existing blue path." },
+                                { "label": "red", "description": "Switch to the red path." }
+                            ]
+                        },
+                        {
+                            "question": "Which checks?",
+                            "options": [
+                                { "label": "lint", "description": "Run static checks." },
+                                { "label": "tests", "description": "Run executable checks." }
+                            ],
+                            "allow_multiple": true,
+                            "allow_freeform": false
+                        }
+                    ]
+                }),
             },
             MockTurnReply::ToolCall {
                 call_id: "w1".to_owned(),
@@ -517,8 +554,46 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
             |method, params| match method {
                 "elicitation/create" => {
                     saw_elicitation = true;
-                    assert_eq!(params["message"], "Which color?");
-                    json!({ "action": "accept", "content": { "answer": "blue" } })
+                    assert_eq!(params["message"], "Answer these questions.");
+                    let schema = &params["requestedSchema"];
+                    assert_eq!(schema["type"], "object");
+                    let properties = schema["properties"].as_object().unwrap();
+                    let first = &properties["question_1"];
+                    assert_eq!(first["type"], "string");
+                    assert_eq!(first["title"], "Which color?");
+                    assert!(
+                        first["oneOf"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|option| option["const"] == "blue"
+                                && option["description"] == "Use the existing blue path."),
+                        "first fixed options present: {first:?}"
+                    );
+                    assert_eq!(properties["question_1_other"]["type"], "string");
+                    let second = &properties["question_2"];
+                    assert_eq!(second["type"], "array");
+                    assert_eq!(second["title"], "Which checks?");
+                    assert_eq!(second["minItems"], 1);
+                    assert!(
+                        second["items"]["anyOf"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|option| option["const"] == "lint"),
+                        "second multi-select options present: {second:?}"
+                    );
+                    assert!(properties.get("question_2_other").is_none());
+                    assert_eq!(properties["question_1_note"]["type"], "string");
+                    assert_eq!(properties["question_2_note"]["type"], "string");
+                    json!({
+                        "action": "accept",
+                        "content": {
+                            "question_1": "blue",
+                            "question_2": ["lint"],
+                            "question_2_note": "run lint first"
+                        }
+                    })
                 }
                 "session/request_permission" => {
                     saw_perm_options = params["options"]
@@ -542,11 +617,30 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         .await;
     assert_eq!(prompt_resp["result"]["stopReason"], "end_turn");
     assert!(saw_elicitation);
+    let bodies: Vec<Value> = server
+        .recorded_requests()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    let answer_output = bodies
+        .iter()
+        .flat_map(|body| body["messages"].as_array().cloned().unwrap_or_default())
+        .find_map(|message| {
+            (message["role"] == "tool" && message["tool_call_id"] == "a1")
+                .then(|| message["content"].as_str().unwrap_or_default().to_owned())
+        })
+        .unwrap_or_else(|| panic!("missing ask tool output in provider requests: {bodies:?}"));
+    assert!(answer_output.contains("Q: Which color?\nA: blue"));
+    assert!(answer_output.contains("Q: Which checks?\nA: lint"));
+    assert!(answer_output.contains("Note: run lint first"));
     assert!(saw_perm_options.contains(&"allow_once".to_owned()));
     assert!(saw_perm_options.contains(&"allow_session".to_owned()));
     assert!(saw_perm_options.contains(&"allow_project".to_owned()));
     assert!(saw_perm_options.contains(&"reject_once".to_owned()));
-    assert_eq!(fs::read_to_string(fixture.root.join("v1.txt")).unwrap(), "blue\n");
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("v1.txt")).unwrap(),
+        "blue\n"
+    );
     assert!(!fixture.root.join("v1-denied.txt").exists());
 
     client
@@ -588,7 +682,9 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     assert!(set_mode.get("error").is_none());
 
     let listed = client
-        .call("session/list", json!({ "cwd": fixture.root }), |_, _| json!({}))
+        .call("session/list", json!({ "cwd": fixture.root }), |_, _| {
+            json!({})
+        })
         .await;
     assert!(
         listed["result"]["sessions"]
@@ -608,7 +704,11 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     assert!(occupied.get("error").is_some());
 
     client
-        .call("session/close", json!({ "sessionId": session_id }), |_, _| json!({}))
+        .call(
+            "session/close",
+            json!({ "sessionId": session_id }),
+            |_, _| json!({}),
+        )
         .await;
     drop(client.stdin);
     let _ = client.child.wait().await;
@@ -699,7 +799,7 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
             MockTurnReply::ToolCall {
                 call_id: "ask-no-cap".to_owned(),
                 name: "ask".to_owned(),
-                args: json!({ "question": "Missing elicitation?" }),
+                args: json!({ "questions": [{ "question": "Missing elicitation?" }] }),
             },
             MockTurnReply::Text {
                 text: "First reply.".to_owned(),
@@ -786,7 +886,9 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
             }),
         )
         .await;
-    client.wait_for_id(cfg_slash_id, &mut |_, _| json!({})).await;
+    client
+        .wait_for_id(cfg_slash_id, &mut |_, _| json!({}))
+        .await;
     client
         .wait_for_update(
             |u| {
@@ -873,7 +975,10 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
     let logout = client
         .call("auth/logout", json!({}), |_, _| json!({}))
         .await;
-    assert!(logout.get("error").is_none(), "v2 auth/logout succeeds: {logout:?}");
+    assert!(
+        logout.get("error").is_none(),
+        "v2 auth/logout succeeds: {logout:?}"
+    );
 
     let cfg = client
         .call(
@@ -937,9 +1042,7 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
         .await;
     assert!(!elicitation_sent);
 
-    let second_resp = client
-        .wait_for_id(second_id, &mut |_, _| json!({}))
-        .await;
+    let second_resp = client.wait_for_id(second_id, &mut |_, _| json!({})).await;
     assert!(second_resp["result"]["messageId"].as_str().is_some());
     client
         .wait_for_update(
@@ -961,9 +1064,7 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
             }),
         )
         .await;
-    client
-        .wait_for_id(drop_prompt, &mut |_, _| json!({}))
-        .await;
+    client.wait_for_id(drop_prompt, &mut |_, _| json!({})).await;
 
     loop {
         let msg = client.read_message().await;
@@ -1011,9 +1112,7 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
             }),
         )
         .await;
-    resumed
-        .wait_for_id(cancel_id, &mut |_, _| json!({}))
-        .await;
+    resumed.wait_for_id(cancel_id, &mut |_, _| json!({})).await;
     resumed
         .send_notification("session/cancel", json!({ "sessionId": session_id }))
         .await;
@@ -1028,4 +1127,181 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
         )
         .await;
     let _ = resumed.child.kill().await;
+}
+
+fn handle_v2_batch_form(method: &str, params: &Value, form_count: &AtomicUsize) -> Value {
+    if method != "elicitation/create" {
+        return json!({});
+    }
+    form_count.fetch_add(1, Ordering::Relaxed);
+    assert_eq!(params["message"], "Answer these questions.");
+    let schema = &params["requestedSchema"];
+    let properties = schema["properties"].as_object().unwrap();
+    assert_eq!(properties["question_1"]["type"], "string");
+    assert_eq!(properties["question_1"]["title"], "Name the release?");
+    assert_eq!(properties["question_1"]["minLength"], 1);
+    assert_eq!(properties["question_2"]["type"], "array");
+    assert_eq!(properties["question_2"]["minItems"], 1);
+    assert!(
+        properties["question_2"]["items"]["anyOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|option| option["const"] == "lint"
+                && option["description"] == "Run static checks."),
+        "multi-select titled options: {:?}",
+        properties["question_2"]
+    );
+    assert_eq!(properties["question_2_other"]["type"], "string");
+    assert_eq!(properties["question_3"]["type"], "string");
+    assert!(
+        properties["question_3"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|option| option["const"] == "staging"),
+        "single-select titled options: {:?}",
+        properties["question_3"]
+    );
+    assert!(properties.get("question_3_other").is_none());
+    assert_eq!(properties["question_3_note"]["type"], "string");
+    json!({
+        "action": "accept",
+        "content": {
+            "question_1": "v1 rollout",
+            "question_2": ["lint"],
+            "question_2_other": "manual audit",
+            "question_3_note": "decide later"
+        }
+    })
+}
+
+#[tokio::test]
+async fn acp_v2_delivers_question_batch_in_one_form() {
+    let fixture = AcpFixture::new("v2-form-batch");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "ask-v2-batch".to_owned(),
+                name: "ask".to_owned(),
+                args: json!({
+                    "questions": [
+                        { "question": "Name the release?" },
+                        {
+                            "question": "Which validations?",
+                            "options": [
+                                { "label": "lint", "description": "Run static checks." },
+                                { "label": "tests", "description": "Run executable checks." }
+                            ],
+                            "allow_multiple": true,
+                            "allow_freeform": true
+                        },
+                        {
+                            "question": "Rollout target?",
+                            "options": [
+                                { "label": "staging", "description": "Deploy only to staging." },
+                                { "label": "production", "description": "Deploy to production." }
+                            ],
+                            "allow_freeform": false
+                        }
+                    ]
+                }),
+            },
+            MockTurnReply::Text {
+                text: "Batch answers received.".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 2,
+                "info": { "name": "test-client", "version": "1.0" },
+                "capabilities": {
+                    "elicitation": { "form": {} }
+                }
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+
+    let form_count = Arc::new(AtomicUsize::new(0));
+    let prompt_forms = Arc::clone(&form_count);
+    let prompt_resp = client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "Ask the batch" }]
+            }),
+            move |method, params| handle_v2_batch_form(method, params, &prompt_forms),
+        )
+        .await;
+    assert!(prompt_resp["result"]["messageId"].as_str().is_some());
+    let update_forms = Arc::clone(&form_count);
+    client
+        .wait_for_update(
+            |u| {
+                u["params"]["update"]["sessionUpdate"] == "state_update"
+                    && u["params"]["update"]["state"] == "idle"
+                    && u["params"]["update"]["stopReason"] == "end_turn"
+            },
+            move |method, params| handle_v2_batch_form(method, params, &update_forms),
+        )
+        .await;
+    assert_eq!(
+        form_count.load(Ordering::Relaxed),
+        1,
+        "batch must use one native form"
+    );
+    assert!(
+        client.updates.iter().any(|u| {
+            u["params"]["update"]["sessionUpdate"] == "state_update"
+                && u["params"]["update"]["state"] == "requires_action"
+        }),
+        "v2 form exposes requires_action state: {:?}",
+        client.updates
+    );
+    assert!(
+        client.updates.iter().any(|u| {
+            u["params"]["update"]["sessionUpdate"] == "state_update"
+                && u["params"]["update"]["state"] == "running"
+        }),
+        "v2 form resumes running state: {:?}",
+        client.updates
+    );
+
+    let bodies: Vec<Value> = server
+        .recorded_requests()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    let answer_output = bodies
+        .iter()
+        .flat_map(|body| body["messages"].as_array().cloned().unwrap_or_default())
+        .find_map(|message| {
+            (message["role"] == "tool" && message["tool_call_id"] == "ask-v2-batch")
+                .then(|| message["content"].as_str().unwrap_or_default().to_owned())
+        })
+        .unwrap_or_else(|| panic!("missing v2 ask output in provider requests: {bodies:?}"));
+    assert!(answer_output.contains("Q: Name the release?\nA: v1 rollout"));
+    assert!(answer_output.contains("Q: Which validations?\nA:\n- lint\n- manual audit"));
+    assert!(answer_output.contains("Q: Rollout target?\nA: (unanswered)\nNote: decide later"));
+
+    let _ = client.child.kill().await;
 }

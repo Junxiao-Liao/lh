@@ -181,19 +181,12 @@ pub struct QuestionView {
 
 impl QuestionView {
     pub fn new(prompt: &QuestionPrompt) -> Self {
-        let raw_items = if prompt.questions.is_empty() {
-            vec![QuestionItem {
-                question: prompt.question.clone(),
-                header: None,
-                options: prompt.options.clone(),
-                allow_freeform: prompt.allow_freeform,
-                allow_multiple: prompt.allow_multiple,
-            }]
-        } else {
-            prompt.questions.clone()
-        };
-        let items: Vec<QuestionEntryState> =
-            raw_items.into_iter().map(QuestionEntryState::new).collect();
+        let items: Vec<QuestionEntryState> = prompt
+            .questions
+            .iter()
+            .cloned()
+            .map(QuestionEntryState::new)
+            .collect();
         let focus = if items.first().is_some_and(|entry| !entry.has_options()) {
             QuestionFocus::CustomAnswer
         } else {

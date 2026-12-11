@@ -87,14 +87,22 @@ impl Tool for BashTool {
         serde_json::json!({
             "type": "object",
             "properties": {
-                "command": { "type": "string" },
+                "command": { "type": "string", "minLength": 1, "description": "Shell command to run when action is run or omitted." },
                 "timeout": { "type": "number" },
                 "disposition": { "type": "string", "enum": ["foreground", "background", "monitor"] },
                 "description": { "type": "string" },
-                "action": { "type": "string", "enum": ["run", "query"] },
-                "task_id": { "type": "string" },
+                "action": { "type": "string", "enum": ["run", "query"], "description": "Run a command (default) or query an existing task." },
+                "task_id": { "type": "string", "minLength": 1, "description": "Task ID required for action query." },
                 "cursor": { "type": "number" }
-            }
+            },
+            "anyOf": [
+                { "type": "object", "required": ["command"] },
+                {
+                    "type": "object",
+                    "properties": { "action": { "type": "string", "enum": ["query"] } },
+                    "required": ["action", "task_id"]
+                }
+            ]
         })
     }
 

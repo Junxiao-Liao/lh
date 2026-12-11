@@ -349,7 +349,11 @@ async fn execute_tool_batch(
             },
         );
         let cancel = engine.interrupt_signal.token();
-        let mut result = {
+        let mut result = if cancel.is_cancelled() {
+            interrupted_tool_result(&call, engine.tools.execution_location(&call.tool_name))
+        } else if !call.has_json_arguments() {
+            rejected_tool_result(&call, rust_i18n::t!("tools.malformed_arguments").as_ref())
+        } else {
             let before_denial = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => {
@@ -362,7 +366,7 @@ async fn execute_tool_batch(
             if cancel.is_cancelled() {
                 interrupted_tool_result(&call, engine.tools.execution_location(&call.tool_name))
             } else if let Some(reason) = before_denial {
-                hook_denied_result(&call, &reason)
+                rejected_tool_result(&call, &reason)
             } else {
                 let progress = ToolProgress::new(Arc::clone(&engine.events), call.call_id.clone());
                 let context = ToolCallContext {
@@ -572,7 +576,7 @@ fn termination_name(termination: Termination) -> &'static str {
     }
 }
 
-fn hook_denied_result(call: &ToolCall, reason: &str) -> ToolResult {
+fn rejected_tool_result(call: &ToolCall, reason: &str) -> ToolResult {
     ToolResult {
         execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),

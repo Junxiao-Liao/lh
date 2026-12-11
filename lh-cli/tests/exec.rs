@@ -21,9 +21,19 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 enum MockTurnReply {
-    Text { text: String, delay_ms: u64 },
-    ToolCall { call_id: String, name: String, args: Value },
-    Raw { content_type: &'static str, payload: String },
+    Text {
+        text: String,
+        delay_ms: u64,
+    },
+    ToolCall {
+        call_id: String,
+        name: String,
+        args: Value,
+    },
+    Raw {
+        content_type: &'static str,
+        payload: String,
+    },
 }
 
 struct MockLlmServer {
@@ -57,7 +67,9 @@ impl MockLlmServer {
                         let review_text = Arc::clone(&review_text);
                         let seen = Arc::clone(&seen);
                         let req_log = Arc::clone(&req_log);
-                        thread::spawn(move || serve_http(stream, &queue, &review_text, &seen, &req_log));
+                        thread::spawn(move || {
+                            serve_http(stream, &queue, &review_text, &seen, &req_log)
+                        });
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(10));
@@ -254,12 +266,16 @@ impl ExecFixture {
     }
 
     fn install_mock_provider(&self, base_url: &str, auth_toml: &str) {
+        self.install_mock_provider_for(base_url, auth_toml, "chat-completions");
+    }
+
+    fn install_mock_provider_for(&self, base_url: &str, auth_toml: &str, wire_format: &str) {
         let ext_src = self.base.join("mock-provider-ext");
         fs::create_dir_all(&ext_src).unwrap();
         fs::write(
             ext_src.join("extension.toml"),
             format!(
-                "name = \"mockprov\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[provider]\nid = \"mock\"\nbase_url = \"{base_url}\"\nformat = \"chat-completions\"\n{auth_toml}\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n"
+                "name = \"mockprov\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[provider]\nid = \"mock\"\nbase_url = \"{base_url}\"\nformat = \"{wire_format}\"\n{auth_toml}\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n"
             ),
         )
         .unwrap();
@@ -288,13 +304,10 @@ impl ExecFixture {
             lh_core::ensure_state_tree(&self.root).unwrap();
             let project = lh_core::bootstrap::open_project_database(&self.root);
             let user = lh_core::bootstrap::open_user_database(&self.home);
-            let mut writer = lh_core::bootstrap::open_configuration_writer(
-                project,
-                user,
-                Vec::new(),
-            )
-            .await
-            .unwrap();
+            let mut writer =
+                lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
+                    .await
+                    .unwrap();
             writer
                 .set(
                     "model",
@@ -307,7 +320,12 @@ impl ExecFixture {
         });
     }
 
-    fn run_exec(&self, args: &[&str], stdin_data: Option<&str>, envs: &[(&str, &str)]) -> std::process::Output {
+    fn run_exec(
+        &self,
+        args: &[&str],
+        stdin_data: Option<&str>,
+        envs: &[(&str, &str)],
+    ) -> std::process::Output {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_lh"));
         cmd.arg("exec")
             .args(args)
@@ -433,7 +451,9 @@ fn exec_runs_read_only_task_via_arg_and_stdin_with_text_json_and_jsonl() {
     assert!(merged_out.stderr.is_empty());
     let reqs = server.recorded_requests();
     assert!(
-        reqs.iter().any(|r| r.contains("Summarize") && r.contains("<stdin>") && r.contains("piped content")),
+        reqs.iter().any(|r| r.contains("Summarize")
+            && r.contains("<stdin>")
+            && r.contains("piped content")),
         "expected positional prompt and stdin to merge: {reqs:?}"
     );
 
@@ -462,9 +482,17 @@ fn exec_runs_read_only_task_via_arg_and_stdin_with_text_json_and_jsonl() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert!(lines.iter().any(|e| e["type"] == "start"));
-    assert!(lines.iter().any(|e| e["type"] == "turn" && e["phase"] == "started"));
+    assert!(
+        lines
+            .iter()
+            .any(|e| e["type"] == "turn" && e["phase"] == "started")
+    );
     assert!(lines.iter().any(|e| e["type"] == "usage"));
-    assert!(lines.iter().any(|e| e["type"] == "result" && e["status"] == "completed"));
+    assert!(
+        lines
+            .iter()
+            .any(|e| e["type"] == "result" && e["status"] == "completed")
+    );
 }
 
 #[test]
@@ -508,12 +536,18 @@ fn exec_gates_mutations_allows_with_flag_and_still_respects_reviewer_escalation(
     let allowed_json: Value = serde_json::from_slice(&allowed.stdout).unwrap();
     assert_eq!(allowed_json["status"], "completed");
     assert_eq!(allowed_json["allow_mutations"], true);
-    assert_eq!(fs::read_to_string(fixture.root.join("created.txt")).unwrap(), "hi\n");
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("created.txt")).unwrap(),
+        "hi\n"
+    );
 
     let grant_check_rt = tokio::runtime::Runtime::new().unwrap();
     let project_grants = grant_check_rt.block_on(async {
         let project = lh_core::bootstrap::open_project_database(&fixture.root);
-        lh_core::bootstrap::open_project_grants(project).grants().await.unwrap()
+        lh_core::bootstrap::open_project_grants(project)
+            .grants()
+            .await
+            .unwrap()
     });
     assert!(project_grants.is_empty());
 
@@ -531,7 +565,10 @@ fn exec_gates_mutations_allows_with_flag_and_still_respects_reviewer_escalation(
         ],
         "REVIEW\nrisky write",
     );
-    fixture.install_mock_provider(&escalate_server.base_url(), "[provider.auth]\nkind = \"none\"\n");
+    fixture.install_mock_provider(
+        &escalate_server.base_url(),
+        "[provider.auth]\nkind = \"none\"\n",
+    );
     let escalated = fixture.run_exec(&["--json", "--allow-mutations", "Escalate"], None, &[]);
     assert_eq!(escalated.status.code(), Some(3));
     let escalated_json: Value = serde_json::from_slice(&escalated.stdout).unwrap();
@@ -540,7 +577,7 @@ fn exec_gates_mutations_allows_with_flag_and_still_respects_reviewer_escalation(
 }
 
 #[test]
-fn exec_ask_returns_needs_input_resumes_parent_session_and_rejects_child_id() {
+fn exec_omits_ask_resumes_parent_and_rejects_child() {
     let fixture = ExecFixture::new("ask-resume");
     let server = MockLlmServer::start(
         vec![
@@ -548,9 +585,11 @@ fn exec_ask_returns_needs_input_resumes_parent_session_and_rejects_child_id() {
                 call_id: "a1".to_owned(),
                 name: "ask".to_owned(),
                 args: serde_json::json!({
-                    "question": "Select environment",
-                    "options": ["staging", "prod"],
-                    "allow_freeform": false
+                    "questions": [{
+                        "question": "Select environment",
+                        "options": [{ "label": "staging" }, { "label": "prod" }],
+                        "allow_freeform": false
+                    }]
                 }),
             },
             MockTurnReply::Text {
@@ -568,13 +607,35 @@ fn exec_ask_returns_needs_input_resumes_parent_session_and_rejects_child_id() {
     fixture.configure_model("mock/m1");
 
     let asked = fixture.run_exec(&["--json", "Deploy app"], None, &[]);
-    assert_eq!(asked.status.code(), Some(3));
+    assert_eq!(asked.status.code(), Some(0));
     let asked_json: Value = serde_json::from_slice(&asked.stdout).unwrap();
-    assert_eq!(asked_json["status"], "needs_input");
-    assert_eq!(asked_json["pending_question"]["question"], "Select environment");
-    assert_eq!(asked_json["pending_question"]["allow_freeform"], false);
-    assert_eq!(asked_json["pending_question"]["allow_multiple"], false);
+    assert_eq!(asked_json["status"], "completed");
+    assert!(asked_json.get("pending_question").is_none());
     let session_id = asked_json["session_id"].as_str().unwrap();
+    let bodies: Vec<Value> = server
+        .recorded_requests()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    let first_tools = bodies[0]["tools"].as_array().unwrap();
+    assert!(
+        first_tools
+            .iter()
+            .all(|tool| tool["function"]["name"] != "ask"),
+        "headless exec must not advertise ask: {first_tools:?}"
+    );
+    let second_messages = bodies[1]["messages"].as_array().unwrap();
+    assert!(
+        second_messages.iter().any(|message| {
+            message["role"] == "tool"
+                && message["tool_call_id"] == "a1"
+                && message["content"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("unknown tool ask")
+        }),
+        "paired ask output should report the omitted tool: {second_messages:?}"
+    );
 
     let resumed = fixture.run_exec(&["--json", "--session", session_id, "staging"], None, &[]);
     assert_eq!(resumed.status.code(), Some(0));
@@ -672,6 +733,250 @@ fn exec_interrupt_and_secret_redaction_work_cleanly() {
 }
 
 #[test]
+fn exec_recovers_from_malformed_tool_arguments() {
+    let fixture = ExecFixture::new("malformed-recovery");
+    fs::write(fixture.root.join("marker.txt"), "marker-present\n").unwrap();
+    let read_arguments = "{\n    \"path\": \"marker.txt\"\n}";
+    let malformed_write = "{\"path\":\"wrong.txt\",\"content\":\"not written\"";
+    let frame = serde_json::json!({
+        "choices": [{
+            "delta": {
+                "tool_calls": [
+                    {
+                        "index": 0,
+                        "id": "malformed-ask",
+                        "function": { "name": "ask", "arguments": "" }
+                    },
+                    {
+                        "index": 1,
+                        "id": "malformed-write",
+                        "function": { "name": "write", "arguments": malformed_write }
+                    },
+                    {
+                        "index": 2,
+                        "id": "valid-read",
+                        "function": { "name": "read", "arguments": read_arguments }
+                    }
+                ]
+            },
+            "finish_reason": "tool_calls"
+        }],
+        "usage": { "prompt_tokens": 20, "completion_tokens": 8 }
+    });
+    let first_sse = format!("data: {frame}\n\ndata: [DONE]\n\n");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: first_sse,
+            },
+            MockTurnReply::Text {
+                text: "Recovered safely.".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "Resume recovered safely.".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url(), "[provider.auth]\nkind = \"none\"\n");
+    fixture.configure_model("mock/m1");
+
+    let first = fixture.run_exec(
+        &[
+            "--json",
+            "--allow-mutations",
+            "Recover from malformed calls",
+        ],
+        None,
+        &[],
+    );
+    assert_eq!(
+        first.status.code(),
+        Some(0),
+        "malformed recovery exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&first.stdout),
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let first_json: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(first_json["status"], "completed");
+    assert_eq!(first_json["final_text"], "Recovered safely.");
+    assert!(
+        !fixture.root.join("wrong.txt").exists(),
+        "malformed write must not execute even with --allow-mutations"
+    );
+    let session_id = first_json["session_id"].as_str().unwrap();
+
+    let resumed = fixture.run_exec(&["--json", "--session", session_id, "Continue"], None, &[]);
+    assert_eq!(
+        resumed.status.code(),
+        Some(0),
+        "resume after malformed recovery failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&resumed.stdout),
+        String::from_utf8_lossy(&resumed.stderr)
+    );
+    let resumed_json: Value = serde_json::from_slice(&resumed.stdout).unwrap();
+    assert_eq!(resumed_json["final_text"], "Resume recovered safely.");
+
+    let bodies: Vec<Value> = server
+        .recorded_requests()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(bodies.len(), 3, "recorded bodies: {bodies:?}");
+    for body_index in [1, 2] {
+        let messages = bodies[body_index]["messages"].as_array().unwrap();
+        for (call_id, expected_arguments) in [
+            ("malformed-ask", "{}"),
+            ("malformed-write", "{}"),
+            ("valid-read", read_arguments),
+        ] {
+            let call = messages
+                .iter()
+                .flat_map(|message| {
+                    message
+                        .get("tool_calls")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default()
+                })
+                .find(|call| call["id"] == call_id)
+                .unwrap_or_else(|| panic!("missing replayed call {call_id}: {messages:?}"));
+            assert_eq!(
+                call["function"]["arguments"].as_str().unwrap(),
+                expected_arguments,
+                "request {body_index} replay for {call_id}"
+            );
+        }
+        for call_id in ["malformed-ask", "malformed-write"] {
+            assert!(
+                messages.iter().any(|message| {
+                    message["role"] == "tool"
+                        && message["tool_call_id"] == call_id
+                        && message["content"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .contains("Tool call rejected: arguments are missing or malformed JSON")
+                }),
+                "request {body_index} lost malformed rejection for {call_id}: {messages:?}"
+            );
+        }
+        assert!(
+            messages.iter().any(|message| {
+                message["role"] == "tool"
+                    && message["tool_call_id"] == "valid-read"
+                    && message["content"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .contains("marker-present")
+            }),
+            "request {body_index} lost valid read output: {messages:?}"
+        );
+    }
+}
+
+#[test]
+fn exec_replays_malformed_responses_arguments_as_empty_object() {
+    let fixture = ExecFixture::new("responses-malformed");
+    let malformed_arguments = "{\"path\":\"responses-marker.txt\"";
+    let function_done = serde_json::json!({
+        "type": "response.output_item.done",
+        "item": {
+            "type": "function_call",
+            "call_id": "responses-malformed-read",
+            "name": "read",
+            "arguments": malformed_arguments
+        }
+    });
+    let first_completed = serde_json::json!({
+        "type": "response.completed",
+        "response": {
+            "usage": {
+                "input_tokens": 20,
+                "output_tokens": 8
+            }
+        }
+    });
+    let message_done = serde_json::json!({
+        "type": "response.output_item.done",
+        "item": {
+            "type": "message",
+            "role": "assistant",
+            "content": [{ "type": "output_text", "text": "Responses recovered." }]
+        }
+    });
+    let second_completed = serde_json::json!({
+        "type": "response.completed",
+        "response": {
+            "usage": {
+                "input_tokens": 24,
+                "output_tokens": 4
+            }
+        }
+    });
+    let first_sse = format!("data: {function_done}\n\ndata: {first_completed}\n\ndata: [DONE]\n\n");
+    let second_sse =
+        format!("data: {message_done}\n\ndata: {second_completed}\n\ndata: [DONE]\n\n");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: first_sse,
+            },
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: second_sse,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_for(
+        &server.base_url(),
+        "[provider.auth]\nkind = \"none\"\n",
+        "responses",
+    );
+    fixture.configure_model("mock/m1");
+
+    let output = fixture.run_exec(&["--json", "Recover responses replay"], None, &[]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "responses malformed recovery failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(parsed["final_text"], "Responses recovered.");
+    let bodies: Vec<Value> = server
+        .recorded_requests()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(bodies.len(), 2, "responses recorded bodies: {bodies:?}");
+    let input = bodies[1]["input"].as_array().unwrap();
+    let call = input
+        .iter()
+        .find(|item| item["type"] == "function_call")
+        .unwrap_or_else(|| panic!("missing function_call replay: {input:?}"));
+    assert_eq!(call["call_id"], "responses-malformed-read");
+    assert_eq!(call["arguments"], "{}");
+    let output_item = input
+        .iter()
+        .find(|item| item["type"] == "function_call_output")
+        .unwrap_or_else(|| panic!("missing function_call_output replay: {input:?}"));
+    assert_eq!(output_item["call_id"], "responses-malformed-read");
+    assert!(
+        output_item["output"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Tool call rejected: arguments are missing or malformed JSON"),
+        "malformed output missing: {output_item:?}"
+    );
+}
+
+#[test]
 fn exec_replays_native_thinking_to_its_source_model_only() {
     let fixture = ExecFixture::new("reasoning-replay");
     fs::write(fixture.root.join("note.txt"), "alpha line\n").unwrap();
@@ -748,7 +1053,8 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
         }],
         "usage": { "prompt_tokens": 20, "completion_tokens": 9 }
     });
-    let first_sse = format!("data: {frame1}\n\ndata: {frame2}\n\ndata: {frame3}\n\ndata: [DONE]\n\n");
+    let first_sse =
+        format!("data: {frame1}\n\ndata: {frame2}\n\ndata: {frame3}\n\ndata: [DONE]\n\n");
     let second_json = serde_json::json!({
         "choices": [{
             "message": {
@@ -801,7 +1107,12 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
     let session_id = first_json["session_id"].as_str().unwrap();
 
     let same = fixture.run_exec(
-        &["--json", "--session", session_id, "Continue with same model"],
+        &[
+            "--json",
+            "--session",
+            session_id,
+            "Continue with same model",
+        ],
         None,
         &[],
     );
@@ -875,7 +1186,11 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
             (ids == ["read-first", "read-second"]).then_some(index)
         })
         .collect();
-    assert_eq!(call_positions.len(), 1, "same-model messages: {same_messages:?}");
+    assert_eq!(
+        call_positions.len(),
+        1,
+        "same-model messages: {same_messages:?}"
+    );
     let call_position = call_positions[0];
     let reasoning_turn = &same_messages[call_position];
     assert_eq!(reasoning_turn["role"], "assistant");
@@ -904,16 +1219,27 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
             }
         ])
     );
-    for key in ["reasoning", "reasoning_content", "reasoning_text", "reasoning_opaque"] {
+    for key in [
+        "reasoning",
+        "reasoning_content",
+        "reasoning_text",
+        "reasoning_opaque",
+    ] {
         assert!(
             reasoning_turn.get(key).is_none(),
             "structured replay unexpectedly contains {key}: {reasoning_turn}"
         );
     }
     assert_eq!(same_messages[call_position + 1]["role"], "tool");
-    assert_eq!(same_messages[call_position + 1]["tool_call_id"], "read-first");
+    assert_eq!(
+        same_messages[call_position + 1]["tool_call_id"],
+        "read-first"
+    );
     assert_eq!(same_messages[call_position + 2]["role"], "tool");
-    assert_eq!(same_messages[call_position + 2]["tool_call_id"], "read-second");
+    assert_eq!(
+        same_messages[call_position + 2]["tool_call_id"],
+        "read-second"
+    );
 
     let continued_messages = bodies[2]["messages"].as_array().unwrap();
     assert!(
@@ -981,7 +1307,10 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
         }],
         "ALLOW",
     );
-    fixture.install_mock_provider(&replacement.base_url(), "[provider.auth]\nkind = \"none\"\n");
+    fixture.install_mock_provider(
+        &replacement.base_url(),
+        "[provider.auth]\nkind = \"none\"\n",
+    );
     let replacement_run = fixture.run_exec(
         &[
             "--json",

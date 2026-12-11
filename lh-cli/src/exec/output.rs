@@ -9,7 +9,6 @@ pub enum ExecStatus {
     Failed,
     Invalid,
     ApprovalRequired,
-    NeedsInput,
     Interrupted,
 }
 
@@ -17,7 +16,6 @@ pub enum ExecStatus {
 #[serde(rename_all = "snake_case")]
 pub enum ExecErrorKind {
     ApprovalRequired,
-    NeedsInput,
     Configuration,
     Provider,
     ToolFailure,
@@ -36,21 +34,6 @@ pub struct PendingApproval {
     pub resource: String,
     pub location: &'static str,
     pub reason: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct QuestionOptionOutput {
-    pub label: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct PendingQuestion {
-    pub question: String,
-    pub options: Vec<QuestionOptionOutput>,
-    pub allow_freeform: bool,
-    pub allow_multiple: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -130,8 +113,6 @@ pub struct ExecJsonResult {
     pub tasks: Vec<BoundedTaskOutput>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_approval: Option<PendingApproval>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pending_question: Option<PendingQuestion>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<TypedExecError>,
 }

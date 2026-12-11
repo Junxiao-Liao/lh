@@ -82,7 +82,7 @@ fn tool_call_value(call: &ToolCall) -> Value {
     json!({
         "id": call.call_id,
         "type": "function",
-        "function": { "name": call.tool_name, "arguments": call.arguments },
+        "function": { "name": call.tool_name, "arguments": call.replay_arguments() },
     })
 }
 
