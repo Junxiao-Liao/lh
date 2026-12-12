@@ -98,52 +98,63 @@ pub async fn run(
     let streamed = *last_usage
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let (outcome, usage, log_outcome, error_kind, error_message) = match result {
-        Ok(response) => {
-            let final_usage = response.usage.or(streamed);
-            (
+    let (outcome, usage, protocol, thinking_level, log_outcome, error_kind, error_message) =
+        match result {
+            Ok(response) => {
+                let final_usage = response.usage.or(streamed);
+                (
+                    Ok(SideAnswer {
+                        text: response.text,
+                        usage: final_usage,
+                        duration_ms,
+                        cancelled: false,
+                    }),
+                    final_usage,
+                    response.protocol,
+                    response.thinking_level,
+                    "completed",
+                    None,
+                    None,
+                )
+            }
+            Err(error) if error.kind == ProviderErrorKind::Cancelled => (
                 Ok(SideAnswer {
-                    text: response.text,
-                    usage: final_usage,
+                    text: None,
+                    usage: streamed,
                     duration_ms,
-                    cancelled: false,
+                    cancelled: true,
                 }),
-                final_usage,
-                "completed",
-                None,
-                None,
-            )
-        }
-        Err(error) if error.kind == ProviderErrorKind::Cancelled => (
-            Ok(SideAnswer {
-                text: None,
-                usage: streamed,
-                duration_ms,
-                cancelled: true,
-            }),
-            streamed,
-            "cancelled",
-            Some("cancelled".to_owned()),
-            None,
-        ),
-        Err(error) => {
-            let kind = Some(format!("{:?}", error.kind).to_lowercase());
-            let message = error.to_string();
-            (
-                Err(TurnLoopError::Provider(error)),
                 streamed,
-                "failed",
-                kind,
-                Some(message),
-            )
-        }
-    };
+                error.protocol,
+                error.thinking_level,
+                "cancelled",
+                Some("cancelled".to_owned()),
+                None,
+            ),
+            Err(error) => {
+                let kind = Some(format!("{:?}", error.kind).to_lowercase());
+                let protocol = error.protocol.clone();
+                let thinking_level = error.thinking_level.clone();
+                let message = error.to_string();
+                (
+                    Err(TurnLoopError::Provider(error)),
+                    streamed,
+                    protocol,
+                    thinking_level,
+                    "failed",
+                    kind,
+                    Some(message),
+                )
+            }
+        };
     let recorded_at = now();
     engine.debug_log.record(
         recorded_at,
         DebugEventKind::ProviderRequested {
             purpose: "side".to_owned(),
             model: model.clone(),
+            protocol,
+            thinking_level,
             duration_ms,
             outcome: log_outcome.to_owned(),
             uncached_input_tokens: usage.map(|u| u.uncached_input),

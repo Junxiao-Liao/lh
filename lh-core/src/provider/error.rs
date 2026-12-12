@@ -30,6 +30,8 @@ pub struct ProviderError {
     pub kind: ProviderErrorKind,
     pub provider: Option<String>,
     pub message: String,
+    pub protocol: Option<String>,
+    pub thinking_level: Option<String>,
 }
 
 impl ProviderError {
@@ -38,6 +40,8 @@ impl ProviderError {
             kind: ProviderErrorKind::Failed,
             provider: None,
             message: message.into(),
+            protocol: None,
+            thinking_level: None,
         }
     }
 
@@ -50,6 +54,8 @@ impl ProviderError {
             kind,
             provider: Some(provider.into()),
             message: detail.into(),
+            protocol: None,
+            thinking_level: None,
         }
     }
 
@@ -94,11 +100,23 @@ impl ProviderError {
             kind: ProviderErrorKind::Resolution,
             provider: None,
             message: detail.into(),
+            protocol: None,
+            thinking_level: None,
         }
     }
 
     pub fn cancelled(provider: impl Into<String>) -> Self {
         Self::classified(ProviderErrorKind::Cancelled, provider, "")
+    }
+
+    pub fn with_request_metadata(
+        mut self,
+        protocol: impl Into<String>,
+        thinking_level: Option<String>,
+    ) -> Self {
+        self.protocol = Some(protocol.into());
+        self.thinking_level = thinking_level;
+        self
     }
 
     pub fn is_retryable(&self) -> bool {

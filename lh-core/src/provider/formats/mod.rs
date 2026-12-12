@@ -13,7 +13,7 @@ pub use gemini::Gemini;
 pub use messages::Messages;
 pub use responses::Responses;
 
-pub(crate) use format::classify_status;
+pub(crate) use format::{classify_status, selected_level};
 pub(crate) use stream_driver::drive_stream;
 
 pub fn resolve(name: &str) -> Option<Box<dyn WireFormat>> {

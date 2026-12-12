@@ -73,6 +73,8 @@ pub(super) async fn run_turn(
             usage: _,
             finish_reason: _,
             reasoning,
+            protocol: _,
+            thinking_level: _,
         } = response;
         if !reasoning.is_empty() {
             let reasoning_payload = serde_json::to_string(&reasoning)
@@ -235,6 +237,8 @@ async fn execute_model_step(
                 DebugEventKind::ProviderRequested {
                     purpose: "turn".to_owned(),
                     model: request.model.clone(),
+                    protocol: response.protocol.clone(),
+                    thinking_level: response.thinking_level.clone(),
                     duration_ms,
                     outcome: "completed".to_owned(),
                     uncached_input_tokens: usage.map(|u| u.uncached_input),
@@ -260,6 +264,8 @@ async fn execute_model_step(
                 DebugEventKind::ProviderRequested {
                     purpose: "turn".to_owned(),
                     model: request.model.clone(),
+                    protocol: error.protocol.clone(),
+                    thinking_level: error.thinking_level.clone(),
                     duration_ms,
                     outcome: "failed".to_owned(),
                     uncached_input_tokens: None,

@@ -331,6 +331,8 @@ impl StreamDecoder for MessagesStreamDecoder {
             usage: Some(usage),
             finish_reason: self.finish_reason,
             reasoning,
+            protocol: None,
+            thinking_level: None,
         })
     }
 }

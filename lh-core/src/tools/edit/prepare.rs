@@ -265,6 +265,8 @@ impl EditTool {
                     DebugEventKind::ProviderRequested {
                         purpose: "apply".to_owned(),
                         model: self.apply_model.clone(),
+                        protocol: response.protocol.clone(),
+                        thinking_level: response.thinking_level.clone(),
                         duration_ms: apply_start.elapsed().as_millis() as u64,
                         outcome: "completed".to_owned(),
                         uncached_input_tokens: usage.map(|u| u.uncached_input),
@@ -287,6 +289,8 @@ impl EditTool {
                     DebugEventKind::ProviderRequested {
                         purpose: "apply".to_owned(),
                         model: self.apply_model.clone(),
+                        protocol: error.protocol.clone(),
+                        thinking_level: error.thinking_level.clone(),
                         duration_ms: apply_start.elapsed().as_millis() as u64,
                         outcome: "failed".to_owned(),
                         uncached_input_tokens: None,

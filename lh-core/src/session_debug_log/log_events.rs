@@ -71,6 +71,10 @@ pub enum DebugEventKind {
     ProviderRequested {
         purpose: String,
         model: String,
+        #[serde(default)]
+        protocol: Option<String>,
+        #[serde(default)]
+        thinking_level: Option<String>,
         duration_ms: u64,
         outcome: String,
         uncached_input_tokens: Option<u64>,

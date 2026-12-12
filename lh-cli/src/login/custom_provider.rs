@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 pub const WIRE_FORMATS: &[(&str, &str)] = &[
-    ("chat-completions", super::strings::WIRE_FORMAT_CHAT_COMPLETIONS),
     ("responses", super::strings::WIRE_FORMAT_RESPONSES),
+    ("chat-completions", super::strings::WIRE_FORMAT_CHAT_COMPLETIONS),
     ("messages", super::strings::WIRE_FORMAT_MESSAGES),
     ("gemini", super::strings::WIRE_FORMAT_GEMINI),
 ];
@@ -67,7 +67,7 @@ impl CustomProviderForm {
                 &rust_i18n::t!(super::strings::CUSTOM_STEP_FORMAT),
                 &format_options,
             )
-            .with_default("chat-completions"),
+            .with_default("responses"),
             crate::ui::FormFieldSpec::text(
                 "base_url",
                 &rust_i18n::t!(super::strings::CUSTOM_STEP_BASE_URL),
@@ -119,7 +119,7 @@ impl CustomProviderForm {
             .unwrap_or_default()
             .trim()
             .to_ascii_lowercase();
-        let format = values.choice("format").unwrap_or("chat-completions").to_owned();
+        let format = values.choice("format").unwrap_or("responses").to_owned();
         let base_url = values
             .text("base_url")
             .unwrap_or_default()

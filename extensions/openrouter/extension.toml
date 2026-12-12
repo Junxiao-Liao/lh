@@ -7,7 +7,7 @@ kinds = []
 [provider]
 id = "openrouter"
 base_url = "https://openrouter.ai/api/v1"
-format = "chat-completions"
+format = "responses"
 catalog_url = "https://openrouter.ai/api/v1/models"
 catalog_reader = "openai-list"
 

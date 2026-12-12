@@ -31,6 +31,8 @@ pub(super) async fn review_with_retries(
                     DebugEventKind::ProviderRequested {
                         purpose: "reviewer".to_owned(),
                         model,
+                        protocol: None,
+                        thinking_level: None,
                         duration_ms: started.elapsed().as_millis() as u64,
                         outcome: "completed".to_owned(),
                         uncached_input_tokens: None,
@@ -63,6 +65,8 @@ pub(super) async fn review_with_retries(
                     DebugEventKind::ProviderRequested {
                         purpose: "reviewer".to_owned(),
                         model: model.clone(),
+                        protocol: None,
+                        thinking_level: None,
                         duration_ms,
                         outcome: "failed".to_owned(),
                         uncached_input_tokens: None,

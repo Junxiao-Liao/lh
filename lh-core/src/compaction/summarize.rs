@@ -10,6 +10,8 @@ use super::{error::CompactionError, summary::summary_instruction};
 pub struct SummaryCall {
     pub text: String,
     pub usage: Option<Usage>,
+    pub protocol: Option<String>,
+    pub thinking_level: Option<String>,
     pub duration_ms: u64,
 }
 
@@ -38,6 +40,8 @@ pub async fn summarize(
     Ok(SummaryCall {
         text: response.text.unwrap_or_default(),
         usage: response.usage,
+        protocol: response.protocol,
+        thinking_level: response.thinking_level,
         duration_ms,
     })
 }

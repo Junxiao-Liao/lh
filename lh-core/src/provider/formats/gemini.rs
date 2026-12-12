@@ -88,6 +88,8 @@ impl WireFormat for Gemini {
             usage,
             finish_reason,
             reasoning,
+            protocol: None,
+            thinking_level: None,
         })
     }
 
@@ -157,6 +159,8 @@ impl StreamDecoder for GeminiStreamDecoder {
             usage: self.usage,
             finish_reason: self.finish_reason,
             reasoning: self.reasoning,
+            protocol: None,
+            thinking_level: None,
         })
     }
 }

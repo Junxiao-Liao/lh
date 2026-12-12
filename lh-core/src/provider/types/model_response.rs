@@ -18,4 +18,6 @@ pub struct ModelResponse {
     pub usage: Option<Usage>,
     pub finish_reason: Option<FinishReason>,
     pub reasoning: Vec<ReasoningBlock>,
+    pub protocol: Option<String>,
+    pub thinking_level: Option<String>,
 }

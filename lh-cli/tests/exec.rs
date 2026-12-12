@@ -299,6 +299,10 @@ impl ExecFixture {
     }
 
     fn configure_model(&self, model: &str) {
+        self.configure_key("model", model);
+    }
+
+    fn configure_key(&self, key: &str, value: &str) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             lh_core::ensure_state_tree(&self.root).unwrap();
@@ -310,8 +314,8 @@ impl ExecFixture {
                     .unwrap();
             writer
                 .set(
-                    "model",
-                    model,
+                    key,
+                    value,
                     lh_core::WriteScope::Project,
                     lh_core::TimestampMs(1),
                 )
@@ -1419,4 +1423,288 @@ register_tool(
         all_requests.contains("explicit-pong:flag-works"),
         "explicit --ext tool output reached the model: {all_requests}"
     );
+}
+
+#[test]
+fn exec_responses_streams_persists_replays_reasoning_and_logs_protocol() {
+    let fixture = ExecFixture::new("responses-reasoning");
+    let first_sse = format!(
+        "data: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+        serde_json::json!({
+            "type": "response.output_item.added",
+            "output_index": 0,
+            "item": { "id": "rs_open_1", "type": "reasoning", "summary": [], "content": [] }
+        }),
+        serde_json::json!({
+            "type": "response.reasoning_text.delta",
+            "output_index": 0,
+            "item_id": "rs_open_1",
+            "delta": "Checking workspace files."
+        }),
+        serde_json::json!({
+            "type": "response.output_item.done",
+            "output_index": 0,
+            "item": {
+                "id": "rs_open_1",
+                "type": "reasoning",
+                "summary": [],
+                "content": [{ "type": "reasoning_text", "text": "Checking workspace files." }]
+            }
+        }),
+        serde_json::json!({
+            "type": "response.output_item.added",
+            "output_index": 1,
+            "item": {
+                "id": "fc_1",
+                "type": "function_call",
+                "call_id": "call-1",
+                "name": "read",
+                "arguments": ""
+            }
+        }),
+        serde_json::json!({
+            "type": "response.function_call_arguments.delta",
+            "output_index": 1,
+            "delta": "{\"path\":\"AGENTS.md\"}"
+        }),
+        serde_json::json!({
+            "type": "response.output_item.done",
+            "output_index": 1,
+            "item": {
+                "id": "fc_1",
+                "type": "function_call",
+                "call_id": "call-1",
+                "name": "read",
+                "arguments": "{\"path\":\"AGENTS.md\"}"
+            }
+        }),
+        serde_json::json!({
+            "type": "response.completed",
+            "response": {
+                "usage": {
+                    "input_tokens": 30,
+                    "output_tokens": 20,
+                    "output_tokens_details": { "reasoning_tokens": 12 }
+                }
+            }
+        }),
+    );
+    let second_sse = format!(
+        "data: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+        serde_json::json!({
+            "type": "response.output_item.added",
+            "output_index": 0,
+            "item": { "id": "rs_enc_2", "type": "reasoning", "summary": [] }
+        }),
+        serde_json::json!({
+            "type": "response.reasoning_summary_text.delta",
+            "output_index": 0,
+            "item_id": "rs_enc_2",
+            "delta": "Part one."
+        }),
+        serde_json::json!({
+            "type": "response.reasoning_summary_part.done",
+            "output_index": 0,
+            "item_id": "rs_enc_2"
+        }),
+        serde_json::json!({
+            "type": "response.reasoning_summary_text.delta",
+            "output_index": 0,
+            "item_id": "rs_enc_2",
+            "delta": "Part two."
+        }),
+        serde_json::json!({
+            "type": "response.output_item.done",
+            "output_index": 0,
+            "item": {
+                "id": "rs_enc_2",
+                "type": "reasoning",
+                "summary": [
+                    { "type": "summary_text", "text": "Part one." },
+                    { "type": "summary_text", "text": "Part two." }
+                ]
+            }
+        }),
+        serde_json::json!({
+            "type": "response.output_text.delta",
+            "delta": "All inspected."
+        }),
+        serde_json::json!({
+            "type": "response.output_item.done",
+            "output_index": 1,
+            "item": {
+                "type": "message",
+                "role": "assistant",
+                "content": [{ "type": "output_text", "text": "All inspected." }]
+            }
+        }),
+        serde_json::json!({
+            "type": "response.completed",
+            "response": {
+                "output": [
+                    {
+                        "id": "rs_enc_2",
+                        "type": "reasoning",
+                        "encrypted_content": "enc-backfill-2"
+                    }
+                ],
+                "usage": {
+                    "input_tokens": 50,
+                    "output_tokens": 18,
+                    "output_tokens_details": { "reasoning_tokens": 8 }
+                }
+            }
+        }),
+    );
+    let third_sse = format!(
+        "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+        serde_json::json!({
+            "type": "response.output_item.done",
+            "output_index": 0,
+            "item": {
+                "type": "message",
+                "role": "assistant",
+                "content": [{ "type": "output_text", "text": "Follow-up done." }]
+            }
+        }),
+        serde_json::json!({
+            "type": "response.completed",
+            "response": { "usage": { "input_tokens": 60, "output_tokens": 5 } }
+        }),
+    );
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: first_sse,
+            },
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: second_sse,
+            },
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: third_sse,
+            },
+        ],
+        "ALLOW",
+    );
+    let ext_src = fixture.base.join("mock-responses-reasoning-ext");
+    fs::create_dir_all(&ext_src).unwrap();
+    fs::write(
+        ext_src.join("extension.toml"),
+        format!(
+            "name = \"mockresp\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n\n[provider]\nid = \"mock\"\nbase_url = \"{}\"\nformat = \"responses\"\n[provider.auth]\nkind = \"none\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\nthinking_levels = [\"low\", \"medium\", \"high\"]\nthinking_style = \"effort\"\n",
+            server.base_url()
+        ),
+    )
+    .unwrap();
+    fs::write(ext_src.join("main.lua"), "").unwrap();
+    let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["install", ext_src.to_str().unwrap()])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .output()
+        .unwrap();
+    assert!(
+        install_out.status.success(),
+        "install mockresp failed: {}",
+        String::from_utf8_lossy(&install_out.stderr)
+    );
+    fixture.configure_model("mock/m1");
+    fixture.configure_key("thinking", "1");
+
+    let first_run = fixture.run_exec(&["--json", "Inspect AGENTS.md"], None, &[]);
+    assert_eq!(
+        first_run.status.code(),
+        Some(0),
+        "first responses run failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&first_run.stdout),
+        String::from_utf8_lossy(&first_run.stderr)
+    );
+    let first_json: Value = serde_json::from_slice(&first_run.stdout).unwrap();
+    assert_eq!(first_json["final_text"], "All inspected.");
+    let session_id = first_json["session_id"].as_str().unwrap();
+
+    let follow_up = fixture.run_exec(
+        &["--json", "--session", session_id, "Continue"],
+        None,
+        &[],
+    );
+    assert_eq!(
+        follow_up.status.code(),
+        Some(0),
+        "follow-up responses run failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&follow_up.stdout),
+        String::from_utf8_lossy(&follow_up.stderr)
+    );
+
+    let bodies: Vec<Value> = server
+        .recorded_requests()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(bodies.len(), 3, "recorded bodies: {bodies:?}");
+    assert_eq!(
+        bodies[0]["reasoning"],
+        serde_json::json!({ "effort": "high", "summary": "auto" })
+    );
+    assert_eq!(
+        bodies[0]["include"],
+        serde_json::json!(["reasoning.encrypted_content"])
+    );
+
+    let second_input = bodies[1]["input"].as_array().unwrap();
+    let replayed_open = second_input
+        .iter()
+        .find(|item| item["type"] == "reasoning" && item["id"] == "rs_open_1")
+        .unwrap_or_else(|| panic!("missing replayed open reasoning item: {second_input:?}"));
+    assert_eq!(
+        replayed_open,
+        &serde_json::json!({
+            "type": "reasoning",
+            "id": "rs_open_1",
+            "summary": [],
+            "content": [{ "type": "reasoning_text", "text": "Checking workspace files." }]
+        })
+    );
+
+    let third_input = bodies[2]["input"].as_array().unwrap();
+    let replayed_enc = third_input
+        .iter()
+        .find(|item| item["type"] == "reasoning" && item["id"] == "rs_enc_2")
+        .unwrap_or_else(|| panic!("missing backfilled encrypted reasoning item: {third_input:?}"));
+    assert_eq!(
+        replayed_enc,
+        &serde_json::json!({
+            "type": "reasoning",
+            "id": "rs_enc_2",
+            "summary": [
+                { "type": "summary_text", "text": "Part one." },
+                { "type": "summary_text", "text": "Part two." }
+            ],
+            "encrypted_content": "enc-backfill-2"
+        })
+    );
+
+    let debug_path = fixture
+        .root
+        .join(".agents")
+        .join("sessions")
+        .join(session_id)
+        .join("debug.jsonl");
+    let debug_lines = fs::read_to_string(&debug_path).unwrap();
+    let provider_events: Vec<Value> = debug_lines
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|event| event["kind"] == "provider_requested")
+        .collect();
+    assert!(
+        provider_events.len() >= 3,
+        "expected provider_requested events in debug.jsonl: {provider_events:?}"
+    );
+    for event in &provider_events {
+        assert_eq!(event["protocol"], "responses");
+        assert_eq!(event["thinking_level"], "high");
+    }
 }

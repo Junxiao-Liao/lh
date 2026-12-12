@@ -118,6 +118,8 @@ pub async fn run_pass(
                 DebugEventKind::ProviderRequested {
                     purpose: "summary".to_owned(),
                     model: model.clone(),
+                    protocol: call.protocol.clone(),
+                    thinking_level: call.thinking_level.clone(),
                     duration_ms: call.duration_ms,
                     outcome: "completed".to_owned(),
                     uncached_input_tokens: call.usage.map(|u| u.uncached_input),
@@ -143,6 +145,8 @@ pub async fn run_pass(
                 DebugEventKind::ProviderRequested {
                     purpose: "summary".to_owned(),
                     model: model.clone(),
+                    protocol: error.protocol.clone(),
+                    thinking_level: error.thinking_level.clone(),
                     duration_ms,
                     outcome: "failed".to_owned(),
                     uncached_input_tokens: None,

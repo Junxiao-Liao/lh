@@ -229,6 +229,9 @@ impl DeclaredProvider {
         let source_model = format!("{endpoint_hash:x}:{}/{}", self.declaration.id, wire_model);
         let mut wire_request = request.clone();
         wire_request.model = wire_model;
+        let thinking_level = formats::selected_level(format_name, &wire_request, &capabilities)
+            .ok()
+            .flatten();
         wire_request.messages.retain_mut(|message| {
             let ModelMessage::AssistantReasoning { blocks } = message else {
                 return true;
@@ -247,11 +250,10 @@ impl DeclaredProvider {
                 &self.declaration.base_url,
                 &wire_request,
                 &capabilities,
-            )?,
-            None => {
-                format.build_request(&self.declaration.base_url, &wire_request, &capabilities)?
-            }
-        };
+            ),
+            None => format.build_request(&self.declaration.base_url, &wire_request, &capabilities),
+        }
+        .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
         for (name, value) in &headers {
             http_request = http_request.with_header(name, value);
         }
@@ -268,7 +270,7 @@ impl DeclaredProvider {
                     },
                     &cancel,
                 )
-                .await?
+                .await
             }
             None => {
                 http::execute_with_cancel(
@@ -279,12 +281,15 @@ impl DeclaredProvider {
                     RetryPolicy::default(),
                     &cancel,
                 )
-                .await?
+                .await
             }
-        };
+        }
+        .map_err(|error| error.with_request_metadata(format_name, thinking_level.clone()))?;
         for block in &mut response.reasoning {
             block.source_model = Some(source_model.clone());
         }
+        response.protocol = Some(format_name.to_owned());
+        response.thinking_level = thinking_level;
         Ok(response)
     }
 

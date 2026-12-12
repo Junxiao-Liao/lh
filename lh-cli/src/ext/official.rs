@@ -51,10 +51,13 @@ pub fn ensure_auto_installed(home: &Path) -> Result<OfficialSyncReport, String> 
         && extensions_dir.is_dir()
         && state.synced_version.as_deref() == Some(version)
         && OFFICIAL_EXTENSIONS.iter().all(|ext| {
-            state
-                .extensions
-                .get(ext.name)
-                .is_some_and(|record| record.version == version)
+            state.extensions.get(ext.name).is_some_and(|record| {
+                record.version == version
+                    && record
+                        .content_hash
+                        .as_deref()
+                        .is_none_or(|hash| hash == official_content_hash(ext))
+            })
         })
     {
         return Ok(OfficialSyncReport::default());
