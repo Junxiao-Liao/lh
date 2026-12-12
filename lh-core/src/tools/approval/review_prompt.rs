@@ -9,6 +9,18 @@ use super::{
 pub fn render_context(request: &ReviewRequest<'_>) -> String {
     let action = match request.action {
         super::action::Action::Command(command) => command.command.clone(),
+        super::action::Action::Egress(egress) => {
+            let location = match egress.location {
+                super::action::ExecutionLocation::Sandbox => "sandbox",
+                super::action::ExecutionLocation::Host => "host",
+            };
+            match &egress.command {
+                Some(command) => {
+                    format!("egress {} ({location})\ncommand:\n{command}", egress.host)
+                }
+                None => format!("egress {} ({location})", egress.host),
+            }
+        }
         super::action::Action::MemoryWrite(write) => {
             format!("memory-write {}\n{}", write.path.display(), write.entry_text)
         }

@@ -38,6 +38,7 @@ pub struct PathWriteAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EgressAction {
     pub host: String,
+    pub command: Option<String>,
     pub location: ExecutionLocation,
 }
 

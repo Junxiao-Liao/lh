@@ -442,6 +442,7 @@ pub fn spawn_load_task_output(handles: &Handles, session: String, task_id: lh_co
                 .await
                 .map(|query| crate::tasks::TaskOutput {
                     summary: query.record.summary(),
+                    command: query.record.command,
                     started_at: query.record.started_at,
                     ended_at: query.record.ended_at,
                     output: query.output,

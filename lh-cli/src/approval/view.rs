@@ -63,6 +63,7 @@ impl ApprovalView {
             request.reason.clone()
         };
         let review_body = match &request.action {
+            Action::Egress(egress) => egress.command.clone(),
             Action::WorkflowScript(script) => Some(bounded_body(&script.script, 60)),
             Action::ExternalPermission(permission) => Some(bounded_body(&permission.description, 60)),
             Action::MemoryWrite(write) => Some(bounded_body(&write.entry_text, 40)),
@@ -72,7 +73,7 @@ impl ApprovalView {
             Action::Command(_) => ("Command", None),
             Action::PathRead(_) => ("Read Path", None),
             Action::PathWrite(_) => ("Write Path", None),
-            Action::Egress(_) => ("Egress", None),
+            Action::Egress(egress) => ("Egress", egress.command.as_ref().map(|_| "Command")),
             Action::MemoryWrite(_) => ("Memory Write", Some("Memory Entry")),
             Action::SubagentSpawn(_) | Action::SubagentWrite(_) => ("Subagent", None),
             Action::WorkflowScript(_) => ("Workflow", Some("Script")),

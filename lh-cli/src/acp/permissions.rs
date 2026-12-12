@@ -125,6 +125,7 @@ impl Answerer for AcpAnswerer {
         let (answer_tx, answer_rx) = oneshot::channel();
         let command = match prompt.action {
             lh_core::Action::Command(command) => Some(command.command.clone()),
+            lh_core::Action::Egress(egress) => egress.command.clone(),
             _ => None,
         };
         let description = if prompt.verdict.reason().is_empty() {
@@ -137,19 +138,25 @@ impl Answerer for AcpAnswerer {
                 prompt.verdict.reason()
             )
         };
+        let mut raw_input = serde_json::json!({
+            "kind": prompt.action.kind(),
+            "resource": prompt.action.resource(),
+            "location": match prompt.location {
+                ExecutionLocation::Host => "host",
+                ExecutionLocation::Sandbox => "sandbox",
+            },
+        });
+        if let Some(command_text) = &command
+            && let Some(object) = raw_input.as_object_mut()
+        {
+            object.insert("command".to_owned(), serde_json::json!(command_text));
+        }
         let request = OwnedPermissionRequest {
             title: format!("Approve {}", prompt.action.kind()),
             description,
             scopes: prompt.scopes.to_vec(),
             command,
-            raw_input: serde_json::json!({
-                "kind": prompt.action.kind(),
-                "resource": prompt.action.resource(),
-                "location": match prompt.location {
-                    ExecutionLocation::Host => "host",
-                    ExecutionLocation::Sandbox => "sandbox",
-                },
-            }),
+            raw_input,
             responder: Arc::new(Mutex::new(Some(answer_tx))),
         };
         self.tx

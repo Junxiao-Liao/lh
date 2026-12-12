@@ -3,6 +3,7 @@ use lh_core::{TaskState, TaskSummary, TimestampMs};
 #[derive(Clone, Debug)]
 pub struct TaskOutput {
     pub summary: TaskSummary,
+    pub command: String,
     pub started_at: Option<TimestampMs>,
     pub ended_at: Option<TimestampMs>,
     pub output: Option<String>,

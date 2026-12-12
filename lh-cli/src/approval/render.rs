@@ -78,12 +78,7 @@ pub fn render_scrollable_panels(
         let body_lines = body
             .lines()
             .flat_map(|line| wrap_line(line, inner))
-            .map(|wrapped| {
-                Line::from(Span::styled(
-                    wrapped,
-                    Style::default().fg(theme.text_muted),
-                ))
-            })
+            .map(|wrapped| Line::from(Span::styled(wrapped, Style::default().fg(theme.text))))
             .collect();
         lines.extend(box_lines(
             view.review_panel_title,

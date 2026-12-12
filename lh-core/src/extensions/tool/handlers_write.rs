@@ -332,6 +332,7 @@ impl ExtensionManagerTool {
                 if let Some(host) = host {
                     let egress = Action::Egress(EgressAction {
                         host,
+                        command: Some(format!("git sync {repo}")),
                         location: ExecutionLocation::Host,
                     });
                     if let Decision::Denied { reason } = context

@@ -17,6 +17,7 @@
 "tasks.output_box_title" = "Task Output"
 "tasks.output_unknown" = "unavailable"
 "tasks.output_duration" = "duration %{duration}"
+"tasks.output_command_title" = "Command"
 "tasks.output_body_title" = "Output"
 "tasks.footer_hint" = "up/down move - enter expand - esc return"
 "command.login" = "connect providers, add custom API providers, or manage keys"

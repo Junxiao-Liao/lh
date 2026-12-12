@@ -6,7 +6,10 @@ use ratatui::{
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use super::{FooterState, strings::{HEADER, HEADER_MORE, OUTPUT_EMPTY}};
+use super::{
+    FooterState,
+    strings::{HEADER, HEADER_MORE, OUTPUT_COMMAND_TITLE, OUTPUT_EMPTY},
+};
 use crate::{
     theme::Theme,
     ui::{
@@ -270,10 +273,11 @@ pub fn output_lines(
     let inner_width = width.saturating_sub(4).max(1);
     let summary = &task.summary;
     let status_color = status_color(summary.state, theme);
+    let label_line = summary.label.lines().next().unwrap_or("");
     let label_width = inner_width.saturating_sub(summary.task_id.as_str().len() + 2).max(1);
     let heading = Line::from(vec![
         Span::styled(
-            truncate_ellipsis(&summary.label, label_width),
+            truncate_ellipsis(label_line, label_width),
             Style::default()
                 .fg(theme.text_strong)
                 .add_modifier(Modifier::BOLD),
@@ -350,6 +354,26 @@ pub fn output_lines(
         theme,
     );
     let mut lines = metadata;
+    if !task.command.trim().is_empty() {
+        let command_style = Style::default().fg(theme.text);
+        let command_body: Vec<Line<'static>> = task
+            .command
+            .lines()
+            .flat_map(|line| crate::transcript::wrap_line(line, inner_width.max(1)))
+            .map(|wrapped| Line::from(Span::styled(wrapped, command_style)))
+            .collect();
+        let command_box = box_lines(
+            Some(t!(OUTPUT_COMMAND_TITLE).as_ref()),
+            None,
+            command_body,
+            width,
+            false,
+            PanelTone::Default,
+            theme,
+        );
+        lines.push(Line::default());
+        lines.extend(command_box);
+    }
     lines.push(Line::default());
     lines.extend(output);
     lines

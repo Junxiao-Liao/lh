@@ -54,6 +54,7 @@ impl BashExecutor for GuestBashExecutor {
             }
             let action = Action::Egress(EgressAction {
                 host: host.clone(),
+                command: Some(request.command.clone()),
                 location: ExecutionLocation::Sandbox,
             });
             match request

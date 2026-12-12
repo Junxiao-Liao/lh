@@ -121,8 +121,10 @@ pub async fn execute_fetch(
             return Err("fetch interrupted".to_owned());
         }
         let host = extract_host(&current_url)?;
+        let redacted_url = redact(&current_url, &redacted_secrets);
         let action = Action::Egress(EgressAction {
             host: host.clone(),
+            command: Some(format!("{method} {redacted_url}")),
             location: ExecutionLocation::Host,
         });
         match context

@@ -19,6 +19,12 @@ const MAX_FULL_OUTPUT_LINES: usize = 80;
 const RUNNING_TAIL_BRIEF: usize = 3;
 const RUNNING_TAIL_FULL: usize = 12;
 
+struct ToolArguments {
+    brief_single_line: String,
+    full_text: String,
+    always_expandable: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn render_tool(
     tool_name: &str,
@@ -35,11 +41,7 @@ pub fn render_tool(
     tick: u64,
 ) -> Vec<RenderedLine> {
     let (glyph, color) = status_glyph(status, theme, tick);
-    let summary = summarize_tool(tool_name, operation);
-    let args = summary
-        .strip_prefix(tool_name)
-        .map(str::trim_start)
-        .unwrap_or("");
+    let args = extract_tool_arguments(tool_name, operation);
     let duration = format_duration(duration_ms);
     let line_count = output.map(|text| text.lines().count()).unwrap_or(0);
     let masked_tag = if masked {
@@ -47,47 +49,112 @@ pub fn render_tool(
     } else {
         ""
     };
-    let detail = match status {
-        ToolStatus::Running => rust_i18n::t!(RUNNING).to_string(),
-        ToolStatus::Background => rust_i18n::t!(BACKGROUND).to_string(),
-        _ if brief_mode && line_count > 0 => {
-            format!("{duration} · {line_count} lines (ctrl+o full){masked_tag}")
-        }
-        _ => format!("{duration}{masked_tag}"),
-    };
     let fold = if brief_mode { glyphs::COLLAPSED } else { glyphs::EXPANDED };
     let available = width.max(1);
-    let tool_budget = available.saturating_sub(display_width(args) + display_width(&detail) + 12).max(1);
-    let args_budget = available.saturating_sub(display_width(tool_name) + display_width(&detail) + 12).max(1);
+    let prefix_width = display_width(fold) + display_width(glyph) + 1;
+    let fitted_tool_name = truncate(tool_name, available.saturating_sub(prefix_width).max(1));
+    let tool_width = display_width(&fitted_tool_name);
+
+    let base_detail = match status {
+        ToolStatus::Running => rust_i18n::t!(RUNNING).to_string(),
+        ToolStatus::Background => rust_i18n::t!(BACKGROUND).to_string(),
+        _ => format!("{duration}{masked_tag}"),
+    };
+    let base_detail_width = if base_detail.is_empty() {
+        0
+    } else {
+        display_width(" · ") + display_width(&base_detail)
+    };
+    let base_args_budget = available.saturating_sub(prefix_width + tool_width + 1 + base_detail_width);
+    let args_fit_header = !args.always_expandable
+        && !args.full_text.contains('\n')
+        && display_width(&args.brief_single_line) <= base_args_budget;
+
+    let detail = if brief_mode {
+        match status {
+            ToolStatus::Running | ToolStatus::Background if !args_fit_header => {
+                format!("{base_detail} (ctrl+o full)")
+            }
+            ToolStatus::Running | ToolStatus::Background => base_detail,
+            _ if line_count > 0 => {
+                format!("{duration} · {line_count} lines (ctrl+o full){masked_tag}")
+            }
+            _ if !args_fit_header => {
+                format!("{duration} (ctrl+o full){masked_tag}")
+            }
+            _ => base_detail,
+        }
+    } else {
+        base_detail
+    };
+    let detail_text = if detail.is_empty() {
+        String::new()
+    } else {
+        format!(" · {detail}")
+    };
+    let detail_width = display_width(&detail_text);
+    let args_budget = available.saturating_sub(prefix_width + tool_width + 1 + detail_width);
+    let show_args_inline =
+        !brief_mode && !args_fit_header && !args.full_text.trim().is_empty();
+
     let mut header_spans = vec![
         Span::styled(fold, Style::default().fg(theme.text_faint)),
-        Span::styled(format!("{glyph} "), Style::default().fg(color).add_modifier(Modifier::BOLD)),
         Span::styled(
-            truncate(tool_name, tool_budget),
+            format!("{glyph} "),
+            Style::default().fg(color).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            fitted_tool_name,
             Style::default()
                 .fg(theme.text_strong)
                 .add_modifier(Modifier::BOLD),
         ),
     ];
-    if !args.is_empty() {
+    if !show_args_inline && !args.brief_single_line.is_empty() && args_budget > 0 {
+        let rendered_args = if brief_mode && !args_fit_header {
+            truncate_with_ellipsis(&args.brief_single_line, args_budget)
+        } else {
+            truncate(&args.brief_single_line, args_budget)
+        };
         header_spans.push(Span::raw(" "));
         header_spans.push(Span::styled(
-            truncate(args, args_budget),
+            rendered_args,
             Style::default().fg(theme.text_muted),
         ));
     }
-    if !detail.is_empty() {
+    if !detail_text.is_empty() {
+        let remaining = available.saturating_sub(prefix_width + tool_width).max(1);
         header_spans.push(Span::styled(
-            truncate(&format!(" · {detail}"), available.saturating_sub(8).max(1)),
+            truncate(&detail_text, remaining),
             Style::default().fg(theme.text_faint),
         ));
     }
+    let header_source = if show_args_inline || args.brief_single_line.is_empty() {
+        tool_name.to_owned()
+    } else {
+        format!("{tool_name} {}", args.brief_single_line)
+    };
     let mut lines = vec![RenderedLine::plain(
         Line::from(header_spans),
-        summary,
-        4,
+        header_source,
+        prefix_width,
         None,
     )];
+
+    if show_args_inline {
+        let body_width = width.saturating_sub(2).max(8);
+        for (segment, join) in wrap_with_joins(&args.full_text, body_width) {
+            lines.push(RenderedLine::plain(
+                Line::from(vec![
+                    Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
+                    Span::styled(segment.clone(), Style::default().fg(theme.text)),
+                ]),
+                segment,
+                2,
+                join,
+            ));
+        }
+    }
 
     if status == ToolStatus::Running {
         if let Some(tail) = live_tail {
@@ -104,6 +171,9 @@ pub fn render_tool(
                 .into_iter()
                 .rev()
                 .collect();
+            if show_args_inline && !tail_lines.is_empty() {
+                lines.push(gutter_separator(theme));
+            }
             for line in tail_lines {
                 lines.push(RenderedLine::plain(
                     Line::from(vec![
@@ -123,6 +193,10 @@ pub fn render_tool(
     }
 
     if !brief_mode {
+        let has_output = output.is_some_and(|text| !text.is_empty());
+        if show_args_inline && has_output {
+            lines.push(gutter_separator(theme));
+        }
         if let Some(output_text) = output {
             if diff::is_unified_diff(output_text) {
                 let parsed = diff::parse(output_text);
@@ -189,6 +263,229 @@ pub fn render_tool(
         }
     }
     lines
+}
+
+fn gutter_separator(theme: &Theme) -> RenderedLine {
+    RenderedLine::plain(
+        Line::from(Span::styled(
+            CONTENT_GUTTER,
+            Style::default().fg(theme.text_faint),
+        )),
+        String::new(),
+        2,
+        None,
+    )
+}
+
+fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolArguments {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(operation) else {
+        let trimmed = operation.trim();
+        return ToolArguments {
+            brief_single_line: first_line_trimmed(trimmed),
+            full_text: trimmed.to_owned(),
+            always_expandable: trimmed.contains('\n'),
+        };
+    };
+    let Some(object) = value.as_object() else {
+        let trimmed = operation.trim();
+        return ToolArguments {
+            brief_single_line: first_line_trimmed(trimmed),
+            full_text: trimmed.to_owned(),
+            always_expandable: trimmed.contains('\n'),
+        };
+    };
+    match tool_name {
+        "bash" => {
+            if let Some(cmd) = object.get("command").and_then(serde_json::Value::as_str) {
+                ToolArguments {
+                    brief_single_line: first_line_trimmed(cmd),
+                    full_text: cmd.to_owned(),
+                    always_expandable: cmd.lines().count() > 1,
+                }
+            } else if str_field(object, &["action"]) == Some("query") {
+                let text = format!("query {}", str_field(object, &["task_id"]).unwrap_or("?"));
+                ToolArguments {
+                    brief_single_line: text.clone(),
+                    full_text: text,
+                    always_expandable: false,
+                }
+            } else {
+                ToolArguments {
+                    brief_single_line: String::new(),
+                    full_text: String::new(),
+                    always_expandable: false,
+                }
+            }
+        }
+        "read" => {
+            let path = str_field(object, &["path", "file_path"]).unwrap_or("?");
+            let offset = object.get("offset").and_then(serde_json::Value::as_u64);
+            let limit = object.get("limit").and_then(serde_json::Value::as_u64);
+            let text = match (offset, limit) {
+                (Some(start), Some(count)) => format!("{path}:{start}-{}", start + count),
+                (Some(start), None) => format!("{path}:{start}+"),
+                _ => path.to_owned(),
+            };
+            ToolArguments {
+                brief_single_line: first_line_trimmed(&text),
+                full_text: text,
+                always_expandable: false,
+            }
+        }
+        "edit" | "write" => {
+            let path = str_field(object, &["path", "file_path"]).unwrap_or("?").to_owned();
+            ToolArguments {
+                brief_single_line: first_line_trimmed(&path),
+                full_text: path,
+                always_expandable: false,
+            }
+        }
+        "web_search" => {
+            let query = str_field(object, &["query", "q"]).unwrap_or("?");
+            let text = format!("\"{query}\"");
+            ToolArguments {
+                brief_single_line: first_line_trimmed(&text),
+                full_text: text,
+                always_expandable: query.contains('\n'),
+            }
+        }
+        "web_fetch" => {
+            let url = str_field(object, &["url"]).unwrap_or("?").to_owned();
+            ToolArguments {
+                brief_single_line: first_line_trimmed(&url),
+                full_text: url,
+                always_expandable: false,
+            }
+        }
+        "memory" => {
+            let action = str_field(object, &["action", "op", "operation"]).unwrap_or("update");
+            let path = str_field(object, &["path", "name", "title"]).unwrap_or("");
+            let text = if path.is_empty() {
+                action.to_owned()
+            } else {
+                format!("{action} {path}")
+            };
+            ToolArguments {
+                brief_single_line: first_line_trimmed(&text),
+                full_text: text,
+                always_expandable: false,
+            }
+        }
+        "plan" => {
+            let text = object
+                .get("entries")
+                .and_then(serde_json::Value::as_array)
+                .map(|entries| format!("({} items)", entries.len()))
+                .unwrap_or_default();
+            ToolArguments {
+                brief_single_line: text.clone(),
+                full_text: text,
+                always_expandable: false,
+            }
+        }
+        "ask" => {
+            if let Some(items) = object.get("questions").and_then(serde_json::Value::as_array) {
+                let questions: Vec<&str> = items
+                    .iter()
+                    .filter_map(|item| item.as_object().and_then(|obj| str_field(obj, &["question"])))
+                    .collect();
+                if items.len() > 1 {
+                    let full_text = questions
+                        .iter()
+                        .enumerate()
+                        .map(|(index, question)| format!("{}. {question}", index + 1))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    ToolArguments {
+                        brief_single_line: format!("({} questions)", items.len()),
+                        full_text,
+                        always_expandable: !questions.is_empty(),
+                    }
+                } else {
+                    let first = questions.first().copied().unwrap_or("");
+                    ToolArguments {
+                        brief_single_line: first_line_trimmed(first),
+                        full_text: first.to_owned(),
+                        always_expandable: first.contains('\n'),
+                    }
+                }
+            } else {
+                let question = str_field(object, &["question"]).unwrap_or("");
+                ToolArguments {
+                    brief_single_line: first_line_trimmed(question),
+                    full_text: question.to_owned(),
+                    always_expandable: question.contains('\n'),
+                }
+            }
+        }
+        "subtask" => {
+            let agent = str_field(object, &["agent"]).unwrap_or("agent");
+            let label = str_field(object, &["label"]);
+            let task = str_field(object, &["task"]);
+            let brief_detail = label.or(task).unwrap_or("");
+            let brief_single_line = if brief_detail.is_empty() {
+                agent.to_owned()
+            } else {
+                format!("{agent}: {}", first_line_trimmed(brief_detail))
+            };
+            let full_text = match (label, task) {
+                (Some(label), Some(task)) if label != task => {
+                    format!("{agent}: {label}\n{task}")
+                }
+                (_, Some(task)) => format!("{agent}: {task}"),
+                (Some(label), None) => format!("{agent}: {label}"),
+                (None, None) => agent.to_owned(),
+            };
+            let always_expandable = full_text.contains('\n') || full_text != brief_single_line;
+            ToolArguments {
+                brief_single_line,
+                full_text,
+                always_expandable,
+            }
+        }
+        _ => {
+            let mut brief_pairs = Vec::new();
+            let mut full_pairs = Vec::new();
+            let mut any_multiline = false;
+            for (key, val) in object.iter() {
+                let raw = match val {
+                    serde_json::Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                if raw.contains('\n') {
+                    any_multiline = true;
+                }
+                brief_pairs.push(format!("{key}={}", first_line_trimmed(&raw)));
+                full_pairs.push(format!("{key}={raw}"));
+            }
+            let brief_single_line = brief_pairs.join(" ");
+            let full_text = if any_multiline || full_pairs.len() > 2 {
+                full_pairs.join("\n")
+            } else {
+                full_pairs.join(" ")
+            };
+            let always_expandable = any_multiline || full_text != brief_single_line;
+            ToolArguments {
+                brief_single_line,
+                full_text,
+                always_expandable,
+            }
+        }
+    }
+}
+
+fn first_line_trimmed(text: &str) -> String {
+    text.lines().next().unwrap_or("").trim().to_owned()
+}
+
+fn truncate_with_ellipsis(text: &str, width: usize) -> String {
+    if width == 0 {
+        return String::new();
+    }
+    if display_width(text) < width {
+        return format!("{text}…");
+    }
+    truncate(text, width)
 }
 
 pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
