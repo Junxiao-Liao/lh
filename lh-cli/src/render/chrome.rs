@@ -269,6 +269,112 @@ pub fn draw_hairline(frame: &mut Frame, area: Rect, theme: &Theme, focused: bool
     frame.render_widget(Paragraph::new(line), area);
 }
 
+fn scroll_bottom_button_label(lines_below: usize, max_width: usize) -> Option<String> {
+    if max_width == 0 {
+        return None;
+    }
+    let full = format!(
+        " ↓ {} ({lines_below}) ",
+        rust_i18n::t!(crate::transcript::strings::JUMP_TO_BOTTOM)
+    );
+    if display_width(&full) <= max_width {
+        return Some(full);
+    }
+    let compact = format!(" ↓ {lines_below} ");
+    if display_width(&compact) <= max_width {
+        return Some(compact);
+    }
+    let minimal = " ↓ ".to_owned();
+    if display_width(&minimal) <= max_width {
+        Some(minimal)
+    } else {
+        None
+    }
+}
+
+pub fn draw_composer_top_rule(
+    frame: &mut Frame,
+    area: Rect,
+    theme: &Theme,
+    focused: bool,
+    lines_below: usize,
+    hit_map: &mut HitMap,
+) {
+    if area.height == 0 || area.width == 0 {
+        return;
+    }
+    if lines_below == 0 {
+        draw_hairline(frame, area, theme, focused);
+        return;
+    }
+    let width = area.width as usize;
+    let Some(label) = scroll_bottom_button_label(lines_below, width.saturating_sub(2)) else {
+        draw_hairline(frame, area, theme, focused);
+        return;
+    };
+    let border_color = if focused {
+        theme.border_focus
+    } else {
+        theme.border
+    };
+    let border_style = Style::default().fg(border_color);
+    let button_style = Style::default()
+        .fg(theme.pill_active_fg)
+        .bg(theme.pill_active_bg)
+        .add_modifier(Modifier::BOLD);
+    let label_width = display_width(&label);
+    let right_margin = usize::from(width > label_width);
+    let left_width = width.saturating_sub(label_width + right_margin);
+    let mut spans = Vec::with_capacity(3);
+    if left_width > 0 {
+        spans.push(Span::styled(HAIRLINE.repeat(left_width), border_style));
+    }
+    spans.push(Span::styled(label, button_style));
+    if right_margin > 0 {
+        spans.push(Span::styled(HAIRLINE.repeat(right_margin), border_style));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+    hit_map.push_target(
+        Rect::new(
+            area.x.saturating_add(left_width as u16),
+            area.y,
+            label_width as u16,
+            1,
+        ),
+        HitTarget::ScrollBottomButton,
+    );
+}
+
+pub fn draw_scroll_bottom_button_overlay(
+    frame: &mut Frame,
+    transcript_area: Rect,
+    theme: &Theme,
+    lines_below: usize,
+    hit_map: &mut HitMap,
+) {
+    if lines_below == 0 || transcript_area.height == 0 || transcript_area.width <= 2 {
+        return;
+    }
+    let usable_width = transcript_area.width.saturating_sub(1) as usize;
+    let Some(label) = scroll_bottom_button_label(lines_below, usable_width) else {
+        return;
+    };
+    let label_width = display_width(&label) as u16;
+    let x = transcript_area
+        .x
+        .saturating_add(usable_width.saturating_sub(label_width as usize) as u16);
+    let y = transcript_area
+        .y
+        .saturating_add(transcript_area.height.saturating_sub(1));
+    let button_rect = Rect::new(x, y, label_width, 1);
+    let button_style = Style::default()
+        .fg(theme.pill_active_fg)
+        .bg(theme.pill_active_bg)
+        .add_modifier(Modifier::BOLD);
+    frame.render_widget(Paragraph::new(Line::from(Span::styled(label, button_style))), button_rect);
+    hit_map.push_target(button_rect, HitTarget::ScrollBottomButton);
+}
+
 pub fn draw_toast(frame: &mut Frame, text: &str, kind: ToastKind, area: Rect, theme: &Theme) -> u16 {
     if area.height == 0 || area.width == 0 {
         return 0;

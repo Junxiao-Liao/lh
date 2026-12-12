@@ -57,7 +57,7 @@ pub(super) fn handle_mouse_click(
             state.brief_mode = !state.brief_mode;
             Vec::new()
         }
-        HitTarget::StatusScrollBottom => {
+        HitTarget::StatusScrollBottom | HitTarget::ScrollBottomButton => {
             if let Some(session) = state.active_session_mut() {
                 session.transcript.scroll_to_bottom();
             }
@@ -183,9 +183,7 @@ pub(super) fn handle_scrollbar_set(
     match zone {
         ScrollZone::Transcript => {
             if let Some(session) = state.active_session_mut() {
-                session
-                    .transcript
-                    .set_scroll_offset(max_offset.saturating_sub(offset));
+                session.transcript.set_scroll_top(offset, max_offset);
             }
         }
         ScrollZone::OverlayPrimary => overlay_input::set_overlay_primary_scroll(state, offset),

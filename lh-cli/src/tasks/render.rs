@@ -274,20 +274,23 @@ pub fn output_lines(
     let summary = &task.summary;
     let status_color = status_color(summary.state, theme);
     let label_line = summary.label.lines().next().unwrap_or("");
-    let label_width = inner_width.saturating_sub(summary.task_id.as_str().len() + 2).max(1);
-    let heading = Line::from(vec![
+    let heading_spans = vec![
         Span::styled(
-            truncate_ellipsis(label_line, label_width),
+            label_line.to_owned(),
             Style::default()
                 .fg(theme.text_strong)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw("  "),
         Span::styled(
-            truncate_ellipsis(summary.task_id.as_str(), inner_width.saturating_sub(2).max(1)),
+            summary.task_id.as_str().to_owned(),
             Style::default().fg(theme.text_faint),
         ),
-    ]);
+    ];
+    let mut metadata_rows: Vec<Line<'static>> = crate::ui::wrap_spans(&heading_spans, inner_width)
+        .into_iter()
+        .map(Line::from)
+        .collect();
     let mut details = vec![
         Span::styled(
             if summary.state == lh_core::TaskState::Running {
@@ -319,10 +322,11 @@ pub fn output_lines(
             Style::default().fg(theme.text_faint),
         ));
     }
+    metadata_rows.push(Line::from(details));
     let metadata = box_lines(
         Some(t!("tasks.output_box_title").as_ref()),
         None,
-        vec![heading, Line::from(details)],
+        metadata_rows,
         width,
         false,
         PanelTone::Default,

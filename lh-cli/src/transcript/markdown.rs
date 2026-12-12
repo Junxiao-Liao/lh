@@ -40,7 +40,7 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
         let trimmed = raw.trim_start();
         if let Some(lang_rest) = trimmed.strip_prefix("```") {
             let lang = lang_rest.trim();
-            out.push(render_code_fence_top(raw, lang, width, theme));
+            out.extend(render_code_fence_top(raw, lang, width, theme));
             index += 1;
             while index < raw_lines.len() {
                 let code_line = raw_lines[index];
@@ -209,44 +209,58 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
     out
 }
 
-fn render_code_fence_top(raw: &str, lang: &str, width: usize, theme: &Theme) -> RenderedLine {
+fn render_code_fence_top(
+    raw: &str,
+    lang: &str,
+    width: usize,
+    theme: &Theme,
+) -> Vec<RenderedLine> {
     let border = Style::default().fg(theme.border);
-    let mut spans = vec![Span::styled("╭", border)];
-    let mut used = 1usize;
+    let lang_style = Style::default()
+        .fg(theme.accent_secondary)
+        .bg(theme.surface_raised)
+        .add_modifier(Modifier::BOLD);
     if !lang.is_empty() && width > 6 {
         let tag = format!("─ {lang} ");
-        let fitted = if display_width(&tag) > width.saturating_sub(2) {
-            let mut clipped = String::new();
-            let mut tag_width = 0usize;
-            for ch in tag.chars() {
-                let ch_width = char_display_width(ch);
-                if tag_width + ch_width > width.saturating_sub(3) {
-                    break;
-                }
-                clipped.push(ch);
-                tag_width += ch_width;
+        let tag_width = display_width(&tag);
+        if tag_width <= width.saturating_sub(2) {
+            let mut spans = vec![
+                Span::styled("╭", border),
+                Span::styled(tag, lang_style),
+            ];
+            let used = 1 + tag_width;
+            if used < width {
+                spans.push(Span::styled(HAIRLINE.repeat(width - used), border));
             }
-            clipped
-        } else {
-            tag
-        };
-        let tag_width = display_width(&fitted);
-        spans.push(Span::styled(
-            fitted,
-            Style::default()
-                .fg(theme.accent_secondary)
-                .bg(theme.surface_raised)
-                .add_modifier(Modifier::BOLD),
-        ));
-        used += tag_width;
-    } else {
-        spans.push(Span::styled(HAIRLINE, border));
-        used += 1;
+            return vec![RenderedLine::plain(Line::from(spans), raw.to_owned(), 0, None)];
+        }
+        let mut lines = vec![RenderedLine::plain(
+            Line::from(vec![
+                Span::styled("╭", border),
+                Span::styled(HAIRLINE.repeat(width.saturating_sub(1)), border),
+            ]),
+            raw.to_owned(),
+            0,
+            None,
+        )];
+        for segment in wrap_line(lang, width.saturating_sub(2).max(1)) {
+            lines.push(RenderedLine::plain(
+                Line::from(vec![
+                    Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
+                    Span::styled(segment, lang_style),
+                ]),
+                String::new(),
+                2,
+                Some(""),
+            ));
+        }
+        return lines;
     }
-    if used < width {
-        spans.push(Span::styled(HAIRLINE.repeat(width - used), border));
+    let mut spans = vec![Span::styled("╭", border), Span::styled(HAIRLINE, border)];
+    if width > 2 {
+        spans.push(Span::styled(HAIRLINE.repeat(width - 2), border));
     }
-    RenderedLine::plain(Line::from(spans), raw.to_owned(), 0, None)
+    vec![RenderedLine::plain(Line::from(spans), raw.to_owned(), 0, None)]
 }
 
 fn render_code_fence_bottom(raw: &str, width: usize, theme: &Theme) -> RenderedLine {

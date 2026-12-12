@@ -7,7 +7,7 @@ mod markdown;
 mod model;
 mod render;
 mod rendered_line;
-mod strings;
+pub mod strings;
 mod table;
 mod tool_summary;
 

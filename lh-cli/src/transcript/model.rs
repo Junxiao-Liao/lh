@@ -15,13 +15,20 @@ fn next_block_id() -> BlockId {
     BlockId(NEXT_BLOCK_ID.fetch_add(1, Ordering::Relaxed))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScrollPosition {
+    FollowBottom,
+    UnpinnedFromBottom(usize),
+    PinnedTop(usize),
+}
+
 #[derive(Clone, Debug)]
 pub struct Transcript {
     blocks: Vec<Block>,
     ids: Vec<BlockId>,
     versions: Vec<u64>,
     limit: usize,
-    scroll_offset: usize,
+    scroll_position: ScrollPosition,
     fold_overrides: HashSet<BlockId>,
 }
 
@@ -32,7 +39,7 @@ impl Transcript {
             ids: Vec::new(),
             versions: Vec::new(),
             limit,
-            scroll_offset: 0,
+            scroll_position: ScrollPosition::FollowBottom,
             fold_overrides: HashSet::new(),
         }
     }
@@ -87,7 +94,7 @@ impl Transcript {
 
     pub fn push_user(&mut self, text: String) {
         self.push(Block::User { text });
-        self.scroll_offset = 0;
+        self.scroll_to_bottom();
     }
 
     pub fn push_local_system(&mut self, text: String) {
@@ -253,19 +260,49 @@ impl Transcript {
     }
 
     pub fn scroll_up(&mut self, lines: usize) {
-        self.scroll_offset = self.scroll_offset.saturating_add(lines);
+        if lines == 0 {
+            return;
+        }
+        self.scroll_position = match self.scroll_position {
+            ScrollPosition::FollowBottom => ScrollPosition::UnpinnedFromBottom(lines),
+            ScrollPosition::UnpinnedFromBottom(offset) => {
+                ScrollPosition::UnpinnedFromBottom(offset.saturating_add(lines))
+            }
+            ScrollPosition::PinnedTop(top_line) => {
+                ScrollPosition::PinnedTop(top_line.saturating_sub(lines))
+            }
+        };
     }
 
     pub fn scroll_down(&mut self, lines: usize) {
-        self.scroll_offset = self.scroll_offset.saturating_sub(lines);
+        if lines == 0 {
+            return;
+        }
+        self.scroll_position = match self.scroll_position {
+            ScrollPosition::FollowBottom => ScrollPosition::FollowBottom,
+            ScrollPosition::UnpinnedFromBottom(offset) => {
+                if lines >= offset {
+                    ScrollPosition::FollowBottom
+                } else {
+                    ScrollPosition::UnpinnedFromBottom(offset - lines)
+                }
+            }
+            ScrollPosition::PinnedTop(top_line) => {
+                ScrollPosition::PinnedTop(top_line.saturating_add(lines))
+            }
+        };
     }
 
     pub fn scroll_to_bottom(&mut self) {
-        self.scroll_offset = 0;
+        self.scroll_position = ScrollPosition::FollowBottom;
     }
 
-    pub fn set_scroll_offset(&mut self, offset: usize) {
-        self.scroll_offset = offset;
+    pub fn set_scroll_top(&mut self, top_line: usize, max_top: usize) {
+        self.scroll_position = if top_line >= max_top {
+            ScrollPosition::FollowBottom
+        } else {
+            ScrollPosition::PinnedTop(top_line)
+        };
     }
 
     pub fn toggle_block_fold(&mut self, index: usize) {
@@ -284,14 +321,38 @@ impl Transcript {
         global_brief ^ self.fold_overrides.contains(&id)
     }
 
-    pub fn scroll_offset(&self) -> usize {
-        self.scroll_offset
+    pub fn resolve_scroll(&self, total_lines: usize, viewport: usize) -> (usize, usize) {
+        let max_top = total_lines.saturating_sub(viewport);
+        match self.scroll_position {
+            ScrollPosition::FollowBottom => (max_top, 0),
+            ScrollPosition::UnpinnedFromBottom(offset) => {
+                let start = max_top.saturating_sub(offset);
+                (start, max_top.saturating_sub(start))
+            }
+            ScrollPosition::PinnedTop(top_line) => {
+                let start = top_line.min(max_top);
+                (start, max_top.saturating_sub(start))
+            }
+        }
     }
 
-    pub fn clamp_scroll(&mut self, total_lines: usize, viewport: usize) {
-        let maximum = total_lines.saturating_sub(viewport);
-        if self.scroll_offset > maximum {
-            self.scroll_offset = maximum;
+    pub fn sync_scroll(&mut self, total_lines: usize, viewport: usize) {
+        let max_top = total_lines.saturating_sub(viewport);
+        match self.scroll_position {
+            ScrollPosition::FollowBottom => {}
+            ScrollPosition::UnpinnedFromBottom(offset) => {
+                let start = max_top.saturating_sub(offset);
+                self.scroll_position = if start >= max_top {
+                    ScrollPosition::FollowBottom
+                } else {
+                    ScrollPosition::PinnedTop(start)
+                };
+            }
+            ScrollPosition::PinnedTop(top_line) => {
+                if top_line >= max_top {
+                    self.scroll_position = ScrollPosition::FollowBottom;
+                }
+            }
         }
     }
 

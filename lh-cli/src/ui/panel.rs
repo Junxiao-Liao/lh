@@ -13,7 +13,7 @@ use super::{
         BOX_VERTICAL, THICK_BOTTOM_LEFT, THICK_BOTTOM_RIGHT, THICK_HORIZONTAL, THICK_TOP_LEFT,
         THICK_TOP_RIGHT, THICK_VERTICAL,
     },
-    text::truncate_ellipsis,
+    text::{spans_display_width, truncate_ellipsis, wrap_spans},
 };
 use crate::{theme::Theme, transcript::display_width};
 
@@ -219,18 +219,16 @@ pub fn box_lines(
     let content_width = width - 4;
     let mut output = vec![exact_line(top_spans, width, border_style)];
     for line in lines {
-        let clipped = clip_line(&line, content_width);
-        let used: usize = clipped
-            .iter()
-            .map(|span| display_width(span.content.as_ref()))
-            .sum();
-        let mut spans = vec![Span::styled(vertical, border_style), Span::raw(" ")];
-        spans.extend(clipped);
-        spans.push(Span::raw(
-            " ".repeat(content_width.saturating_sub(used) + 1),
-        ));
-        spans.push(Span::styled(vertical, border_style));
-        output.push(Line::from(spans));
+        for wrapped in wrap_spans(&line.spans, content_width) {
+            let used = spans_display_width(&wrapped);
+            let mut spans = vec![Span::styled(vertical, border_style), Span::raw(" ")];
+            spans.extend(wrapped);
+            spans.push(Span::raw(
+                " ".repeat(content_width.saturating_sub(used) + 1),
+            ));
+            spans.push(Span::styled(vertical, border_style));
+            output.push(Line::from(spans));
+        }
     }
     output.push(Line::from(vec![
         Span::styled(bottom_left, border_style),
@@ -308,10 +306,6 @@ fn exact_line(spans: Vec<Span<'static>>, width: usize, padding_style: Style) -> 
         spans.push(Span::styled(" ".repeat(width - used), padding_style));
     }
     Line::from(spans)
-}
-
-pub(crate) fn clip_line(line: &Line<'static>, width: usize) -> Vec<Span<'static>> {
-    clip_spans(line.spans.clone(), width)
 }
 
 fn clip_spans(spans: Vec<Span<'static>>, width: usize) -> Vec<Span<'static>> {

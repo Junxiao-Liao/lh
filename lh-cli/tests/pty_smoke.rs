@@ -204,6 +204,10 @@ fn mouse_click(pty: &mut Pty, x: usize, y: usize) {
     pty.write(&format!("\x1b[<0;{x};{y}m")).unwrap();
 }
 
+fn mouse_wheel_up(pty: &mut Pty, x: usize, y: usize) {
+    pty.write(&format!("\x1b[<64;{x};{y}M")).unwrap();
+}
+
 fn mouse_wheel_down(pty: &mut Pty, x: usize, y: usize) {
     pty.write(&format!("\x1b[<65;{x};{y}M")).unwrap();
 }
@@ -1138,4 +1142,295 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
     );
     assert!(!at_start.contains("Quick Start"), "welcome screen is not shown when rewound to start: {at_start:?}");
     assert!(at_start.contains("FIRST_PROMPT"), "composer is prefilled with FIRST_PROMPT: {at_start:?}");
+}
+
+struct GatedStreamingChatServer {
+    port: u16,
+    shutdown: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl GatedStreamingChatServer {
+    fn start(
+        first_chunk: String,
+        second_chunk: String,
+        follow_up_reply: String,
+    ) -> (Self, std::sync::mpsc::Sender<()>) {
+        use std::{
+            io::{Read, Write},
+            net::TcpListener,
+            sync::{
+                Arc, Mutex,
+                atomic::{AtomicBool, AtomicUsize, Ordering},
+                mpsc,
+            },
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind gated mock chat server");
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&shutdown);
+        let turn = Arc::new(AtomicUsize::new(0));
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Arc::new(Mutex::new(Some(release_rx)));
+
+        let handle = std::thread::spawn(move || {
+            while !flag.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
+                        let turn_index = turn.fetch_add(1, Ordering::SeqCst);
+                        let first_chunk = first_chunk.clone();
+                        let second_chunk = second_chunk.clone();
+                        let follow_up_reply = follow_up_reply.clone();
+                        let release_rx = Arc::clone(&release_rx);
+                        std::thread::spawn(move || {
+                            let mut buf = Vec::new();
+                            let mut chunk = [0u8; 4096];
+                            let mut content_length = 0usize;
+                            let mut header_end = None;
+                            loop {
+                                match stream.read(&mut chunk) {
+                                    Ok(0) => break,
+                                    Ok(n) => {
+                                        buf.extend_from_slice(&chunk[..n]);
+                                        if header_end.is_none()
+                                            && let Some(pos) =
+                                                buf.windows(4).position(|w| w == b"\r\n\r\n")
+                                        {
+                                            header_end = Some(pos + 4);
+                                            let headers = String::from_utf8_lossy(&buf[..pos]);
+                                            for line in headers.lines() {
+                                                if let Some((name, val)) = line.split_once(':')
+                                                    && name.eq_ignore_ascii_case("content-length")
+                                                {
+                                                    content_length = val.trim().parse().unwrap_or(0);
+                                                }
+                                            }
+                                        }
+                                        if let Some(end) = header_end
+                                            && buf.len() >= end + content_length
+                                        {
+                                            break;
+                                        }
+                                    }
+                                    Err(_) => return,
+                                }
+                            }
+                            let headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+                            if stream.write_all(headers.as_bytes()).is_err() {
+                                return;
+                            }
+                            let write_chunk = |stream: &mut std::net::TcpStream, body: &str| {
+                                let frame = format!("{:x}\r\n{body}\r\n", body.len());
+                                let _ = stream.write_all(frame.as_bytes());
+                                let _ = stream.flush();
+                            };
+                            if turn_index == 0 {
+                                let payload_one = serde_json::json!({
+                                    "choices": [{
+                                        "delta": { "content": first_chunk },
+                                        "finish_reason": null
+                                    }]
+                                });
+                                write_chunk(&mut stream, &format!("data: {payload_one}\n\n"));
+                                if let Some(rx) = release_rx.lock().unwrap().take() {
+                                    let _ = rx.recv_timeout(Duration::from_secs(5));
+                                }
+                                let payload_two = serde_json::json!({
+                                    "choices": [{
+                                        "delta": { "content": second_chunk },
+                                        "finish_reason": null
+                                    }]
+                                });
+                                write_chunk(&mut stream, &format!("data: {payload_two}\n\n"));
+                            } else {
+                                let payload = serde_json::json!({
+                                    "choices": [{
+                                        "delta": { "content": follow_up_reply },
+                                        "finish_reason": null
+                                    }]
+                                });
+                                write_chunk(&mut stream, &format!("data: {payload}\n\n"));
+                            }
+                            let finish = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":40}}\n\ndata: [DONE]\n\n";
+                            write_chunk(&mut stream, finish);
+                            let _ = stream.write_all(b"0\r\n\r\n");
+                            let _ = stream.flush();
+                        });
+                    }
+                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        (
+            Self {
+                port,
+                shutdown,
+                handle: Some(handle),
+            },
+            release_tx,
+        )
+    }
+
+    fn base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+}
+
+impl Drop for GatedStreamingChatServer {
+    fn drop(&mut self) {
+        self.shutdown
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[test]
+fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back() {
+    let fixture = Fixture::new("transcript-scroll-pin");
+    let first_chunk = (1..=30)
+        .map(|index| format!("STREAM_HEAD_{index:02}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let second_chunk = format!(
+        "\n{}",
+        (1..=15)
+            .map(|index| format!("STREAM_TAIL_{index:02}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    let (server, release_tx) = GatedStreamingChatServer::start(
+        first_chunk,
+        second_chunk,
+        "FOLLOWUP_BOTTOM_MARKER".to_owned(),
+    );
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(100, 24);
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("START_STREAM\r").unwrap();
+    let streaming = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("STREAM_HEAD_30") && status_line(screen).contains("running"),
+        "initial streaming lines visible while turn is still running",
+    );
+    let (scroll_x, scroll_y) = text_position(&streaming, "STREAM_HEAD_30")
+        .unwrap_or_else(|| panic!("STREAM_HEAD_30 visible: {streaming:?}"));
+
+    for _ in 0..8 {
+        mouse_wheel_up(&mut pty, scroll_x, scroll_y);
+        pty.read_for(Duration::from_millis(40));
+    }
+    let pinned = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("STREAM_HEAD_05") && screen.contains("Jump to bottom"),
+        "scrolled up to STREAM_HEAD_05 with Jump to bottom button visible",
+    );
+    let pinned_row = text_position(&pinned, "STREAM_HEAD_05")
+        .unwrap_or_else(|| panic!("STREAM_HEAD_05 position: {pinned:?}"))
+        .1;
+
+    release_tx.send(()).unwrap();
+    let after_stream = wait_for_screen(
+        &mut pty,
+        |screen| !status_line(screen).contains("running") && screen.contains("Jump to bottom"),
+        "streaming turn completed while scrolled up",
+    );
+    let after_row = text_position(&after_stream, "STREAM_HEAD_05")
+        .unwrap_or_else(|| panic!("STREAM_HEAD_05 stayed pinned after more output: {after_stream:?}"))
+        .1;
+    assert_eq!(
+        after_row, pinned_row,
+        "viewport did not auto-scroll down while streaming: before={pinned:?}, after={after_stream:?}"
+    );
+    assert!(
+        !after_stream.contains("STREAM_TAIL_15"),
+        "new tail output stayed below the pinned viewport: {after_stream:?}"
+    );
+
+    let (button_x, button_y) = text_position(&after_stream, "Jump to bottom")
+        .unwrap_or_else(|| panic!("Jump to bottom button visible: {after_stream:?}"));
+    mouse_click(&mut pty, button_x, button_y);
+    let at_bottom = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("STREAM_TAIL_15") && !screen.contains("Jump to bottom"),
+        "clicking Jump to bottom returns to the end of the transcript",
+    );
+    assert!(
+        at_bottom.contains("STREAM_TAIL_15"),
+        "bottom of transcript visible after clicking Jump to bottom: {at_bottom:?}"
+    );
+
+    for _ in 0..8 {
+        mouse_wheel_up(&mut pty, scroll_x, scroll_y);
+        pty.read_for(Duration::from_millis(40));
+    }
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Jump to bottom") && !screen.contains("STREAM_TAIL_15"),
+        "scrolled up again before submitting next prompt",
+    );
+
+    pty.write("SECOND_PROMPT\r").unwrap();
+    let after_submit = wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("FOLLOWUP_BOTTOM_MARKER")
+                && !screen.contains("Jump to bottom")
+                && !status_line(screen).contains("running")
+        },
+        "submitting a new prompt jumps back to bottom and follows reply",
+    );
+    assert!(
+        after_submit.contains("FOLLOWUP_BOTTOM_MARKER"),
+        "new reply is visible at bottom: {after_submit:?}"
+    );
+}
+
+#[test]
+fn markdown_table_wraps_long_cells_without_ellipsis_truncation() {
+    let fixture = Fixture::new("markdown-table-wrap");
+    let table_reply = concat!(
+        "| Col | Details |\\n",
+        "| --- | --- |\\n",
+        "| alpha | TABLE_CELL_START this long table cell explains rendering behavior across multiple wrapped lines TABLE_CELL_END |"
+    );
+    let server = MockChatServer::start(vec![table_reply]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(72, 24);
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("SHOW_TABLE\r").unwrap();
+    let screen = wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("TABLE_CELL_START")
+                && screen.contains("TABLE_CELL_END")
+                && !status_line(screen).contains("running")
+        },
+        "wrapped markdown table showing both start and end markers",
+    );
+    assert!(
+        screen.contains('╭') && screen.contains('╰') && screen.contains('│'),
+        "markdown table keeps bordered layout: {screen:?}"
+    );
+    let table_lines: Vec<&str> = screen
+        .lines()
+        .filter(|line| line.contains('│'))
+        .collect();
+    assert!(
+        table_lines.len() >= 3,
+        "long cell wraps across multiple table rows: {table_lines:?}"
+    );
+    assert!(
+        table_lines.iter().all(|line| !line.contains('…')),
+        "table cells do not truncate with ellipsis: {table_lines:?}"
+    );
 }

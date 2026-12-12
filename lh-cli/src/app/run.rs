@@ -86,7 +86,7 @@ pub async fn run<B: Backend>(
                 if let Some(session) = state.active_session_mut() {
                     session
                         .transcript
-                        .clamp_scroll(metrics.total_lines, metrics.transcript_area.height as usize);
+                        .sync_scroll(metrics.total_lines, metrics.transcript_area.height as usize);
                 }
                 let (overlay_scroll_offset, max_overlay_scroll) = metrics
                     .hit_map

@@ -42,7 +42,6 @@ pub use kv_rows::{KvRow, render_kv_row, render_section_header, render_section_he
 pub use overlay_surface::{
     APPROVAL_GRACE_MS, approval_grace_deadline_ms, is_approval_commit_key, is_approval_in_grace,
 };
-pub(crate) use panel::clip_line;
 pub use panel::{PanelSpec, PanelTone, box_lines, render_panel, render_section_box};
 pub use screen::{
     ScreenFrame, ScreenRenderMetrics, build_breadcrumb_spans, render_screen,
@@ -57,6 +56,6 @@ pub use selection_render::{selection_lines, selection_lines_windowed};
 pub use split::{SplitResult, render_split_panes};
 pub use status_banner::{StatusBannerTone, render_status_banner};
 pub use text::{
-    char_display_width, display_width, truncate_ellipsis, truncate_spans_ellipsis, wrap_line,
-    wrap_with_joins,
+    char_display_width, display_width, spans_display_width, truncate_ellipsis,
+    truncate_spans_ellipsis, wrap_line, wrap_spans, wrap_with_joins,
 };

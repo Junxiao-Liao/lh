@@ -7,7 +7,7 @@ use crate::{
     theme::Theme,
     ui::{
         glyphs::HAIRLINE,
-        text::{char_display_width, display_width},
+        text::{spans_display_width, wrap_spans},
     },
 };
 
@@ -43,133 +43,227 @@ fn split_table_cells(row: &str) -> Vec<String> {
         .collect()
 }
 
+fn allocate_column_widths(natural: &[usize], avail: usize) -> Vec<usize> {
+    let col_count = natural.len();
+    if col_count == 0 {
+        return Vec::new();
+    }
+    if natural.iter().sum::<usize>() <= avail {
+        return natural.to_vec();
+    }
+    let avail = avail.max(col_count);
+    let mut widths = vec![0usize; col_count];
+    let mut remaining = avail;
+    let mut pending: Vec<usize> = (0..col_count).collect();
+
+    loop {
+        if pending.is_empty() {
+            break;
+        }
+        let fair = remaining / pending.len();
+        let mut locked_any = false;
+        pending.retain(|&col| {
+            if natural[col] <= fair {
+                widths[col] = natural[col];
+                remaining = remaining.saturating_sub(natural[col]);
+                locked_any = true;
+                false
+            } else {
+                true
+            }
+        });
+        if !locked_any {
+            break;
+        }
+    }
+
+    if !pending.is_empty() {
+        let floor = (remaining / pending.len()).clamp(1, 8);
+        let base_total = floor * pending.len();
+        let leftover = remaining.saturating_sub(base_total);
+        let excesses: Vec<usize> = pending
+            .iter()
+            .map(|&col| natural[col].saturating_sub(floor))
+            .collect();
+        let total_excess: usize = excesses.iter().sum();
+        let mut used = 0usize;
+        for (&col, &excess) in pending.iter().zip(excesses.iter()) {
+            let extra = (excess * leftover).checked_div(total_excess).unwrap_or(0);
+            widths[col] = floor + extra;
+            used += widths[col];
+        }
+        let mut remainder = remaining.saturating_sub(used);
+        if remainder > 0 {
+            let mut order: Vec<usize> = (0..pending.len()).collect();
+            order.sort_by(|&a, &b| {
+                let rem_a = (excesses[a] * leftover).checked_rem(total_excess).unwrap_or(0);
+                let rem_b = (excesses[b] * leftover).checked_rem(total_excess).unwrap_or(0);
+                rem_b.cmp(&rem_a).then_with(|| excesses[b].cmp(&excesses[a]))
+            });
+            for idx in order {
+                if remainder == 0 {
+                    break;
+                }
+                widths[pending[idx]] += 1;
+                remainder -= 1;
+            }
+        }
+    }
+
+    widths
+}
+
 pub(super) fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<RenderedLine> {
     let parsed: Vec<Vec<String>> = rows.iter().map(|row| split_table_cells(row)).collect();
     let col_count = parsed.iter().map(Vec::len).max().unwrap_or(0);
     if col_count == 0 {
         return Vec::new();
     }
-    let mut col_widths = vec![3usize; col_count];
-    for (row_idx, cells) in parsed.iter().enumerate() {
-        if row_idx == 1 {
-            continue;
-        }
-        for (col, cell) in cells.iter().enumerate() {
-            col_widths[col] = col_widths[col].max(display_width(cell));
-        }
-    }
-    let borders_total = col_count * 3 + 1;
-    let avail = width.saturating_sub(borders_total).max(col_count * 3);
-    let sum_widths: usize = col_widths.iter().sum();
-    if sum_widths > avail {
-        for w in &mut col_widths {
-            *w = ((*w * avail) / sum_widths).max(3);
+
+    let rendered_rows: Vec<Option<Vec<Vec<Span<'static>>>>> = parsed
+        .iter()
+        .enumerate()
+        .map(|(row_idx, cells)| {
+            if row_idx == 1 {
+                return None;
+            }
+            let cell_style = if row_idx == 0 {
+                Style::default()
+                    .fg(theme.text_strong)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.text)
+            };
+            let rendered_cells = (0..col_count)
+                .map(|col| {
+                    let cell = cells.get(col).map(String::as_str).unwrap_or("");
+                    render_inline_line(cell, cell, "", cell_style, 0, None, theme)
+                        .line
+                        .spans
+                })
+                .collect();
+            Some(rendered_cells)
+        })
+        .collect();
+
+    let mut natural = vec![1usize; col_count];
+    for cells in rendered_rows.iter().flatten() {
+        for (col, spans) in cells.iter().enumerate() {
+            natural[col] = natural[col].max(spans_display_width(spans));
         }
     }
 
-    let mut out = Vec::new();
+    let standard_borders = col_count * 3 + 1;
+    let compact_borders = width < standard_borders + col_count;
+    let (pad, left_sep, mid_sep, right_sep) = if compact_borders {
+        (0usize, "│", "│", "│")
+    } else {
+        (2usize, "│ ", " │ ", " │")
+    };
+    let borders_total = if compact_borders {
+        col_count + 1
+    } else {
+        standard_borders
+    };
+    let avail = width.saturating_sub(borders_total).max(col_count);
+    let col_widths = allocate_column_widths(&natural, avail);
+
+    let wrapped_rows: Vec<Option<Vec<Vec<Vec<Span<'static>>>>>> = rendered_rows
+        .iter()
+        .map(|row| {
+            row.as_ref().map(|cells| {
+                cells
+                    .iter()
+                    .enumerate()
+                    .map(|(col, spans)| wrap_spans(spans, col_widths[col]))
+                    .collect()
+            })
+        })
+        .collect();
+
+    let has_wrapped_body_row = wrapped_rows
+        .iter()
+        .enumerate()
+        .filter(|(idx, _)| *idx >= 2)
+        .filter_map(|(_, row)| row.as_ref())
+        .any(|cells| cells.iter().any(|lines| lines.len() > 1));
+
+    let border_style = Style::default().fg(theme.border);
     let border_for = |left: &str, middle: &str, right: &str| {
         let mut border = String::new();
         for (col, w) in col_widths.iter().enumerate() {
             border.push_str(if col == 0 { left } else { middle });
-            border.push_str(&HAIRLINE.repeat(*w + 2));
+            border.push_str(&HAIRLINE.repeat(*w + pad));
         }
         border.push_str(right);
         border
     };
+
+    let mut out = Vec::new();
     out.push(RenderedLine::plain(
-        Line::from(Span::styled(
-            border_for("╭", "┬", "╮"),
-            Style::default().fg(theme.border),
-        )),
+        Line::from(Span::styled(border_for("╭", "┬", "╮"), border_style)),
         String::new(),
         0,
         None,
     ));
+
     for (row_idx, raw) in rows.iter().enumerate() {
         if row_idx == 1 {
-            let mut sep = String::new();
-            for (col, w) in col_widths.iter().enumerate() {
-                sep.push_str(if col == 0 { "├─" } else { "─┼─" });
-                sep.push_str(&"─".repeat(*w));
-            }
-            sep.push_str("─┤");
             out.push(RenderedLine::plain(
-                Line::from(Span::styled(sep, Style::default().fg(theme.border))),
+                Line::from(Span::styled(border_for("├", "┼", "┤"), border_style)),
                 (*raw).to_owned(),
                 0,
                 None,
             ));
             continue;
         }
-        let cells = &parsed[row_idx];
-        let cell_style = if row_idx == 0 {
-            Style::default()
-                .fg(theme.text_strong)
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(theme.text)
-        };
-        let mut spans = Vec::new();
-        for (col, w) in col_widths.iter().enumerate() {
-            spans.push(Span::styled(
-                if col == 0 { "│ " } else { " │ " },
-                Style::default().fg(theme.border),
+        if row_idx > 2 && has_wrapped_body_row {
+            out.push(RenderedLine::plain(
+                Line::from(Span::styled(
+                    border_for("├", "┼", "┤"),
+                    Style::default().fg(theme.text_faint),
+                )),
+                String::new(),
+                0,
+                Some(""),
             ));
-            let cell = cells.get(col).map(String::as_str).unwrap_or("");
-            spans.extend(fit_inline_cell(cell, *w, cell_style, theme));
         }
-        spans.push(Span::styled(" │", Style::default().fg(theme.border)));
-        out.push(RenderedLine::plain(
-            Line::from(spans),
-            (*raw).to_owned(),
-            0,
-            None,
-        ));
+        let Some(cells) = wrapped_rows[row_idx].as_ref() else {
+            continue;
+        };
+        let row_height = cells.iter().map(Vec::len).max().unwrap_or(1);
+        for sub_line in 0..row_height {
+            let mut spans = Vec::new();
+            for (col, &w) in col_widths.iter().enumerate() {
+                spans.push(Span::styled(
+                    if col == 0 { left_sep } else { mid_sep },
+                    border_style,
+                ));
+                let cell_spans = cells[col]
+                    .get(sub_line)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let used = spans_display_width(cell_spans);
+                spans.extend(cell_spans.iter().cloned());
+                if used < w {
+                    spans.push(Span::raw(" ".repeat(w - used)));
+                }
+            }
+            spans.push(Span::styled(right_sep, border_style));
+            let (source, join) = if sub_line == 0 {
+                ((*raw).to_owned(), None)
+            } else {
+                (String::new(), Some(""))
+            };
+            out.push(RenderedLine::plain(Line::from(spans), source, 0, join));
+        }
     }
+
     out.push(RenderedLine::plain(
-        Line::from(Span::styled(
-            border_for("╰", "┴", "╯"),
-            Style::default().fg(theme.border),
-        )),
+        Line::from(Span::styled(border_for("╰", "┴", "╯"), border_style)),
         String::new(),
         0,
         None,
     ));
     out
-}
-
-fn fit_inline_cell(text: &str, width: usize, base: Style, theme: &Theme) -> Vec<Span<'static>> {
-    let rendered = render_inline_line(text, text, "", base, 0, None, theme);
-    let mut spans = Vec::new();
-    let mut used = 0usize;
-    for span in rendered.line.spans {
-        if used >= width {
-            break;
-        }
-        let remaining = width - used;
-        let content = span.content.as_ref();
-        if display_width(content) <= remaining {
-            used += display_width(content);
-            spans.push(span);
-        } else {
-            let mut clipped = String::new();
-            let mut clipped_width = 0usize;
-            for ch in content.chars() {
-                let ch_width = char_display_width(ch);
-                if clipped_width + ch_width > remaining.saturating_sub(1) {
-                    break;
-                }
-                clipped.push(ch);
-                clipped_width += ch_width;
-            }
-            clipped.push('…');
-            used += display_width(&clipped);
-            spans.push(Span::styled(clipped, span.style));
-        }
-    }
-    if used < width {
-        spans.push(Span::raw(" ".repeat(width - used)));
-    }
-    spans
 }

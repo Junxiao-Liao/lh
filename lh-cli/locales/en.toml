@@ -9,6 +9,7 @@
 "transcript.running" = "running"
 "transcript.background" = "background"
 "transcript.full_output" = "full output: %{path}"
+"transcript.jump_to_bottom" = "Jump to bottom"
 "tasks.header" = "Tasks (%{count})"
 "tasks.header_more" = "Tasks (%{count}) +%{hidden}"
 "tasks.output_title" = "task %{task_id} - output"

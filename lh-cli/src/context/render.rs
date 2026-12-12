@@ -75,16 +75,13 @@ pub fn render_with_totals(
         }
     }
     if !absent.is_empty() {
-        breakdown.push(Line::from(vec![
-            Span::raw("  "),
-            Span::styled(
-                truncate_ellipsis(
-                    &format!("{}: {}", t!(strings::SECTION_ABSENT), absent.join(", ")),
-                    inner_width.saturating_sub(2),
-                ),
-                Style::default().fg(theme.text_muted),
-            ),
-        ]));
+        let text = format!("{}: {}", t!(strings::SECTION_ABSENT), absent.join(", "));
+        for segment in crate::transcript::wrap_line(&text, inner_width.saturating_sub(2).max(1)) {
+            breakdown.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(segment, Style::default().fg(theme.text_muted)),
+            ]));
+        }
     }
     let mut lines = box_lines(
         Some(t!("context.breakdown_title").as_ref()),

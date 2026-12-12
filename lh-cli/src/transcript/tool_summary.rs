@@ -12,12 +12,13 @@ use super::{
 use crate::{
     diff,
     theme::Theme,
-    ui::glyphs::{self, CONTENT_GUTTER, EMPTY_GUTTER},
+    ui::{
+        glyphs::{self, CONTENT_GUTTER, EMPTY_GUTTER},
+        text::wrap_spans,
+    },
 };
 
-const MAX_FULL_OUTPUT_LINES: usize = 80;
 const RUNNING_TAIL_BRIEF: usize = 3;
-const RUNNING_TAIL_FULL: usize = 12;
 
 struct ToolArguments {
     brief_single_line: String,
@@ -52,7 +53,11 @@ pub fn render_tool(
     let fold = if brief_mode { glyphs::COLLAPSED } else { glyphs::EXPANDED };
     let available = width.max(1);
     let prefix_width = display_width(fold) + display_width(glyph) + 1;
-    let fitted_tool_name = truncate(tool_name, available.saturating_sub(prefix_width).max(1));
+    let fitted_tool_name = if brief_mode {
+        truncate(tool_name, available.saturating_sub(prefix_width).max(1))
+    } else {
+        tool_name.to_owned()
+    };
     let tool_width = display_width(&fitted_tool_name);
 
     let base_detail = match status {
@@ -97,52 +102,100 @@ pub fn render_tool(
     let show_args_inline =
         !brief_mode && !args_fit_header && !args.full_text.trim().is_empty();
 
-    let mut header_spans = vec![
-        Span::styled(fold, Style::default().fg(theme.text_faint)),
-        Span::styled(
-            format!("{glyph} "),
-            Style::default().fg(color).add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            fitted_tool_name,
-            Style::default()
-                .fg(theme.text_strong)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ];
-    if !show_args_inline && !args.brief_single_line.is_empty() && args_budget > 0 {
-        let rendered_args = if brief_mode && !args_fit_header {
-            truncate_with_ellipsis(&args.brief_single_line, args_budget)
-        } else {
-            truncate(&args.brief_single_line, args_budget)
-        };
-        header_spans.push(Span::raw(" "));
-        header_spans.push(Span::styled(
-            rendered_args,
-            Style::default().fg(theme.text_muted),
-        ));
-    }
-    if !detail_text.is_empty() {
-        let remaining = available.saturating_sub(prefix_width + tool_width).max(1);
-        header_spans.push(Span::styled(
-            truncate(&detail_text, remaining),
-            Style::default().fg(theme.text_faint),
-        ));
-    }
     let header_source = if show_args_inline || args.brief_single_line.is_empty() {
         tool_name.to_owned()
     } else {
         format!("{tool_name} {}", args.brief_single_line)
     };
-    let mut lines = vec![RenderedLine::plain(
-        Line::from(header_spans),
-        header_source,
-        prefix_width,
-        None,
-    )];
+    let mut lines = if brief_mode {
+        let mut header_spans = vec![
+            Span::styled(fold, Style::default().fg(theme.text_faint)),
+            Span::styled(
+                format!("{glyph} "),
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                fitted_tool_name,
+                Style::default()
+                    .fg(theme.text_strong)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ];
+        if !show_args_inline && !args.brief_single_line.is_empty() && args_budget > 0 {
+            let rendered_args = if !args_fit_header {
+                truncate_with_ellipsis(&args.brief_single_line, args_budget)
+            } else {
+                truncate(&args.brief_single_line, args_budget)
+            };
+            header_spans.push(Span::raw(" "));
+            header_spans.push(Span::styled(
+                rendered_args,
+                Style::default().fg(theme.text_muted),
+            ));
+        }
+        if !detail_text.is_empty() {
+            let remaining = available.saturating_sub(prefix_width + tool_width).max(1);
+            header_spans.push(Span::styled(
+                truncate(&detail_text, remaining),
+                Style::default().fg(theme.text_faint),
+            ));
+        }
+        vec![RenderedLine::plain(
+            Line::from(header_spans),
+            header_source,
+            prefix_width,
+            None,
+        )]
+    } else {
+        let mut body_spans = vec![Span::styled(
+            fitted_tool_name,
+            Style::default()
+                .fg(theme.text_strong)
+                .add_modifier(Modifier::BOLD),
+        )];
+        if !show_args_inline && !args.brief_single_line.is_empty() {
+            body_spans.push(Span::raw(" "));
+            body_spans.push(Span::styled(
+                args.brief_single_line.clone(),
+                Style::default().fg(theme.text_muted),
+            ));
+        }
+        if !detail_text.is_empty() {
+            body_spans.push(Span::styled(
+                detail_text,
+                Style::default().fg(theme.text_faint),
+            ));
+        }
+        let body_width = available.saturating_sub(prefix_width).max(1);
+        let cont_prefix = " ".repeat(prefix_width);
+        wrap_spans(&body_spans, body_width)
+            .into_iter()
+            .enumerate()
+            .map(|(index, segment_spans)| {
+                let mut row_spans = if index == 0 {
+                    vec![
+                        Span::styled(fold, Style::default().fg(theme.text_faint)),
+                        Span::styled(
+                            format!("{glyph} "),
+                            Style::default().fg(color).add_modifier(Modifier::BOLD),
+                        ),
+                    ]
+                } else {
+                    vec![Span::raw(cont_prefix.clone())]
+                };
+                row_spans.extend(segment_spans);
+                let (source, join) = if index == 0 {
+                    (header_source.clone(), None)
+                } else {
+                    (String::new(), Some(""))
+                };
+                RenderedLine::plain(Line::from(row_spans), source, prefix_width, join)
+            })
+            .collect()
+    };
 
     if show_args_inline {
-        let body_width = width.saturating_sub(2).max(8);
+        let body_width = width.saturating_sub(2).max(1);
         for (segment, join) in wrap_with_joins(&args.full_text, body_width) {
             lines.push(RenderedLine::plain(
                 Line::from(vec![
@@ -158,35 +211,54 @@ pub fn render_tool(
 
     if status == ToolStatus::Running {
         if let Some(tail) = live_tail {
-            let max_tail = if brief_mode {
-                RUNNING_TAIL_BRIEF
+            let tail_lines: Vec<&str> = if brief_mode {
+                tail.lines()
+                    .rev()
+                    .take(RUNNING_TAIL_BRIEF)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect()
             } else {
-                RUNNING_TAIL_FULL
+                tail.lines().collect()
             };
-            let tail_lines: Vec<&str> = tail
-                .lines()
-                .rev()
-                .take(max_tail)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
             if show_args_inline && !tail_lines.is_empty() {
                 lines.push(gutter_separator(theme));
             }
+            let body_width = width.saturating_sub(2).max(1);
             for line in tail_lines {
-                lines.push(RenderedLine::plain(
-                    Line::from(vec![
-                        Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
-                        Span::styled(
-                            truncate(line, width.saturating_sub(2)),
-                            Style::default().fg(theme.text_faint),
-                        ),
-                    ]),
-                    line.to_owned(),
-                    2,
-                    None,
-                ));
+                if brief_mode {
+                    lines.push(RenderedLine::plain(
+                        Line::from(vec![
+                            Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
+                            Span::styled(
+                                truncate(line, body_width),
+                                Style::default().fg(theme.text_faint),
+                            ),
+                        ]),
+                        line.to_owned(),
+                        2,
+                        None,
+                    ));
+                } else {
+                    for (segment, join) in wrap_with_joins(line, body_width) {
+                        lines.push(RenderedLine::plain(
+                            Line::from(vec![
+                                Span::styled(
+                                    CONTENT_GUTTER,
+                                    Style::default().fg(theme.text_faint),
+                                ),
+                                Span::styled(
+                                    segment.clone(),
+                                    Style::default().fg(theme.text_faint),
+                                ),
+                            ]),
+                            segment,
+                            2,
+                            join,
+                        ));
+                    }
+                }
             }
         }
         return lines;
@@ -197,12 +269,13 @@ pub fn render_tool(
         if show_args_inline && has_output {
             lines.push(gutter_separator(theme));
         }
+        let body_width = width.saturating_sub(2).max(1);
         if let Some(output_text) = output {
             if diff::is_unified_diff(output_text) {
                 let parsed = diff::parse(output_text);
-                let rendered_diff = diff::render(&parsed, width.saturating_sub(2).max(12), theme);
+                let rendered_diff = diff::render(&parsed, body_width.max(12), theme);
                 let raw_lines: Vec<&str> = output_text.lines().collect();
-                for (index, diff_line) in rendered_diff.into_iter().take(MAX_FULL_OUTPUT_LINES).enumerate() {
+                for (index, diff_line) in rendered_diff.into_iter().enumerate() {
                     let mut spans = vec![Span::styled(
                         CONTENT_GUTTER,
                         Style::default().fg(theme.text_faint),
@@ -212,10 +285,8 @@ pub fn render_tool(
                     lines.push(RenderedLine::plain(Line::from(spans), src, 2, None));
                 }
             } else {
-                let raw_lines: Vec<&str> = output_text.lines().collect();
-                let shown = raw_lines.len().min(MAX_FULL_OUTPUT_LINES);
-                for raw in &raw_lines[..shown] {
-                    for (segment, join) in wrap_with_joins(raw, width.saturating_sub(2).max(8)) {
+                for raw in output_text.lines() {
+                    for (segment, join) in wrap_with_joins(raw, body_width) {
                         lines.push(RenderedLine::plain(
                             Line::from(vec![
                                 Span::styled(
@@ -233,33 +304,30 @@ pub fn render_tool(
                         ));
                     }
                 }
-                if raw_lines.len() > shown {
-                    let hidden = raw_lines.len() - shown;
-                    lines.push(RenderedLine::plain(
-                        Line::from(Span::styled(
-                            format!("{EMPTY_GUTTER}… {hidden} more lines"),
-                            Style::default().fg(theme.text_faint),
-                        )),
-                        String::new(),
-                        2,
-                        None,
-                    ));
-                }
             }
         }
         if let Some(path) = output_file {
-            lines.push(RenderedLine::plain(
-                Line::from(Span::styled(
-                    truncate(
-                        &format!("{EMPTY_GUTTER}{}", rust_i18n::t!(FULL_OUTPUT, path = path)),
-                        width,
-                    ),
-                    Style::default().fg(theme.text_faint),
-                )),
-                path.to_owned(),
-                2,
-                None,
-            ));
+            let notice = rust_i18n::t!(FULL_OUTPUT, path = path).to_string();
+            for (index, (segment, join)) in wrap_with_joins(&notice, body_width)
+                .into_iter()
+                .enumerate()
+            {
+                let source = if index == 0 {
+                    path.to_owned()
+                } else {
+                    String::new()
+                };
+                let join = if index == 0 { None } else { join.or(Some("")) };
+                lines.push(RenderedLine::plain(
+                    Line::from(vec![
+                        Span::raw(EMPTY_GUTTER),
+                        Span::styled(segment, Style::default().fg(theme.text_faint)),
+                    ]),
+                    source,
+                    2,
+                    join,
+                ));
+            }
         }
     }
     lines

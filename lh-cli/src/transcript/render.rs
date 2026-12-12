@@ -315,10 +315,8 @@ pub fn render_viewport(
             lines: block_lines,
         });
     }
-    let max_offset = total_lines.saturating_sub(height);
-    let clamped_offset = transcript.scroll_offset().min(max_offset);
-    let end = total_lines.saturating_sub(clamped_offset);
-    let start_line = end.saturating_sub(height);
+    let (start_line, clamped_offset) = transcript.resolve_scroll(total_lines, height);
+    let end = (start_line + height).min(total_lines);
     let mut lines = Vec::with_capacity(end.saturating_sub(start_line));
     if start_line < end && !runs.is_empty() {
         let first_run = runs
@@ -500,27 +498,35 @@ fn render_block(
                         "{h}{h}{h} compacted · above summarized {h}{h}{h}",
                         h = HAIRLINE
                     );
-                    let display = truncate_ellipsis(&divider, width);
-                    let spans = if let Some((left, rest)) =
-                        display.split_once(" compacted · above summarized ")
-                    {
-                        vec![
-                            Span::styled(left.to_owned(), Style::default().fg(theme.border)),
+                    if display_width(&divider) <= width {
+                        let spans = vec![
+                            Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
                             Span::styled(
                                 " compacted · above summarized ",
                                 Style::default().fg(theme.text_muted),
                             ),
-                            Span::styled(rest.to_owned(), Style::default().fg(theme.border)),
-                        ]
+                            Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
+                        ];
+                        lines.push(RenderedLine::plain(
+                            Line::from(spans),
+                            divider,
+                            0,
+                            None,
+                        ));
                     } else {
-                        vec![Span::styled(display, Style::default().fg(theme.text_muted))]
-                    };
-                    lines.push(RenderedLine::plain(
-                        Line::from(spans),
-                        divider,
-                        0,
-                        None,
-                    ));
+                        for (segment, join) in wrap_with_joins("compacted · above summarized", width)
+                        {
+                            lines.push(RenderedLine::plain(
+                                Line::from(Span::styled(
+                                    segment.clone(),
+                                    Style::default().fg(theme.text_muted),
+                                )),
+                                segment,
+                                0,
+                                join,
+                            ));
+                        }
+                    }
                     if !text.trim().is_empty() {
                         for (segment, join) in wrap_with_joins(text, width) {
                             lines.push(RenderedLine::plain(
@@ -634,7 +640,7 @@ fn render_thinking(
     let header = format!("{EXPANDED}thinking");
     let mut lines = vec![RenderedLine::plain(
         Line::from(Span::styled(
-            truncate_ellipsis(&header, width),
+            header,
             Style::default()
                 .fg(theme.text_faint)
                 .add_modifier(Modifier::ITALIC),
@@ -664,23 +670,29 @@ fn render_plan(
     width: usize,
     theme: &Theme,
 ) -> Vec<RenderedLine> {
+    let box_width = width.max(12);
+    let inner_width = box_width.saturating_sub(4).max(1);
     let header_text = format!("{} [in system prompt]", crate::plans::header(entries));
-    let mut content = vec![(
-        Line::from(Span::styled(
-            truncate_ellipsis(&header_text, width.saturating_sub(4).max(8)),
-            Style::default()
-                .fg(theme.text_strong)
-                .add_modifier(Modifier::BOLD),
-        )),
-        header_text,
-        0usize,
-        None,
-    )];
+    let mut content = Vec::new();
+    for (segment, join) in wrap_with_joins(&header_text, inner_width) {
+        content.push((
+            Line::from(Span::styled(
+                segment.clone(),
+                Style::default()
+                    .fg(theme.text_strong)
+                    .add_modifier(Modifier::BOLD),
+            )),
+            segment,
+            0usize,
+            join,
+        ));
+    }
+    let entry_width = inner_width.saturating_sub(2).max(1);
     for entry in entries {
         let style = Style::default().fg(crate::plans::status_color(entry.status, theme));
         let entry_text = crate::plans::entry_line(entry);
         for (position, (wrapped, join)) in
-            wrap_with_joins(&entry_text, width.saturating_sub(6).max(8))
+            wrap_with_joins(&entry_text, entry_width)
                 .into_iter()
                 .enumerate()
         {
@@ -690,11 +702,7 @@ fn render_plan(
                     Span::raw(prefix),
                     Span::styled(wrapped.clone(), style),
                 ]),
-                if position == 0 {
-                    entry_text.clone()
-                } else {
-                    wrapped
-                },
+                wrapped,
                 prefix.len(),
                 join,
             ));
@@ -704,7 +712,7 @@ fn render_plan(
         None,
         None,
         content.iter().map(|(line, _, _, _)| line.clone()).collect(),
-        width.max(12),
+        box_width,
         false,
         PanelTone::Default,
         theme,

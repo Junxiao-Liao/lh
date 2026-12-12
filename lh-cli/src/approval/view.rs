@@ -64,9 +64,9 @@ impl ApprovalView {
         };
         let review_body = match &request.action {
             Action::Egress(egress) => egress.command.clone(),
-            Action::WorkflowScript(script) => Some(bounded_body(&script.script, 60)),
-            Action::ExternalPermission(permission) => Some(bounded_body(&permission.description, 60)),
-            Action::MemoryWrite(write) => Some(bounded_body(&write.entry_text, 40)),
+            Action::WorkflowScript(script) => Some(script.script.clone()),
+            Action::ExternalPermission(permission) => Some(permission.description.clone()),
+            Action::MemoryWrite(write) => Some(write.entry_text.clone()),
             _ => None,
         };
         let (action_panel_title, review_panel_title) = match &request.action {
@@ -170,11 +170,4 @@ fn action_line(action: &Action) -> String {
     }
 }
 
-fn bounded_body(text: &str, max_lines: usize) -> String {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut body = lines[..lines.len().min(max_lines)].join("\n");
-    if lines.len() > max_lines {
-        body.push_str(&format!("\n… {} more lines", lines.len() - max_lines));
-    }
-    body
-}
+

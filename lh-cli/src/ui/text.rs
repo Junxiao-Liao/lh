@@ -15,6 +15,102 @@ pub fn display_width(text: &str) -> usize {
     text.chars().map(char_display_width).sum()
 }
 
+pub fn spans_display_width(spans: &[Span<'_>]) -> usize {
+    spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum()
+}
+
+pub fn wrap_spans(spans: &[Span<'static>], width: usize) -> Vec<Vec<Span<'static>>> {
+    if width == 0 {
+        return vec![Vec::new()];
+    }
+    let has_control = spans
+        .iter()
+        .any(|span| span.content.contains('\n') || span.content.contains('\t'));
+    if !has_control && spans_display_width(spans) <= width {
+        return vec![spans.to_vec()];
+    }
+
+    let mut lines: Vec<Vec<Span<'static>>> = Vec::new();
+    let mut current: Vec<(char, Style)> = Vec::new();
+    let mut current_width = 0usize;
+    let mut last_space: Option<usize> = None;
+
+    for span in spans {
+        for raw_char in span.content.chars() {
+            if raw_char == '\n' {
+                lines.push(collect_styled_chars(&current));
+                current.clear();
+                current_width = 0;
+                last_space = None;
+                continue;
+            }
+            let repeat_count = if raw_char == '\t' { 4 } else { 1 };
+            let character = if raw_char == '\t' { ' ' } else { raw_char };
+            let char_w = char_display_width(character);
+            for _ in 0..repeat_count {
+                if current_width + char_w > width && !current.is_empty() {
+                    if let Some(space) = last_space {
+                        lines.push(collect_styled_chars(&current[..space]));
+                        let remainder = current[space + 1..].to_vec();
+                        current = remainder;
+                        current_width = current
+                            .iter()
+                            .map(|(ch, _)| char_display_width(*ch))
+                            .sum();
+                        last_space = current.iter().rposition(|(ch, _)| *ch == ' ');
+                        while current_width + char_w > width && !current.is_empty() {
+                            lines.push(collect_styled_chars(&current));
+                            current.clear();
+                            current_width = 0;
+                            last_space = None;
+                        }
+                    } else {
+                        lines.push(collect_styled_chars(&current));
+                        current.clear();
+                        current_width = 0;
+                        last_space = None;
+                    }
+                }
+                if character == ' ' {
+                    last_space = Some(current.len());
+                }
+                current.push((character, span.style));
+                current_width += char_w;
+            }
+        }
+    }
+    lines.push(collect_styled_chars(&current));
+    lines
+}
+
+fn collect_styled_chars(chars: &[(char, Style)]) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    let mut active_style: Option<Style> = None;
+    let mut buffer = String::new();
+    for &(ch, style) in chars {
+        if active_style == Some(style) {
+            buffer.push(ch);
+        } else {
+            if let Some(prev_style) = active_style
+                && !buffer.is_empty()
+            {
+                spans.push(Span::styled(std::mem::take(&mut buffer), prev_style));
+            }
+            active_style = Some(style);
+            buffer.push(ch);
+        }
+    }
+    if let Some(style) = active_style
+        && !buffer.is_empty()
+    {
+        spans.push(Span::styled(buffer, style));
+    }
+    spans
+}
+
 pub fn truncate_ellipsis(text: &str, max_width: usize) -> String {
     if max_width == 0 {
         return String::new();

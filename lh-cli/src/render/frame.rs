@@ -204,25 +204,24 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             metrics
                 .hit_map
                 .push_scroll_zone(regions.transcript, ScrollZone::Transcript);
-            if viewport.total_lines > viewport_height {
-                let max_offset = viewport.total_lines.saturating_sub(viewport_height);
-                if let Some(scrollbar) = render_scrollbar(
+            if viewport.total_lines > viewport_height
+                && let Some(scrollbar) = render_scrollbar(
                     frame,
                     regions.transcript,
                     ScrollbarState {
                         total_items: viewport.total_lines,
                         viewport_items: viewport_height,
-                        offset: max_offset.saturating_sub(viewport.clamped_offset),
+                        offset: viewport.start_line,
                     },
                     &state.theme,
                     state.active_scrollbar_drag == Some(ScrollbarZone::Transcript),
-                ) {
-                    metrics.hit_map.push_scrollbar(
-                        ScrollbarZone::Transcript,
-                        scrollbar,
-                        viewport_height,
-                    );
-                }
+                )
+            {
+                metrics.hit_map.push_scrollbar(
+                    ScrollbarZone::Transcript,
+                    scrollbar,
+                    viewport_height,
+                );
             }
         }
 
@@ -243,7 +242,22 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
 
         let composer_focused = !state.has_overlay() && !state.footer.focused;
         if let Some(rule) = regions.composer_top_rule {
-            chrome::draw_hairline(frame, rule, &state.theme, composer_focused);
+            chrome::draw_composer_top_rule(
+                frame,
+                rule,
+                &state.theme,
+                composer_focused,
+                metrics.clamped_scroll_offset,
+                &mut metrics.hit_map,
+            );
+        } else if metrics.clamped_scroll_offset > 0 {
+            chrome::draw_scroll_bottom_button_overlay(
+                frame,
+                regions.transcript,
+                &state.theme,
+                metrics.clamped_scroll_offset,
+                &mut metrics.hit_map,
+            );
         }
         let placeholder = if session.read_only {
             Some("read-only session (esc or alt+w to close)")
