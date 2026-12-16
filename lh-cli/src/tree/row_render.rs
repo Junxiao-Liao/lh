@@ -25,7 +25,6 @@ pub(crate) fn tree_key_lines(width: usize, theme: &Theme) -> Vec<Line<'static>> 
     let keys = [
         tr(strings::KEYS_MOVE),
         tr(strings::KEYS_FOLD),
-        tr(strings::KEYS_JUMP),
         tr(strings::KEYS_FILTER),
         tr(strings::KEYS_SEARCH),
         tr(strings::KEYS_REWIND),

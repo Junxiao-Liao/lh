@@ -100,12 +100,8 @@ impl ExtensionSetupFlow {
                     self.selection.move_up();
                     ExtensionSetupOutcome::None
                 }
-                Key::Down | Key::Tab => {
+                Key::Down => {
                     self.selection.move_down();
-                    ExtensionSetupOutcome::None
-                }
-                Key::BackTab => {
-                    self.selection.move_up();
                     ExtensionSetupOutcome::None
                 }
                 Key::Enter => self.open_selected(),

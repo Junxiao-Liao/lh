@@ -132,31 +132,6 @@ impl TreeState {
         }
     }
 
-    pub fn jump_prev_branch(&mut self) {
-        self.scroll_offset = None;
-        if self.selected == 0 || self.rows.is_empty() {
-            return;
-        }
-        if let Some(pos) = (0..self.selected)
-            .rev()
-            .find(|&idx| self.rows[idx].show_connector)
-        {
-            self.selected = pos;
-        }
-    }
-
-    pub fn jump_next_branch(&mut self) {
-        self.scroll_offset = None;
-        if self.rows.is_empty() || self.selected + 1 >= self.rows.len() {
-            return;
-        }
-        if let Some(pos) = ((self.selected + 1)..self.rows.len())
-            .find(|&idx| self.rows[idx].show_connector)
-        {
-            self.selected = pos;
-        }
-    }
-
     pub fn start_search(&mut self) {
         self.search_active = true;
     }

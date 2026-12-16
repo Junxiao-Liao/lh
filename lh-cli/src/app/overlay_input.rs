@@ -403,8 +403,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Right => tree.unfold_or_child(),
                 Key::Tab => tree.cycle_filter_next(),
                 Key::BackTab => tree.cycle_filter_prev(),
-                Key::Char('[') => tree.jump_prev_branch(),
-                Key::Char(']') => tree.jump_next_branch(),
                 Key::Char('/') => tree.start_search(),
                 Key::Char('?') => {
                     tree.show_keys = true;

@@ -16,7 +16,6 @@ pub(super) const HINT_CLEAR: &str = "tree.hint_clear";
 pub(super) const HINT_BACK: &str = "tree.hint_back";
 pub(super) const KEYS_MOVE: &str = "tree.keys_move";
 pub(super) const KEYS_FOLD: &str = "tree.keys_fold";
-pub(super) const KEYS_JUMP: &str = "tree.keys_jump";
 pub(super) const KEYS_FILTER: &str = "tree.keys_filter";
 pub(super) const KEYS_SEARCH: &str = "tree.keys_search";
 pub(super) const KEYS_REWIND: &str = "tree.keys_rewind";

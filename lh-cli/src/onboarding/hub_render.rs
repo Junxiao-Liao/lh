@@ -28,6 +28,7 @@ fn subpage_hint_pairs(flow: &OnboardingFlow) -> Vec<(&'static str, String)> {
     let scope = tr(super::strings::HINT_SCOPE);
     match flow.current {
         OnboardingStep::Provider => vec![
+            ("tab", tr(super::strings::HINT_STEPS)),
             ("↑↓", tr(super::strings::HINT_MOVE)),
             ("enter", tr(super::strings::HINT_OPEN)),
             ("ctrl+s", scope),
@@ -49,6 +50,7 @@ fn subpage_hint_pairs(flow: &OnboardingFlow) -> Vec<(&'static str, String)> {
                 }
             }
             vec![
+                ("tab", tr(super::strings::HINT_STEPS)),
                 ("↑↓", tr(super::strings::HINT_MOVE)),
                 ("enter", enter_label),
                 ("ctrl+s", scope),
@@ -56,18 +58,24 @@ fn subpage_hint_pairs(flow: &OnboardingFlow) -> Vec<(&'static str, String)> {
             ]
         }
         OnboardingStep::Permissions | OnboardingStep::Editing => vec![
+            ("tab", tr(super::strings::HINT_STEPS)),
             ("↑↓", tr(super::strings::HINT_MOVE)),
             ("enter", tr(super::strings::HINT_SAVE)),
             ("ctrl+s", scope),
             ("esc", back),
         ],
         OnboardingStep::Subagents => vec![
+            ("tab", tr(super::strings::HINT_STEPS)),
             ("↑↓", tr(super::strings::HINT_MOVE)),
             ("space", tr(super::strings::HINT_TOGGLE)),
             ("ctrl+s", scope),
             ("esc", back),
         ],
-        OnboardingStep::Extensions => vec![("esc", back)],
+        OnboardingStep::Extensions => vec![
+            ("tab", tr(super::strings::HINT_STEPS)),
+            ("↑↓", tr(super::strings::HINT_MOVE)),
+            ("esc", back),
+        ],
     }
 }
 
@@ -449,6 +457,7 @@ fn draw_setup_hub(
         ]
     } else {
         vec![
+            ("tab", tr(super::strings::HINT_STEPS)),
             ("↑↓", tr(super::strings::HINT_MOVE)),
             ("enter", tr(super::strings::HINT_OPEN)),
             ("ctrl+s", tr(super::strings::HINT_SCOPE)),

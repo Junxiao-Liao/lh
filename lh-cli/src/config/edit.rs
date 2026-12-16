@@ -472,6 +472,7 @@ impl ConfigSurface {
                     self.pane = ConfigPane::Rail;
                     self.reset_scroll_offsets();
                     self.rebuild_items(0);
+                    self.sync_hub_selection_to_rail();
                     ConfigOutcome::None
                 }
             }

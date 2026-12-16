@@ -101,7 +101,6 @@ impl FormDialog {
     pub fn handle_key(&mut self, key: Key) -> FormOutcome {
         match key {
             Key::Esc => return FormOutcome::Cancelled,
-            Key::CtrlEnter => return self.submit_outcome(),
             Key::Tab => {
                 self.move_focus_forward();
                 return FormOutcome::Consumed;

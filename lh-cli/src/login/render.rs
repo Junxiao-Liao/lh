@@ -180,8 +180,8 @@ fn hint_pairs(flow: &LoginFlow) -> Vec<(&'static str, String)> {
         ],
         LoginStage::Subscription { .. } => vec![("esc", hint_text(strings::HINT_BACK))],
         LoginStage::CustomProvider(_) => vec![
-            ("tab", hint_text(strings::HINT_FIELDS)),
-            ("ctrl+enter", hint_text(strings::HINT_CREATE)),
+            ("↑↓", hint_text(strings::HINT_FIELDS)),
+            ("enter", hint_text(strings::HINT_CREATE)),
             ("esc", hint_text(strings::HINT_BACK)),
         ],
     }

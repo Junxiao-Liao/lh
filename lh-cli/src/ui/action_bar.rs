@@ -143,7 +143,6 @@ fn key_hint_terminal_key(key: &str) -> Option<Key> {
         "ctrl+s" => Some(Key::Ctrl('s')),
         "ctrl+k" => Some(Key::Ctrl('k')),
         "ctrl+r" => Some(Key::Ctrl('r')),
-        "ctrl+enter" => Some(Key::CtrlEnter),
         "/" => Some(Key::Char('/')),
         "?" => Some(Key::Char('?')),
         "a" => Some(Key::Char('a')),

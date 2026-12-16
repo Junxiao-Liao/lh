@@ -56,13 +56,23 @@ impl Fixture {
         .unwrap()
     }
 
-    fn install_no_auth_provider_with_model_count_and_url(&self, model_count: usize, base_url: &str) {
+    fn install_no_auth_provider_with_model_count_and_url_thinking(
+        &self,
+        model_count: usize,
+        base_url: &str,
+        thinking: bool,
+    ) {
         let ext_src = self.root.parent().unwrap().join("mock-pty-ext");
         std::fs::create_dir_all(&ext_src).unwrap();
+        let thinking_lines = if thinking {
+            "thinking_levels = [\"low\", \"medium\", \"high\"]\nthinking_style = \"effort\"\n"
+        } else {
+            ""
+        };
         let models = (1..=model_count)
             .map(|index| {
                 format!(
-                    "[[provider.models]]\nid = \"m{index}\"\ncontext_window = 32768\ninput_image = false\n"
+                    "[[provider.models]]\nid = \"m{index}\"\ncontext_window = 32768\ninput_image = false\n{thinking_lines}"
                 )
             })
             .collect::<String>();
@@ -85,6 +95,10 @@ impl Fixture {
             "install no-auth provider failed: {}",
             String::from_utf8_lossy(&install_out.stderr)
         );
+    }
+
+    fn install_no_auth_provider_with_model_count_and_url(&self, model_count: usize, base_url: &str) {
+        self.install_no_auth_provider_with_model_count_and_url_thinking(model_count, base_url, false);
     }
 
     fn install_no_auth_provider_with_model_count(&self, model_count: usize) {
@@ -143,6 +157,32 @@ impl Fixture {
 
     fn configured_mock(&self) {
         self.configured_mock_with_model_count(1);
+    }
+
+    fn configured_thinking_mock(&self) {
+        self.suppress_official_extensions();
+        self.install_no_auth_provider_with_model_count_and_url_thinking(
+            1,
+            "http://127.0.0.1:9",
+            true,
+        );
+        self.configure_mock_model();
+    }
+
+    fn project_config_value(&self, key: &str) -> Option<String> {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            lh_core::ensure_state_tree(&self.root).unwrap();
+            let project = lh_core::bootstrap::open_project_database(&self.root);
+            let user = lh_core::bootstrap::open_user_database(&self.home);
+            let writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
+                .await
+                .unwrap();
+            writer
+                .configuration()
+                .resolved_text(key)
+                .map(str::to_owned)
+        })
     }
 
     fn configured_mock_server(&self, base_url: &str) {
@@ -269,7 +309,19 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
         "full-page setup hides background workspace composer: {onboarding_output:?}"
     );
     pty.write("\t").unwrap();
-    pty.read_for(Duration::from_millis(120));
+    let model_step = wait_for(&mut pty, "Choose your primary model");
+    assert!(
+        model_step.contains("tab steps"),
+        "setup model step advertises Tab step switching: {model_step:?}"
+    );
+    pty.write("\x1b[Z").unwrap();
+    let provider_step = wait_for(&mut pty, "Connect a provider");
+    assert!(
+        provider_step.contains("tab steps"),
+        "Shift+Tab returns to the provider step: {provider_step:?}"
+    );
+    pty.write("\x1b").unwrap();
+    wait_for(&mut pty, "Setup Checklist");
     let output = dismiss_setup(&mut pty);
     assert!(
         output.contains("▶") && (output.contains("/model") || output.contains("/setup")),
@@ -338,6 +390,13 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     pty.write("\x1b[B\r").unwrap();
     let permissions = wait_for(&mut pty, "Review permission mode");
     assert!(permissions.contains("manual"), "permission choices render: {permissions:?}");
+    assert!(permissions.contains("tab steps"), "permission step advertises Tab step switching: {permissions:?}");
+    pty.write("\x1b[B").unwrap();
+    pty.write("\x1b").unwrap();
+    let cancelled = wait_for(&mut pty, "Setup Checklist");
+    assert!(!cancelled.contains("Saved: permission mode updated"), "Esc cancels the permission selection without saving: {cancelled:?}");
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "Review permission mode");
     pty.write("\r").unwrap();
     let hub = wait_for(&mut pty, "Saved: permission mode updated");
     assert!(hub.contains("Setup Checklist"), "saving permissions returns to hub: {hub:?}");
@@ -361,6 +420,13 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     assert!(extensions.contains("Starter Lua Extension"), "extension menu offers starter scaffolds: {extensions:?}");
     assert!(extensions.contains("Install existing extension"), "extension menu offers installs: {extensions:?}");
     assert!(extensions.contains("Build with lh"), "extension menu offers AI authoring: {extensions:?}");
+    pty.write("\t").unwrap();
+    pty.read_for(Duration::from_millis(120));
+    let after_tab = pty.screen_text();
+    assert!(
+        line_containing(&after_tab, "Custom LLM Provider").is_some_and(|line| line.contains('▶')),
+        "Tab does not move extension menu rows: {after_tab:?}"
+    );
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Setup Checklist");
 }
@@ -381,7 +447,9 @@ fn setup_extension_hub_creates_starter_lua_extension_from_form() {
     wait_for(&mut pty, "Add your own extension");
     pty.write("\x1b[B").unwrap();
     pty.write("\r").unwrap();
-    wait_for(&mut pty, "Create Starter Lua Extension");
+    let form = wait_for(&mut pty, "Create Starter Lua Extension");
+    assert!(form.contains("↑↓"), "form advertises vertical field movement: {form:?}");
+    assert!(!form.contains("ctrl+enter"), "form does not advertise Ctrl+Enter: {form:?}");
     pty.write("pty_tool").unwrap();
     for _ in 0..6 {
         pty.write("\t").unwrap();
@@ -701,8 +769,20 @@ fn config_opens_through_completion_and_routes_to_subagents() {
     let hub = wait_for(&mut pty, "Model + effort cascade");
     assert!(hub.contains('╭'), "config panels use rounded borders: {hub:?}");
     assert!(hub.contains("Config"), "config hub is rendered: {hub:?}");
+    assert!(hub.contains("tab sections"), "config advertises Tab section switching: {hub:?}");
+    assert!(hub.contains("↑↓ move"), "config advertises arrow row movement: {hub:?}");
 
-    pty.write("\r").unwrap();
+    pty.write("\t").unwrap();
+    let approvals = wait_for(&mut pty, "Permission mode");
+    assert!(approvals.contains("Approvals"), "Tab opens the next config section: {approvals:?}");
+    pty.write("\x1b").unwrap();
+    let hub = wait_for(&mut pty, "Permission mode, saved grants, trust");
+    assert!(
+        line_containing(&hub, "Approvals").is_some_and(|line| line.contains('▶')),
+        "Esc returns to the hub with the current section selected: {hub:?}"
+    );
+
+    pty.write("\x1b[A\r").unwrap();
     let models = wait_for(&mut pty, "Model & Effort Cascade");
     assert!(models.contains("Primary"), "models page renders primary slot: {models:?}");
     assert!(!models.contains("type to filter"), "config has no filter bar: {models:?}");
@@ -721,32 +801,78 @@ fn config_opens_through_completion_and_routes_to_subagents() {
 
 
 #[test]
-fn config_split_view_pane_focus_tab_and_extension_actions_work() {
+fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
     let fixture = Fixture::new("config-split");
     fixture.configured_mock();
     let mut pty = fixture.spawn_sized(120, 34);
     wait_for(&mut pty, "Quick Start");
-    pty.write("/config\r").unwrap();
-    let body = wait_for(&mut pty, "Model & Effort Cascade");
-    assert_eq!(body.matches("● active").count(), 1, "exactly one config pane is active: {body:?}");
-    assert!(body.contains("tab categories"), "body pane advertises returning to categories: {body:?}");
+    pty.write("/conf").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Commands") && screen.contains("/config"),
+        "slash completion popup for /config",
+    );
+    pty.write("\t").unwrap();
+    pty.read_for(Duration::from_millis(120));
+    pty.write("\r").unwrap();
+    let initial = wait_for(&mut pty, "Model & Effort Cascade");
+    assert_eq!(initial.matches("● active").count(), 1, "exactly one config pane is active: {initial:?}");
+    assert!(initial.contains("tab sections"), "config advertises Tab sections: {initial:?}");
+    assert!(initial.contains("←→ pane/value"), "split config advertises pane arrows: {initial:?}");
+    assert!(!initial.contains("tab categories"), "Tab no longer means pane focus: {initial:?}");
+    let (initial_active_x, _) = text_position(&initial, "● active").unwrap();
+    assert!(initial_active_x > 24, "wide config opens directly in the models body pane: {initial:?}");
 
     pty.write("\t").unwrap();
-    let rail = wait_for_screen(
+    let approvals = wait_for(&mut pty, "Permission mode");
+    assert!(approvals.contains("Approvals"), "Tab switches to the next top-level config section: {approvals:?}");
+    let (tab_active_x, _) = text_position(&approvals, "● active").unwrap();
+    assert!(tab_active_x > 24, "Tab preserves body focus instead of switching panes: {approvals:?}");
+
+    pty.write("\x1b[D").unwrap();
+    let rail_before_backtab = wait_for_screen(
         &mut pty,
-        |screen| screen.contains("tab edit settings"),
-        "tab to focus the config rail",
+        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x < 24),
+        "left arrow to focus the config rail",
     );
-    assert_eq!(rail.matches("● active").count(), 1, "tab moves the single active pane to the rail: {rail:?}");
+    assert!(rail_before_backtab.contains("Permission mode"), "Left moves to the rail without changing sections: {rail_before_backtab:?}");
+    assert!(rail_before_backtab.contains("enter open"), "rail focus advertises opening the body instead of editing a body row: {rail_before_backtab:?}");
+
+    pty.write("\x1b[Z").unwrap();
+    let models = wait_for(&mut pty, "Model & Effort Cascade");
+    assert!(models.contains("Primary"), "Shift+Tab switches back to the previous config section: {models:?}");
+    let (backtab_active_x, _) = text_position(&models, "● active").unwrap();
+    assert!(backtab_active_x < 24, "Shift+Tab preserves rail focus instead of switching panes: {models:?}");
+
+    pty.write("\x1b[C").unwrap();
+    let body_focus = wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x > 24),
+        "right arrow to focus the config body",
+    );
+    assert!(body_focus.contains("Model & Effort Cascade"), "Right enters the body without changing sections: {body_focus:?}");
+    assert!(body_focus.contains("enter change"), "body focus advertises the selected row action: {body_focus:?}");
+
+    pty.write("\x1b[D").unwrap();
+    let rail_focus = wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x < 24),
+        "left arrow to focus the config rail",
+    );
+    assert!(rail_focus.contains("Model & Effort Cascade"), "Left returns to the rail without changing sections: {rail_focus:?}");
 
     for _ in 0..6 {
-        pty.write("\x1b[B").unwrap();
+        pty.write("\t").unwrap();
     }
-    pty.write("\r").unwrap();
+    let extension_preview = wait_for(&mut pty, "Extensions");
+    assert!(extension_preview.contains("Extensions"), "repeated Tab cycles to the extensions section: {extension_preview:?}");
+    pty.write("\x1b[C").unwrap();
     let extensions = wait_for(&mut pty, "Reload extensions");
     assert!(extensions.contains("Add your own extension"), "extensions page exposes creation: {extensions:?}");
     assert!(extensions.contains("↻ Reload extensions"), "extensions page exposes reload: {extensions:?}");
-    assert_eq!(extensions.matches("● active").count(), 1, "opening a rail page focuses exactly one body pane: {extensions:?}");
+    assert_eq!(extensions.matches("● active").count(), 1, "extensions focus exactly one body pane: {extensions:?}");
+    let (extensions_active_x, _) = text_position(&extensions, "● active").unwrap();
+    assert!(extensions_active_x > 24, "Right focuses the extensions body pane: {extensions:?}");
 }
 
 #[test]
@@ -825,6 +951,60 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
 }
 
 #[test]
+fn model_effort_slider_uses_horizontal_arrows_only() {
+    let fixture = Fixture::new("model-effort-arrows");
+    fixture.configured_thinking_mock();
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/model\r").unwrap();
+    wait_for(&mut pty, "type to filter");
+    pty.write("\r").unwrap();
+    let effort = wait_for(&mut pty, "step 2 of 2");
+    assert!(effort.contains("←→"), "effort stage advertises horizontal stepping: {effort:?}");
+    assert!(!effort.contains("←→/↑↓"), "effort footer does not advertise vertical stepping: {effort:?}");
+
+    pty.write("\x1b[B\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("step 2 of 2") && !screen.contains("type to filter"),
+        "down-arrow effort commit to close the picker",
+    );
+    pty.read_for(Duration::from_millis(250));
+    pty.kill();
+    drop(pty);
+    let after_down = fixture.project_config_value("thinking").unwrap_or_default();
+    assert_eq!(after_down, "0", "Down does not step the horizontal effort slider");
+
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/model\r").unwrap();
+    wait_for(&mut pty, "type to filter");
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "step 2 of 2");
+    pty.write("\x1b[C\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("step 2 of 2") && !screen.contains("type to filter"),
+        "right-arrow effort commit to close the picker",
+    );
+    pty.read_for(Duration::from_millis(250));
+    pty.kill();
+    drop(pty);
+    let mut after_right = String::new();
+    for _ in 0..20 {
+        after_right = fixture.project_config_value("thinking").unwrap_or_default();
+        if after_right != "0" {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        after_right.parse::<f64>().is_ok_and(|value| value > 0.0),
+        "Right steps the effort slider above off: {after_right:?}"
+    );
+}
+
+#[test]
 fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     let fixture = Fixture::new("model-mouse-scroll");
     fixture.configured_mock_with_model_count(30);
@@ -857,6 +1037,13 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     assert!(initial_m1.contains('▶'), "m1 initially holds the selection gutter: {initial:?}");
     assert!(initial_m1.contains('✓'), "m1 initially holds the active marker: {initial:?}");
     assert!(status_line(&initial).contains("m1"), "boot status line shows m1: {initial:?}");
+    assert!(initial.contains("↑↓ move"), "model picker keeps a minimal row-movement footer: {initial:?}");
+    assert!(initial.contains("esc cancel"), "model footer advertises cancel: {initial:?}");
+    pty.write("\t").unwrap();
+    pty.read_for(Duration::from_millis(120));
+    let after_tab = pty.screen_text();
+    assert!(line_containing(&after_tab, "m1").is_some_and(|line| line.contains('▶')), "Tab does not move the model list selection: {after_tab:?}");
+    assert!(after_tab.contains("type to filter"), "Tab leaves the model picker open: {after_tab:?}");
     let (m1_x, m1_y) = text_position(&initial, "m1").unwrap();
 
     mouse_wheel_down(&mut pty, m1_x, m1_y);

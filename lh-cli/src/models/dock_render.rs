@@ -100,7 +100,7 @@ pub fn render_model_effort_dock(
     let mut hints = Vec::new();
     if picker.in_effort_stage() {
         hints.push(KeyHint {
-            key: "←→/↑↓",
+            key: "←→",
             label: "choose",
         });
         hints.push(KeyHint {

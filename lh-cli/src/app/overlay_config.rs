@@ -107,21 +107,12 @@ pub(super) fn handle_config(
     if split_layout {
         match key {
             Key::Left => {
-                surface.focus_rail();
+                surface.step_left();
                 state.push_overlay(Overlay::Config(Box::new(surface)));
                 return Vec::new();
             }
             Key::Right => {
-                surface.focus_body();
-                state.push_overlay(Overlay::Config(Box::new(surface)));
-                return Vec::new();
-            }
-            Key::Tab => {
-                if surface.pane == crate::config::ConfigPane::Rail {
-                    surface.focus_body();
-                } else {
-                    surface.focus_rail();
-                }
+                surface.step_right();
                 state.push_overlay(Overlay::Config(Box::new(surface)));
                 return Vec::new();
             }
@@ -130,6 +121,8 @@ pub(super) fn handle_config(
     }
 
     match key {
+        Key::Tab => surface.cycle_page(true, split_layout),
+        Key::BackTab => surface.cycle_page(false, split_layout),
         Key::Esc => {
             let outcome = surface.cancel_with_split(split_layout);
             return finish_config(state, surface, outcome);

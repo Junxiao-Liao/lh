@@ -31,8 +31,8 @@ pub fn draw_extension_setup_screen(
     let open_label = rust_i18n::t!(strings::HINT_OPEN).to_string();
     let hints: Vec<KeyHint> = if flow.form_dialog().is_some() {
         vec![
-            KeyHint { key: "tab", label: &fields_label },
-            KeyHint { key: "ctrl+enter", label: &save_label },
+            KeyHint { key: "↑↓", label: &fields_label },
+            KeyHint { key: "enter", label: &save_label },
             KeyHint { key: "esc", label: &back_label },
         ]
     } else {

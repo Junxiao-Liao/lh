@@ -283,6 +283,24 @@ impl ConfigSurface {
         self.rebuild_items(0);
     }
 
+    pub fn cycle_page(&mut self, forward: bool, is_split: bool) {
+        if self.edit.is_some() {
+            return;
+        }
+        let count = ConfigPageId::ALL.len();
+        self.rail_index = if forward {
+            (self.rail_index + 1) % count
+        } else {
+            self.rail_index.checked_sub(1).unwrap_or(count - 1)
+        };
+        self.route = ConfigRoute::Page(self.active_rail_page());
+        if !is_split {
+            self.pane = ConfigPane::Body;
+        }
+        self.reset_scroll_offsets();
+        self.rebuild_items(0);
+    }
+
     pub fn normalize_layout(&mut self, is_split: bool) {
         if !is_split && !matches!(self.route, ConfigRoute::Hub) && self.pane == ConfigPane::Rail {
             self.pane = ConfigPane::Body;
@@ -369,7 +387,7 @@ impl ConfigSurface {
         self.model_list_scroll = Some(offset);
     }
 
-    fn sync_hub_selection_to_rail(&mut self) {
+    pub(super) fn sync_hub_selection_to_rail(&mut self) {
         if self.route != ConfigRoute::Hub {
             return;
         }

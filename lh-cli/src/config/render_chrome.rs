@@ -553,7 +553,7 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
         Some(ConfigEdit::ModelEffort(picker)) => {
             if picker.in_effort_stage() {
                 return vec![
-                    ("←→/↑↓", tr(super::strings::ACTION_CHOOSE)),
+                    ("←→", tr(super::strings::ACTION_CHOOSE)),
                     ("enter", tr(super::strings::ACTION_SAVE)),
                     ("ctrl+s", tr(super::strings::ACTION_SCOPE)),
                     ("esc", tr(super::strings::ACTION_BACK_TO_MODELS)),
@@ -585,19 +585,16 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
             ("esc", tr(super::strings::ACTION_BACK)),
         ],
         None => {
-            if surface.pane == ConfigPane::Rail && is_split {
-                return vec![
-                    ("enter", tr(super::strings::ACTION_OPEN)),
-                    ("tab", tr(super::strings::ACTION_EDIT_SETTINGS)),
-                    ("esc", tr(super::strings::ACTION_CLOSE)),
-                ];
-            }
-
-            let mut hints = Vec::new();
+            let mut hints = vec![
+                ("tab", tr(super::strings::ACTION_SECTIONS)),
+                ("↑↓", tr(super::strings::ACTION_MOVE)),
+            ];
             if is_split {
-                hints.push(("tab", tr(super::strings::ACTION_CATEGORIES)));
+                hints.push(("←→", tr(super::strings::ACTION_PANE_VALUE)));
             }
-            if let Some(selected) = surface.selected_item() {
+            if surface.pane == ConfigPane::Rail {
+                hints.push(("enter", tr(super::strings::ACTION_OPEN)));
+            } else if let Some(selected) = surface.selected_item() {
                 let enter_label = match &selected.action {
                     ConfigItemAction::PickModelSlot(_) => {
                         if selected.inherited {

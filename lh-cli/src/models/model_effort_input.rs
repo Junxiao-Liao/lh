@@ -73,8 +73,7 @@ fn handle_model_stage_key(
     }
     match key {
         Key::Up => picker.move_up(),
-        Key::Down | Key::Tab => picker.move_down(),
-        Key::BackTab => picker.move_up(),
+        Key::Down => picker.move_down(),
         Key::PageUp => picker.move_page_up(),
         Key::PageDown => picker.move_page_down(),
         Key::Backspace => picker.filter_backspace(),
@@ -106,8 +105,8 @@ fn handle_effort_stage_key(
         return ModelEffortKeyOutcome::Consumed;
     }
     match key {
-        Key::Left | Key::Up if !picker.numeric_mode => picker.step_effort_left(),
-        Key::Right | Key::Down if !picker.numeric_mode => picker.step_effort_right(),
+        Key::Left if !picker.numeric_mode => picker.step_effort_left(),
+        Key::Right if !picker.numeric_mode => picker.step_effort_right(),
         Key::Enter => {
             if let Some(commit) = picker.commit() {
                 return ModelEffortKeyOutcome::Commit(commit);

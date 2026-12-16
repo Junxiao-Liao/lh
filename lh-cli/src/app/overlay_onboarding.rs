@@ -43,6 +43,37 @@ fn ensure_onboarding_selection_visible(state: &AppState, flow: &mut OnboardingFl
     }
 }
 
+fn cycle_onboarding_step(
+    state: &mut AppState,
+    mut flow: OnboardingFlow,
+    forward: bool,
+) -> Vec<Effect> {
+    let count = OnboardingStep::ALL.len();
+    let current = if flow.in_hub {
+        flow.content_index.min(count)
+    } else {
+        flow.current.index()
+    };
+    let next = if forward {
+        (current + 1) % count
+    } else {
+        current.checked_sub(1).unwrap_or(count - 1)
+    };
+    let Some(step) = OnboardingStep::ALL.get(next).copied() else {
+        state.push_overlay(Overlay::Onboarding(Box::new(flow)));
+        return Vec::new();
+    };
+    if flow.in_hub {
+        flow.open_step(step);
+    } else {
+        flow.jump_to(step);
+    }
+    flow.sync_content_index_for_step(&state.mode, &state.edit_mode);
+    let effects = maybe_load_onboarding_step_models(state, &mut flow);
+    state.push_overlay(Overlay::Onboarding(Box::new(flow)));
+    effects
+}
+
 pub(super) fn handle_onboarding(
     state: &mut AppState,
     mut flow: OnboardingFlow,
@@ -81,8 +112,9 @@ pub(super) fn handle_onboarding(
     if flow.in_hub {
         match key {
             Key::Up => flow.move_content_up(7),
-            Key::Down | Key::Tab => flow.move_content_down(7),
-            Key::BackTab => flow.move_content_up(7),
+            Key::Down => flow.move_content_down(7),
+            Key::Tab => return cycle_onboarding_step(state, flow, true),
+            Key::BackTab => return cycle_onboarding_step(state, flow, false),
             Key::Enter => {
                 let selected = flow.content_index.min(6);
                 if selected == 6 {
@@ -142,13 +174,16 @@ pub(super) fn handle_onboarding(
         return Vec::new();
     }
 
+    if matches!(key, Key::Tab | Key::BackTab) {
+        return cycle_onboarding_step(state, flow, matches!(key, Key::Tab));
+    }
+
     match flow.current {
         OnboardingStep::Provider => {
             let count = state.providers.len() + 1;
             match key {
                 Key::Up => flow.move_content_up(count),
-                Key::Down | Key::Tab => flow.move_content_down(count),
-                Key::BackTab => flow.move_content_up(count),
+                Key::Down => flow.move_content_down(count),
                 Key::Enter => {
                     let selected_idx = flow.content_index;
                     state.push_overlay(Overlay::Onboarding(Box::new(flow)));
@@ -226,8 +261,7 @@ pub(super) fn handle_onboarding(
             let modes = permission_modes();
             match key {
                 Key::Up => flow.move_content_up(modes.len()),
-                Key::Down | Key::Tab => flow.move_content_down(modes.len()),
-                Key::BackTab => flow.move_content_up(modes.len()),
+                Key::Down => flow.move_content_down(modes.len()),
                 Key::Enter => {
                     if let Some((mode_id, _, _)) = modes.get(flow.content_index) {
                         flow.return_to_hub(
@@ -250,8 +284,7 @@ pub(super) fn handle_onboarding(
             let modes = edit_modes();
             match key {
                 Key::Up => flow.move_content_up(modes.len()),
-                Key::Down | Key::Tab => flow.move_content_down(modes.len()),
-                Key::BackTab => flow.move_content_up(modes.len()),
+                Key::Down => flow.move_content_down(modes.len()),
                 Key::Enter => {
                     if let Some((mode_id, _, _)) = modes.get(flow.content_index) {
                         flow.return_to_hub(
@@ -273,8 +306,7 @@ pub(super) fn handle_onboarding(
         OnboardingStep::Subagents => {
             match key {
                 Key::Up => flow.move_content_up(1),
-                Key::Down | Key::Tab => flow.move_content_down(1),
-                Key::BackTab => flow.move_content_up(1),
+                Key::Down => flow.move_content_down(1),
                 Key::Char(' ') | Key::Enter if flow.content_index == 0 => {
                     let next_val = if state.subagent_general_enabled {
                         "false"
@@ -296,8 +328,7 @@ pub(super) fn handle_onboarding(
             let total = state.extensions.len().max(1);
             match key {
                 Key::Up => flow.move_content_up(total),
-                Key::Down | Key::Tab => flow.move_content_down(total),
-                Key::BackTab => flow.move_content_up(total),
+                Key::Down => flow.move_content_down(total),
                 _ => {}
             }
         }

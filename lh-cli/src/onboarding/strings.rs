@@ -42,6 +42,7 @@ pub const HUB_START_LOCKED: &str = "onboarding.hub_start_locked";
 pub const HUB_EXTENSIONS_DETAIL: &str = "onboarding.hub_extensions_detail";
 pub const HUB_NOT_SELECTED: &str = "onboarding.hub_not_selected";
 pub const HINT_MOVE: &str = "onboarding.hint_move";
+pub const HINT_STEPS: &str = "onboarding.hint_steps";
 pub const HINT_OPEN: &str = "onboarding.hint_open";
 pub const HINT_SAVE: &str = "onboarding.hint_save";
 pub const HINT_TOGGLE: &str = "onboarding.hint_toggle";

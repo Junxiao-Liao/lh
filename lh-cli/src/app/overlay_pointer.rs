@@ -446,11 +446,24 @@ pub fn handle_overlay_click(
             activate = false;
         }
         HitTarget::FormSubmit => {
-            if matches!(
-                state.active_overlay(),
-                Some(Overlay::Login(_) | Overlay::ExtensionSetup(_))
-            ) {
-                return handle_overlay(state, Key::CtrlEnter);
+            let mut focused = false;
+            match state.active_overlay_mut() {
+                Some(Overlay::Login(flow)) => {
+                    if let crate::login::LoginStage::CustomProvider(form) = &mut flow.stage {
+                        form.dialog.focus_submit();
+                        focused = true;
+                    }
+                }
+                Some(Overlay::ExtensionSetup(flow)) => {
+                    if let Some(dialog) = flow.active_form_dialog() {
+                        dialog.focus_submit();
+                        focused = true;
+                    }
+                }
+                _ => {}
+            }
+            if focused {
+                return handle_overlay(state, Key::Enter);
             }
             activate = false;
         }
