@@ -42,6 +42,14 @@ struct MockLlmServer {
 
 impl MockLlmServer {
     fn start(turns: Vec<MockTurnReply>, review_reply: &str) -> Self {
+        Self::start_with_catalog(turns, review_reply, None)
+    }
+
+    fn start_with_catalog(
+        turns: Vec<MockTurnReply>,
+        review_reply: &str,
+        catalog: Option<Value>,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock llm");
         let port = listener.local_addr().unwrap().port();
         listener.set_nonblocking(true).unwrap();
@@ -49,6 +57,7 @@ impl MockLlmServer {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let queue = Arc::new(Mutex::new(VecDeque::from(turns)));
         let review_text = Arc::new(review_reply.to_owned());
+        let catalog = Arc::new(catalog.map(|body| body.to_string()));
         let flag = Arc::clone(&shutdown);
         let req_log = Arc::clone(&requests);
         let handle = thread::spawn(move || {
@@ -58,8 +67,11 @@ impl MockLlmServer {
                         stream.set_nonblocking(false).unwrap();
                         let queue = Arc::clone(&queue);
                         let review_text = Arc::clone(&review_text);
+                        let catalog = Arc::clone(&catalog);
                         let req_log = Arc::clone(&req_log);
-                        thread::spawn(move || serve_http(stream, &queue, &review_text, &req_log));
+                        thread::spawn(move || {
+                            serve_http(stream, &queue, &review_text, &req_log, &catalog)
+                        });
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(10));
@@ -99,6 +111,7 @@ fn serve_http(
     queue: &Mutex<VecDeque<MockTurnReply>>,
     review_text: &str,
     requests: &Mutex<Vec<String>>,
+    catalog: &Option<String>,
 ) {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -130,6 +143,20 @@ fn serve_http(
             }
             Err(_) => return,
         }
+    }
+    let request_line = header_end
+        .and_then(|end| {
+            String::from_utf8_lossy(&buf[..end])
+                .lines()
+                .next()
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    if request_line.starts_with("GET /catalog")
+        && let Some(payload) = catalog
+    {
+        write_http(&mut stream, "application/json", payload);
+        return;
     }
     let body_bytes = header_end
         .map(|end| &buf[end..buf.len().min(end + content_length)])
@@ -230,12 +257,32 @@ impl AcpFixture {
     }
 
     fn install_mock_provider(&self, base_url: &str) {
-        let ext_src = self.base.join("mock-provider-ext");
+        self.install_provider(
+            "mockprov",
+            "mock",
+            base_url,
+            "[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\nthinking_levels = [\"low\", \"medium\", \"high\"]\n[[provider.models]]\nid = \"m2\"\ncontext_window = 32768\ninput_image = false\n",
+            None,
+        );
+    }
+
+    fn install_provider(
+        &self,
+        extension_name: &str,
+        provider_id: &str,
+        base_url: &str,
+        models_toml: &str,
+        catalog_path: Option<&str>,
+    ) {
+        let ext_src = self.base.join(format!("{extension_name}-ext"));
         fs::create_dir_all(&ext_src).unwrap();
+        let catalog_url = catalog_path
+            .map(|path| format!("catalog_url = \"{base_url}{path}\"\n"))
+            .unwrap_or_default();
         fs::write(
             ext_src.join("extension.toml"),
             format!(
-                "name = \"mockprov\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[provider]\nid = \"mock\"\nbase_url = \"{base_url}\"\nformat = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n[[provider.models]]\nid = \"m2\"\ncontext_window = 32768\ninput_image = false\n"
+                "name = \"{extension_name}\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[provider]\nid = \"{provider_id}\"\nbase_url = \"{base_url}\"\n{catalog_url}format = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n{models_toml}"
             ),
         )
         .unwrap();
@@ -246,7 +293,11 @@ impl AcpFixture {
             .env("HOME", &self.home)
             .output()
             .unwrap();
-        assert!(out.status.success());
+        assert!(
+            out.status.success(),
+            "install {extension_name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 
     async fn configure_model(&self, model: &str) {
@@ -1302,6 +1353,485 @@ async fn acp_v2_delivers_question_batch_in_one_form() {
     assert!(answer_output.contains("Q: Name the release?\nA: v1 rollout"));
     assert!(answer_output.contains("Q: Which validations?\nA:\n- lint\n- manual audit"));
     assert!(answer_output.contains("Q: Rollout target?\nA: (unanswered)\nNote: decide later"));
+
+    let _ = client.child.kill().await;
+}
+
+async fn wait_v2_turn_end(client: &mut AcpClient) {
+    client
+        .wait_for_update(
+            |update| {
+                update["params"]["update"]["sessionUpdate"] == "state_update"
+                    && update["params"]["update"]["state"] == "idle"
+                    && update["params"]["update"]["stopReason"] == "end_turn"
+            },
+            |_, _| json!({}),
+        )
+        .await;
+}
+
+fn find_config_option<'a>(options: &'a [Value], config_id: &str) -> Option<&'a Value> {
+    options
+        .iter()
+        .find(|option| option["configId"] == config_id || option["id"] == config_id)
+}
+
+fn select_values(option: &Value) -> Vec<String> {
+    let mut values = Vec::new();
+    for entry in option["options"].as_array().cloned().unwrap_or_default() {
+        if let Some(value) = entry["value"].as_str() {
+            values.push(value.to_owned());
+        }
+        for nested in entry["options"].as_array().cloned().unwrap_or_default() {
+            if let Some(value) = nested["value"].as_str() {
+                values.push(value.to_owned());
+            }
+        }
+    }
+    values
+}
+
+fn config_options_json(response: &Value) -> Vec<Value> {
+    response["result"]["configOptions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn update_config_options_json(update: &Value) -> Vec<Value> {
+    update["params"]["update"]["configOptions"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn acp_v2_advertises_cached_catalog_models() {
+    let fixture = AcpFixture::new("cached-catalog");
+    let server = MockLlmServer::start(Vec::new(), "ALLOW");
+    fixture.install_mock_provider(&server.base_url());
+    {
+        let user = lh_core::bootstrap::open_user_database(&fixture.home);
+        let catalog = lh_core::bootstrap::open_catalog_store(&user);
+        catalog
+            .write(
+                "mock",
+                &[lh_core::ModelEntry {
+                    id: "cached-deep".to_owned(),
+                    display_name: Some("Cached Deep".to_owned()),
+                    context_window: Some(128000),
+                    output_limit: Some(8192),
+                    thinking_levels: vec!["low".to_owned(), "high".to_owned()],
+                    thinking_style: Some(lh_core::ThinkingStyle::Effort),
+                    input_image: Some(false),
+                    format: None,
+                }],
+                "mock-cache",
+                lh_core::TimestampMs(1),
+            )
+            .await
+            .unwrap();
+    }
+    fixture.configure_model("mock/cached-deep").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 2,
+                "info": { "name": "test-client", "version": "1.0" },
+                "capabilities": {},
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let options = config_options_json(&created);
+    let model = find_config_option(&options, "model")
+        .unwrap_or_else(|| panic!("missing model option in {created:?}"));
+    assert_eq!(model["currentValue"], "mock/cached-deep");
+    let values = select_values(model);
+    assert!(values.contains(&"mock/m1".to_owned()));
+    assert!(values.contains(&"mock/m2".to_owned()));
+    assert_eq!(
+        values
+            .iter()
+            .filter(|value| value.as_str() == "mock/cached-deep")
+            .count(),
+        1,
+        "cached catalog model appears once: {values:?}"
+    );
+    let thought = find_config_option(&options, "thought_level").unwrap();
+    assert_eq!(select_values(thought), vec!["off", "low", "high"]);
+
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_v1_unconfigured_model_config_and_legacy_set_model_reach_provider() {
+    let fixture = AcpFixture::new("unconfigured-v1");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Text {
+                text: "first".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "second".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {
+                    "auth": { "terminal": true },
+                    "elicitation": { "form": {} },
+                    "session": { "notices": {}, "compaction": {} }
+                }
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+
+    let configured = client
+        .call(
+            "session/set_config_option",
+            json!({
+                "sessionId": session_id,
+                "configId": "model",
+                "value": "mock/m1"
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        configured.get("error").is_none(),
+        "model config succeeds from UnconfiguredProvider: {configured:?}"
+    );
+    let first_prompt = client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "first turn" }]
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(first_prompt["result"]["stopReason"], "end_turn");
+    assert_eq!(server.recorded_requests().len(), 1);
+
+    let legacy = client
+        .call(
+            "session/set_model",
+            json!({
+                "sessionId": session_id,
+                "modelId": "mock/m2"
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        legacy.get("error").is_none(),
+        "legacy session/set_model succeeds: {legacy:?}"
+    );
+    let second_prompt = client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "second turn" }]
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(second_prompt["result"]["stopReason"], "end_turn");
+    assert_eq!(server.recorded_requests().len(), 2);
+
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_v2_cross_provider_model_switch_routes_next_turn() {
+    let fixture = AcpFixture::new("cross-provider");
+    let server_a = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "provider a".to_owned(),
+            delay_ms: 0,
+        }],
+        "ALLOW",
+    );
+    let server_b = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "provider b".to_owned(),
+            delay_ms: 0,
+        }],
+        "ALLOW",
+    );
+    let models = "[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\nthinking_levels = [\"low\", \"medium\", \"high\"]\n";
+    fixture.install_provider("mockprov-a", "mocka", &server_a.base_url(), models, None);
+    fixture.install_provider("mockprov-b", "mockb", &server_b.base_url(), models, None);
+    fixture.configure_model("mocka/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 2,
+                "info": { "name": "test-client", "version": "1.0" },
+                "capabilities": {},
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let options = config_options_json(&created);
+    let model = find_config_option(&options, "model").unwrap();
+    let groups: Vec<&str> = model["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|group| group["groupId"].as_str())
+        .collect();
+    assert_eq!(groups, vec!["mocka", "mockb"]);
+
+    let first_prompt = client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "use provider a" }]
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(first_prompt.get("error").is_none());
+    wait_v2_turn_end(&mut client).await;
+    assert_eq!(server_a.recorded_requests().len(), 1);
+    assert_eq!(server_b.recorded_requests().len(), 0);
+
+    let switched = client
+        .call(
+            "session/set_config_option",
+            json!({
+                "sessionId": session_id,
+                "configId": "model",
+                "type": "id",
+                "value": "mockb/m1"
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        switched.get("error").is_none(),
+        "cross-provider switch succeeds: {switched:?}"
+    );
+    let options = config_options_json(&switched);
+    let model = find_config_option(&options, "model").unwrap();
+    assert_eq!(model["currentValue"], "mockb/m1");
+
+    let second_prompt = client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "use provider b" }]
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(second_prompt.get("error").is_none());
+    wait_v2_turn_end(&mut client).await;
+    assert_eq!(server_a.recorded_requests().len(), 1);
+    assert_eq!(server_b.recorded_requests().len(), 1);
+
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_v2_model_switch_dynamically_updates_thought_levels() {
+    let fixture = AcpFixture::new("dynamic-thought");
+    let server = MockLlmServer::start(Vec::new(), "ALLOW");
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 2,
+                "info": { "name": "test-client", "version": "1.0" },
+                "capabilities": {},
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let options = config_options_json(&created);
+    let thought = find_config_option(&options, "thought_level").unwrap();
+    assert_eq!(select_values(thought), vec!["off", "low", "medium", "high"]);
+
+    let non_reasoning = client
+        .call(
+            "session/set_config_option",
+            json!({
+                "sessionId": session_id,
+                "configId": "model",
+                "type": "id",
+                "value": "mock/m2"
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        client.updates.iter().any(|update| {
+            update["params"]["update"]["sessionUpdate"] == "config_option_update"
+        }),
+        "config option update is observed before the set response: {:?}",
+        client.updates
+    );
+    let options = config_options_json(&non_reasoning);
+    assert!(
+        find_config_option(&options, "thought_level").is_none(),
+        "non-reasoning model omits thought_level: {options:?}"
+    );
+
+    let reasoning = client
+        .call(
+            "session/set_config_option",
+            json!({
+                "sessionId": session_id,
+                "configId": "model",
+                "type": "id",
+                "value": "mock/m1"
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let options = config_options_json(&reasoning);
+    let thought = find_config_option(&options, "thought_level").unwrap();
+    assert_eq!(select_values(thought), vec!["off", "low", "medium", "high"]);
+
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_v2_stale_catalog_refresh_pushes_updated_model_options() {
+    let fixture = AcpFixture::new("catalog-refresh");
+    let catalog_body = json!({
+        "data": [{
+            "id": "live-reasoner",
+            "name": "Live Reasoner",
+            "supported_parameters": ["reasoning"],
+            "context_length": 128000
+        }]
+    });
+    let server = MockLlmServer::start_with_catalog(Vec::new(), "ALLOW", Some(catalog_body));
+    fixture.install_provider(
+        "mockcat",
+        "mock",
+        &server.base_url(),
+        "[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\n",
+        Some("/catalog"),
+    );
+    fixture.configure_model("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 2,
+                "info": { "name": "test-client", "version": "1.0" },
+                "capabilities": {},
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let update = client
+        .wait_for_update(
+            |update| {
+                update["params"]["update"]["sessionUpdate"] == "config_option_update"
+                    && update_config_options_json(update)
+                        .iter()
+                        .find(|option| option["configId"] == "model")
+                        .is_some_and(|model| {
+                            select_values(model).contains(&"mock/live-reasoner".to_owned())
+                        })
+            },
+            |_, _| json!({}),
+        )
+        .await;
+    let options = update_config_options_json(&update);
+    let model = find_config_option(&options, "model").unwrap();
+    assert!(select_values(model).contains(&"mock/live-reasoner".to_owned()));
+
+    let switched = client
+        .call(
+            "session/set_config_option",
+            json!({
+                "sessionId": session_id,
+                "configId": "model",
+                "type": "id",
+                "value": "mock/live-reasoner"
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let options = config_options_json(&switched);
+    let thought = find_config_option(&options, "thought_level").unwrap();
+    assert_eq!(select_values(thought), vec!["off", "low", "medium", "high"]);
 
     let _ = client.child.kill().await;
 }

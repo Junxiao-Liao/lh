@@ -21,6 +21,22 @@ use super::{
     runtime::{AcpHost, AcpSession, OpenedSession, PromptRunOutcome, PromptSlot},
 };
 
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, agent_client_protocol::JsonRpcRequest,
+)]
+#[request(method = "session/set_model", response = SetSessionModelResponse)]
+struct SetSessionModelRequest {
+    #[serde(rename = "sessionId")]
+    session_id: String,
+    #[serde(rename = "modelId")]
+    model_id: String,
+}
+
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, agent_client_protocol::JsonRpcResponse,
+)]
+struct SetSessionModelResponse {}
+
 #[derive(Default)]
 struct V1ConnectionState {
     notices_supported: bool,
@@ -118,6 +134,15 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         .on_receive_request(
             {
                 let host = Arc::clone(&host);
+                async move |req, responder, conn| {
+                    handle_set_model(&host, req, responder, conn).await
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let host = Arc::clone(&host);
                 async move |req, responder, conn| handle_prompt(&host, req, responder, conn).await
             },
             agent_client_protocol::on_receive_request!(),
@@ -194,6 +219,7 @@ async fn handle_new_session(
             available_commands,
         )),
     )?;
+    spawn_catalog_refresh(&connection, &session);
     Ok(())
 }
 
@@ -346,7 +372,9 @@ async fn handle_resume_session(
     let response = schema::ResumeSessionResponse::new()
         .modes(modes)
         .config_options(config_options);
-    responder.respond(response)
+    responder.respond(response)?;
+    spawn_catalog_refresh(&connection, &session);
+    Ok(())
 }
 
 async fn handle_set_mode(
@@ -426,13 +454,34 @@ async fn handle_set_config_option(
         }
     }
     let updated = to_v1_config_options(&session.config_options().await);
-    responder.respond(schema::SetSessionConfigOptionResponse::new(updated.clone()))?;
-    let _ = send_update(
+    send_update(
+        &connection,
+        &session.id,
+        schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(updated.clone())),
+    )?;
+    responder.respond(schema::SetSessionConfigOptionResponse::new(updated))
+}
+
+async fn handle_set_model(
+    host: &AcpHost,
+    request: SetSessionModelRequest,
+    responder: Responder<SetSessionModelResponse>,
+    connection: ConnectionTo<Client>,
+) -> Result<()> {
+    let session = match host.get_session(&request.session_id).await {
+        Ok(session) => session,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    if let Err(error) = session.set_model_id(&request.model_id).await {
+        return responder.respond_with_error(error);
+    }
+    let updated = to_v1_config_options(&session.config_options().await);
+    send_update(
         &connection,
         &session.id,
         schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(updated)),
-    );
-    Ok(())
+    )?;
+    responder.respond(SetSessionModelResponse {})
 }
 
 async fn handle_prompt(
@@ -659,6 +708,23 @@ fn extract_prompt_text_v1(blocks: &[schema::ContentBlock]) -> Result<String> {
         }
     }
     Ok(parts.join("\n"))
+}
+
+fn spawn_catalog_refresh(connection: &ConnectionTo<Client>, session: &Arc<AcpSession>) {
+    let spawn_connection = connection.clone();
+    let connection = connection.clone();
+    let session = Arc::clone(session);
+    let _ = spawn_connection.spawn(async move {
+        if session.refresh_stale_catalogs().await {
+            let options = to_v1_config_options(&session.config_options().await);
+            let _ = send_update(
+                &connection,
+                &session.id,
+                schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(options)),
+            );
+        }
+        Ok(())
+    });
 }
 
 fn send_update(

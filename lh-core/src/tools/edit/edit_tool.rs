@@ -1,6 +1,6 @@
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, RwLock},
 };
 
 use crate::{
@@ -25,7 +25,7 @@ pub struct EditTool {
     pub(super) write_locks: PathWriteLocks,
     pub(super) snapshots: EditSnapshots,
     pub(super) apply_provider: Arc<dyn Provider>,
-    pub(super) apply_model: String,
+    pub(super) apply_model: Arc<RwLock<String>>,
     pub(super) thinking: f64,
     pub(super) file_access: Arc<dyn FileAccess>,
     pub(super) debug_log: Arc<SessionDebugLog>,
@@ -41,7 +41,7 @@ impl EditTool {
         write_locks: PathWriteLocks,
         snapshots: EditSnapshots,
         apply_provider: Arc<dyn Provider>,
-        apply_model: String,
+        apply_model: Arc<RwLock<String>>,
         file_access: Arc<dyn FileAccess>,
     ) -> Self {
         Self {

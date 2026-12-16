@@ -58,6 +58,19 @@ pub struct ConfigChoice {
     pub description: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigChoiceGroup {
+    pub id: String,
+    pub name: String,
+    pub options: Vec<ConfigChoice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConfigChoicesIr {
+    Ungrouped(Vec<ConfigChoice>),
+    Grouped(Vec<ConfigChoiceGroup>),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigOptionCategoryIr {
     Mode,
@@ -71,7 +84,7 @@ pub struct ConfigOptionIr {
     pub name: &'static str,
     pub category: ConfigOptionCategoryIr,
     pub current_value: String,
-    pub options: Vec<ConfigChoice>,
+    pub options: ConfigChoicesIr,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

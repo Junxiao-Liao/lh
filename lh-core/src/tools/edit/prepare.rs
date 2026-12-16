@@ -249,8 +249,13 @@ impl EditTool {
                     self.thinking
                 }
             });
+        let apply_model = self
+            .apply_model
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         let request = lazy_prompt::request(
-            &self.apply_model,
+            &apply_model,
             &target.display,
             &original.text,
             skeleton,
@@ -264,7 +269,7 @@ impl EditTool {
                     now,
                     DebugEventKind::ProviderRequested {
                         purpose: "apply".to_owned(),
-                        model: self.apply_model.clone(),
+                        model: apply_model.clone(),
                         protocol: response.protocol.clone(),
                         thinking_level: response.thinking_level.clone(),
                         duration_ms: apply_start.elapsed().as_millis() as u64,
@@ -288,7 +293,7 @@ impl EditTool {
                     now,
                     DebugEventKind::ProviderRequested {
                         purpose: "apply".to_owned(),
-                        model: self.apply_model.clone(),
+                        model: apply_model.clone(),
                         protocol: error.protocol.clone(),
                         thinking_level: error.thinking_level.clone(),
                         duration_ms: apply_start.elapsed().as_millis() as u64,

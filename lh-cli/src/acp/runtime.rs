@@ -22,11 +22,14 @@ use crate::{engine::now_ms, ext::ensure_auto_installed, paths};
 use super::{
     commands::{SlashDisposition, try_execute_slash},
     config_options::{
-        build_config_options, collect_model_choices, parse_mode_id, parse_thought_level_id,
-        thinking_to_level_id,
+        build_config_options, parse_mode_id, parse_thought_level_id, thinking_to_level_id,
     },
     domain::{ConfigOptionIr, DomainUpdate, UsageSnapshot},
     elicitation::{AcpAsker, OwnedQuestionRequest, QuestionReplySender},
+    model_catalog::{
+        collect_model_choices, credential_present, refresh_stale_provider_catalogs,
+        thinking_levels_for_model,
+    },
     permissions::{AcpAnswerer, AnswerReplySender, OwnedPermissionRequest},
     projection::DomainEventSink,
     v1 as acp_v1, v2 as acp_v2,
@@ -71,6 +74,8 @@ pub struct AcpSession {
     pub workspace: Arc<WorkspaceContext>,
     pub cwd: PathBuf,
     pub runner: Arc<SessionRunner>,
+    pub reviewer: Arc<ModelReviewer>,
+    pub reviewer_follows_main: bool,
     pub closed: Arc<AtomicBool>,
     pub cancelled: Arc<AtomicBool>,
     pub turn_state: StdMutex<TurnQueueState>,
@@ -260,23 +265,28 @@ impl AcpHost {
         ));
         let event_sink: Arc<dyn EventSink> = Arc::new(DomainEventSink::new(updates_tx));
 
-        let runner = {
+        let (runner, reviewer, reviewer_follows_main) = {
             let runtime = workspace.runtime.read().await;
-            let capabilities = build_session_capabilities(
+            let SessionControlParts {
+                capabilities,
+                reviewer,
+                reviewer_follows_main,
+            } = build_session_control_parts(
                 &runtime,
                 Some(cwd.clone()),
                 answerer,
                 asker,
                 event_sink,
             );
-            runtime
+            let runner = runtime
                 .open_runner(&session_id, capabilities, now_ms())
                 .await
                 .map_err(|error| match error {
                     TurnLoopError::Busy { .. } => Error::invalid_params()
                         .data(format!("session `{}` is already open", session_id.as_str())),
                     other => Error::internal_error().data(other.to_string()),
-                })?
+                })?;
+            (runner, reviewer, reviewer_follows_main)
         };
 
         let session = Arc::new(AcpSession {
@@ -284,6 +294,8 @@ impl AcpHost {
             workspace,
             cwd,
             runner: Arc::new(runner),
+            reviewer,
+            reviewer_follows_main,
             closed,
             cancelled: Arc::new(AtomicBool::new(false)),
             turn_state: StdMutex::new(TurnQueueState {
@@ -548,17 +560,39 @@ impl AcpSession {
         let mode = self.runner.approval_mode();
         let current_model = self.runner.model();
         let thinking = self.runner.thinking();
-        let models = {
+        let (providers, catalog, credentials) = {
             let runtime = self.workspace.runtime.read().await;
-            collect_model_choices(&current_model, runtime.providers())
+            (
+                runtime.providers().clone(),
+                runtime.catalog_store().clone(),
+                runtime.credentials().clone(),
+            )
         };
+        let models =
+            collect_model_choices(&current_model, &providers, &catalog, &credentials).await;
+        let thought_levels = thinking_levels_for_model(&current_model, &providers, &catalog).await;
         build_config_options(
             mode,
             cfg!(feature = "bundled"),
             &current_model,
             &models,
             thinking,
+            &thought_levels,
         )
+    }
+
+    pub async fn refresh_stale_catalogs(&self) -> bool {
+        let (fetcher, providers, catalog, credentials) = {
+            let runtime = self.workspace.runtime.read().await;
+            (
+                runtime.catalog_fetcher().clone(),
+                runtime.providers().clone(),
+                runtime.catalog_store().clone(),
+                runtime.credentials().clone(),
+            )
+        };
+        refresh_stale_provider_catalogs(&fetcher, &providers, &catalog, &credentials, now_ms())
+            .await
     }
 
     pub async fn set_mode_id(&self, mode_id: &str) -> Result<ApprovalMode> {
@@ -587,24 +621,54 @@ impl AcpSession {
         let Some(reference) = ModelReference::parse(model_id) else {
             return Err(Error::invalid_params().data(format!("invalid model `{model_id}`")));
         };
-        {
+        let (declaration, factory, credentials) = {
             let runtime = self.workspace.runtime.read().await;
-            runtime
+            let (declaration, _) = runtime
                 .providers()
                 .resolve_model(&reference)
                 .map_err(|error| Error::invalid_params().data(error.to_string()))?;
+            (
+                declaration.clone(),
+                runtime.provider_factory().clone(),
+                runtime.credentials().clone(),
+            )
+        };
+        if !credential_present(&declaration, &credentials).await {
+            return Err(Error::invalid_params().data(format!(
+                "provider `{}` has no credential configured",
+                declaration.id
+            )));
         }
+        let resolved = factory
+            .resolve(&reference)
+            .map_err(|error| Error::invalid_params().data(error.to_string()))?;
         self.runner
             .set_model(model_id, now_ms())
             .await
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
+        self.runner.set_provider(Arc::clone(&resolved.provider));
+        if self.reviewer_follows_main {
+            self.reviewer.set_provider(resolved.provider);
+            self.reviewer.set_model(model_id);
+        }
         Ok(())
     }
 
     pub async fn set_thought_level_id(&self, level_id: &str) -> Result<()> {
-        let Some(thinking) = parse_thought_level_id(level_id) else {
+        let current_model = self.runner.model();
+        let (providers, catalog) = {
+            let runtime = self.workspace.runtime.read().await;
+            (runtime.providers().clone(), runtime.catalog_store().clone())
+        };
+        let levels = thinking_levels_for_model(&current_model, &providers, &catalog).await;
+        let Some(thinking) = parse_thought_level_id(level_id, &levels) else {
+            let supported = if levels.is_empty() {
+                "off or 0..1".to_owned()
+            } else {
+                format!("off, {}, or 0..1", levels.join(", "))
+            };
             return Err(Error::invalid_params().data(format!(
-                "invalid thought level `{level_id}` (expected off, low, medium, high, max, or 0..1)"
+                "invalid thought level `{level_id}` (expected {supported})"
             )));
         };
         {
@@ -658,9 +722,11 @@ impl AcpSession {
         let model_display = if model.is_empty() {
             "(unset)".to_owned()
         } else {
-            model
+            model.clone()
         };
-        let effort = thinking_to_level_id(self.runner.thinking());
+        let levels =
+            thinking_levels_for_model(&model, runtime.providers(), runtime.catalog_store()).await;
+        let effort = thinking_to_level_id(self.runner.thinking(), &levels);
         let protocol = ProtocolKey::resolve(&config).as_str();
         let mode = self.runner.approval_mode().as_str();
         let edit_mode = EditModeKey::resolve(&config).as_str();
@@ -815,13 +881,19 @@ fn resolve_runtime_providers(
     }
 }
 
-fn build_session_capabilities(
+struct SessionControlParts {
+    capabilities: SessionCapabilities,
+    reviewer: Arc<ModelReviewer>,
+    reviewer_follows_main: bool,
+}
+
+fn build_session_control_parts(
     runtime: &bootstrap::WorkspaceRuntime,
     current_dir: Option<PathBuf>,
     answerer: Arc<AcpAnswerer>,
     asker: Arc<AcpAsker>,
     events: Arc<dyn EventSink>,
-) -> SessionCapabilities {
+) -> SessionControlParts {
     let configuration = runtime.shared_configuration().get();
     let default_model = ModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
     let thinking = ThinkingKey::resolve(&configuration).as_f64();
@@ -832,46 +904,48 @@ fn build_session_capabilities(
         apply_provider,
         apply_model,
     } = resolve_runtime_providers(runtime, &configuration, default_model.as_deref());
-
-    let reviewer_reference =
-        ReviewerModelKey::resolve(&configuration).or_else(|| ModelReference::parse(&model));
-    let reviewer_provider = match reviewer_reference.as_ref() {
-        Some(rev_ref) if rev_ref.as_str() == model.as_str() => Arc::clone(&provider),
-        Some(rev_ref) => runtime
-            .provider_factory()
-            .resolve(rev_ref)
-            .map(|resolved| resolved.provider)
-            .unwrap_or_else(|_| Arc::clone(&provider)),
-        None => Arc::clone(&provider),
+    let reviewer_effort = ReviewerEffortKey::resolve(&configuration).as_f64();
+    let configured_reviewer = ReviewerModelKey::resolve(&configuration);
+    let (reviewer_provider, reviewer_model, reviewer_follows_main) = match configured_reviewer {
+        Some(reference) => {
+            let reviewer_provider = runtime
+                .provider_factory()
+                .resolve(&reference)
+                .map(|resolved| resolved.provider)
+                .unwrap_or_else(|_| Arc::clone(&provider));
+            (reviewer_provider, reference.as_str().to_owned(), false)
+        }
+        None => (Arc::clone(&provider), model.clone(), true),
     };
     let reviewer = Arc::new(ModelReviewer::new(
         reviewer_provider,
-        reviewer_reference
-            .as_ref()
-            .map(|r| r.as_str().to_owned())
-            .unwrap_or_else(|| model.clone()),
-        ReviewerEffortKey::resolve(&configuration).as_f64(),
+        reviewer_model,
+        reviewer_effort,
     ));
 
-    SessionCapabilities {
-        provider,
+    SessionControlParts {
+        capabilities: SessionCapabilities {
+            provider,
+            reviewer: reviewer.clone(),
+            answerer,
+            asker,
+            tools: ToolRegistry::new(),
+            extensions: Some(lh_core::ExtensionRequest {
+                home: runtime.home().to_path_buf(),
+                explicit_paths: Vec::new(),
+                trust: Arc::new(FailClosedTrust),
+            }),
+            current_dir,
+            events,
+            model,
+            thinking,
+            configuration: runtime.shared_configuration(),
+            catalog: runtime.catalog_store().clone(),
+            apply_provider,
+            apply_model,
+            provider_factory: Some(runtime.provider_factory().clone()),
+        },
         reviewer,
-        answerer,
-        asker,
-        tools: ToolRegistry::new(),
-        extensions: Some(lh_core::ExtensionRequest {
-            home: runtime.home().to_path_buf(),
-            explicit_paths: Vec::new(),
-            trust: Arc::new(FailClosedTrust),
-        }),
-        current_dir,
-        events,
-        model,
-        thinking,
-        configuration: runtime.shared_configuration(),
-        catalog: runtime.catalog_store().clone(),
-        apply_provider,
-        apply_model,
-        provider_factory: Some(runtime.provider_factory().clone()),
+        reviewer_follows_main,
     }
 }

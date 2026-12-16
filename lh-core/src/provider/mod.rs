@@ -16,6 +16,7 @@ pub mod login;
 pub mod protocol;
 mod resolution;
 mod strings;
+mod swappable;
 mod thinking;
 mod types;
 
@@ -34,5 +35,6 @@ pub use keys::{ProtocolKey, ThinkingKey};
 pub use login::{Endpoints, LoginAttempt, LoginFlow, LoginRegistry, OpenAiLogin};
 pub use protocol::{ModelProtocolOverride, ModelProtocolStore, ProtocolStoreError, WireProtocol};
 pub use resolution::ProviderSet;
+pub use swappable::SwappableProvider;
 pub use thinking::{ThinkingStyle, ThinkingValue, select_level};
 pub use types::{FinishReason, ImagePart, ModelCapabilities, ModelEntry, ModelMessage, ModelReference, ModelRequest, ModelResponse, ModelStreamEvent, ReasoningBlock, ResponseFormat, ToolCall, ToolDefinition, Usage};

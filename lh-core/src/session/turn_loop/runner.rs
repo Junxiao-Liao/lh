@@ -9,7 +9,7 @@ use crate::{
     agents::ChildSpawner,
     entry_tree::{EntryOrdinal, MessageEntry},
     input_admission::DurableInput,
-    provider::ModelStreamEvent,
+    provider::{ModelStreamEvent, Provider},
     request_construction::ContextReport,
     session::{SessionMetadata, UsageTotals, usage_totals},
     session_debug_log::DebugEventKind,
@@ -162,6 +162,10 @@ impl SessionRunner {
         if let Some(children) = &self.engine.children {
             children.terminate_all(now).await;
         }
+    }
+
+    pub fn set_provider(&self, provider: Arc<dyn Provider>) {
+        self.engine.provider.replace(provider);
     }
 
     pub async fn set_model(&self, model: &str, now: TimestampMs) -> Result<(), TurnLoopError> {

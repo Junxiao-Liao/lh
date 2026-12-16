@@ -78,7 +78,7 @@ pub(super) fn register_workspace_tools(
     file_access: &Arc<dyn FileAccess>,
     write_locks: &PathWriteLocks,
     provider: &Arc<dyn Provider>,
-    model: &str,
+    model: &Arc<RwLock<String>>,
     apply_provider: Option<Arc<dyn Provider>>,
     apply_model: Option<String>,
     thinking: f64,
@@ -104,6 +104,9 @@ pub(super) fn register_workspace_tools(
         )));
     }
     if allowed("edit") {
+        let apply_model = apply_model
+            .map(|fixed| Arc::new(RwLock::new(fixed)))
+            .unwrap_or_else(|| Arc::clone(model));
         tools.register(Arc::new(
             EditTool::new(
                 workspace_root,
@@ -113,7 +116,7 @@ pub(super) fn register_workspace_tools(
                 write_locks.clone(),
                 snapshots.clone(),
                 apply_provider.unwrap_or_else(|| Arc::clone(provider)),
-                apply_model.unwrap_or_else(|| model.to_owned()),
+                apply_model,
                 Arc::clone(file_access),
             )
             .with_thinking(thinking)

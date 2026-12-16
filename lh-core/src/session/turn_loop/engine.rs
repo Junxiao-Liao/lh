@@ -12,7 +12,9 @@ use crate::{
     extensions::{ExtensionManagerTool, LoadedExtensions, TrustDecider},
     input_admission::InputAdmission,
     project_memory::ProjectMemory,
-    provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, ToolDefinition},
+    provider::{
+        CatalogStore, CredentialStore, Provider, ProviderFactory, SwappableProvider, ToolDefinition,
+    },
     session::{ChildDatabaseOpener, ChildRegistry, RequestUsages, Session, SessionOwnership},
     session_debug_log::SessionDebugLog,
     session_events::EventSink,
@@ -83,7 +85,7 @@ pub struct SessionEngine {
     pub(super) plan_writer: Arc<dyn PlanWriter>,
     pub(super) memory: ProjectMemory,
     pub(super) ownership: Arc<SessionOwnership>,
-    pub(super) provider: Arc<dyn Provider>,
+    pub(super) provider: Arc<SwappableProvider>,
     pub(super) model: Arc<RwLock<String>>,
     pub(super) thinking: AtomicU64,
     pub(super) tools: ToolRegistry,
@@ -268,7 +270,10 @@ impl SessionEngine {
                 &events,
             );
         }
+        let provider = Arc::new(SwappableProvider::new(provider));
         let write_locks = PathWriteLocks::new();
+        let model_lock = Arc::new(RwLock::new(model));
+        let provider_object: Arc<dyn Provider> = provider.clone();
         let backend = build_execution_backend(
             &workspace_root,
             &session_id,
@@ -298,8 +303,8 @@ impl SessionEngine {
             &tasks,
             &backend.file_access,
             &write_locks,
-            &provider,
-            &model,
+            &provider_object,
+            &model_lock,
             apply_provider,
             apply_model,
             thinking,
@@ -359,7 +364,6 @@ impl SessionEngine {
                 &events,
             );
         }
-        let model_lock = Arc::new(RwLock::new(model));
         let research_tools = Arc::new(tools.clone());
         let usage_store = RequestUsages::new(&database);
         if child.is_none() {
@@ -367,7 +371,7 @@ impl SessionEngine {
                 &mut tools,
                 &workspace_root,
                 &database,
-                &provider,
+                &provider_object,
                 &model_lock,
                 thinking,
                 provider_factory.as_ref(),

@@ -3,6 +3,7 @@ mod commands;
 mod config_options;
 mod domain;
 mod elicitation;
+mod model_catalog;
 mod permissions;
 mod projection;
 mod question_answers;

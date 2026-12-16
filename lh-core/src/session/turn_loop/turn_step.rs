@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::{
     entry_tree::{EntryKind, EntryOrdinal, MessageEntry, text_payload},
     input_admission::ClaimedInput,
-    provider::{ModelResponse, ModelStreamEvent, ProviderErrorKind, ToolCall},
+    provider::{ModelResponse, ModelStreamEvent, Provider, ProviderErrorKind, ToolCall},
     session::ensure_title,
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent, ToolOutcome, ToolProgress},

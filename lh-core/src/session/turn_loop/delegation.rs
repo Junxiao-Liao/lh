@@ -146,7 +146,7 @@ pub(super) async fn run_research(
     crate::research::run(ResearchRunRequest {
         workspace_root: engine.workspace_root.clone(),
         launch,
-        provider: Arc::clone(&engine.provider),
+        provider: engine.provider.clone(),
         model,
         thinking: engine.thinking_value(),
         provider_factory: engine.provider_factory.clone(),

@@ -6,7 +6,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     entry_tree::EntryOrdinal,
-    provider::{ModelMessage, ModelStreamEvent, ProviderErrorKind, Usage},
+    provider::{ModelMessage, ModelStreamEvent, Provider, ProviderErrorKind, Usage},
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::RequestKind,
     store::TimestampMs,

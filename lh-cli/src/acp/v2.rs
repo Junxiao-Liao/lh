@@ -193,6 +193,7 @@ async fn handle_new_session(
             schema::IdleStateUpdate::new(),
         )),
     )?;
+    spawn_catalog_refresh(&connection, &session);
     Ok(())
 }
 
@@ -320,7 +321,9 @@ async fn handle_resume_session(
         schema::ResumeSessionResponse::new()
             .config_options(config_options)
             .available_commands(available_commands),
-    )
+    )?;
+    spawn_catalog_refresh(&connection, &session);
+    Ok(())
 }
 
 async fn handle_set_config_option(
@@ -364,13 +367,12 @@ async fn handle_set_config_option(
         }
     }
     let updated = to_v2_config_options(&session.config_options().await);
-    responder.respond(schema::SetSessionConfigOptionResponse::new(updated.clone()))?;
-    let _ = send_update(
+    send_update(
         &connection,
         &session.id,
-        schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(updated)),
-    );
-    Ok(())
+        schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(updated.clone())),
+    )?;
+    responder.respond(schema::SetSessionConfigOptionResponse::new(updated))
 }
 
 async fn handle_prompt(
@@ -686,6 +688,23 @@ fn extract_prompt_text_v2(blocks: &[schema::ContentBlock]) -> Result<String> {
         }
     }
     Ok(parts.join("\n"))
+}
+
+fn spawn_catalog_refresh(connection: &ConnectionTo<Client>, session: &Arc<AcpSession>) {
+    let spawn_connection = connection.clone();
+    let connection = connection.clone();
+    let session = Arc::clone(session);
+    let _ = spawn_connection.spawn(async move {
+        if session.refresh_stale_catalogs().await {
+            let options = to_v2_config_options(&session.config_options().await);
+            let _ = send_update(
+                &connection,
+                &session.id,
+                schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(options)),
+            );
+        }
+        Ok(())
+    });
 }
 
 fn send_update(

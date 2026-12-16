@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use crate::provider::{ModelMessage, ModelRequest, Provider};
 
@@ -9,18 +9,47 @@ use super::{
 };
 
 pub struct ModelReviewer {
-    provider: Arc<dyn Provider>,
-    model: String,
+    provider: RwLock<Arc<dyn Provider>>,
+    model: RwLock<String>,
     thinking: f64,
 }
 
 impl ModelReviewer {
     pub fn new(provider: Arc<dyn Provider>, model: impl Into<String>, thinking: f64) -> Self {
         Self {
-            provider,
-            model: model.into(),
+            provider: RwLock::new(provider),
+            model: RwLock::new(model.into()),
             thinking,
         }
+    }
+
+    pub fn set_provider(&self, provider: Arc<dyn Provider>) {
+        *self
+            .provider
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = provider;
+    }
+
+    pub fn set_model(&self, model: impl Into<String>) {
+        *self
+            .model
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = model.into();
+    }
+
+    fn snapshot(&self) -> (Arc<dyn Provider>, String) {
+        let provider = Arc::clone(
+            &self
+                .provider
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
+        let model = self
+            .model
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        (provider, model)
     }
 }
 
@@ -28,16 +57,16 @@ impl ModelReviewer {
 impl Reviewer for ModelReviewer {
     async fn review(&self, request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
         let prompt = review_prompt::render(request);
+        let (provider, model) = self.snapshot();
         let model_request = ModelRequest {
-            model: self.model.clone(),
+            model,
             system: Vec::new(),
             messages: vec![ModelMessage::User { text: prompt }],
             tools: Vec::new(),
             thinking: self.thinking,
             ..Default::default()
         };
-        let response = self
-            .provider
+        let response = provider
             .complete(&model_request)
             .await
             .map_err(|error| ReviewError::new(error.to_string()))?;
