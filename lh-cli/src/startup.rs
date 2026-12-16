@@ -181,7 +181,7 @@ impl Handles {
             .map(|entry| entry.name().to_owned())
             .collect();
         let loaded_extensions =
-            summarize_extensions(runtime.extensions(), runtime.configuration().configuration());
+            summarize_extensions(runtime.extensions());
 
         self.runtime = runtime;
         self.extension_config_keys = extension_config_keys;
@@ -297,11 +297,7 @@ pub async fn initialize(
         .map(|entry| entry.name().to_owned())
         .collect();
     let configuration = runtime.configuration().configuration();
-    let loaded_extensions = summarize_extensions(runtime.extensions(), configuration);
-    let acp_agents: Vec<crate::config::AcpAgentSummary> = loaded_extensions
-        .iter()
-        .filter_map(|ext| ext.acp_agent.clone())
-        .collect();
+    let loaded_extensions = summarize_extensions(runtime.extensions());
     let default_model =
         ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());
     let thinking = ThinkingKey::resolve(configuration).as_f64();
@@ -313,10 +309,6 @@ pub async fn initialize(
     let reviewer_model_configured = reviewer_model.is_some() || default_model.is_some();
     let edit_mode = EditModeKey::resolve(configuration).as_str().to_owned();
     let edit_apply_model = ApplyModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
-    let subagent_runner = configuration
-        .resolved_text("subagents.backend")
-        .unwrap_or("lh")
-        .to_owned();
     let subagent_general_enabled = lh_core::SubagentsGeneralEnabledKey::resolve(configuration);
     let (theme, theme_diagnostic) = active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
@@ -416,9 +408,7 @@ pub async fn initialize(
         reviewer_model,
         edit_mode,
         edit_apply_model,
-        subagent_runner,
         subagent_general_enabled,
-        acp_agents,
         extensions: loaded_extensions.clone(),
         workspace_name,
         providers: providers_choices,
@@ -479,12 +469,11 @@ pub async fn lookup_cached_window(
 
 pub fn summarize_extensions(
     loaded: &lh_core::LoadedExtensions,
-    configuration: &lh_core::Configuration,
 ) -> Vec<crate::config::ExtensionSummary> {
     let mut items: Vec<crate::config::ExtensionSummary> = loaded
         .extensions
         .iter()
-        .map(|ext| crate::config::ExtensionSummary::from_loaded(ext, configuration))
+        .map(crate::config::ExtensionSummary::from_loaded)
         .collect();
     items.sort_by(|a, b| a.name.cmp(&b.name));
     items

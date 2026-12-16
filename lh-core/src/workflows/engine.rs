@@ -27,7 +27,6 @@ pub struct WorkflowRun<'a> {
     pub origin: WorkflowOrigin,
     pub script: String,
     pub arguments: Json,
-    pub backend: Option<String>,
     pub budget_tokens: Option<u64>,
     pub approver: Approver<'a>,
     pub call_entry: EntryOrdinal,
@@ -62,14 +61,13 @@ pub async fn run(request: WorkflowRun<'_>) -> Result<WorkflowOutcome, WorkflowsE
         }
         None => None,
     };
-    let (run_id, name, origin, script, arguments, backend, budget_tokens, replay) = match loaded {
+    let (run_id, name, origin, script, arguments, budget_tokens, replay) = match loaded {
         Some((record, children)) => (
             record.run_id.clone(),
             record.name.clone(),
             record.origin,
             record.script.clone(),
             serde_json::from_str(&record.arguments).unwrap_or(Json::Null),
-            record.backend.clone(),
             record.budget_tokens,
             children,
         ),
@@ -82,7 +80,6 @@ pub async fn run(request: WorkflowRun<'_>) -> Result<WorkflowOutcome, WorkflowsE
                 request.origin,
                 request.script.clone(),
                 request.arguments.clone(),
-                request.backend.clone(),
                 request.budget_tokens,
                 Vec::new(),
             )
@@ -96,7 +93,7 @@ pub async fn run(request: WorkflowRun<'_>) -> Result<WorkflowOutcome, WorkflowsE
                 origin,
                 script: script.clone(),
                 arguments: serde_json::to_string(&arguments).unwrap_or_default(),
-                backend: backend.clone(),
+                backend: Some(crate::agents::BUILTIN_BACKEND.to_owned()),
                 budget_tokens,
                 state: WorkflowRunState::Running,
                 result: None,
@@ -119,7 +116,6 @@ pub async fn run(request: WorkflowRun<'_>) -> Result<WorkflowOutcome, WorkflowsE
         providers: request.providers.clone(),
         events: Arc::clone(&request.events),
         interrupt: Arc::clone(&request.interrupt),
-        backend,
         budget_tokens,
         inner: std::sync::Mutex::new(RunInner {
             replay_valid: !replay.is_empty(),

@@ -6,7 +6,7 @@
 
 - **Prefer project level storage**: `.agents/`
 - **Optional Linux [microsandbox](https://github.com/microsandbox/microsandbox)**
-- **[ACP](https://agentclientprotocol.com/)**
+- **[ACP](https://agentclientprotocol.com/) server mode**
 - **[Rust](https://www.rust-lang.org/)**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/) ([Toasty](https://github.com/tokio-rs/toasty)), 
 - **Extension system**: including providers, fetch/search are through [Lua](https://www.lua.org/) ([mlua](https://github.com/mlua-rs/mlua))  extensions
 
@@ -51,7 +51,7 @@ lh uninstall
 | `/copy` | Copy the last assistant message |
 | `/export` | Export the session transcript as a Markdown file in the workspace |
 | `/learn-auto` | Study the project for auto mode |
-| `/subtask` | Delegate a task to a subagent |
+| `/subtask` | Delegate a task to a built-in subagent |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, skills, and extension config keys live |

@@ -122,13 +122,8 @@ pub async fn finish_session_open(
                     question,
                     cancel,
                 },
-                PendingSessionAction::RunSubtask {
-                    backend,
-                    agent,
-                    task,
-                } => Effect::RunSubtask {
+                PendingSessionAction::RunSubtask { agent, task } => Effect::RunSubtask {
                     session: id,
-                    backend,
                     agent,
                     task,
                 },

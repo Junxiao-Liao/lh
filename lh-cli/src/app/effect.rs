@@ -98,7 +98,7 @@ pub enum Effect {
     Redraw,
     LoadAgents { direct_args: Option<String> },
     LoadWorkflows { direct_args: Option<String> },
-    RunSubtask { session: String, backend: String, agent: String, task: String },
+    RunSubtask { session: String, agent: String, task: String },
     RunWorkflow {
         session: String,
         name: String,

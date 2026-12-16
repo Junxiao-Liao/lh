@@ -80,7 +80,6 @@ pub(super) async fn run_workflow(
         origin,
         script: script.to_owned(),
         arguments,
-        backend: None,
         budget_tokens,
         approver: engine.approval.approver(),
         call_entry,

@@ -29,13 +29,10 @@ pub(crate) mod workflows;
 
 pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notification};
 pub use agents::{
-    AgentsError, BUILTIN_BACKEND, BackendName, BackendResolutionError, CatalogEntry,
-    DelegationBackend, DelegationCatalog, ExternalEntry, OtherBackendSummary, SubtaskReport,
-    all_catalog_entries, all_external_entries, catalog_entries, configured_effort,
-    configured_model, default_backend_name, parent_catalog, payload_subtask_report,
-    render_subtask_report, resolve_backend, resolve_named_backend,
+    AgentsError, CatalogEntry, SubtaskReport,
+    catalog_entries, configured_effort, configured_model,
+    payload_subtask_report, render_subtask_report,
 };
-pub use agents::external::{EXTERNAL_PREFIX, SubagentsBackendKey};
 pub use agents::keys::{
     SubagentsDefaultEffortKey, SubagentsDefaultModelKey, SubagentsEffortsExploreKey,
     SubagentsEffortsGeneralKey, SubagentsGeneralEnabledKey, SubagentsModelsExploreKey,
@@ -49,7 +46,7 @@ pub use configuration::{
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::{
-    AcpAgentDeclaration, ConfigKeyDecl, CopyResult, ExtensionError, FailClosedTrust, GitSource,
+    ConfigKeyDecl, CopyResult, ExtensionError, FailClosedTrust, GitSource,
     InstallError, InstallRecord, InstallScope, InstallSource, InstallSourceKind, InstallStore,
     ListedExtension, LoadedExtension, LoadedExtensions, ScaffoldFile, ScaffoldPlan, StarterExtensionSpec,
     ScriptedExtension, SecretDecl, SyncEntry, TrustDecider, VerifyReport,
@@ -113,8 +110,8 @@ pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPla
 pub use skills::{SkillCatalog, SkillDiagnostic, SkillDocument, SkillSource, SkillSummary};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use workflows::{
-    WorkflowFile, WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsBackendKey,
-    WorkflowsDefaultEffortKey, WorkflowsDefaultModelKey, WorkflowsError,
+    WorkflowFile, WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsDefaultEffortKey,
+    WorkflowsDefaultModelKey, WorkflowsError,
     discover as discover_workflows, ensure_trusted as ensure_workflow_trusted,
     read_source as read_workflow_source,
 };
@@ -126,7 +123,7 @@ pub use tools::{
     DecisionReviewer, EditMode,
     EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
     FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
-    ExternalPermissionAction, MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction,
+    MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction,
     PathWriteAction, PlatformShellError, ProjectGrantError, ProjectGrantStore, QuestionAnswer,
     QuestionAsker, QuestionError, QuestionItem, QuestionOption, QuestionPrompt, ReviewError,
     ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,

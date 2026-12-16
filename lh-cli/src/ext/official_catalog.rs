@@ -15,20 +15,8 @@ pub(super) const LEGACY_SEEDED_EXTENSIONS: &[&str] = &[
 
 pub(super) const LEGACY_OFFICIAL_HASHES: &[(&str, &str)] = &[
     (
-        "agy",
-        "e21300c3ffeda6de71630999a77cf55289c54dc762831b186ac89fbba340cbf0",
-    ),
-    (
         "anthropic",
         "31ee39c3ccabb3cbfd3a23acee2b4b749c349126f5893a51867bda3a5070e88c",
-    ),
-    (
-        "claude",
-        "ea6b29db7001cb742000edd964db9022994ce50d626fb17fc07c18f96ecf3b74",
-    ),
-    (
-        "codex",
-        "d8e9f977ab7e59c030dd56c7735033cbafb05a6b9169354e6b67a43e591f2285",
     ),
     (
         "gemini",
@@ -82,21 +70,6 @@ pub const OFFICIAL_EXTENSIONS: &[OfficialExtension] = &[
         name: "web_search",
         manifest: include_str!("../../../extensions/web_search/extension.toml"),
         entry: Some(include_str!("../../../extensions/web_search/main.lua")),
-    },
-    OfficialExtension {
-        name: "claude",
-        manifest: include_str!("../../../extensions/claude/extension.toml"),
-        entry: None,
-    },
-    OfficialExtension {
-        name: "codex",
-        manifest: include_str!("../../../extensions/codex/extension.toml"),
-        entry: None,
-    },
-    OfficialExtension {
-        name: "agy",
-        manifest: include_str!("../../../extensions/agy/extension.toml"),
-        entry: None,
     },
 ];
 

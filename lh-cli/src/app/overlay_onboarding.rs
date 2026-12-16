@@ -22,7 +22,6 @@ fn ensure_onboarding_selection_visible(state: &AppState, flow: &mut OnboardingFl
     let rows = crate::onboarding::row_lines_for_step(
         flow.current,
         state.providers.len(),
-        &state.acp_agents,
         &state.extensions,
     );
     let Some((line_index, _)) = rows
@@ -272,96 +271,23 @@ pub(super) fn handle_onboarding(
             }
         }
         OnboardingStep::Subagents => {
-            let has_backend = state.acp_agents.iter().any(|agent| agent.enabled);
-            let total_rows = 2 + usize::from(has_backend) + state.acp_agents.len();
             match key {
-                Key::Up => flow.move_content_up(total_rows),
-                Key::Down | Key::Tab => flow.move_content_down(total_rows),
-                Key::BackTab => flow.move_content_up(total_rows),
-                Key::Left | Key::Right if has_backend && flow.content_index == 1 => {
-                    let mut runners = vec!["lh".to_owned()];
-                    for agent in &state.acp_agents {
-                        if agent.enabled {
-                            runners.push(agent.name.clone());
-                        }
-                    }
-                    if runners.len() > 1 {
-                        let current_pos = runners
-                            .iter()
-                            .position(|r| r == &state.subagent_runner)
-                            .unwrap_or(0);
-                        let next_pos = if matches!(key, Key::Right) {
-                            (current_pos + 1) % runners.len()
-                        } else {
-                            (current_pos + runners.len() - 1) % runners.len()
-                        };
-                        let scope = flow.scope;
-                        state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                        return vec![Effect::WriteSetting {
-                            key: "subagents.backend".to_owned(),
-                            value: runners[next_pos].clone(),
-                            scope,
-                        }];
-                    }
-                }
-                Key::Char(' ') | Key::Enter => {
-                    let idx = flow.content_index;
-                    let scope = flow.scope;
-                    let add_row = if has_backend {
-                        2 + state.acp_agents.len()
+                Key::Up => flow.move_content_up(1),
+                Key::Down | Key::Tab => flow.move_content_down(1),
+                Key::BackTab => flow.move_content_up(1),
+                Key::Char(' ') | Key::Enter if flow.content_index == 0 => {
+                    let next_val = if state.subagent_general_enabled {
+                        "false"
                     } else {
-                        1 + state.acp_agents.len()
+                        "true"
                     };
-                    if idx == add_row {
-                        state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                        let mut setup = crate::extension_setup::ExtensionSetupFlow::new(
-                            crate::extension_setup::ExtensionSetupContinuation::ReturnToOnboarding,
-                        );
-                        setup.open_external_agent();
-                        state.push_overlay(Overlay::ExtensionSetup(Box::new(setup)));
-                        return Vec::new();
-                    }
+                    let scope = flow.scope;
                     state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                    if idx == 0 {
-                        let next_val = if state.subagent_general_enabled {
-                            "false"
-                        } else {
-                            "true"
-                        };
-                        return vec![Effect::WriteSetting {
-                            key: "subagents.general.enabled".to_owned(),
-                            value: next_val.to_owned(),
-                            scope,
-                        }];
-                    }
-                    if has_backend && idx == 1 {
-                        let mut runners = vec!["lh".to_owned()];
-                        for agent in &state.acp_agents {
-                            if agent.enabled {
-                                runners.push(agent.name.clone());
-                            }
-                        }
-                        let current_pos = runners
-                            .iter()
-                            .position(|r| r == &state.subagent_runner)
-                            .unwrap_or(0);
-                        let next_runner = runners[(current_pos + 1) % runners.len()].clone();
-                        return vec![Effect::WriteSetting {
-                            key: "subagents.backend".to_owned(),
-                            value: next_runner,
-                            scope,
-                        }];
-                    }
-                    let agent_idx = idx.saturating_sub(if has_backend { 2 } else { 1 });
-                    if let Some(agent) = state.acp_agents.get(agent_idx) {
-                        let next_val = if agent.enabled { "false" } else { "true" };
-                        return vec![Effect::WriteSetting {
-                            key: format!("subagents.external.{}.enabled", agent.name),
-                            value: next_val.to_owned(),
-                            scope,
-                        }];
-                    }
-                    return Vec::new();
+                    return vec![Effect::WriteSetting {
+                        key: "subagents.general.enabled".to_owned(),
+                        value: next_val.to_owned(),
+                        scope,
+                    }];
                 }
                 _ => {}
             }
@@ -372,23 +298,6 @@ pub(super) fn handle_onboarding(
                 Key::Up => flow.move_content_up(total),
                 Key::Down | Key::Tab => flow.move_content_down(total),
                 Key::BackTab => flow.move_content_up(total),
-                Key::Char(' ') | Key::Enter => {
-                    if let Some(ext) =
-                        crate::onboarding::flat_ordered_extensions(&state.extensions)
-                            .get(flow.content_index)
-                        && let Some(agent) = &ext.acp_agent
-                    {
-                        let next_val = if agent.enabled { "false" } else { "true" };
-                        let key_name = format!("subagents.external.{}.enabled", agent.name);
-                        let scope = flow.scope;
-                        state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                        return vec![Effect::WriteSetting {
-                            key: key_name,
-                            value: next_val.to_owned(),
-                            scope,
-                        }];
-                    }
-                }
                 _ => {}
             }
         }

@@ -289,14 +289,7 @@ fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
                 &[("{theme}", &theme), ("{alerts}", &alerts)],
             )
         }
-        ConfigPageId::Subagents => {
-            let runner_raw = value_of(snapshot, "subagents.backend");
-            if runner_raw.is_empty() || runner_raw == "lh" {
-                tr(super::strings::STATE_BUILTIN)
-            } else {
-                runner_raw
-            }
-        }
+        ConfigPageId::Subagents => tr(super::strings::STATE_BUILTIN),
         ConfigPageId::DynamicWorkflows => {
             let count = snapshot.workflows.len().to_string();
             tr_replace(super::strings::FORMAT_SCRIPTS, &[("{count}", &count)])

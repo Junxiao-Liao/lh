@@ -5,14 +5,12 @@ use serde::Deserialize;
 
 use crate::{
     extensions::strings::{
-        MANIFEST_EMPTY_FIELD, MANIFEST_ENTRY_REQUIRED, MANIFEST_INVALID_ACP_AGENT,
-        MANIFEST_INVALID_CONFIG_KEY, MANIFEST_INVALID_PROVIDER, MANIFEST_INVALID_SECRET,
+        MANIFEST_EMPTY_FIELD, MANIFEST_ENTRY_REQUIRED, MANIFEST_INVALID_CONFIG_KEY,
+        MANIFEST_INVALID_PROVIDER, MANIFEST_INVALID_SECRET,
         MANIFEST_INVALID_TOML, MANIFEST_UNKNOWN_KIND, MANIFEST_UNKNOWN_PRIMITIVE,
     },
     provider::{AuthEntry, FormatRule, ModelEntry, ProviderDeclaration, ThinkingStyle, formats},
 };
-
-use super::acp_agent::{AcpAgentDeclaration, RawAcpAgent, parse_acp_agent};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manifest {
@@ -23,7 +21,6 @@ pub struct Manifest {
     pub primitives: Vec<Primitive>,
     pub kinds: Vec<Kind>,
     pub provider: Option<ProviderDeclaration>,
-    pub acp_agent: Option<AcpAgentDeclaration>,
     pub config_keys: Vec<ConfigKeyDecl>,
     pub secrets: Vec<SecretDecl>,
 }
@@ -120,7 +117,6 @@ pub enum ManifestError {
     UnknownPrimitive(String),
     UnknownKind(String),
     InvalidProvider(String),
-    InvalidAcpAgent(String),
     InvalidConfigKey(String),
     InvalidSecret(String),
 }
@@ -139,9 +135,6 @@ impl std::fmt::Display for ManifestError {
             Self::UnknownKind(name) => t!(MANIFEST_UNKNOWN_KIND, name = name.as_str()).to_string(),
             Self::InvalidProvider(detail) => {
                 t!(MANIFEST_INVALID_PROVIDER, detail = detail.as_str()).to_string()
-            }
-            Self::InvalidAcpAgent(detail) => {
-                t!(MANIFEST_INVALID_ACP_AGENT, detail = detail.as_str()).to_string()
             }
             Self::InvalidConfigKey(detail) => {
                 t!(MANIFEST_INVALID_CONFIG_KEY, detail = detail.as_str()).to_string()
@@ -183,7 +176,6 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
         .map(|name| Kind::parse(name).ok_or_else(|| ManifestError::UnknownKind(name.clone())))
         .collect::<Result<Vec<_>, _>>()?;
     let provider = raw.provider.map(parse_provider).transpose()?;
-    let acp_agent = raw.acp_agent.map(parse_acp_agent).transpose()?;
     let config_keys = raw
         .config
         .iter()
@@ -213,7 +205,6 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
         primitives,
         kinds,
         provider,
-        acp_agent,
         config_keys,
         secrets,
     })
@@ -452,8 +443,6 @@ struct RawManifest {
     kinds: Vec<String>,
     #[serde(default)]
     provider: Option<RawProvider>,
-    #[serde(default)]
-    acp_agent: Option<RawAcpAgent>,
     #[serde(default, rename = "config")]
     config: Vec<RawConfigKey>,
     #[serde(default, rename = "secrets")]

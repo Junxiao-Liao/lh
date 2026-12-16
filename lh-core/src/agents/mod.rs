@@ -1,4 +1,3 @@
-pub mod external;
 pub mod keys;
 
 mod backend;
@@ -15,11 +14,10 @@ mod strings;
 mod subagent_tool;
 mod subtask_report;
 
-pub use backend::{BUILTIN_BACKEND, BackendName, BackendResolutionError, DelegationBackend, ResolvedTarget, default_backend_name, resolve_backend, resolve_named_backend, resolve_target};
-pub use catalog::{AgentDefinition, CatalogEntry, DelegationCatalog, OtherBackendSummary, all_catalog_entries, builtin, catalog_entries, parent_catalog};
+pub use backend::{BUILTIN_BACKEND, resolve_agent};
+pub use catalog::{AgentDefinition, CatalogEntry, builtin, catalog_entries};
 pub use child_spawner::{ChildCompletion, ChildRunResult, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner};
 pub use error::AgentsError;
-pub use external::{ExternalEntry, all_external_entries};
 pub use policy::tool_policy;
 pub use prompts::prompt_for;
 pub use spawn_approval::SpawnApprover;

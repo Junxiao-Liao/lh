@@ -48,9 +48,6 @@ pub enum ConfigEdit {
     },
     ModelEffort(Box<ModelEffortPicker>),
     ConfirmRevoke(GrantEntry),
-    ConfirmRemoveExternal {
-        name: String,
-    },
 }
 
 #[derive(Clone, Debug)]
@@ -67,10 +64,6 @@ pub enum ConfigOutcome {
     },
     Reset {
         key: String,
-        scope: WriteScope,
-    },
-    ResetMany {
-        keys: Vec<String>,
         scope: WriteScope,
     },
     ResetSlot {
@@ -199,10 +192,6 @@ pub enum ConfigItemAction {
         key: String,
         current: bool,
     },
-    ToggleAcpAgent {
-        name: String,
-        enabled: bool,
-    },
     PickChoice {
         key: String,
         label: String,
@@ -225,9 +214,6 @@ pub enum ConfigItemAction {
     },
     AddExtension,
     ReloadExtensions,
-    RemoveExternalAgent {
-        name: String,
-    },
     RevokeGrant(GrantEntry),
     AddCustomKey,
     InfoOnly,

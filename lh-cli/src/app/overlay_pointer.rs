@@ -313,7 +313,6 @@ pub fn handle_overlay_click(
                     matches!(
                         action,
                         crate::config::ConfigItemAction::ToggleBool { .. }
-                            | crate::config::ConfigItemAction::ToggleAcpAgent { .. }
                             | crate::config::ConfigItemAction::ToggleToolInList { .. }
                     )
                 });
@@ -511,31 +510,6 @@ pub fn handle_overlay_click(
             }
             activate = false;
         }
-        HitTarget::SegmentedOption { group: 1, index } => {
-            if let Some(Overlay::Onboarding(flow)) = state.active_overlay()
-                && flow.current == OnboardingStep::Subagents
-            {
-                let scope = flow.scope;
-                let value = if index == 0 {
-                    Some("lh".to_owned())
-                } else {
-                    state
-                        .acp_agents
-                        .iter()
-                        .filter(|agent| agent.enabled)
-                        .nth(index.saturating_sub(1))
-                        .map(|agent| agent.name.clone())
-                };
-                if let Some(value) = value {
-                    return vec![Effect::WriteSetting {
-                        key: "subagents.backend".to_owned(),
-                        value,
-                        scope,
-                    }];
-                }
-            }
-            activate = false;
-        }
         HitTarget::ActionHint(index) => {
             if let Some(Overlay::Config(surface)) = state.active_overlay() {
                 if let Some(key) = crate::config::config_hint_key(surface, state.width >= 100, index)
@@ -548,7 +522,7 @@ pub fn handle_overlay_click(
                 activate = true;
             }
         }
-        HitTarget::ChipOption { .. } | HitTarget::SegmentedOption { .. } => {
+        HitTarget::ChipOption { .. } => {
             activate = true;
         }
         HitTarget::SkillRow(index) => {

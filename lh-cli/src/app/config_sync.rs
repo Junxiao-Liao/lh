@@ -2,10 +2,7 @@ use std::path::Path;
 
 use lh_core::WriteScope;
 
-use super::{
-    background,
-    state::{AppState, ToastKind},
-};
+use super::state::{AppState, ToastKind};
 use crate::{engine::now_ms, startup::Handles, theme};
 
 #[cfg(feature = "bundled")]
@@ -69,19 +66,8 @@ pub fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
         .to_owned();
     state.edit_apply_model =
         lh_core::ApplyModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
-    state.subagent_runner = configuration
-        .resolved_text("subagents.backend")
-        .unwrap_or("lh")
-        .to_owned();
     state.subagent_general_enabled = lh_core::SubagentsGeneralEnabledKey::resolve(&configuration);
-    let refreshed_exts =
-        background::refresh_extension_summaries(&handles.loaded_extensions, &configuration);
-    handles.loaded_extensions = refreshed_exts.clone();
-    state.acp_agents = refreshed_exts
-        .iter()
-        .filter_map(|ext| ext.acp_agent.clone())
-        .collect();
-    state.extensions = refreshed_exts;
+    state.extensions = handles.loaded_extensions.clone();
     let workspace_root = handles.workspace_root().to_path_buf();
     refresh_theme_from_config(state, &workspace_root, &configuration);
     state.notifications_enabled =

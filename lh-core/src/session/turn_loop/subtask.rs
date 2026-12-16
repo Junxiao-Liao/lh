@@ -1,10 +1,8 @@
 use crate::{
     agents::{
-        BackendName, BackendResolutionError, ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner,
-        ResolvedTarget, SpawnApprover, SubtaskReport, default_backend_name,
-        external::SubagentsBackendKey, resolve_target, subtask_report_payload,
+        ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, SpawnApprover,
+        SubtaskReport, resolve_agent, subtask_report_payload,
     },
-    configuration::ConfigurationKey,
     entry_tree::{EntryKind, EntryOrdinal, text_payload},
     provider::ModelReference,
     session_events::{ChildSummary, SessionEvent},
@@ -14,7 +12,6 @@ use crate::{
 use super::{engine::SessionEngine, error::TurnLoopError};
 
 pub struct SubtaskRequest {
-    pub backend: Option<String>,
     pub agent: String,
     pub task: String,
     pub label: Option<String>,
@@ -34,31 +31,11 @@ pub(super) async fn run(
     now: TimestampMs,
 ) -> Result<SubtaskOutcome, TurnLoopError> {
     let configuration = engine.configuration.get();
-    let (backend_name, config_key) = match &request.backend {
-        Some(text) => match BackendName::parse(text) {
-            Some(name) => (name, None),
-            None => {
-                return Ok(SubtaskOutcome::Refused(
-                    BackendResolutionError::InvalidBackend {
-                        value: text.clone(),
-                    }
-                    .to_string(),
-                ));
-            }
-        },
-        None => (
-            default_backend_name(&configuration),
-            Some(SubagentsBackendKey::NAME),
-        ),
-    };
-    let target = match resolve_target(
-        &configuration,
-        &backend_name,
-        config_key,
+    let agent = match resolve_agent(
         (!request.agent.is_empty()).then_some(request.agent.as_str()),
         None,
     ) {
-        Ok(target) => target,
+        Ok(agent) => agent,
         Err(reason) => return Ok(SubtaskOutcome::Refused(reason)),
     };
     let Some(children) = &engine.children else {
@@ -107,39 +84,28 @@ pub(super) async fn run(
         call_entry,
         now,
     };
-    let (agent_name, model) = match target {
-        ResolvedTarget::Lh(agent) => {
-            let Some(factory) = &engine.provider_factory else {
-                return Ok(SubtaskOutcome::Refused(
-                    "delegation is unavailable in this session".to_owned(),
-                ));
-            };
-            match approver
-                .authorize(
-                    &configuration,
-                    agent,
-                    requested.as_ref(),
-                    &label,
-                    factory.providers(),
-                    &engine.catalog,
-                )
-                .await
-            {
-                Ok(model) => (agent.name.to_owned(), Some(model)),
-                Err(failure) => return Ok(SubtaskOutcome::Refused(failure.to_string())),
-            }
-        }
-        ResolvedTarget::External(entry) => match approver
-            .authorize_external(&entry, requested.as_ref(), &label)
-            .await
-        {
-            Ok(()) => (entry.name, None),
-            Err(failure) => return Ok(SubtaskOutcome::Refused(failure.to_string())),
-        },
+    let Some(factory) = &engine.provider_factory else {
+        return Ok(SubtaskOutcome::Refused(
+            "delegation is unavailable in this session".to_owned(),
+        ));
     };
+    let model = match approver
+        .authorize(
+            &configuration,
+            agent,
+            requested.as_ref(),
+            &label,
+            factory.providers(),
+            &engine.catalog,
+        )
+        .await
+    {
+        Ok(model) => model,
+        Err(failure) => return Ok(SubtaskOutcome::Refused(failure.to_string())),
+    };
+    let agent_name = agent.name.to_owned();
     let spawn = children
         .spawn(ChildSpawnRequest {
-            backend: backend_name.as_str().to_owned(),
             agent: agent_name.clone(),
             task: request.task.clone(),
             label: label.clone(),

@@ -19,7 +19,6 @@ pub const HINT_SELECT: &str = "subtask.hint_select";
 pub const HINT_CLOSE: &str = "subtask.hint_close";
 pub const HINT_LAUNCH: &str = "subtask.hint_launch";
 pub const HINT_BACK: &str = "subtask.hint_back";
-pub const HARNESS_RUNNER: &str = "subtask.harness_runner";
 pub const NO_MODEL: &str = "subtask.no_model";
 pub const DISABLED_BADGE: &str = "subtask.disabled_badge";
 

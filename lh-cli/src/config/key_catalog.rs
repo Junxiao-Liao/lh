@@ -18,7 +18,6 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "theme",
     "notifications.enabled",
     "keymap.overrides",
-    "subagents.backend",
     "subagents.default_model",
     "subagents.default_effort",
     "subagents.models.explore",
@@ -26,7 +25,6 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "subagents.models.general",
     "subagents.efforts.general",
     "subagents.general.enabled",
-    "dynamic_workflows.backend",
     "dynamic_workflows.default_model",
     "dynamic_workflows.default_effort",
     "research.search_tools",
@@ -69,14 +67,6 @@ pub fn build_config_keys(
         if rows.iter().any(|row| row.name == name) {
             continue;
         }
-        rows.push(KeyRow {
-            name: name.to_owned(),
-            value: value.to_owned(),
-            source,
-            options: None,
-        });
-    }
-    for (name, value, source) in configuration.resolved_under(lh_core::EXTERNAL_PREFIX) {
         rows.push(KeyRow {
             name: name.to_owned(),
             value: value.to_owned(),

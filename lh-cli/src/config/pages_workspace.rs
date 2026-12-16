@@ -1,10 +1,9 @@
 use super::{
     extension_view::{ConfigSnapshot, ExtensionSummary},
     model::{ConfigItem, ConfigItemAction},
-    pages_automation::acp_toggle_description,
-    pages_core::{bool_item, choice_item, info_item, section_header, source_of, text_item},
+    pages_core::{bool_item, choice_item, info_item, section_header, text_item},
 };
-use crate::ui::{glyphs, tr, tr_replace};
+use crate::ui::{tr, tr_replace};
 
 pub(super) fn build_appearance_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     vec![
@@ -61,17 +60,12 @@ pub(super) fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigIte
     let tools: Vec<&ExtensionSummary> = snapshot
         .extensions
         .iter()
-        .filter(|ext| ext.provider_id.is_none() && ext.acp_agent.is_none() && !ext.tools.is_empty())
-        .collect();
-    let acp: Vec<&ExtensionSummary> = snapshot
-        .extensions
-        .iter()
-        .filter(|ext| ext.acp_agent.is_some())
+        .filter(|ext| ext.provider_id.is_none() && !ext.tools.is_empty())
         .collect();
     let other: Vec<&ExtensionSummary> = snapshot
         .extensions
         .iter()
-        .filter(|ext| ext.provider_id.is_none() && ext.acp_agent.is_none() && ext.tools.is_empty())
+        .filter(|ext| ext.provider_id.is_none() && ext.tools.is_empty())
         .collect();
 
     if !providers.is_empty() {
@@ -84,12 +78,6 @@ pub(super) fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigIte
         items.push(section_header(&tr(super::strings::SECTION_TOOLS)));
         for ext in tools {
             items.push(extension_row(ext));
-        }
-    }
-    if !acp.is_empty() {
-        items.push(section_header(&tr(super::strings::SECTION_ACP_AGENTS)));
-        for ext in acp {
-            items.push(acp_extension_row(ext, snapshot));
         }
     }
     if !other.is_empty() {
@@ -121,36 +109,6 @@ pub fn build_extension_items(
             &[("{description}", &desc), ("{directory}", &ext.directory)],
         ),
     ));
-
-    if let Some(acp) = &ext.acp_agent {
-        let (binary_val, binary_desc, warn) = match &acp.found_path {
-            Some(path) => (
-                tr_replace(super::strings::FORMAT_FOUND, &[("{path}", path)]),
-                tr_replace(
-                    super::strings::FORMAT_BINARY_FOUND,
-                    &[("{command}", &acp.command), ("{path}", path)],
-                ),
-                false,
-            ),
-            None => {
-                let hint = acp
-                    .install_hint
-                    .clone()
-                    .unwrap_or_else(|| tr(super::strings::INSTALL_AGENT_BINARY));
-                (
-                    tr(super::strings::STATE_NOT_FOUND_ALERT),
-                    tr_replace(
-                        super::strings::FORMAT_BINARY_MISSING,
-                        &[("{command}", &acp.command), ("{hint}", &hint)],
-                    ),
-                    true,
-                )
-            }
-        };
-        let mut binary_item = info_item(&tr(super::strings::LABEL_BINARY), &binary_val, &binary_desc);
-        binary_item.warning = warn;
-        items.push(binary_item);
-    }
 
     if let Some(provider_id) = &ext.provider_id {
         let fmt = ext.provider_format.as_deref().unwrap_or("unknown");
@@ -211,43 +169,6 @@ pub fn build_extension_items(
 
     items.push(section_header(&tr(super::strings::SECTION_SETTINGS)));
     let mut has_settings = false;
-    if let Some(acp) = &ext.acp_agent {
-        has_settings = true;
-        let name = &acp.name;
-        let mut enabled_item = bool_item(
-            snapshot,
-            &format!("subagents.external.{name}.enabled"),
-            "enabled",
-            &acp_toggle_description(acp),
-        );
-        enabled_item.warning = acp.enabled && acp.found_path.is_none();
-        items.push(enabled_item);
-        items.push(text_item(
-            snapshot,
-            &format!("subagents.external.{name}.command"),
-            "command",
-            &tr(super::strings::DESC_ACP_COMMAND),
-        ));
-        items.push(text_item(
-            snapshot,
-            &format!("subagents.external.{name}.args"),
-            "args",
-            &tr(super::strings::DESC_ACP_ARGS),
-        ));
-        items.push(text_item(
-            snapshot,
-            &format!("subagents.external.{name}.env"),
-            "env",
-            &tr(super::strings::DESC_ACP_ENV),
-        ));
-        items.push(text_item(
-            snapshot,
-            &format!("subagents.external.{name}.description"),
-            "description",
-            &tr(super::strings::DESC_ACP_DESCRIPTION),
-        ));
-    }
-
     if !ext.config_keys.is_empty() {
         has_settings = true;
         for decl in &ext.config_keys {
@@ -363,62 +284,5 @@ fn extension_row(ext: &ExtensionSummary) -> ConfigItem {
         reset_key: None,
         action: ConfigItemAction::OpenExtension(ext.name.clone()),
         space_action: None,
-    }
-}
-
-fn acp_extension_row(ext: &ExtensionSummary, snapshot: &ConfigSnapshot) -> ConfigItem {
-    let Some(acp) = &ext.acp_agent else {
-        return extension_row(ext);
-    };
-    let toggle_value = if acp.enabled {
-        format!("{} {}", glyphs::ON, tr(super::strings::STATE_ON))
-    } else {
-        format!("{} {}", glyphs::OFF, tr(super::strings::STATE_OFF))
-    };
-    let binary_status = match &acp.found_path {
-        Some(path) => tr_replace(super::strings::FORMAT_FOUND, &[("{path}", path)]),
-        None if acp.enabled => tr(super::strings::STATE_NOT_FOUND_ALERT),
-        None => tr(super::strings::STATE_NOT_FOUND),
-    };
-    let enabled_key = format!("subagents.external.{}.enabled", acp.name);
-    let meta = source_of(snapshot, &enabled_key)
-        .map(|scope| {
-            tr_replace(
-                super::strings::FORMAT_META_SCOPE,
-                &[("{status}", &binary_status), ("{scope}", scope.as_str())],
-            )
-        })
-        .unwrap_or(binary_status);
-    let desc = if acp.enabled && acp.found_path.is_none() {
-        let hint = acp
-            .install_hint
-            .clone()
-            .unwrap_or_else(|| tr(super::strings::INSTALL_BINARY_PATH));
-        tr_replace(
-            super::strings::WARN_AGENT_MISSING_DETAILS,
-            &[
-                ("{name}", &acp.name),
-                ("{command}", &acp.command),
-                ("{hint}", &hint),
-            ],
-        )
-    } else {
-        tr_replace(super::strings::DESC_AGENT_ENABLE, &[("{name}", &acp.name)])
-    };
-    ConfigItem {
-        label: ext.name.clone(),
-        value: toggle_value,
-        source: None,
-        inherited: false,
-        prefix: None,
-        meta: Some(meta),
-        warning: acp.enabled && acp.found_path.is_none(),
-        description: desc,
-        reset_key: None,
-        action: ConfigItemAction::OpenExtension(ext.name.clone()),
-        space_action: Some(ConfigItemAction::ToggleAcpAgent {
-            name: acp.name.clone(),
-            enabled: acp.enabled,
-        }),
     }
 }

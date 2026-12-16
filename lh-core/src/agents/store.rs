@@ -162,24 +162,6 @@ impl ChildRuns {
         Ok(())
     }
 
-    pub async fn set_native_session_id(
-        &self,
-        child_id: &SessionId,
-        native_session_id: &str,
-    ) -> Result<(), AgentsError> {
-        let mut db = self.database.db();
-        ChildRunRow::filter_by_child_id(child_id.as_str())
-            .update()
-            .native_session_id(Some(native_session_id.to_owned()))
-            .exec(&mut db)
-            .await
-            .map_err(failure::<AgentsError>(
-                self.database.path(),
-                t!(OPERATION_UPDATE_CHILD).to_string(),
-            ))?;
-        Ok(())
-    }
-
     pub async fn set_end(
         &self,
         child_id: &SessionId,

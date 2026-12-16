@@ -65,7 +65,6 @@ impl ApprovalView {
         let review_body = match &request.action {
             Action::Egress(egress) => egress.command.clone(),
             Action::WorkflowScript(script) => Some(script.script.clone()),
-            Action::ExternalPermission(permission) => Some(permission.description.clone()),
             Action::MemoryWrite(write) => Some(write.entry_text.clone()),
             _ => None,
         };
@@ -78,7 +77,6 @@ impl ApprovalView {
             Action::SubagentSpawn(_) | Action::SubagentWrite(_) => ("Subagent", None),
             Action::WorkflowScript(_) => ("Workflow", Some("Script")),
             Action::WorkflowFanout(_) => ("Workflow", None),
-            Action::ExternalPermission(_) => ("External Permission", Some("Details")),
         };
         let working_directory = match &request.action {
             Action::Command(command) if command.working_directory != workspace_root => {
@@ -159,15 +157,5 @@ fn action_line(action: &Action) -> String {
         Action::WorkflowFanout(fanout) => {
             format!("workflow {} starts child {}", fanout.name, fanout.child_count)
         }
-        Action::ExternalPermission(permission) => {
-            format!(
-                "external agent {} (child {}) in this session: {}",
-                permission.agent,
-                permission.child_id.as_str(),
-                permission.title
-            )
-        }
     }
 }
-
-

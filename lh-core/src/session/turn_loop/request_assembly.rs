@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use crate::{
-    agents::parent_catalog,
+    agents::catalog_entries,
     compaction::{MaskPlan, estimate_entries, plan_mask},
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, MessageEntry},
     project_memory::MemoryIndex,
@@ -203,7 +203,7 @@ pub(super) async fn assemble_request_from_entries(
     let memory = cached_memory(engine).await;
     let skills_section = cached_skills_section(engine).await;
     let catalog = if engine.child_prompt.is_none() {
-        Some(render_catalog_section(&parent_catalog(
+        Some(render_catalog_section(&catalog_entries(
             &engine.configuration.get(),
         )))
     } else {
@@ -305,7 +305,7 @@ pub(super) async fn build_context_report(
                 if !plan.is_empty() {
                     system.push(render_plan_section(&plan));
                 }
-                system.push(render_catalog_section(&parent_catalog(
+                system.push(render_catalog_section(&catalog_entries(
                     &engine.configuration.get(),
                 )));
             }

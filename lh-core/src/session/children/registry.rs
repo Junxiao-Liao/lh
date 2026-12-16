@@ -11,9 +11,8 @@ use async_trait::async_trait;
 
 use crate::{
     agents::{
-        BUILTIN_BACKEND, BackendName, ChildRunRecord, ChildRuns, ChildSpawnError,
-        ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, DelegationBackend,
-        resolve_named_backend,
+        BUILTIN_BACKEND, ChildRunRecord, ChildRuns, ChildSpawnError, ChildSpawnOutcome,
+        ChildSpawnRequest, ChildSpawner,
     },
     input_admission::InputAdmission,
     session_debug_log::{DebugEventKind, SessionDebugLog},
@@ -24,7 +23,7 @@ use crate::{
 
 use super::{
     child_runner::{self, ChildAssembly},
-    completion, external_runner,
+    completion,
 };
 
 const DETACH_POLL: Duration = Duration::from_millis(25);
@@ -104,8 +103,7 @@ impl ChildRegistry {
                     disposition: "background".to_owned(),
                     phase: "reconciled".to_owned(),
                     model: None,
-                    external: false,
-                },
+                        },
             );
         }
         Ok(count)
@@ -118,7 +116,6 @@ impl ChildSpawner for ChildRegistry {
         let inner = Arc::clone(&self.inner);
         let (child_id, summary, interrupt, detach, completion) = prepare(&inner, &request).await?;
         let background = request.background;
-        let external = request.backend != BUILTIN_BACKEND;
         let detach_id = child_id.clone();
         let run = Box::pin({
             let inner = Arc::clone(&inner);
@@ -158,28 +155,16 @@ impl ChildSpawner for ChildRegistry {
                             disposition: summary.disposition.as_str().to_owned(),
                             phase: "running".to_owned(),
                             model: (!summary.model.is_empty()).then(|| summary.model.clone()),
-                            external,
-                        },
+                                        },
                     );
-                    if external {
-                        external_runner::run(
-                            &inner.assembly,
-                            &request,
-                            &child_id,
-                            Arc::clone(&interrupt),
-                            now,
-                        )
-                        .await
-                    } else {
-                        child_runner::run(
-                            &inner.assembly,
-                            &request,
-                            &child_id,
-                            Arc::clone(&interrupt),
-                            now,
-                        )
-                        .await
-                    }
+                    child_runner::run(
+                        &inner.assembly,
+                        &request,
+                        &child_id,
+                        Arc::clone(&interrupt),
+                        now,
+                    )
+                    .await
                 };
                 completion::finish(&inner, &request, &child_id, output, now).await
             }
@@ -243,8 +228,7 @@ impl ChildSpawner for ChildRegistry {
                         disposition: entry.summary.disposition.as_str().to_owned(),
                         phase: "detached".to_owned(),
                         model: (!entry.summary.model.is_empty()).then(|| entry.summary.model.clone()),
-                        external: false,
-                    },
+                                },
                 );
                 return true;
             }
@@ -295,21 +279,7 @@ async fn prepare(
     ),
     ChildSpawnError,
 > {
-    let configuration = inner.assembly.configuration.get();
-    let backend_name =
-        BackendName::parse(&request.backend).ok_or_else(|| ChildSpawnError::Failed {
-            reason: format!("invalid backend {}", request.backend),
-        })?;
-    let backend = resolve_named_backend(&configuration, &backend_name, None).map_err(|error| {
-        ChildSpawnError::Failed {
-            reason: error.to_string(),
-        }
-    })?;
-    let known = match &backend {
-        DelegationBackend::Lh => crate::agents::builtin(&request.agent).is_some(),
-        DelegationBackend::External(entry) => entry.name == request.agent,
-    };
-    if !known {
+    if crate::agents::builtin(&request.agent).is_none() {
         return Err(ChildSpawnError::Failed {
             reason: format!("unknown agent {}", request.agent),
         });
@@ -319,13 +289,7 @@ async fn prepare(
     } else {
         ChildDisposition::Foreground
     };
-    let model = match &request.model {
-        Some(model) => model.as_str().to_owned(),
-        None => backend
-            .external_entry()
-            .map(|entry| entry.command.clone())
-            .unwrap_or_default(),
-    };
+    let model = request.model.as_str().to_owned();
     let mut continuation = false;
     let child_id = match &request.child_id {
         Some(id) => {
@@ -339,7 +303,7 @@ async fn prepare(
                 .ok_or_else(|| ChildSpawnError::NotAChild {
                     child_id: id.clone(),
                 })?;
-            if record.backend != request.backend || record.agent != request.agent {
+            if record.backend != BUILTIN_BACKEND || record.agent != request.agent {
                 new_child_id()?
             } else if record.state.is_active() {
                 return Err(ChildSpawnError::Running {
@@ -364,7 +328,7 @@ async fn prepare(
             .runs
             .record(&ChildRunRecord {
                 child_id: child_id.clone(),
-                backend: request.backend.clone(),
+                backend: BUILTIN_BACKEND.to_owned(),
                 agent: request.agent.clone(),
                 label: request.label.clone(),
                 disposition,
@@ -416,7 +380,6 @@ async fn prepare(
             disposition: summary.disposition.as_str().to_owned(),
             phase: "queued".to_owned(),
             model: (!summary.model.is_empty()).then(|| summary.model.clone()),
-            external: backend.is_external(),
         },
     );
     Ok((child_id, summary, interrupt, detach, completion_receiver))

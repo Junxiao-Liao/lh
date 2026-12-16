@@ -12,7 +12,7 @@ pub use super::event::{
 use crate::{
     approval::ApprovalView,
     composer::{Editor, Menu},
-    config::{AcpAgentSummary, ConfigSurface, ExtensionSummary},
+    config::{ConfigSurface, ExtensionSummary},
     diff::Diff,
     keymap::Keymap,
     login::LoginFlow,
@@ -250,9 +250,7 @@ pub struct AppState {
     pub reviewer_model: Option<String>,
     pub edit_mode: String,
     pub edit_apply_model: Option<String>,
-    pub subagent_runner: String,
     pub subagent_general_enabled: bool,
-    pub acp_agents: Vec<AcpAgentSummary>,
     pub extensions: Vec<ExtensionSummary>,
     pub workspace_name: String,
     pub providers: Vec<crate::login::ProviderChoice>,

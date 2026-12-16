@@ -374,55 +374,54 @@ fn install_official_extensions_and_non_tty_tui_guard() {
 }
 
 #[test]
-fn toml_only_extensions_install_list_and_validate_entry_requirement() {
+fn toml_only_provider_extensions_install_for_user_and_validate_entry_requirement() {
     let fixture = CliFixture::new("toml-only");
 
-    let acp_src = fixture.root.join("toml-acp");
-    fs::create_dir_all(&acp_src).unwrap();
+    let toml_src = fixture.root.join("toml-only");
+    fs::create_dir_all(&toml_src).unwrap();
     fs::write(
-        acp_src.join("extension.toml"),
+        toml_src.join("extension.toml"),
         concat!(
-            "name = \"toml-acp\"\n",
+            "name = \"toml-only\"\n",
             "version = \"0.2.0\"\n",
-            "description = \"Declarative ACP agent\"\n",
+            "description = \"Declarative provider extension\"\n",
             "primitives = []\n",
             "kinds = []\n",
             "\n",
-            "[acp_agent]\n",
-            "name = \"toml-acp\"\n",
-            "command = \"toml-acp-bin\"\n",
-            "args = [\"acp\"]\n",
-            "default_enabled = false\n",
+            "[provider]\n",
+            "id = \"toml-only\"\n",
+            "base_url = \"https://example.invalid/v1\"\n",
+            "format = \"responses\"\n",
+            "\n",
+            "[provider.auth]\n",
+            "kind = \"none\"\n",
         ),
     )
     .unwrap();
 
-    let install_user = fixture.run_lh(&["install", "./toml-acp"]);
+    let install_user = fixture.run_lh(&["install", "./toml-only"]);
     assert!(
         install_user.status.success(),
         "install toml-only user failed: {}",
         String::from_utf8_lossy(&install_user.stderr)
     );
-    let installed_user_dir = fixture.home.join(".local/share/lh/extensions/toml-acp");
+    let installed_user_dir = fixture.home.join(".local/share/lh/extensions/toml-only");
     assert!(installed_user_dir.join("extension.toml").is_file());
     assert!(!installed_user_dir.join("main.lua").exists());
 
-    let install_project = fixture.run_lh(&["install", "./toml-acp", "-l"]);
+    let install_project = fixture.run_lh(&["install", "./toml-only", "-l"]);
+    assert!(!install_project.status.success());
+    let project_stderr = String::from_utf8_lossy(&install_project.stderr);
     assert!(
-        install_project.status.success(),
-        "install toml-only project failed: {}",
-        String::from_utf8_lossy(&install_project.stderr)
+        project_stderr.contains("project extension toml-only may not declare a provider"),
+        "unexpected project install stderr: {project_stderr}"
     );
-    let installed_project_dir = fixture.root.join(".agents/extensions/toml-acp");
-    assert!(installed_project_dir.join("extension.toml").is_file());
-    assert!(!installed_project_dir.join("main.lua").exists());
+    assert!(!fixture.root.join(".agents/extensions/toml-only").exists());
 
     let listed = fixture.run_lh(&["list"]);
     assert!(listed.status.success());
     let listed_out = String::from_utf8_lossy(&listed.stdout);
-    assert!(listed_out.contains("toml-acp 0.2.0"), "list output:\n{listed_out}");
-    assert!(listed_out.contains("[untrusted]"), "list output:\n{listed_out}");
-    assert!(listed_out.contains("[shadowed by project]"), "list output:\n{listed_out}");
+    assert!(listed_out.contains("toml-only 0.2.0"), "list output:\n{listed_out}");
 
     let install_official = fixture.run_lh(&["install", "official"]);
     assert!(
@@ -431,7 +430,7 @@ fn toml_only_extensions_install_list_and_validate_entry_requirement() {
         String::from_utf8_lossy(&install_official.stderr)
     );
     let ext_root = fixture.home.join(".local/share/lh/extensions");
-    for name in ["agy", "anthropic", "openai", "openrouter", "claude", "codex"] {
+    for name in ["anthropic", "openai", "openrouter"] {
         assert!(
             ext_root.join(name).join("extension.toml").is_file(),
             "{name} missing extension.toml"

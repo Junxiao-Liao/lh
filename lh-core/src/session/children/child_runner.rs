@@ -51,7 +51,6 @@ pub struct ChildAssembly {
     pub events: Arc<dyn crate::session_events::EventSink>,
     pub thinking: f64,
     pub opener: ChildDatabaseOpener,
-    pub parent_gate: Arc<crate::tools::ApprovalGate>,
     #[cfg(feature = "sandbox")]
     pub sandbox: Arc<crate::sandbox::SessionSandbox>,
 }
@@ -91,9 +90,7 @@ pub async fn run(
     interrupt: Arc<AtomicBool>,
     now: TimestampMs,
 ) -> ChildRunOutput {
-    let Some(model) = &request.model else {
-        return failed("a built-in child requires a resolved model".to_owned(), None);
-    };
+    let model = &request.model;
     let resolved = match assembly.provider_factory.resolve(model) {
         Ok(resolved) => resolved,
         Err(error) => return failed(error.to_string(), None),

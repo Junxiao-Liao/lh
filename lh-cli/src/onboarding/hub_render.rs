@@ -23,10 +23,7 @@ use crate::{
     },
 };
 
-fn subpage_hint_pairs(
-    flow: &OnboardingFlow,
-    status: &OnboardingStatus<'_>,
-) -> Vec<(&'static str, String)> {
+fn subpage_hint_pairs(flow: &OnboardingFlow) -> Vec<(&'static str, String)> {
     let back = tr(super::strings::HINT_BACK);
     let scope = tr(super::strings::HINT_SCOPE);
     match flow.current {
@@ -64,25 +61,12 @@ fn subpage_hint_pairs(
             ("ctrl+s", scope),
             ("esc", back),
         ],
-        OnboardingStep::Subagents => {
-            let has_backend = status.acp_agents.iter().any(|agent| agent.enabled);
-            let add_row = if has_backend {
-                2 + status.acp_agents.len()
-            } else {
-                1 + status.acp_agents.len()
-            };
-            let mut hints = vec![("↑↓", tr(super::strings::HINT_MOVE))];
-            if flow.content_index == add_row {
-                hints.push(("enter", tr(super::strings::HINT_OPEN)));
-            } else if flow.content_index == 1 && has_backend {
-                hints.push(("←→", tr(super::strings::HINT_RUNNER)));
-            } else {
-                hints.push(("space", tr(super::strings::HINT_TOGGLE)));
-            }
-            hints.push(("ctrl+s", scope));
-            hints.push(("esc", back));
-            hints
-        }
+        OnboardingStep::Subagents => vec![
+            ("↑↓", tr(super::strings::HINT_MOVE)),
+            ("space", tr(super::strings::HINT_TOGGLE)),
+            ("ctrl+s", scope),
+            ("esc", back),
+        ],
         OnboardingStep::Extensions => vec![("esc", back)],
     }
 }
@@ -110,7 +94,7 @@ pub fn draw_onboarding_screen(
     }
 
     let width = area.width as usize;
-    let hint_pairs = subpage_hint_pairs(flow, status);
+    let hint_pairs = subpage_hint_pairs(flow);
     let hints = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint { key, label })
@@ -218,7 +202,6 @@ pub fn draw_onboarding_screen(
     let content_focused = flow.focus == SetupFocus::Content;
     let mut model_rows = Vec::new();
     let mut effort_hits = Vec::new();
-    let mut segmented_hits = Vec::new();
     let mut model_scroll: Option<(usize, usize, usize, usize, usize)> = None;
     let (lines, rel_cursor, input_x_offset) = if flow.current == OnboardingStep::Model {
         if let Some(picker) = &flow.model_picker {
@@ -288,9 +271,7 @@ pub fn draw_onboarding_screen(
             )
         }
     } else {
-        let (lines, cursor, page_segmented_hits) =
-            render_step_content(flow, status, content_width, theme);
-        segmented_hits = page_segmented_hits;
+        let (lines, cursor) = render_step_content(flow, status, content_width, theme);
         (lines, cursor, 0u16)
     };
 
@@ -369,7 +350,6 @@ pub fn draw_onboarding_screen(
     for (line_index, row_index) in row_lines_for_step(
         flow.current,
         status.available_providers.len(),
-        status.acp_agents,
         status.extensions,
     ) {
         register_scrolled_row_hit(
@@ -401,23 +381,6 @@ pub fn draw_onboarding_screen(
                         1,
                     ),
                     HitTarget::ModelEffortOption(index),
-                );
-            }
-        }
-    }
-
-    for (line_index, start, end, index) in segmented_hits {
-        if line_index >= effective_scroll {
-            let row = content_area.y + (line_index - effective_scroll) as u16;
-            if row < content_area.y + content_area.height {
-                hit_map.push_target(
-                    Rect::new(
-                        content_area.x + start.min(u16::MAX as usize) as u16,
-                        row,
-                        end.saturating_sub(start).min(u16::MAX as usize) as u16,
-                        1,
-                    ),
-                    HitTarget::SegmentedOption { group: 1, index },
                 );
             }
         }
@@ -658,11 +621,6 @@ fn draw_setup_hub(
     } else {
         not_selected
     };
-    let enabled_agents = status
-        .acp_agents
-        .iter()
-        .filter(|agent| agent.enabled)
-        .count();
     let general = if status.subagent_general_enabled {
         "on"
     } else {
@@ -687,7 +645,7 @@ fn draw_setup_hub(
         ),
         (
             OnboardingStep::Subagents.label(),
-            format!("general {general} · {enabled_agents} ACP agents"),
+            format!("general {general}"),
             optional.clone(),
         ),
         (

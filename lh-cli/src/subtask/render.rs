@@ -326,16 +326,13 @@ fn agent_header_line(
     } else {
         glyphs::EMPTY_GUTTER
     };
-    let runner = match (&agent.harness, &agent.model) {
-        (Some(harness), _) => t!(strings::HARNESS_RUNNER, harness = harness.as_str()).to_string(),
-        (None, Some(model)) => model.clone(),
-        (None, None) => tr(strings::NO_MODEL),
+    let runner = match &agent.model {
+        Some(model) => model.clone(),
+        None => tr(strings::NO_MODEL),
     };
     let access = format!(" {} ", agent.access.as_str());
-    let backend = format!(" {} ", agent.backend);
     let fixed = display_width(gutter)
         + display_width(&access)
-        + display_width(&backend)
         + display_width(&runner)
         + 6;
     let name_budget = width.saturating_sub(fixed).max(1);
@@ -352,14 +349,6 @@ fn agent_header_line(
             truncate_ellipsis(&agent.name, name_budget),
             Style::default()
                 .fg(if focused { theme.text_strong } else { theme.accent })
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::raw(" "),
-        Span::styled(
-            backend,
-            Style::default()
-                .fg(theme.accent_secondary)
-                .bg(theme.surface)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),

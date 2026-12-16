@@ -12,10 +12,9 @@ use crate::{
 
 use super::{
     catalog::AgentDefinition,
-    external::ExternalEntry,
     policy::POLICY_REVISION,
     spawn_resolution::{ResolvedModel, enabled, resolve_model},
-    strings::{MODEL_OVERRIDE_REFUSED, MODEL_UNAVAILABLE, SPAWN_DISABLED, SPAWN_UNCONFIGURED},
+    strings::{MODEL_UNAVAILABLE, SPAWN_DISABLED, SPAWN_UNCONFIGURED},
 };
 
 #[derive(Debug)]
@@ -23,7 +22,6 @@ pub enum SpawnFailure {
     Disabled { agent: String },
     Unconfigured { agent: String },
     ModelUnavailable { model: String },
-    ModelOverrideRefused { agent: String },
     Denied { reason: String },
 }
 
@@ -36,9 +34,6 @@ impl std::fmt::Display for SpawnFailure {
             }
             Self::ModelUnavailable { model } => {
                 t!(MODEL_UNAVAILABLE, model = model.as_str()).to_string()
-            }
-            Self::ModelOverrideRefused { agent } => {
-                t!(MODEL_OVERRIDE_REFUSED, agent = agent.as_str()).to_string()
             }
             Self::Denied { reason } => reason.clone(),
         };
@@ -108,25 +103,6 @@ impl SpawnApprover<'_> {
             self.authorize_action(&action).await?;
         }
         Ok(model)
-    }
-
-    pub async fn authorize_external(
-        &self,
-        entry: &ExternalEntry,
-        requested: Option<&ModelReference>,
-        task_label: &str,
-    ) -> Result<(), SpawnFailure> {
-        if requested.is_some() {
-            return Err(SpawnFailure::ModelOverrideRefused {
-                agent: entry.name.clone(),
-            });
-        }
-        let action = Action::SubagentWrite(SubagentWriteAction {
-            agent: entry.name.clone(),
-            task_label: task_label.to_owned(),
-            policy_revision: entry.definition_digest(),
-        });
-        self.authorize_action(&action).await
     }
 
     async fn authorize_action(&self, action: &Action) -> Result<(), SpawnFailure> {

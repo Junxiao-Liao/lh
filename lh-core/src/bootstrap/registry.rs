@@ -58,7 +58,6 @@ fn sandbox_config_keys() -> Vec<configuration::KeyEntry> {
 pub(super) fn configuration_keys() -> Vec<configuration::KeyEntry> {
     let mut keys = configuration::config_keys();
     keys.extend(agents::keys::config_keys());
-    keys.extend(agents::external::keys::config_keys());
     keys.extend(workflows::config_keys());
     keys.extend(research::config_keys());
     keys.extend(approval::config_keys());
@@ -71,7 +70,5 @@ pub(super) fn configuration_keys() -> Vec<configuration::KeyEntry> {
 }
 
 pub(super) fn configuration_families() -> Vec<configuration::KeyFamily> {
-    let mut families = configuration::config_families();
-    families.extend(agents::external::keys::config_families());
-    families
+    configuration::config_families()
 }

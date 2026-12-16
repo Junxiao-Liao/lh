@@ -99,7 +99,6 @@ pub enum DebugEventKind {
         disposition: String,
         phase: String,
         model: Option<String>,
-        external: bool,
     },
     TaskLifecycle {
         task_id: String,

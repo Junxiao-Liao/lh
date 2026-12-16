@@ -62,7 +62,6 @@ pub(super) fn verdict_effect(
             | Action::SubagentWrite(_)
             | Action::WorkflowScript(_)
             | Action::WorkflowFanout(_)
-            | Action::ExternalPermission(_)
     );
     match mode {
         ApprovalMode::Yolo => VerdictEffect::Run,

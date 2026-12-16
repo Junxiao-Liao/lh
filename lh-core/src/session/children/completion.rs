@@ -1,5 +1,5 @@
 use crate::{
-    agents::{BUILTIN_BACKEND, ChildRunResult, ChildSpawnRequest, external},
+    agents::{ChildRunResult, ChildSpawnRequest},
     project_state::session_output_recorded_path,
     session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
@@ -34,18 +34,7 @@ pub async fn finish(
                     ChildDisposition::Foreground
                 },
                 state: output.state,
-                model: request
-                    .model
-                    .as_ref()
-                    .map(|model| model.as_str().to_owned())
-                    .unwrap_or_else(|| {
-                        external::external_entry(
-                            &inner.assembly.configuration.get(),
-                            &request.backend,
-                        )
-                        .map(|entry| entry.command)
-                        .unwrap_or_default()
-                    }),
+                model: request.model.as_str().to_owned(),
             },
             false,
         ),
@@ -103,7 +92,6 @@ pub async fn finish(
             disposition: summary.disposition.as_str().to_owned(),
             phase: state.as_str().to_owned(),
             model: (!summary.model.is_empty()).then(|| summary.model.clone()),
-            external: request.backend != BUILTIN_BACKEND,
         },
     );
     if !notification.is_empty()

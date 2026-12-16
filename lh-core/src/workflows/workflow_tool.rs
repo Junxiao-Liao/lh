@@ -4,7 +4,7 @@ use rust_i18n::t;
 use serde_json::{Value as Json, json};
 
 use crate::{
-    agents::{BackendName, ChildSpawner},
+    agents::ChildSpawner,
     configuration::SharedConfiguration,
     provider::{CatalogStore, ProviderSet, ToolCall},
     session_events::WorkflowRunState,
@@ -18,7 +18,7 @@ use crate::{
 use super::{
     engine::{self, WorkflowRun},
     script::WorkflowOrigin,
-    strings::INVALID_ARGUMENTS,
+    strings::{BACKEND_REMOVED, INVALID_ARGUMENTS},
     trust,
 };
 
@@ -55,7 +55,6 @@ struct Arguments {
     script: Option<String>,
     name: String,
     arguments: Json,
-    backend: Option<String>,
     budget_tokens: Option<u64>,
     resume: Option<String>,
 }
@@ -85,20 +84,13 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
     if script.is_none() && resume.is_none() {
         return Err("either script or resume is required".to_owned());
     }
+    if value.get("backend").is_some_and(|value| !value.is_null()) {
+        return Err(t!(BACKEND_REMOVED).to_string());
+    }
     let arguments = match value.get("arguments").filter(|value| !value.is_null()) {
         Some(value) if value.is_object() => value.clone(),
         Some(_) => return Err("arguments must be an object".to_owned()),
         None => Json::Null,
-    };
-    let backend = match value.get("backend").filter(|value| !value.is_null()) {
-        Some(value) => Some(
-            value
-                .as_str()
-                .and_then(BackendName::parse)
-                .map(|name| name.as_str().to_owned())
-                .ok_or_else(|| "backend must be \"lh\" or a valid external entry name".to_owned())?,
-        ),
-        None => None,
     };
     let budget_tokens = match value.get("budget_tokens").filter(|value| !value.is_null()) {
         Some(value) => Some(
@@ -117,7 +109,6 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
             .unwrap_or("model-workflow")
             .to_owned(),
         arguments,
-        backend,
         budget_tokens,
         resume,
     })
@@ -131,13 +122,12 @@ impl Tool for WorkflowTool {
 
     fn description(&self) -> &str {
         "Run a deterministic Lua dynamic workflow script that orchestrates child sessions. \
-         Primitives: agent{prompt, agent, backend, label, phase, model, schema} returns \
+         Primitives: agent{prompt, agent, label, phase, model, schema} returns \
          the child's report (or a schema-validated object, or a failure table); \
          parallel(thunks) runs thunks concurrently and waits for all; pipeline(items, \
          stages) advances each item through stages without a barrier; phase(name) groups \
          progress; log(line) is diagnostic only; budget() reads total/spent/remaining \
-         tokens. Each child's backend resolves from agent().backend, then this tool's \
-         optional backend override, then dynamic_workflows.backend, then subagents.backend. \
+         tokens. Children always run as native lh subagents. \
          The script is a pure function of args and child reports: no clock, no randomness. \
          Every run shows the script and arguments for approval before any child starts; \
          children pass the same spawn approvals and tool policies as subagents. Use \
@@ -160,10 +150,6 @@ impl Tool for WorkflowTool {
                 "arguments": {
                     "type": "object",
                     "description": "The args table the script receives."
-                },
-                "backend": {
-                    "type": "string",
-                    "description": "Optional run-level delegation backend override (\"lh\" or a configured external entry name); defaults to dynamic_workflows.backend or subagents.backend."
                 },
                 "budget_tokens": {
                     "type": "integer",
@@ -228,7 +214,6 @@ impl Tool for WorkflowTool {
             origin: WorkflowOrigin::Model,
             script: arguments.script.unwrap_or_default(),
             arguments: arguments.arguments,
-            backend: arguments.backend,
             budget_tokens: arguments.budget_tokens,
             approver: context.approval,
             call_entry: context.call_entry,
@@ -299,4 +284,3 @@ impl WorkflowTool {
         }
     }
 }
-

@@ -9,7 +9,6 @@ pub enum SubtaskStage {
         filter_editor: Editor,
     },
     EnterTask {
-        backend: String,
         agent: String,
         editor: Editor,
     },
@@ -25,7 +24,6 @@ pub struct SubtaskFlow {
 pub enum SubtaskOutcome {
     None,
     Launch {
-        backend: String,
         agent: String,
         task: String,
     },
@@ -157,7 +155,6 @@ impl SubtaskFlow {
                     return SubtaskOutcome::None;
                 }
                 self.stage = SubtaskStage::EnterTask {
-                    backend: agent.backend.clone(),
                     agent: agent.name.clone(),
                     editor: Editor::new(),
                 };
@@ -165,7 +162,6 @@ impl SubtaskFlow {
                 SubtaskOutcome::None
             }
             SubtaskStage::EnterTask {
-                backend,
                 agent,
                 editor,
             } => {
@@ -175,7 +171,6 @@ impl SubtaskFlow {
                     return SubtaskOutcome::None;
                 }
                 SubtaskOutcome::Launch {
-                    backend: backend.clone(),
                     agent: agent.clone(),
                     task,
                 }
@@ -204,26 +199,13 @@ fn build_agent_selection(agents: &[CatalogEntry]) -> Selection {
     let labels: Vec<String> = agents
         .iter()
         .map(|agent| {
-            let runner = match (&agent.harness, &agent.model) {
-                (Some(harness), _) => format!("harness {harness}"),
-                (None, Some(model)) => model.clone(),
-                (None, None) => "no model configured".to_owned(),
-            };
+            let runner = agent.model.clone().unwrap_or_else(|| "no model configured".to_owned());
             let disabled = if agent.enabled { "" } else { " [disabled]" };
-            if agent.harness.is_some() {
-                format!(
-                    "{} ({}) — {runner}{disabled}",
-                    agent.name,
-                    agent.access.as_str()
-                )
-            } else {
-                format!(
-                    "{} [{}] ({}) — {runner}{disabled}",
-                    agent.name,
-                    agent.backend,
-                    agent.access.as_str()
-                )
-            }
+            format!(
+                "{} ({}) — {runner}{disabled}",
+                agent.name,
+                agent.access.as_str()
+            )
         })
         .collect();
     Selection::new(labels)

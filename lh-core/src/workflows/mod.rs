@@ -1,4 +1,3 @@
-mod backend;
 mod child_execute;
 mod child_prepare;
 mod discovery;
@@ -19,7 +18,7 @@ mod workflow_tool;
 pub use discovery::{WorkflowFile, discover, read_source};
 pub use engine::{WorkflowOutcome, WorkflowRun, run};
 pub use error::WorkflowsError;
-pub use keys::{WorkflowsBackendKey, WorkflowsDefaultEffortKey, WorkflowsDefaultModelKey, config_keys};
+pub use keys::{WorkflowsDefaultEffortKey, WorkflowsDefaultModelKey, config_keys};
 pub use script::WorkflowOrigin;
 pub use store::WorkflowStore;
 pub use trust::ensure_trusted;

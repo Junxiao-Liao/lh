@@ -35,7 +35,6 @@ pub enum HitTarget {
     ActionHint(usize),
     HelpShortcut,
     ChipOption { group: usize, index: usize },
-    SegmentedOption { group: usize, index: usize },
     InlineInput(OverlayInputMetrics),
     ApprovalChoice(usize),
     QuestionTab(usize),

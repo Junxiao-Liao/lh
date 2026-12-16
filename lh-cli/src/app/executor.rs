@@ -638,7 +638,7 @@ pub async fn execute_one(
         }
         Effect::Redraw => {}
         Effect::LoadAgents { direct_args } => {
-            let agents = lh_core::all_catalog_entries(&handles.shared_configuration().get());
+            let agents = lh_core::catalog_entries(&handles.shared_configuration().get());
             let _ = handles.engine_tx.send(EngineMessage::AgentsLoaded {
                 agents,
                 direct_args,
@@ -655,18 +655,13 @@ pub async fn execute_one(
         }
         Effect::RunSubtask {
             session,
-            backend,
             agent,
             task,
         } => {
             if !handles.bridges.contains_key(&session) {
                 if let Err(error) = spawn_session_open(
                     &session,
-                    PendingSessionAction::RunSubtask {
-                        backend,
-                        agent,
-                        task,
-                    },
+                    PendingSessionAction::RunSubtask { agent, task },
                     handles,
                 ) {
                     state.set_toast(error, ToastKind::Error);
@@ -682,7 +677,6 @@ pub async fn execute_one(
                 let result = runner
                     .request_subtask(
                         lh_core::SubtaskRequest {
-                            backend: Some(backend),
                             agent,
                             task,
                             label: None,
@@ -852,11 +846,6 @@ pub async fn execute_one(
                 Ok(report) => {
                     state.providers = report.provider_choices;
                     state.extensions = handles.loaded_extensions.clone();
-                    state.acp_agents = handles
-                        .loaded_extensions
-                        .iter()
-                        .filter_map(|ext| ext.acp_agent.clone())
-                        .collect();
                     if let Some(session) = state.active_session_mut() {
                         for error in report.errors {
                             session.transcript.push_local_system(error);

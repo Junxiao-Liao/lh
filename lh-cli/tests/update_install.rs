@@ -553,30 +553,22 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     );
 }
 
-fn seed_legacy_agy(ext_dir: &Path) {
-    let agy_dir = ext_dir.join("agy");
-    fs::create_dir_all(&agy_dir).unwrap();
+fn seed_legacy_tools(ext_dir: &Path) {
+    let legacy_dir = ext_dir.join("legacy-tools");
+    fs::create_dir_all(&legacy_dir).unwrap();
     fs::write(
-        agy_dir.join("extension.toml"),
+        legacy_dir.join("extension.toml"),
         concat!(
-            "name = \"agy\"\n",
+            "name = \"legacy-tools\"\n",
             "version = \"0.1.0\"\n",
-            "description = \"Antigravity CLI coding agent over ACP\"\n",
+            "description = \"Locally installed legacy extension\"\n",
             "entry = \"main.lua\"\n",
             "primitives = []\n",
             "kinds = []\n",
-            "\n",
-            "[acp_agent]\n",
-            "name = \"agy\"\n",
-            "command = \"agy\"\n",
-            "args = [\"acp\"]\n",
-            "description = \"Antigravity CLI coding agent over ACP\"\n",
-            "install_hint = \"Install agy CLI so `agy acp` is on PATH\"\n",
-            "default_enabled = false\n",
         ),
     )
     .unwrap();
-    fs::write(agy_dir.join("main.lua"), "return {}\n").unwrap();
+    fs::write(legacy_dir.join("main.lua"), "return {}\n").unwrap();
 }
 
 #[test]
@@ -586,8 +578,8 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
     let ext_dir_a = data_dir_a.join("extensions");
     fs::create_dir_all(&ext_dir_a).unwrap();
     let sentinel_a = data_dir_a.join(".official-extensions-seeded");
-    fs::write(&sentinel_a, "1\nclaude\nagy\n").unwrap();
-    seed_legacy_agy(&ext_dir_a);
+    fs::write(&sentinel_a, "1\nlegacy-tools\n").unwrap();
+    seed_legacy_tools(&ext_dir_a);
     let openai_dir = ext_dir_a.join("openai");
     fs::create_dir_all(&openai_dir).unwrap();
     let edited_openai = concat!(
@@ -630,9 +622,8 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
         "update --check failed: {}",
         String::from_utf8_lossy(&check.stderr)
     );
-    assert!(ext_dir_a.join("agy").join("main.lua").is_file());
-    assert!(!ext_dir_a.join("codex").exists());
-    assert_eq!(fs::read_to_string(&sentinel_a).unwrap(), "1\nclaude\nagy\n");
+    assert!(ext_dir_a.join("legacy-tools").join("main.lua").is_file());
+    assert_eq!(fs::read_to_string(&sentinel_a).unwrap(), "1\nlegacy-tools\n");
 
     let current_update = Command::new(env!("CARGO_BIN_EXE_lh"))
         .args(["update"])
@@ -648,11 +639,10 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
         String::from_utf8_lossy(&current_update.stderr)
     );
     let current_out = String::from_utf8_lossy(&current_update.stdout);
-    let agy_manifest_a = fs::read_to_string(ext_dir_a.join("agy").join("extension.toml")).unwrap();
-    assert!(!agy_manifest_a.contains("entry = \"main.lua\""));
-    assert!(!ext_dir_a.join("agy").join("main.lua").exists());
-    assert!(ext_dir_a.join("codex").join("extension.toml").is_file());
-    assert!(!ext_dir_a.join("codex").join("main.lua").exists());
+    let legacy_manifest_a =
+        fs::read_to_string(ext_dir_a.join("legacy-tools").join("extension.toml")).unwrap();
+    assert!(legacy_manifest_a.contains("entry = \"main.lua\""));
+    assert!(ext_dir_a.join("legacy-tools").join("main.lua").is_file());
     assert!(!ext_dir_a.join("web_search").exists());
     assert_eq!(
         fs::read_to_string(openai_dir.join("extension.toml")).unwrap(),
@@ -673,8 +663,12 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
     let data_dir_b = lh_core::user_data_directory(&fixture_b.home);
     let ext_dir_b = data_dir_b.join("extensions");
     fs::create_dir_all(&ext_dir_b).unwrap();
-    fs::write(data_dir_b.join(".official-extensions-seeded"), "agy\n").unwrap();
-    seed_legacy_agy(&ext_dir_b);
+    fs::write(
+        data_dir_b.join(".official-extensions-seeded"),
+        "legacy-tools\n",
+    )
+    .unwrap();
+    seed_legacy_tools(&ext_dir_b);
 
     let target_bin_b = fixture_b.bin_dir.join(target_binary_name());
     fs::write(&target_bin_b, b"original-lh-binary").unwrap();
@@ -719,7 +713,8 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
         upgrade_err.contains("[5/5]"),
         "expected [5/5] stage on stderr:\n{upgrade_err}"
     );
-    let agy_manifest_b = fs::read_to_string(ext_dir_b.join("agy").join("extension.toml")).unwrap();
-    assert!(!agy_manifest_b.contains("entry = \"main.lua\""));
-    assert!(!ext_dir_b.join("agy").join("main.lua").exists());
+    let legacy_manifest_b =
+        fs::read_to_string(ext_dir_b.join("legacy-tools").join("extension.toml")).unwrap();
+    assert!(legacy_manifest_b.contains("entry = \"main.lua\""));
+    assert!(ext_dir_b.join("legacy-tools").join("main.lua").is_file());
 }

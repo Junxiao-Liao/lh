@@ -165,22 +165,6 @@ pub(super) fn build_edit_window(
                 theme,
             )
         }
-        Some(ConfigEdit::ConfirmRemoveExternal { name }) => {
-            let body = tr_replace(
-                super::strings::CONFIRM_REMOVE_BODY,
-                &[
-                    ("{warn}", glyphs::WARN),
-                    ("{name}", name),
-                    ("{scope}", surface.target_scope.as_str()),
-                ],
-            );
-            confirm_window(
-                &tr(super::strings::TITLE_CONFIRM_REMOVE),
-                &body,
-                width,
-                theme,
-            )
-        }
         None => (LineWindow::new(Vec::new()), None),
     }
 }

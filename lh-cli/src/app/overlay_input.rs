@@ -507,14 +507,12 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Enter => {
                     return match flow.confirm() {
                         crate::subtask::SubtaskOutcome::Launch {
-                            backend,
                             agent,
                             task,
                         } => {
                             let session = state.tabs.active_id().unwrap_or("").to_owned();
                             vec![Effect::RunSubtask {
                                 session,
-                                backend,
                                 agent,
                                 task,
                             }]

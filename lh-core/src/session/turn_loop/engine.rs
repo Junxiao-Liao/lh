@@ -338,7 +338,6 @@ impl SessionEngine {
                     &events,
                     thinking,
                     opener,
-                    &approval,
                     &backend.sandbox,
                 );
                 Some(Arc::new(ChildRegistry::with_debug_log(

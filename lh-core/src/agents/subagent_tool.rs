@@ -4,7 +4,7 @@ use rust_i18n::t;
 use serde_json::{Value as Json, json};
 
 use crate::{
-    configuration::{ConfigurationKey, SharedConfiguration},
+    configuration::SharedConfiguration,
     provider::{CatalogStore, ModelReference, ProviderSet, ToolCall},
     session_events::ChildAccess,
     store::SessionId,
@@ -15,11 +15,8 @@ use crate::{
 };
 
 use super::{
-    BackendName, BackendResolutionError, ChildSpawnRequest, ChildSpawner, ResolvedTarget,
-    SpawnApprover, default_backend_name,
-    external::SubagentsBackendKey,
-    resolve_target,
-    strings::{INVALID_ARGUMENTS, SUBAGENT_STARTED},
+    BUILTIN_BACKEND, ChildSpawnRequest, ChildSpawner, SpawnApprover, resolve_agent,
+    strings::{BACKEND_REMOVED, INVALID_ARGUMENTS, LEGACY_EXTERNAL_CHILD_REMOVED, SUBAGENT_STARTED},
 };
 
 pub struct SubagentTool {
@@ -46,7 +43,6 @@ impl SubagentTool {
 }
 
 struct Arguments {
-    backend: Option<String>,
     agent: Option<String>,
     task: String,
     label: String,
@@ -57,16 +53,9 @@ struct Arguments {
 
 fn parse_arguments(text: &str) -> Result<Arguments, String> {
     let value: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    let backend = match value.get("backend").filter(|value| !value.is_null()) {
-        Some(value) => Some(
-            value
-                .as_str()
-                .filter(|backend| !backend.is_empty())
-                .ok_or_else(|| "backend must be a non-empty string".to_owned())?
-                .to_owned(),
-        ),
-        None => None,
-    };
+    if value.get("backend").is_some_and(|value| !value.is_null()) {
+        return Err(t!(BACKEND_REMOVED).to_string());
+    }
     let agent = match value.get("agent").filter(|value| !value.is_null()) {
         Some(value) => Some(
             value
@@ -112,7 +101,6 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
         None => None,
     };
     Ok(Arguments {
-        backend,
         agent,
         task,
         label,
@@ -129,35 +117,25 @@ impl Tool for SubagentTool {
     }
 
     fn description(&self) -> &str {
-        "Delegate one task to a subagent in an isolated child session. Omit backend \
-         to use the configured default backend, or pass backend to target any other \
-         configured backend listed in the catalog (\"lh\" or a configured external \
-         harness name). Under lh, choose agent explore for read-only investigation \
-         or general for delegated implementation (enabled by default; can be disabled in /config). Under \
-         an external backend, the harness runs its own tools, approvals and model \
-         (agent is optional and defaults to the backend name; never pass a model \
-         override). Brief the child like a colleague that sees none of this \
-         conversation: goal, relevant paths, what was tried, constraints, expected \
-         output. background runs concurrently and reports by notification; \
-         foreground blocks until the report arrives. Foreground calls in one \
-         message run in order; a brief that depends on a report waits for a later \
-         turn. Continue an idle child of this session with child_id (omitting \
-         backend keeps the child's original backend); a running child rejects a \
-         second task. The child's bounded final report returns here; never invent \
-         its findings."
+        "Delegate one task to a native lh subagent in an isolated child session. \
+         Choose agent explore for read-only investigation or general for delegated \
+         implementation (enabled by default; can be disabled in /config). Brief the \
+         child like a colleague that sees none of this conversation: goal, relevant \
+         paths, what was tried, constraints, expected output. background runs \
+         concurrently and reports by notification; foreground blocks until the \
+         report arrives. Foreground calls in one message run in order; a brief that \
+         depends on a report waits for a later turn. Continue an idle native child \
+         of this session with child_id; a running child rejects a second task. The \
+         child's bounded final report returns here; never invent its findings."
     }
 
     fn input_schema(&self) -> Json {
         json!({
             "type": "object",
             "properties": {
-                "backend": {
-                    "type": "string",
-                    "description": "Optional delegation backend override (\"lh\" or a configured external entry name); defaults to subagents.backend, or the child's original backend when continuing child_id."
-                },
                 "agent": {
                     "type": "string",
-                    "description": "The agent to run within the selected backend (required under lh: explore or general; optional under an external backend)."
+                    "description": "The native lh agent to run: explore or general. Required for a new child; optional when continuing child_id."
                 },
                 "task": {
                     "type": "string",
@@ -169,7 +147,7 @@ impl Tool for SubagentTool {
                 },
                 "model": {
                     "type": "string",
-                    "description": "Optional provider/model override for lh agents; a model other than the configured one needs approval."
+                    "description": "Optional provider/model override; a model other than the configured one needs approval."
                 },
                 "background": {
                     "type": "boolean",
@@ -197,48 +175,24 @@ impl Tool for SubagentTool {
             Some(child_id) => self.spawner.child_record(child_id).await,
             None => None,
         };
-        let (backend_name, config_key) = match &arguments.backend {
-            Some(text) => match BackendName::parse(text) {
-                Some(name) => (name, None),
-                None => {
-                    return self.failed(
-                        call,
-                        BackendResolutionError::InvalidBackend {
-                            value: text.clone(),
-                        }
-                        .to_string(),
-                    );
-                }
-            },
-            None => match &existing {
-                Some(record) => match BackendName::parse(&record.backend) {
-                    Some(name) => (name, None),
-                    None => (
-                        default_backend_name(&configuration),
-                        Some(SubagentsBackendKey::NAME),
-                    ),
-                },
-                None => (
-                    default_backend_name(&configuration),
-                    Some(SubagentsBackendKey::NAME),
-                ),
-            },
-        };
+        if let Some(record) = &existing
+            && record.backend != BUILTIN_BACKEND
+        {
+            return self.rejected(
+                call,
+                t!(
+                    LEGACY_EXTERNAL_CHILD_REMOVED,
+                    child_id = record.child_id.as_str()
+                )
+                .to_string(),
+            );
+        }
         let requested_agent = match &arguments.agent {
             Some(agent) => Some(agent.as_str()),
-            None => existing
-                .as_ref()
-                .filter(|record| record.backend == backend_name.as_str())
-                .map(|record| record.agent.as_str()),
+            None => existing.as_ref().map(|record| record.agent.as_str()),
         };
-        let target = match resolve_target(
-            &configuration,
-            &backend_name,
-            config_key,
-            requested_agent,
-            None,
-        ) {
-            Ok(target) => target,
+        let agent = match resolve_agent(requested_agent, None) {
+            Ok(agent) => agent,
             Err(reason) => return self.failed(call, reason),
         };
         let approver = SpawnApprover {
@@ -246,38 +200,24 @@ impl Tool for SubagentTool {
             call_entry: context.call_entry,
             now: context.now,
         };
-        let (agent_name, access, model, model_display) = match target {
-            ResolvedTarget::Lh(agent) => {
-                let model = match approver
-                    .authorize(
-                        &configuration,
-                        agent,
-                        arguments.model.as_ref(),
-                        &arguments.label,
-                        &self.providers,
-                        &self.catalog,
-                    )
-                    .await
-                {
-                    Ok(model) => model,
-                    Err(failure) => return self.rejected(call, failure.to_string()),
-                };
-                let display = model.as_str().to_owned();
-                (agent.name.to_owned(), agent.access, Some(model), display)
-            }
-            ResolvedTarget::External(entry) => {
-                if let Err(failure) = approver
-                    .authorize_external(&entry, arguments.model.as_ref(), &arguments.label)
-                    .await
-                {
-                    return self.rejected(call, failure.to_string());
-                }
-                (entry.name, ChildAccess::Write, None, entry.command)
-            }
+        let model = match approver
+            .authorize(
+                &configuration,
+                agent,
+                arguments.model.as_ref(),
+                &arguments.label,
+                &self.providers,
+                &self.catalog,
+            )
+            .await
+        {
+            Ok(model) => model,
+            Err(failure) => return self.rejected(call, failure.to_string()),
         };
+        let access = agent.access;
+        let model_display = model.as_str().to_owned();
         let request = ChildSpawnRequest {
-            backend: backend_name.as_str().to_owned(),
-            agent: agent_name,
+            agent: agent.name.to_owned(),
             task: arguments.task,
             label: arguments.label,
             model,

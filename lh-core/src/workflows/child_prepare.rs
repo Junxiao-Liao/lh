@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
+use rust_i18n::t;
 use serde_json::Value as Json;
 
 use crate::{
     agents::{
-        ChildSpawnRequest, ResolvedTarget, SpawnApprover, configured_effort_override,
+        BUILTIN_BACKEND, ChildSpawnRequest, SpawnApprover, configured_effort_override,
         keys::SubagentsDefaultModelKey, resolve_with_default,
     },
     entry_tree::EntryOrdinal,
@@ -14,12 +15,12 @@ use crate::{
 };
 
 use super::{
-    backend,
     error::WorkflowsError,
     keys::{WorkflowsDefaultEffortKey, WorkflowsDefaultModelKey},
     primitives::{FANOUT_ASK_THRESHOLD, RunState},
     replay::{self, ReplayDecision},
     schema,
+    strings::BACKEND_REMOVED,
 };
 
 pub(super) struct SpawnPrepared {
@@ -43,6 +44,11 @@ pub(super) async fn prepare_child(
     call_entry: EntryOrdinal,
     now: TimestampMs,
 ) -> Result<Prepared, WorkflowsError> {
+    if options.get("backend").is_some_and(|value| !value.is_null()) {
+        return Err(WorkflowsError::Script {
+            detail: t!(BACKEND_REMOVED).to_string(),
+        });
+    }
     let requested_agent = options
         .get("agent")
         .filter(|value| !value.is_null())
@@ -52,18 +58,6 @@ pub(super) async fn prepare_child(
                 .filter(|agent| !agent.is_empty())
                 .ok_or_else(|| WorkflowsError::Script {
                     detail: "agent must be a non-empty string".to_owned(),
-                })
-        })
-        .transpose()?;
-    let call_backend = options
-        .get("backend")
-        .filter(|value| !value.is_null())
-        .map(|value| {
-            value
-                .as_str()
-                .filter(|backend| !backend.is_empty())
-                .ok_or_else(|| WorkflowsError::Script {
-                    detail: "backend must be a non-empty string".to_owned(),
                 })
         })
         .transpose()?;
@@ -98,55 +92,37 @@ pub(super) async fn prepare_child(
         .map(str::to_owned)
         .or_else(|| state.lock().phase.clone());
     let configuration = state.configuration.get();
-    let (backend_name, target) = backend::resolve_child_target(
+    let agent = crate::agents::resolve_agent(requested_agent, Some("explore"))
+        .map_err(|detail| WorkflowsError::Script { detail })?;
+    let default_model = WorkflowsDefaultModelKey::resolve(&configuration)
+        .or_else(|| SubagentsDefaultModelKey::resolve(&configuration))
+        .or_else(|| ModelKey::resolve(&configuration));
+    let resolved = resolve_with_default(
         &configuration,
-        state.backend.as_deref(),
-        call_backend,
-        requested_agent,
-    )
-    .map_err(|detail| WorkflowsError::Script { detail })?;
-    let (agent_name, model, effort, digest_model) = match target {
-        ResolvedTarget::Lh(agent) => {
-            let default_model = WorkflowsDefaultModelKey::resolve(&configuration)
-                .or_else(|| SubagentsDefaultModelKey::resolve(&configuration))
-                .or_else(|| ModelKey::resolve(&configuration));
-            let resolved = resolve_with_default(
-                &configuration,
-                agent.name,
-                requested.as_ref(),
-                default_model,
-            );
-            let model = approver
-                .authorize_resolved(
-                    &configuration,
-                    agent,
-                    resolved,
-                    &label,
-                    &state.providers,
-                    &state.catalog,
-                )
-                .await
-                .map_err(|failure| WorkflowsError::Spawn {
-                    detail: failure.to_string(),
-                })?;
-            let effort = WorkflowsDefaultEffortKey::resolve(&configuration)
-                .or_else(|| configured_effort_override(&configuration, agent.name))
-                .map(ThinkingValue::as_f64);
-            let digest_model = model.as_str().to_owned();
-            (agent.name.to_owned(), Some(model), effort, digest_model)
-        }
-        ResolvedTarget::External(entry) => {
-            approver
-                .authorize_external(&entry, requested.as_ref(), &label)
-                .await
-                .map_err(|failure| WorkflowsError::Spawn {
-                    detail: failure.to_string(),
-                })?;
-            (entry.name, None, None, entry.command)
-        }
-    };
+        agent.name,
+        requested.as_ref(),
+        default_model,
+    );
+    let model = approver
+        .authorize_resolved(
+            &configuration,
+            agent,
+            resolved,
+            &label,
+            &state.providers,
+            &state.catalog,
+        )
+        .await
+        .map_err(|failure| WorkflowsError::Spawn {
+            detail: failure.to_string(),
+        })?;
+    let effort = WorkflowsDefaultEffortKey::resolve(&configuration)
+        .or_else(|| configured_effort_override(&configuration, agent.name))
+        .map(ThinkingValue::as_f64);
+    let agent_name = agent.name.to_owned();
+    let digest_model = model.as_str().to_owned();
     let digest = replay::prompt_digest(
-        backend_name.as_str(),
+        BUILTIN_BACKEND,
         &agent_name,
         prompt,
         &digest_model,
@@ -193,7 +169,6 @@ pub(super) async fn prepare_child(
     };
     Ok(Prepared::Spawn(Box::new(SpawnPrepared {
         request: ChildSpawnRequest {
-            backend: backend_name.as_str().to_owned(),
             agent: agent_name,
             task: prompt.to_owned(),
             label: label.clone(),

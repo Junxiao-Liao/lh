@@ -230,7 +230,6 @@ pub enum PendingSessionAction {
         cancel: tokio_util::sync::CancellationToken,
     },
     RunSubtask {
-        backend: String,
         agent: String,
         task: String,
     },

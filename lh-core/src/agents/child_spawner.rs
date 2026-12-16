@@ -12,11 +12,10 @@ use super::store::ChildRunRecord;
 
 #[derive(Clone)]
 pub struct ChildSpawnRequest {
-    pub backend: String,
     pub agent: String,
     pub task: String,
     pub label: String,
-    pub model: Option<ModelReference>,
+    pub model: ModelReference,
     pub effort: Option<f64>,
     pub background: bool,
     pub notify_parent: bool,

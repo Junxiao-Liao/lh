@@ -149,7 +149,6 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 let session = state.tabs.active_id().unwrap_or("").to_owned();
                 return vec![Effect::RunSubtask {
                     session,
-                    backend: found.backend.clone(),
                     agent: found.name.clone(),
                     task: task.to_owned(),
                 }];

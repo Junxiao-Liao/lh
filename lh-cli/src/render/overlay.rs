@@ -514,9 +514,7 @@ pub fn draw_screen(
                 reviewer_model: state.reviewer_model.as_deref(),
                 edit_mode: &state.edit_mode,
                 edit_apply_model: state.edit_apply_model.as_deref(),
-                subagent_runner: &state.subagent_runner,
                 subagent_general_enabled: state.subagent_general_enabled,
-                acp_agents: &state.acp_agents,
                 extensions: &state.extensions,
             };
             let (cursor, screen) = crate::onboarding::draw_onboarding_screen(

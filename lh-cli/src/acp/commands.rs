@@ -282,7 +282,6 @@ async fn execute_command(
                 return usage_failure(name);
             }
             let request = SubtaskRequest {
-                backend: None,
                 agent: agent.trim().to_owned(),
                 task: brief.to_owned(),
                 label: None,

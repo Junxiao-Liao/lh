@@ -122,9 +122,6 @@ impl Fixture {
             "gemini",
             "web_fetch",
             "web_search",
-            "claude",
-            "codex",
-            "agy",
         ];
         let entries = names
             .iter()
@@ -289,9 +286,6 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
         "gemini",
         "web_fetch",
         "web_search",
-        "claude",
-        "codex",
-        "agy",
     ] {
         assert!(
             fixture
@@ -357,7 +351,7 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     pty.write("\x1b[B\r").unwrap();
     let subagents = wait_for(&mut pty, "Configure subagents");
     assert!(subagents.contains("General subagent"), "subagent choices render: {subagents:?}");
-    assert!(subagents.contains("+ Add external ACP agent"), "subagent page offers external-agent creation: {subagents:?}");
+    assert!(!subagents.contains("external ACP"), "subagent page omits external-agent creation: {subagents:?}");
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Setup Checklist");
 
@@ -385,7 +379,6 @@ fn setup_extension_hub_creates_starter_lua_extension_from_form() {
     }
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Add your own extension");
-    pty.write("\x1b[B").unwrap();
     pty.write("\x1b[B").unwrap();
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Create Starter Lua Extension");

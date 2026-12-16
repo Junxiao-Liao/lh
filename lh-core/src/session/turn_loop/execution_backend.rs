@@ -8,7 +8,7 @@ use crate::{
     session_debug_log::SessionDebugLog,
     session_events::EventSink,
     store::SessionDatabase,
-    tools::{Answerer, ApprovalGate, BashExecutor, FileAccess, ProjectGrantStore, Reviewer},
+    tools::{Answerer, BashExecutor, FileAccess, ProjectGrantStore, Reviewer},
 };
 
 use super::engine::ChildContext;
@@ -140,7 +140,6 @@ pub(super) fn build_child_assembly(
     events: &Arc<dyn EventSink>,
     thinking: f64,
     opener: ChildDatabaseOpener,
-    approval: &Arc<ApprovalGate>,
     sandbox: &SandboxHandle,
 ) -> ChildAssembly {
     ChildAssembly {
@@ -157,7 +156,6 @@ pub(super) fn build_child_assembly(
         events: Arc::clone(events),
         thinking,
         opener,
-        parent_gate: Arc::clone(approval),
         sandbox: Arc::clone(&sandbox.0),
     }
 }
@@ -177,7 +175,6 @@ pub(super) fn build_child_assembly(
     events: &Arc<dyn EventSink>,
     thinking: f64,
     opener: ChildDatabaseOpener,
-    approval: &Arc<ApprovalGate>,
     _sandbox: &SandboxHandle,
 ) -> ChildAssembly {
     ChildAssembly {
@@ -194,6 +191,5 @@ pub(super) fn build_child_assembly(
         events: Arc::clone(events),
         thinking,
         opener,
-        parent_gate: Arc::clone(approval),
     }
 }

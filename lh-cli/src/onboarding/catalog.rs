@@ -1,6 +1,6 @@
 use super::steps::OnboardingStep;
 use crate::{
-    config::{AcpAgentSummary, ExtensionSummary},
+    config::ExtensionSummary,
     ui::wrap_line,
 };
 
@@ -14,8 +14,6 @@ pub struct OnboardingStatus<'a> {
     pub edit_mode: &'a str,
     pub edit_apply_model: Option<&'a str>,
     pub subagent_general_enabled: bool,
-    pub subagent_runner: &'a str,
-    pub acp_agents: &'a [AcpAgentSummary],
     pub extensions: &'a [ExtensionSummary],
 }
 
@@ -115,19 +113,15 @@ pub fn ordered_extension_groups(
 ) -> Vec<(&'static str, Vec<&ExtensionSummary>)> {
     let providers: Vec<&ExtensionSummary> = extensions
         .iter()
-        .filter(|ext| ext.provider_id.is_some() && ext.acp_agent.is_none())
+        .filter(|ext| ext.provider_id.is_some())
         .collect();
     let tools: Vec<&ExtensionSummary> = extensions
         .iter()
-        .filter(|ext| ext.provider_id.is_none() && ext.acp_agent.is_none() && !ext.tools.is_empty())
-        .collect();
-    let acp: Vec<&ExtensionSummary> = extensions
-        .iter()
-        .filter(|ext| ext.acp_agent.is_some())
+        .filter(|ext| ext.provider_id.is_none() && !ext.tools.is_empty())
         .collect();
     let other: Vec<&ExtensionSummary> = extensions
         .iter()
-        .filter(|ext| ext.provider_id.is_none() && ext.acp_agent.is_none() && ext.tools.is_empty())
+        .filter(|ext| ext.provider_id.is_none() && ext.tools.is_empty())
         .collect();
     let mut ordered = Vec::new();
     if !providers.is_empty() {
@@ -135,9 +129,6 @@ pub fn ordered_extension_groups(
     }
     if !tools.is_empty() {
         ordered.push((super::strings::EXTENSIONS_TOOLS, tools));
-    }
-    if !acp.is_empty() {
-        ordered.push((super::strings::EXTENSIONS_AGENTS, acp));
     }
     if !other.is_empty() {
         ordered.push((super::strings::EXTENSIONS_OTHER, other));
@@ -155,7 +146,6 @@ pub fn flat_ordered_extensions(extensions: &[ExtensionSummary]) -> Vec<&Extensio
 pub(crate) fn row_lines_for_step(
     step: OnboardingStep,
     provider_count: usize,
-    acp_agents: &[AcpAgentSummary],
     extensions: &[ExtensionSummary],
 ) -> Vec<(usize, usize)> {
     match step {
@@ -164,21 +154,7 @@ pub(crate) fn row_lines_for_step(
             .map(|index| (index, index))
             .collect(),
         OnboardingStep::Editing => (0..edit_modes().len()).map(|index| (index, index)).collect(),
-        OnboardingStep::Subagents => {
-            let has_backend = acp_agents.iter().any(|agent| agent.enabled);
-            let mut rows = vec![(0usize, 0usize)];
-            if has_backend {
-                rows.push((1, 1));
-            }
-            let first_agent_line = if has_backend { 4 } else { 3 };
-            let first_agent_row = if has_backend { 2 } else { 1 };
-            for index in 0..acp_agents.len() {
-                rows.push((first_agent_line + index, first_agent_row + index));
-            }
-            let add_line = first_agent_line + acp_agents.len().max(1);
-            rows.push((add_line, first_agent_row + acp_agents.len()));
-            rows
-        }
+        OnboardingStep::Subagents => vec![(0, 0)],
         OnboardingStep::Extensions => {
             let mut rows = Vec::new();
             let mut line_index = 0usize;

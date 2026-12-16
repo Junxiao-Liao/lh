@@ -230,9 +230,6 @@ impl Fixture {
             "gemini",
             "web_fetch",
             "web_search",
-            "claude",
-            "codex",
-            "agy",
         ];
         let entries = names
             .iter()

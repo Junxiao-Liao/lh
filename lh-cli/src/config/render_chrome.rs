@@ -513,13 +513,6 @@ fn build_callout(
                 tr(super::strings::PROMPT_CONFIRM_REVOKE),
             ));
         }
-        Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
-            return Some((
-                CalloutTone::Warning,
-                None,
-                tr(super::strings::PROMPT_CONFIRM_REMOVE),
-            ));
-        }
         Some(_) => return None,
         None => {}
     }
@@ -580,7 +573,7 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                 ("esc", tr(super::strings::ACTION_BACK)),
             ]
         }
-        Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
+        Some(ConfigEdit::ConfirmRevoke(_)) => {
             vec![
                 ("enter", tr(super::strings::ACTION_CONFIRM)),
                 ("esc", tr(super::strings::ACTION_CANCEL)),
@@ -605,58 +598,41 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                 hints.push(("tab", tr(super::strings::ACTION_CATEGORIES)));
             }
             if let Some(selected) = surface.selected_item() {
-                if let Some(ConfigItemAction::ToggleAcpAgent { enabled, .. }) =
-                    &selected.space_action
-                {
-                    let label = if *enabled {
-                        tr(super::strings::ACTION_DISABLE)
-                    } else {
-                        tr(super::strings::ACTION_ENABLE)
-                    };
-                    hints.push(("space", label));
-                    hints.push(("enter", tr(super::strings::ACTION_DETAILS)));
-                } else {
-                    let enter_label = match &selected.action {
-                        ConfigItemAction::PickModelSlot(_) => {
-                            if selected.inherited {
-                                Some(tr(super::strings::ACTION_OVERRIDE))
-                            } else {
-                                Some(tr(super::strings::ACTION_CHANGE))
-                            }
+                let enter_label = match &selected.action {
+                    ConfigItemAction::PickModelSlot(_) => {
+                        if selected.inherited {
+                            Some(tr(super::strings::ACTION_OVERRIDE))
+                        } else {
+                            Some(tr(super::strings::ACTION_CHANGE))
                         }
-                        ConfigItemAction::ToggleBool { .. }
-                        | ConfigItemAction::ToggleAcpAgent { .. }
-                        | ConfigItemAction::ToggleToolInList { .. } => {
-                            Some(tr(super::strings::ACTION_TOGGLE))
-                        }
-                        ConfigItemAction::OpenPage(_) | ConfigItemAction::OpenExtension(_) => {
-                            Some(tr(super::strings::ACTION_OPEN))
-                        }
-                        ConfigItemAction::RevokeGrant(_) => {
-                            Some(tr(super::strings::ACTION_REVOKE))
-                        }
-                        ConfigItemAction::RemoveExternalAgent { .. } => {
-                            Some(tr(super::strings::ACTION_REMOVE))
-                        }
-                        ConfigItemAction::ConnectProvider
-                        | ConfigItemAction::AddExtension
-                        | ConfigItemAction::ReloadExtensions
-                        | ConfigItemAction::AddCustomKey
-                        | ConfigItemAction::AddModelProtocolOverride => {
-                            Some(tr(super::strings::ACTION_ADD))
-                        }
-                        ConfigItemAction::EditText { .. }
-                        | ConfigItemAction::PickChoice { .. }
-                        | ConfigItemAction::PickModelProtocol { .. } => {
-                            Some(tr(super::strings::ACTION_EDIT))
-                        }
-                        ConfigItemAction::InfoOnly | ConfigItemAction::SectionHeader => None,
-                    };
-                    if let Some(label) = enter_label {
-                        hints.push(("enter", label));
                     }
+                    ConfigItemAction::ToggleBool { .. }
+                    | ConfigItemAction::ToggleToolInList { .. } => {
+                        Some(tr(super::strings::ACTION_TOGGLE))
+                    }
+                    ConfigItemAction::OpenPage(_) | ConfigItemAction::OpenExtension(_) => {
+                        Some(tr(super::strings::ACTION_OPEN))
+                    }
+                    ConfigItemAction::RevokeGrant(_) => {
+                        Some(tr(super::strings::ACTION_REVOKE))
+                    }
+                    ConfigItemAction::ConnectProvider
+                    | ConfigItemAction::AddExtension
+                    | ConfigItemAction::ReloadExtensions
+                    | ConfigItemAction::AddCustomKey
+                    | ConfigItemAction::AddModelProtocolOverride => {
+                        Some(tr(super::strings::ACTION_ADD))
+                    }
+                    ConfigItemAction::EditText { .. }
+                    | ConfigItemAction::PickChoice { .. }
+                    | ConfigItemAction::PickModelProtocol { .. } => {
+                        Some(tr(super::strings::ACTION_EDIT))
+                    }
+                    ConfigItemAction::InfoOnly | ConfigItemAction::SectionHeader => None,
+                };
+                if let Some(label) = enter_label {
+                    hints.push(("enter", label));
                 }
-
                 if selected.reset_key.is_some() {
                     let reset_label =
                         if matches!(selected.action, ConfigItemAction::PickModelSlot(_)) {

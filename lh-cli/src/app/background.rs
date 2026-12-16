@@ -4,7 +4,7 @@ use lh_core::{MessageEntry, WriteScope};
 
 use super::state::{AppState, ConfigOpenTarget, EngineMessage};
 use crate::{
-    config::{self, AcpAgentSummary, ConfigSnapshot, KeyRow},
+    config::{self, ConfigSnapshot, KeyRow},
     engine::now_ms,
     login,
     models::{self, ModelPickerTarget, ModelSlot},
@@ -147,7 +147,6 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
     let base_extensions = handles.loaded_extensions.clone();
     let home = handles.home().to_path_buf();
     let workspace_root = handles.workspace_root().to_path_buf();
-    let external_agents = collect_external_agent_names(&configuration);
     let model_refs: Vec<String> = ModelSlot::ALL
         .iter()
         .filter_map(|slot| configuration.resolved_text(slot.model_key()).map(str::to_owned))
@@ -172,7 +171,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
     tokio::spawn(async move {
         let (fs_result, grants, sandbox_range, model_protocols) = tokio::join!(
             tokio::task::spawn_blocking(move || {
-                let extensions = refresh_extension_summaries(&base_extensions, &configuration);
+                let extensions = base_extensions.clone();
                 let workflows = lh_core::discover_workflows(&home, &workspace_root);
                 (extensions, workflows)
             }),
@@ -189,10 +188,6 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
         );
 
         let (mut extensions, workflows) = fs_result.unwrap_or_default();
-        let acp_agents: Vec<AcpAgentSummary> = extensions
-            .iter()
-            .filter_map(|ext| ext.acp_agent.clone())
-            .collect();
         let (search_tools, fetch_tools) = collect_research_tools(&extensions);
 
         for extension in &mut extensions {
@@ -219,9 +214,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
             grants,
             sandbox_range,
             extensions,
-            acp_agents,
             workflows,
-            external_agents,
             search_tools,
             fetch_tools,
             model_levels,
@@ -248,44 +241,6 @@ async fn load_sandbox_range(
     _active_runner: Option<std::sync::Arc<lh_core::SessionRunner>>,
 ) -> Option<Vec<String>> {
     None
-}
-
-pub fn refresh_extension_summaries(
-    extensions: &[crate::config::ExtensionSummary],
-    configuration: &lh_core::Configuration,
-) -> Vec<crate::config::ExtensionSummary> {
-    extensions
-        .iter()
-        .map(|ext| {
-            let mut updated = ext.clone();
-            if let Some(agent) = &mut updated.acp_agent {
-                let prefix = format!("{}{}.", lh_core::EXTERNAL_PREFIX, agent.name);
-                agent.enabled = !configuration
-                    .resolved_text(&format!("{prefix}enabled"))
-                    .is_some_and(|val| val.trim().eq_ignore_ascii_case("false"));
-                if let Some(cmd) = configuration.resolved_text(&format!("{prefix}command"))
-                    && !cmd.trim().is_empty()
-                {
-                    agent.command = cmd.trim().to_owned();
-                }
-                agent.found_path = crate::config::find_in_path(&agent.command);
-            }
-            updated
-        })
-        .collect()
-}
-
-fn collect_external_agent_names(configuration: &lh_core::Configuration) -> Vec<String> {
-    let mut names = BTreeSet::new();
-    for (key, _, _) in configuration.resolved_under(lh_core::EXTERNAL_PREFIX) {
-        if let Some(rest) = key.strip_prefix(lh_core::EXTERNAL_PREFIX)
-            && let Some((name, _)) = rest.split_once('.')
-            && !name.is_empty()
-        {
-            names.insert(name.to_owned());
-        }
-    }
-    names.into_iter().collect()
 }
 
 fn collect_research_tools(

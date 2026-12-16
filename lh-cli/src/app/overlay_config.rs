@@ -194,10 +194,6 @@ fn finish_config(
             state.push_overlay(Overlay::Config(Box::new(surface)));
             vec![Effect::ResetConfig { key, scope }]
         }
-        ConfigOutcome::ResetMany { keys, scope } => {
-            state.push_overlay(Overlay::Config(Box::new(surface)));
-            vec![Effect::ResetConfigMany { keys, scope }]
-        }
         ConfigOutcome::ResetSlot { slot, scope } => {
             state.push_overlay(Overlay::Config(Box::new(surface)));
             vec![Effect::ResetConfigMany {
@@ -443,11 +439,6 @@ pub(super) fn handle_extension_setup(
         ExtensionSetupOutcome::CreateCustomProvider(spec) => {
             state.push_overlay(Overlay::ExtensionSetup(Box::new(flow)));
             vec![Effect::CreateCustomProvider(spec)]
-        }
-        ExtensionSetupOutcome::WriteExternalAgent { entries, scope } => {
-            let mut effects = close_extension_setup(flow.continuation);
-            effects.push(Effect::WriteSettingMany { entries, scope });
-            effects
         }
         ExtensionSetupOutcome::CreateStarter { spec, scope } => {
             state.push_overlay(Overlay::ExtensionSetup(Box::new(flow)));

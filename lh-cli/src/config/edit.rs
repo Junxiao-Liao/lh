@@ -65,7 +65,6 @@ impl ConfigSurface {
         let action = item.space_action.unwrap_or(item.action);
         match action {
             ConfigItemAction::ToggleBool { .. }
-            | ConfigItemAction::ToggleAcpAgent { .. }
             | ConfigItemAction::ToggleToolInList { .. } => self.execute_action(action),
             _ => ConfigOutcome::None,
         }
@@ -93,11 +92,6 @@ impl ConfigSurface {
             ConfigItemAction::ToggleBool { key, current } => ConfigOutcome::Write {
                 key,
                 value: if current { "false" } else { "true" }.to_owned(),
-                scope: self.target_scope,
-            },
-            ConfigItemAction::ToggleAcpAgent { name, enabled } => ConfigOutcome::Write {
-                key: format!("subagents.external.{name}.enabled"),
-                value: if enabled { "false" } else { "true" }.to_owned(),
                 scope: self.target_scope,
             },
             ConfigItemAction::PickChoice {
@@ -178,10 +172,6 @@ impl ConfigSurface {
             }
             ConfigItemAction::AddExtension => ConfigOutcome::OpenExtensionSetup,
             ConfigItemAction::ReloadExtensions => ConfigOutcome::ReloadExtensions,
-            ConfigItemAction::RemoveExternalAgent { name } => {
-                self.edit = Some(ConfigEdit::ConfirmRemoveExternal { name });
-                ConfigOutcome::None
-            }
             ConfigItemAction::RevokeGrant(entry) => {
                 self.edit = Some(ConfigEdit::ConfirmRevoke(entry));
                 ConfigOutcome::None
@@ -305,9 +295,7 @@ impl ConfigSurface {
                     Some(&picker.search_editor)
                 }
             }
-            Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
-                None
-            }
+            Some(ConfigEdit::ConfirmRevoke(_)) => None,
             None => None,
         }
     }
@@ -326,9 +314,7 @@ impl ConfigSurface {
                     Some(&mut picker.search_editor)
                 }
             }
-            Some(ConfigEdit::ConfirmRevoke(_)) | Some(ConfigEdit::ConfirmRemoveExternal { .. }) => {
-                None
-            }
+            Some(ConfigEdit::ConfirmRevoke(_)) => None,
             None => None,
         }
     }
@@ -447,16 +433,6 @@ impl ConfigSurface {
                 }
             }
             Some(ConfigEdit::ConfirmRevoke(entry)) => ConfigOutcome::Revoke(entry),
-            Some(ConfigEdit::ConfirmRemoveExternal { name }) => ConfigOutcome::ResetMany {
-                keys: vec![
-                    format!("subagents.external.{name}.enabled"),
-                    format!("subagents.external.{name}.command"),
-                    format!("subagents.external.{name}.args"),
-                    format!("subagents.external.{name}.env"),
-                    format!("subagents.external.{name}.description"),
-                ],
-                scope: self.target_scope,
-            },
             None => ConfigOutcome::None,
         }
     }
