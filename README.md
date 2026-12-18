@@ -1,14 +1,14 @@
 # lh
 
-`lh` is a lightweight harness.
+`lh` is a lightweight harness — a fast [Rust](https://www.rust-lang.org/) terminal agent with project-local `.agents/` storage, [Lua](https://www.lua.org/) extensions, an optional Linux microVM sandbox, and native [ACP](https://agentclientprotocol.com/) server mode.
 
 ## Core specialties
 
-- **Prefer project level storage**: `.agents/`
-- **Optional Linux [microsandbox](https://github.com/microsandbox/microsandbox)**
-- **[ACP](https://agentclientprotocol.com/) server mode**
-- **[Rust](https://www.rust-lang.org/)**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/) ([Toasty](https://github.com/tokio-rs/toasty)), 
-- **Extension system**: including providers, fetch/search are through [Lua](https://www.lua.org/) ([mlua](https://github.com/mlua-rs/mlua))  extensions
+- **Project-first storage (`.agents/`)**: sessions, project memory, skills, and project-scoped extensions stay inside your workspace instead of scattering global state
+- **Everything-is-an-extension ([Lua](https://www.lua.org/) / [mlua](https://github.com/mlua-rs/mlua))**: model providers (Anthropic, OpenAI, Gemini, OpenRouter, or custom), web fetch, and web search are inspectable, overrideable Lua extensions that hot-reload with `/reload`
+- **Optional Linux microVM sandbox**: isolate shell commands inside a [microsandbox](https://github.com/microsandbox/microsandbox) microVM (`bundled` build) with `.agents/` read-only, no host credentials, and mediated egress
+- **[ACP](https://agentclientprotocol.com/) server mode**: serve Agent Client Protocol (v1 and v2) over stdio via `lh acp` so editors and multi-harness clients can drive `lh`
+- **Built in [Rust](https://www.rust-lang.org/)**: [Ratatui](https://ratatui.rs/) TUI + [Turso](https://turso.tech/) embedded SQLite ([Toasty](https://github.com/tokio-rs/toasty)) with branching history (`/tree`), built-in subagents (`/subtask`), Lua workflows (`/dynamic-workflow`), and deep research (`/research`)
 
 ## Install
 
@@ -18,7 +18,7 @@ POSIX:
 curl -fsSL https://github.com/Junxiao-Liao/lh/releases/latest/download/install.sh | sh
 ```
 
-Windows (Powershell 7+):
+Windows (PowerShell 7+):
 
 ```powershell
 irm https://github.com/Junxiao-Liao/lh/releases/latest/download/install.ps1 | iex
@@ -39,7 +39,7 @@ lh uninstall
 | `/logout` | Remove a stored credential |
 | `/model` | Search and select the session model |
 | `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
-| `/config` | Browse nine grouped settings pages with conditional model slots, global/per-model wire protocol overrides, project/global scope and extension controls |
+| `/config` | Browse grouped settings pages (model slots, global/per-model wire protocol overrides, project/global scope, extensions) |
 | `/setup` | Review the setup checklist and focused pages for Provider, Model & Effort, Permissions, Editing, Subagents, and Extensions |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id |
@@ -55,10 +55,9 @@ lh uninstall
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, skills, and extension config keys live |
-| `/skills` | Browse project, user and built-in skills and prefill an invocation with Enter |
-| `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt; use Tab in slash completion to prefill the command |
+| `/skills` | Browse project, user, and built-in skills and prefill an invocation with Enter |
+| `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
 | `/help` | Show commands and keybindings |
-
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files.
 
