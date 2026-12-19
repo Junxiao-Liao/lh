@@ -217,9 +217,7 @@ impl ResponsesStreamDecoder {
             .get("output_index")
             .and_then(Value::as_u64)
             .filter(|index| self.reasoning_slots.contains_key(index))
-            .or_else(|| {
-                item_id.and_then(|id| self.reasoning_item_slots.get(id).copied())
-            });
+            .or_else(|| item_id.and_then(|id| self.reasoning_item_slots.get(id).copied()));
         let removed = key.and_then(|slot_key| self.reasoning_slots.remove(&slot_key));
         if let Some(id) = item_id {
             self.reasoning_item_slots.remove(id);
@@ -287,7 +285,8 @@ impl ResponsesStreamDecoder {
                         .is_some_and(|streamed| streamed.emitted_thinking);
                     if let Some(block) = build_reasoning_block(self.format_name, item, slot) {
                         if !emitted_before
-                            && let Some(text) = block.text.as_deref().filter(|text| !text.is_empty())
+                            && let Some(text) =
+                                block.text.as_deref().filter(|text| !text.is_empty())
                         {
                             events(ModelStreamEvent::ThinkingDelta(text.to_owned()));
                         }
@@ -394,8 +393,7 @@ impl StreamDecoder for ResponsesStreamDecoder {
                             .get("call_id")
                             .and_then(Value::as_str)
                             .map(str::to_owned);
-                        let tool_name =
-                            item.get("name").and_then(Value::as_str).map(str::to_owned);
+                        let tool_name = item.get("name").and_then(Value::as_str).map(str::to_owned);
                         let arguments = item
                             .get("arguments")
                             .and_then(Value::as_str)

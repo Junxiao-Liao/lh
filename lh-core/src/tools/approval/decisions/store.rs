@@ -7,10 +7,7 @@ use super::{
 use crate::{
     entry_tree::EntryTree,
     store::{SessionDatabase, TimestampMs, failure},
-    tools::approval::{
-        error::ApprovalError,
-        strings::OPERATION_RECORD_APPROVAL_DECISION,
-    },
+    tools::approval::{error::ApprovalError, strings::OPERATION_RECORD_APPROVAL_DECISION},
 };
 
 #[derive(Clone)]

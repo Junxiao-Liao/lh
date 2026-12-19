@@ -7,9 +7,15 @@ use super::strings::STUDY_PROMPT;
 pub enum StudyPhase {
     #[default]
     Idle,
-    Checking { session: String },
-    Offering { session: String },
-    Learning { session: String },
+    Checking {
+        session: String,
+    },
+    Offering {
+        session: String,
+    },
+    Learning {
+        session: String,
+    },
 }
 
 pub fn study_required(target: ApprovalMode, present: bool, auto_study: AutoStudy) -> bool {

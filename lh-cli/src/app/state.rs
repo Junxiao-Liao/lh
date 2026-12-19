@@ -318,8 +318,7 @@ impl AppState {
             }) if !view.is_editing_text() => *opened_at_ms,
             _ => return None,
         };
-        is_approval_in_grace(opened_at_ms, now_ms)
-            .then(|| approval_grace_deadline_ms(opened_at_ms))
+        is_approval_in_grace(opened_at_ms, now_ms).then(|| approval_grace_deadline_ms(opened_at_ms))
     }
 
     pub fn active_session(&self) -> Option<&SessionState> {

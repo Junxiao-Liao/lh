@@ -56,10 +56,7 @@ pub fn wrap_spans(spans: &[Span<'static>], width: usize) -> Vec<Vec<Span<'static
                         lines.push(collect_styled_chars(&current[..space]));
                         let remainder = current[space + 1..].to_vec();
                         current = remainder;
-                        current_width = current
-                            .iter()
-                            .map(|(ch, _)| char_display_width(*ch))
-                            .sum();
+                        current_width = current.iter().map(|(ch, _)| char_display_width(*ch)).sum();
                         last_space = current.iter().rposition(|(ch, _)| *ch == ' ');
                         while current_width + char_w > width && !current.is_empty() {
                             lines.push(collect_styled_chars(&current));

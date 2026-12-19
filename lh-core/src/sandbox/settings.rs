@@ -138,11 +138,7 @@ impl AccessRange {
         if self.open_network {
             return format!("ws+{}p net:open", self.host_paths.len());
         }
-        format!(
-            "ws+{}p net+{}h",
-            self.host_paths.len(),
-            self.egress.len()
-        )
+        format!("ws+{}p net+{}h", self.host_paths.len(), self.egress.len())
     }
 
     pub fn full_lines(&self) -> Vec<String> {

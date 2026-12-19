@@ -83,7 +83,11 @@ impl fmt::Display for ProjectMemoryError {
             Self::InvalidEntry { path, reason } => write!(
                 f,
                 "{}",
-                t!(ERROR_INVALID_ENTRY, path = path.as_str(), reason = reason.as_str())
+                t!(
+                    ERROR_INVALID_ENTRY,
+                    path = path.as_str(),
+                    reason = reason.as_str()
+                )
             ),
             Self::TooLarge { path } => write!(f, "{}", t!(ERROR_TOO_LARGE, path = path.as_str())),
             Self::IndexFailed { entry_path, source } => write!(

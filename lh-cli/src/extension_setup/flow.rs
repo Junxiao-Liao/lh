@@ -76,8 +76,9 @@ impl ExtensionSetupFlow {
     pub fn active_form_dialog(&mut self) -> Option<&mut FormDialog> {
         match &mut self.stage {
             ExtensionSetupStage::CustomProvider(form) => Some(&mut form.dialog),
-            ExtensionSetupStage::StarterLua(dialog)
-            | ExtensionSetupStage::Install(dialog) => Some(dialog.as_mut()),
+            ExtensionSetupStage::StarterLua(dialog) | ExtensionSetupStage::Install(dialog) => {
+                Some(dialog.as_mut())
+            }
             ExtensionSetupStage::Menu => None,
         }
     }
@@ -85,8 +86,9 @@ impl ExtensionSetupFlow {
     pub fn form_dialog(&self) -> Option<&FormDialog> {
         match &self.stage {
             ExtensionSetupStage::CustomProvider(form) => Some(&form.dialog),
-            ExtensionSetupStage::StarterLua(dialog)
-            | ExtensionSetupStage::Install(dialog) => Some(dialog.as_ref()),
+            ExtensionSetupStage::StarterLua(dialog) | ExtensionSetupStage::Install(dialog) => {
+                Some(dialog.as_ref())
+            }
             ExtensionSetupStage::Menu => None,
         }
     }
@@ -168,24 +170,43 @@ fn scope_choice(values: &FormValues) -> InstallScope {
 }
 
 fn starter_dialog() -> FormDialog {
-    let kind_options = [("tool".to_owned(), "tool".to_owned()), ("command".to_owned(), "command".to_owned()), ("hook".to_owned(), "hook".to_owned())];
-    let scope_options = [("user".to_owned(), "user".to_owned()), ("project".to_owned(), "project".to_owned())];
+    let kind_options = [
+        ("tool".to_owned(), "tool".to_owned()),
+        ("command".to_owned(), "command".to_owned()),
+        ("hook".to_owned(), "hook".to_owned()),
+    ];
+    let scope_options = [
+        ("user".to_owned(), "user".to_owned()),
+        ("project".to_owned(), "project".to_owned()),
+    ];
     let fields = vec![
         FormFieldSpec::text("name", &rust_i18n::t!(strings::FIELD_NAME), true),
-        FormFieldSpec::choice_with_labels("kind", &rust_i18n::t!(strings::FIELD_KIND), &kind_options)
-            .with_default("tool"),
+        FormFieldSpec::choice_with_labels(
+            "kind",
+            &rust_i18n::t!(strings::FIELD_KIND),
+            &kind_options,
+        )
+        .with_default("tool"),
         FormFieldSpec::text("version", &rust_i18n::t!(strings::FIELD_VERSION), false)
             .with_default("0.1.0")
             .with_placeholder("0.1.0"),
-        FormFieldSpec::text("description", &rust_i18n::t!(strings::FIELD_DESCRIPTION), false)
-            .with_placeholder("Custom lh extension"),
+        FormFieldSpec::text(
+            "description",
+            &rust_i18n::t!(strings::FIELD_DESCRIPTION),
+            false,
+        )
+        .with_placeholder("Custom lh extension"),
         FormFieldSpec::multi_toggle(
             "primitives",
             &rust_i18n::t!(strings::FIELD_PRIMITIVES),
             &["exec", "fetch", "read-file", "write-file", "log", "time"],
         ),
-        FormFieldSpec::choice_with_labels("scope", &rust_i18n::t!(strings::FIELD_SCOPE), &scope_options)
-            .with_default("user"),
+        FormFieldSpec::choice_with_labels(
+            "scope",
+            &rust_i18n::t!(strings::FIELD_SCOPE),
+            &scope_options,
+        )
+        .with_default("user"),
     ];
     FormDialog::new(FormSpec::new(
         &rust_i18n::t!(strings::STARTER_TITLE),
@@ -199,7 +220,11 @@ fn starter_outcome(values: &FormValues) -> ExtensionSetupOutcome {
     spec.kind = values.choice("kind").unwrap_or("tool").to_owned();
     spec.version = text(values, "version");
     spec.description = text(values, "description");
-    spec.primitives = values.enabled_options("primitives").iter().map(|item| (*item).to_owned()).collect();
+    spec.primitives = values
+        .enabled_options("primitives")
+        .iter()
+        .map(|item| (*item).to_owned())
+        .collect();
     ExtensionSetupOutcome::CreateStarter {
         spec,
         scope: scope_choice(values),
@@ -207,12 +232,19 @@ fn starter_outcome(values: &FormValues) -> ExtensionSetupOutcome {
 }
 
 fn install_dialog() -> FormDialog {
-    let scope_options = [("user".to_owned(), "user".to_owned()), ("project".to_owned(), "project".to_owned())];
+    let scope_options = [
+        ("user".to_owned(), "user".to_owned()),
+        ("project".to_owned(), "project".to_owned()),
+    ];
     let fields = vec![
         FormFieldSpec::text("source", &rust_i18n::t!(strings::FIELD_SOURCE), true)
             .with_placeholder("git:https://github.com/user/repo or ./local-dir"),
-        FormFieldSpec::choice_with_labels("scope", &rust_i18n::t!(strings::FIELD_SCOPE), &scope_options)
-            .with_default("user"),
+        FormFieldSpec::choice_with_labels(
+            "scope",
+            &rust_i18n::t!(strings::FIELD_SCOPE),
+            &scope_options,
+        )
+        .with_default("user"),
     ];
     FormDialog::new(
         FormSpec::new(

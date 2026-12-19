@@ -15,11 +15,19 @@ pub fn answered(call: &ToolCall, answer: String) -> ToolResult {
 }
 
 pub fn declined(call: &ToolCall) -> ToolResult {
-    build(call, ExecutionOutcome::Rejected, t!(ASK_DECLINED).to_string())
+    build(
+        call,
+        ExecutionOutcome::Rejected,
+        t!(ASK_DECLINED).to_string(),
+    )
 }
 
 pub fn cancelled(call: &ToolCall) -> ToolResult {
-    build(call, ExecutionOutcome::Rejected, t!(ASK_CANCELLED).to_string())
+    build(
+        call,
+        ExecutionOutcome::Rejected,
+        t!(ASK_CANCELLED).to_string(),
+    )
 }
 
 pub fn rejected(call: &ToolCall, message: String) -> ToolResult {

@@ -30,7 +30,13 @@ pub fn bound_diagnostic(input: &str, max_chars: usize) -> String {
     let scrubbed = scrub_secrets(input);
     let normalized: String = scrubbed
         .chars()
-        .map(|character| if character.is_control() { ' ' } else { character })
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
         .collect();
     let trimmed = normalized.trim();
     if max_chars == 0 {
@@ -229,8 +235,7 @@ fn is_key_boundary(full: &str, index: usize) -> bool {
 }
 
 fn is_token_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric()
-        || matches!(byte, b'.' | b'_' | b'~' | b'+' | b'/' | b'-' | b'=')
+    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'~' | b'+' | b'/' | b'-' | b'=')
 }
 
 fn starts_with_ascii_ignore_case(haystack: &str, needle: &str) -> bool {

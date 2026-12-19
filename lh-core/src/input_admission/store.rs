@@ -1,4 +1,10 @@
-use std::num::NonZeroU16;
+use std::{
+    num::NonZeroU16,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use rust_i18n::t;
 
@@ -10,6 +16,8 @@ use super::{
     },
     types::{AdmissionSeq, ClaimedInput, DurableInput, InputState},
 };
+use tokio::sync::Mutex;
+
 use crate::{
     entry_tree::{EntryKind, append_in_tx},
     store::{SessionDatabase, TimestampMs, ensure_payload, failure},
@@ -18,12 +26,39 @@ use crate::{
 #[derive(Clone)]
 pub struct InputAdmission {
     database: SessionDatabase,
+    control: Arc<InputAdmissionControl>,
+}
+
+struct InputAdmissionControl {
+    gate: Mutex<()>,
+    active: AtomicBool,
+}
+
+pub(crate) struct InputAdmissionActivity {
+    control: Arc<InputAdmissionControl>,
+}
+
+impl Drop for InputAdmissionActivity {
+    fn drop(&mut self) {
+        self.control.active.store(false, Ordering::SeqCst);
+    }
 }
 
 impl InputAdmission {
     pub fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
+            control: Arc::new(InputAdmissionControl {
+                gate: Mutex::new(()),
+                active: AtomicBool::new(false),
+            }),
+        }
+    }
+
+    pub(crate) fn activate(&self) -> InputAdmissionActivity {
+        self.control.active.store(true, Ordering::SeqCst);
+        InputAdmissionActivity {
+            control: Arc::clone(&self.control),
         }
     }
 
@@ -33,6 +68,28 @@ impl InputAdmission {
         now: TimestampMs,
     ) -> Result<DurableInput, InputAdmissionError> {
         ensure_payload(payload)?;
+        let _gate = self.control.gate.lock().await;
+        self.admit_unlocked(payload, now).await
+    }
+
+    pub async fn admit_if_active(
+        &self,
+        payload: &str,
+        now: TimestampMs,
+    ) -> Result<Option<DurableInput>, InputAdmissionError> {
+        ensure_payload(payload)?;
+        let _gate = self.control.gate.lock().await;
+        if !self.control.active.load(Ordering::SeqCst) {
+            return Ok(None);
+        }
+        self.admit_unlocked(payload, now).await.map(Some)
+    }
+
+    async fn admit_unlocked(
+        &self,
+        payload: &str,
+        now: TimestampMs,
+    ) -> Result<DurableInput, InputAdmissionError> {
         let mut db = self.database.db();
         admit(&mut db, payload, now)
             .await
@@ -57,6 +114,26 @@ impl InputAdmission {
     }
 
     pub async fn claim_pending_inputs(
+        &self,
+        now: TimestampMs,
+    ) -> Result<Vec<ClaimedInput>, InputAdmissionError> {
+        let _gate = self.control.gate.lock().await;
+        self.claim_pending_inputs_unlocked(now).await
+    }
+
+    pub(crate) async fn claim_pending_inputs_draining(
+        &self,
+        now: TimestampMs,
+    ) -> Result<Vec<ClaimedInput>, InputAdmissionError> {
+        let _gate = self.control.gate.lock().await;
+        let claimed = self.claim_pending_inputs_unlocked(now).await?;
+        if claimed.is_empty() {
+            self.control.active.store(false, Ordering::SeqCst);
+        }
+        Ok(claimed)
+    }
+
+    async fn claim_pending_inputs_unlocked(
         &self,
         now: TimestampMs,
     ) -> Result<Vec<ClaimedInput>, InputAdmissionError> {

@@ -9,7 +9,9 @@ use crate::{
         validate_extension_name,
     },
     project_state::write_atomic,
-    tools::{Action, Decision, ExecutionLocation, PathReadAction, PathWriteAction, ToolCallContext},
+    tools::{
+        Action, Decision, ExecutionLocation, PathReadAction, PathWriteAction, ToolCallContext,
+    },
 };
 
 const MAX_VM_EXTENSION_FILE_BYTES: u64 = 1024 * 1024;
@@ -135,7 +137,9 @@ fn resolve_confined_file(root: &Path, relative_file: &str) -> Result<PathBuf, St
             )
         })
     {
-        return Err(format!("file path {trimmed} escapes the extension directory"));
+        return Err(format!(
+            "file path {trimmed} escapes the extension directory"
+        ));
     }
     let target = root.join(relative);
     let mut current = root.to_path_buf();

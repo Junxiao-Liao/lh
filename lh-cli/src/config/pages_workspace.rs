@@ -89,10 +89,7 @@ pub(super) fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigIte
     items
 }
 
-pub fn build_extension_items(
-    ext: &ExtensionSummary,
-    snapshot: &ConfigSnapshot,
-) -> Vec<ConfigItem> {
+pub fn build_extension_items(ext: &ExtensionSummary, snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mut items = vec![section_header(&tr(super::strings::SECTION_DETAILS))];
     let desc = ext
         .description
@@ -263,11 +260,7 @@ fn action_item(label: &str, description: &str, action: ConfigItemAction) -> Conf
 }
 
 fn extension_row(ext: &ExtensionSummary) -> ConfigItem {
-    let value = ext
-        .description
-        .as_deref()
-        .unwrap_or("extension")
-        .to_owned();
+    let value = ext.description.as_deref().unwrap_or("extension").to_owned();
     ConfigItem {
         label: ext.name.clone(),
         value: value.clone(),
@@ -277,7 +270,10 @@ fn extension_row(ext: &ExtensionSummary) -> ConfigItem {
         meta: Some(ext.source_label.clone()),
         warning: false,
         description: if value.is_empty() {
-            tr_replace(super::strings::DESC_OPEN_EXTENSION, &[("{name}", &ext.name)])
+            tr_replace(
+                super::strings::DESC_OPEN_EXTENSION,
+                &[("{name}", &ext.name)],
+            )
         } else {
             value
         },

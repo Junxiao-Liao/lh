@@ -10,12 +10,7 @@ use mlua::{Function, Lua, Thread, Value, thread::ThreadStatus};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    agents::SpawnApprover,
-    entry_tree::EntryOrdinal,
-    lua::from_lua,
-    store::TimestampMs,
-};
+use crate::{agents::SpawnApprover, entry_tree::EntryOrdinal, lua::from_lua, store::TimestampMs};
 
 use super::{
     child_execute::{ChildOutcome, execute_child},
@@ -41,7 +36,10 @@ enum TaskSlot {
 #[derive(Clone, Copy)]
 enum TaskOwner {
     Root(usize),
-    Barrier { barrier_id: usize, slot_index: usize },
+    Barrier {
+        barrier_id: usize,
+        slot_index: usize,
+    },
 }
 
 struct TaskEntry {
@@ -139,16 +137,19 @@ pub async fn drive_threads(
                 }
             };
             let (status, yielded) = {
-                let thread = tasks[task_id].thread.as_ref().ok_or_else(|| {
-                    WorkflowsError::Script {
-                        detail: "scheduled thread missing".to_owned(),
-                    }
-                })?;
-                let yielded: Value = thread
-                    .resume(mlua::MultiValue::from_vec(args))
-                    .map_err(|error| WorkflowsError::Script {
-                        detail: error.to_string(),
-                    })?;
+                let thread =
+                    tasks[task_id]
+                        .thread
+                        .as_ref()
+                        .ok_or_else(|| WorkflowsError::Script {
+                            detail: "scheduled thread missing".to_owned(),
+                        })?;
+                let yielded: Value =
+                    thread
+                        .resume(mlua::MultiValue::from_vec(args))
+                        .map_err(|error| WorkflowsError::Script {
+                            detail: error.to_string(),
+                        })?;
                 (thread.status(), yielded)
             };
             match status {
@@ -185,18 +186,24 @@ pub async fn drive_threads(
                     let request = yielded.as_table().ok_or_else(|| WorkflowsError::Script {
                         detail: "a yielded request must be a table".to_owned(),
                     })?;
-                    let kind: String = request.get("kind").map_err(|error| WorkflowsError::Script {
-                        detail: error.to_string(),
-                    })?;
+                    let kind: String =
+                        request
+                            .get("kind")
+                            .map_err(|error| WorkflowsError::Script {
+                                detail: error.to_string(),
+                            })?;
                     match kind.as_str() {
                         "agent" => {
                             let options: Value =
-                                request.get("options").map_err(|error| WorkflowsError::Script {
+                                request
+                                    .get("options")
+                                    .map_err(|error| WorkflowsError::Script {
+                                        detail: error.to_string(),
+                                    })?;
+                            let options =
+                                from_lua(options).map_err(|error| WorkflowsError::Script {
                                     detail: error.to_string(),
                                 })?;
-                            let options = from_lua(options).map_err(|error| WorkflowsError::Script {
-                                detail: error.to_string(),
-                            })?;
                             match prepare_child(state, approver, &options, call_entry, now).await? {
                                 Prepared::Replayed { report, value } => {
                                     let value = report_value(lua, &report, value.as_ref())
@@ -220,9 +227,11 @@ pub async fn drive_threads(
                         }
                         "parallel" => {
                             let thunks: mlua::Table =
-                                request.get("thunks").map_err(|error| WorkflowsError::Script {
-                                    detail: error.to_string(),
-                                })?;
+                                request
+                                    .get("thunks")
+                                    .map_err(|error| WorkflowsError::Script {
+                                        detail: error.to_string(),
+                                    })?;
                             let mut children = Vec::new();
                             for thunk in thunks.sequence_values::<Function>() {
                                 let thunk = thunk.map_err(|error| WorkflowsError::Script {
@@ -246,13 +255,17 @@ pub async fn drive_threads(
                         }
                         "pipeline" => {
                             let items: mlua::Table =
-                                request.get("items").map_err(|error| WorkflowsError::Script {
-                                    detail: error.to_string(),
-                                })?;
+                                request
+                                    .get("items")
+                                    .map_err(|error| WorkflowsError::Script {
+                                        detail: error.to_string(),
+                                    })?;
                             let stages: mlua::Table =
-                                request.get("stages").map_err(|error| WorkflowsError::Script {
-                                    detail: error.to_string(),
-                                })?;
+                                request
+                                    .get("stages")
+                                    .map_err(|error| WorkflowsError::Script {
+                                        detail: error.to_string(),
+                                    })?;
                             let wrapper = match &pipeline_wrapper {
                                 Some(func) => func.clone(),
                                 None => {
@@ -271,11 +284,12 @@ pub async fn drive_threads(
                                 let item = item.map_err(|error| WorkflowsError::Script {
                                     detail: error.to_string(),
                                 })?;
-                                let thread = lua.create_thread(wrapper.clone()).map_err(
-                                    |error| WorkflowsError::Script {
-                                        detail: error.to_string(),
-                                    },
-                                )?;
+                                let thread =
+                                    lua.create_thread(wrapper.clone()).map_err(|error| {
+                                        WorkflowsError::Script {
+                                            detail: error.to_string(),
+                                        }
+                                    })?;
                                 children.push((
                                     thread,
                                     vec![

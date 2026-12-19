@@ -72,17 +72,15 @@ pub(super) async fn prepare_child(
         .filter(|label| !label.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| prompt.chars().take(100).collect());
-    let requested = match options.get("model").filter(|value| !value.is_null()) {
-        Some(value) => Some(
-            value
-                .as_str()
-                .and_then(ModelReference::parse)
-                .ok_or_else(|| WorkflowsError::Script {
+    let requested =
+        match options.get("model").filter(|value| !value.is_null()) {
+            Some(value) => Some(value.as_str().and_then(ModelReference::parse).ok_or_else(
+                || WorkflowsError::Script {
                     detail: "model must be a provider/model reference".to_owned(),
-                })?,
-        ),
-        None => None,
-    };
+                },
+            )?),
+            None => None,
+        };
     let schema = options
         .get("schema")
         .filter(|value| value.is_object())
@@ -149,11 +147,7 @@ pub(super) async fn prepare_child(
             name: state.run_name.clone(),
             child_count,
         });
-        match approver
-            .approver
-            .authorize(&action, call_entry, now)
-            .await
-        {
+        match approver.approver.authorize(&action, call_entry, now).await {
             Decision::Allowed { .. } => state.lock().fanout_approved = true,
             Decision::Denied { reason } => {
                 return Err(WorkflowsError::FanoutDenied { reason });

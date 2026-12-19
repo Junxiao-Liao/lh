@@ -142,9 +142,17 @@ impl DeclaredProvider {
         let wire_model = match raw_model.strip_prefix(&prefix) {
             Some(stripped) if !stripped.is_empty() => {
                 let raw_matches = entries.iter().any(|entry| entry.id == raw_model)
-                    || self.declaration.models.iter().any(|entry| entry.id == raw_model);
+                    || self
+                        .declaration
+                        .models
+                        .iter()
+                        .any(|entry| entry.id == raw_model);
                 let stripped_matches = entries.iter().any(|entry| entry.id == stripped)
-                    || self.declaration.models.iter().any(|entry| entry.id == stripped);
+                    || self
+                        .declaration
+                        .models
+                        .iter()
+                        .any(|entry| entry.id == stripped);
                 if raw_matches && !stripped_matches {
                     raw_model.to_owned()
                 } else {
@@ -162,9 +170,7 @@ impl DeclaredProvider {
                     .iter()
                     .find(|entry| entry.id == wire_model)
             });
-        let capabilities = entry
-            .map(|entry| entry.capabilities())
-            .unwrap_or_default();
+        let capabilities = entry.map(|entry| entry.capabilities()).unwrap_or_default();
         let format = entry.and_then(|entry| entry.format.clone());
         Ok((wire_model, capabilities, format))
     }
@@ -372,10 +378,9 @@ pub fn auth_headers_for_format(
                 _ => (None, None),
             };
             let (name, value) = match (custom_header, custom_prefix) {
-                (Some(header), Some(prefix)) => (
-                    header.to_owned(),
-                    format!("{prefix}{}", api_key.expose()),
-                ),
+                (Some(header), Some(prefix)) => {
+                    (header.to_owned(), format!("{prefix}{}", api_key.expose()))
+                }
                 (Some(header), None) => (header.to_owned(), api_key.expose().to_owned()),
                 (None, Some(prefix)) => {
                     let default_header = default_auth_header(format_name);

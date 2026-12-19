@@ -666,7 +666,9 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
                             .map(|locations| {
                                 locations
                                     .iter()
-                                    .filter_map(|location| location["path"].as_str().map(str::to_owned))
+                                    .filter_map(|location| {
+                                        location["path"].as_str().map(str::to_owned)
+                                    })
                                     .collect()
                             })
                             .unwrap_or_default(),
@@ -1154,7 +1156,11 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
                 Some("tool_call"),
                 "write permission uses tool_call subject: {msg}"
             );
-            assert_eq!(tool_call["kind"].as_str(), Some("edit"), "spec kind on v2 write permission: {msg}");
+            assert_eq!(
+                tool_call["kind"].as_str(),
+                Some("edit"),
+                "spec kind on v2 write permission: {msg}"
+            );
             assert!(
                 tool_call["locations"]
                     .as_array()
@@ -1552,8 +1558,8 @@ async fn acp_without_provider_credentials_omits_default_model_choice() {
         .arg("acp")
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
-        .env_remove("OPENROUTER_API_KEY")
-        .env_remove("OPENAI_API_KEY")
+        .env("OPENROUTER_API_KEY", "   ")
+        .env("OPENAI_API_KEY", "\t")
         .env_remove("ANTHROPIC_API_KEY")
         .env_remove("GEMINI_API_KEY")
         .stdin(Stdio::piped())
@@ -1720,6 +1726,100 @@ async fn acp_advertised_models_round_trip_and_current_model_set_is_idempotent() 
         "v1 current-model set is a clean no-op: {idempotent_v1:?}"
     );
     let _ = v1.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_model_selection_survives_close_resume_and_load() {
+    let fixture = AcpFixture::new("model-persistence");
+    let server = MockLlmServer::start(Vec::new(), "ALLOW");
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    initialize_v2(&mut client).await;
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let switched = client
+        .call(
+            "session/set_config_option",
+            json!({
+                "sessionId": session_id,
+                "configId": "model",
+                "type": "id",
+                "value": "mock/m2"
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        switched.get("error").is_none(),
+        "initial model switch succeeds: {switched:?}"
+    );
+    client
+        .call(
+            "session/close",
+            json!({ "sessionId": session_id }),
+            |_, _| json!({}),
+        )
+        .await;
+    let _ = client.child.kill().await;
+    let _ = client.child.wait().await;
+
+    let mut resumed = AcpClient::spawn(&fixture).await;
+    initialize_v2(&mut resumed).await;
+    let resumed_response = resumed
+        .call(
+            "session/resume",
+            json!({ "sessionId": session_id, "cwd": fixture.root }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        resumed_response.get("error").is_none(),
+        "v2 resume succeeds: {resumed_response:?}"
+    );
+    let options = config_options_json(&resumed_response);
+    let model = find_config_option(&options, "model").unwrap();
+    assert_eq!(model["currentValue"], "mock/m2");
+    resumed
+        .call(
+            "session/close",
+            json!({ "sessionId": session_id }),
+            |_, _| json!({}),
+        )
+        .await;
+    let _ = resumed.child.kill().await;
+    let _ = resumed.child.wait().await;
+
+    let mut loaded = AcpClient::spawn(&fixture).await;
+    loaded
+        .call(
+            "initialize",
+            json!({ "protocolVersion": 1, "clientCapabilities": {} }),
+            |_, _| json!({}),
+        )
+        .await;
+    let loaded_response = loaded
+        .call(
+            "session/load",
+            json!({ "sessionId": session_id, "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        loaded_response.get("error").is_none(),
+        "v1 load succeeds: {loaded_response:?}"
+    );
+    let options = config_options_json(&loaded_response);
+    let model = find_config_option(&options, "model").unwrap();
+    assert_eq!(model["currentValue"], "mock/m2");
+    let _ = loaded.child.kill().await;
 }
 
 #[tokio::test]
@@ -2080,12 +2180,16 @@ async fn acp_v2_model_switch_dynamically_updates_thought_levels() {
             |_, _| json!({}),
         )
         .await;
+    let update = client
+        .wait_for_update(
+            |update| update["params"]["update"]["sessionUpdate"] == "config_option_update",
+            |_, _| json!({}),
+        )
+        .await;
+    let update_options = update_config_options_json(&update);
     assert!(
-        client.updates.iter().any(|update| {
-            update["params"]["update"]["sessionUpdate"] == "config_option_update"
-        }),
-        "config option update is observed before the set response: {:?}",
-        client.updates
+        find_config_option(&update_options, "thought_level").is_none(),
+        "non-reasoning update omits thought_level: {update_options:?}"
     );
     let options = config_options_json(&non_reasoning);
     assert!(
@@ -2105,6 +2209,15 @@ async fn acp_v2_model_switch_dynamically_updates_thought_levels() {
             |_, _| json!({}),
         )
         .await;
+    let update = client
+        .wait_for_update(
+            |update| update["params"]["update"]["sessionUpdate"] == "config_option_update",
+            |_, _| json!({}),
+        )
+        .await;
+    let update_options = update_config_options_json(&update);
+    let thought = find_config_option(&update_options, "thought_level").unwrap();
+    assert_eq!(select_values(thought), vec!["off", "low", "medium", "high"]);
     let options = config_options_json(&reasoning);
     let thought = find_config_option(&options, "thought_level").unwrap();
     assert_eq!(select_values(thought), vec!["off", "low", "medium", "high"]);
@@ -2189,4 +2302,241 @@ async fn acp_v2_stale_catalog_refresh_pushes_updated_model_options() {
     assert_eq!(select_values(thought), vec!["off", "low", "medium", "high"]);
 
     let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_v1_mid_turn_steer_reaches_next_model_step_without_cancel() {
+    let fixture = AcpFixture::new("steer-v1");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Text {
+                text: "first".to_owned(),
+                delay_ms: 1200,
+            },
+            MockTurnReply::Text {
+                text: "steered".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    let init = client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(
+        init["result"]["agentCapabilities"]["_meta"]["acpc/midTurnInput"],
+        true
+    );
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let prompt_id = client
+        .send_request(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "start slowly" }]
+            }),
+        )
+        .await;
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let steered = client
+        .call(
+            "session/steer",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "mid-turn correction" }]
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(steered["result"]["accepted"], true);
+    assert_eq!(steered["result"]["mode"], "steered");
+    let finished = client.wait_for_id(prompt_id, &mut |_, _| json!({})).await;
+    assert_eq!(finished["result"]["stopReason"], "end_turn");
+    let requests = server.recorded_requests();
+    assert_eq!(requests.len(), 2, "provider requests: {requests:?}");
+    assert!(requests[0].contains("start slowly"));
+    assert!(requests[1].contains("mid-turn correction"));
+}
+
+#[tokio::test]
+async fn acp_v1_mid_turn_steer_after_completion_is_idle_not_queued() {
+    let fixture = AcpFixture::new("steer-idle-v1");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Text {
+                text: "first".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "next".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let first = client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "start" }]
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(first["result"]["stopReason"], "end_turn");
+    let late = client
+        .call(
+            "session/steer",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "late correction" }]
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(late["result"]["accepted"], false);
+    assert_eq!(late["result"]["mode"], "idle");
+    let next = client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "next normal" }]
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(next["result"]["stopReason"], "end_turn");
+    let requests = server.recorded_requests();
+    assert_eq!(requests.len(), 2, "provider requests: {requests:?}");
+    assert!(requests[1].contains("next normal"));
+    assert!(
+        !requests[1].contains("late correction"),
+        "idle steer leaked into the next provider request: {}",
+        requests[1]
+    );
+}
+
+#[tokio::test]
+async fn acp_v2_mid_turn_steer_reaches_next_model_step_without_cancel() {
+    let fixture = AcpFixture::new("steer-v2");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::Text {
+                text: "first".to_owned(),
+                delay_ms: 1200,
+            },
+            MockTurnReply::Text {
+                text: "steered".to_owned(),
+                delay_ms: 0,
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    let init = client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 2,
+                "info": { "name": "test-client", "version": "1.0" },
+                "capabilities": {},
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(
+        init["result"]["capabilities"]["_meta"]["acpc/midTurnInput"],
+        true
+    );
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let prompt_id = client
+        .send_request(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "start slowly" }]
+            }),
+        )
+        .await;
+    client.wait_for_id(prompt_id, &mut |_, _| json!({})).await;
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    let steered = client
+        .call(
+            "session/steer",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "mid-turn correction" }]
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(steered["result"]["accepted"], true);
+    assert_eq!(steered["result"]["mode"], "steered");
+    client
+        .wait_for_update(
+            |u| {
+                u["params"]["update"]["sessionUpdate"] == "state_update"
+                    && u["params"]["update"]["state"] == "idle"
+                    && u["params"]["update"]["stopReason"] == "end_turn"
+            },
+            |_, _| json!({}),
+        )
+        .await;
+    let requests = server.recorded_requests();
+    assert_eq!(requests.len(), 2, "provider requests: {requests:?}");
+    assert!(requests[0].contains("start slowly"));
+    assert!(requests[1].contains("mid-turn correction"));
 }

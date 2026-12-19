@@ -3,7 +3,9 @@ compile_error!("select a release variant: --features bundled or --features slim"
 #[cfg(all(feature = "bundled", feature = "slim"))]
 compile_error!("the bundled and slim release variants are mutually exclusive");
 #[cfg(all(feature = "bundled", not(target_os = "linux")))]
-compile_error!("the bundled release variant is supported on Linux only; build with --features slim");
+compile_error!(
+    "the bundled release variant is supported on Linux only; build with --features slim"
+);
 
 rust_i18n::i18n!("locales");
 
@@ -19,9 +21,9 @@ pub mod config;
 pub mod context;
 pub mod diff;
 pub mod engine;
-pub mod extension_setup;
 pub mod exec;
 pub mod ext;
+pub mod extension_setup;
 pub mod fuzzy;
 pub mod help;
 pub mod keymap;
@@ -40,10 +42,10 @@ pub mod sandbox_setup;
 pub mod selection;
 pub mod sessions;
 pub mod skills;
-pub mod subtask;
 pub mod startup;
 pub mod status_line;
 pub mod strings;
+pub mod subtask;
 pub mod tasks;
 pub mod terminal;
 pub mod theme;

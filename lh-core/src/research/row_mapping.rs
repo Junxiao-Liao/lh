@@ -2,9 +2,7 @@ use crate::store::SessionId;
 
 use super::{
     error::ResearchError,
-    orm::{
-        ResearchGapRow, ResearchPassageRow, ResearchRunRow, ResearchSourceRow, ResearchStepRow,
-    },
+    orm::{ResearchGapRow, ResearchPassageRow, ResearchRunRow, ResearchSourceRow, ResearchStepRow},
     types::{
         GapRecord, PassageId, PassageRecord, ResearchRunId, ResearchRunRecord, SourceKind,
         SourceRecord, StepRecord,
@@ -19,10 +17,7 @@ pub(super) fn run_from_row(
         run_id: ResearchRunId::new(row.run_id)?,
         question: row.question,
         depth: row.depth.into(),
-        parent_session_id: row
-            .parent_session_id
-            .map(SessionId::new)
-            .transpose()?,
+        parent_session_id: row.parent_session_id.map(SessionId::new).transpose()?,
         context_brief: row.context_brief,
         parallel: row.parallel,
         token_budget: row.token_budget.max(0) as u64,

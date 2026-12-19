@@ -9,7 +9,9 @@ use super::{
     gate::ApprovalGate,
     grant_key::{GrantKey, GrantKeyError},
     prepare::{self, GrantPaths, PreparedAction},
-    strings::{ANSWER_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE, REJECTED_WITH_REASON},
+    strings::{
+        ANSWER_UNAVAILABLE, GRANT_STORE_UNAVAILABLE, GRANT_UNAVAILABLE, REJECTED_WITH_REASON,
+    },
     verdict::{AllowBasis, AuditVerdict, Decision, GrantScope, StoredGrantScope, Verdict},
 };
 

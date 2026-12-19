@@ -35,14 +35,9 @@ pub fn try_run_sync_cli_command(
             as_name,
         } => Some((|| {
             let workspace_root = workspace_for_scope(cwd, *scope)?;
-            let result = bootstrap::copy_extension(
-                &workspace_root,
-                home,
-                *scope,
-                name,
-                as_name.as_deref(),
-            )
-            .map_err(|error| error.to_string())?;
+            let result =
+                bootstrap::copy_extension(&workspace_root, home, *scope, name, as_name.as_deref())
+                    .map_err(|error| error.to_string())?;
             Ok(format_copied(&result))
         })()),
         CliCommand::ExtSync { official: true, .. } => Some((|| {
@@ -104,16 +99,10 @@ pub async fn run_cli_command(
             let workspace_root = workspace_for_scope(cwd, scope)?;
             let user = bootstrap::open_user_database(home);
             let project = bootstrap::open_project_database(&workspace_root);
-            let name = bootstrap::remove_extension(
-                &workspace_root,
-                home,
-                scope,
-                &target,
-                &user,
-                &project,
-            )
-            .await
-            .map_err(|error| error.to_string())?;
+            let name =
+                bootstrap::remove_extension(&workspace_root, home, scope, &target, &user, &project)
+                    .await
+                    .map_err(|error| error.to_string())?;
             Ok(format_removed(&name, scope))
         }
         CliCommand::ExtSync { name, scope, .. } => {

@@ -111,9 +111,7 @@ impl std::fmt::Display for CliParseError {
             Self::UnknownExtSubcommand(name) => {
                 t!(UNKNOWN_SUBCOMMAND, name = name.as_str()).to_string()
             }
-            Self::UnknownOption(option) => {
-                t!(UNKNOWN_OPTION, option = option.as_str()).to_string()
-            }
+            Self::UnknownOption(option) => t!(UNKNOWN_OPTION, option = option.as_str()).to_string(),
             Self::MissingValue(item) => t!(MISSING_VALUE, item = item.as_str()).to_string(),
             Self::UnexpectedArgument(arg) => t!(UNEXPECTED_ARG, arg = arg.as_str()).to_string(),
             Self::ConflictingOptions(detail) => detail.clone(),

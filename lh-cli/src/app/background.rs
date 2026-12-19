@@ -104,11 +104,8 @@ pub fn spawn_refresh_skills(handles: &Handles) {
     let home = handles.home().to_path_buf();
     let tx = handles.engine_tx.clone();
     tokio::task::spawn_blocking(move || {
-        let catalog = lh_core::bootstrap::discover_skills(
-            &workspace_root,
-            Some(&current_dir),
-            Some(&home),
-        );
+        let catalog =
+            lh_core::bootstrap::discover_skills(&workspace_root, Some(&current_dir), Some(&home));
         let _ = tx.send(EngineMessage::SkillsLoaded(catalog));
     });
 }
@@ -125,12 +122,8 @@ pub fn spawn_load_skill(
     let home = handles.home().to_path_buf();
     let tx = handles.engine_tx.clone();
     tokio::task::spawn_blocking(move || {
-        let skill = lh_core::bootstrap::load_skill(
-            &workspace_root,
-            Some(&current_dir),
-            Some(&home),
-            &name,
-        );
+        let skill =
+            lh_core::bootstrap::load_skill(&workspace_root, Some(&current_dir), Some(&home), &name);
         let _ = tx.send(EngineMessage::SkillLoaded {
             session,
             name,
@@ -149,7 +142,11 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
     let workspace_root = handles.workspace_root().to_path_buf();
     let model_refs: Vec<String> = ModelSlot::ALL
         .iter()
-        .filter_map(|slot| configuration.resolved_text(slot.model_key()).map(str::to_owned))
+        .filter_map(|slot| {
+            configuration
+                .resolved_text(slot.model_key())
+                .map(str::to_owned)
+        })
         .filter(|val| !val.trim().is_empty())
         .collect();
     let catalog_store = handles.catalog_store().clone();
@@ -264,12 +261,7 @@ fn collect_research_tools(
     (search.into_iter().collect(), fetch.into_iter().collect())
 }
 
-pub fn spawn_load_files(
-    handles: &mut Handles,
-    request_id: u64,
-    session: String,
-    prefix: String,
-) {
+pub fn spawn_load_files(handles: &mut Handles, request_id: u64, session: String, prefix: String) {
     if let Some(token) = handles.file_completion_job.take() {
         token.cancel();
     }
@@ -340,9 +332,7 @@ pub fn spawn_load_context(handles: &Handles, session: String) {
             Some(runner) => {
                 let (report_res, totals_res) =
                     tokio::join!(runner.context_report(), runner.usage_totals());
-                let report = report_res
-                    .map(Box::new)
-                    .map_err(|error| error.to_string());
+                let report = report_res.map(Box::new).map_err(|error| error.to_string());
                 let totals = totals_res.ok().map(Box::new);
                 (report, totals)
             }
@@ -359,11 +349,7 @@ pub fn spawn_load_context(handles: &Handles, session: String) {
     });
 }
 
-pub fn spawn_request_compaction(
-    handles: &Handles,
-    session: String,
-    instructions: Option<String>,
-) {
+pub fn spawn_request_compaction(handles: &Handles, session: String, instructions: Option<String>) {
     let runner = handles
         .bridges
         .get(&session)

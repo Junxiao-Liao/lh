@@ -22,8 +22,14 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 enum MockTurnReply {
-    Text { text: String },
-    ToolCall { call_id: String, name: String, args: Value },
+    Text {
+        text: String,
+    },
+    ToolCall {
+        call_id: String,
+        name: String,
+        args: Value,
+    },
 }
 
 struct MockLlmServer {
@@ -56,7 +62,9 @@ impl MockLlmServer {
                         let review_text = Arc::clone(&review_text);
                         let captured = Arc::clone(&captured);
                         let captured_paths = Arc::clone(&captured_paths);
-                        thread::spawn(move || serve_http(stream, &queue, &review_text, &captured, &captured_paths));
+                        thread::spawn(move || {
+                            serve_http(stream, &queue, &review_text, &captured, &captured_paths)
+                        });
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(10));
@@ -201,13 +209,15 @@ fn serve_http(
                     "usage": { "input_tokens": 12, "output_tokens": 5 }
                 }
             });
-            let sse = format!("data: {event1}
+            let sse = format!(
+                "data: {event1}
 
 data: {event2}
 
 data: {event3}
 
-");
+"
+            );
             write_http(&mut stream, "text/event-stream", &sse);
         }
         MockTurnReply::Text { text } => {
@@ -645,8 +655,8 @@ register_tool(
         .collect();
     assert!(!log_lines.is_empty());
 
-    let session_db_path = lh_core::sessions_directory(&fixture.root)
-        .join(format!("{session_id}.db"));
+    let session_db_path =
+        lh_core::sessions_directory(&fixture.root).join(format!("{session_id}.db"));
     let audit_rows = tokio::runtime::Runtime::new().unwrap().block_on(async {
         let raw = turso::Builder::new_local(session_db_path.to_str().unwrap())
             .build()
@@ -775,7 +785,11 @@ async fn acp_core_memory_and_lua_workflow_end_to_end() {
     assert_eq!(prompt_resp["result"]["stopReason"], "end_turn");
     assert!(approved_permissions >= 2);
 
-    let index_path = fixture.root.join(".agents").join("memory").join("MEMORY.md");
+    let index_path = fixture
+        .root
+        .join(".agents")
+        .join("memory")
+        .join("MEMORY.md");
     assert!(index_path.is_file(), "expected rebuilt memory MEMORY.md");
     let index_text = fs::read_to_string(&index_path).unwrap();
     assert!(index_text.contains("Build note"));
@@ -830,7 +844,9 @@ async fn acp_direct_skill_invocation_expands_into_user_prompt() {
         )
         .await;
     let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
-    client.collect_notifications(Duration::from_millis(500)).await;
+    client
+        .collect_notifications(Duration::from_millis(500))
+        .await;
     let available_commands = client
         .notifications
         .iter()
@@ -848,7 +864,9 @@ async fn acp_direct_skill_invocation_expands_into_user_prompt() {
         .as_array()
         .unwrap();
     assert!(
-        commands.iter().any(|command| command["name"] == "round-five-nested"),
+        commands
+            .iter()
+            .any(|command| command["name"] == "round-five-nested"),
         "available commands include exact skill name: {commands:?}"
     );
 
@@ -950,7 +968,6 @@ fn exec_per_model_format_override_dispatches_to_responses_endpoint() {
     let parsed: Value = serde_json::from_slice(&responses_output.stdout).unwrap();
     assert_eq!(parsed["final_text"], "responses format done");
 
-
     fixture.configure_model("mock/m3");
     let rule_output = Command::new(env!("CARGO_BIN_EXE_lh"))
         .args(["exec", "--json", "Use the rule format"])
@@ -974,7 +991,10 @@ fn exec_per_model_format_override_dispatches_to_responses_endpoint() {
         "default model uses chat completions: {paths:?}"
     );
     assert_eq!(
-        paths.iter().filter(|path| path.ends_with("/responses")).count(),
+        paths
+            .iter()
+            .filter(|path| path.ends_with("/responses"))
+            .count(),
         2,
         "static and rule overrides use responses: {paths:?}"
     );
@@ -1042,10 +1062,9 @@ fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
     rt.block_on(async {
         let project = lh_core::bootstrap::open_project_database(&fixture.root);
         let user = lh_core::bootstrap::open_user_database(&fixture.home);
-        let mut writer =
-            lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
-                .await
-                .unwrap();
+        let mut writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
+            .await
+            .unwrap();
         writer
             .set(
                 "protocol",

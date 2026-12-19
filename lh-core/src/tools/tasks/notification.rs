@@ -87,9 +87,5 @@ pub fn stall_notification(task_id: &str, label: &str, window: &[u8]) -> String {
     } else {
         tail
     };
-    format!(
-        "{header}\n{}\n{body}\n{}",
-        t!(LAST_OUTPUT),
-        t!(STALL_HINT)
-    )
+    format!("{header}\n{}\n{body}\n{}", t!(LAST_OUTPUT), t!(STALL_HINT))
 }

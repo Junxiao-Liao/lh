@@ -4,8 +4,8 @@ use super::{
     error::BackgroundTaskError,
     orm::{BackgroundTaskRow, TaskDispositionRow, TaskStateRow},
     strings::{
-        OPERATION_LIST_TASKS, OPERATION_READ_TASK, OPERATION_RECONCILE_TASKS, OPERATION_RECORD_TASK,
-        OPERATION_UPDATE_TASK,
+        OPERATION_LIST_TASKS, OPERATION_READ_TASK, OPERATION_RECONCILE_TASKS,
+        OPERATION_RECORD_TASK, OPERATION_UPDATE_TASK,
     },
 };
 use crate::{
@@ -112,11 +112,8 @@ impl TaskStore {
                 self.database.path(),
                 t!(OPERATION_LIST_TASKS).to_string(),
             ))?;
-        let mut records: Vec<TaskRecord> = queued
-            .into_iter()
-            .chain(running)
-            .map(Into::into)
-            .collect();
+        let mut records: Vec<TaskRecord> =
+            queued.into_iter().chain(running).map(Into::into).collect();
         records.sort_by_key(|record| std::cmp::Reverse(record.created_at));
         Ok(records)
     }

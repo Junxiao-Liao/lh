@@ -27,7 +27,13 @@ pub fn shell_invocation(shell: PlatformShell, command: &str) -> (&'static str, V
         PlatformShell::Bash => ("bash", vec!["-c", command]),
         PlatformShell::Pwsh => (
             "pwsh",
-            vec!["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
+            vec![
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                command,
+            ],
         ),
     }
 }

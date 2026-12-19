@@ -252,7 +252,7 @@ pub fn spawn_open_read_only(handles: &Handles, id: String, fallback_error: Optio
             }
             Err(error) => {
                 let _ = tx.send(EngineMessage::ConfigWritten(Err(
-                    fallback_error.unwrap_or(error),
+                    fallback_error.unwrap_or(error)
                 )));
             }
         }

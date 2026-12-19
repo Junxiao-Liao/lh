@@ -5,14 +5,18 @@ use std::{
 };
 
 use crate::{
-    agents::{AgentDefinition, ChildSpawnRequest, configured_effort_override, prompt_for, tool_policy},
+    agents::{
+        AgentDefinition, ChildSpawnRequest, configured_effort_override, prompt_for, tool_policy,
+    },
     configuration::{ConfigurationKey, SharedConfiguration},
     entry_tree::{EntryKind, entry_text},
     extensions::{LoadedExtension, LoadedExtensions},
     provider::{CatalogStore, ProviderFactory, ThinkingValue, Usage, keys::ThinkingKey},
     session::{
         RequestUsages, Session, TITLE_LIMIT,
-        turn_loop::{ChildContext, SessionCapabilities, SessionEngine, SessionRunner, TurnLoopError},
+        turn_loop::{
+            ChildContext, SessionCapabilities, SessionEngine, SessionRunner, TurnLoopError,
+        },
     },
     session_events::TaskState,
     store::{SessionDatabase, SessionId, TimestampMs},
@@ -207,10 +211,7 @@ pub async fn run(
     }
 }
 
-async fn drive_turns(
-    runner: &SessionRunner,
-    interrupt: &AtomicBool,
-) -> Result<(), TurnLoopError> {
+async fn drive_turns(runner: &SessionRunner, interrupt: &AtomicBool) -> Result<(), TurnLoopError> {
     let mut now = current_timestamp;
     loop {
         runner.run_turns(&mut now).await?;

@@ -241,13 +241,7 @@ impl SessionResearchUsageRecorder {
 
 #[async_trait::async_trait]
 impl ResearchUsageRecorder for SessionResearchUsageRecorder {
-    async fn record(
-        &self,
-        model: &str,
-        usage: Option<Usage>,
-        duration_ms: u64,
-        now: TimestampMs,
-    ) {
+    async fn record(&self, model: &str, usage: Option<Usage>, duration_ms: u64, now: TimestampMs) {
         let _ = self
             .usage
             .record(

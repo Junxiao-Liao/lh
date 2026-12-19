@@ -44,7 +44,9 @@ impl ProgressTracker {
                         .map(|bytes| format!(", {}", format_bytes(bytes)))
                         .unwrap_or_default();
                     (
-                        format!("pulling sandbox image {reference} ({layer_count} layers{size})..."),
+                        format!(
+                            "pulling sandbox image {reference} ({layer_count} layers{size})..."
+                        ),
                         true,
                     )
                 }
@@ -65,10 +67,7 @@ impl ProgressTracker {
                                 format_bytes(total)
                             )
                         }
-                        _ => format!(
-                            "downloading sandbox image: {}",
-                            format_bytes(downloaded)
-                        ),
+                        _ => format!("downloading sandbox image: {}", format_bytes(downloaded)),
                     };
                     (label, false)
                 }

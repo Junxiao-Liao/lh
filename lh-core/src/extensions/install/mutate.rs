@@ -108,12 +108,11 @@ pub async fn remove_extension(
         Some(record) => record.extension_name,
         None => {
             let trimmed = target.trim().to_owned();
-            let validated = validate_extension_name(&trimmed).map_err(|_| {
-                InstallError::NotInstalled {
+            let validated =
+                validate_extension_name(&trimmed).map_err(|_| InstallError::NotInstalled {
                     target: trimmed.clone(),
                     scope,
-                }
-            })?;
+                })?;
             let candidate = target_root.join(&validated);
             let exists = tokio::task::spawn_blocking(move || candidate.exists())
                 .await

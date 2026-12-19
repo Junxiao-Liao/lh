@@ -15,4 +15,6 @@ pub use mask::{MaskPlan, plan_mask};
 pub use span::{estimate_entries, select_cut};
 pub use span_text::summarize_input;
 pub use summarize::summarize;
-pub use summary::{CompactionSummaryPayload, decode_summary, encode_summary, render_summary_message};
+pub use summary::{
+    CompactionSummaryPayload, decode_summary, encode_summary, render_summary_message,
+};

@@ -121,10 +121,7 @@ fn parse_string_list(value: &Json, field: &str) -> Result<Option<Vec<String>>, S
 
 fn parse_arguments(text: &str, parent_session_id: &SessionId) -> Result<ParsedAction, String> {
     let value: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    let action = value
-        .get("action")
-        .and_then(Json::as_str)
-        .unwrap_or("run");
+    let action = value.get("action").and_then(Json::as_str).unwrap_or("run");
     match action {
         "list" => Ok(ParsedAction::List),
         "read_passage" => {
@@ -167,9 +164,9 @@ fn parse_arguments(text: &str, parent_session_id: &SessionId) -> Result<ParsedAc
             }
             let depth = match value.get("depth").filter(|entry| !entry.is_null()) {
                 Some(entry) => {
-                    let raw = entry
-                        .as_str()
-                        .ok_or_else(|| "depth must be quick, standard, deep, or very_deep".to_owned())?;
+                    let raw = entry.as_str().ok_or_else(|| {
+                        "depth must be quick, standard, deep, or very_deep".to_owned()
+                    })?;
                     Some(ResearchDepth::parse(raw).ok_or_else(|| {
                         format!("invalid depth {raw}: expected quick, standard, deep, or very_deep")
                     })?)

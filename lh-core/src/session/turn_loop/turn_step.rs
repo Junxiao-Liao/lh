@@ -15,8 +15,8 @@ use crate::{
 };
 
 use super::{
-    completed_turn::CompletedTurn,
     compaction_pass::{self, CompactionOutcome, Trigger},
+    completed_turn::CompletedTurn,
     context::ContextReason,
     engine::SessionEngine,
     error::TurnLoopError,
@@ -79,9 +79,13 @@ pub(super) async fn run_turn(
         if !reasoning.is_empty() {
             let reasoning_payload = serde_json::to_string(&reasoning)
                 .map_err(|source| TurnLoopError::PayloadEncode { source })?;
-            let reasoning_entry =
-                append_entry(engine, EntryKind::AssistantReasoning, &reasoning_payload, now())
-                    .await?;
+            let reasoning_entry = append_entry(
+                engine,
+                EntryKind::AssistantReasoning,
+                &reasoning_payload,
+                now(),
+            )
+            .await?;
             leaf = reasoning_entry.ordinal;
         }
         if tool_calls.is_empty() {
@@ -97,8 +101,7 @@ pub(super) async fn run_turn(
                 ordinal: assistant_entry.ordinal,
                 text,
             });
-            let boundary_entry =
-                append_entry(engine, EntryKind::TurnBoundary, "{}", now()).await?;
+            let boundary_entry = append_entry(engine, EntryKind::TurnBoundary, "{}", now()).await?;
             engine.events.emit(SessionEvent::TurnBoundary {
                 ordinal: boundary_entry.ordinal,
             });
@@ -334,8 +337,7 @@ async fn execute_tool_batch(
         let entry = append_entry(
             engine,
             EntryKind::ToolCall,
-            &tool_call_payload(&call)
-                .map_err(|source| TurnLoopError::PayloadEncode { source })?,
+            &tool_call_payload(&call).map_err(|source| TurnLoopError::PayloadEncode { source })?,
             now(),
         )
         .await?;

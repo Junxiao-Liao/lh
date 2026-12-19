@@ -3,8 +3,8 @@ compile_error!("the sandbox feature is supported on Linux only (requires KVM)");
 
 rust_i18n::i18n!("locales");
 
-pub mod bootstrap;
 pub(crate) mod agents;
+pub mod bootstrap;
 pub(crate) mod compaction;
 pub(crate) mod configuration;
 pub(crate) mod entry_tree;
@@ -27,29 +27,29 @@ pub(crate) mod store;
 pub(crate) mod tools;
 pub(crate) mod workflows;
 
-pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notification};
-pub use agents::{
-    AgentsError, CatalogEntry, SubtaskReport,
-    catalog_entries, configured_effort, configured_model,
-    payload_subtask_report, render_subtask_report,
-};
 pub use agents::keys::{
     SubagentsDefaultEffortKey, SubagentsDefaultModelKey, SubagentsEffortsExploreKey,
     SubagentsEffortsGeneralKey, SubagentsGeneralEnabledKey, SubagentsModelsExploreKey,
     SubagentsModelsGeneralKey,
 };
+pub use agents::{
+    AgentsError, CatalogEntry, SubtaskReport, catalog_entries, configured_effort, configured_model,
+    payload_subtask_report, render_subtask_report,
+};
 pub use compaction::{MaskPlan, plan_mask};
-pub use extensions::manifest::{TrustRecord, TrustStore, discovery::SourceKind as ExtensionSourceKind};
 pub use configuration::{
     Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, FamilyField,
     KeyEntry, KeyFamily, SharedConfiguration, WriteScope,
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
+pub use extensions::manifest::{
+    TrustRecord, TrustStore, discovery::SourceKind as ExtensionSourceKind,
+};
 pub use extensions::{
-    ConfigKeyDecl, CopyResult, ExtensionError, FailClosedTrust, GitSource,
-    InstallError, InstallRecord, InstallScope, InstallSource, InstallSourceKind, InstallStore,
-    ListedExtension, LoadedExtension, LoadedExtensions, ScaffoldFile, ScaffoldPlan, StarterExtensionSpec,
-    ScriptedExtension, SecretDecl, SyncEntry, TrustDecider, VerifyReport,
+    ConfigKeyDecl, CopyResult, ExtensionError, FailClosedTrust, GitSource, InstallError,
+    InstallRecord, InstallScope, InstallSource, InstallSourceKind, InstallStore, ListedExtension,
+    LoadedExtension, LoadedExtensions, ScaffoldFile, ScaffoldPlan, ScriptedExtension, SecretDecl,
+    StarterExtensionSpec, SyncEntry, TrustDecider, VerifyReport,
     capability::{
         CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration,
         default_secret_env_var, extension_secret_provider_id,
@@ -82,9 +82,8 @@ pub use research::{
     GapRecord, GapStatus, PassageId, PassageRecord, ReportSection, ResearchDefaultDepthKey,
     ResearchEffortKey, ResearchError, ResearchFetchToolsKey, ResearchLaunch, ResearchListing,
     ResearchModelKey, ResearchOutcome, ResearchParallelKey, ResearchRunRecord,
-    ResearchSearchToolsKey,
-    ResearchUsageRecorder, RetainedPassage, SearchHit, SearchResponse, SourceKind, SourceRecord,
-    SourceStatus, StructuredReport, VerificationReport,
+    ResearchSearchToolsKey, ResearchUsageRecorder, RetainedPassage, SearchHit, SearchResponse,
+    SourceKind, SourceRecord, SourceStatus, StructuredReport, VerificationReport,
 };
 #[cfg(feature = "sandbox")]
 pub use sandbox::{
@@ -109,25 +108,23 @@ pub use session_events::{
 pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError};
 pub use skills::{SkillCatalog, SkillDiagnostic, SkillDocument, SkillSource, SkillSummary};
 pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
-pub use workflows::{
-    WorkflowFile, WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsDefaultEffortKey,
-    WorkflowsDefaultModelKey, WorkflowsError,
-    discover as discover_workflows, ensure_trusted as ensure_workflow_trusted,
-    read_source as read_workflow_source,
-};
+pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notification};
 pub use tools::{
     Action, Answer, AnswerError, Answerer, ApplyEffortKey, ApplyModelKey, ApprovalError,
-    ApprovalMode,
-    ApprovalModeKey, ApprovalPrompt, AskTool, AutoStudy, AutoStudyError, AutoStudyStore, BashTool,
-    ChildReport, CommandAction,
-    DecisionReviewer, EditMode,
-    EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
-    FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
-    MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction,
-    PathWriteAction, PlatformShellError, ProjectGrantError, ProjectGrantStore, QuestionAnswer,
-    QuestionAsker, QuestionError, QuestionItem, QuestionOption, QuestionPrompt, ReviewError,
-    ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
-    SubagentSpawnAction, SubagentWriteAction, TaskReport, Termination, Tool, ToolCallContext,
-    ToolPolicy, ToolRegistry, ToolResult, ToolRole, UnavailableAnswerer, UnavailableAsker, Verdict,
-    VerdictKind, WorkflowFanoutAction, WorkflowScriptAction, verify_platform_shell,
+    ApprovalMode, ApprovalModeKey, ApprovalPrompt, AskTool, AutoStudy, AutoStudyError,
+    AutoStudyStore, BashTool, ChildReport, CommandAction, DecisionReviewer, EditMode, EditModeKey,
+    EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome, FailClosedReviewer,
+    GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope, MemoryWriteAction,
+    ModelReviewer, OutputFileError, PathReadAction, PathWriteAction, PlatformShellError,
+    ProjectGrantError, ProjectGrantStore, QuestionAnswer, QuestionAsker, QuestionError,
+    QuestionItem, QuestionOption, QuestionPrompt, ReviewError, ReviewRequest, Reviewer,
+    ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope, SubagentSpawnAction,
+    SubagentWriteAction, TaskReport, Termination, Tool, ToolCallContext, ToolPolicy, ToolRegistry,
+    ToolResult, ToolRole, UnavailableAnswerer, UnavailableAsker, Verdict, VerdictKind,
+    WorkflowFanoutAction, WorkflowScriptAction, verify_platform_shell,
+};
+pub use workflows::{
+    WorkflowFile, WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsDefaultEffortKey,
+    WorkflowsDefaultModelKey, WorkflowsError, discover as discover_workflows,
+    ensure_trusted as ensure_workflow_trusted, read_source as read_workflow_source,
 };

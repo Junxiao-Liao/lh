@@ -159,8 +159,5 @@ fn parse_egress(text: &str) -> Option<Vec<String>> {
 }
 
 fn parse_mebibytes(text: &str) -> Option<u32> {
-    text.trim()
-        .parse::<u32>()
-        .ok()
-        .filter(|value| *value >= 64)
+    text.trim().parse::<u32>().ok().filter(|value| *value >= 64)
 }

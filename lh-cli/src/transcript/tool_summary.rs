@@ -7,7 +7,7 @@ use super::{
     block::ToolStatus,
     markdown::{display_width, wrap_with_joins},
     rendered_line::RenderedLine,
-    strings::{BACKGROUND, FULL_OUTPUT, RUNNING},
+    strings::{BACKGROUND, FULL_OUTPUT, RUNNING, RUNNING_BG_HINT},
 };
 use crate::{
     diff,
@@ -24,6 +24,10 @@ struct ToolArguments {
     brief_single_line: String,
     full_text: String,
     always_expandable: bool,
+}
+
+pub fn backgroundable_tool(tool_name: &str, _operation: &str) -> bool {
+    matches!(tool_name, "bash" | "subagent")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -50,7 +54,11 @@ pub fn render_tool(
     } else {
         ""
     };
-    let fold = if brief_mode { glyphs::COLLAPSED } else { glyphs::EXPANDED };
+    let fold = if brief_mode {
+        glyphs::COLLAPSED
+    } else {
+        glyphs::EXPANDED
+    };
     let available = width.max(1);
     let prefix_width = display_width(fold) + display_width(glyph) + 1;
     let fitted_tool_name = if brief_mode {
@@ -60,7 +68,15 @@ pub fn render_tool(
     };
     let tool_width = display_width(&fitted_tool_name);
 
+    let backgroundable = status == ToolStatus::Running && backgroundable_tool(tool_name, operation);
     let base_detail = match status {
+        ToolStatus::Running if backgroundable => {
+            format!(
+                "{} · {}",
+                rust_i18n::t!(RUNNING),
+                rust_i18n::t!(RUNNING_BG_HINT)
+            )
+        }
         ToolStatus::Running => rust_i18n::t!(RUNNING).to_string(),
         ToolStatus::Background => rust_i18n::t!(BACKGROUND).to_string(),
         _ => format!("{duration}{masked_tag}"),
@@ -70,7 +86,8 @@ pub fn render_tool(
     } else {
         display_width(" · ") + display_width(&base_detail)
     };
-    let base_args_budget = available.saturating_sub(prefix_width + tool_width + 1 + base_detail_width);
+    let base_args_budget =
+        available.saturating_sub(prefix_width + tool_width + 1 + base_detail_width);
     let args_fit_header = !args.always_expandable
         && !args.full_text.contains('\n')
         && display_width(&args.brief_single_line) <= base_args_budget;
@@ -99,8 +116,7 @@ pub fn render_tool(
     };
     let detail_width = display_width(&detail_text);
     let args_budget = available.saturating_sub(prefix_width + tool_width + 1 + detail_width);
-    let show_args_inline =
-        !brief_mode && !args_fit_header && !args.full_text.trim().is_empty();
+    let show_args_inline = !brief_mode && !args_fit_header && !args.full_text.trim().is_empty();
 
     let header_source = if show_args_inline || args.brief_single_line.is_empty() {
         tool_name.to_owned()
@@ -244,10 +260,7 @@ pub fn render_tool(
                     for (segment, join) in wrap_with_joins(line, body_width) {
                         lines.push(RenderedLine::plain(
                             Line::from(vec![
-                                Span::styled(
-                                    CONTENT_GUTTER,
-                                    Style::default().fg(theme.text_faint),
-                                ),
+                                Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
                                 Span::styled(
                                     segment.clone(),
                                     Style::default().fg(theme.text_faint),
@@ -289,10 +302,7 @@ pub fn render_tool(
                     for (segment, join) in wrap_with_joins(raw, body_width) {
                         lines.push(RenderedLine::plain(
                             Line::from(vec![
-                                Span::styled(
-                                    CONTENT_GUTTER,
-                                    Style::default().fg(theme.text_faint),
-                                ),
+                                Span::styled(CONTENT_GUTTER, Style::default().fg(theme.text_faint)),
                                 Span::styled(
                                     segment.clone(),
                                     Style::default().fg(theme.text_muted),
@@ -308,9 +318,8 @@ pub fn render_tool(
         }
         if let Some(path) = output_file {
             let notice = rust_i18n::t!(FULL_OUTPUT, path = path).to_string();
-            for (index, (segment, join)) in wrap_with_joins(&notice, body_width)
-                .into_iter()
-                .enumerate()
+            for (index, (segment, join)) in
+                wrap_with_joins(&notice, body_width).into_iter().enumerate()
             {
                 let source = if index == 0 {
                     path.to_owned()
@@ -401,7 +410,9 @@ fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolArguments {
             }
         }
         "edit" | "write" => {
-            let path = str_field(object, &["path", "file_path"]).unwrap_or("?").to_owned();
+            let path = str_field(object, &["path", "file_path"])
+                .unwrap_or("?")
+                .to_owned();
             ToolArguments {
                 brief_single_line: first_line_trimmed(&path),
                 full_text: path,
@@ -452,10 +463,16 @@ fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolArguments {
             }
         }
         "ask" => {
-            if let Some(items) = object.get("questions").and_then(serde_json::Value::as_array) {
+            if let Some(items) = object
+                .get("questions")
+                .and_then(serde_json::Value::as_array)
+            {
                 let questions: Vec<&str> = items
                     .iter()
-                    .filter_map(|item| item.as_object().and_then(|obj| str_field(obj, &["question"])))
+                    .filter_map(|item| {
+                        item.as_object()
+                            .and_then(|obj| str_field(obj, &["question"]))
+                    })
                     .collect();
                 if items.len() > 1 {
                     let full_text = questions
@@ -611,7 +628,10 @@ pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
             }
         }
         "ask" => {
-            if let Some(items) = object.get("questions").and_then(serde_json::Value::as_array) {
+            if let Some(items) = object
+                .get("questions")
+                .and_then(serde_json::Value::as_array)
+            {
                 let first = items
                     .first()
                     .and_then(serde_json::Value::as_object)
@@ -678,7 +698,11 @@ fn first_line_compact(text: &str, max_chars: usize) -> String {
     }
 }
 
-fn status_glyph(status: ToolStatus, theme: &Theme, tick: u64) -> (&'static str, ratatui::style::Color) {
+fn status_glyph(
+    status: ToolStatus,
+    theme: &Theme,
+    tick: u64,
+) -> (&'static str, ratatui::style::Color) {
     match status {
         ToolStatus::Running => (
             glyphs::SPINNER_FRAMES[(tick as usize / 2) % glyphs::SPINNER_FRAMES.len()],

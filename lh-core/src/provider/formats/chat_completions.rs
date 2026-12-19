@@ -225,10 +225,7 @@ impl ChatCompletions {
             .iter()
             .map(|section| json!({ "role": "system", "content": section }))
             .collect();
-        messages.extend(super::chat_messages::build(
-            &request.messages,
-            capabilities,
-        ));
+        messages.extend(super::chat_messages::build(&request.messages, capabilities));
         let mut body = json!({ "model": request.model, "messages": messages });
         if let Some(max_output_tokens) = request.max_output_tokens {
             body["max_tokens"] = json!(max_output_tokens);

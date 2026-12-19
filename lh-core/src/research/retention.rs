@@ -88,7 +88,11 @@ pub(super) async fn retain_hit_content(
     hit: &SearchHit,
     outcome: &mut GatherBatchOutcome,
 ) -> Result<(), ResearchError> {
-    let Some(content) = hit.content.as_deref().filter(|text| !text.trim().is_empty()) else {
+    let Some(content) = hit
+        .content
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())
+    else {
         return Ok(());
     };
     let canonical = canonicalize_url(&hit.url);

@@ -38,11 +38,7 @@ pub fn parse(command: &str) -> Result<CommandTokens, TokenError> {
         return Err(TokenError::Empty);
     }
     let head = &tokens[0];
-    if head == "."
-        || head == "&"
-        || head.eq_ignore_ascii_case("using")
-        || head.contains('=')
-    {
+    if head == "." || head == "&" || head.eq_ignore_ascii_case("using") || head.contains('=') {
         return Err(TokenError::UnsupportedSyntax);
     }
     if tokens

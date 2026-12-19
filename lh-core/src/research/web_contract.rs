@@ -68,10 +68,7 @@ pub fn build_read_arguments(path: &str, offset: Option<u64>, limit: Option<u64>)
     Json::Object(object)
 }
 
-pub fn parse_search_response(
-    tool_name: &str,
-    body: &str,
-) -> Result<SearchResponse, ResearchError> {
+pub fn parse_search_response(tool_name: &str, body: &str) -> Result<SearchResponse, ResearchError> {
     let response: SearchResponse =
         serde_json::from_str(body.trim()).map_err(|error| ResearchError::ContractMismatch {
             tool_name: tool_name.to_owned(),

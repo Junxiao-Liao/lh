@@ -765,7 +765,10 @@ fn push_option_lines(
                 number_prefix.clone(),
                 Style::default().fg(theme.border),
             ));
-            spans.push(Span::styled(segment, Style::default().fg(theme.text_strong)));
+            spans.push(Span::styled(
+                segment,
+                Style::default().fg(theme.text_strong),
+            ));
             out.push(Line::from(spans));
         } else {
             out.push(Line::from(vec![

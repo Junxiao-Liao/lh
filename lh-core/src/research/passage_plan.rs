@@ -146,7 +146,10 @@ fn chunk_text(text: &str, max_chars: usize, line_start: Option<u64>) -> Vec<(Str
             let trimmed = current.trim().to_owned();
             if !trimmed.is_empty() {
                 let span = match line_start {
-                    Some(_) => format!("lines:{current_start_line}..{}", current_line.saturating_sub(1).max(current_start_line)),
+                    Some(_) => format!(
+                        "lines:{current_start_line}..{}",
+                        current_line.saturating_sub(1).max(current_start_line)
+                    ),
                     None => format!("bytes:{start_byte}..{cursor_byte}"),
                 };
                 chunks.push((span, trimmed));

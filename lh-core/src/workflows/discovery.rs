@@ -12,8 +12,8 @@ pub struct WorkflowFile {
 pub fn discover(home: &Path, workspace_root: &Path) -> Vec<WorkflowFile> {
     let mut files: Vec<WorkflowFile> = Vec::new();
     let user_directory = crate::project_state::user_data_directory(home).join("workflows");
-    let project_directory = crate::project_state::project_agents_directory(workspace_root)
-        .join("workflows");
+    let project_directory =
+        crate::project_state::project_agents_directory(workspace_root).join("workflows");
     for (directory, origin) in [
         (user_directory, WorkflowOrigin::User),
         (project_directory, WorkflowOrigin::Project),

@@ -84,7 +84,13 @@ impl ExtensionInstaller {
         source_name: &str,
         as_name: Option<&str>,
     ) -> Result<extensions::CopyResult, extensions::InstallError> {
-        copy_extension(&self.workspace_root, &self.home, scope, source_name, as_name)
+        copy_extension(
+            &self.workspace_root,
+            &self.home,
+            scope,
+            source_name,
+            as_name,
+        )
     }
 
     pub async fn sync(
@@ -203,15 +209,8 @@ pub async fn remove_extension(
         extensions::InstallScope::Project => open_project_install_store(project),
     };
     let trust_store = open_trust_store(project.clone());
-    extensions::install::remove_extension(
-        workspace_root,
-        home,
-        scope,
-        target,
-        &store,
-        &trust_store,
-    )
-    .await
+    extensions::install::remove_extension(workspace_root, home, scope, target, &store, &trust_store)
+        .await
 }
 
 pub fn copy_extension(

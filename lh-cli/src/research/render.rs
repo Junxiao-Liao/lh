@@ -101,7 +101,11 @@ pub fn draw_research_screen(
     }
     match &flow.stage {
         ResearchStage::SelectDepth { selection, depths } => {
-            let warning_height = if !flow.web_tools_available && body.height >= 12 { 4 } else { 0 };
+            let warning_height = if !flow.web_tools_available && body.height >= 12 {
+                4
+            } else {
+                0
+            };
             if warning_height > 0 {
                 let warning_area = Rect::new(body.x, body.y, body.width, warning_height);
                 let (warning_inner, _) = render_section_box(
@@ -270,7 +274,9 @@ fn depth_line(
         Span::styled(
             gutter,
             if focused {
-                Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
             },
@@ -278,7 +284,11 @@ fn depth_line(
         Span::styled(
             format!("{name:<name_width$}"),
             Style::default()
-                .fg(if focused { theme.text_strong } else { theme.accent })
+                .fg(if focused {
+                    theme.text_strong
+                } else {
+                    theme.accent
+                })
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
@@ -286,7 +296,10 @@ fn depth_line(
             Style::default().fg(theme.text_muted),
         ),
         Span::styled(
-            truncate_ellipsis(&budget, width.saturating_sub(name_width + shape_width + 4).max(1)),
+            truncate_ellipsis(
+                &budget,
+                width.saturating_sub(name_width + shape_width + 4).max(1),
+            ),
             Style::default().fg(theme.text_faint),
         ),
     ];

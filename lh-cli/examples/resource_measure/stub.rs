@@ -2,7 +2,10 @@ use std::{
     io::{Read, Write},
     net::TcpListener,
     path::Path,
-    sync::{Arc, atomic::{AtomicBool, Ordering}},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -62,11 +65,20 @@ fn serve(mut stream: std::net::TcpStream) {
         }
     };
     let headers = String::from_utf8_lossy(&buffer[..header_end]).to_string();
-    let path = headers.lines().next().and_then(|line| line.split_whitespace().nth(1)).unwrap_or("/").to_owned();
-    let content_length: usize = headers.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.eq_ignore_ascii_case("content-length").then(|| value.trim().parse().ok())?
-    }).unwrap_or(0);
+    let path = headers
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .unwrap_or("/")
+        .to_owned();
+    let content_length: usize = headers
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse().ok())?
+        })
+        .unwrap_or(0);
     let mut body = buffer[header_end + 4..].to_vec();
     while body.len() < content_length {
         match stream.read(&mut chunk) {
@@ -82,7 +94,10 @@ fn serve(mut stream: std::net::TcpStream) {
     } else {
         r#"{"choices":[{"message":{"content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"bash","arguments":"{\"command\":\"ls\"}"}}]}}],"usage":{"prompt_tokens":100,"completion_tokens":20}}"#.to_owned()
     };
-    let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", response.len());
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        response.len()
+    );
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.flush();
@@ -95,17 +110,41 @@ pub async fn setup(home: &Path, workspace: &Path, port: u16) {
         "name = \"aaa-stub\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = []\n[provider]\nid = \"aaa-stub\"\nbase_url = \"http://127.0.0.1:{port}\"\nformat = \"chat-completions\"\ncatalog_url = \"http://127.0.0.1:{port}/models\"\ncatalog_reader = \"openai-list\"\n[provider.auth]\nkind = \"api-key\"\n"
     );
     std::fs::write(extension_dir.join("extension.toml"), manifest).unwrap();
-    std::fs::write(extension_dir.join("main.lua"), "-- stub provider extension\n").unwrap();
+    std::fs::write(
+        extension_dir.join("main.lua"),
+        "-- stub provider extension\n",
+    )
+    .unwrap();
 
     std::fs::create_dir_all(workspace).unwrap();
     std::fs::write(workspace.join("AGENTS.md"), "# measurement workspace\n").unwrap();
 
     let project = bootstrap::open_project_database(workspace);
     let user = bootstrap::open_user_database(home);
-    let mut writer = bootstrap::open_configuration_writer(project, user, Vec::new()).await.unwrap();
-    writer.set("model", "aaa-stub/test-model", WriteScope::Global, TimestampMs(1)).await.unwrap();
+    let mut writer = bootstrap::open_configuration_writer(project, user, Vec::new())
+        .await
+        .unwrap();
+    writer
+        .set(
+            "model",
+            "aaa-stub/test-model",
+            WriteScope::Global,
+            TimestampMs(1),
+        )
+        .await
+        .unwrap();
 
     let auth = bootstrap::open_auth_database(home);
     let credentials = bootstrap::open_credential_store(auth);
-    credentials.put("aaa-stub", "api-key", &Credential::ApiKey { api_key: Secret::new("stub-key") }, TimestampMs(1)).await.unwrap();
+    credentials
+        .put(
+            "aaa-stub",
+            "api-key",
+            &Credential::ApiKey {
+                api_key: Secret::new("stub-key"),
+            },
+            TimestampMs(1),
+        )
+        .await
+        .unwrap();
 }

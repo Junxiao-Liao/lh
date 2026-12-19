@@ -12,7 +12,10 @@ pub fn load_theme(workspace_root: &Path, name: &str) -> Result<Theme, String> {
     }
     let path = themes_directory(workspace_root).join(format!("{name}.toml"));
     let text = fs::read_to_string(&path).map_err(|error| {
-        format!("theme {name} is not built in and {} cannot be read: {error}", path.display())
+        format!(
+            "theme {name} is not built in and {} cannot be read: {error}",
+            path.display()
+        )
     })?;
     parse_theme(name, &text)
 }
@@ -25,7 +28,10 @@ pub fn active_theme(workspace_root: &Path, configured: &str) -> (Theme, Option<S
 }
 
 pub fn available_themes(workspace_root: &Path) -> Vec<String> {
-    let mut names: Vec<String> = builtin::BUILTIN_NAMES.iter().map(|name| name.to_string()).collect();
+    let mut names: Vec<String> = builtin::BUILTIN_NAMES
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
     if let Ok(entries) = fs::read_dir(themes_directory(workspace_root)) {
         for entry in entries.flatten() {
             let path = entry.path();

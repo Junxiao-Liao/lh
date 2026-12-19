@@ -33,5 +33,8 @@ pub fn write_report(path: &Path, machine: &MachineTag, samples: &[Sample]) -> io
         metrics.insert(format!("{scenario}.{metric}"), entry);
     }
     let report = serde_json::json!({ "machine": machine, "metrics": metrics });
-    std::fs::write(path, serde_json::to_string_pretty(&report).unwrap_or_default())
+    std::fs::write(
+        path,
+        serde_json::to_string_pretty(&report).unwrap_or_default(),
+    )
 }

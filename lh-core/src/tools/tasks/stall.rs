@@ -13,13 +13,7 @@ const PROMPT_MARKERS: &[&str] = &[
     "overwrite?",
 ];
 
-const QUESTION_STARTERS: &[&str] = &[
-    "do you",
-    "would you",
-    "shall i",
-    "are you sure",
-    "ready to",
-];
+const QUESTION_STARTERS: &[&str] = &["do you", "would you", "shall i", "are you sure", "ready to"];
 
 pub fn looks_like_prompt(tail: &str) -> bool {
     let last_line = tail
@@ -32,7 +26,10 @@ pub fn looks_like_prompt(tail: &str) -> bool {
     if last_line.is_empty() {
         return false;
     }
-    if PROMPT_MARKERS.iter().any(|marker| last_line.contains(marker)) {
+    if PROMPT_MARKERS
+        .iter()
+        .any(|marker| last_line.contains(marker))
+    {
         return true;
     }
     last_line.ends_with('?')

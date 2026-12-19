@@ -59,9 +59,9 @@ pub(super) async fn execute_child(
         .await;
     let mut summary = state.summary(WorkflowRunState::Running);
     summary.phase = prepared.phase.clone().or(summary.phase);
-    state.events.emit(SessionEvent::WorkflowUpdated {
-        workflow: summary,
-    });
+    state
+        .events
+        .emit(SessionEvent::WorkflowUpdated { workflow: summary });
     let Some(mut result) = completion.wait().await else {
         return ChildOutcome::Failure {
             status: TaskState::Unknown,

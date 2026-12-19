@@ -73,15 +73,11 @@ pub async fn revoke_grant(
             .await
             .map(|_| ())
             .map_err(|error| error.to_string()),
-        (GrantTarget::Grant(id), StoredGrantScope::Project) => project
-            .revoke(*id)
-            .await
-            .map_err(|error| error.to_string()),
+        (GrantTarget::Grant(id), StoredGrantScope::Project) => {
+            project.revoke(*id).await.map_err(|error| error.to_string())
+        }
         (GrantTarget::Grant(id), StoredGrantScope::Session) => match session {
-            Some(session) => session
-                .revoke(*id)
-                .await
-                .map_err(|error| error.to_string()),
+            Some(session) => session.revoke(*id).await.map_err(|error| error.to_string()),
             None => Err("no active session for session grants".to_owned()),
         },
     }
@@ -89,7 +85,11 @@ pub async fn revoke_grant(
 
 pub fn trust_label(record: &TrustRecord) -> String {
     let short_len = record.source_hash.len().min(12);
-    format!("trust: {} ({})", record.name, &record.source_hash[..short_len])
+    format!(
+        "trust: {} ({})",
+        record.name,
+        &record.source_hash[..short_len]
+    )
 }
 
 pub fn grant_label(columns: &GrantColumns) -> String {

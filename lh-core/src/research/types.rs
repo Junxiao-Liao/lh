@@ -1,8 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as DeError};
 
-pub use crate::session_events::{
-    ResearchDepth, ResearchRunId, ResearchRunState, StopReason,
-};
+pub use crate::session_events::{ResearchDepth, ResearchRunId, ResearchRunState, StopReason};
 use crate::store::{SessionId, TimestampMs};
 
 use super::citation_types::VerificationReport;
@@ -83,14 +81,12 @@ pub struct PassageId(String);
 impl PassageId {
     pub fn new(value: impl Into<String>) -> Result<Self, ResearchError> {
         let value = value.into();
-        let valid = value
-            .strip_prefix("p-")
-            .is_some_and(|hex| {
-                (8..=32).contains(&hex.len())
-                    && hex
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-            });
+        let valid = value.strip_prefix("p-").is_some_and(|hex| {
+            (8..=32).contains(&hex.len())
+                && hex
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        });
         if !valid {
             return Err(ResearchError::InvalidPassageId { value });
         }

@@ -71,8 +71,7 @@ pub(super) async fn bootstrap_run(
 
     let (database, run_record) = match &request.launch.resume {
         Some(run_id) => {
-            let Some(db) =
-                open_existing_research_database(&request.workspace_root, run_id).await?
+            let Some(db) = open_existing_research_database(&request.workspace_root, run_id).await?
             else {
                 return Err(ResearchError::RunNotFound {
                     run_id: run_id.as_str().to_owned(),
@@ -185,11 +184,12 @@ fn resolve_provider_and_model(
     if let Some(reference) = ResearchModelKey::resolve(config)
         && let Some(factory) = &request.provider_factory
     {
-        let resolved = factory
-            .resolve(&reference)
-            .map_err(|error| ResearchError::ModelResolution {
-                detail: error.to_string(),
-            })?;
+        let resolved =
+            factory
+                .resolve(&reference)
+                .map_err(|error| ResearchError::ModelResolution {
+                    detail: error.to_string(),
+                })?;
         return Ok((resolved.provider, reference.as_str().to_owned()));
     }
     Ok((Arc::clone(&request.provider), request.model.clone()))

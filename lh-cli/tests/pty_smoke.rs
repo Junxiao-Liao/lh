@@ -119,7 +119,7 @@ impl Fixture {
         self.install_no_auth_provider_with_model_count_and_url(model_count, "http://127.0.0.1:9");
     }
 
-    fn configure_mock_model(&self) {
+    fn configure_project_value(&self, key: &str, value: &str) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             lh_core::ensure_state_tree(&self.root).unwrap();
@@ -131,14 +131,18 @@ impl Fixture {
                     .unwrap();
             writer
                 .set(
-                    "model",
-                    "mock/m1",
+                    key,
+                    value,
                     lh_core::WriteScope::Project,
                     lh_core::TimestampMs(1),
                 )
                 .await
                 .unwrap();
         });
+    }
+
+    fn configure_mock_model(&self) {
+        self.configure_project_value("model", "mock/m1");
     }
 
     fn suppress_official_extensions(&self) {
@@ -1739,6 +1743,15 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     );
 }
 
+enum MockChatReply {
+    Text(String),
+    ToolCall {
+        call_id: String,
+        name: String,
+        args: serde_json::Value,
+    },
+}
+
 struct MockChatServer {
     port: u16,
     shutdown: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -1748,6 +1761,31 @@ struct MockChatServer {
 
 impl MockChatServer {
     fn start(replies: Vec<&str>) -> Self {
+        Self::start_replies(
+            replies
+                .into_iter()
+                .map(|reply| MockChatReply::Text(reply.to_owned()))
+                .collect(),
+        )
+    }
+
+    fn start_tool_then_text(
+        call_id: &str,
+        name: &str,
+        args: serde_json::Value,
+        text: &str,
+    ) -> Self {
+        Self::start_replies(vec![
+            MockChatReply::ToolCall {
+                call_id: call_id.to_owned(),
+                name: name.to_owned(),
+                args,
+            },
+            MockChatReply::Text(text.to_owned()),
+        ])
+    }
+
+    fn start_replies(replies: Vec<MockChatReply>) -> Self {
         use std::{
             collections::VecDeque,
             io::{Read, Write},
@@ -1762,12 +1800,7 @@ impl MockChatServer {
         let port = listener.local_addr().unwrap().port();
         listener.set_nonblocking(true).unwrap();
         let shutdown = Arc::new(AtomicBool::new(false));
-        let queue = Arc::new(Mutex::new(
-            replies
-                .into_iter()
-                .map(str::to_owned)
-                .collect::<VecDeque<_>>(),
-        ));
+        let queue = Arc::new(Mutex::new(replies.into_iter().collect::<VecDeque<_>>()));
         let recorded = Arc::new(Mutex::new(Vec::new()));
         let recorded_requests = Arc::clone(&recorded);
         let flag = Arc::clone(&shutdown);
@@ -1820,22 +1853,31 @@ impl MockChatServer {
                                 .to_string();
                                 recorded_requests.lock().unwrap().push(request_body.clone());
                             }
-                            let text = queue
-                                .lock()
-                                .unwrap()
-                                .pop_front()
-                                .unwrap_or_else(|| "FALLBACK_REPLY".to_owned());
-                            let (content_type, response_body) = if request_body
-                                .contains("\"stream\":true")
-                            {
-                                (
-                                    "text/event-stream",
-                                    format!(
-                                        "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{text}\"}},\"finish_reason\":null}}]}}\n\ndata: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":120,\"completion_tokens\":15}}}}\n\ndata: [DONE]\n\n"
-                                    ),
-                                )
-                            } else {
-                                (
+                            let reply = queue.lock().unwrap().pop_front().unwrap_or_else(|| {
+                                MockChatReply::Text("FALLBACK_REPLY".to_owned())
+                            });
+                            let streaming = request_body.contains("\"stream\":true");
+                            let (content_type, response_body) = match reply {
+                                MockChatReply::Text(text) if streaming => {
+                                    let delta = serde_json::json!({
+                                        "choices": [{ "delta": { "content": text }, "finish_reason": serde_json::Value::Null }]
+                                    });
+                                    let done = serde_json::json!({
+                                        "choices": [{ "delta": {}, "finish_reason": "stop" }],
+                                        "usage": { "prompt_tokens": 120, "completion_tokens": 15 }
+                                    });
+                                    (
+                                        "text/event-stream",
+                                        format!("data: {delta}
+
+data: {done}
+
+data: [DONE]
+
+"),
+                                    )
+                                }
+                                MockChatReply::Text(text) => (
                                     "application/json",
                                     serde_json::json!({
                                         "choices": [{
@@ -1848,7 +1890,50 @@ impl MockChatServer {
                                         }
                                     })
                                     .to_string(),
-                                )
+                                ),
+                                MockChatReply::ToolCall { call_id, name, args } if streaming => {
+                                    let delta = serde_json::json!({
+                                        "choices": [{
+                                            "delta": {
+                                                "tool_calls": [{
+                                                    "index": 0,
+                                                    "id": call_id,
+                                                    "function": { "name": name, "arguments": args.to_string() }
+                                                }]
+                                            },
+                                            "finish_reason": "tool_calls"
+                                        }],
+                                        "usage": { "prompt_tokens": 120, "completion_tokens": 15 }
+                                    });
+                                    (
+                                        "text/event-stream",
+                                        format!("data: {delta}
+
+data: [DONE]
+
+"),
+                                    )
+                                }
+                                MockChatReply::ToolCall { call_id, name, args } => (
+                                    "application/json",
+                                    serde_json::json!({
+                                        "choices": [{
+                                            "message": {
+                                                "tool_calls": [{
+                                                    "id": call_id,
+                                                    "type": "function",
+                                                    "function": { "name": name, "arguments": args.to_string() }
+                                                }]
+                                            },
+                                            "finish_reason": "tool_calls"
+                                        }],
+                                        "usage": {
+                                            "prompt_tokens": 120,
+                                            "completion_tokens": 15
+                                        }
+                                    })
+                                    .to_string(),
+                                ),
                             };
                             let response = format!(
                                 "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
@@ -2857,8 +2942,8 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
 fn markdown_table_wraps_long_cells_without_ellipsis_truncation() {
     let fixture = Fixture::new("markdown-table-wrap");
     let table_reply = concat!(
-        "| Col | Details |\\n",
-        "| --- | --- |\\n",
+        "| Col | Details |\n",
+        "| --- | --- |\n",
         "| alpha | TABLE_CELL_START this long table cell explains rendering behavior across multiple wrapped lines TABLE_CELL_END |"
     );
     let server = MockChatServer::start(vec![table_reply]);
@@ -2888,5 +2973,182 @@ fn markdown_table_wraps_long_cells_without_ellipsis_truncation() {
     assert!(
         table_lines.iter().all(|line| !line.contains('…')),
         "table cells do not truncate with ellipsis: {table_lines:?}"
+    );
+}
+
+#[test]
+fn streaming_markdown_multibyte_boundaries_do_not_crash() {
+    let fixture = Fixture::new("unicode-markdown-crash");
+    let server = MockChatServer::start(vec!["— leading ✓  😀 `code`—tail **bold**→end"]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("UNICODE_MARKDOWN\r").unwrap();
+    let rendered = wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("— leading")
+                && screen.contains("✓")
+                && screen.contains("")
+                && screen.contains("😀")
+                && screen.contains("code")
+                && screen.contains("—tail")
+                && screen.contains("bold")
+                && screen.contains("→end")
+                && !status_line(screen).contains("running")
+        },
+        "unicode markdown reply rendered without crashing",
+    );
+    assert!(
+        rendered.contains("— leading") && rendered.contains("→end"),
+        "unicode markdown missing: {rendered:?}"
+    );
+}
+
+#[test]
+fn running_foreground_bash_shows_ctrl_b_hint_and_backgrounding_clears_it() {
+    let fixture = Fixture::new("ctrl-b-hint");
+    let server = MockChatServer::start_tool_then_text(
+        "call-sleep",
+        "bash",
+        serde_json::json!({ "command": "sleep 30" }),
+        "SLEEP_BACKGROUNDED_DONE",
+    );
+    fixture.configured_mock_server(&server.base_url());
+    fixture.configure_project_value("approval.mode", "yolo");
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("START_SLEEP\r").unwrap();
+    let hinted = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("ctrl+b bg") && status_line(screen).contains("running"),
+        "ctrl+b backgrounding hint while bash is running",
+    );
+    assert!(
+        status_line(&hinted).contains("ctrl+b bg") || hinted.matches("ctrl+b bg").count() >= 1,
+        "ctrl+b hint missing from status or running tool row: {hinted:?}"
+    );
+
+    std::thread::sleep(Duration::from_millis(250));
+    pty.write("\x02").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("SLEEP_BACKGROUNDED_DONE")
+                && screen
+                    .lines()
+                    .any(|line| line.contains("yolo · m1") && !line.contains("running"))
+                && !screen.contains("ctrl+b bg")
+        },
+        "ctrl+b backgrounds the command and clears the hint",
+    );
+}
+
+fn mouse_move(pty: &mut Pty, x: usize, y: usize) {
+    pty.write(&format!("\x1b[<35;{x};{y}M")).unwrap();
+}
+
+#[test]
+fn hover_highlight_tracks_content_span_and_skips_composer() {
+    use common::pty::CellBg;
+
+    let fixture = Fixture::new("hover-highlight");
+    let server = MockChatServer::start_tool_then_text(
+        "call-hover",
+        "bash",
+        serde_json::json!({ "command": "echo hover-output-marker" }),
+        "HOVER_REPLY_DONE",
+    );
+    fixture.configured_mock_server(&server.base_url());
+    fixture.configure_project_value("approval.mode", "yolo");
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("RUN_HOVER_ECHO\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("HOVER_REPLY_DONE") && !status_line(screen).contains("running"),
+        "hover fixture reply completed",
+    );
+    let _ = pty.read_for(Duration::from_millis(300));
+
+    let screen = pty.screen_text();
+    let lines: Vec<&str> = screen.lines().collect();
+    let row = lines
+        .iter()
+        .position(|line| line.contains("bash echo hover-output-marker"))
+        .unwrap_or_else(|| panic!("tool row visible: {screen:?}"));
+    let content: Vec<char> = lines[row].chars().collect();
+    let visible: Vec<usize> = content
+        .iter()
+        .enumerate()
+        .filter_map(|(index, ch)| (!ch.is_whitespace()).then_some(index))
+        .collect();
+    assert!(
+        !visible.is_empty(),
+        "tool row has visible content: {screen:?}"
+    );
+    let first = visible[0];
+    let last = *visible.last().unwrap();
+
+    mouse_move(&mut pty, first + 3, row + 1);
+    let _ = pty.read_for(Duration::from_millis(450));
+
+    let expected = Some(CellBg::Indexed(238));
+    let styles = pty.row_style(row);
+    assert!(
+        styles.len() > last,
+        "style grid covers tool row: {screen:?}"
+    );
+    let missing: Vec<usize> = (first..=last)
+        .filter(|col| styles[*col].0 != expected)
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "hover highlight chopped inside columns {first}..={last}: missing {missing:?} row {:?}",
+        lines[row]
+    );
+    let trailing: Vec<usize> = (last + 1..styles.len())
+        .filter(|col| styles[*col].0 == expected)
+        .collect();
+    assert!(
+        trailing.is_empty(),
+        "hover highlight spilled past content end {last}: trailing {trailing:?} row {:?}",
+        lines[row]
+    );
+    let underlined: Vec<usize> = (first..=last).filter(|col| styles[*col].1).collect();
+    assert!(
+        underlined.is_empty(),
+        "hover highlight must not underline: columns {underlined:?}"
+    );
+
+    let composer_row = lines
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, line)| line.trim_start().starts_with('\u{25b6}') || line.trim().is_empty())
+        .map(|(index, _)| index)
+        .unwrap_or(lines.len() - 2);
+    mouse_move(&mut pty, 4, composer_row + 1);
+    let _ = pty.read_for(Duration::from_millis(450));
+    let composer_styles = pty.row_style(composer_row);
+    let highlighted_in_composer: Vec<usize> = composer_styles
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (bg, _))| (*bg == expected).then_some(index))
+        .collect();
+    assert!(
+        highlighted_in_composer.is_empty(),
+        "composer must not paint hover highlight: columns {highlighted_in_composer:?}"
+    );
+    let tool_styles_after = pty.row_style(row);
+    let still_highlighted: Vec<usize> = (first..=last)
+        .filter(|col| tool_styles_after[*col].0 == expected)
+        .collect();
+    assert!(
+        still_highlighted.is_empty(),
+        "tool row highlight must clear after moving to composer: columns {still_highlighted:?}"
     );
 }

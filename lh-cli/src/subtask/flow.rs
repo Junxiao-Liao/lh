@@ -23,10 +23,7 @@ pub struct SubtaskFlow {
 
 pub enum SubtaskOutcome {
     None,
-    Launch {
-        agent: String,
-        task: String,
-    },
+    Launch { agent: String, task: String },
     Close,
 }
 
@@ -143,7 +140,9 @@ impl SubtaskFlow {
     pub fn confirm(&mut self) -> SubtaskOutcome {
         self.message = None;
         match &mut self.stage {
-            SubtaskStage::SelectAgent { selection, agents, .. } => {
+            SubtaskStage::SelectAgent {
+                selection, agents, ..
+            } => {
                 let Some(index) = selection.selected_index() else {
                     return SubtaskOutcome::None;
                 };
@@ -161,10 +160,7 @@ impl SubtaskFlow {
                 self.scroll_offset = None;
                 SubtaskOutcome::None
             }
-            SubtaskStage::EnterTask {
-                agent,
-                editor,
-            } => {
+            SubtaskStage::EnterTask { agent, editor } => {
                 let task = editor.text();
                 if task.trim().is_empty() {
                     self.message = Some(crate::subtask::strings::empty_task_message());
@@ -199,7 +195,10 @@ fn build_agent_selection(agents: &[CatalogEntry]) -> Selection {
     let labels: Vec<String> = agents
         .iter()
         .map(|agent| {
-            let runner = agent.model.clone().unwrap_or_else(|| "no model configured".to_owned());
+            let runner = agent
+                .model
+                .clone()
+                .unwrap_or_else(|| "no model configured".to_owned());
             let disabled = if agent.enabled { "" } else { " [disabled]" };
             format!(
                 "{} ({}) — {runner}{disabled}",

@@ -160,10 +160,7 @@ fn collect_heredoc_delimiters(line: &str, pending: &mut VecDeque<(String, bool)>
                 index += 1;
             }
             b'#' if index == 0
-                || matches!(
-                    bytes[index - 1],
-                    b' ' | b'\t' | b';' | b'&' | b'|' | b'('
-                ) =>
+                || matches!(bytes[index - 1], b' ' | b'\t' | b';' | b'&' | b'|' | b'(') =>
             {
                 break;
             }
@@ -229,10 +226,7 @@ fn parse_heredoc_delimiter(line: &str, start: usize) -> (String, usize) {
             }
             continue;
         }
-        if matches!(
-            ch,
-            ' ' | '\t' | ';' | '&' | '|' | '(' | ')' | '<' | '>'
-        ) {
+        if matches!(ch, ' ' | '\t' | ';' | '&' | '|' | '(' | ')' | '<' | '>') {
             break;
         }
         consumed = next_consumed;

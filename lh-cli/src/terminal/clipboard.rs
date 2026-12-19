@@ -30,11 +30,15 @@ fn write_osc52(text: &str) -> io::Result<()> {
     stdout.flush()
 }
 
-const PS_CLIPBOARD_COMMAND: &str =
-    "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())";
+const PS_CLIPBOARD_COMMAND: &str = "[Console]::InputEncoding = [System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())";
 
 fn try_os_clipboard(text: &str) -> bool {
-    let ps_args: &[&str] = &["-NoProfile", "-NonInteractive", "-Command", PS_CLIPBOARD_COMMAND];
+    let ps_args: &[&str] = &[
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        PS_CLIPBOARD_COMMAND,
+    ];
     if cfg!(target_os = "macos") {
         return run_clipboard_program("pbcopy", &[], text);
     }

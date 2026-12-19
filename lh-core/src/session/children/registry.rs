@@ -103,7 +103,7 @@ impl ChildRegistry {
                     disposition: "background".to_owned(),
                     phase: "reconciled".to_owned(),
                     model: None,
-                        },
+                },
             );
         }
         Ok(count)
@@ -112,7 +112,10 @@ impl ChildRegistry {
 
 #[async_trait]
 impl ChildSpawner for ChildRegistry {
-    async fn spawn(&self, request: ChildSpawnRequest) -> Result<ChildSpawnOutcome, ChildSpawnError> {
+    async fn spawn(
+        &self,
+        request: ChildSpawnRequest,
+    ) -> Result<ChildSpawnOutcome, ChildSpawnError> {
         let inner = Arc::clone(&self.inner);
         let (child_id, summary, interrupt, detach, completion) = prepare(&inner, &request).await?;
         let background = request.background;
@@ -155,7 +158,7 @@ impl ChildSpawner for ChildRegistry {
                             disposition: summary.disposition.as_str().to_owned(),
                             phase: "running".to_owned(),
                             model: (!summary.model.is_empty()).then(|| summary.model.clone()),
-                                        },
+                        },
                     );
                     child_runner::run(
                         &inner.assembly,
@@ -227,8 +230,9 @@ impl ChildSpawner for ChildRegistry {
                         agent: entry.summary.agent.clone(),
                         disposition: entry.summary.disposition.as_str().to_owned(),
                         phase: "detached".to_owned(),
-                        model: (!entry.summary.model.is_empty()).then(|| entry.summary.model.clone()),
-                                },
+                        model: (!entry.summary.model.is_empty())
+                            .then(|| entry.summary.model.clone()),
+                    },
                 );
                 return true;
             }

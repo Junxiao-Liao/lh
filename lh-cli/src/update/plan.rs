@@ -6,7 +6,7 @@ use crate::cli_ui;
 
 use super::{
     strings::{
-        CHECK_AVAILABLE, CHECK_UP_TO_DATE, UNINSTALLED, UNINSTALLED_PURGED, UPDATED, UP_TO_DATE,
+        CHECK_AVAILABLE, CHECK_UP_TO_DATE, UNINSTALLED, UNINSTALLED_PURGED, UP_TO_DATE, UPDATED,
     },
     types::{ReleaseVariant, UninstallOutcome, UpdateError, UpdateOutcome},
 };
@@ -161,10 +161,7 @@ pub fn parse_rfc3339_timestamp(raw: &str) -> Option<(i64, u32)> {
     }
     let mut rest = trimmed.get(19..)?;
     let nanos = if let Some(after_dot) = rest.strip_prefix('.') {
-        let digit_count = after_dot
-            .bytes()
-            .take_while(u8::is_ascii_digit)
-            .count();
+        let digit_count = after_dot.bytes().take_while(u8::is_ascii_digit).count();
         if digit_count == 0 {
             return None;
         }
@@ -273,7 +270,9 @@ fn push_prerelease_token(tokens: &mut Vec<PrereleaseToken>, buf: &mut String, is
 
 fn parse_semver(raw: &str) -> Option<(u64, u64, u64, bool, Vec<PrereleaseToken>)> {
     let trimmed = raw.trim();
-    let without_build = trimmed.split_once('+').map_or(trimmed, |(before, _)| before);
+    let without_build = trimmed
+        .split_once('+')
+        .map_or(trimmed, |(before, _)| before);
     let (core, pre) = match without_build.split_once('-') {
         Some((c, p)) => (c, Some(p)),
         None => (without_build, None),
@@ -304,7 +303,9 @@ pub fn find_expected_checksum(checksums_text: &str, asset: &str) -> Result<Strin
             continue;
         };
         let normalized_name = raw_name.trim_start_matches('*').trim_start_matches("./");
-        if normalized_name == asset && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        if normalized_name == asset
+            && hash.len() == 64
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
         {
             return Ok(hash.to_ascii_lowercase());
         }

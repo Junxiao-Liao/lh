@@ -60,7 +60,10 @@ impl TaskRegistry {
         let (spool_path, recorded, id) = self.spool_paths(&start.task_id);
         let spool = OutputSpool::create(&spool_path).ok();
         let output_file = match &spool {
-            Some(_) => self.register_output(&id, &recorded, 0, start.now).await.ok(),
+            Some(_) => self
+                .register_output(&id, &recorded, 0, start.now)
+                .await
+                .ok(),
             None => None,
         };
         let mut request = start.request;

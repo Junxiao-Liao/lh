@@ -10,9 +10,9 @@ use super::{ExtensionSetupFlow, strings};
 use crate::{
     theme::Theme,
     ui::{
-        HitMap, HitTarget, KeyHint, KvRow, PanelSpec, PanelTone, ScreenFrame,
-        ScreenRenderMetrics, glyphs, register_action_bar_keys, render_action_bar_with_hits,
-        render_form_dialog, render_kv_row, render_screen_with_metrics, render_section_box,
+        HitMap, HitTarget, KeyHint, KvRow, PanelSpec, PanelTone, ScreenFrame, ScreenRenderMetrics,
+        glyphs, register_action_bar_keys, render_action_bar_with_hits, render_form_dialog,
+        render_kv_row, render_screen_with_metrics, render_section_box,
     },
 };
 
@@ -31,15 +31,33 @@ pub fn draw_extension_setup_screen(
     let open_label = rust_i18n::t!(strings::HINT_OPEN).to_string();
     let hints: Vec<KeyHint> = if flow.form_dialog().is_some() {
         vec![
-            KeyHint { key: "↑↓", label: &fields_label },
-            KeyHint { key: "enter", label: &save_label },
-            KeyHint { key: "esc", label: &back_label },
+            KeyHint {
+                key: "↑↓",
+                label: &fields_label,
+            },
+            KeyHint {
+                key: "enter",
+                label: &save_label,
+            },
+            KeyHint {
+                key: "esc",
+                label: &back_label,
+            },
         ]
     } else {
         vec![
-            KeyHint { key: "↑↓", label: &move_label },
-            KeyHint { key: "enter", label: &open_label },
-            KeyHint { key: "esc", label: &back_label },
+            KeyHint {
+                key: "↑↓",
+                label: &move_label,
+            },
+            KeyHint {
+                key: "enter",
+                label: &open_label,
+            },
+            KeyHint {
+                key: "esc",
+                label: &back_label,
+            },
         ]
     };
     let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
@@ -64,10 +82,22 @@ pub fn draw_extension_setup_screen(
     if let Some(dialog) = flow.form_dialog() {
         render_form_dialog(frame, body, dialog, theme, hit_map);
         if let Some((message, is_error)) = &flow.status_message {
-            let color = if *is_error { theme.error } else { theme.success };
+            let color = if *is_error {
+                theme.error
+            } else {
+                theme.success
+            };
             frame.render_widget(
-                Paragraph::new(Line::from(Span::styled(message.clone(), Style::default().fg(color)))),
-                Rect::new(body.x + 2, body.bottom().saturating_sub(2), body.width.saturating_sub(4), 1),
+                Paragraph::new(Line::from(Span::styled(
+                    message.clone(),
+                    Style::default().fg(color),
+                ))),
+                Rect::new(
+                    body.x + 2,
+                    body.bottom().saturating_sub(2),
+                    body.width.saturating_sub(4),
+                    1,
+                ),
             );
         }
         return metrics;
@@ -121,17 +151,32 @@ pub fn draw_extension_setup_screen(
             theme,
         );
         let row_y = inner.y + position as u16;
-        frame.render_widget(Paragraph::new(row), Rect::new(inner.x, row_y, inner.width, 1));
+        frame.render_widget(
+            Paragraph::new(row),
+            Rect::new(inner.x, row_y, inner.width, 1),
+        );
         hit_map.push_target(
             Rect::new(inner.x, row_y, inner.width, 1),
             HitTarget::ExtensionSetupRow(position),
         );
     }
     if let Some((message, is_error)) = &flow.status_message {
-        let color = if *is_error { theme.error } else { theme.success };
+        let color = if *is_error {
+            theme.error
+        } else {
+            theme.success
+        };
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(message.clone(), Style::default().fg(color)))),
-            Rect::new(inner.x + 2, inner.bottom().saturating_sub(2), inner.width.saturating_sub(4), 1),
+            Paragraph::new(Line::from(Span::styled(
+                message.clone(),
+                Style::default().fg(color),
+            ))),
+            Rect::new(
+                inner.x + 2,
+                inner.bottom().saturating_sub(2),
+                inner.width.saturating_sub(4),
+                1,
+            ),
         );
     }
     let reference_y = inner.bottom().saturating_sub(4);
@@ -140,7 +185,9 @@ pub fn draw_extension_setup_screen(
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 reference,
-                Style::default().fg(theme.text_faint).add_modifier(Modifier::DIM),
+                Style::default()
+                    .fg(theme.text_faint)
+                    .add_modifier(Modifier::DIM),
             ))),
             Rect::new(inner.x + 2, reference_y, inner.width.saturating_sub(4), 3),
         );

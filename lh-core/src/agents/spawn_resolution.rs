@@ -28,7 +28,10 @@ pub fn configured_model(configuration: &Configuration, agent: &str) -> Option<Mo
         .or_else(|| ModelKey::resolve(configuration))
 }
 
-pub fn configured_effort_override(configuration: &Configuration, agent: &str) -> Option<ThinkingValue> {
+pub fn configured_effort_override(
+    configuration: &Configuration,
+    agent: &str,
+) -> Option<ThinkingValue> {
     let per_agent = match agent {
         "explore" => SubagentsEffortsExploreKey::resolve(configuration),
         "general" => SubagentsEffortsGeneralKey::resolve(configuration),
@@ -51,7 +54,8 @@ pub fn resolve_model(
         configuration,
         agent,
         requested,
-        SubagentsDefaultModelKey::resolve(configuration).or_else(|| ModelKey::resolve(configuration)),
+        SubagentsDefaultModelKey::resolve(configuration)
+            .or_else(|| ModelKey::resolve(configuration)),
     )
 }
 

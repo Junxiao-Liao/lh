@@ -33,9 +33,7 @@ pub async fn load_all_models(
 ) -> LoadedModelCatalog {
     let mut declarations: Vec<ProviderDeclaration> = providers
         .declarations()
-        .filter(|decl| {
-            provider_filter.is_none_or(|wanted| decl.id.eq_ignore_ascii_case(wanted))
-        })
+        .filter(|decl| provider_filter.is_none_or(|wanted| decl.id.eq_ignore_ascii_case(wanted)))
         .cloned()
         .collect();
     declarations.sort_by(|left, right| left.id.cmp(&right.id));

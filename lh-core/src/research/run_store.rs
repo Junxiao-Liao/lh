@@ -91,7 +91,10 @@ pub(super) async fn read_run(
             t!(OPERATION_READ_RUN).to_string(),
         ))?;
     section_rows.sort_by_key(|section| section.position);
-    let outline = section_rows.into_iter().map(|section| section.heading).collect();
+    let outline = section_rows
+        .into_iter()
+        .map(|section| section.heading)
+        .collect();
     Ok(Some(run_from_row(row, outline)?))
 }
 

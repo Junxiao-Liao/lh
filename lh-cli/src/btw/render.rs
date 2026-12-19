@@ -110,7 +110,11 @@ fn btw_lines(overlay: &BtwOverlay, width: usize, tick: usize, theme: &Theme) -> 
     lines.push(Line::default());
     let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"][tick % 10];
     let answer_title = if overlay.pending {
-        format!("{} · {spinner} {}", tr(strings::ANSWER), tr(strings::STREAMING))
+        format!(
+            "{} · {spinner} {}",
+            tr(strings::ANSWER),
+            tr(strings::STREAMING)
+        )
     } else {
         format!("{} · {}", tr(strings::ANSWER), tr(strings::DONE))
     };
@@ -126,7 +130,12 @@ fn btw_lines(overlay: &BtwOverlay, width: usize, tick: usize, theme: &Theme) -> 
     lines
 }
 
-fn answer_lines(overlay: &BtwOverlay, width: usize, tick: usize, theme: &Theme) -> Vec<Line<'static>> {
+fn answer_lines(
+    overlay: &BtwOverlay,
+    width: usize,
+    tick: usize,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     if !overlay.answer.is_empty() {
         lines.extend(

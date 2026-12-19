@@ -47,6 +47,7 @@ impl RawMode {
             PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
         )
         .is_ok();
+        super::crash_log::record_terminal_entered(alt_screen, keyboard_enhanced);
         Ok(Self {
             stdout,
             alt_screen,
@@ -76,6 +77,7 @@ pub fn set_mouse_capture(flag: &AtomicBool, enabled: bool) -> io::Result<()> {
     }
     stdout.flush()?;
     flag.store(enabled, Ordering::Relaxed);
+    super::crash_log::record_mouse_capture(enabled);
     Ok(())
 }
 
@@ -93,5 +95,6 @@ impl Drop for RawMode {
         }
         let _ = self.stdout.flush();
         let _ = disable_raw_mode();
+        super::crash_log::record_terminal_closed();
     }
 }

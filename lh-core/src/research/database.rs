@@ -7,12 +7,7 @@ use crate::{
     store::{TimestampMs, connect, ensure_schema_version},
 };
 
-use super::{
-    error::ResearchError,
-    orm,
-    strings::OPERATION_INITIALIZE,
-    types::ResearchRunId,
-};
+use super::{error::ResearchError, orm, strings::OPERATION_INITIALIZE, types::ResearchRunId};
 
 #[derive(Clone)]
 pub struct ResearchDatabase {

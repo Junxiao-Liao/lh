@@ -331,16 +331,15 @@ fn agent_header_line(
         None => tr(strings::NO_MODEL),
     };
     let access = format!(" {} ", agent.access.as_str());
-    let fixed = display_width(gutter)
-        + display_width(&access)
-        + display_width(&runner)
-        + 6;
+    let fixed = display_width(gutter) + display_width(&access) + display_width(&runner) + 6;
     let name_budget = width.saturating_sub(fixed).max(1);
     let mut spans = vec![
         Span::styled(
             gutter,
             if focused {
-                Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
             },
@@ -348,15 +347,17 @@ fn agent_header_line(
         Span::styled(
             truncate_ellipsis(&agent.name, name_budget),
             Style::default()
-                .fg(if focused { theme.text_strong } else { theme.accent })
+                .fg(if focused {
+                    theme.text_strong
+                } else {
+                    theme.accent
+                })
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),
         Span::styled(
             access,
-            Style::default()
-                .fg(theme.text_muted)
-                .bg(theme.surface),
+            Style::default().fg(theme.text_muted).bg(theme.surface),
         ),
         Span::raw(" "),
         Span::styled(
@@ -463,12 +464,7 @@ fn draw_notice_box(frame: &mut Frame, area: Rect, message: &str, theme: &Theme) 
     render_message_lines(frame, inner, message, theme.warning);
 }
 
-fn render_message_lines(
-    frame: &mut Frame,
-    area: Rect,
-    text: &str,
-    color: ratatui::style::Color,
-) {
+fn render_message_lines(frame: &mut Frame, area: Rect, text: &str, color: ratatui::style::Color) {
     if area.width == 0 || area.height == 0 {
         return;
     }

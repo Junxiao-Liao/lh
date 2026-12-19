@@ -249,14 +249,7 @@ fn render_effort_row_with_hits(
     }
 
     if picker.numeric_mode {
-        let line = render_input_row(
-            "effort ",
-            &picker.effort_editor,
-            "0..1",
-            true,
-            width,
-            theme,
-        );
+        let line = render_input_row("effort ", &picker.effort_editor, "0..1", true, width, theme);
         return (line, prefix_cols, Vec::new());
     }
 
@@ -372,9 +365,7 @@ fn render_model_row(
     let right_limit = width.saturating_sub(1).max(1);
     let show_reasoning = right_limit >= 56;
     let show_ctx = right_limit >= 44;
-    let meta_cols = 12
-        + if show_ctx { 7 } else { 0 }
-        + if show_reasoning { 11 } else { 0 };
+    let meta_cols = 12 + if show_ctx { 7 } else { 0 } + if show_reasoning { 11 } else { 0 };
     let name_col = right_limit.saturating_sub(meta_cols + 4).clamp(16, 36);
 
     let prefix_marker = if is_active {

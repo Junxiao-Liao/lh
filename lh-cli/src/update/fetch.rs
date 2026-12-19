@@ -187,8 +187,7 @@ impl UpdateHttpClient {
             }
             bytes.extend_from_slice(&chunk);
         }
-        String::from_utf8(bytes)
-            .map_err(|error| format!("{url}: invalid UTF-8 response: {error}"))
+        String::from_utf8(bytes).map_err(|error| format!("{url}: invalid UTF-8 response: {error}"))
     }
 }
 

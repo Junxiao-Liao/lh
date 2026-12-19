@@ -176,12 +176,12 @@ impl Handles {
             .collect();
         errors.extend(runtime.provider_errors().iter().map(ToString::to_string));
 
-        let extension_config_keys: Vec<String> = bootstrap::extension_config_keys(runtime.extensions())
-            .iter()
-            .map(|entry| entry.name().to_owned())
-            .collect();
-        let loaded_extensions =
-            summarize_extensions(runtime.extensions());
+        let extension_config_keys: Vec<String> =
+            bootstrap::extension_config_keys(runtime.extensions())
+                .iter()
+                .map(|entry| entry.name().to_owned())
+                .collect();
+        let loaded_extensions = summarize_extensions(runtime.extensions());
 
         self.runtime = runtime;
         self.extension_config_keys = extension_config_keys;
@@ -310,7 +310,8 @@ pub async fn initialize(
     let edit_mode = EditModeKey::resolve(configuration).as_str().to_owned();
     let edit_apply_model = ApplyModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
     let subagent_general_enabled = lh_core::SubagentsGeneralEnabledKey::resolve(configuration);
-    let (theme, theme_diagnostic) = active_theme(&workspace_root, &ThemeKey::resolve(configuration));
+    let (theme, theme_diagnostic) =
+        active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
     let notifications_enabled = NotificationsEnabledKey::resolve(configuration);
 
@@ -370,7 +371,8 @@ pub async fn initialize(
     let skills_home = home.clone();
     let skills_tx = engine_tx.clone();
     tokio::task::spawn_blocking(move || {
-        let skills = bootstrap::discover_skills(&skills_root, Some(&skills_dir), Some(&skills_home));
+        let skills =
+            bootstrap::discover_skills(&skills_root, Some(&skills_dir), Some(&skills_home));
         let _ = skills_tx.send(EngineMessage::SkillsLoaded(skills));
     });
 

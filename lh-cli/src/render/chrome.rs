@@ -79,7 +79,13 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mu
 
     let mut right_spans: Vec<Span<'static>> = Vec::new();
     if !title.is_empty() {
-        let reserved = left_width + 2 + if badges_width > 0 { badges_width + 2 } else { 0 };
+        let reserved = left_width
+            + 2
+            + if badges_width > 0 {
+                badges_width + 2
+            } else {
+                0
+            };
         if width > reserved + 3 {
             let max_title = width - reserved;
             let fitted_title = truncate_ellipsis(title, max_title);
@@ -109,7 +115,12 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mu
         if state.copy_mode {
             let start = width.saturating_sub(display_width("[copy mode]")) as u16;
             hit_map.push_target(
-                Rect::new(area.x.saturating_add(start), area.y, display_width("[copy mode]") as u16, 1),
+                Rect::new(
+                    area.x.saturating_add(start),
+                    area.y,
+                    display_width("[copy mode]") as u16,
+                    1,
+                ),
                 HitTarget::HeaderCopyMode,
             );
         }
@@ -371,11 +382,20 @@ pub fn draw_scroll_bottom_button_overlay(
         .fg(theme.pill_active_fg)
         .bg(theme.pill_active_bg)
         .add_modifier(Modifier::BOLD);
-    frame.render_widget(Paragraph::new(Line::from(Span::styled(label, button_style))), button_rect);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(label, button_style))),
+        button_rect,
+    );
     hit_map.push_target(button_rect, HitTarget::ScrollBottomButton);
 }
 
-pub fn draw_toast(frame: &mut Frame, text: &str, kind: ToastKind, area: Rect, theme: &Theme) -> u16 {
+pub fn draw_toast(
+    frame: &mut Frame,
+    text: &str,
+    kind: ToastKind,
+    area: Rect,
+    theme: &Theme,
+) -> u16 {
     if area.height == 0 || area.width == 0 {
         return 0;
     }
@@ -404,8 +424,16 @@ pub fn draw_toast(frame: &mut Frame, text: &str, kind: ToastKind, area: Rect, th
 
 fn short_session_label(id: &str, number: usize) -> String {
     let suffix = id.strip_prefix("s-").unwrap_or(id);
-    if suffix.len() > 6 {
-        format!("#{number} ({})", &suffix[suffix.len() - 4..])
+    if suffix.chars().count() > 6 {
+        let tail: String = suffix
+            .chars()
+            .rev()
+            .take(4)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        format!("#{number} ({tail})")
     } else {
         format!("#{number} ({suffix})")
     }

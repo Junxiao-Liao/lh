@@ -13,7 +13,10 @@ pub fn render_catalog_section(entries: &[CatalogEntry]) -> String {
         let state = if entry.enabled {
             format!("{}; {runner}", entry.access.as_str())
         } else {
-            format!("{}; disabled, enable via /config; {runner}", entry.access.as_str())
+            format!(
+                "{}; disabled, enable via /config; {runner}",
+                entry.access.as_str()
+            )
         };
         lines.push(format!("- {} ({state}): {}", entry.name, entry.description));
     }

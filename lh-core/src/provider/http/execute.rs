@@ -121,7 +121,9 @@ async fn run_once(
                 })?;
             return Err(AttemptFailure {
                 error: format.classify_error(provider, status, &body),
-                retry_after_ms: matches!(status, 429 | 503).then_some(retry_after_ms).flatten(),
+                retry_after_ms: matches!(status, 429 | 503)
+                    .then_some(retry_after_ms)
+                    .flatten(),
             });
         }
         if stream.is_json() {
@@ -132,12 +134,13 @@ async fn run_once(
                     error: http_error(provider, error),
                     retry_after_ms: None,
                 })?;
-            let response = format
-                .parse_response(provider, &body)
-                .map_err(|error| AttemptFailure {
-                    error,
-                    retry_after_ms: None,
-                })?;
+            let response =
+                format
+                    .parse_response(provider, &body)
+                    .map_err(|error| AttemptFailure {
+                        error,
+                        retry_after_ms: None,
+                    })?;
             for block in &response.reasoning {
                 if let Some(text) = &block.text
                     && !text.is_empty()
@@ -162,12 +165,18 @@ async fn run_once(
             return Ok(response);
         }
         let decoder = format.new_stream_decoder(provider);
-        drive_stream(provider, decoder, &mut stream, control.events, control.cancel)
-            .await
-            .map_err(|error| AttemptFailure {
-                error,
-                retry_after_ms: None,
-            })
+        drive_stream(
+            provider,
+            decoder,
+            &mut stream,
+            control.events,
+            control.cancel,
+        )
+        .await
+        .map_err(|error| AttemptFailure {
+            error,
+            retry_after_ms: None,
+        })
     } else {
         let response = http
             .send_cancellable(request, control.cancel)

@@ -76,10 +76,11 @@ pub(super) fn validate_staged_extension(
     scope: InstallScope,
 ) -> Result<Manifest, InstallError> {
     let manifest_path = staging_path.join("extension.toml");
-    let text = fs::read_to_string(&manifest_path).map_err(|error| InstallError::InvalidManifest {
-        path: manifest_path.clone(),
-        detail: error.to_string(),
-    })?;
+    let text =
+        fs::read_to_string(&manifest_path).map_err(|error| InstallError::InvalidManifest {
+            path: manifest_path.clone(),
+            detail: error.to_string(),
+        })?;
     let manifest = manifest::parse(&text).map_err(|error| InstallError::InvalidManifest {
         path: manifest_path,
         detail: error.to_string(),
@@ -129,10 +130,11 @@ fn validate_entry_path(root: &Path, name: &str, entry: &str) -> Result<(), Insta
 
 pub(super) fn rewrite_manifest_name(directory: &Path, new_name: &str) -> Result<(), InstallError> {
     let manifest_path = directory.join("extension.toml");
-    let text = fs::read_to_string(&manifest_path).map_err(|error| InstallError::InvalidManifest {
-        path: manifest_path.clone(),
-        detail: error.to_string(),
-    })?;
+    let text =
+        fs::read_to_string(&manifest_path).map_err(|error| InstallError::InvalidManifest {
+            path: manifest_path.clone(),
+            detail: error.to_string(),
+        })?;
     let mut in_header = true;
     let mut replaced = false;
     let mut lines = Vec::new();

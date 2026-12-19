@@ -14,6 +14,13 @@ pub const CONFIG_MODEL_ID: &str = "model";
 pub const CONFIG_THOUGHT_LEVEL_ID: &str = "thought_level";
 pub const SESSION_PLAN_ID: &str = "session-plan";
 
+fn mid_turn_meta() -> serde_json::Map<String, serde_json::Value> {
+    serde_json::Map::from_iter([(
+        "acpc/midTurnInput".to_owned(),
+        serde_json::Value::Bool(true),
+    )])
+}
+
 pub fn v1_agent_info() -> v1::schema::Implementation {
     v1::schema::Implementation::new("lh", crate::update::current_version()).title("lh")
 }
@@ -30,10 +37,13 @@ pub fn v1_agent_capabilities() -> v1::schema::AgentCapabilities {
     v1::schema::AgentCapabilities::new()
         .load_session(true)
         .session_capabilities(session)
+        .meta(mid_turn_meta())
 }
 
 pub fn v2_agent_capabilities() -> v2::schema::AgentCapabilities {
-    v2::schema::AgentCapabilities::new().session(v2::schema::SessionCapabilities::new())
+    v2::schema::AgentCapabilities::new()
+        .session(v2::schema::SessionCapabilities::new())
+        .meta(mid_turn_meta())
 }
 
 pub fn v1_auth_methods(
@@ -94,14 +104,11 @@ pub fn v1_supports_compaction(client_caps: &v1::schema::ClientCapabilities) -> b
         .is_some_and(|session| session.compaction.is_some())
 }
 
-pub fn v1_available_commands(
-    catalog: &lh_core::SkillCatalog,
-) -> Vec<v1::schema::AvailableCommand> {
+pub fn v1_available_commands(catalog: &lh_core::SkillCatalog) -> Vec<v1::schema::AvailableCommand> {
     available_commands(catalog)
         .into_iter()
         .map(|command| {
-            let mut item =
-                v1::schema::AvailableCommand::new(command.name, command.description);
+            let mut item = v1::schema::AvailableCommand::new(command.name, command.description);
             if let Some(hint) = command.input_hint {
                 item = item.input(v1::schema::AvailableCommandInput::Unstructured(
                     v1::schema::UnstructuredCommandInput::new(hint),
@@ -112,9 +119,7 @@ pub fn v1_available_commands(
         .collect()
 }
 
-pub fn v2_available_commands(
-    catalog: &lh_core::SkillCatalog,
-) -> Vec<v2::schema::AvailableCommand> {
+pub fn v2_available_commands(catalog: &lh_core::SkillCatalog) -> Vec<v2::schema::AvailableCommand> {
     available_commands(catalog)
         .into_iter()
         .map(|command| {

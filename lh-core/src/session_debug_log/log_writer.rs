@@ -11,9 +11,7 @@ use std::{
 use rust_i18n::t;
 
 use crate::{
-    configuration::SharedConfiguration,
-    project_state::session_output_directory,
-    store::TimestampMs,
+    configuration::SharedConfiguration, project_state::session_output_directory, store::TimestampMs,
 };
 
 use super::{

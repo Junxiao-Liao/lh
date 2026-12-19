@@ -22,8 +22,7 @@ use crate::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, glyphs, register_action_bar_keys,
         render_action_bar_with_hits, render_input_line, render_screen_with_metrics,
-        render_section_box,
-        truncate_ellipsis,
+        render_section_box, truncate_ellipsis,
     },
 };
 
@@ -113,7 +112,11 @@ pub fn draw_plan_screen(
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 truncate_ellipsis(message, body.width as usize),
-                Style::default().fg(if editor.message_is_error { theme.warning } else { theme.success }),
+                Style::default().fg(if editor.message_is_error {
+                    theme.warning
+                } else {
+                    theme.success
+                }),
             ))),
             Rect::new(body.x, list_y.saturating_add(list_height), body.width, 1),
         );
@@ -143,7 +146,11 @@ fn draw_plan_editing_body(
         frame.render_widget(
             Paragraph::new(Line::from(Span::styled(
                 truncate_ellipsis(message, body.width as usize),
-                Style::default().fg(if editor.message_is_error { theme.warning } else { theme.success }),
+                Style::default().fg(if editor.message_is_error {
+                    theme.warning
+                } else {
+                    theme.success
+                }),
             ))),
             Rect::new(body.x, y, body.width, 1),
         );

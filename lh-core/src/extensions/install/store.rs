@@ -1,7 +1,9 @@
 use rust_i18n::t;
 
 use crate::{
-    extensions::strings::{INSTALL_OPERATION_LIST, INSTALL_OPERATION_RECORD, INSTALL_OPERATION_REMOVE},
+    extensions::strings::{
+        INSTALL_OPERATION_LIST, INSTALL_OPERATION_RECORD, INSTALL_OPERATION_REMOVE,
+    },
     store::{LazyDatabase, failure},
 };
 
@@ -114,14 +116,13 @@ impl InstallStore {
             self.database.path(),
             t!(INSTALL_OPERATION_REMOVE),
         ))?;
-        let existing =
-            ExtensionInstallRow::filter_by_extension_name(extension_name.to_owned())
-                .exec(&mut tx)
-                .await
-                .map_err(failure::<InstallError>(
-                    self.database.path(),
-                    t!(INSTALL_OPERATION_REMOVE),
-                ))?;
+        let existing = ExtensionInstallRow::filter_by_extension_name(extension_name.to_owned())
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<InstallError>(
+                self.database.path(),
+                t!(INSTALL_OPERATION_REMOVE),
+            ))?;
         if existing.is_empty() {
             return Ok(false);
         }

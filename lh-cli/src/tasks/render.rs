@@ -13,9 +13,12 @@ use super::{
 use crate::{
     theme::Theme,
     ui::{
-        KeyHint, PanelTone, box_lines,
-        glyphs::{BACKGROUND, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, HAIRLINE, INFO, INTERRUPTED, OK, QUEUED, SPINNER_FRAMES},
-        render_action_bar_with_hits, RenderedActionBar, truncate_ellipsis,
+        KeyHint, PanelTone, RenderedActionBar, box_lines,
+        glyphs::{
+            BACKGROUND, EMPTY_GUTTER, FAIL, FOCUS_GUTTER, HAIRLINE, INFO, INTERRUPTED, OK, QUEUED,
+            SPINNER_FRAMES,
+        },
+        render_action_bar_with_hits, truncate_ellipsis,
     },
 };
 
@@ -86,7 +89,10 @@ fn render_task_row(
         Span::styled(format!("{glyph} "), glyph_style),
     ];
     if !tag_text.is_empty() {
-        spans.push(Span::styled(tag_text, Style::default().fg(theme.text_faint)));
+        spans.push(Span::styled(
+            tag_text,
+            Style::default().fg(theme.text_faint),
+        ));
     }
     spans.push(Span::styled(fitted_label, label_style));
     spans.push(Span::raw("  "));
@@ -94,20 +100,18 @@ fn render_task_row(
         state_text.to_owned(),
         Style::default().fg(status_color(state, theme)),
     ));
-    let used_width = marker.width()
-        + glyph.width()
-        + 1
-        + tag_width
-        + fitted_label_width
-        + 2
-        + state_w;
+    let used_width =
+        marker.width() + glyph.width() + 1 + tag_width + fitted_label_width + 2 + state_w;
     let padding = width.saturating_sub(used_width);
     if padding > 0 {
-        spans.push(Span::styled(" ".repeat(padding), if selected {
-            Style::default().bg(theme.row_focus_bg)
-        } else {
-            Style::default()
-        }));
+        spans.push(Span::styled(
+            " ".repeat(padding),
+            if selected {
+                Style::default().bg(theme.row_focus_bg)
+            } else {
+                Style::default()
+            },
+        ));
     }
     if selected && theme.row_focus_bg != ratatui::style::Color::Reset {
         for span in &mut spans {
@@ -153,14 +157,27 @@ pub fn footer_lines(
         .min(len.saturating_sub(item_budget));
     let visible_count = len.saturating_sub(start).min(item_budget);
     let overflow = len > item_budget && visible_count > 0;
-    let row_width = if overflow { width.saturating_sub(1).max(1) } else { width };
+    let row_width = if overflow {
+        width.saturating_sub(1).max(1)
+    } else {
+        width
+    };
 
     let mut visible_items = Vec::new();
     for (index, task) in tasks.iter().enumerate().skip(start).take(visible_count) {
         let selected = footer.focused && index == footer.selection;
         visible_items.push((
             index,
-            render_task_row(selected, task.state, None, &task.label, row_width, theme, tick, matches!(task.disposition, lh_core::TaskDisposition::Background)),
+            render_task_row(
+                selected,
+                task.state,
+                None,
+                &task.label,
+                row_width,
+                theme,
+                tick,
+                matches!(task.disposition, lh_core::TaskDisposition::Background),
+            ),
         ));
     }
     let child_start = start.saturating_sub(tasks.len());
@@ -196,27 +213,36 @@ pub fn footer_lines(
         .enumerate()
         .map(|(row, (index, _))| (row, *index))
         .collect();
-    let mut visible: Vec<Line<'static>> = visible_items
-        .into_iter()
-        .map(|(_, line)| line)
-        .collect();
+    let mut visible: Vec<Line<'static>> = visible_items.into_iter().map(|(_, line)| line).collect();
     let hidden = len.saturating_sub(visible.len());
     let title = if hidden > 0 {
         format!(" {} ", t!(HEADER_MORE, count = len, hidden = hidden))
     } else {
         format!(" {} ", t!(HEADER, count = len))
     };
-    let cue = if !footer.focused && len > 0 && width >= 10 { " ↓ tasks" } else { "" };
+    let cue = if !footer.focused && len > 0 && width >= 10 {
+        " ↓ tasks"
+    } else {
+        ""
+    };
     let cue_width = UnicodeWidthStr::width(cue);
     let title_width = UnicodeWidthStr::width(title.as_str());
     let title_budget = width.saturating_sub(cue_width + 2).max(1);
-    let header_border = if footer.focused { theme.border_focus } else { theme.border };
+    let header_border = if footer.focused {
+        theme.border_focus
+    } else {
+        theme.border
+    };
     let mut header = vec![
         Span::styled(HAIRLINE, Style::default().fg(header_border)),
         Span::styled(
             truncate_ellipsis(&title, title_budget),
             Style::default()
-                .fg(if footer.focused { theme.accent } else { theme.text_muted })
+                .fg(if footer.focused {
+                    theme.accent
+                } else {
+                    theme.text_muted
+                })
                 .add_modifier(Modifier::BOLD),
         ),
     ];
@@ -300,7 +326,9 @@ pub fn output_lines(
             } else {
                 summary.state.as_str().to_owned()
             },
-            Style::default().fg(status_color).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(status_color)
+                .add_modifier(Modifier::BOLD),
         ),
         Span::raw("  "),
         Span::styled(
@@ -318,7 +346,11 @@ pub fn output_lines(
     if let Some(duration_ms) = task.duration_ms(crate::engine::now_ms()) {
         details.push(Span::raw("  "));
         details.push(Span::styled(
-            t!("tasks.output_duration", duration = format_duration_ms(duration_ms)).to_string(),
+            t!(
+                "tasks.output_duration",
+                duration = format_duration_ms(duration_ms)
+            )
+            .to_string(),
             Style::default().fg(theme.text_faint),
         ));
     }
@@ -389,6 +421,10 @@ fn format_duration_ms(duration_ms: u64) -> String {
     } else if duration_ms < 60_000 {
         format!("{:.1}s", duration_ms as f64 / 1000.0)
     } else {
-        format!("{}m {:02}s", duration_ms / 60_000, (duration_ms / 1000) % 60)
+        format!(
+            "{}m {:02}s",
+            duration_ms / 60_000,
+            (duration_ms / 1000) % 60
+        )
     }
 }

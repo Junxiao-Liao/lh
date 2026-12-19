@@ -1,4 +1,10 @@
-use ratatui::{Frame, layout::Rect, style::{Modifier, Style}, text::{Line, Span}, widgets::Paragraph};
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::{Modifier, Style},
+    text::{Line, Span},
+    widgets::Paragraph,
+};
 
 use crate::{
     composer::Editor,

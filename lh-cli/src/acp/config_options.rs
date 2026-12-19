@@ -62,7 +62,7 @@ pub fn thinking_to_level_id(thinking: f64, levels: &[String]) -> String {
     } else {
         0.0
     };
-    if clamped == 0.0 {
+    if clamped <= 0.001 {
         return "off".to_owned();
     }
     ThinkingValue::new(clamped)
@@ -79,11 +79,17 @@ fn thought_level_choices(levels: &[String]) -> Vec<ConfigChoice> {
         name: "Off".to_owned(),
         description: Some("Disable extended reasoning / thinking".to_owned()),
     });
-    choices.extend(levels.iter().map(|level| ConfigChoice {
-        id: level.clone(),
-        name: level.clone(),
-        description: None,
-    }));
+    let mut seen = std::collections::HashSet::from(["off".to_owned(), "none".to_owned()]);
+    choices.extend(
+        levels
+            .iter()
+            .filter(|level| seen.insert(level.to_ascii_lowercase()))
+            .map(|level| ConfigChoice {
+                id: level.clone(),
+                name: level.clone(),
+                description: None,
+            }),
+    );
     choices
 }
 
@@ -145,13 +151,6 @@ fn model_options_ir(models: &[ProviderModelChoices]) -> ConfigChoicesIr {
     )
 }
 
-fn first_model_choice(models: &[ProviderModelChoices]) -> Option<&str> {
-    models
-        .first()
-        .and_then(|group| group.choices.first())
-        .map(|choice| choice.id.as_str())
-}
-
 pub fn build_config_options(
     current_mode: ApprovalMode,
     bundled: bool,
@@ -180,7 +179,7 @@ pub fn build_config_options(
         let selected_model = if current_model.contains('/') {
             current_model
         } else {
-            first_model_choice(models).unwrap_or(current_model)
+            ""
         };
         options.push(ConfigOptionIr {
             id: CONFIG_MODEL_ID,

@@ -65,7 +65,8 @@ pub(super) async fn run_workflow(
                 .entry_tree
                 .append(
                     EntryKind::UserMessage,
-                    &text_payload(&format!("/workflow {name}")).map_err(TurnLoopError::EntryTree)?,
+                    &text_payload(&format!("/workflow {name}"))
+                        .map_err(TurnLoopError::EntryTree)?,
                     now,
                 )
                 .await

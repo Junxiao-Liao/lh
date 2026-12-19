@@ -13,8 +13,8 @@ use super::{
     fetch::UpdateHttpClient,
     plan::{
         ReleaseEndpoints, asset_name, find_expected_checksum, format_uninstall_outcome,
-        format_uninstall_plan, format_update_outcome, is_up_to_date, platform_target,
-        same_release, validate_tag,
+        format_uninstall_plan, format_update_outcome, is_up_to_date, platform_target, same_release,
+        validate_tag,
     },
     replace::{
         directory_size_bytes, remove_executable, remove_user_data_directory,
@@ -69,12 +69,16 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         cli_ui::format_stage(1, total_stages, &check_label, stderr_styled)
     );
     let metadata = match requested_tag.as_deref() {
-        Some(tag) => client
-            .fetch_tag_release_metadata(&endpoints.tag_metadata_url(tag))
-            .await?,
-        None => client
-            .fetch_latest_release_metadata(&endpoints.releases_url())
-            .await?,
+        Some(tag) => {
+            client
+                .fetch_tag_release_metadata(&endpoints.tag_metadata_url(tag))
+                .await?
+        }
+        None => {
+            client
+                .fetch_latest_release_metadata(&endpoints.releases_url())
+                .await?
+        }
     };
     let target_tag = validate_tag(&metadata.tag_name)?;
     let current_tag = current_version().to_owned();
@@ -112,9 +116,12 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
                     output.push_str(&cli_ui::format_warn(&note, stdout_styled));
                 }
             }
-            if let Some(note) =
-                ensure_sandbox_after_update(&outcome.binary_path, stdout_styled, stderr_styled, None)
-            {
+            if let Some(note) = ensure_sandbox_after_update(
+                &outcome.binary_path,
+                stdout_styled,
+                stderr_styled,
+                None,
+            ) {
                 output.push('\n');
                 output.push_str(&note);
             }
@@ -165,8 +172,8 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
                     return;
                 }
                 let finished = total.is_some_and(|total_bytes| downloaded >= total_bytes);
-                let due = last_draw
-                    .is_none_or(|previous| previous.elapsed() >= PROGRESS_REDRAW_INTERVAL);
+                let due =
+                    last_draw.is_none_or(|previous| previous.elapsed() >= PROGRESS_REDRAW_INTERVAL);
                 if finished || due {
                     let bar = cli_ui::format_progress_bar(downloaded, total, 24, stderr_styled);
                     if stderr_styled {
@@ -209,8 +216,12 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         "{}",
         cli_ui::format_stage(4, total_stages, "Replacing binary", stderr_styled)
     );
-    let extract_result =
-        extract_binary_to_file(&archive_path, target.format, target.binary_name, &staged_path);
+    let extract_result = extract_binary_to_file(
+        &archive_path,
+        target.format,
+        target.binary_name,
+        &staged_path,
+    );
     let _ = std::fs::remove_file(&archive_path);
     if let Err(error) = extract_result {
         let _ = std::fs::remove_file(&staged_path);

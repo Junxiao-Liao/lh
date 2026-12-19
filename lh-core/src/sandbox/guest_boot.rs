@@ -65,7 +65,15 @@ async fn create_user(
     let user = identity.user.as_str();
     let uid = identity.uid.to_string();
     let gid = identity.gid.to_string();
-    run(sandbox, "groupadd", &["-g", &gid, "-o", user], None, None, cancel).await?;
+    run(
+        sandbox,
+        "groupadd",
+        &["-g", &gid, "-o", user],
+        None,
+        None,
+        cancel,
+    )
+    .await?;
     run(
         sandbox,
         "useradd",

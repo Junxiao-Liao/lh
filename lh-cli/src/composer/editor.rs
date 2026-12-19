@@ -147,7 +147,13 @@ impl Editor {
         self.newline_inner();
     }
 
-    pub fn replace_line_range(&mut self, line_index: usize, start_char: usize, end_char: usize, replacement: &str) {
+    pub fn replace_line_range(
+        &mut self,
+        line_index: usize,
+        start_char: usize,
+        end_char: usize,
+        replacement: &str,
+    ) {
         let Some(line) = self.lines.get(line_index) else {
             return;
         };
@@ -432,7 +438,10 @@ fn word_boundary_left(characters: &[char], offset: usize) -> usize {
         return 0;
     }
     let want_word = is_word_char(characters[pos - 1]);
-    while pos > 0 && !characters[pos - 1].is_whitespace() && is_word_char(characters[pos - 1]) == want_word {
+    while pos > 0
+        && !characters[pos - 1].is_whitespace()
+        && is_word_char(characters[pos - 1]) == want_word
+    {
         pos -= 1;
     }
     pos

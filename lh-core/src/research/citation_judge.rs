@@ -4,11 +4,7 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use crate::{
-    provider::Provider,
-    session_events::EventSink,
-    store::TimestampMs,
-};
+use crate::{provider::Provider, session_events::EventSink, store::TimestampMs};
 
 use super::{
     citation_check::{ATTRIBUTION_NOTE, check_structure},

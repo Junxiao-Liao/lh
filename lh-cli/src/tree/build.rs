@@ -9,8 +9,7 @@ use serde::Deserialize;
 use super::types::{FlatTreeRow, RewindAction, TreeFilterMode, TreeNode, TreeRowKind};
 use crate::transcript::summarize_tool;
 
-const INTERMEDIATE_STEP_REASON: &str =
-    "Intermediate step; select the assistant response, a completed tool step, or a user message to rewind.";
+const INTERMEDIATE_STEP_REASON: &str = "Intermediate step; select the assistant response, a completed tool step, or a user message to rewind.";
 const INCOMPLETE_TOOL_REASON: &str =
     "Cannot rewind mid-tool-call; pick the message before it or a completed step.";
 
@@ -134,12 +133,7 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
                             .unwrap_or_else(|| result.operation.clone());
                         (ok, summary, preview, Some(result.call_id))
                     }
-                    None => (
-                        false,
-                        "tool result".to_owned(),
-                        entry.payload.clone(),
-                        None,
-                    ),
+                    None => (false, "tool result".to_owned(), entry.payload.clone(), None),
                 };
                 if let Some(id) = call_id.as_deref()
                     && let Some(&call_idx) = call_to_idx.get(id)
@@ -178,18 +172,14 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
                 children: Vec::new(),
             },
             EntryKind::CompactionSummary => {
-                let (summary, text) = match serde_json::from_str::<CompactionSummaryPayload>(
-                    &entry.payload,
-                ) {
-                    Ok(payload) => {
-                        let count = (payload.covered_end - payload.covered_start + 1).max(1);
-                        (
-                            format!("compacted · {count} entries"),
-                            payload.summary,
-                        )
-                    }
-                    Err(_) => ("compacted".to_owned(), entry.payload.clone()),
-                };
+                let (summary, text) =
+                    match serde_json::from_str::<CompactionSummaryPayload>(&entry.payload) {
+                        Ok(payload) => {
+                            let count = (payload.covered_end - payload.covered_start + 1).max(1);
+                            (format!("compacted · {count} entries"), payload.summary)
+                        }
+                        Err(_) => ("compacted".to_owned(), entry.payload.clone()),
+                    };
                 TreeNode {
                     ordinal: entry.ordinal,
                     parent: entry.parent,
@@ -204,31 +194,31 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
                 }
             }
             EntryKind::SubtaskReport => {
-                let (ok, summary, preview, full_text) =
-                    match payload_subtask_report(&entry.payload) {
-                        Ok(report) => {
-                            let ok = match report.status {
-                                TaskState::Completed => Some(true),
-                                TaskState::Failed | TaskState::Interrupted => Some(false),
-                                TaskState::Queued | TaskState::Running | TaskState::Unknown => None,
-                            };
-                            let label = compact_line(&report.label, 60);
-                            let summary = if label.is_empty() {
-                                report.agent.clone()
-                            } else {
-                                format!("{} \"{label}\"", report.agent)
-                            };
-                            let preview = report.report.clone();
-                            let full_text = render_subtask_report(&report);
-                            (ok, summary, preview, full_text)
-                        }
-                        Err(_) => (
-                            None,
-                            "subtask report".to_owned(),
-                            entry.payload.clone(),
-                            entry.payload.clone(),
-                        ),
-                    };
+                let (ok, summary, preview, full_text) = match payload_subtask_report(&entry.payload)
+                {
+                    Ok(report) => {
+                        let ok = match report.status {
+                            TaskState::Completed => Some(true),
+                            TaskState::Failed | TaskState::Interrupted => Some(false),
+                            TaskState::Queued | TaskState::Running | TaskState::Unknown => None,
+                        };
+                        let label = compact_line(&report.label, 60);
+                        let summary = if label.is_empty() {
+                            report.agent.clone()
+                        } else {
+                            format!("{} \"{label}\"", report.agent)
+                        };
+                        let preview = report.report.clone();
+                        let full_text = render_subtask_report(&report);
+                        (ok, summary, preview, full_text)
+                    }
+                    Err(_) => (
+                        None,
+                        "subtask report".to_owned(),
+                        entry.payload.clone(),
+                        entry.payload.clone(),
+                    ),
+                };
                 TreeNode {
                     ordinal: entry.ordinal,
                     parent: entry.parent,

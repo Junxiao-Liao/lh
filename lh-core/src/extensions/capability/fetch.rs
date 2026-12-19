@@ -18,9 +18,7 @@ use crate::{
 
 use super::{
     effect::EffectContext,
-    fetch_policy::{
-        MAX_SPOOL_BYTES, extract_host, parse_options, redact, resolve_redirect,
-    },
+    fetch_policy::{MAX_SPOOL_BYTES, extract_host, parse_options, redact, resolve_redirect},
     fetch_secrets::substitute_secrets,
 };
 
@@ -186,13 +184,16 @@ pub async fn execute_fetch(
         }
 
         let output_file = if let Some(spool) = outcome.spool {
-            let output_file_id = OutputFileId::new(format!(
-                "ext-fetch-{}-{seq}",
-                context.call_entry.0
-            ))
-            .map_err(|error| error.to_string())?;
+            let output_file_id =
+                OutputFileId::new(format!("ext-fetch-{}-{seq}", context.call_entry.0))
+                    .map_err(|error| error.to_string())?;
             let recorded = spool
-                .finish(context.output, &output_file_id, &spool_rel_path, context.now)
+                .finish(
+                    context.output,
+                    &output_file_id,
+                    &spool_rel_path,
+                    context.now,
+                )
                 .await
                 .map_err(|error| error.to_string())?;
             Some(recorded.path)

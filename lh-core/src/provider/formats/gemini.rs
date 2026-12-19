@@ -64,7 +64,10 @@ impl WireFormat for Gemini {
         let mut text_parts = Vec::new();
         let mut tool_calls = Vec::new();
         let mut reasoning = Vec::new();
-        if let Some(parts) = candidate.pointer("/content/parts").and_then(Value::as_array) {
+        if let Some(parts) = candidate
+            .pointer("/content/parts")
+            .and_then(Value::as_array)
+        {
             extract_parts(
                 parts,
                 &mut text_parts,
@@ -133,7 +136,10 @@ impl StreamDecoder for GeminiStreamDecoder {
         let Some(candidate) = data.pointer("/candidates/0") else {
             return Ok(false);
         };
-        if let Some(parts) = candidate.pointer("/content/parts").and_then(Value::as_array) {
+        if let Some(parts) = candidate
+            .pointer("/content/parts")
+            .and_then(Value::as_array)
+        {
             extract_parts(
                 parts,
                 &mut self.text_parts,
@@ -310,13 +316,12 @@ fn build_contents(messages: &[ModelMessage], capabilities: &ModelCapabilities) -
                     .get(call_id)
                     .cloned()
                     .unwrap_or_else(|| call_id.clone());
-                let response_text = if !images.is_empty()
-                    && !super::format::vision_enabled(capabilities)
-                {
-                    format!("{text}\n\n{}", super::format::image_note())
-                } else {
-                    text.clone()
-                };
+                let response_text =
+                    if !images.is_empty() && !super::format::vision_enabled(capabilities) {
+                        format!("{text}\n\n{}", super::format::image_note())
+                    } else {
+                        text.clone()
+                    };
                 let mut parts = vec![json!({
                     "functionResponse": {
                         "id": call_id,

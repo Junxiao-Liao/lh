@@ -2,9 +2,7 @@ use lh_core::WriteScope;
 
 use super::{
     extension_view::ConfigSnapshot,
-    model::{
-        ConfigEdit, ConfigItem, ConfigItemAction, ConfigPageId, ConfigPane, ConfigRoute,
-    },
+    model::{ConfigEdit, ConfigItem, ConfigItemAction, ConfigPageId, ConfigPane, ConfigRoute},
     pages_core::{build_hub_items, build_page_items},
     pages_workspace::build_extension_items,
 };
@@ -396,9 +394,9 @@ impl ConfigSurface {
             self.selectable_items
                 .get(*idx)
                 .and_then(|item_index| self.items.get(*item_index))
-                .is_some_and(|item| {
-                    matches!(item.action, ConfigItemAction::OpenPage(p) if p == target_page)
-                })
+                .is_some_and(
+                    |item| matches!(item.action, ConfigItemAction::OpenPage(p) if p == target_page),
+                )
         }) {
             self.selection.select_position(pos);
         }

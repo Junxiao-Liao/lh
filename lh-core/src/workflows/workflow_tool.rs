@@ -10,8 +10,9 @@ use crate::{
     session_events::WorkflowRunState,
     store::SessionDatabase,
     tools::{
-        Action, DEFAULT_OUTPUT_LIMITS, Decision, EffectOutcome, ExecutionOutcome, ExecutionLocation,
-        Termination, Tool, ToolCallContext, ToolResult, WorkflowScriptAction, bound_head,
+        Action, DEFAULT_OUTPUT_LIMITS, Decision, EffectOutcome, ExecutionLocation,
+        ExecutionOutcome, Termination, Tool, ToolCallContext, ToolResult, WorkflowScriptAction,
+        bound_head,
     },
 };
 

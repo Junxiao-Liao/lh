@@ -33,7 +33,6 @@ struct QuickRow {
     hits: Vec<(usize, usize, &'static str)>,
 }
 
-
 pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mut HitMap) {
     if area.height == 0 || area.width == 0 {
         return;
@@ -84,9 +83,7 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
     lines.extend(boxed);
     let quick_rows_len = rows.len();
     for (row_index, row) in rows.into_iter().enumerate() {
-        let y = area
-            .y
-            .saturating_add((panel_start + 1 + row_index) as u16);
+        let y = area.y.saturating_add((panel_start + 1 + row_index) as u16);
         if row_index < quick_rows_len && y < area.y + area.height {
             for (col, hit_width, command) in row.hits {
                 hit_map.push_target(
@@ -162,7 +159,9 @@ fn quick_rows(width: usize, theme: &Theme) -> Vec<QuickRow> {
         let mut hits = Vec::new();
         let indexes: Vec<usize> = if two_columns {
             let mut values = vec![row_index];
-            if let Some(right) = (split + row_index < QUICK_COMMANDS.len()).then_some(split + row_index) {
+            if let Some(right) =
+                (split + row_index < QUICK_COMMANDS.len()).then_some(split + row_index)
+            {
                 values.push(right);
             }
             values

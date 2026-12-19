@@ -1,6 +1,10 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{provider::Usage, session_events::{ChildAccess, TaskState}, store::SessionId};
+use crate::{
+    provider::Usage,
+    session_events::{ChildAccess, TaskState},
+    store::SessionId,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

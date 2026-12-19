@@ -29,7 +29,10 @@ impl Selection {
         if self.filtered.is_empty() {
             return;
         }
-        self.selected = self.selected.checked_sub(1).unwrap_or(self.filtered.len() - 1);
+        self.selected = self
+            .selected
+            .checked_sub(1)
+            .unwrap_or(self.filtered.len() - 1);
     }
 
     pub fn move_down(&mut self) {
@@ -123,6 +126,7 @@ impl Selection {
     }
 
     pub fn selected_item(&self) -> Option<&str> {
-        self.selected_index().map(|index| self.items[index].as_str())
+        self.selected_index()
+            .map(|index| self.items[index].as_str())
     }
 }

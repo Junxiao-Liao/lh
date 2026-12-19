@@ -1626,11 +1626,7 @@ fn exec_responses_streams_persists_replays_reasoning_and_logs_protocol() {
     assert_eq!(first_json["final_text"], "All inspected.");
     let session_id = first_json["session_id"].as_str().unwrap();
 
-    let follow_up = fixture.run_exec(
-        &["--json", "--session", session_id, "Continue"],
-        None,
-        &[],
-    );
+    let follow_up = fixture.run_exec(&["--json", "--session", session_id, "Continue"], None, &[]);
     assert_eq!(
         follow_up.status.code(),
         Some(0),

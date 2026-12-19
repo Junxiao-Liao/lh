@@ -21,7 +21,13 @@ pub fn parse_theme(name: &str, text: &str) -> Result<Theme, String> {
             .and_then(toml::Value::as_str)
             .ok_or_else(|| t!(MISSING_TOKEN, name = name, token = *token).to_string())?;
         let color = Color::from_str(color_text).map_err(|_| {
-            t!(INVALID_COLOR, name = name, token = *token, value = color_text).to_string()
+            t!(
+                INVALID_COLOR,
+                name = name,
+                token = *token,
+                value = color_text
+            )
+            .to_string()
         })?;
         colors.push(color);
     }
@@ -43,9 +49,15 @@ fn optional_color(
         return Ok(None);
     };
     let text = value.as_str().unwrap_or_default();
-    Color::from_str(text)
-        .map(Some)
-        .map_err(|_| t!(INVALID_COLOR, name = name, token = token, value = value.to_string()).to_string())
+    Color::from_str(text).map(Some).map_err(|_| {
+        t!(
+            INVALID_COLOR,
+            name = name,
+            token = token,
+            value = value.to_string()
+        )
+        .to_string()
+    })
 }
 
 type OptionalTokenApplication = (&'static str, fn(&mut Theme, Color));

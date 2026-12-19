@@ -525,8 +525,9 @@ pub fn handle_overlay_click(
         }
         HitTarget::ActionHint(index) => {
             if let Some(Overlay::Config(surface)) = state.active_overlay() {
-                if let Some(key) = crate::config::config_hint_key(surface, state.width >= 100, index)
-                    .and_then(config_key_from_hint)
+                if let Some(key) =
+                    crate::config::config_hint_key(surface, state.width >= 100, index)
+                        .and_then(config_key_from_hint)
                 {
                     return handle_overlay(state, key);
                 }

@@ -91,7 +91,8 @@ impl std::error::Error for ChildSpawnError {}
 
 #[async_trait]
 pub trait ChildSpawner: Send + Sync {
-    async fn spawn(&self, request: ChildSpawnRequest) -> Result<ChildSpawnOutcome, ChildSpawnError>;
+    async fn spawn(&self, request: ChildSpawnRequest)
+    -> Result<ChildSpawnOutcome, ChildSpawnError>;
 
     fn detach_foreground(&self) -> bool;
 

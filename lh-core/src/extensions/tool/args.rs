@@ -56,12 +56,16 @@ pub(super) fn validate_relative_path(relative: &str) -> Result<(), String> {
             )
         })
     {
-        return Err(format!("file path {trimmed} escapes the extension directory"));
+        return Err(format!(
+            "file path {trimmed} escapes the extension directory"
+        ));
     }
     Ok(())
 }
 
-pub(super) fn parse_extra_files(args: &Map<String, Value>) -> Result<Vec<(String, String)>, String> {
+pub(super) fn parse_extra_files(
+    args: &Map<String, Value>,
+) -> Result<Vec<(String, String)>, String> {
     let mut extra_files = Vec::new();
     if let Some(files_val) = args.get("files") {
         let Some(map) = files_val.as_object() else {

@@ -1,10 +1,10 @@
-use rust_i18n::t;
 use ratatui::{
     Frame,
     layout::Rect,
     style::{Modifier, Style},
     text::{Line, Span},
 };
+use rust_i18n::t;
 
 use crate::{
     app::state::{AppState, Overlay},
@@ -163,11 +163,7 @@ fn trust_body(summary: &str, width: usize, theme: &Theme) -> Vec<Line<'static>> 
     lines
 }
 
-fn trust_pinned(
-    selection: &Selection,
-    width: usize,
-    theme: &Theme,
-) -> ChoiceRender {
+fn trust_pinned(selection: &Selection, width: usize, theme: &Theme) -> ChoiceRender {
     let labels = selection
         .visible()
         .iter()
@@ -194,11 +190,7 @@ fn study_body(width: usize, theme: &Theme) -> Vec<Line<'static>> {
     )
 }
 
-fn study_pinned(
-    offer: &crate::modes::StudyOffer,
-    width: usize,
-    theme: &Theme,
-) -> ChoiceRender {
+fn study_pinned(offer: &crate::modes::StudyOffer, width: usize, theme: &Theme) -> ChoiceRender {
     let labels = offer
         .selection
         .visible()
@@ -218,7 +210,9 @@ pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16, theme
     let content_lines = match overlay {
         Overlay::Approval { view, .. } => {
             crate::approval::render_scrollable_panels(view, body_width, theme).len()
-                + crate::approval::render_pinned_choices(view, width, theme).0.len()
+                + crate::approval::render_pinned_choices(view, width, theme)
+                    .0
+                    .len()
                 + 4
         }
         Overlay::Question { view, .. } => {
@@ -293,7 +287,7 @@ pub fn draw_dock(
             }
             let lines = crate::approval::render_scrollable_panels(view, body_width, &state.theme);
             let (pinned, hits) = crate::approval::render_pinned_choices(view, width, &state.theme);
-                        let scrollable =
+            let scrollable =
                 lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
             let hints = crate::approval::action_hints(scrollable);
             let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
@@ -311,7 +305,12 @@ pub fn draw_dock(
                 state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
             );
             register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
-            register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::ApprovalChoice);
+            register_choice_hits(
+                hit_map,
+                metrics.pinned_area,
+                hits,
+                HitTarget::ApprovalChoice,
+            );
             register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
         }
         Overlay::Question {
@@ -355,7 +354,8 @@ pub fn draw_dock(
             ];
             let lines = trust_body(summary, body_width, &state.theme);
             let (pinned, hits) = trust_pinned(selection, width, &state.theme);
-            let scrollable = lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
+            let scrollable =
+                lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
             let mut hints = Vec::new();
             if scrollable {
                 hints.push(KeyHint {
@@ -434,7 +434,10 @@ pub fn draw_dock(
                         .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(" · ", Style::default().fg(state.theme.text_faint)),
-                Span::styled("project study", Style::default().fg(state.theme.text_strong)),
+                Span::styled(
+                    "project study",
+                    Style::default().fg(state.theme.text_strong),
+                ),
             ];
             let lines = study_body(body_width, &state.theme);
             let (pinned, hits) = study_pinned(offer, width, &state.theme);
@@ -471,7 +474,12 @@ pub fn draw_dock(
                 state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
             );
             register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
-            register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::StudyOfferChoice);
+            register_choice_hits(
+                hit_map,
+                metrics.pinned_area,
+                hits,
+                HitTarget::StudyOfferChoice,
+            );
             register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
         }
         _ => {}
@@ -526,13 +534,16 @@ pub fn draw_screen(
                 hit_map,
                 state.active_scrollbar_drag,
             );
-            let input = cursor.map(|(row, start_col, prefix_cols, input_width)| OverlayInputMetrics {
-                row,
-                start_col,
-                inner_width: input_width,
-                prefix_cols,
-                masked: false,
-            });
+            let input =
+                cursor.map(
+                    |(row, start_col, prefix_cols, input_width)| OverlayInputMetrics {
+                        row,
+                        start_col,
+                        inner_width: input_width,
+                        prefix_cols,
+                        masked: false,
+                    },
+                );
             OverlayRenderResult {
                 input,
                 screen: Some(screen),

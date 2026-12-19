@@ -173,7 +173,12 @@ impl WriteTool {
             return file_write_failed(
                 call,
                 display.clone(),
-                t!(WRITE_FAILED, path = display.as_str(), detail = error.as_str()).to_string(),
+                t!(
+                    WRITE_FAILED,
+                    path = display.as_str(),
+                    detail = error.as_str()
+                )
+                .to_string(),
             );
         }
         let new_revision = files::revision(arguments.content.as_bytes());

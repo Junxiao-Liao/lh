@@ -1,8 +1,5 @@
 use super::steps::OnboardingStep;
-use crate::{
-    config::ExtensionSummary,
-    ui::wrap_line,
-};
+use crate::{config::ExtensionSummary, ui::wrap_line};
 
 pub struct OnboardingStatus<'a> {
     pub connected_providers: Vec<&'a str>,
@@ -153,7 +150,9 @@ pub(crate) fn row_lines_for_step(
         OnboardingStep::Permissions => (0..permission_modes().len())
             .map(|index| (index, index))
             .collect(),
-        OnboardingStep::Editing => (0..edit_modes().len()).map(|index| (index, index)).collect(),
+        OnboardingStep::Editing => (0..edit_modes().len())
+            .map(|index| (index, index))
+            .collect(),
         OnboardingStep::Subagents => vec![(0, 0)],
         OnboardingStep::Extensions => {
             let mut rows = Vec::new();

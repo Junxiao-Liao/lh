@@ -9,9 +9,7 @@ use super::{
 };
 use crate::{
     theme::Theme,
-    ui::{
-        KvRow, display_width, glyphs, render_kv_row, render_section_header,
-    },
+    ui::{KvRow, display_width, glyphs, render_kv_row, render_section_header},
 };
 
 pub(crate) type StepContentRender = (Vec<Line<'static>>, Option<(usize, usize)>);
@@ -301,9 +299,10 @@ fn render_extensions_step(
             let is_focused = content_focused && flow.content_index == row_idx;
             row_idx += 1;
 
-            let desc = ext.description.clone().unwrap_or_else(|| {
-                rust_i18n::t!(super::strings::EXTENSION_FALLBACK).to_string()
-            });
+            let desc = ext
+                .description
+                .clone()
+                .unwrap_or_else(|| rust_i18n::t!(super::strings::EXTENSION_FALLBACK).to_string());
             let meta = ext.source_label.clone();
             let label = ext.name.clone();
             let line = render_kv_row(

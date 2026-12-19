@@ -12,11 +12,11 @@ pub use atomic_write::write_atomic;
 pub(crate) use path_normalize::{canonicalize_clean, strip_windows_verbatim_prefix};
 pub use state_error::StateError;
 pub use state_paths::{
-    project_agents_directory, project_config_database,
-    project_extensions_directory, project_extensions_overrides_directory, project_memory_directory,
-    project_skills_directory, research_directory, research_passage_recorded_path,
-    research_run_database, research_run_passages_directory, session_output_directory,
-    session_output_recorded_path, sessions_directory,
+    project_agents_directory, project_config_database, project_extensions_directory,
+    project_extensions_overrides_directory, project_memory_directory, project_skills_directory,
+    research_directory, research_passage_recorded_path, research_run_database,
+    research_run_passages_directory, session_output_directory, session_output_recorded_path,
+    sessions_directory,
 };
 pub use user_paths::{
     sandbox_cache_directory, user_agents_skills_directory, user_auth_database,

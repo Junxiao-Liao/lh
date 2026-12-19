@@ -11,7 +11,9 @@ fn truncate(text: &str) -> String {
     let mut chars = text.chars();
     let head: String = chars.by_ref().take(RESULT_CHAR_LIMIT).collect();
     if chars.next().is_some() {
-        format!("{head}\n[... output truncated for the summary call; the record keeps the full text]")
+        format!(
+            "{head}\n[... output truncated for the summary call; the record keeps the full text]"
+        )
     } else {
         head
     }

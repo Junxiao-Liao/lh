@@ -72,10 +72,12 @@ fn parse_entries(value: &Json) -> Result<CatalogRead, String> {
             context_window: item["context_window"].as_u64(),
             output_limit: item["output_limit"].as_u64(),
             thinking_levels,
-            thinking_style: item["thinking_style"].as_str().and_then(ThinkingStyle::parse),
-            input_image: item["input_image"].as_bool().or_else(|| {
-                item["input_image"].as_i64().map(|value| value != 0)
-            }),
+            thinking_style: item["thinking_style"]
+                .as_str()
+                .and_then(ThinkingStyle::parse),
+            input_image: item["input_image"]
+                .as_bool()
+                .or_else(|| item["input_image"].as_i64().map(|value| value != 0)),
             format: item["format"].as_str().map(str::to_owned),
         });
     }

@@ -5,9 +5,7 @@ use crate::{
     entry_tree::EntryOrdinal,
     provider::{CatalogStore, ModelReference, ProviderSet},
     store::TimestampMs,
-    tools::{
-        Action, Approver, Decision, SubagentSpawnAction, SubagentWriteAction,
-    },
+    tools::{Action, Approver, Decision, SubagentSpawnAction, SubagentWriteAction},
 };
 
 use super::{
@@ -58,8 +56,15 @@ impl SpawnApprover<'_> {
         catalog: &CatalogStore,
     ) -> Result<ModelReference, SpawnFailure> {
         let resolved = resolve_model(configuration, agent.name, requested);
-        self.authorize_resolved(configuration, agent, resolved, task_label, providers, catalog)
-            .await
+        self.authorize_resolved(
+            configuration,
+            agent,
+            resolved,
+            task_label,
+            providers,
+            catalog,
+        )
+        .await
     }
 
     pub async fn authorize_resolved(

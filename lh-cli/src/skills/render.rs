@@ -14,7 +14,8 @@ use crate::{
     theme::Theme,
     transcript::{display_width, wrap_line},
     ui::{
-        Callout, CalloutTone, HitMap, HitTarget, KeyHint, PanelTone, ScreenFrame, ScreenRenderMetrics, box_lines,
+        Callout, CalloutTone, HitMap, HitTarget, KeyHint, PanelTone, ScreenFrame,
+        ScreenRenderMetrics, box_lines,
         glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
         render_action_bar_with_hits, render_screen_with_metrics, render_section_header,
     },

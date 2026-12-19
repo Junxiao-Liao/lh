@@ -18,7 +18,8 @@ impl FrameScheduler {
     pub fn sync_animation(&mut self, state: &AppState) {
         if needs_animation(state) {
             if self.animation.is_none() {
-                let mut ticker = interval_at(Instant::now() + ANIMATION_INTERVAL, ANIMATION_INTERVAL);
+                let mut ticker =
+                    interval_at(Instant::now() + ANIMATION_INTERVAL, ANIMATION_INTERVAL);
                 ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
                 self.animation = Some(ticker);
             }
@@ -71,10 +72,7 @@ pub fn needs_animation(state: &AppState) -> bool {
 }
 
 pub fn next_deadline_ms(state: &AppState, now_ms: u64) -> Option<u64> {
-    let toast_deadline = state
-        .toast
-        .as_ref()
-        .and_then(|toast| toast.expires_at_ms);
+    let toast_deadline = state.toast.as_ref().and_then(|toast| toast.expires_at_ms);
     let approval_deadline = state.approval_grace_deadline_ms(now_ms);
     match (toast_deadline, approval_deadline) {
         (Some(a), Some(b)) => Some(a.min(b)),

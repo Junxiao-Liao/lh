@@ -1,7 +1,4 @@
-use ratatui::{
-    buffer::Buffer,
-    style::Modifier,
-};
+use ratatui::{buffer::Buffer, style::Modifier};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScreenSelection {
@@ -40,9 +37,15 @@ impl ScreenSelection {
 
     pub fn ordered(&self) -> ((u16, u16), (u16, u16)) {
         if (self.anchor_row, self.anchor_col) <= (self.focus_row, self.focus_col) {
-            ((self.anchor_row, self.anchor_col), (self.focus_row, self.focus_col))
+            (
+                (self.anchor_row, self.anchor_col),
+                (self.focus_row, self.focus_col),
+            )
         } else {
-            ((self.focus_row, self.focus_col), (self.anchor_row, self.anchor_col))
+            (
+                (self.focus_row, self.focus_col),
+                (self.anchor_row, self.anchor_col),
+            )
         }
     }
 }

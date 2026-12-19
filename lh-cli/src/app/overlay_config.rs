@@ -190,10 +190,7 @@ fn finish_config(
         ConfigOutcome::ResetSlot { slot, scope } => {
             state.push_overlay(Overlay::Config(Box::new(surface)));
             vec![Effect::ResetConfigMany {
-                keys: vec![
-                    slot.model_key().to_owned(),
-                    slot.effort_key().to_owned(),
-                ],
+                keys: vec![slot.model_key().to_owned(), slot.effort_key().to_owned()],
                 scope,
             }]
         }

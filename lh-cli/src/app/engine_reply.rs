@@ -172,7 +172,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                     arguments: rest.to_owned(),
                 }];
             }
-            state.push_overlay(Overlay::Workflow(crate::workflows::WorkflowFlow::new(files)));
+            state.push_overlay(Overlay::Workflow(crate::workflows::WorkflowFlow::new(
+                files,
+            )));
             Vec::new()
         }
         EngineMessage::SkillsLoaded(catalog) => {
@@ -667,8 +669,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         } => {
             match result {
                 Ok(()) => {
-                    let message =
-                        format!("model set to {reference} (saved to {})", scope.as_str());
+                    let message = format!("model set to {reference} (saved to {})", scope.as_str());
                     state.set_toast(message.clone(), ToastKind::Success);
                     set_onboarding_status_message(state, message, false);
                 }
@@ -862,9 +863,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 menu.kind == MenuKind::Files
                     && menu.query == prefix
                     && menu.pending_file_request == Some(request_id)
-            }) && trigger.as_ref().is_some_and(|trigger| {
-                trigger.kind == MenuKind::Files && trigger.query == prefix
-            });
+            }) && trigger
+                .as_ref()
+                .is_some_and(|trigger| trigger.kind == MenuKind::Files && trigger.query == prefix);
             if valid && let Some(trigger) = trigger {
                 session_state.menu = Some(Menu::files(files, &trigger));
             }

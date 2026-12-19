@@ -77,9 +77,8 @@ pub fn render_scrollbar(
     let track_rect = Rect::new(x, area.y, 1, area.height);
     let max_offset = state.total_items.saturating_sub(state.viewport_items);
     let track_height = area.height as usize;
-    let proportional =
-        ((track_height as u128 * state.viewport_items as u128) / state.total_items.max(1) as u128)
-            as usize;
+    let proportional = ((track_height as u128 * state.viewport_items as u128)
+        / state.total_items.max(1) as u128) as usize;
     let thumb_height = proportional.clamp(1, track_height) as u16;
     let travel = area.height.saturating_sub(thumb_height);
     let offset = state.offset.min(max_offset);

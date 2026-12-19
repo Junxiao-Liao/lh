@@ -93,7 +93,11 @@ impl Tool for SkillTool {
             Some(_) => {
                 return rejected(
                     call,
-                    t!(INVALID_ARGUMENTS, detail = "name must be a non-empty string").to_string(),
+                    t!(
+                        INVALID_ARGUMENTS,
+                        detail = "name must be a non-empty string"
+                    )
+                    .to_string(),
                 );
             }
         };

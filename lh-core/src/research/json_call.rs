@@ -10,9 +10,7 @@ use crate::{
 };
 
 use super::{
-    budget::charge_tokens,
-    error::ResearchError,
-    runner::ResearchUsageRecorder,
+    budget::charge_tokens, error::ResearchError, runner::ResearchUsageRecorder,
     telemetry::emit_and_record_usage,
 };
 
@@ -96,9 +94,9 @@ where
                 });
             }
             Err(ResearchError::ModelResponse { stage, detail }) if attempt < MAX_JSON_RETRIES => {
-                request.messages.push(ModelMessage::Assistant {
-                    text: raw_text,
-                });
+                request
+                    .messages
+                    .push(ModelMessage::Assistant { text: raw_text });
                 request.messages.push(ModelMessage::User {
                     text: format!(
                         "Your previous {stage} response was not valid JSON matching the required schema ({detail}). Reply with one valid JSON object only and no extra prose."

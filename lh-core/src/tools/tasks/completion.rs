@@ -5,7 +5,10 @@ use tokio::sync::oneshot;
 use crate::{
     session_debug_log::DebugEventKind,
     session_events::{SessionEvent, TaskDisposition, TaskId, TaskState},
-    tools::{ExecutionLocation, RawExit, RawRun, results::{DEFAULT_OUTPUT_LIMITS, OutputTail}},
+    tools::{
+        ExecutionLocation, RawExit, RawRun,
+        results::{DEFAULT_OUTPUT_LIMITS, OutputTail},
+    },
 };
 
 use super::{
@@ -80,10 +83,12 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
         state,
         exit_code,
     };
-    registry.events().emit(SessionEvent::BackgroundTaskCompleted {
-        task: summary,
-        notification: text.clone(),
-    });
+    registry
+        .events()
+        .emit(SessionEvent::BackgroundTaskCompleted {
+            task: summary,
+            notification: text.clone(),
+        });
     let location = match registry.location() {
         ExecutionLocation::Host => "host",
         ExecutionLocation::Sandbox => "sandbox",

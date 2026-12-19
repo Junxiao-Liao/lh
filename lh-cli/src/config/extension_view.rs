@@ -44,10 +44,9 @@ impl ExtensionSummary {
                 .iter()
                 .map(|secret| ExtensionSecretSummary {
                     name: secret.name.clone(),
-                    env_var: secret
-                        .env_var
-                        .clone()
-                        .unwrap_or_else(|| lh_core::default_secret_env_var(&ext.name, &secret.name)),
+                    env_var: secret.env_var.clone().unwrap_or_else(|| {
+                        lh_core::default_secret_env_var(&ext.name, &secret.name)
+                    }),
                     description: secret.description.clone(),
                     configured: false,
                 })

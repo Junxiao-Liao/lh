@@ -34,7 +34,10 @@ impl std::fmt::Display for FormatError {
 }
 
 pub fn parse(path: &str, text: &str) -> Result<MemoryEntry, FormatError> {
-    let normalized = text.strip_prefix('\u{feff}').unwrap_or(text).replace("\r\n", "\n");
+    let normalized = text
+        .strip_prefix('\u{feff}')
+        .unwrap_or(text)
+        .replace("\r\n", "\n");
     let mut lines = normalized.lines();
     if lines.next() != Some("---") {
         return Err(FormatError::Delimiters);

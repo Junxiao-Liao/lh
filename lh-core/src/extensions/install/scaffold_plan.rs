@@ -58,7 +58,10 @@ pub fn plan_starter_scaffold(
         if value.is_empty() {
             continue;
         }
-        if !matches!(value, "exec" | "fetch" | "read-file" | "write-file" | "log" | "time") {
+        if !matches!(
+            value,
+            "exec" | "fetch" | "read-file" | "write-file" | "log" | "time"
+        ) {
             return Err(InstallError::InvalidSource(format!(
                 "unknown extension primitive {value}"
             )));
@@ -125,9 +128,13 @@ fn starter_entry(name: &str, kind: &str, description: &str) -> String {
 }
 
 fn escape_toml(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+    text.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
 }
 
 fn escape_lua(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+    text.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
 }

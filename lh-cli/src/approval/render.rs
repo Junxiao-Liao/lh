@@ -112,11 +112,7 @@ pub fn render_scrollable_panels(
     lines
 }
 
-pub fn render_pinned_choices(
-    view: &ApprovalView,
-    width: usize,
-    theme: &Theme,
-) -> ChoiceRender {
+pub fn render_pinned_choices(view: &ApprovalView, width: usize, theme: &Theme) -> ChoiceRender {
     let width = width.max(10);
     let mut rows = Vec::new();
     let mut hits = Vec::new();

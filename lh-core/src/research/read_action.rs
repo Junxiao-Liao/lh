@@ -18,12 +18,7 @@ pub(super) async fn run_read(
     read: &ReadAction,
     outcome: &mut GatherBatchOutcome,
 ) -> Result<(), ResearchError> {
-    let key_input = format!(
-        "{}|{:?}|{:?}",
-        read.path.trim(),
-        read.offset,
-        read.limit
-    );
+    let key_input = format!("{}|{:?}|{:?}", read.path.trim(), read.offset, read.limit);
     let step_key = format!("read:{}", short_hash(&key_input));
     if let Some(existing) = ctx.store.step(&step_key).await?
         && existing.state == StepState::Completed

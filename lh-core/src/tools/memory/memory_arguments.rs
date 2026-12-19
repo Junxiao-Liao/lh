@@ -11,9 +11,16 @@ use super::strings::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MemoryAction {
     Remember(EntryDraft),
-    Update { path: String, changes: EntryUpdate },
-    Forget { path: String },
-    Search { query: String },
+    Update {
+        path: String,
+        changes: EntryUpdate,
+    },
+    Forget {
+        path: String,
+    },
+    Search {
+        query: String,
+    },
     Read {
         path: String,
         offset: Option<u64>,

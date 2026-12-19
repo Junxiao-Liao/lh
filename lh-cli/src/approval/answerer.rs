@@ -1,4 +1,6 @@
-use lh_core::{Action, Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope};
+use lh_core::{
+    Action, Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope,
+};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::app::state::EngineMessage;

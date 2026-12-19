@@ -37,9 +37,7 @@ fn entry_tokens(entry: &MessageEntry) -> u64 {
             .map(|payload| estimate_text_tokens(&payload.summary))
             .unwrap_or(0),
         EntryKind::SubtaskReport => payload_subtask_report(&entry.payload)
-            .map(|report| {
-                estimate_text_tokens(&report.task) + estimate_text_tokens(&report.report)
-            })
+            .map(|report| estimate_text_tokens(&report.task) + estimate_text_tokens(&report.report))
             .unwrap_or(0),
         EntryKind::TurnBoundary | EntryKind::AssistantReasoning => 0,
     }

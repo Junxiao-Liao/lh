@@ -52,14 +52,8 @@ impl Keymap {
             if let Some(existing) = self.bindings.get(&key)
                 && *existing != action
             {
-                self.diagnostics.push(
-                    t!(
-                        CONFLICT,
-                        binding = text,
-                        action = existing.name()
-                    )
-                    .to_string(),
-                );
+                self.diagnostics
+                    .push(t!(CONFLICT, binding = text, action = existing.name()).to_string());
                 continue;
             }
             self.bindings.retain(|_, bound| *bound != action);

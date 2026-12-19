@@ -113,9 +113,7 @@ impl DomainEventSink {
     }
 
     fn active_id(&self, slot: &Mutex<Option<String>>, prefix: &str) -> String {
-        let mut guard = slot
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         match guard.as_ref() {
             Some(existing) => existing.clone(),
             None => {
@@ -128,9 +126,7 @@ impl DomainEventSink {
     }
 
     fn take_or_alloc_id(&self, slot: &Mutex<Option<String>>, prefix: &str) -> String {
-        let mut guard = slot
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(existing) = guard.take() {
             existing
         } else {
@@ -387,9 +383,11 @@ pub fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionUpdate> 
         }
         DomainUpdate::AgentMessage { message_id, text } => {
             vec![v2::schema::SessionUpdate::AgentMessage(
-                v2::schema::AgentMessage::new(v2::schema::MessageId::new(message_id)).content(vec![
-                    v2::schema::ContentBlock::Text(v2::schema::TextContent::new(text)),
-                ]),
+                v2::schema::AgentMessage::new(v2::schema::MessageId::new(message_id)).content(
+                    vec![v2::schema::ContentBlock::Text(
+                        v2::schema::TextContent::new(text),
+                    )],
+                ),
             )]
         }
         DomainUpdate::AgentMessageChunk { message_id, delta } => {
@@ -484,8 +482,7 @@ pub fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionUpdate> 
                 };
                 let mut terminal_update = v2::schema::TerminalUpdate::new(call_id);
                 if let Some(text) = bounded_output.as_deref() {
-                    let encoded =
-                        base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
+                    let encoded = base64::engine::general_purpose::STANDARD.encode(text.as_bytes());
                     terminal_update =
                         terminal_update.output(v2::schema::TerminalOutput::new(encoded));
                 }

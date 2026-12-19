@@ -83,10 +83,7 @@ async fn main() {
         std::env::consts::ARCH,
         std::env::consts::OS
     );
-    println!(
-        "first_load_ms={:.3}",
-        first_load.as_secs_f64() * 1000.0
-    );
+    println!("first_load_ms={:.3}", first_load.as_secs_f64() * 1000.0);
     println!("second_load_ms={:.3}", second_load.as_secs_f64() * 1000.0);
     println!(
         "per_hook_dispatch_us={:.3}",

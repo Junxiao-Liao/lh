@@ -96,9 +96,15 @@ fn allocate_column_widths(natural: &[usize], avail: usize) -> Vec<usize> {
         if remainder > 0 {
             let mut order: Vec<usize> = (0..pending.len()).collect();
             order.sort_by(|&a, &b| {
-                let rem_a = (excesses[a] * leftover).checked_rem(total_excess).unwrap_or(0);
-                let rem_b = (excesses[b] * leftover).checked_rem(total_excess).unwrap_or(0);
-                rem_b.cmp(&rem_a).then_with(|| excesses[b].cmp(&excesses[a]))
+                let rem_a = (excesses[a] * leftover)
+                    .checked_rem(total_excess)
+                    .unwrap_or(0);
+                let rem_b = (excesses[b] * leftover)
+                    .checked_rem(total_excess)
+                    .unwrap_or(0);
+                rem_b
+                    .cmp(&rem_a)
+                    .then_with(|| excesses[b].cmp(&excesses[a]))
             });
             for idx in order {
                 if remainder == 0 {
@@ -239,10 +245,7 @@ pub(super) fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<Re
                     if col == 0 { left_sep } else { mid_sep },
                     border_style,
                 ));
-                let cell_spans = cells[col]
-                    .get(sub_line)
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
+                let cell_spans = cells[col].get(sub_line).map(Vec::as_slice).unwrap_or(&[]);
                 let used = spans_display_width(cell_spans);
                 spans.extend(cell_spans.iter().cloned());
                 if used < w {

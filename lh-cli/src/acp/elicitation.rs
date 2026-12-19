@@ -6,7 +6,8 @@ use std::sync::{
 use lh_core::{QuestionAnswer, QuestionAsker, QuestionError, QuestionPrompt};
 use tokio::sync::{mpsc, oneshot};
 
-pub type QuestionReplySender = Arc<Mutex<Option<oneshot::Sender<Result<QuestionAnswer, QuestionError>>>>>;
+pub type QuestionReplySender =
+    Arc<Mutex<Option<oneshot::Sender<Result<QuestionAnswer, QuestionError>>>>>;
 
 #[derive(Clone, Debug)]
 pub struct OwnedQuestionRequest {

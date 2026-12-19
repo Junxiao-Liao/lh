@@ -22,9 +22,7 @@ use super::{
     loop_driver::{ExplorationTools, run_exploration_loop},
     report_render::{ReportRenderContext, render_markdown},
     retention::load_retained_passages,
-    stages::{
-        StageContext, ensure_initial_plan, run_synthesize_step, run_verify_and_repair,
-    },
+    stages::{StageContext, ensure_initial_plan, run_synthesize_step, run_verify_and_repair},
     store::ResearchStore,
     telemetry::{build_summary, current_budget, emit_event, finish_interrupted},
     types::{DepthProfile, PassageRecord, ResearchLaunch, ResearchOutcome, ResearchRunRecord},

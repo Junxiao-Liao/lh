@@ -17,10 +17,7 @@ use rust_i18n::t;
 use crate::{engine::now_ms, ext::ensure_auto_installed, paths, strings};
 
 use super::{
-    args::ExecOptions,
-    deciders::HeadlessAnswerer,
-    error::ExecFailure,
-    events::HeadlessEventSink,
+    args::ExecOptions, deciders::HeadlessAnswerer, error::ExecFailure, events::HeadlessEventSink,
 };
 
 static SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -70,10 +67,13 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
     let model = options
         .model
         .clone()
-        .or_else(|| ModelKey::resolve(&configuration).map(|reference| reference.as_str().to_owned()))
+        .or_else(|| {
+            ModelKey::resolve(&configuration).map(|reference| reference.as_str().to_owned())
+        })
         .ok_or_else(|| ExecFailure::invalid(t!(strings::EXEC_MISSING_MODEL).to_string()))?;
-    let reference = ModelReference::parse(&model)
-        .ok_or_else(|| ExecFailure::invalid(t!(strings::EXEC_INVALID_MODEL).to_string()).with_model(&model))?;
+    let reference = ModelReference::parse(&model).ok_or_else(|| {
+        ExecFailure::invalid(t!(strings::EXEC_INVALID_MODEL).to_string()).with_model(&model)
+    })?;
 
     let (declaration, _) = runtime
         .providers()
@@ -285,15 +285,20 @@ async fn preflight_credential(
         .await
         .map_err(|error| error.to_string())?;
     let env_name = declaration.auth.env_var_name(&declaration.id);
-    let env = env_name.as_deref().and_then(|name| std::env::var(name).ok());
+    let env = env_name
+        .as_deref()
+        .and_then(|name| std::env::var(name).ok());
     if let Some(ref val) = env
         && !val.trim().is_empty()
     {
         secret_list.push(val.clone());
     }
     let credential = resolve_credential(&declaration.auth, stored, env).ok_or_else(|| {
-        let base =
-            t!(strings::EXEC_MISSING_CREDENTIAL, provider = declaration.id.as_str()).to_string();
+        let base = t!(
+            strings::EXEC_MISSING_CREDENTIAL,
+            provider = declaration.id.as_str()
+        )
+        .to_string();
         match env_name {
             Some(var) => format!("{base} (run /login or set {var})"),
             None => base,

@@ -18,7 +18,12 @@ pub struct Pty {
 
 impl Pty {
     pub fn spawn(program: &str, envs: &[(&str, &str)], cwd: &Path) -> io::Result<Pty> {
-        let winsize = Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
+        let winsize = Winsize {
+            ws_row: 24,
+            ws_col: 80,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
         let pty = openpty(&winsize, None).map_err(io::Error::from)?;
         let flags = OFlag::from_bits_truncate(
             fcntl(&pty.master, FcntlArg::F_GETFL).map_err(io::Error::from)?,
@@ -32,7 +37,11 @@ impl Pty {
         let stdout = Stdio::from(pty.slave.try_clone()?);
         let stderr = Stdio::from(pty.slave);
         let mut command = Command::new(program);
-        command.current_dir(cwd).stdin(stdin).stdout(stdout).stderr(stderr);
+        command
+            .current_dir(cwd)
+            .stdin(stdin)
+            .stdout(stdout)
+            .stderr(stderr);
         for (key, value) in envs {
             command.env(key, value);
         }

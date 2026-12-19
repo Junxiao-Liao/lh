@@ -72,8 +72,7 @@ pub async fn run(request: WorkflowRun<'_>) -> Result<WorkflowOutcome, WorkflowsE
             children,
         ),
         None => {
-            let run_id =
-                WorkflowRunId::new(format!("wf-{}", uuid::Uuid::new_v4().simple()))?;
+            let run_id = WorkflowRunId::new(format!("wf-{}", uuid::Uuid::new_v4().simple()))?;
             (
                 run_id,
                 request.name.clone(),
@@ -163,10 +162,8 @@ async fn execute(
     script: &str,
     arguments: &Json,
 ) -> Result<String, WorkflowsError> {
-    let budget = InstructionBudget::new(
-        WORKFLOW_INSTRUCTION_BUDGET,
-        Arc::clone(&request.interrupt),
-    );
+    let budget =
+        InstructionBudget::new(WORKFLOW_INSTRUCTION_BUDGET, Arc::clone(&request.interrupt));
     let lua = sandboxed_state(WORKFLOW_MEMORY_LIMIT, &budget).map_err(|error| {
         WorkflowsError::Script {
             detail: error.to_string(),
@@ -186,9 +183,11 @@ async fn execute(
         .map_err(|error| WorkflowsError::Script {
             detail: error.to_string(),
         })?;
-    let thread = lua.create_thread(main).map_err(|error| WorkflowsError::Script {
-        detail: error.to_string(),
-    })?;
+    let thread = lua
+        .create_thread(main)
+        .map_err(|error| WorkflowsError::Script {
+            detail: error.to_string(),
+        })?;
     let args = crate::lua::to_lua(&lua, arguments).map_err(|error| WorkflowsError::Script {
         detail: error.to_string(),
     })?;

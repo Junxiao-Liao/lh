@@ -303,27 +303,25 @@ pub(super) fn handle_onboarding(
                 _ => {}
             }
         }
-        OnboardingStep::Subagents => {
-            match key {
-                Key::Up => flow.move_content_up(1),
-                Key::Down => flow.move_content_down(1),
-                Key::Char(' ') | Key::Enter if flow.content_index == 0 => {
-                    let next_val = if state.subagent_general_enabled {
-                        "false"
-                    } else {
-                        "true"
-                    };
-                    let scope = flow.scope;
-                    state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                    return vec![Effect::WriteSetting {
-                        key: "subagents.general.enabled".to_owned(),
-                        value: next_val.to_owned(),
-                        scope,
-                    }];
-                }
-                _ => {}
+        OnboardingStep::Subagents => match key {
+            Key::Up => flow.move_content_up(1),
+            Key::Down => flow.move_content_down(1),
+            Key::Char(' ') | Key::Enter if flow.content_index == 0 => {
+                let next_val = if state.subagent_general_enabled {
+                    "false"
+                } else {
+                    "true"
+                };
+                let scope = flow.scope;
+                state.push_overlay(Overlay::Onboarding(Box::new(flow)));
+                return vec![Effect::WriteSetting {
+                    key: "subagents.general.enabled".to_owned(),
+                    value: next_val.to_owned(),
+                    scope,
+                }];
             }
-        }
+            _ => {}
+        },
         OnboardingStep::Extensions => {
             let total = state.extensions.len().max(1);
             match key {

@@ -5,10 +5,7 @@ use std::{
 
 use process_wrap::std::{ChildWrapper, CommandWrap};
 
-use super::{
-    bash_execution::RawExit,
-    platform_shell::PlatformShellError,
-};
+use super::{bash_execution::RawExit, platform_shell::PlatformShellError};
 
 #[cfg(not(windows))]
 pub fn verify_platform_shell() -> Result<(), PlatformShellError> {

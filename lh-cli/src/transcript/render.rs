@@ -374,7 +374,9 @@ pub fn total_lines(
                 theme_id,
                 tick,
             };
-            cache.block_lines(block_id, version, block, &block_ctx).len()
+            cache
+                .block_lines(block_id, version, block, &block_ctx)
+                .len()
         })
         .sum()
 }
@@ -507,14 +509,10 @@ fn render_block(
                             ),
                             Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
                         ];
-                        lines.push(RenderedLine::plain(
-                            Line::from(spans),
-                            divider,
-                            0,
-                            None,
-                        ));
+                        lines.push(RenderedLine::plain(Line::from(spans), divider, 0, None));
                     } else {
-                        for (segment, join) in wrap_with_joins("compacted · above summarized", width)
+                        for (segment, join) in
+                            wrap_with_joins("compacted · above summarized", width)
                         {
                             lines.push(RenderedLine::plain(
                                 Line::from(Span::styled(
@@ -665,11 +663,7 @@ fn render_thinking(
     lines
 }
 
-fn render_plan(
-    entries: &[lh_core::PlanEntry],
-    width: usize,
-    theme: &Theme,
-) -> Vec<RenderedLine> {
+fn render_plan(entries: &[lh_core::PlanEntry], width: usize, theme: &Theme) -> Vec<RenderedLine> {
     let box_width = width.max(12);
     let inner_width = box_width.saturating_sub(4).max(1);
     let header_text = format!("{} [in system prompt]", crate::plans::header(entries));
@@ -691,10 +685,9 @@ fn render_plan(
     for entry in entries {
         let style = Style::default().fg(crate::plans::status_color(entry.status, theme));
         let entry_text = crate::plans::entry_line(entry);
-        for (position, (wrapped, join)) in
-            wrap_with_joins(&entry_text, entry_width)
-                .into_iter()
-                .enumerate()
+        for (position, (wrapped, join)) in wrap_with_joins(&entry_text, entry_width)
+            .into_iter()
+            .enumerate()
         {
             let prefix = if position == 0 { "" } else { "  " };
             content.push((
@@ -723,12 +716,7 @@ fn render_plan(
             lines.push(RenderedLine::plain(line, String::new(), 0, None));
         } else {
             let (_, source, gutter, join) = &content[index - 1];
-            lines.push(RenderedLine::plain(
-                line,
-                source.clone(),
-                gutter + 2,
-                *join,
-            ));
+            lines.push(RenderedLine::plain(line, source.clone(), gutter + 2, *join));
         }
     }
     lines.push(RenderedLine::empty());

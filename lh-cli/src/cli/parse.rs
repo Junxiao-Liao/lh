@@ -488,9 +488,7 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
         "diff" => {
             match parse_scoped_single_arg(&args[1..], HelpTopic::ExtDiff, "ext diff <name>")? {
                 ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
-                ScopedArg::Value { value, scope } => {
-                    Ok(CliCommand::ExtDiff { name: value, scope })
-                }
+                ScopedArg::Value { value, scope } => Ok(CliCommand::ExtDiff { name: value, scope }),
             }
         }
         "revert" => {

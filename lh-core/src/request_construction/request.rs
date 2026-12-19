@@ -1,8 +1,7 @@
 use std::{collections::HashMap, path::Path};
 
 use super::{
-    RequestConstructionError,
-    image_parts::load_images, memory_section::render_memory_section,
+    RequestConstructionError, image_parts::load_images, memory_section::render_memory_section,
     plan_section::render_plan_section,
 };
 use crate::{

@@ -122,10 +122,14 @@ impl Drop for DatabaseLease {
 }
 
 fn lock_state(inner: &ManagerInner) -> std::sync::MutexGuard<'_, ManagerState> {
-    inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    inner
+        .state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn registry() -> &'static StdMutex<std::collections::HashMap<PathBuf, std::sync::Weak<ManagerInner>>> {
+fn registry() -> &'static StdMutex<std::collections::HashMap<PathBuf, std::sync::Weak<ManagerInner>>>
+{
     static REGISTRY: std::sync::OnceLock<
         StdMutex<std::collections::HashMap<PathBuf, std::sync::Weak<ManagerInner>>>,
     > = std::sync::OnceLock::new();
@@ -136,7 +140,9 @@ impl LeaseManager {
     pub(crate) fn new(path: PathBuf, kind: DbKind, models: toasty::ModelSet) -> Self {
         let key = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
         let registry = registry();
-        let mut registry = registry.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut registry = registry
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if let Some(inner) = registry.get(&key).and_then(std::sync::Weak::upgrade) {
             return Self { inner };
         }
@@ -161,7 +167,6 @@ impl LeaseManager {
     pub(crate) fn path(&self) -> &std::path::Path {
         &self.inner.path
     }
-
 
     pub(crate) async fn acquire(
         &self,
@@ -258,7 +263,10 @@ async fn close_generation(inner: Arc<ManagerInner>, generation: Generation, max_
         if matches!(&*state, ManagerState::Closing) {
             *state = ManagerState::Closed {
                 cooldown_until: if max_lifetime {
-                    inner.policy.post_drain_cooldown.map(|gap| Instant::now() + gap)
+                    inner
+                        .policy
+                        .post_drain_cooldown
+                        .map(|gap| Instant::now() + gap)
                 } else {
                     None
                 },
@@ -299,14 +307,12 @@ async fn supervisor_loop(inner: Arc<ManagerInner>) {
                         generation.active_leases == 0
                             && now.duration_since(generation.last_activity) >= idle
                     });
-                    let max_hit = inner.policy.max_generation_lifetime.is_some_and(|max| {
-                        now.duration_since(generation.opened_at) >= max
-                    });
+                    let max_hit = inner
+                        .policy
+                        .max_generation_lifetime
+                        .is_some_and(|max| now.duration_since(generation.opened_at) >= max);
                     if idle_hit {
-                        let old = std::mem::replace(
-                            &mut *state,
-                            ManagerState::Closing,
-                        );
+                        let old = std::mem::replace(&mut *state, ManagerState::Closing);
                         if let ManagerState::Open { generation } = old {
                             close_now = Some((generation, false));
                         }
@@ -333,10 +339,7 @@ async fn supervisor_loop(inner: Arc<ManagerInner>) {
                 } => {
                     if generation.active_leases == 0 {
                         let max_lifetime = *max_lifetime;
-                        let old = std::mem::replace(
-                            &mut *state,
-                            ManagerState::Closing,
-                        );
+                        let old = std::mem::replace(&mut *state, ManagerState::Closing);
                         if let ManagerState::Draining { generation, .. } = old {
                             close_now = Some((generation, max_lifetime));
                         }
@@ -348,10 +351,7 @@ async fn supervisor_loop(inner: Arc<ManagerInner>) {
         }
         if mark_draining {
             let mut state = lock_state(&inner);
-            let old = std::mem::replace(
-                &mut *state,
-                ManagerState::Closing,
-            );
+            let old = std::mem::replace(&mut *state, ManagerState::Closing);
             if let ManagerState::Open { generation } = old {
                 *state = ManagerState::Draining {
                     generation,

@@ -50,11 +50,9 @@ pub async fn finish(
     let report = bounded.text.unwrap_or_default();
     let output_file = if bounded.omission.is_some() {
         match &output.database {
-            Some(database) => {
-                spool_report(inner, child_id, database, &output.report, now)
-                    .await
-                    .ok()
-            }
+            Some(database) => spool_report(inner, child_id, database, &output.report, now)
+                .await
+                .ok(),
             None => None,
         }
     } else {
@@ -119,8 +117,10 @@ async fn spool_report(
     report: &str,
     now: TimestampMs,
 ) -> Result<OutputFileReference, String> {
-    let directory =
-        crate::project_state::session_output_directory(&inner.assembly.workspace_root, child_id.as_str());
+    let directory = crate::project_state::session_output_directory(
+        &inner.assembly.workspace_root,
+        child_id.as_str(),
+    );
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let file_name = format!("report-{}.txt", now.0);
     std::fs::write(directory.join(&file_name), report).map_err(|error| error.to_string())?;

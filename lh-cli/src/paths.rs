@@ -4,10 +4,7 @@ pub fn home() -> PathBuf {
     resolve_home_with(|key| std::env::var_os(key), cfg!(windows))
 }
 
-fn resolve_home_with(
-    get_var: impl Fn(&str) -> Option<OsString>,
-    is_windows: bool,
-) -> PathBuf {
+fn resolve_home_with(get_var: impl Fn(&str) -> Option<OsString>, is_windows: bool) -> PathBuf {
     if let Some(home) = non_empty(&get_var, "HOME") {
         return PathBuf::from(home);
     }

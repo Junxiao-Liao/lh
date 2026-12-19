@@ -19,8 +19,7 @@ use crate::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, glyphs, register_action_bar_keys,
         render_action_bar_with_hits, render_input_line, render_screen_with_metrics,
-        render_section_box,
-        truncate_ellipsis,
+        render_section_box, truncate_ellipsis,
     },
 };
 
@@ -254,7 +253,10 @@ fn draw_session_list(
     for (position, (listing_index, _)) in visible.iter().enumerate() {
         let focused = position == picker.selection.selected_position();
         let listing = &picker.listings[*listing_index];
-        let open = tabs.entries().iter().any(|entry| entry.id == listing.id.as_str());
+        let open = tabs
+            .entries()
+            .iter()
+            .any(|entry| entry.id == listing.id.as_str());
         lines.push(session_row(listing, open, focused, width, theme));
         hits.push(ViewportHit {
             line: position,
@@ -412,14 +414,26 @@ fn session_row(
 }
 
 fn relative_age(timestamp_ms: i64) -> String {
-    let elapsed = crate::engine::now_ms().0.saturating_sub(timestamp_ms).max(0);
+    let elapsed = crate::engine::now_ms()
+        .0
+        .saturating_sub(timestamp_ms)
+        .max(0);
     if elapsed < 60_000 {
         tr(strings::AGE_NOW)
     } else if elapsed < 3_600_000 {
-        tr_replace(strings::AGE_MINUTES, &[("%{count}", (elapsed / 60_000).to_string())])
+        tr_replace(
+            strings::AGE_MINUTES,
+            &[("%{count}", (elapsed / 60_000).to_string())],
+        )
     } else if elapsed < 86_400_000 {
-        tr_replace(strings::AGE_HOURS, &[("%{count}", (elapsed / 3_600_000).to_string())])
+        tr_replace(
+            strings::AGE_HOURS,
+            &[("%{count}", (elapsed / 3_600_000).to_string())],
+        )
     } else {
-        tr_replace(strings::AGE_DAYS, &[("%{count}", (elapsed / 86_400_000).to_string())])
+        tr_replace(
+            strings::AGE_DAYS,
+            &[("%{count}", (elapsed / 86_400_000).to_string())],
+        )
     }
 }

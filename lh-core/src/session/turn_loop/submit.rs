@@ -46,3 +46,18 @@ pub(super) async fn admit_input(
         .await
         .map_err(TurnLoopError::InputAdmission)
 }
+
+pub(super) async fn admit_input_if_active(
+    input_admission: &InputAdmission,
+    text: &str,
+    now: TimestampMs,
+) -> Result<Option<DurableInput>, TurnLoopError> {
+    if text.is_empty() {
+        return Err(TurnLoopError::EmptyInput);
+    }
+    let payload = text_payload(text).map_err(TurnLoopError::EntryTree)?;
+    input_admission
+        .admit_if_active(&payload, now)
+        .await
+        .map_err(TurnLoopError::InputAdmission)
+}

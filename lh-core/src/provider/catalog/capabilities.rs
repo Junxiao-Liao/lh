@@ -16,9 +16,7 @@ pub fn infer_thinking(
         .unwrap_or(lower.as_str());
 
     if let Some(value) = item
-        && let Some(params) = value
-            .get("supported_parameters")
-            .and_then(Value::as_array)
+        && let Some(params) = value.get("supported_parameters").and_then(Value::as_array)
     {
         let supports_reasoning = params.iter().any(|param| {
             matches!(
@@ -27,8 +25,12 @@ pub fn infer_thinking(
             )
         });
         if supports_reasoning {
-            return family_levels(base)
-                .unwrap_or_else(|| (effort_vec(&["low", "medium", "high"]), Some(ThinkingStyle::Effort)));
+            return family_levels(base).unwrap_or_else(|| {
+                (
+                    effort_vec(&["low", "medium", "high"]),
+                    Some(ThinkingStyle::Effort),
+                )
+            });
         }
         return (Vec::new(), None);
     }

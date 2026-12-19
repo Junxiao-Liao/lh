@@ -16,7 +16,9 @@ use crate::{
 
 use super::{
     BUILTIN_BACKEND, ChildSpawnRequest, ChildSpawner, SpawnApprover, resolve_agent,
-    strings::{BACKEND_REMOVED, INVALID_ARGUMENTS, LEGACY_EXTERNAL_CHILD_REMOVED, SUBAGENT_STARTED},
+    strings::{
+        BACKEND_REMOVED, INVALID_ARGUMENTS, LEGACY_EXTERNAL_CHILD_REMOVED, SUBAGENT_STARTED,
+    },
 };
 
 pub struct SubagentTool {
@@ -167,7 +169,10 @@ impl Tool for SubagentTool {
         let arguments = match parse_arguments(&call.arguments) {
             Ok(arguments) => arguments,
             Err(detail) => {
-                return self.failed(call, t!(INVALID_ARGUMENTS, detail = detail.as_str()).to_string());
+                return self.failed(
+                    call,
+                    t!(INVALID_ARGUMENTS, detail = detail.as_str()).to_string(),
+                );
             }
         };
         let configuration = self.configuration.get();

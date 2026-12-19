@@ -13,7 +13,10 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     entry_tree::EntryOrdinal,
     store::TimestampMs,
-    tools::{Approver, ExecutionLocation, results::{OutputLimits, OutputSpool}},
+    tools::{
+        Approver, ExecutionLocation,
+        results::{OutputLimits, OutputSpool},
+    },
 };
 
 use super::bash_capture::{CaptureSnapshot, OutputCapture};
@@ -170,7 +173,8 @@ impl BashExecutor for HostBashExecutor {
                 });
             }
         };
-        let control = TaskControl::with_terminate(host.capture(), host.terminate_flag(), spool_path);
+        let control =
+            TaskControl::with_terminate(host.capture(), host.terminate_flag(), spool_path);
         let (tx, rx) = oneshot::channel();
         tokio::task::spawn_blocking(move || {
             let run = host.wait(timeout, &interrupt);

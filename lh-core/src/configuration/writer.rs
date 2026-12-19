@@ -46,9 +46,16 @@ impl ConfigurationWriter {
         &self.families
     }
 
-    pub async fn register_keys(&mut self, extra_keys: Vec<KeyEntry>) -> Result<(), ConfigurationError> {
+    pub async fn register_keys(
+        &mut self,
+        extra_keys: Vec<KeyEntry>,
+    ) -> Result<(), ConfigurationError> {
         for key in extra_keys {
-            if !self.keys.iter().any(|existing| existing.name() == key.name()) {
+            if !self
+                .keys
+                .iter()
+                .any(|existing| existing.name() == key.name())
+            {
                 self.keys.push(key);
             }
         }
@@ -73,11 +80,7 @@ impl ConfigurationWriter {
         self.reload().await
     }
 
-    pub async fn reset(
-        &mut self,
-        key: &str,
-        scope: WriteScope,
-    ) -> Result<(), ConfigurationError> {
+    pub async fn reset(&mut self, key: &str, scope: WriteScope) -> Result<(), ConfigurationError> {
         self.entry(key)?;
         self.store(scope).reset(key).await?;
         self.reload().await
@@ -120,7 +123,12 @@ async fn load(
     validate(&project_rows, project.scope(), keys, families)?;
     let global_rows = global.rows().await?;
     validate(&global_rows, global.scope(), keys, families)?;
-    Ok(resolution::resolve(&project_rows, &global_rows, keys, families))
+    Ok(resolution::resolve(
+        &project_rows,
+        &global_rows,
+        keys,
+        families,
+    ))
 }
 
 fn validate(

@@ -116,7 +116,9 @@ impl LoginFlow {
         self.message = None;
         self.message_is_error = false;
         match &mut self.stage {
-            LoginStage::SelectProvider { selection, choices, .. } => {
+            LoginStage::SelectProvider {
+                selection, choices, ..
+            } => {
                 let Some(index) = selection.selected_index() else {
                     return LoginOutcome::None;
                 };
@@ -135,7 +137,13 @@ impl LoginFlow {
                     };
                 }
                 if choice.auth_is_none {
-                    self.message = Some(rust_i18n::t!(super::strings::AUTH_NOT_REQUIRED, provider = choice.id.as_str()).to_string());
+                    self.message = Some(
+                        rust_i18n::t!(
+                            super::strings::AUTH_NOT_REQUIRED,
+                            provider = choice.id.as_str()
+                        )
+                        .to_string(),
+                    );
                     return LoginOutcome::None;
                 }
                 if choice.is_login {

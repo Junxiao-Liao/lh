@@ -18,13 +18,7 @@ pub fn estimate_message_tokens(message: &ModelMessage) -> u64 {
         }
         ModelMessage::AssistantReasoning { blocks } => blocks
             .iter()
-            .map(|block| {
-                block
-                    .text
-                    .as_deref()
-                    .map(estimate_text_tokens)
-                    .unwrap_or(0)
-            })
+            .map(|block| block.text.as_deref().map(estimate_text_tokens).unwrap_or(0))
             .sum(),
         ModelMessage::AssistantToolCall { call } => {
             estimate_text_tokens(&call.tool_name) + estimate_text_tokens(&call.arguments)

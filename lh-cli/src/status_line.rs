@@ -6,7 +6,10 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use rust_i18n::t;
 
-use crate::{theme::Theme, ui::{HitTarget, glyphs::SKIP}};
+use crate::{
+    theme::Theme,
+    ui::{HitTarget, glyphs::SKIP},
+};
 
 const SPINNER: &[&str] = &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
@@ -17,6 +20,7 @@ pub struct StatusInfo {
     pub effort: String,
     pub generation_rate: Option<f64>,
     pub running: bool,
+    pub backgroundable_running: bool,
     pub elapsed_ms: u64,
     pub queued: usize,
     pub sandbox: Option<String>,
@@ -77,12 +81,20 @@ pub fn status_line_with_hits(info: &StatusInfo, width: usize, theme: &Theme) -> 
     let mut show_ctx_abs = true;
     let mut show_cache = info.cache_hit.is_some() || info.has_request;
     let mut show_effort = !info.effort.is_empty() && info.effort != "off";
+    let mut show_bg_hint = info.running && info.backgroundable_running;
 
     let raw_model = short_model_alias(&info.model);
     let mut model_limit = usize::MAX;
 
     loop {
-        let left = build_left_segments(info, raw_model, model_limit, show_effort, theme);
+        let left = build_left_segments(
+            info,
+            raw_model,
+            model_limit,
+            show_effort,
+            show_bg_hint,
+            theme,
+        );
         let right = build_right_segments(info, show_rate, show_ctx_abs, show_cache, theme);
         let needed = total_line_width(&left, &right);
         if needed <= width {
@@ -105,6 +117,10 @@ pub fn status_line_with_hits(info: &StatusInfo, width: usize, theme: &Theme) -> 
             show_effort = false;
             continue;
         }
+        if show_bg_hint {
+            show_bg_hint = false;
+            continue;
+        }
 
         let current_model_w = truncate_to(raw_model, model_limit).width();
         let excess = needed - width;
@@ -118,7 +134,7 @@ pub fn status_line_with_hits(info: &StatusInfo, width: usize, theme: &Theme) -> 
         break;
     }
 
-    let mut left = build_left_segments(info, raw_model, model_limit.min(8), false, theme);
+    let mut left = build_left_segments(info, raw_model, model_limit.min(8), false, false, theme);
     let mut right = build_right_segments(info, false, false, false, theme);
     while total_line_width(&left, &right) > width && !right.is_empty() {
         right.pop();
@@ -134,6 +150,7 @@ fn build_left_segments(
     raw_model: &str,
     model_limit: usize,
     show_effort: bool,
+    show_bg_hint: bool,
     theme: &Theme,
 ) -> Vec<Segment> {
     let mut segments = Vec::new();
@@ -175,11 +192,22 @@ fn build_left_segments(
     if info.running {
         let frame = SPINNER[(info.tick as usize) % SPINNER.len()];
         segments.push(Segment::single(
-            format!("{frame} {} {}", t!("status.running"), format_elapsed(info.elapsed_ms)),
+            format!(
+                "{frame} {} {}",
+                t!("status.running"),
+                format_elapsed(info.elapsed_ms)
+            ),
             Style::default()
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
         ));
+        if show_bg_hint {
+            segments.push(Segment::targeted(
+                t!("status.ctrl_b_bg").to_string(),
+                Style::default().fg(theme.text_muted),
+                HitTarget::MainKey(crate::terminal::Key::Ctrl('b')),
+            ));
+        }
         segments.push(Segment::single(
             t!("status.esc_stop").to_string(),
             Style::default().fg(theme.text_muted),
@@ -316,20 +344,20 @@ fn assemble_line(
     };
 
     let left_limit = left_budget.max(used + 1).min(content_right.max(1));
-    push_side(
-        &mut spans,
-        &mut hits,
-        &mut used,
-        left,
-        left_limit,
-        theme,
-    );
+    push_side(&mut spans, &mut hits, &mut used, left, left_limit, theme);
 
     if right_w > 0 && used + 2 + right_w <= content_right {
         let gap = content_right - used - right_w;
         spans.push(Span::raw(" ".repeat(gap)));
         used += gap;
-        push_side(&mut spans, &mut hits, &mut used, right, content_right, theme);
+        push_side(
+            &mut spans,
+            &mut hits,
+            &mut used,
+            right,
+            content_right,
+            theme,
+        );
     }
 
     RenderedStatusLine {
@@ -374,9 +402,7 @@ fn push_side(
 }
 
 fn short_model_alias(model: &str) -> &str {
-    model
-        .split_once('/')
-        .map_or(model, |(_, rest)| rest)
+    model.split_once('/').map_or(model, |(_, rest)| rest)
 }
 
 fn format_tokens(tokens: u64) -> String {

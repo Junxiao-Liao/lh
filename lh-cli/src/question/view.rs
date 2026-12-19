@@ -452,14 +452,20 @@ impl QuestionView {
         if self.is_in_review() {
             return;
         }
-        if self.current_entry().is_some_and(QuestionEntryState::has_options) {
+        if self
+            .current_entry()
+            .is_some_and(QuestionEntryState::has_options)
+        {
             self.focus = QuestionFocus::Note;
             self.validation_message = None;
         }
     }
 
     pub fn close_note(&mut self) {
-        if self.current_entry().is_some_and(QuestionEntryState::has_options) {
+        if self
+            .current_entry()
+            .is_some_and(QuestionEntryState::has_options)
+        {
             self.focus = QuestionFocus::Options;
         }
         self.validation_message = None;

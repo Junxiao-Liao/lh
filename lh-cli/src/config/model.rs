@@ -98,8 +98,7 @@ pub enum ConfigPageGroup {
 }
 
 impl ConfigPageGroup {
-    pub const ALL: &'static [ConfigPageGroup] =
-        &[Self::Core, Self::Automation, Self::Workspace];
+    pub const ALL: &'static [ConfigPageGroup] = &[Self::Core, Self::Automation, Self::Workspace];
 
     pub fn title(self) -> String {
         match self {

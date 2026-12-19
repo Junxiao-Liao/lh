@@ -12,7 +12,10 @@ pub fn config_keys(loaded: &LoadedExtensions) -> Vec<KeyEntry> {
     for extension in &loaded.extensions {
         for decl in &extension.config_keys {
             let entry = key_entry(&extension.name, decl);
-            if !keys.iter().any(|existing: &KeyEntry| existing.name() == entry.name()) {
+            if !keys
+                .iter()
+                .any(|existing: &KeyEntry| existing.name() == entry.name())
+            {
                 keys.push(entry);
             }
         }

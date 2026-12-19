@@ -19,8 +19,8 @@ use crate::{
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field, glyphs,
-        register_action_bar_keys, render_action_bar_with_hits, render_form_dialog, render_screen_with_metrics,
-        render_section_box, truncate_ellipsis,
+        register_action_bar_keys, render_action_bar_with_hits, render_form_dialog,
+        render_screen_with_metrics, render_section_box, truncate_ellipsis,
     },
 };
 
@@ -109,14 +109,9 @@ pub fn draw_login_screen(
             draw_subscription(frame, body, flow, url, tick, theme);
             None
         }
-        LoginStage::CustomProvider(form) => draw_custom_provider(
-            frame,
-            body,
-            flow,
-            form,
-            theme,
-            hit_map,
-        ),
+        LoginStage::CustomProvider(form) => {
+            draw_custom_provider(frame, body, flow, form, theme, hit_map)
+        }
     };
     LoginOverlayRender {
         input,
@@ -237,9 +232,7 @@ fn draw_provider_select(
         );
     }
     let list_y = area.y.saturating_add(search_height + notice_height);
-    let list_height = area
-        .height
-        .saturating_sub(search_height + notice_height);
+    let list_height = area.height.saturating_sub(search_height + notice_height);
     if list_height < 3 || area.width < 12 {
         return input;
     }
@@ -322,7 +315,9 @@ fn provider_line(
     spans.push(Span::styled(
         gutter,
         if focused {
-            Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD)
         } else {
             Style::default()
         },
@@ -333,14 +328,16 @@ fn provider_line(
         } else {
             String::new()
         };
-        let fixed = display_width(gutter)
-            + display_width(&choice.method)
-            + display_width(&configured)
-            + 3;
+        let fixed =
+            display_width(gutter) + display_width(&choice.method) + display_width(&configured) + 3;
         spans.push(Span::styled(
             truncate_ellipsis(&choice.id, width.saturating_sub(fixed).max(1)),
             Style::default()
-                .fg(if focused { theme.text_strong } else { theme.accent })
+                .fg(if focused {
+                    theme.text_strong
+                } else {
+                    theme.accent
+                })
                 .add_modifier(Modifier::BOLD),
         ));
         spans.push(Span::raw(" "));
@@ -352,9 +349,7 @@ fn provider_line(
             spans.push(Span::raw(" "));
             spans.push(Span::styled(
                 configured,
-                Style::default()
-                    .fg(theme.success)
-                    .bg(theme.surface),
+                Style::default().fg(theme.success).bg(theme.surface),
             ));
         }
     } else if !logout && choice_index == choices.len() {
@@ -407,7 +402,14 @@ fn draw_credential(
     input
 }
 
-fn draw_subscription(frame: &mut Frame, area: Rect, flow: &LoginFlow, url: &str, tick: usize, theme: &Theme) {
+fn draw_subscription(
+    frame: &mut Frame,
+    area: Rect,
+    flow: &LoginFlow,
+    url: &str,
+    tick: usize,
+    theme: &Theme,
+) {
     let message_height = if flow.message.is_some() && area.height >= 7 {
         3
     } else {
@@ -481,13 +483,7 @@ fn draw_custom_provider(
     None
 }
 
-fn draw_notice_box(
-    frame: &mut Frame,
-    area: Rect,
-    message: &str,
-    is_error: bool,
-    theme: &Theme,
-) {
+fn draw_notice_box(frame: &mut Frame, area: Rect, message: &str, is_error: bool, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -517,17 +513,15 @@ fn draw_notice_box(
         frame,
         inner,
         message,
-        if is_error { theme.warning } else { theme.success },
+        if is_error {
+            theme.warning
+        } else {
+            theme.success
+        },
     );
 }
 
-fn draw_flow_message(
-    frame: &mut Frame,
-    area: Rect,
-    flow: &LoginFlow,
-    top: u16,
-    theme: &Theme,
-) {
+fn draw_flow_message(frame: &mut Frame, area: Rect, flow: &LoginFlow, top: u16, theme: &Theme) {
     let Some(message) = &flow.message else {
         return;
     };
@@ -548,12 +542,7 @@ fn draw_flow_message(
     render_text_lines(frame, rect, message, color);
 }
 
-fn render_text_lines(
-    frame: &mut Frame,
-    area: Rect,
-    text: &str,
-    color: ratatui::style::Color,
-) {
+fn render_text_lines(frame: &mut Frame, area: Rect, text: &str, color: ratatui::style::Color) {
     if area.width == 0 || area.height == 0 {
         return;
     }

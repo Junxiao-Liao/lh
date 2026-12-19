@@ -12,7 +12,10 @@ mod sample;
 mod stub;
 
 #[cfg(unix)]
-use std::{path::{Path, PathBuf}, time::{Duration, Instant}};
+use std::{
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
 
 #[cfg(unix)]
 use pty::Pty;
@@ -52,7 +55,10 @@ fn main() {
 
 #[cfg(unix)]
 fn binary_path() -> String {
-    if let Some(path) = std::env::args().skip(1).find_map(|arg| arg.strip_prefix("--binary=").map(str::to_owned)) {
+    if let Some(path) = std::env::args()
+        .skip(1)
+        .find_map(|arg| arg.strip_prefix("--binary=").map(str::to_owned))
+    {
         return std::fs::canonicalize(&path)
             .unwrap_or_else(|error| panic!("--binary={path}: {error}"))
             .display()
@@ -63,14 +69,25 @@ fn binary_path() -> String {
         .unwrap_or_else(|| {
             std::env::current_exe()
                 .ok()
-                .and_then(|path| path.parent().and_then(|dir| dir.parent()).map(|dir| dir.join("lh")))
+                .and_then(|path| {
+                    path.parent()
+                        .and_then(|dir| dir.parent())
+                        .map(|dir| dir.join("lh"))
+                })
                 .map(|path| path.display().to_string())
                 .unwrap_or_else(|| "lh".to_owned())
         })
 }
 
 #[cfg(unix)]
-fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: &mut Vec<Sample>, sandbox: bool, output: &Path) {
+fn run_trial(
+    binary: &str,
+    trial: usize,
+    machine: &sample::MachineTag,
+    samples: &mut Vec<Sample>,
+    sandbox: bool,
+    output: &Path,
+) {
     let base = std::env::temp_dir().join(format!("lhm-{}-{trial}", std::process::id()));
     let home = base.join("home");
     let workspace = base.join("project");
@@ -99,9 +116,33 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
     if !ready {
         eprintln!("warning: startup prompt not detected");
     }
-    push(samples, "startup", trial, machine, "time_to_prompt", startup.as_secs_f64() * 1000.0, "ms");
-    push(samples, "startup", trial, machine, "baseline_rss", process_tree::tree_rss_kb(pid) as f64, "kb");
-    push(samples, "startup", trial, machine, "process_count", process_tree::tree_process_count(pid) as f64, "count");
+    push(
+        samples,
+        "startup",
+        trial,
+        machine,
+        "time_to_prompt",
+        startup.as_secs_f64() * 1000.0,
+        "ms",
+    );
+    push(
+        samples,
+        "startup",
+        trial,
+        machine,
+        "baseline_rss",
+        process_tree::tree_rss_kb(pid) as f64,
+        "kb",
+    );
+    push(
+        samples,
+        "startup",
+        trial,
+        machine,
+        "process_count",
+        process_tree::tree_process_count(pid) as f64,
+        "count",
+    );
 
     pty.write("run ls\r");
     let start = Instant::now();
@@ -120,16 +161,67 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
     let turn_wall = start.elapsed();
     transcript.push_str(&screen);
     if !done {
-        eprintln!("warning: turn did not complete; screen:\n{}", pty::strip_ansi(&screen));
+        eprintln!(
+            "warning: turn did not complete; screen:\n{}",
+            pty::strip_ansi(&screen)
+        );
     }
-    push(samples, "active", trial, machine, "peak_rss", peak as f64, "kb");
-    push(samples, "active", trial, machine, "turn_wall", turn_wall.as_secs_f64() * 1000.0, "ms");
-    push(samples, "active", trial, machine, "spool_bytes", process_tree::spool_bytes(&workspace) as f64, "bytes");
-    push(samples, "active", trial, machine, "remaining_children", process_tree::descendants(pid).len() as f64, "count");
+    push(
+        samples,
+        "active",
+        trial,
+        machine,
+        "peak_rss",
+        peak as f64,
+        "kb",
+    );
+    push(
+        samples,
+        "active",
+        trial,
+        machine,
+        "turn_wall",
+        turn_wall.as_secs_f64() * 1000.0,
+        "ms",
+    );
+    push(
+        samples,
+        "active",
+        trial,
+        machine,
+        "spool_bytes",
+        process_tree::spool_bytes(&workspace) as f64,
+        "bytes",
+    );
+    push(
+        samples,
+        "active",
+        trial,
+        machine,
+        "remaining_children",
+        process_tree::descendants(pid).len() as f64,
+        "count",
+    );
 
     if sandbox {
-        push(samples, "sandbox", trial, machine, "guest_boot_command_ms", turn_wall.as_secs_f64() * 1000.0, "ms");
-        push(samples, "sandbox", trial, machine, "vmm_guest_rss", process_tree::vmm_rss_kb(pid) as f64, "kb");
+        push(
+            samples,
+            "sandbox",
+            trial,
+            machine,
+            "guest_boot_command_ms",
+            turn_wall.as_secs_f64() * 1000.0,
+            "ms",
+        );
+        push(
+            samples,
+            "sandbox",
+            trial,
+            machine,
+            "vmm_guest_rss",
+            process_tree::vmm_rss_kb(pid) as f64,
+            "kb",
+        );
         pty.drain(Duration::from_millis(300));
         pty.write("run warm\r");
         let warm_start = Instant::now();
@@ -145,16 +237,48 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
         if !warm_done {
             eprintln!("warning: warm sandbox command did not complete");
         }
-        push(samples, "sandbox", trial, machine, "warm_command_ms", warm_start.elapsed().as_secs_f64() * 1000.0, "ms");
+        push(
+            samples,
+            "sandbox",
+            trial,
+            machine,
+            "warm_command_ms",
+            warm_start.elapsed().as_secs_f64() * 1000.0,
+            "ms",
+        );
     }
 
     pty.drain(Duration::from_millis(300));
     let idle_rss = process_tree::tree_rss_kb(pid);
     pty.drain(Duration::from_millis(500));
     let idle_rss_later = process_tree::tree_rss_kb(pid);
-    push(samples, "idle", trial, machine, "rss", idle_rss as f64, "kb");
-    push(samples, "idle", trial, machine, "rss_drift", (idle_rss_later as f64) - (idle_rss as f64), "kb");
-    push(samples, "idle", trial, machine, "process_count", process_tree::tree_process_count(pid) as f64, "count");
+    push(
+        samples,
+        "idle",
+        trial,
+        machine,
+        "rss",
+        idle_rss as f64,
+        "kb",
+    );
+    push(
+        samples,
+        "idle",
+        trial,
+        machine,
+        "rss_drift",
+        (idle_rss_later as f64) - (idle_rss as f64),
+        "kb",
+    );
+    push(
+        samples,
+        "idle",
+        trial,
+        machine,
+        "process_count",
+        process_tree::tree_process_count(pid) as f64,
+        "count",
+    );
 
     let _ = std::fs::write(
         output.join(format!("screen-trial{trial}.txt")),
@@ -163,7 +287,15 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
     pty.kill();
     if sandbox {
         std::thread::sleep(Duration::from_millis(500));
-        push(samples, "sandbox", trial, machine, "teardown_descendants", process_tree::descendants(pid).len() as f64, "count");
+        push(
+            samples,
+            "sandbox",
+            trial,
+            machine,
+            "teardown_descendants",
+            process_tree::descendants(pid).len() as f64,
+            "count",
+        );
     }
     if std::env::var_os("LH_MEASURE_KEEP").is_none() {
         let _ = std::fs::remove_dir_all(&base);
@@ -172,7 +304,15 @@ fn run_trial(binary: &str, trial: usize, machine: &sample::MachineTag, samples: 
 
 #[cfg(unix)]
 #[allow(clippy::too_many_arguments)]
-fn push(samples: &mut Vec<Sample>, scenario: &str, trial: usize, machine: &sample::MachineTag, metric: &str, value: f64, unit: &str) {
+fn push(
+    samples: &mut Vec<Sample>,
+    scenario: &str,
+    trial: usize,
+    machine: &sample::MachineTag,
+    metric: &str,
+    value: f64,
+    unit: &str,
+) {
     samples.push(Sample {
         scenario: scenario.to_owned(),
         trial,

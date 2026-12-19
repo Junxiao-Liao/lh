@@ -97,23 +97,86 @@ fn init_git_extension(dir: &Path, name: &str, version: &str) -> String {
 fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
     let fixture = CliFixture::new("help");
     let cases: &[(&[&str], &[&str])] = &[
-        (&["--help"], &["resume", "install", "list", "remove", "ext", "exec", "acp", "update", "uninstall", "--version", "--no-alt-screen", "/reload"]),
+        (
+            &["--help"],
+            &[
+                "resume",
+                "install",
+                "list",
+                "remove",
+                "ext",
+                "exec",
+                "acp",
+                "update",
+                "uninstall",
+                "--version",
+                "--no-alt-screen",
+                "/reload",
+            ],
+        ),
         (&["-h"], &["Usage:", "Options:"]),
-        (&["help"], &["Usage:", "resume", "install", "update", "uninstall"]),
+        (
+            &["help"],
+            &["Usage:", "resume", "install", "update", "uninstall"],
+        ),
         (&["help", "resume"], &["lh resume", "--last", "--extension"]),
-        (&["resume", "--help"], &["lh resume", "--last", "session picker"]),
-        (&["update", "--help"], &["lh update", "--version", "--check", "SHA256SUMS.txt"]),
-        (&["uninstall", "-h"], &["lh uninstall", "--yes", "preserves", "sandbox"]),
-        (&["install", "--help"], &["lh install", "--local", "official", "Examples:"]),
-        (&["list", "-h"], &["lh list", "shadowed", "recorded install source"]),
+        (
+            &["resume", "--help"],
+            &["lh resume", "--last", "session picker"],
+        ),
+        (
+            &["update", "--help"],
+            &["lh update", "--version", "--check", "SHA256SUMS.txt"],
+        ),
+        (
+            &["uninstall", "-h"],
+            &["lh uninstall", "--yes", "preserves", "sandbox"],
+        ),
+        (
+            &["install", "--help"],
+            &["lh install", "--local", "official", "Examples:"],
+        ),
+        (
+            &["list", "-h"],
+            &["lh list", "shadowed", "recorded install source"],
+        ),
         (&["remove", "--help"], &["lh remove", "--local", "revert"]),
-        (&["exec", "-h"], &["lh exec", "--json", "--jsonl", "--model", "--quiet", "--allow-mutations", "--help"]),
-        (&["acp", "-h"], &["lh acp", "Agent Client Protocol", "--help"]),
-        (&["ext", "--help"], &["new", "copy", "sync", "diff", "revert", "Precedence"]),
-        (&["ext", "new", "-h"], &["lh ext new", "--local", "starter Lua extension"]),
-        (&["ext", "copy", "-h"], &["lh ext copy", "--as", "extensions-overrides"]),
-        (&["ext", "sync", "--help"], &["lh ext sync", "--local", "extensions-overrides"]),
-        (&["ext", "diff", "-h"], &["lh ext diff", "--local", "unified diff"]),
+        (
+            &["exec", "-h"],
+            &[
+                "lh exec",
+                "--json",
+                "--jsonl",
+                "--model",
+                "--quiet",
+                "--allow-mutations",
+                "--help",
+            ],
+        ),
+        (
+            &["acp", "-h"],
+            &["lh acp", "Agent Client Protocol", "--help"],
+        ),
+        (
+            &["ext", "--help"],
+            &["new", "copy", "sync", "diff", "revert", "Precedence"],
+        ),
+        (
+            &["ext", "new", "-h"],
+            &["lh ext new", "--local", "starter Lua extension"],
+        ),
+        (
+            &["ext", "copy", "-h"],
+            &["lh ext copy", "--as", "extensions-overrides"],
+        ),
+        (
+            &["ext", "sync", "--help"],
+            &["lh ext sync", "--local", "extensions-overrides"],
+        ),
+        (
+            &["ext", "diff", "-h"],
+            &["lh ext diff", "--local", "unified diff"],
+        ),
         (&["ext", "revert", "--help"], &["lh ext revert", "--local"]),
     ];
     for (args, expected) in cases {
@@ -138,7 +201,6 @@ fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
     assert!(!fixture.root.join(".agents/sessions").exists());
 }
 
-
 #[test]
 fn ext_new_scaffolds_user_and_project_extensions() {
     let fixture = CliFixture::new("new");
@@ -155,7 +217,12 @@ fn ext_new_scaffolds_user_and_project_extensions() {
     let text = fs::read_to_string(user_manifest).unwrap();
     assert!(text.contains("name = \"my_tool\""));
     assert!(text.contains("kinds = [\"tool\"]"));
-    assert!(fixture.home.join(".local/share/lh/extensions/my_tool/main.lua").is_file());
+    assert!(
+        fixture
+            .home
+            .join(".local/share/lh/extensions/my_tool/main.lua")
+            .is_file()
+    );
 
     let project = fixture.run_lh(&["ext", "new", "project_tool", "--local"]);
     assert!(
@@ -163,8 +230,18 @@ fn ext_new_scaffolds_user_and_project_extensions() {
         "stderr: {}",
         String::from_utf8_lossy(&project.stderr)
     );
-    assert!(fixture.root.join(".agents/extensions/project_tool/extension.toml").is_file());
-    assert!(fixture.root.join(".agents/extensions/project_tool/main.lua").is_file());
+    assert!(
+        fixture
+            .root
+            .join(".agents/extensions/project_tool/extension.toml")
+            .is_file()
+    );
+    assert!(
+        fixture
+            .root
+            .join(".agents/extensions/project_tool/main.lua")
+            .is_file()
+    );
 }
 
 #[test]
@@ -262,9 +339,18 @@ fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
         .home
         .join(".local/share/lh/extensions-overrides/git-tool/main.lua");
     assert!(override_lua.is_file());
-    fs::write(&override_lua, "register_tool(\"git-tool\", \"edited\", {}, function() return \"edited\" end)\n").unwrap();
+    fs::write(
+        &override_lua,
+        "register_tool(\"git-tool\", \"edited\", {}, function() return \"edited\" end)\n",
+    )
+    .unwrap();
 
-    write_local_extension(&repo, "git-tool", "1.5.0", "register_tool(\"git-tool\", \"v15\", {}, function() return \"v15\" end)\n");
+    write_local_extension(
+        &repo,
+        "git-tool",
+        "1.5.0",
+        "register_tool(\"git-tool\", \"v15\", {}, function() return \"v15\" end)\n",
+    );
     for args in [&["add", "."][..], &["commit", "-m", "v1.5.0"][..]] {
         let out = Command::new("git")
             .current_dir(&repo)
@@ -329,7 +415,10 @@ fn install_official_extensions_and_non_tty_tui_guard() {
     let non_tty = fixture.run_lh(&[]);
     assert_eq!(non_tty.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&non_tty.stderr);
-    assert!(stderr.contains("lh exec"), "non-tty guard should suggest lh exec: {stderr}");
+    assert!(
+        stderr.contains("lh exec"),
+        "non-tty guard should suggest lh exec: {stderr}"
+    );
 
     let install_all = fixture.run_lh(&["install", "official"]);
     assert!(
@@ -340,8 +429,18 @@ fn install_official_extensions_and_non_tty_tui_guard() {
     let listed = fixture.run_lh(&["list"]);
     assert!(listed.status.success());
     let listed_out = String::from_utf8_lossy(&listed.stdout);
-    for name in ["openrouter", "openai", "anthropic", "gemini", "web_fetch", "web_search"] {
-        assert!(listed_out.contains(name), "expected official extension {name} in:\n{listed_out}");
+    for name in [
+        "openrouter",
+        "openai",
+        "anthropic",
+        "gemini",
+        "web_fetch",
+        "web_search",
+    ] {
+        assert!(
+            listed_out.contains(name),
+            "expected official extension {name} in:\n{listed_out}"
+        );
         assert!(
             fixture
                 .home
@@ -421,7 +520,10 @@ fn toml_only_provider_extensions_install_for_user_and_validate_entry_requirement
     let listed = fixture.run_lh(&["list"]);
     assert!(listed.status.success());
     let listed_out = String::from_utf8_lossy(&listed.stdout);
-    assert!(listed_out.contains("toml-only 0.2.0"), "list output:\n{listed_out}");
+    assert!(
+        listed_out.contains("toml-only 0.2.0"),
+        "list output:\n{listed_out}"
+    );
 
     let install_official = fixture.run_lh(&["install", "official"]);
     assert!(

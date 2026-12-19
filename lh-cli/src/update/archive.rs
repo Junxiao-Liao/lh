@@ -86,7 +86,8 @@ fn copy_bounded<R: Read>(
     binary_name: &str,
     dest_path: &Path,
 ) -> Result<(), UpdateError> {
-    let output = File::create(dest_path).map_err(|error| UpdateError::Archive(error.to_string()))?;
+    let output =
+        File::create(dest_path).map_err(|error| UpdateError::Archive(error.to_string()))?;
     let mut writer = BufWriter::new(output);
     let mut buffer = [0u8; 64 * 1024];
     let mut total: u64 = 0;

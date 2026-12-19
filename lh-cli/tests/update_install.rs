@@ -420,7 +420,14 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     };
 
     let dir_str = fixture.bin_dir.to_str().unwrap();
-    let first = run_installer(&["--variant", "slim", "--version", "0.0.1-rc1", "--dir", dir_str]);
+    let first = run_installer(&[
+        "--variant",
+        "slim",
+        "--version",
+        "0.0.1-rc1",
+        "--dir",
+        dir_str,
+    ]);
     assert!(
         first.status.success(),
         "install.sh v1 failed: stdout={} stderr={}",
@@ -433,7 +440,14 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     assert!(first_stdout.contains(installed_bin.to_str().unwrap()));
     assert!(first_stdout.contains(".local/share/lh"));
 
-    let bad = run_installer(&["--variant", "slim", "--version", "0.0.1-bad", "--dir", dir_str]);
+    let bad = run_installer(&[
+        "--variant",
+        "slim",
+        "--version",
+        "0.0.1-bad",
+        "--dir",
+        dir_str,
+    ]);
     assert!(!bad.status.success());
     assert!(String::from_utf8_lossy(&bad.stderr).contains("checksum mismatch"));
     assert_eq!(fs::read(&installed_bin).unwrap(), v1_payload);
@@ -447,7 +461,14 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     assert_eq!(fs::read(&installed_bin).unwrap(), v2_payload);
     fixture.assert_user_state_preserved(&state_files);
 
-    let traversal = run_installer(&["--variant", "slim", "--version", "../evil", "--dir", dir_str]);
+    let traversal = run_installer(&[
+        "--variant",
+        "slim",
+        "--version",
+        "../evil",
+        "--dir",
+        dir_str,
+    ]);
     assert!(!traversal.status.success());
     assert!(
         String::from_utf8_lossy(&traversal.stderr).contains("invalid release tag"),
@@ -623,7 +644,10 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
         String::from_utf8_lossy(&check.stderr)
     );
     assert!(ext_dir_a.join("legacy-tools").join("main.lua").is_file());
-    assert_eq!(fs::read_to_string(&sentinel_a).unwrap(), "1\nlegacy-tools\n");
+    assert_eq!(
+        fs::read_to_string(&sentinel_a).unwrap(),
+        "1\nlegacy-tools\n"
+    );
 
     let current_update = Command::new(env!("CARGO_BIN_EXE_lh"))
         .args(["update"])

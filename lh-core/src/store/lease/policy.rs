@@ -68,7 +68,6 @@ impl LeasePolicy {
             }
         }
     }
-
 }
 
 pub(crate) fn jittered_delay(base: Duration, cap: Duration) -> Duration {

@@ -44,9 +44,12 @@ impl fmt::Display for WorkflowsError {
             Self::Interrupted => t!(INTERRUPTED).to_string(),
             Self::TrustRequired { name } => t!(TRUST_REQUIRED, name = name.as_str()).to_string(),
             Self::Trust { detail } => t!(TRUST_FAILED, detail = detail.as_str()).to_string(),
-            Self::Discovery { name, detail } => {
-                t!(DISCOVERY_READ, name = name.as_str(), detail = detail.as_str()).to_string()
-            }
+            Self::Discovery { name, detail } => t!(
+                DISCOVERY_READ,
+                name = name.as_str(),
+                detail = detail.as_str()
+            )
+            .to_string(),
             Self::InvalidArguments { detail } => {
                 t!(INVALID_ARGUMENTS, detail = detail.as_str()).to_string()
             }

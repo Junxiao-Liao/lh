@@ -31,13 +31,12 @@ pub async fn verify_extension_directory(
         let manifest = validate_staged_extension(&dir_clone, scope)?;
         let entry_info = if let Some(entry) = &manifest.entry {
             let entry_path = dir_clone.join(entry);
-            let entry_source = fs::read_to_string(&entry_path).map_err(|error| {
-                InstallError::Io {
+            let entry_source =
+                fs::read_to_string(&entry_path).map_err(|error| InstallError::Io {
                     operation: "read extension entry for verification",
                     path: entry_path.clone(),
                     detail: error.to_string(),
-                }
-            })?;
+                })?;
             Some((entry_path, entry_source))
         } else {
             None

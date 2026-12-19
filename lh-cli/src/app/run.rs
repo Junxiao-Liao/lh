@@ -61,7 +61,8 @@ pub async fn run<B: Backend>(
         if crate::onboarding::needs_initial_setup(has_connected_provider, has_model) {
             let mut flow =
                 crate::onboarding::OnboardingFlow::first_run(has_connected_provider, has_model);
-            let effects = super::overlay_input::maybe_load_onboarding_step_models(&state, &mut flow);
+            let effects =
+                super::overlay_input::maybe_load_onboarding_step_models(&state, &mut flow);
             state.push_overlay(Overlay::Onboarding(Box::new(flow)));
             execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
         }
@@ -191,7 +192,10 @@ async fn process_event<B: Backend>(
             }
             return outcome;
         }
-        if matches!(mouse.action, MouseAction::ScrollUp | MouseAction::ScrollDown) {
+        if matches!(
+            mouse.action,
+            MouseAction::ScrollUp | MouseAction::ScrollDown
+        ) {
             let zone = last_metrics
                 .as_ref()
                 .and_then(|metrics| metrics.hit_map.scroll_zone_at(mouse.column, mouse.row));

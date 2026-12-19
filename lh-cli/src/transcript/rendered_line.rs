@@ -96,7 +96,9 @@ impl RenderedLine {
 fn build_linear_map(source: &str, gutter_cols: usize) -> Vec<usize> {
     let mut map = vec![0usize; gutter_cols];
     for (byte_index, ch) in source.char_indices() {
-        let char_w = unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0).max(1);
+        let char_w = unicode_width::UnicodeWidthChar::width(ch)
+            .unwrap_or(0)
+            .max(1);
         for _ in 0..char_w {
             map.push(byte_index);
         }

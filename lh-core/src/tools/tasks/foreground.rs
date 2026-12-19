@@ -6,9 +6,7 @@ use crate::{
     session_debug_log::DebugEventKind,
     session_events::{SessionEvent, TaskDisposition, TaskId, TaskState},
     store::TimestampMs,
-    tools::{
-        CommandStart, OwnedBashRequest, RawRun, TaskControl, results::OutputFileReference,
-    },
+    tools::{CommandStart, OwnedBashRequest, RawRun, TaskControl, results::OutputFileReference},
 };
 
 use super::{

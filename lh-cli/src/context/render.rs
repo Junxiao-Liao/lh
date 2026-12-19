@@ -46,7 +46,11 @@ pub fn render_with_totals(
         .iter()
         .map(|label| label.len())
         .chain(usage_labels.iter().map(|label| label.len()))
-        .chain(["baseline", "estimated", "window"].iter().map(|label| label.len()))
+        .chain(
+            ["baseline", "estimated", "window"]
+                .iter()
+                .map(|label| label.len()),
+        )
         .max()
         .unwrap_or(14)
         .saturating_add(2)
@@ -103,17 +107,29 @@ pub fn render_with_totals(
             baseline_label.as_str(),
             t!(
                 "context.baseline",
-                reported = format_tokens(baseline.reported.total_input() + baseline.reported.output),
+                reported =
+                    format_tokens(baseline.reported.total_input() + baseline.reported.output),
                 trailing = format_tokens(baseline.trailing_estimate)
             )
             .to_string(),
         ),
         None => (
             estimated_label.as_str(),
-            t!("context.estimated", tokens = format_tokens(report.total_estimated)).to_string(),
+            t!(
+                "context.estimated",
+                tokens = format_tokens(report.total_estimated)
+            )
+            .to_string(),
         ),
     };
-    summary.push(text_row(est_label, &est_value, false, label_width, inner_width, theme));
+    summary.push(text_row(
+        est_label,
+        &est_value,
+        false,
+        label_width,
+        inner_width,
+        theme,
+    ));
     match (report.window, report.free_space) {
         (Some(window), Some(free)) => {
             let window_value = t!(
@@ -177,7 +193,11 @@ pub fn render_with_totals(
             (requests_label.as_str(), requests.as_str(), false),
             (input_label.as_str(), input.as_str(), false),
             (output_label.as_str(), output.as_str(), false),
-            (cache_label.as_str(), cache.as_str(), totals.cache_share().is_none()),
+            (
+                cache_label.as_str(),
+                cache.as_str(),
+                totals.cache_share().is_none(),
+            ),
         ];
         let usage = rows
             .iter()
@@ -235,7 +255,9 @@ fn measure_row(
         ((part as f64 / total as f64).clamp(0.0, 1.0) * 100.0).round() as u64
     };
     let meter_style = if ratio >= 90 {
-        Style::default().fg(theme.error).add_modifier(Modifier::BOLD)
+        Style::default()
+            .fg(theme.error)
+            .add_modifier(Modifier::BOLD)
     } else if ratio >= 70 {
         Style::default().fg(theme.warning)
     } else {

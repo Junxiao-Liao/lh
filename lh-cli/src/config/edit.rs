@@ -2,9 +2,7 @@ use lh_core::WireProtocol;
 
 use super::{
     key_catalog::wire_protocol_options,
-    model::{
-        ConfigEdit, ConfigItemAction, ConfigOutcome, ConfigPageId, ConfigPane, ConfigRoute,
-    },
+    model::{ConfigEdit, ConfigItemAction, ConfigOutcome, ConfigPageId, ConfigPane, ConfigRoute},
     pages_core::parse_csv,
     surface::{ConfigSurface, page_index},
 };
@@ -64,8 +62,9 @@ impl ConfigSurface {
         };
         let action = item.space_action.unwrap_or(item.action);
         match action {
-            ConfigItemAction::ToggleBool { .. }
-            | ConfigItemAction::ToggleToolInList { .. } => self.execute_action(action),
+            ConfigItemAction::ToggleBool { .. } | ConfigItemAction::ToggleToolInList { .. } => {
+                self.execute_action(action)
+            }
             _ => ConfigOutcome::None,
         }
     }

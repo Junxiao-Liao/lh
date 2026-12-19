@@ -9,9 +9,7 @@ use crate::{
     session_debug_log::SessionDebugLog,
     tools::{
         Action, Decision, ExecutionLocation, PathWriteAction, Tool, ToolCallContext,
-        edit::{
-            edit_arguments, edit_result, hashline::EditSnapshots, mode::EditModeKey, schema,
-        },
+        edit::{edit_arguments, edit_result, hashline::EditSnapshots, mode::EditModeKey, schema},
         files::{FileAccess, FullReads, PathWriteLocks, ReadFailure},
         results::ToolResult,
     },

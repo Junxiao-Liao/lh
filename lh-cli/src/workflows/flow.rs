@@ -23,7 +23,10 @@ pub struct WorkflowFlow {
 
 pub enum WorkflowOutcome {
     None,
-    Launch { file: WorkflowFile, arguments: String },
+    Launch {
+        file: WorkflowFile,
+        arguments: String,
+    },
     Close,
 }
 
@@ -140,7 +143,9 @@ impl WorkflowFlow {
     pub fn confirm(&mut self) -> WorkflowOutcome {
         self.message = None;
         match &mut self.stage {
-            WorkflowStage::SelectWorkflow { selection, files, .. } => {
+            WorkflowStage::SelectWorkflow {
+                selection, files, ..
+            } => {
                 let Some(index) = selection.selected_index() else {
                     return WorkflowOutcome::None;
                 };

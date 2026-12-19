@@ -56,9 +56,9 @@ fn components_equal(left: Component<'_>, right: Component<'_>) -> bool {
         return left == right;
     }
     match (left, right) {
-        (Component::Normal(a), Component::Normal(b)) => {
-            a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
-        }
+        (Component::Normal(a), Component::Normal(b)) => a
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&b.to_string_lossy()),
         (Component::Prefix(a), Component::Prefix(b)) => prefixes_equal(a.kind(), b.kind()),
         _ => left == right,
     }
@@ -66,10 +66,9 @@ fn components_equal(left: Component<'_>, right: Component<'_>) -> bool {
 
 fn prefixes_equal(left: Prefix<'_>, right: Prefix<'_>) -> bool {
     match (left, right) {
-        (
-            Prefix::Disk(a) | Prefix::VerbatimDisk(a),
-            Prefix::Disk(b) | Prefix::VerbatimDisk(b),
-        ) => a.eq_ignore_ascii_case(&b),
+        (Prefix::Disk(a) | Prefix::VerbatimDisk(a), Prefix::Disk(b) | Prefix::VerbatimDisk(b)) => {
+            a.eq_ignore_ascii_case(&b)
+        }
         (
             Prefix::UNC(server_a, share_a) | Prefix::VerbatimUNC(server_a, share_a),
             Prefix::UNC(server_b, share_b) | Prefix::VerbatimUNC(server_b, share_b),

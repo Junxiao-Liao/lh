@@ -24,7 +24,13 @@ pub fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
         return native_search_path_arguments(&normalized).map(|paths| {
             paths
                 .into_iter()
-                .filter_map(|path| tokens.arguments.iter().find(|arg| arg.as_str() == path).map(String::as_str))
+                .filter_map(|path| {
+                    tokens
+                        .arguments
+                        .iter()
+                        .find(|arg| arg.as_str() == path)
+                        .map(String::as_str)
+                })
                 .collect()
         });
     }
@@ -161,7 +167,14 @@ fn rule_for(program_lower: &str) -> Option<PwshRule> {
         "test-path" => PwshRule {
             paths_allowed: true,
             bare: &["-isvalid"],
-            value: &["-pathtype", "-newerthan", "-olderthan", "-exclude", "-include", "-filter"],
+            value: &[
+                "-pathtype",
+                "-newerthan",
+                "-olderthan",
+                "-exclude",
+                "-include",
+                "-filter",
+            ],
             path_value: &["-path", "-literalpath"],
             pattern_first: false,
             pattern_flags: &[],

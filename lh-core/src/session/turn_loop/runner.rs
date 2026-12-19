@@ -19,8 +19,8 @@ use crate::{
 };
 
 use super::{
-    completed_turn::CompletedTurn,
     compaction_pass::{self, CompactionOutcome, Trigger},
+    completed_turn::CompletedTurn,
     delegation,
     engine::SessionEngine,
     error::TurnLoopError,
@@ -29,7 +29,7 @@ use super::{
     recovery::reconcile_lost_results,
     request_assembly,
     side_request::{self, SideAnswer},
-    submit::{SubmitHandle, admit_input},
+    submit::{SubmitHandle, admit_input, admit_input_if_active},
     turn_step,
 };
 
@@ -52,6 +52,14 @@ impl SessionRunner {
         now: TimestampMs,
     ) -> Result<DurableInput, TurnLoopError> {
         admit_input(&self.engine.input_admission, text, now).await
+    }
+
+    pub async fn submit_if_active(
+        &self,
+        text: &str,
+        now: TimestampMs,
+    ) -> Result<Option<DurableInput>, TurnLoopError> {
+        admit_input_if_active(&self.engine.input_admission, text, now).await
     }
 
     pub fn submit_handle(&self) -> SubmitHandle {
@@ -188,6 +196,7 @@ impl SessionRunner {
         now: &mut (dyn FnMut() -> TimestampMs + Send),
     ) -> Result<Vec<CompletedTurn>, TurnLoopError> {
         self.engine.interrupt_signal.reset();
+        let _input_activity = self.engine.input_admission.activate();
         self.engine.turn_active.store(true, Ordering::Relaxed);
         let _active = TurnActiveGuard(Arc::clone(&self.engine.turn_active));
         reconcile_lost_results(&self.engine.entry_tree, now).await?;
@@ -200,7 +209,7 @@ impl SessionRunner {
             let claimed = self
                 .engine
                 .input_admission
-                .claim_pending_inputs(now())
+                .claim_pending_inputs_draining(now())
                 .await
                 .map_err(TurnLoopError::InputAdmission)?;
             if claimed.is_empty() {
@@ -302,7 +311,10 @@ impl SessionRunner {
 
     pub(crate) async fn reconcile_children(&self, now: TimestampMs) -> Result<(), TurnLoopError> {
         if let Some(children) = &self.engine.children {
-            children.reconcile(now).await.map_err(TurnLoopError::Agents)?;
+            children
+                .reconcile(now)
+                .await
+                .map_err(TurnLoopError::Agents)?;
         }
         Ok(())
     }
@@ -337,7 +349,12 @@ impl SessionRunner {
     }
 
     pub async fn usage_totals(&self) -> Result<UsageTotals, TurnLoopError> {
-        let rows = self.engine.usage.all().await.map_err(TurnLoopError::Session)?;
+        let rows = self
+            .engine
+            .usage
+            .all()
+            .await
+            .map_err(TurnLoopError::Session)?;
         Ok(usage_totals(&rows))
     }
 
@@ -437,8 +454,14 @@ impl SessionRunner {
             .map_err(TurnLoopError::LiveContext)?
             .map(|open| open.start_entry)
             .unwrap_or(EntryOrdinal(0));
-        compaction_pass::run_pass(&self.engine, leaf, start, Trigger::Manual(instructions), now)
-            .await
+        compaction_pass::run_pass(
+            &self.engine,
+            leaf,
+            start,
+            Trigger::Manual(instructions),
+            now,
+        )
+        .await
     }
 }
 

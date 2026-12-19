@@ -37,6 +37,24 @@ struct SetSessionModelRequest {
 )]
 struct SetSessionModelResponse {}
 
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, agent_client_protocol::JsonRpcRequest,
+)]
+#[request(method = "session/steer", response = SteerSessionResponse)]
+struct SteerSessionRequest {
+    #[serde(rename = "sessionId")]
+    session_id: String,
+    prompt: Vec<schema::ContentBlock>,
+}
+
+#[derive(
+    Debug, Clone, serde::Serialize, serde::Deserialize, agent_client_protocol::JsonRpcResponse,
+)]
+struct SteerSessionResponse {
+    accepted: bool,
+    mode: String,
+}
+
 #[derive(Default)]
 struct V1ConnectionState {
     notices_supported: bool,
@@ -62,7 +80,9 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         .on_receive_request(
             {
                 let conn_state = Arc::clone(&conn_state);
-                async move |req, responder, _conn| handle_initialize(&conn_state, req, responder).await
+                async move |req, responder, _conn| {
+                    handle_initialize(&conn_state, req, responder).await
+                }
             },
             agent_client_protocol::on_receive_request!(),
         )
@@ -143,6 +163,13 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         .on_receive_request(
             {
                 let host = Arc::clone(&host);
+                async move |req, responder, conn| handle_steer(&host, req, responder, conn).await
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let host = Arc::clone(&host);
                 async move |req, responder, conn| handle_prompt(&host, req, responder, conn).await
             },
             agent_client_protocol::on_receive_request!(),
@@ -205,9 +232,17 @@ async fn handle_new_session(
         Err(error) => return responder.respond_with_error(error),
     };
     let modes = build_v1_mode_state(session.current_mode(), cfg!(feature = "bundled"));
+    session.refresh_empty_catalogs_briefly().await;
     let config_options = to_v1_config_options(&session.config_options().await);
     let available_commands = v1_available_commands(&session.skill_catalog().await);
-    spawn_session_bridges(&connection, &session, permissions, questions, updates, options);
+    spawn_session_bridges(
+        &connection,
+        &session,
+        permissions,
+        questions,
+        updates,
+        options,
+    );
     let response = schema::NewSessionResponse::new(session.id.clone())
         .modes(modes)
         .config_options(config_options);
@@ -229,9 +264,8 @@ async fn handle_list_sessions(
     responder: Responder<schema::ListSessionsResponse>,
 ) -> Result<()> {
     if request.cursor.is_some() {
-        return responder.respond_with_error(
-            Error::invalid_params().data("unsupported session/list cursor"),
-        );
+        return responder
+            .respond_with_error(Error::invalid_params().data("unsupported session/list cursor"));
     }
     let listings = match host.list_sessions(request.cwd.as_deref()).await {
         Ok(listings) => listings,
@@ -317,11 +351,20 @@ async fn handle_load_session(
     }
     let modes = build_v1_mode_state(session.current_mode(), cfg!(feature = "bundled"));
     let config_options = to_v1_config_options(&session.config_options().await);
-    spawn_session_bridges(&connection, &session, permissions, questions, updates, options);
+    spawn_session_bridges(
+        &connection,
+        &session,
+        permissions,
+        questions,
+        updates,
+        options,
+    );
     let response = schema::LoadSessionResponse::new()
         .modes(modes)
         .config_options(config_options);
-    responder.respond(response)
+    responder.respond(response)?;
+    spawn_catalog_refresh(&connection, &session);
+    Ok(())
 }
 
 async fn handle_resume_session(
@@ -368,7 +411,14 @@ async fn handle_resume_session(
     )?;
     let modes = build_v1_mode_state(session.current_mode(), cfg!(feature = "bundled"));
     let config_options = to_v1_config_options(&session.config_options().await);
-    spawn_session_bridges(&connection, &session, permissions, questions, updates, options);
+    spawn_session_bridges(
+        &connection,
+        &session,
+        permissions,
+        questions,
+        updates,
+        options,
+    );
     let response = schema::ResumeSessionResponse::new()
         .modes(modes)
         .config_options(config_options);
@@ -419,9 +469,8 @@ async fn handle_set_config_option(
     let value = match &request.value {
         schema::SessionConfigOptionValue::ValueId { value } => value.0.as_ref(),
         _ => {
-            return responder.respond_with_error(
-                Error::invalid_params().data("expected select option value"),
-            );
+            return responder
+                .respond_with_error(Error::invalid_params().data("expected select option value"));
         }
     };
     match request.config_id.0.as_ref() {
@@ -454,12 +503,13 @@ async fn handle_set_config_option(
         }
     }
     let updated = to_v1_config_options(&session.config_options().await);
+    responder.respond(schema::SetSessionConfigOptionResponse::new(updated.clone()))?;
     send_update(
         &connection,
         &session.id,
-        schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(updated.clone())),
+        schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(updated)),
     )?;
-    responder.respond(schema::SetSessionConfigOptionResponse::new(updated))
+    Ok(())
 }
 
 async fn handle_set_model(
@@ -476,12 +526,51 @@ async fn handle_set_model(
         return responder.respond_with_error(error);
     }
     let updated = to_v1_config_options(&session.config_options().await);
+    responder.respond(SetSessionModelResponse {})?;
     send_update(
         &connection,
         &session.id,
         schema::SessionUpdate::ConfigOptionUpdate(schema::ConfigOptionUpdate::new(updated)),
     )?;
-    responder.respond(SetSessionModelResponse {})
+    Ok(())
+}
+
+async fn handle_steer(
+    host: &AcpHost,
+    request: SteerSessionRequest,
+    responder: Responder<SteerSessionResponse>,
+    connection: ConnectionTo<Client>,
+) -> Result<()> {
+    let session = match host.get_session(request.session_id.as_str()).await {
+        Ok(session) => session,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    let prompt_text = match extract_prompt_text_v1(&request.prompt) {
+        Ok(text) => text,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    match session.steer_prompt_text(&prompt_text).await {
+        Ok(true) => {
+            if let Err(error) = send_update(
+                &connection,
+                &session.id,
+                schema::SessionUpdate::UserMessageChunk(schema::ContentChunk::new(
+                    schema::ContentBlock::Text(schema::TextContent::new(prompt_text)),
+                )),
+            ) {
+                return responder.respond_with_error(error);
+            }
+            responder.respond(SteerSessionResponse {
+                accepted: true,
+                mode: "steered".to_owned(),
+            })
+        }
+        Ok(false) => responder.respond(SteerSessionResponse {
+            accepted: false,
+            mode: "idle".to_owned(),
+        }),
+        Err(error) => responder.respond_with_error(error),
+    }
 }
 
 async fn handle_prompt(
@@ -618,11 +707,8 @@ fn spawn_session_bridges(
             }
             let tool_call = schema::ToolCallUpdate::new(format!("perm-{seq}"), fields);
             let options = v1_permission_options(&request.scopes);
-            let rpc_req = schema::RequestPermissionRequest::new(
-                perm_session.id.clone(),
-                tool_call,
-                options,
-            );
+            let rpc_req =
+                schema::RequestPermissionRequest::new(perm_session.id.clone(), tool_call, options);
             let offered_scopes = request.scopes.clone();
             let slot = Arc::clone(&request.responder);
             let release_session = Arc::clone(&perm_session);
@@ -674,30 +760,31 @@ fn spawn_session_bridges(
             let prompt = request.prompt;
             let slot = Arc::clone(&request.responder);
             let release_session = Arc::clone(&quest_session);
-            let _ = quest_conn
-                .send_request(rpc_req)
-                .on_receiving_result(move |result| async move {
-                    release_session.release_question(interaction_id);
-                    let answer = match result {
-                        Ok(response) => match response.action {
-                            schema::ElicitationAction::Accept(accept) => {
-                                read_v1_answers(&prompt, accept.content.as_ref())
-                            }
-                            schema::ElicitationAction::Decline => Ok(QuestionAnswer::Declined),
-                            schema::ElicitationAction::Cancel => Ok(QuestionAnswer::Cancelled),
-                            _ => Ok(QuestionAnswer::Cancelled),
-                        },
-                        Err(error) => Err(lh_core::QuestionError::new(error.to_string())),
-                    };
-                    if let Some(tx) = slot
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .take()
-                    {
-                        let _ = tx.send(answer);
-                    }
-                    Ok(())
-                });
+            let _ =
+                quest_conn
+                    .send_request(rpc_req)
+                    .on_receiving_result(move |result| async move {
+                        release_session.release_question(interaction_id);
+                        let answer = match result {
+                            Ok(response) => match response.action {
+                                schema::ElicitationAction::Accept(accept) => {
+                                    read_v1_answers(&prompt, accept.content.as_ref())
+                                }
+                                schema::ElicitationAction::Decline => Ok(QuestionAnswer::Declined),
+                                schema::ElicitationAction::Cancel => Ok(QuestionAnswer::Cancelled),
+                                _ => Ok(QuestionAnswer::Cancelled),
+                            },
+                            Err(error) => Err(lh_core::QuestionError::new(error.to_string())),
+                        };
+                        if let Some(tx) = slot
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .take()
+                        {
+                            let _ = tx.send(answer);
+                        }
+                        Ok(())
+                    });
         }
         Ok(())
     });

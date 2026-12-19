@@ -173,7 +173,9 @@ pub(super) async fn latest_verification(
     let claims = matched
         .into_iter()
         .map(|row| {
-            let mut pairs = citations_by_claim.remove(&row.claim_seq).unwrap_or_default();
+            let mut pairs = citations_by_claim
+                .remove(&row.claim_seq)
+                .unwrap_or_default();
             pairs.sort_by_key(|(pos, _)| *pos);
             let cited_passages = pairs.into_iter().map(|(_, id)| id).collect();
             ClaimVerification {

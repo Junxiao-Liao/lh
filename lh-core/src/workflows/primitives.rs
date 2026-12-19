@@ -95,7 +95,11 @@ pub fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
     Ok(())
 }
 
-pub fn report_value(lua: &Lua, report: &str, value: Option<&serde_json::Value>) -> Result<Value, LuaError> {
+pub fn report_value(
+    lua: &Lua,
+    report: &str,
+    value: Option<&serde_json::Value>,
+) -> Result<Value, LuaError> {
     match value {
         Some(value) => to_lua(lua, value),
         None => Ok(Value::String(lua.create_string(report)?)),

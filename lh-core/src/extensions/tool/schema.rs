@@ -98,14 +98,7 @@ fn action_enum() -> Value {
 #[cfg(not(feature = "sandbox"))]
 fn action_enum() -> Value {
     json!([
-        "list",
-        "inspect",
-        "create",
-        "copy",
-        "diff",
-        "revert",
-        "sync",
-        "verify"
+        "list", "inspect", "create", "copy", "diff", "revert", "sync", "verify"
     ])
 }
 

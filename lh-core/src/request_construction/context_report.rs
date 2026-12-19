@@ -71,11 +71,7 @@ pub fn assemble_context_report(
     let plan_tokens = next_tokens(plan_present);
     let catalog_tokens = next_tokens(catalog_present);
     let tool_tokens: u64 = request.tools.iter().map(estimate_tool_tokens).sum();
-    let conversation_tokens: u64 = request
-        .messages
-        .iter()
-        .map(estimate_message_tokens)
-        .sum();
+    let conversation_tokens: u64 = request.messages.iter().map(estimate_message_tokens).sum();
     let sections = vec![
         ContextSection {
             kind: ContextSectionKind::Guidance,

@@ -208,7 +208,11 @@ async fn dispatch(
     debug_log: &SessionDebugLog,
 ) -> Option<Json> {
     let mut effects = EffectDispatcher::new(vec![], None);
-    match scripted.runtime.dispatch(event, payload, &mut effects).await {
+    match scripted
+        .runtime
+        .dispatch(event, payload, &mut effects)
+        .await
+    {
         Ok(value) => Some(value),
         Err(RuntimeError::Disabled) => None,
         Err(RuntimeError::Handler(message)) => {

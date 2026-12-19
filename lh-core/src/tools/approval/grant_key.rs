@@ -105,9 +105,7 @@ impl GrantKey {
                     host: egress.host.to_ascii_lowercase(),
                 })
             }
-            Action::MemoryWrite(_) => {
-                Err(GrantKeyError::InvalidResource)
-            }
+            Action::MemoryWrite(_) => Err(GrantKeyError::InvalidResource),
             Action::SubagentSpawn(spawn) => {
                 if spawn.agent.is_empty() || spawn.model.is_empty() {
                     return Err(GrantKeyError::InvalidResource);
@@ -244,14 +242,22 @@ impl GrantKey {
             }
             GrantKind::SubagentWrite => {
                 let agent = row.columns.agent.clone().ok_or(GrantKeyError::InvalidRow)?;
-                let revision = row.columns.revision.clone().ok_or(GrantKeyError::InvalidRow)?;
+                let revision = row
+                    .columns
+                    .revision
+                    .clone()
+                    .ok_or(GrantKeyError::InvalidRow)?;
                 if agent.is_empty() || revision.is_empty() {
                     return Err(GrantKeyError::InvalidRow);
                 }
                 Self::SubagentWrite { agent, revision }
             }
             GrantKind::WorkflowScript => {
-                let digest = row.columns.digest.clone().ok_or(GrantKeyError::InvalidRow)?;
+                let digest = row
+                    .columns
+                    .digest
+                    .clone()
+                    .ok_or(GrantKeyError::InvalidRow)?;
                 if digest.is_empty() {
                     return Err(GrantKeyError::InvalidRow);
                 }

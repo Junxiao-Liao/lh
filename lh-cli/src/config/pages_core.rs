@@ -3,12 +3,8 @@ use lh_core::{ThinkingValue, WriteScope, infer_thinking, select_level};
 use super::{
     extension_view::ConfigSnapshot,
     model::{ConfigItem, ConfigItemAction, ConfigPageGroup, ConfigPageId, KeyRow},
-    pages_automation::{
-        build_dynamic_workflows_page, build_research_page, build_subagents_page,
-    },
-    pages_workspace::{
-        build_appearance_page, build_diagnostics_page, build_extensions_index,
-    },
+    pages_automation::{build_dynamic_workflows_page, build_research_page, build_subagents_page},
+    pages_workspace::{build_appearance_page, build_diagnostics_page, build_extensions_index},
 };
 use crate::{
     models::{ModelSlot, format_effort, resolve_slot, short_model_name},

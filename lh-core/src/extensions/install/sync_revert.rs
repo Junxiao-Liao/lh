@@ -64,7 +64,8 @@ pub async fn sync_extensions(
         let staging_path = next_staging_path(&target_root);
         let mut staging = StagingGuard::new(staging_path.clone());
 
-        let staged = stage_source(parsed, &record.source_spec, workspace_root, &staging_path).await?;
+        let staged =
+            stage_source(parsed, &record.source_spec, workspace_root, &staging_path).await?;
 
         let validate_staging = staging_path.clone();
         let target_directory = target_root.join(&record.extension_name);

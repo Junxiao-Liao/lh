@@ -249,7 +249,9 @@ impl SessionEngine {
             apply_model,
             provider_factory,
         } = capabilities;
-        let extension_home = extension_request.as_ref().map(|request| request.home.clone());
+        let extension_home = extension_request
+            .as_ref()
+            .map(|request| request.home.clone());
         let session_id = database.id().as_str().to_owned();
         let debug_log = SessionDebugLog::new(&workspace_root, &session_id, configuration.clone());
         let plan = SessionPlan::new(&database);

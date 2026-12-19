@@ -2,7 +2,10 @@ use std::path::{Path, PathBuf};
 
 pub const WIRE_FORMATS: &[(&str, &str)] = &[
     ("responses", super::strings::WIRE_FORMAT_RESPONSES),
-    ("chat-completions", super::strings::WIRE_FORMAT_CHAT_COMPLETIONS),
+    (
+        "chat-completions",
+        super::strings::WIRE_FORMAT_CHAT_COMPLETIONS,
+    ),
     ("messages", super::strings::WIRE_FORMAT_MESSAGES),
     ("gemini", super::strings::WIRE_FORMAT_GEMINI),
 ];
@@ -92,14 +95,18 @@ impl CustomProviderForm {
                 &rust_i18n::t!(super::strings::CUSTOM_STEP_API_KEY),
                 false,
             )
-            .with_placeholder(&rust_i18n::t!(super::strings::CUSTOM_API_KEY_FORM_PLACEHOLDER))
+            .with_placeholder(&rust_i18n::t!(
+                super::strings::CUSTOM_API_KEY_FORM_PLACEHOLDER
+            ))
             .with_help(&rust_i18n::t!(super::strings::CUSTOM_API_KEY_HELP)),
             crate::ui::FormFieldSpec::text(
                 "description",
                 &rust_i18n::t!(super::strings::CUSTOM_STEP_DESCRIPTION),
                 false,
             )
-            .with_placeholder(&rust_i18n::t!(super::strings::CUSTOM_DESCRIPTION_PLACEHOLDER)),
+            .with_placeholder(&rust_i18n::t!(
+                super::strings::CUSTOM_DESCRIPTION_PLACEHOLDER
+            )),
         ];
         let spec = crate::ui::FormSpec::new(
             &rust_i18n::t!(super::strings::CUSTOM_FORM_TITLE),
@@ -215,7 +222,10 @@ pub fn default_env_var(id: &str) -> String {
     format!("{upper}_API_KEY")
 }
 
-pub fn plan_custom_provider(home: &Path, spec: &CustomProviderSpec) -> Result<CustomProviderPlan, String> {
+pub fn plan_custom_provider(
+    home: &Path,
+    spec: &CustomProviderSpec,
+) -> Result<CustomProviderPlan, String> {
     validate_provider_id(&spec.id)?;
     let directory = lh_core::user_data_directory(home)
         .join("extensions")

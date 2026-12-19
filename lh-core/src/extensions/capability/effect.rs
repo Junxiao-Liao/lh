@@ -147,12 +147,7 @@ impl EffectDispatcher<'_> {
             .context
             .as_ref()
             .and_then(|ctx| ctx.configuration.as_ref())
-            .and_then(|shared| {
-                shared
-                    .get()
-                    .resolved_text(&full_name)
-                    .map(str::to_owned)
-            })
+            .and_then(|shared| shared.get().resolved_text(&full_name).map(str::to_owned))
             .or_else(|| decl.default.clone());
         Ok(match value_text {
             Some(text) => parse_config_json(&decl.value_type, &text),
@@ -204,11 +199,7 @@ impl EffectDispatcher<'_> {
         Ok(json!({"exit_code": exit_code, "output": output}))
     }
 
-    async fn read_file(
-        &self,
-        context: &EffectContext<'_>,
-        items: &[Json],
-    ) -> Result<Json, String> {
+    async fn read_file(&self, context: &EffectContext<'_>, items: &[Json]) -> Result<Json, String> {
         let path = resolve_path(&context.workspace_root, items)?;
         let action = Action::PathRead(PathReadAction {
             path: path.clone(),

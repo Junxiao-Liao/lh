@@ -213,7 +213,6 @@ impl OnboardingFlow {
         self.confirm_quit = false;
     }
 
-
     pub fn open_step(&mut self, step: OnboardingStep) {
         self.confirm_quit = false;
         self.in_hub = false;
@@ -248,7 +247,6 @@ impl OnboardingFlow {
         self.content_index = 0;
         self.scroll = 0;
     }
-
 
     pub fn set_model_picker(&mut self, picker: ModelEffortPicker) {
         self.model_picker = Some(picker);

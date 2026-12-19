@@ -3,9 +3,7 @@ use super::{
     database::ResearchDatabase,
     error::ResearchError,
     gap_store, run_store, source_passage_store, step_verification_store,
-    types::{
-        GapRecord, PassageId, PassageRecord, ResearchRunRecord, SourceRecord, StepRecord,
-    },
+    types::{GapRecord, PassageId, PassageRecord, ResearchRunRecord, SourceRecord, StepRecord},
 };
 
 #[derive(Clone)]

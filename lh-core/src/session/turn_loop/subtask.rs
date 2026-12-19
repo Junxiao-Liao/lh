@@ -1,7 +1,7 @@
 use crate::{
     agents::{
-        ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, SpawnApprover,
-        SubtaskReport, resolve_agent, subtask_report_payload,
+        ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, SpawnApprover, SubtaskReport,
+        resolve_agent, subtask_report_payload,
     },
     entry_tree::{EntryKind, EntryOrdinal, text_payload},
     provider::ModelReference,
@@ -151,9 +151,9 @@ pub(super) async fn run_pending(
         return Ok(());
     };
     if let SubtaskOutcome::Refused(reason) = run(engine, &request, now).await? {
-        engine.events.emit(SessionEvent::SystemNotice {
-            message: reason,
-        });
+        engine
+            .events
+            .emit(SessionEvent::SystemNotice { message: reason });
     }
     Ok(())
 }
@@ -163,8 +163,8 @@ async fn record(
     report: &SubtaskReport,
     now: TimestampMs,
 ) -> Result<EntryOrdinal, TurnLoopError> {
-    let payload = subtask_report_payload(report)
-        .map_err(|source| TurnLoopError::PayloadEncode { source })?;
+    let payload =
+        subtask_report_payload(report).map_err(|source| TurnLoopError::PayloadEncode { source })?;
     let entry = engine
         .entry_tree
         .append(EntryKind::SubtaskReport, &payload, now)

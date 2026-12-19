@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, fs, path::{Path, PathBuf}};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
 
 use rust_i18n::t;
 
@@ -46,12 +50,10 @@ impl ProjectMemory {
             Ok(render_index(&entries, &omitted))
         })
         .await
-        .map_err(|error| {
-            ProjectMemoryError::Io {
-                path: self.memory_root.clone(),
-                operation: t!(OPERATION_SCAN).to_string(),
-                source: std::io::Error::other(error.to_string()),
-            }
+        .map_err(|error| ProjectMemoryError::Io {
+            path: self.memory_root.clone(),
+            operation: t!(OPERATION_SCAN).to_string(),
+            source: std::io::Error::other(error.to_string()),
         })?
     }
 
@@ -62,12 +64,10 @@ impl ProjectMemory {
             Ok(!entries.is_empty())
         })
         .await
-        .map_err(|error| {
-            ProjectMemoryError::Io {
-                path: self.memory_root.clone(),
-                operation: t!(OPERATION_SCAN).to_string(),
-                source: std::io::Error::other(error.to_string()),
-            }
+        .map_err(|error| ProjectMemoryError::Io {
+            path: self.memory_root.clone(),
+            operation: t!(OPERATION_SCAN).to_string(),
+            source: std::io::Error::other(error.to_string()),
         })?
     }
 
@@ -100,10 +100,11 @@ impl ProjectMemory {
             body: draft.body,
         };
         self.write_entry(&entry)?;
-        self.rebuild_locked().map_err(|source| ProjectMemoryError::IndexFailed {
-            entry_path: entry.path.clone(),
-            source: Box::new(source),
-        })?;
+        self.rebuild_locked()
+            .map_err(|source| ProjectMemoryError::IndexFailed {
+                entry_path: entry.path.clone(),
+                source: Box::new(source),
+            })?;
         Ok(entry)
     }
 
@@ -123,10 +124,11 @@ impl ProjectMemory {
         changes.apply(&mut entry);
         entry.updated = calendar_date(now);
         self.write_entry(&entry)?;
-        self.rebuild_locked().map_err(|source| ProjectMemoryError::IndexFailed {
-            entry_path: entry.path.clone(),
-            source: Box::new(source),
-        })?;
+        self.rebuild_locked()
+            .map_err(|source| ProjectMemoryError::IndexFailed {
+                entry_path: entry.path.clone(),
+                source: Box::new(source),
+            })?;
         Ok(entry)
     }
 
@@ -148,10 +150,11 @@ impl ProjectMemory {
                 io_failure(&resolved, &t!(OPERATION_REMOVE_ENTRY))(error)
             }
         })?;
-        self.rebuild_locked().map_err(|source| ProjectMemoryError::IndexFailed {
-            entry_path: path.to_owned(),
-            source: Box::new(source),
-        })?;
+        self.rebuild_locked()
+            .map_err(|source| ProjectMemoryError::IndexFailed {
+                entry_path: path.to_owned(),
+                source: Box::new(source),
+            })?;
         Ok(())
     }
 
@@ -219,7 +222,9 @@ impl ProjectMemory {
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(source) => {
-                return Err(io_failure(&self.memory_root, &t!(OPERATION_REBUILD_INDEX))(source));
+                return Err(io_failure(&self.memory_root, &t!(OPERATION_REBUILD_INDEX))(
+                    source,
+                ));
             }
         }
         let (entries, omitted) = self.scan()?;
@@ -331,11 +336,9 @@ impl ProjectMemory {
 
     fn reject_symlink(&self, path: &Path, display: &str) -> Result<(), ProjectMemoryError> {
         match fs::symlink_metadata(path) {
-            Ok(metadata) if metadata.file_type().is_symlink() => {
-                Err(ProjectMemoryError::Symlink {
-                    path: display.to_owned(),
-                })
-            }
+            Ok(metadata) if metadata.file_type().is_symlink() => Err(ProjectMemoryError::Symlink {
+                path: display.to_owned(),
+            }),
             Ok(_) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(source) => Err(io_failure(path, &t!(OPERATION_CHECK_PATH))(source)),

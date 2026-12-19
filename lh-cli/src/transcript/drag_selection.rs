@@ -43,9 +43,15 @@ impl DragSelection {
 
     pub fn ordered(&self) -> ((usize, usize), (usize, usize)) {
         if (self.anchor_line, self.anchor_col) <= (self.focus_line, self.focus_col) {
-            ((self.anchor_line, self.anchor_col), (self.focus_line, self.focus_col))
+            (
+                (self.anchor_line, self.anchor_col),
+                (self.focus_line, self.focus_col),
+            )
         } else {
-            ((self.focus_line, self.focus_col), (self.anchor_line, self.anchor_col))
+            (
+                (self.focus_line, self.focus_col),
+                (self.anchor_line, self.anchor_col),
+            )
         }
     }
 }

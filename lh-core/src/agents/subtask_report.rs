@@ -1,10 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    provider::Usage,
-    session_events::TaskState,
-    store::SessionId,
-    tools::OutputFileReference,
+    provider::Usage, session_events::TaskState, store::SessionId, tools::OutputFileReference,
 };
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

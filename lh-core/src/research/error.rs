@@ -105,11 +105,7 @@ impl fmt::Display for ResearchError {
                 write!(
                     f,
                     "{}",
-                    t!(
-                        CONTRACT_MISMATCH,
-                        tool_name = tool_name,
-                        detail = detail
-                    )
+                    t!(CONTRACT_MISMATCH, tool_name = tool_name, detail = detail)
                 )
             }
             Self::RunNotFound { run_id } => {
@@ -119,11 +115,7 @@ impl fmt::Display for ResearchError {
                 write!(
                     f,
                     "{}",
-                    t!(
-                        PASSAGE_NOT_FOUND,
-                        run_id = run_id,
-                        passage_id = passage_id
-                    )
+                    t!(PASSAGE_NOT_FOUND, run_id = run_id, passage_id = passage_id)
                 )
             }
             Self::InvalidPassageId { value } => {

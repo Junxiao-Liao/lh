@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use super::lease::{DatabaseLease, DbKind, LeaseManager};
 use super::DatabaseError;
+use super::lease::{DatabaseLease, DbKind, LeaseManager};
 
 #[derive(Clone)]
 pub(crate) struct LazyDatabase {
@@ -35,5 +35,4 @@ impl LazyDatabase {
     pub(crate) async fn writable(&self) -> Result<DatabaseLease, DatabaseError> {
         self.manager.acquire("database_write").await
     }
-
 }

@@ -3,9 +3,9 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::oneshot::error::TryRecvError;
 
 use crate::{
-    tools::tasks::{BackgroundStart, ForegroundStart, TaskRegistry, TaskStart},
     provider::ToolCall,
     session_events::{TaskDisposition, TaskId, TaskState},
+    tools::tasks::{BackgroundStart, ForegroundStart, TaskRegistry, TaskStart},
     tools::{
         Action, CommandAction, Decision, ExecutionLocation, OwnedBashRequest, RawExit, RawRun,
         Tool, ToolCallContext,
@@ -113,7 +113,9 @@ impl Tool for BashTool {
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
         let arguments = match bash_arguments::parse_arguments(&call.arguments) {
             Ok(arguments) => arguments,
-            Err(error) => return self.rejected_result(call, call.arguments.clone(), error.message()),
+            Err(error) => {
+                return self.rejected_result(call, call.arguments.clone(), error.message());
+            }
         };
         match arguments.action {
             BashAction::Query => self.query(call, &arguments).await,
@@ -401,7 +403,9 @@ impl BashTool {
                     query.output_unavailable,
                 )
             }
-            Err(error) => self.rejected_result(call, task_id.as_str().to_owned(), error.to_string()),
+            Err(error) => {
+                self.rejected_result(call, task_id.as_str().to_owned(), error.to_string())
+            }
         }
     }
 }

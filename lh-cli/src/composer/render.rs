@@ -109,7 +109,11 @@ pub fn render_editor(
     let mut lines = Vec::with_capacity(end - scroll_top);
 
     for (is_first, chunk, _) in &visual_rows[scroll_top..end] {
-        let prefix = if *is_first { FOCUS_GUTTER } else { EMPTY_GUTTER };
+        let prefix = if *is_first {
+            FOCUS_GUTTER
+        } else {
+            EMPTY_GUTTER
+        };
         let prompt_style = if focused {
             Style::default()
                 .fg(theme.accent)

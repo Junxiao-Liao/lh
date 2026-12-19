@@ -128,12 +128,7 @@ pub fn render(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
             }
         }
         lines.extend(file_box_lines(
-            &file.path,
-            additions,
-            removals,
-            body,
-            width,
-            theme,
+            &file.path, additions, removals, body, width, theme,
         ));
         lines.push(Line::default());
     }
@@ -253,7 +248,9 @@ fn file_box_lines(
             let used = spans_display_width(&wrapped);
             let mut spans = vec![Span::styled(BOX_VERTICAL, border_style), Span::raw(" ")];
             spans.extend(wrapped);
-            spans.push(Span::raw(" ".repeat(content_width.saturating_sub(used) + 1)));
+            spans.push(Span::raw(
+                " ".repeat(content_width.saturating_sub(used) + 1),
+            ));
             spans.push(Span::styled(BOX_VERTICAL, border_style));
             output.push(Line::from(spans));
         }

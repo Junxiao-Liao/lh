@@ -89,18 +89,15 @@ impl ExtensionRuntime {
         interrupt: Arc<AtomicBool>,
     ) -> Result<(Self, Vec<Registration>), RuntimeError> {
         let budget = InstructionBudget::new(EXTENSION_INSTRUCTION_BUDGET, interrupt);
-        let lua = sandboxed_state(EXTENSION_MEMORY_LIMIT, &budget).map_err(|error| {
-            Self::classify_static(&budget, error)
-        })?;
+        let lua = sandboxed_state(EXTENSION_MEMORY_LIMIT, &budget)
+            .map_err(|error| Self::classify_static(&budget, error))?;
         let handlers = Arc::new(std::sync::Mutex::new(Handlers::default()));
         let collector = Arc::new(RegistrationCollector::new(kinds, Arc::clone(&handlers)));
-        registration::bind(&lua, Arc::clone(&collector)).map_err(|error| {
-            Self::classify_static(&budget, error)
-        })?;
+        registration::bind(&lua, Arc::clone(&collector))
+            .map_err(|error| Self::classify_static(&budget, error))?;
         let effect_slot: EffectSlot = Arc::new(std::sync::Mutex::new(None));
-        primitives::bind(&lua, &declared, has_config, Arc::clone(&effect_slot)).map_err(|error| {
-            Self::classify_static(&budget, error)
-        })?;
+        primitives::bind(&lua, &declared, has_config, Arc::clone(&effect_slot))
+            .map_err(|error| Self::classify_static(&budget, error))?;
         let runtime = Self {
             inner: Mutex::new(Some(Inner { handlers, lua })),
             disabled: Arc::new(AtomicBool::new(false)),
@@ -150,9 +147,16 @@ impl ExtensionRuntime {
         let inner = guard.as_mut().ok_or(RuntimeError::Disabled)?;
         self.budget.reset();
         let (sender, mut receiver) = mpsc::unbounded_channel::<EffectRequest>();
-        *self.effect_slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sender);
-        let result = Self::dispatch_inner(inner, &self.budget, event, payload, effects, &mut receiver).await;
-        *self.effect_slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        *self
+            .effect_slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sender);
+        let result =
+            Self::dispatch_inner(inner, &self.budget, event, payload, effects, &mut receiver).await;
+        *self
+            .effect_slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         match result {
             Ok(value) => Ok(value),
             Err(error) => {
@@ -173,15 +177,24 @@ impl ExtensionRuntime {
         receiver: &mut mpsc::UnboundedReceiver<EffectRequest>,
     ) -> Result<Json, RuntimeError> {
         let (key, argument) = {
-            let handlers = inner.handlers.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let handlers = inner
+                .handlers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             match event {
                 "tool-call" => {
                     let name = payload["tool-name"].as_str().unwrap_or_default();
-                    (handlers.tools.get(name).cloned(), payload["arguments"].clone())
+                    (
+                        handlers.tools.get(name).cloned(),
+                        payload["arguments"].clone(),
+                    )
                 }
                 "command" => {
                     let name = payload["name"].as_str().unwrap_or_default();
-                    (handlers.commands.get(name).cloned(), payload["arguments"].clone())
+                    (
+                        handlers.commands.get(name).cloned(),
+                        payload["arguments"].clone(),
+                    )
                 }
                 "read-catalog" => {
                     let name = payload["name"].as_str().unwrap_or_default();

@@ -11,8 +11,8 @@ pub use cascade::{ModelSlot, ResolvedSlot, resolve_slot, short_model_name};
 pub use catalog::{LoadedModelCatalog, load_all_models, load_models};
 pub use dock_render::{model_effort_dock_content_height, render_model_effort_dock};
 pub use effort::{
-    EFFORT_PRESETS, EffortPreset, clamp_effort, effort_label, format_effort,
-    index_to_effort_value, level_to_effort_value, parse_effort, parse_effort_arg,
+    EFFORT_PRESETS, EffortPreset, clamp_effort, effort_label, format_effort, index_to_effort_value,
+    level_to_effort_value, parse_effort, parse_effort_arg,
 };
 pub use model_effort::{ModelEffortCommit, ModelEffortPicker, ModelEffortStage};
 pub use model_effort_input::{

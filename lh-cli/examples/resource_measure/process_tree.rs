@@ -13,7 +13,10 @@ pub fn children(pid: u32) -> Vec<u32> {
     if let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) {
         for task in tasks.flatten() {
             if let Ok(text) = std::fs::read_to_string(task.path().join("children")) {
-                result.extend(text.split_whitespace().filter_map(|value| value.parse::<u32>().ok()));
+                result.extend(
+                    text.split_whitespace()
+                        .filter_map(|value| value.parse::<u32>().ok()),
+                );
             }
         }
     }

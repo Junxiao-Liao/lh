@@ -98,13 +98,14 @@ pub(super) async fn record_passage(
     if !existing.is_empty() {
         return Ok(false);
     }
-    let sources = ResearchSourceRow::filter_by_canonical_locator(passage.canonical_locator.as_str())
-        .exec(&mut tx)
-        .await
-        .map_err(failure::<ResearchError>(
-            database.path(),
-            t!(OPERATION_READ_SOURCES).to_string(),
-        ))?;
+    let sources =
+        ResearchSourceRow::filter_by_canonical_locator(passage.canonical_locator.as_str())
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<ResearchError>(
+                database.path(),
+                t!(OPERATION_READ_SOURCES).to_string(),
+            ))?;
     if sources.is_empty() {
         toasty::create!(ResearchSourceRow {
             canonical_locator: passage.canonical_locator.as_str(),

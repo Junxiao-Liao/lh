@@ -1,10 +1,3 @@
-pub use super::{
-    composer_input::submit_composer,
-    engine_reply::provider_choices,
-    event::Event,
-    session_event::footer_count,
-    slash_command::execute_command,
-};
 pub(crate) use super::slash_command::{enter_auto_mode, start_study, write_mode};
 use super::{
     composer_input::handle_input,
@@ -12,6 +5,10 @@ use super::{
     engine_reply::handle_engine,
     pointer_dispatch::{handle_mouse_click, handle_mouse_scroll, handle_scrollbar_set},
     state::AppState,
+};
+pub use super::{
+    composer_input::submit_composer, engine_reply::provider_choices, event::Event,
+    session_event::footer_count, slash_command::execute_command,
 };
 
 pub fn update(state: &mut AppState, event: Event) -> Vec<Effect> {

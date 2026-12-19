@@ -158,12 +158,9 @@ async fn result_from_value(
             context.call_entry.0
         );
         let abs_path = workspace_root.join(&rel_path);
-        let spool_result = match OutputFileId::new(format!(
-            "ext-tool-{}-{seq}",
-            context.call_entry.0
-        )) {
-            Ok(id) => {
-                save_spool(
+        let spool_result =
+            match OutputFileId::new(format!("ext-tool-{}-{seq}", context.call_entry.0)) {
+                Ok(id) => save_spool(
                     &abs_path,
                     raw_output.as_bytes(),
                     context.output,
@@ -172,10 +169,9 @@ async fn result_from_value(
                     context.now,
                 )
                 .await
-                .ok()
-            }
-            Err(_) => None,
-        };
+                .ok(),
+                Err(_) => None,
+            };
         let unavailable = spool_result.is_none();
         (
             bounded.text.or_else(|| Some(String::new())),

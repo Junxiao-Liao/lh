@@ -13,9 +13,7 @@ use crate::{
 };
 
 use super::{
-    engine::SessionEngine,
-    error::TurnLoopError,
-    request_assembly::assemble_request,
+    engine::SessionEngine, error::TurnLoopError, request_assembly::assemble_request,
     strings::SIDE_QUESTION,
 };
 
@@ -178,7 +176,14 @@ pub async fn run(
     }
     engine
         .usage
-        .record(RequestKind::Side, &model, None, usage, duration_ms, recorded_at)
+        .record(
+            RequestKind::Side,
+            &model,
+            None,
+            usage,
+            duration_ms,
+            recorded_at,
+        )
         .await
         .map_err(TurnLoopError::Session)?;
     outcome

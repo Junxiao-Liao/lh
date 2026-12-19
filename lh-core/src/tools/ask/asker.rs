@@ -80,6 +80,8 @@ impl QuestionAsker for UnavailableAsker {
     }
 
     async fn ask(&self, _prompt: &QuestionPrompt) -> Result<QuestionAnswer, QuestionError> {
-        Err(QuestionError::unavailable("no question surface is available"))
+        Err(QuestionError::unavailable(
+            "no question surface is available",
+        ))
     }
 }

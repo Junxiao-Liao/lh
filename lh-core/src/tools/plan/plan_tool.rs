@@ -8,8 +8,8 @@ use crate::{
     tools::{Tool, ToolCallContext, results::ToolResult},
 };
 
-use super::{plan_arguments, plan_result};
 use super::super::strings::PLAN_WRITE_FAILED;
+use super::{plan_arguments, plan_result};
 
 pub struct PlanTool {
     writer: Arc<dyn PlanWriter>,

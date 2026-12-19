@@ -6,10 +6,14 @@ use super::{registry::TaskRegistry, stall};
 
 pub async fn run(weak: Weak<TaskRegistry>) {
     loop {
-        let Some(registry) = weak.upgrade() else { break };
+        let Some(registry) = weak.upgrade() else {
+            break;
+        };
         let threshold = registry.stall_threshold();
         tokio::time::sleep(stall::watchdog_interval(threshold)).await;
-        let Some(registry) = weak.upgrade() else { break };
+        let Some(registry) = weak.upgrade() else {
+            break;
+        };
         if registry.is_shutting_down() || !registry.has_running_background() {
             registry.watchdog_finished();
             break;

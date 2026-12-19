@@ -160,7 +160,11 @@ async fn connect_with(
         let result: Result<toasty::Db, toasty::Error> = async {
             let mut db = toasty::Db::builder()
                 .models(models.clone())
-                .build(PragmaTurso::file(path, None, crate::store::lease::DriverDropSignal::new()))
+                .build(PragmaTurso::file(
+                    path,
+                    None,
+                    crate::store::lease::DriverDropSignal::new(),
+                ))
                 .await?;
             toasty::sql::query("SELECT 1").exec(&mut db).await?;
             Ok(db)

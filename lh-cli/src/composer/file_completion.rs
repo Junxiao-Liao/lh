@@ -238,7 +238,11 @@ fn probe_seed(workspace_root: &Path, query: &str) -> Option<PathBuf> {
 
 fn has_symlink_ancestor(workspace_root: &Path, path: &Path) -> bool {
     let mut current = workspace_root.to_path_buf();
-    for component in path.strip_prefix(workspace_root).into_iter().flat_map(|path| path.components()) {
+    for component in path
+        .strip_prefix(workspace_root)
+        .into_iter()
+        .flat_map(|path| path.components())
+    {
         let Component::Normal(part) = component else {
             return true;
         };
@@ -278,10 +282,7 @@ fn rank_paths(
             return Vec::new();
         }
         if let Some(score) = fuzzy_score(query, &path.relative) {
-            scored.push((
-                path.relative,
-                score + if path.low_priority { 0 } else { 6 },
-            ));
+            scored.push((path.relative, score + if path.low_priority { 0 } else { 6 }));
         }
     }
     if cancellation.is_cancelled() {

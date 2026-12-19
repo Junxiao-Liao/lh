@@ -89,12 +89,7 @@ fn select_provider(
     }
     println!("Available providers:");
     for (index, decl) in providers.iter().enumerate() {
-        println!(
-            "  {}. {} ({})",
-            index + 1,
-            decl.id,
-            decl.auth.method_name()
-        );
+        println!("  {}. {} ({})", index + 1, decl.id, decl.auth.method_name());
     }
     let choice = prompt_line("Select provider (number or id): ")?;
     let trimmed = choice.trim();

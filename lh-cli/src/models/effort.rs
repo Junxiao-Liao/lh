@@ -5,14 +5,38 @@ pub struct EffortPreset {
 }
 
 pub const EFFORT_PRESETS: &[EffortPreset] = &[
-    EffortPreset { name: "off", value: "0" },
-    EffortPreset { name: "none", value: "0" },
-    EffortPreset { name: "minimal", value: "0.15" },
-    EffortPreset { name: "low", value: "0.25" },
-    EffortPreset { name: "medium", value: "0.5" },
-    EffortPreset { name: "high", value: "0.75" },
-    EffortPreset { name: "xhigh", value: "0.9" },
-    EffortPreset { name: "max", value: "1" },
+    EffortPreset {
+        name: "off",
+        value: "0",
+    },
+    EffortPreset {
+        name: "none",
+        value: "0",
+    },
+    EffortPreset {
+        name: "minimal",
+        value: "0.15",
+    },
+    EffortPreset {
+        name: "low",
+        value: "0.25",
+    },
+    EffortPreset {
+        name: "medium",
+        value: "0.5",
+    },
+    EffortPreset {
+        name: "high",
+        value: "0.75",
+    },
+    EffortPreset {
+        name: "xhigh",
+        value: "0.9",
+    },
+    EffortPreset {
+        name: "max",
+        value: "1",
+    },
 ];
 
 pub fn parse_effort(raw: &str) -> Option<(String, String)> {

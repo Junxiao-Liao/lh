@@ -161,7 +161,10 @@ async fn read_one(
             database.path(),
             t!(PROTOCOL_READ).to_string(),
         ))?;
-    Ok(rows.into_iter().next().map(|row| row.protocol.to_protocol()))
+    Ok(rows
+        .into_iter()
+        .next()
+        .map(|row| row.protocol.to_protocol()))
 }
 
 async fn read_all(
@@ -170,13 +173,14 @@ async fn read_all(
     let Some(mut db) = database.existing().await? else {
         return Ok(Vec::new());
     };
-    let rows = ModelProtocolRow::all()
-        .exec(&mut *db)
-        .await
-        .map_err(failure::<ProtocolStoreError>(
-            database.path(),
-            t!(PROTOCOL_READ).to_string(),
-        ))?;
+    let rows =
+        ModelProtocolRow::all()
+            .exec(&mut *db)
+            .await
+            .map_err(failure::<ProtocolStoreError>(
+                database.path(),
+                t!(PROTOCOL_READ).to_string(),
+            ))?;
     Ok(rows
         .into_iter()
         .map(|row| (row.model_ref, row.protocol.to_protocol()))

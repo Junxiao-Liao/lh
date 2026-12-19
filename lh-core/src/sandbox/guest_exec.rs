@@ -158,15 +158,7 @@ impl BashExecutor for GuestBashExecutor {
         let sandbox = Arc::clone(&self.sandbox);
         let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
-            let run = wait_guest(
-                &mut handle,
-                control,
-                capture,
-                &request,
-                terminate,
-                sandbox,
-            )
-            .await;
+            let run = wait_guest(&mut handle, control, capture, &request, terminate, sandbox).await;
             let _ = tx.send(run);
         });
         CommandStart::Running {
@@ -201,7 +193,10 @@ async fn wait_guest(
             } else if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 let _ = control.kill().await;
                 killed = Some(KillReason::Timeout {
-                    seconds: request.timeout.map(|timeout| timeout.as_secs()).unwrap_or(0),
+                    seconds: request
+                        .timeout
+                        .map(|timeout| timeout.as_secs())
+                        .unwrap_or(0),
                 });
             }
         }

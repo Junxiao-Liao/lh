@@ -16,7 +16,10 @@ mod subtask_report;
 
 pub use backend::{BUILTIN_BACKEND, resolve_agent};
 pub use catalog::{AgentDefinition, CatalogEntry, builtin, catalog_entries};
-pub use child_spawner::{ChildCompletion, ChildRunResult, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner};
+pub use child_spawner::{
+    ChildCompletion, ChildRunResult, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest,
+    ChildSpawner,
+};
 pub use error::AgentsError;
 pub use policy::tool_policy;
 pub use prompts::prompt_for;
@@ -26,6 +29,8 @@ pub use spawn_resolution::{
 };
 pub use store::{ChildRunRecord, ChildRuns};
 pub use subagent_tool::SubagentTool;
-pub use subtask_report::{SubtaskReport, payload_subtask_report, render_subtask_report, subtask_report_payload};
+pub use subtask_report::{
+    SubtaskReport, payload_subtask_report, render_subtask_report, subtask_report_payload,
+};
 
 pub(crate) use orm::register;

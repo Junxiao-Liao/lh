@@ -13,9 +13,11 @@ pub fn valid_date(value: &str) -> bool {
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
         return false;
     }
-    if !bytes.iter().enumerate().all(|(index, byte)| {
-        index == 4 || index == 7 || byte.is_ascii_digit()
-    }) {
+    if !bytes
+        .iter()
+        .enumerate()
+        .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
+    {
         return false;
     }
     let year: i64 = value[0..4].parse().unwrap_or(-1);

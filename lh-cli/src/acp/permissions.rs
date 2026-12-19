@@ -110,10 +110,7 @@ pub struct AcpAnswerer {
 }
 
 impl AcpAnswerer {
-    pub fn new(
-        tx: mpsc::UnboundedSender<OwnedPermissionRequest>,
-        closed: Arc<AtomicBool>,
-    ) -> Self {
+    pub fn new(tx: mpsc::UnboundedSender<OwnedPermissionRequest>, closed: Arc<AtomicBool>) -> Self {
         Self { tx, closed }
     }
 }
@@ -154,14 +151,12 @@ impl Answerer for AcpAnswerer {
             object.insert("command".to_owned(), serde_json::json!(command_text));
         }
         let (kind, locations) = match prompt.action {
-            lh_core::Action::PathWrite(action) => (
-                super::domain::ToolKindIr::Edit,
-                vec![action.path.clone()],
-            ),
-            lh_core::Action::PathRead(action) => (
-                super::domain::ToolKindIr::Read,
-                vec![action.path.clone()],
-            ),
+            lh_core::Action::PathWrite(action) => {
+                (super::domain::ToolKindIr::Edit, vec![action.path.clone()])
+            }
+            lh_core::Action::PathRead(action) => {
+                (super::domain::ToolKindIr::Read, vec![action.path.clone()])
+            }
             lh_core::Action::Command(_) | lh_core::Action::Egress(_) => {
                 (super::domain::ToolKindIr::Execute, Vec::new())
             }

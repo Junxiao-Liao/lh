@@ -10,8 +10,11 @@ use crate::{
     app::state::{AppState, SessionState},
     composer, layout,
     status_line::{StatusInfo, status_line_with_hits},
-    terminal::apply_screen_highlight,
-    transcript::{RenderCache, RenderedLineIndex, apply_highlight, render_viewport},
+    terminal::{apply_screen_highlight, set_crash_session_directory},
+    transcript::{
+        RenderCache, RenderedLineIndex, ToolStatus, apply_highlight, backgroundable_tool,
+        render_viewport,
+    },
     ui::{
         HitMap, HitTarget, OverlayInputMetrics, ScrollZone, ScrollbarState, ScrollbarZone,
         render_scrollbar,
@@ -85,7 +88,26 @@ fn maybe_snapshot_buffer(frame: &mut Frame, state: &AppState) -> Option<Buffer> 
     }
 }
 
+fn has_backgroundable_running(session: &SessionState) -> bool {
+    session.transcript.blocks().iter().any(|block| {
+        matches!(
+            block,
+            crate::transcript::Block::Tool {
+                tool_name,
+                operation,
+                status: ToolStatus::Running,
+                ..
+            } if backgroundable_tool(tool_name, operation)
+        )
+    })
+}
+
 pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> RenderMetrics {
+    set_crash_session_directory(
+        state
+            .active_session()
+            .map(|session| lh_core::sessions_directory(&state.workspace_root).join(&session.id)),
+    );
     let area = frame.area();
     if state.theme.surface != Color::Reset {
         frame.render_widget(
@@ -226,8 +248,13 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         }
 
         if let (Some(dock_area), Some(active_overlay)) = (regions.dock, state.active_overlay()) {
-            let result =
-                overlay::draw_dock(frame, state, active_overlay, dock_area, &mut metrics.hit_map);
+            let result = overlay::draw_dock(
+                frame,
+                state,
+                active_overlay,
+                dock_area,
+                &mut metrics.hit_map,
+            );
             metrics.overlay_input = result.input;
         }
 
@@ -296,6 +323,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             effort: crate::models::effort_label(state.thinking).to_owned(),
             generation_rate: session.generation.rate(),
             running: session.running_turn,
+            backgroundable_running: has_backgroundable_running(session),
             elapsed_ms: session
                 .turn_started_ms
                 .map(|start| crate::engine::now_ms().0.saturating_sub(start) as u64)

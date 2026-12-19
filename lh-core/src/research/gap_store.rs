@@ -40,7 +40,9 @@ pub(super) async fn upsert_gap(
     Ok(())
 }
 
-pub(super) async fn list_gaps(database: &ResearchDatabase) -> Result<Vec<GapRecord>, ResearchError> {
+pub(super) async fn list_gaps(
+    database: &ResearchDatabase,
+) -> Result<Vec<GapRecord>, ResearchError> {
     let mut db = database.db();
     let rows = ResearchGapRow::all()
         .exec(&mut db)

@@ -101,13 +101,19 @@ impl Tool for MemoryTool {
                 self.update(call, context, &path, changes).await
             }
             MemoryAction::Forget { path } => self.forget(call, context, &path).await,
-            MemoryAction::Search { query } => match self.memory.search(&query, SEARCH_LIMIT).await {
-                Ok(matches) => memory_result::search_results(call, &query, &matches),
-                Err(error) => memory_result::failed(call, format!("search {query}"), error.to_string()),
-            },
-            MemoryAction::Read { path, offset, limit } => {
-                self.read(call, context, &path, offset, limit).await
+            MemoryAction::Search { query } => {
+                match self.memory.search(&query, SEARCH_LIMIT).await {
+                    Ok(matches) => memory_result::search_results(call, &query, &matches),
+                    Err(error) => {
+                        memory_result::failed(call, format!("search {query}"), error.to_string())
+                    }
+                }
             }
+            MemoryAction::Read {
+                path,
+                offset,
+                limit,
+            } => self.read(call, context, &path, offset, limit).await,
         }
     }
 }

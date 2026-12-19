@@ -145,7 +145,9 @@ pub(super) async fn chain_entries(
         .branch_entries(leaf, Some(start))
         .await
         .map_err(TurnLoopError::EntryTree)?;
-    engine.context_cache.set_branch(start, leaf, entries.clone());
+    engine
+        .context_cache
+        .set_branch(start, leaf, entries.clone());
     Ok(entries)
 }
 

@@ -25,13 +25,13 @@ impl TaskRegistry {
         task_id: &TaskId,
         cursor: u64,
     ) -> Result<TaskQuery, BackgroundTaskError> {
-        let record = self
-            .store
-            .task(task_id)
-            .await?
-            .ok_or_else(|| BackgroundTaskError::UnknownTask {
-                task_id: task_id.clone(),
-            })?;
+        let record =
+            self.store
+                .task(task_id)
+                .await?
+                .ok_or_else(|| BackgroundTaskError::UnknownTask {
+                    task_id: task_id.clone(),
+                })?;
         let output_file = record.output_path.as_ref().map(|path| OutputFileReference {
             output_file_id: OutputFileId::trusted(task_id.as_str().to_owned()),
             path: path.clone(),

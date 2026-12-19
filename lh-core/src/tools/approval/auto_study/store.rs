@@ -44,11 +44,7 @@ impl AutoStudyStore {
             .unwrap_or(AutoStudy::Ask))
     }
 
-    pub async fn record(
-        &self,
-        choice: AutoStudy,
-        now: TimestampMs,
-    ) -> Result<(), AutoStudyError> {
+    pub async fn record(&self, choice: AutoStudy, now: TimestampMs) -> Result<(), AutoStudyError> {
         let mut db = self
             .database
             .writable()

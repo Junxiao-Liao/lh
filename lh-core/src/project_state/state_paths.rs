@@ -47,7 +47,9 @@ pub fn research_run_database(workspace_root: &Path, run_id: &str) -> PathBuf {
 }
 
 pub fn research_run_passages_directory(workspace_root: &Path, run_id: &str) -> PathBuf {
-    research_directory(workspace_root).join(run_id).join("passages")
+    research_directory(workspace_root)
+        .join(run_id)
+        .join("passages")
 }
 
 pub fn research_passage_recorded_path(run_id: &str, passage_id: &str) -> String {

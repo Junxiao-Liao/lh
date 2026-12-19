@@ -223,11 +223,8 @@ fn scan_installed_extensions(
             } else {
                 None
             };
-            let provenance = records.and_then(|map| {
-                map.get(&name)
-                    .or_else(|| map.get(&fallback_name))
-                    .cloned()
-            });
+            let provenance =
+                records.and_then(|map| map.get(&name).or_else(|| map.get(&fallback_name)).cloned());
             listed.push(ListedExtension {
                 name,
                 version,

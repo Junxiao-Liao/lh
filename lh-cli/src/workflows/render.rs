@@ -300,7 +300,9 @@ fn workflow_line(
         Span::styled(
             gutter,
             if focused {
-                Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(theme.accent)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default()
             },
@@ -308,7 +310,11 @@ fn workflow_line(
         Span::styled(
             truncate_ellipsis(&file.name, name_budget),
             Style::default()
-                .fg(if focused { theme.text_strong } else { theme.text })
+                .fg(if focused {
+                    theme.text_strong
+                } else {
+                    theme.text
+                })
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),

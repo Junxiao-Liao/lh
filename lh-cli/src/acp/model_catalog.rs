@@ -4,6 +4,7 @@ use lh_core::{
     CatalogFetcher, CatalogStore, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet,
     TimestampMs, infer_thinking, resolve_credential,
 };
+use tokio::task::JoinSet;
 
 use crate::models::load_models;
 
@@ -24,7 +25,8 @@ pub async fn credential_present(
     let env = declaration
         .auth
         .env_var_name(&declaration.id)
-        .and_then(|name| std::env::var(name).ok());
+        .and_then(|name| std::env::var(name).ok())
+        .filter(|value| !value.trim().is_empty());
     resolve_credential(&declaration.auth, stored, env).is_some()
 }
 
@@ -124,6 +126,7 @@ pub async fn thinking_levels_for_model(
     };
     if let Ok(Some(cached)) = store.read(provider_id).await
         && let Some(entry) = cached.entries.iter().find(|entry| entry.id == model_id)
+        && !entry.thinking_levels.is_empty()
     {
         return entry.thinking_levels.clone();
     }
@@ -135,6 +138,49 @@ pub async fn thinking_levels_for_model(
         return entry.thinking_levels.clone();
     }
     infer_thinking(reference, None).0
+}
+
+pub async fn refresh_empty_provider_catalogs(
+    fetcher: &CatalogFetcher,
+    providers: &ProviderSet,
+    store: &CatalogStore,
+    credentials: &CredentialStore,
+    now: TimestampMs,
+) -> bool {
+    let mut declarations: Vec<ProviderDeclaration> = providers.declarations().cloned().collect();
+    declarations.sort_by(|left, right| left.id.cmp(&right.id));
+    let mut set = JoinSet::new();
+    for declaration in declarations {
+        if declaration.catalog_url.is_none()
+            || !declaration.models.is_empty()
+            || !credential_present(&declaration, credentials).await
+        {
+            continue;
+        }
+        let empty_cache = match store.read(&declaration.id).await {
+            Ok(Some(cached)) => cached.entries.is_empty(),
+            Ok(None) => true,
+            Err(_) => false,
+        };
+        if !empty_cache {
+            continue;
+        }
+        let fetcher = fetcher.clone();
+        let credentials = credentials.clone();
+        set.spawn(async move {
+            load_models(&fetcher, &declaration, &credentials, now)
+                .await
+                .map(|entries| !entries.is_empty())
+                .unwrap_or(false)
+        });
+    }
+    let mut changed = false;
+    while let Some(joined) = set.join_next().await {
+        if matches!(joined, Ok(true)) {
+            changed = true;
+        }
+    }
+    changed
 }
 
 pub async fn refresh_stale_provider_catalogs(

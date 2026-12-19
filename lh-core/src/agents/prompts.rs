@@ -1,6 +1,6 @@
 use rust_i18n::t;
 
-use super::strings::{GENERAL_PROMPT, EXPLORE_PROMPT};
+use super::strings::{EXPLORE_PROMPT, GENERAL_PROMPT};
 
 pub fn explore_prompt() -> String {
     t!(EXPLORE_PROMPT).to_string()

@@ -209,12 +209,7 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
     out
 }
 
-fn render_code_fence_top(
-    raw: &str,
-    lang: &str,
-    width: usize,
-    theme: &Theme,
-) -> Vec<RenderedLine> {
+fn render_code_fence_top(raw: &str, lang: &str, width: usize, theme: &Theme) -> Vec<RenderedLine> {
     let border = Style::default().fg(theme.border);
     let lang_style = Style::default()
         .fg(theme.accent_secondary)
@@ -224,15 +219,17 @@ fn render_code_fence_top(
         let tag = format!("─ {lang} ");
         let tag_width = display_width(&tag);
         if tag_width <= width.saturating_sub(2) {
-            let mut spans = vec![
-                Span::styled("╭", border),
-                Span::styled(tag, lang_style),
-            ];
+            let mut spans = vec![Span::styled("╭", border), Span::styled(tag, lang_style)];
             let used = 1 + tag_width;
             if used < width {
                 spans.push(Span::styled(HAIRLINE.repeat(width - used), border));
             }
-            return vec![RenderedLine::plain(Line::from(spans), raw.to_owned(), 0, None)];
+            return vec![RenderedLine::plain(
+                Line::from(spans),
+                raw.to_owned(),
+                0,
+                None,
+            )];
         }
         let mut lines = vec![RenderedLine::plain(
             Line::from(vec![
@@ -260,7 +257,12 @@ fn render_code_fence_top(
     if width > 2 {
         spans.push(Span::styled(HAIRLINE.repeat(width - 2), border));
     }
-    vec![RenderedLine::plain(Line::from(spans), raw.to_owned(), 0, None)]
+    vec![RenderedLine::plain(
+        Line::from(spans),
+        raw.to_owned(),
+        0,
+        None,
+    )]
 }
 
 fn render_code_fence_bottom(raw: &str, width: usize, theme: &Theme) -> RenderedLine {
@@ -300,7 +302,10 @@ fn parse_list_item(raw: &str) -> Option<(&str, &str, &str)> {
             return Some((indent, marker, body));
         }
     }
-    let digits = rest.bytes().take_while(|byte| byte.is_ascii_digit()).count();
+    let digits = rest
+        .bytes()
+        .take_while(|byte| byte.is_ascii_digit())
+        .count();
     if digits > 0 && digits <= 4 {
         let after_digits = &rest[digits..];
         if let Some(body) = after_digits.strip_prefix(". ") {
@@ -410,7 +415,8 @@ pub(super) fn render_inline_line(
             pos += close_bracket + 3 + close_paren + 1;
             continue;
         }
-        let next_special = find_next_special(display_src, pos + 1);
+        let char_len = display_src[pos..].chars().next().map_or(1, char::len_utf8);
+        let next_special = find_next_special(display_src, pos + char_len);
         let chunk = &display_src[pos..next_special];
         push_mapped_span(&mut spans, &mut col_map, chunk, base, source_offset + pos);
         pos = next_special;

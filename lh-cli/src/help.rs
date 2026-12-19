@@ -56,7 +56,11 @@ fn aligned_row(
         Span::raw(" ".repeat(padding + 2)),
         Span::styled(
             truncate_ellipsis(value, value_budget),
-            Style::default().fg(if muted_value { theme.text_faint } else { theme.text }),
+            Style::default().fg(if muted_value {
+                theme.text_faint
+            } else {
+                theme.text
+            }),
         ),
     ])
 }
@@ -167,7 +171,9 @@ pub fn render(keymap: &Keymap, width: usize, theme: &Theme) -> RenderedHelp {
         lines.push(Line::default());
         let mut warning_lines = Vec::new();
         for diagnostic in diagnostics {
-            for wrapped in crate::transcript::wrap_line(diagnostic, inner_width.saturating_sub(4).max(16)) {
+            for wrapped in
+                crate::transcript::wrap_line(diagnostic, inner_width.saturating_sub(4).max(16))
+            {
                 warning_lines.push(Line::from(vec![
                     Span::styled(format!("{WARN} "), Style::default().fg(theme.warning)),
                     Span::styled(wrapped, Style::default().fg(theme.warning)),

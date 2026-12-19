@@ -1,10 +1,6 @@
 use rust_i18n::t;
 
-use crate::{
-    entry_tree::EntryOrdinal,
-    session_debug_log::DebugEventKind,
-    store::TimestampMs,
-};
+use crate::{entry_tree::EntryOrdinal, session_debug_log::DebugEventKind, store::TimestampMs};
 
 use super::{
     action::{Action, ExecutionLocation},

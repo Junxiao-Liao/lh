@@ -43,8 +43,7 @@ fn raw_string_start(bytes: &[u8], index: usize) -> Option<(usize, usize)> {
             return None;
         }
         (1, index + 1)
-    } else if (bytes[index] == b'b' || bytes[index] == b'c')
-        && bytes.get(index + 1) == Some(&b'r')
+    } else if (bytes[index] == b'b' || bytes[index] == b'c') && bytes.get(index + 1) == Some(&b'r')
     {
         if index > 0 && is_ident_continue(bytes[index - 1]) {
             return None;
@@ -144,7 +143,11 @@ fn strip_strings(text: &str) -> String {
                 && bytes.get(index + 1) == Some(&b'"')
                 && (index == 0 || !is_ident_continue(bytes[index - 1])))
         {
-            let quote = if bytes[index] == b'"' { index } else { index + 1 };
+            let quote = if bytes[index] == b'"' {
+                index
+            } else {
+                index + 1
+            };
             let end = skip_quoted_string(bytes, quote);
             for &b in &bytes[index..end] {
                 if b == b'\n' {
@@ -196,7 +199,11 @@ fn find_comment_or_doc_attr(text: &str) -> Vec<(usize, &'static str)> {
                 && bytes.get(index + 1) == Some(&b'"')
                 && (index == 0 || !is_ident_continue(bytes[index - 1])))
         {
-            let quote = if bytes[index] == b'"' { index } else { index + 1 };
+            let quote = if bytes[index] == b'"' {
+                index
+            } else {
+                index + 1
+            };
             let end = skip_quoted_string(bytes, quote);
             line += bytes[index..end].iter().filter(|&&b| b == b'\n').count();
             index = end;

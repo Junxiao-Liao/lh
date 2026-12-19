@@ -25,7 +25,12 @@ pub struct Pty {
 
 impl Pty {
     #[allow(dead_code)]
-    pub fn spawn(program: &str, args: &[&str], envs: &[(&str, &str)], cwd: &Path) -> io::Result<Pty> {
+    pub fn spawn(
+        program: &str,
+        args: &[&str],
+        envs: &[(&str, &str)],
+        cwd: &Path,
+    ) -> io::Result<Pty> {
         Self::spawn_sized(program, args, envs, cwd, 80, 24)
     }
 
@@ -158,6 +163,14 @@ impl Pty {
         self.screen.text()
     }
 
+    #[allow(dead_code)]
+    pub fn row_style(&self, row: usize) -> Vec<(Option<CellBg>, bool)> {
+        self.screen
+            .row_cells(row)
+            .map(|cells| cells.iter().map(|cell| (cell.bg, cell.underline)).collect())
+            .unwrap_or_default()
+    }
+
     pub fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -207,10 +220,33 @@ enum ParseState {
     OscEscape,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CellBg {
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
+
+#[derive(Clone, Copy)]
+struct Cell {
+    ch: char,
+    bg: Option<CellBg>,
+    underline: bool,
+}
+
+impl Cell {
+    fn blank() -> Self {
+        Self {
+            ch: ' ',
+            bg: None,
+            underline: false,
+        }
+    }
+}
+
 struct TerminalScreen {
     cols: usize,
     rows: usize,
-    cells: Vec<Vec<char>>,
+    cells: Vec<Vec<Cell>>,
     cursor_row: usize,
     cursor_col: usize,
     state: ParseState,
@@ -218,6 +254,8 @@ struct TerminalScreen {
     pending: Vec<u8>,
     alternate_screen: bool,
     frame_text: Option<String>,
+    pen_bg: Option<CellBg>,
+    pen_underline: bool,
 }
 
 impl TerminalScreen {
@@ -225,7 +263,7 @@ impl TerminalScreen {
         Self {
             cols,
             rows,
-            cells: vec![vec![' '; cols]; rows],
+            cells: vec![vec![Cell::blank(); cols]; rows],
             cursor_row: 0,
             cursor_col: 0,
             state: ParseState::Ground,
@@ -233,6 +271,8 @@ impl TerminalScreen {
             pending: Vec::new(),
             alternate_screen: false,
             frame_text: None,
+            pen_bg: None,
+            pen_underline: false,
         }
     }
 
@@ -316,7 +356,11 @@ impl TerminalScreen {
                 }
             }
             ParseState::OscEscape => {
-                self.state = if ch == '\\' { ParseState::Ground } else { ParseState::Osc };
+                self.state = if ch == '\\' {
+                    ParseState::Ground
+                } else {
+                    ParseState::Osc
+                };
             }
         }
     }
@@ -326,9 +370,18 @@ impl TerminalScreen {
         if width == 0 || self.cursor_row >= self.rows || self.cursor_col >= self.cols {
             return;
         }
-        self.cells[self.cursor_row][self.cursor_col] = ch;
+        let pen = Cell {
+            ch,
+            bg: self.pen_bg,
+            underline: self.pen_underline,
+        };
+        self.cells[self.cursor_row][self.cursor_col] = pen;
         if width == 2 && self.cursor_col + 1 < self.cols {
-            self.cells[self.cursor_row][self.cursor_col + 1] = ' ';
+            self.cells[self.cursor_row][self.cursor_col + 1] = Cell {
+                ch: ' ',
+                bg: self.pen_bg,
+                underline: self.pen_underline,
+            };
         }
         self.cursor_col += width;
         if self.cursor_col >= self.cols {
@@ -340,8 +393,58 @@ impl TerminalScreen {
         self.cursor_row += 1;
         if self.cursor_row >= self.rows {
             self.cells.remove(0);
-            self.cells.push(vec![' '; self.cols]);
+            self.cells.push(vec![Cell::blank(); self.cols]);
             self.cursor_row = self.rows - 1;
+        }
+    }
+
+    fn apply_sgr(&mut self, params: &str) {
+        let parts: Vec<&str> = params.split(';').collect();
+        if parts.len() == 1 && parts[0].is_empty() {
+            self.pen_bg = None;
+            self.pen_underline = false;
+            return;
+        }
+        let mut index = 0usize;
+        while index < parts.len() {
+            let value = parts[index].parse::<usize>().unwrap_or(0);
+            match value {
+                0 => {
+                    self.pen_bg = None;
+                    self.pen_underline = false;
+                }
+                4 => self.pen_underline = true,
+                24 => self.pen_underline = false,
+                49 => self.pen_bg = None,
+                40..=47 => self.pen_bg = Some(CellBg::Indexed((value - 40) as u8)),
+                100..=107 => self.pen_bg = Some(CellBg::Indexed((value - 100 + 8) as u8)),
+                48 => {
+                    let mode = parts
+                        .get(index + 1)
+                        .and_then(|part| part.parse::<usize>().ok())
+                        .unwrap_or(0);
+                    if mode == 5 {
+                        if let Some(n) = parts
+                            .get(index + 2)
+                            .and_then(|part| part.parse::<u8>().ok())
+                        {
+                            self.pen_bg = Some(CellBg::Indexed(n));
+                        }
+                        index += 2;
+                    } else if mode == 2 {
+                        let channel = |offset: usize| {
+                            parts
+                                .get(index + offset)
+                                .and_then(|part| part.parse::<u8>().ok())
+                                .unwrap_or(0)
+                        };
+                        self.pen_bg = Some(CellBg::Rgb(channel(2), channel(3), channel(4)));
+                        index += 4;
+                    }
+                }
+                _ => {}
+            }
+            index += 1;
         }
     }
 
@@ -350,7 +453,10 @@ impl TerminalScreen {
         let clean = params.trim_start_matches(['?', '>', '=']);
         let values: Vec<usize> = clean
             .split(';')
-            .map(|part| part.parse::<usize>().unwrap_or(if part.is_empty() { 1 } else { 0 }))
+            .map(|part| {
+                part.parse::<usize>()
+                    .unwrap_or(if part.is_empty() { 1 } else { 0 })
+            })
             .collect();
         let first = values.first().copied().unwrap_or(1);
         if private && first == 1049 && matches!(final_ch, 'h' | 'l') {
@@ -366,9 +472,15 @@ impl TerminalScreen {
             return;
         }
         match final_ch {
+            'm' => self.apply_sgr(params),
             'H' | 'f' => {
                 self.cursor_row = first.saturating_sub(1).min(self.rows - 1);
-                self.cursor_col = values.get(1).copied().unwrap_or(1).saturating_sub(1).min(self.cols - 1);
+                self.cursor_col = values
+                    .get(1)
+                    .copied()
+                    .unwrap_or(1)
+                    .saturating_sub(1)
+                    .min(self.cols - 1);
             }
             'A' => self.cursor_row = self.cursor_row.saturating_sub(first.max(1)),
             'B' => self.cursor_row = (self.cursor_row + first.max(1)).min(self.rows - 1),
@@ -388,19 +500,19 @@ impl TerminalScreen {
             },
             'X' => {
                 for col in self.cursor_col..(self.cursor_col + first).min(self.cols) {
-                    self.cells[self.cursor_row][col] = ' ';
+                    self.cells[self.cursor_row][col] = Cell::blank();
                 }
             }
             'S' => {
                 for _ in 0..first {
                     self.cells.remove(0);
-                    self.cells.push(vec![' '; self.cols]);
+                    self.cells.push(vec![Cell::blank(); self.cols]);
                 }
             }
             'T' => {
                 for _ in 0..first {
                     self.cells.pop();
-                    self.cells.insert(0, vec![' '; self.cols]);
+                    self.cells.insert(0, vec![Cell::blank(); self.cols]);
                 }
             }
             _ => {}
@@ -409,37 +521,37 @@ impl TerminalScreen {
 
     fn clear_all(&mut self) {
         for row in &mut self.cells {
-            row.fill(' ');
+            row.fill(Cell::blank());
         }
     }
 
     fn clear_line(&mut self) {
-        self.cells[self.cursor_row].fill(' ');
+        self.cells[self.cursor_row].fill(Cell::blank());
     }
 
     fn clear_line_end(&mut self) {
         for col in self.cursor_col..self.cols {
-            self.cells[self.cursor_row][col] = ' ';
+            self.cells[self.cursor_row][col] = Cell::blank();
         }
     }
 
     fn clear_line_start(&mut self) {
         for col in 0..=self.cursor_col.min(self.cols - 1) {
-            self.cells[self.cursor_row][col] = ' ';
+            self.cells[self.cursor_row][col] = Cell::blank();
         }
     }
 
     fn clear_from_cursor(&mut self) {
         self.clear_line_end();
         for row in self.cursor_row + 1..self.rows {
-            self.cells[row].fill(' ');
+            self.cells[row].fill(Cell::blank());
         }
     }
 
     fn clear_to_cursor(&mut self) {
         self.clear_line_start();
         for row in 0..self.cursor_row {
-            self.cells[row].fill(' ');
+            self.cells[row].fill(Cell::blank());
         }
     }
 
@@ -454,8 +566,18 @@ impl TerminalScreen {
     fn live_text(&self) -> String {
         self.cells
             .iter()
-            .map(|row| row.iter().collect::<String>().trim_end().to_owned())
+            .map(|row| {
+                row.iter()
+                    .map(|cell| cell.ch)
+                    .collect::<String>()
+                    .trim_end()
+                    .to_owned()
+            })
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    fn row_cells(&self, row: usize) -> Option<&[Cell]> {
+        self.cells.get(row).map(Vec::as_slice)
     }
 }

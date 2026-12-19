@@ -5,7 +5,9 @@ use rust_i18n::t;
 
 use super::{
     answerer::ApprovalRequest,
-    strings::{ALLOW_ONCE, ALLOW_PROJECT, ALLOW_SESSION, DENY, NO_REASON, RUNS_HOST, RUNS_SANDBOX, TITLE},
+    strings::{
+        ALLOW_ONCE, ALLOW_PROJECT, ALLOW_SESSION, DENY, NO_REASON, RUNS_HOST, RUNS_SANDBOX, TITLE,
+    },
 };
 use crate::selection::Selection;
 
@@ -146,7 +148,10 @@ fn action_line(action: &Action) -> String {
             )
         }
         Action::SubagentWrite(write) => {
-            format!("spawn write-capable {} for {}", write.agent, write.task_label)
+            format!(
+                "spawn write-capable {} for {}",
+                write.agent, write.task_label
+            )
         }
         Action::WorkflowScript(script) => {
             format!(
@@ -155,7 +160,10 @@ fn action_line(action: &Action) -> String {
             )
         }
         Action::WorkflowFanout(fanout) => {
-            format!("workflow {} starts child {}", fanout.name, fanout.child_count)
+            format!(
+                "workflow {} starts child {}",
+                fanout.name, fanout.child_count
+            )
         }
     }
 }

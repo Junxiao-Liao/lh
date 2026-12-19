@@ -85,12 +85,7 @@ impl HostCommand {
     }
 
     pub fn wait(mut self, timeout: Option<Duration>, interrupt: &AtomicBool) -> RawRun {
-        let exit = wait_for_exit(
-            self.child.as_mut(),
-            timeout,
-            interrupt,
-            &self.terminate,
-        );
+        let exit = wait_for_exit(self.child.as_mut(), timeout, interrupt, &self.terminate);
         drain_readers(&self.capture, self.pipes);
         let mut capture = lock(&self.capture);
         let (tail, spool, spool_failed) = capture.finish(self.limits);
@@ -208,7 +203,12 @@ fn spawn_readers(
     }
     if let Some(stream) = child.stderr().take() {
         pipes += 1;
-        spawn_reader(stream, Arc::clone(&capture), spool_path.to_path_buf(), progress);
+        spawn_reader(
+            stream,
+            Arc::clone(&capture),
+            spool_path.to_path_buf(),
+            progress,
+        );
     }
     pipes
 }

@@ -90,10 +90,7 @@ fn default_search_limit() -> usize {
 fn extract_json_object(raw: &str) -> &str {
     let trimmed = raw.trim();
     if let Some(rest) = trimmed.strip_prefix("```") {
-        let after_lang = rest
-            .find('\n')
-            .map(|idx| &rest[idx + 1..])
-            .unwrap_or(rest);
+        let after_lang = rest.find('\n').map(|idx| &rest[idx + 1..]).unwrap_or(rest);
         if let Some(end) = after_lang.rfind("```") {
             return after_lang[..end].trim();
         }
@@ -146,7 +143,9 @@ pub fn parse_report_reply(raw: &str, stage: &str) -> Result<StructuredReport, Re
     })
 }
 
-pub fn parse_judge_reply(raw: &str) -> Result<Vec<(usize, CitationVerdictKind, String)>, ResearchError> {
+pub fn parse_judge_reply(
+    raw: &str,
+) -> Result<Vec<(usize, CitationVerdictKind, String)>, ResearchError> {
     let slice = extract_json_object(raw);
     let reply: JudgeReply =
         serde_json::from_str(slice).map_err(|error| ResearchError::ModelResponse {
@@ -157,7 +156,9 @@ pub fn parse_judge_reply(raw: &str) -> Result<Vec<(usize, CitationVerdictKind, S
     for item in reply.verdicts {
         let verdict = match item.verdict.as_str() {
             "supported" => CitationVerdictKind::Supported,
-            "unsupported_attribution" | "unsupported" => CitationVerdictKind::UnsupportedAttribution,
+            "unsupported_attribution" | "unsupported" => {
+                CitationVerdictKind::UnsupportedAttribution
+            }
             other => {
                 return Err(ResearchError::ModelResponse {
                     stage: "verify".to_owned(),

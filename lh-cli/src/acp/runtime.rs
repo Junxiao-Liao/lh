@@ -27,8 +27,8 @@ use super::{
     domain::{ConfigOptionIr, DomainUpdate, UsageSnapshot},
     elicitation::{AcpAsker, OwnedQuestionRequest, QuestionReplySender},
     model_catalog::{
-        collect_model_choices, credential_present, refresh_stale_provider_catalogs,
-        thinking_levels_for_model,
+        collect_model_choices, credential_present, refresh_empty_provider_catalogs,
+        refresh_stale_provider_catalogs, thinking_levels_for_model,
     },
     permissions::{AcpAnswerer, AnswerReplySender, OwnedPermissionRequest},
     projection::DomainEventSink,
@@ -197,6 +197,7 @@ impl AcpHost {
             cwd.to_path_buf(),
             session_id,
             elicitation_supported,
+            None,
         )
         .await
     }
@@ -234,11 +235,13 @@ impl AcpHost {
                 "child session `{raw_id}` cannot be attached directly"
             )));
         }
+        let session_model = meta.model.filter(|model| !model.trim().is_empty());
         self.open_session_internal(
             workspace,
             cwd.to_path_buf(),
             session_id,
             elicitation_supported,
+            session_model,
         )
         .await
     }
@@ -249,6 +252,7 @@ impl AcpHost {
         cwd: PathBuf,
         session_id: SessionId,
         elicitation_supported: bool,
+        session_model: Option<String>,
     ) -> Result<OpenedSession> {
         let (perm_tx, perm_rx) = mpsc::unbounded_channel();
         let (quest_tx, quest_rx) = mpsc::unbounded_channel();
@@ -274,6 +278,7 @@ impl AcpHost {
                 answerer,
                 asker,
                 event_sink,
+                session_model.as_deref(),
             );
             let runner = runtime
                 .open_runner(&session_id, capabilities, now_ms())
@@ -528,6 +533,28 @@ impl AcpSession {
         }
     }
 
+    pub fn foreground_active(&self) -> bool {
+        let state = self
+            .turn_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.active && state.foreground_work
+    }
+
+    pub async fn steer_prompt_text(&self, prompt: &str) -> Result<bool> {
+        if prompt.trim().is_empty() {
+            return Err(Error::invalid_params().data("prompt must not be empty"));
+        }
+        if !self.foreground_active() {
+            return Ok(false);
+        }
+        self.runner
+            .submit_if_active(prompt, now_ms())
+            .await
+            .map_err(|error| Error::internal_error().data(error.to_string()))
+            .map(|input| input.is_some())
+    }
+
     pub fn finish_foreground_work(&self) -> bool {
         let cancelled = {
             let mut state = self
@@ -592,6 +619,28 @@ impl AcpSession {
             .await
     }
 
+    pub async fn refresh_empty_catalogs(&self) -> bool {
+        let (fetcher, providers, catalog, credentials) = {
+            let runtime = self.workspace.runtime.read().await;
+            (
+                runtime.catalog_fetcher().clone(),
+                runtime.providers().clone(),
+                runtime.catalog_store().clone(),
+                runtime.credentials().clone(),
+            )
+        };
+        refresh_empty_provider_catalogs(&fetcher, &providers, &catalog, &credentials, now_ms())
+            .await
+    }
+
+    pub async fn refresh_empty_catalogs_briefly(&self) {
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_millis(1800),
+            self.refresh_empty_catalogs(),
+        )
+        .await;
+    }
+
     pub async fn set_mode_id(&self, mode_id: &str) -> Result<ApprovalMode> {
         let Some(mode) = parse_mode_id(mode_id, cfg!(feature = "bundled")) else {
             return Err(
@@ -617,9 +666,6 @@ impl AcpSession {
     }
 
     pub async fn set_model_id(&self, model_id: &str) -> Result<()> {
-        if self.runner.model() == model_id {
-            return Ok(());
-        }
         let Some(reference) = ModelReference::parse(model_id) else {
             return Err(Error::invalid_params().data(format!("invalid model `{model_id}`")));
         };
@@ -895,9 +941,14 @@ fn build_session_control_parts(
     answerer: Arc<AcpAnswerer>,
     asker: Arc<AcpAsker>,
     events: Arc<dyn EventSink>,
+    session_model: Option<&str>,
 ) -> SessionControlParts {
     let configuration = runtime.shared_configuration().get();
-    let default_model = ModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
+    let configured_model = ModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
+    let default_model = session_model
+        .filter(|model| !model.trim().is_empty())
+        .map(str::to_owned)
+        .or(configured_model);
     let thinking = ThinkingKey::resolve(&configuration).as_f64();
 
     let ResolvedRuntimeProviders {

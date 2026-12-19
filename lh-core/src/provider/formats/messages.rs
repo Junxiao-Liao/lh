@@ -153,54 +153,55 @@ impl StreamDecoder for MessagesStreamDecoder {
             }
             Some("content_block_start") => {
                 let block = &data["content_block"];
-                self.blocks.push(match block.get("type").and_then(Value::as_str) {
-                    Some("tool_use") => {
-                        let id = block
-                            .get("id")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
-                        let name = block
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned();
-                        let tool_index = self.tool_call_count;
-                        self.tool_call_count += 1;
-                        events(ModelStreamEvent::ToolCallDelta {
-                            index: tool_index,
-                            call_id: Some(id.clone()),
-                            tool_name: Some(name.clone()),
-                            arguments_delta: String::new(),
-                        });
-                        Block::ToolUse {
-                            tool_index,
-                            id,
-                            name,
-                            json: String::new(),
+                self.blocks
+                    .push(match block.get("type").and_then(Value::as_str) {
+                        Some("tool_use") => {
+                            let id = block
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned();
+                            let name = block
+                                .get("name")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned();
+                            let tool_index = self.tool_call_count;
+                            self.tool_call_count += 1;
+                            events(ModelStreamEvent::ToolCallDelta {
+                                index: tool_index,
+                                call_id: Some(id.clone()),
+                                tool_name: Some(name.clone()),
+                                arguments_delta: String::new(),
+                            });
+                            Block::ToolUse {
+                                tool_index,
+                                id,
+                                name,
+                                json: String::new(),
+                            }
                         }
-                    }
-                    Some("thinking") => Block::Thinking {
-                        text: block
-                            .get("thinking")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                        signature: block
-                            .get("signature")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                    },
-                    Some("redacted_thinking") => Block::RedactedThinking {
-                        data: block
-                            .get("data")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_owned(),
-                    },
-                    _ => Block::Text(String::new()),
-                });
+                        Some("thinking") => Block::Thinking {
+                            text: block
+                                .get("thinking")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                            signature: block
+                                .get("signature")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        },
+                        Some("redacted_thinking") => Block::RedactedThinking {
+                            data: block
+                                .get("data")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_owned(),
+                        },
+                        _ => Block::Text(String::new()),
+                    });
             }
             Some("content_block_delta") => {
                 let index = data.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -226,9 +227,7 @@ impl StreamDecoder for MessagesStreamDecoder {
                         Block::ToolUse {
                             tool_index, json, ..
                         } => {
-                            if let Some(part) =
-                                delta.get("partial_json").and_then(Value::as_str)
-                            {
+                            if let Some(part) = delta.get("partial_json").and_then(Value::as_str) {
                                 json.push_str(part);
                                 events(ModelStreamEvent::ToolCallDelta {
                                     index: *tool_index,
@@ -417,7 +416,8 @@ fn build_messages(messages: &[ModelMessage], capabilities: &ModelCapabilities) -
             }
             ModelMessage::User { text } => {
                 flush_assistant(&mut output, &mut assistant_content);
-                output.push(json!({ "role": "user", "content": [{ "type": "text", "text": text }] }));
+                output
+                    .push(json!({ "role": "user", "content": [{ "type": "text", "text": text }] }));
             }
             ModelMessage::ToolResult {
                 call_id,

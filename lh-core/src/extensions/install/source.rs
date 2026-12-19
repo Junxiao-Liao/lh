@@ -27,7 +27,8 @@ pub fn parse_install_source(raw: &str) -> Result<InstallSource, InstallError> {
     }
     if let Some(rest) = trimmed.strip_prefix("git:") {
         let rest = rest.trim();
-        let git = parse_git_spec(rest).ok_or_else(|| InstallError::InvalidSource(raw.to_owned()))?;
+        let git =
+            parse_git_spec(rest).ok_or_else(|| InstallError::InvalidSource(raw.to_owned()))?;
         return Ok(InstallSource::Git(git));
     }
     if is_explicit_git_url(trimmed) || is_scp_git_spec(trimmed) {
@@ -181,7 +182,5 @@ fn valid_repo_path(path: &str, require_owner_and_repo: bool) -> bool {
 }
 
 fn has_unsafe_path_component(path: &str) -> bool {
-    path.contains('\0')
-        || path.contains('\\')
-        || path.split('/').any(|segment| segment == "..")
+    path.contains('\0') || path.contains('\\') || path.split('/').any(|segment| segment == "..")
 }

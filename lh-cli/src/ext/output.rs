@@ -88,7 +88,11 @@ fn format_synced_with_style(entries: &[SyncEntry], scope: InstallScope, styled: 
     entries
         .iter()
         .map(|entry| {
-            let status = if entry.changed { "updated" } else { "up to date" };
+            let status = if entry.changed {
+                "updated"
+            } else {
+                "up to date"
+            };
             let commit_detail = match (&entry.previous_commit, &entry.current_commit) {
                 (Some(prev), Some(curr)) if prev != curr => {
                     format!(" ({} -> {})", short_hash(prev), short_hash(curr))
@@ -168,12 +172,7 @@ fn format_listed_with_style(extensions: &[ListedExtension], styled: bool) -> Str
     lines.join("\n")
 }
 
-fn push_group(
-    lines: &mut Vec<String>,
-    heading: &str,
-    entries: &[&ListedExtension],
-    styled: bool,
-) {
+fn push_group(lines: &mut Vec<String>, heading: &str, entries: &[&ListedExtension], styled: bool) {
     lines.push(cli_ui::format_heading(heading, styled));
     let max_label_width = entries
         .iter()

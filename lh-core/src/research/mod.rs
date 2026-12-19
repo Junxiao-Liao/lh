@@ -34,15 +34,25 @@ mod telemetry;
 mod types;
 mod web_contract;
 
-pub use citation_types::{CitationRef, CitationVerdictKind, CitedClaim, ClaimVerification, ReportSection, StructuredReport, VerificationReport};
+pub use citation_types::{
+    CitationRef, CitationVerdictKind, CitedClaim, ClaimVerification, ReportSection,
+    StructuredReport, VerificationReport,
+};
 
 pub use error::ResearchError;
-pub use keys::{ResearchDefaultDepthKey, ResearchEffortKey, ResearchFetchToolsKey, ResearchModelKey, ResearchParallelKey, ResearchSearchToolsKey, config_keys};
+pub use keys::{
+    ResearchDefaultDepthKey, ResearchEffortKey, ResearchFetchToolsKey, ResearchModelKey,
+    ResearchParallelKey, ResearchSearchToolsKey, config_keys,
+};
 pub use listing::list_research_runs;
 pub use passage_io::read_retained_passage;
 
 pub use research_tool::ResearchTool;
 pub use runner::{ResearchRunRequest, ResearchUsageRecorder, run};
 
-pub use types::{DepthProfile, GapRecord, GapStatus, PassageId, PassageRecord, ResearchLaunch, ResearchListing, ResearchOutcome, ResearchRunId, ResearchRunRecord, RetainedPassage, SourceKind, SourceRecord, SourceStatus};
+pub use types::{
+    DepthProfile, GapRecord, GapStatus, PassageId, PassageRecord, ResearchLaunch, ResearchListing,
+    ResearchOutcome, ResearchRunId, ResearchRunRecord, RetainedPassage, SourceKind, SourceRecord,
+    SourceStatus,
+};
 pub use web_contract::{FetchResponse, SearchHit, SearchResponse};

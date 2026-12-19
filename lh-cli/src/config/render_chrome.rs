@@ -366,7 +366,12 @@ fn draw_narrow_content(
     let width = inner.width as usize;
     let viewport_height = inner.height as usize;
     let (window, model_list) = if surface.edit.is_some() {
-        build_edit_window(surface, width.saturating_sub(1).max(1), viewport_height, theme)
+        build_edit_window(
+            surface,
+            width.saturating_sub(1).max(1),
+            viewport_height,
+            theme,
+        )
     } else {
         (
             build_items_window(
@@ -610,9 +615,7 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                     ConfigItemAction::OpenPage(_) | ConfigItemAction::OpenExtension(_) => {
                         Some(tr(super::strings::ACTION_OPEN))
                     }
-                    ConfigItemAction::RevokeGrant(_) => {
-                        Some(tr(super::strings::ACTION_REVOKE))
-                    }
+                    ConfigItemAction::RevokeGrant(_) => Some(tr(super::strings::ACTION_REVOKE)),
                     ConfigItemAction::ConnectProvider
                     | ConfigItemAction::AddExtension
                     | ConfigItemAction::ReloadExtensions

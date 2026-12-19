@@ -99,8 +99,11 @@ pub async fn try_execute_slash(
     };
     if skill.body.trim().is_empty() {
         return SlashDisposition::Failed {
-            message: t!(crate::skills::strings::EMPTY_BODY, name = invocation.name.as_str())
-                .to_string(),
+            message: t!(
+                crate::skills::strings::EMPTY_BODY,
+                name = invocation.name.as_str()
+            )
+            .to_string(),
         };
     }
     SlashDisposition::ForwardPrompt {
@@ -139,7 +142,12 @@ async fn execute_command(
                     .iter()
                     .enumerate()
                     .map(|(index, entry)| {
-                        format!("{}. [{}] {}", index + 1, entry.status.as_str(), entry.content)
+                        format!(
+                            "{}. [{}] {}",
+                            index + 1,
+                            entry.status.as_str(),
+                            entry.content
+                        )
                     })
                     .collect();
                 SlashDisposition::Handled {
@@ -341,10 +349,14 @@ async fn execute_command(
             }
         }
         "model" => SlashDisposition::Failed {
-            message: "use the ACP Model selector (session/set_config_option model) to change models".to_owned(),
+            message:
+                "use the ACP Model selector (session/set_config_option model) to change models"
+                    .to_owned(),
         },
         "effort" | "thinking" => SlashDisposition::Failed {
-            message: "use the ACP Reasoning effort selector (session/set_config_option thought_level)".to_owned(),
+            message:
+                "use the ACP Reasoning effort selector (session/set_config_option thought_level)"
+                    .to_owned(),
         },
         "login" | "connect" => SlashDisposition::Failed {
             message: "run `lh login` in a terminal or use ACP terminal authentication".to_owned(),
@@ -353,7 +365,8 @@ async fn execute_command(
             message: "use ACP auth/logout or run `lh login` in a terminal".to_owned(),
         },
         "new" | "resume" => SlashDisposition::Failed {
-            message: "use your ACP client's session controls to create or resume sessions".to_owned(),
+            message: "use your ACP client's session controls to create or resume sessions"
+                .to_owned(),
         },
         other => SlashDisposition::Failed {
             message: format!("/{other} is only available in the interactive TUI"),
@@ -443,9 +456,7 @@ async fn export_session_markdown(session: &AcpSession, raw_path: &str) -> SlashD
 
 fn format_compaction_outcome(outcome: lh_core::CompactionOutcome) -> String {
     match outcome {
-        lh_core::CompactionOutcome::Pending => {
-            "compaction scheduled for the next turn".to_owned()
-        }
+        lh_core::CompactionOutcome::Pending => "compaction scheduled for the next turn".to_owned(),
         lh_core::CompactionOutcome::NothingToCompact => {
             "nothing to compact: recent conversation already fits the context budget".to_owned()
         }
