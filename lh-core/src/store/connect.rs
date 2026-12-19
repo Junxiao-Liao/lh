@@ -24,7 +24,8 @@ struct PragmaTurso {
 impl PragmaTurso {
     fn file(path: &Path) -> Self {
         Self {
-            inner: toasty_driver_turso::Turso::file(path).experimental_multiprocess_wal(true),
+            inner: toasty_driver_turso::Turso::file(path)
+                .experimental_multiprocess_wal(!cfg!(windows)),
         }
     }
 }
