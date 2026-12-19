@@ -196,13 +196,13 @@ jobs:
         if: matrix.phase == 'verify' && matrix.check_bundled_refused
         shell: bash
         run: |
-          if cargo check --locked --profile ci -p lh-cli --features bundled; then
+          if cargo check --locked --profile ci -p lh-cli --no-default-features --features bundled; then
             echo "bundled variant must fail to compile on non-Linux" >&2
             exit 1
           fi
       - name: Clippy workspace
         if: matrix.phase == 'verify'
-        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/${{ matrix.variant }} --all-targets -- -D warnings
+        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --no-default-features --features lh-cli/${{ matrix.variant }} --all-targets -- -D warnings
       - name: Enforce zero comments and no unit tests
         if: matrix.phase == 'verify' && matrix.run_static_rules
         run: cargo test --locked --profile ci -p lh-core --test no_comments
@@ -240,7 +240,7 @@ jobs:
           echo "LH_RELEASE_VERSION=$tag" >> "$GITHUB_ENV"
       - name: Build release binary
         if: matrix.phase == 'build'
-        run: cargo build --locked --release -p lh-cli --features ${{ matrix.variant }}
+        run: cargo build --locked --release -p lh-cli --no-default-features --features ${{ matrix.variant }}
       - name: Package tar.gz
         if: matrix.phase == 'build' && matrix.archive == 'tar.gz'
         shell: bash

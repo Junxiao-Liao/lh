@@ -63,7 +63,7 @@ jobs:
           key: ci-${{ matrix.variant }}-${{ matrix.target }}
           cache-on-failure: true
       - name: Clippy ${{ matrix.variant }} workspace
-        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --features lh-cli/${{ matrix.variant }} --all-targets -- -D warnings
+        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --no-default-features --features lh-cli/${{ matrix.variant }} --all-targets -- -D warnings
       - name: Enforce zero comments and no unit tests
         if: matrix.run_tests
         run: cargo test --locked --profile ci -p lh-core --test no_comments
