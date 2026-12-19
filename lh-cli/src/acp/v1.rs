@@ -603,12 +603,20 @@ fn spawn_session_bridges(
         while let Some(request) = perm_rx.recv().await {
             let interaction_id = perm_session.track_permission(&request);
             seq += 1;
-            let tool_call = schema::ToolCallUpdate::new(
-                format!("perm-{seq}"),
-                schema::ToolCallUpdateFields::new()
-                    .title(request.title.clone())
-                    .raw_input(request.raw_input.clone()),
-            );
+            let mut fields = schema::ToolCallUpdateFields::new()
+                .title(request.title.clone())
+                .kind(super::projection::v1_tool_kind(request.kind))
+                .raw_input(request.raw_input.clone());
+            if !request.locations.is_empty() {
+                fields = fields.locations(
+                    request
+                        .locations
+                        .iter()
+                        .map(|path| schema::ToolCallLocation::new(path.clone()))
+                        .collect::<Vec<_>>(),
+                );
+            }
+            let tool_call = schema::ToolCallUpdate::new(format!("perm-{seq}"), fields);
             let options = v1_permission_options(&request.scopes);
             let rpc_req = schema::RequestPermissionRequest::new(
                 perm_session.id.clone(),

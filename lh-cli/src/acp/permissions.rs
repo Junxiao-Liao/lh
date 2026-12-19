@@ -22,6 +22,8 @@ pub struct OwnedPermissionRequest {
     pub scopes: Vec<GrantScope>,
     pub command: Option<String>,
     pub raw_input: serde_json::Value,
+    pub kind: super::domain::ToolKindIr,
+    pub locations: Vec<std::path::PathBuf>,
     pub responder: AnswerReplySender,
 }
 
@@ -151,12 +153,28 @@ impl Answerer for AcpAnswerer {
         {
             object.insert("command".to_owned(), serde_json::json!(command_text));
         }
+        let (kind, locations) = match prompt.action {
+            lh_core::Action::PathWrite(action) => (
+                super::domain::ToolKindIr::Edit,
+                vec![action.path.clone()],
+            ),
+            lh_core::Action::PathRead(action) => (
+                super::domain::ToolKindIr::Read,
+                vec![action.path.clone()],
+            ),
+            lh_core::Action::Command(_) | lh_core::Action::Egress(_) => {
+                (super::domain::ToolKindIr::Execute, Vec::new())
+            }
+            _ => (super::domain::ToolKindIr::Other, Vec::new()),
+        };
         let request = OwnedPermissionRequest {
             title: format!("Approve {}", prompt.action.kind()),
             description,
             scopes: prompt.scopes.to_vec(),
             command,
             raw_input,
+            kind,
+            locations,
             responder: Arc::new(Mutex::new(Some(answer_tx))),
         };
         self.tx

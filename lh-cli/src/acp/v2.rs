@@ -554,13 +554,28 @@ fn spawn_session_bridges(
                         schema::AbsolutePath::new(perm_session.cwd.clone()),
                     ),
                 ),
-                None => schema::RequestPermissionSubject::ToolCall(Box::new(
-                    schema::ToolCallPermissionSubject::new(
-                        schema::ToolCallUpdate::new(format!("perm-{seq}"))
-                            .title(request.title.clone())
-                            .raw_input(request.raw_input.clone()),
-                    ),
-                )),
+                None => {
+                    let mut update = schema::ToolCallUpdate::new(format!("perm-{seq}"))
+                        .title(request.title.clone())
+                        .kind(super::projection::v2_tool_kind(request.kind))
+                        .raw_input(request.raw_input.clone());
+                    if !request.locations.is_empty() {
+                        update = update.locations(
+                            request
+                                .locations
+                                .iter()
+                                .map(|path| {
+                                    schema::ToolCallLocation::new(schema::AbsolutePath::new(
+                                        path.clone(),
+                                    ))
+                                })
+                                .collect::<Vec<_>>(),
+                        );
+                    }
+                    schema::RequestPermissionSubject::ToolCall(Box::new(
+                        schema::ToolCallPermissionSubject::new(update),
+                    ))
+                }
             };
             let options = v2_permission_options(&request.scopes);
             let rpc_req = schema::RequestPermissionRequest::new(

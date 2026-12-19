@@ -595,6 +595,7 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     }
 
     let mut saw_perm_options = Vec::new();
+    let mut saw_perm_shapes: Vec<(String, String, Vec<String>)> = Vec::new();
     let mut saw_elicitation = false;
     let prompt_resp = client
         .call(
@@ -657,6 +658,19 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
                     let raw = params["toolCall"]["rawInput"]["resource"]
                         .as_str()
                         .unwrap_or("");
+                    saw_perm_shapes.push((
+                        raw.to_owned(),
+                        params["toolCall"]["kind"].as_str().unwrap_or("").to_owned(),
+                        params["toolCall"]["locations"]
+                            .as_array()
+                            .map(|locations| {
+                                locations
+                                    .iter()
+                                    .filter_map(|location| location["path"].as_str().map(str::to_owned))
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                    ));
                     if raw.contains("v1-denied") {
                         json!({ "outcome": { "outcome": "selected", "optionId": "reject_once" } })
                     } else {
@@ -685,6 +699,19 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     assert!(answer_output.contains("Q: Which color?\nA: blue"));
     assert!(answer_output.contains("Q: Which checks?\nA: lint"));
     assert!(answer_output.contains("Note: run lint first"));
+    let write_shape = saw_perm_shapes
+        .iter()
+        .find(|(resource, _, _)| resource.contains("v1.txt"))
+        .expect("write permission shape captured");
+    assert_eq!(write_shape.1, "edit", "spec kind on write permission");
+    assert!(
+        write_shape
+            .2
+            .iter()
+            .any(|path| path.ends_with("v1.txt") && path.starts_with('/')),
+        "absolute write location present: {:?}",
+        write_shape.2
+    );
     assert!(saw_perm_options.contains(&"allow_once".to_owned()));
     assert!(saw_perm_options.contains(&"allow_session".to_owned()));
     assert!(saw_perm_options.contains(&"allow_project".to_owned()));
@@ -1121,6 +1148,23 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
     loop {
         let msg = client.read_message().await;
         if msg.get("method").and_then(Value::as_str) == Some("session/request_permission") {
+            let tool_call = &msg["params"]["subject"]["toolCall"];
+            assert_eq!(
+                msg["params"]["subject"]["type"].as_str(),
+                Some("tool_call"),
+                "write permission uses tool_call subject: {msg}"
+            );
+            assert_eq!(tool_call["kind"].as_str(), Some("edit"), "spec kind on v2 write permission: {msg}");
+            assert!(
+                tool_call["locations"]
+                    .as_array()
+                    .map(|locations| locations
+                        .iter()
+                        .filter_map(|location| location["path"].as_str())
+                        .any(|path| path.ends_with("dropped.txt") && path.starts_with('/')))
+                    .unwrap_or(false),
+                "absolute write location on v2 permission: {msg}"
+            );
             drop(client.stdin);
             let _ = client.child.wait().await;
             break;

@@ -587,7 +587,7 @@ fn plan_item_ir(entry: &PlanEntry) -> PlanItemIr {
     }
 }
 
-fn v1_tool_kind(kind: ToolKindIr) -> v1::schema::ToolKind {
+pub(crate) fn v1_tool_kind(kind: ToolKindIr) -> v1::schema::ToolKind {
     match kind {
         ToolKindIr::Read => v1::schema::ToolKind::Read,
         ToolKindIr::Edit => v1::schema::ToolKind::Edit,
@@ -597,7 +597,7 @@ fn v1_tool_kind(kind: ToolKindIr) -> v1::schema::ToolKind {
     }
 }
 
-fn v2_tool_kind(kind: ToolKindIr) -> v2::schema::ToolKind {
+pub(crate) fn v2_tool_kind(kind: ToolKindIr) -> v2::schema::ToolKind {
     match kind {
         ToolKindIr::Read => v2::schema::ToolKind::Read,
         ToolKindIr::Edit => v2::schema::ToolKind::Edit,
