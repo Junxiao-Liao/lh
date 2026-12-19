@@ -30,6 +30,18 @@ pub enum DatabaseError {
     },
 }
 
+impl DatabaseError {
+    pub(crate) fn lease_timeout(path: &std::path::Path, operation: &str) -> Self {
+        Self::Lock {
+            path: path.to_path_buf(),
+            source: std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("timed out waiting for database generation during {operation}"),
+            ),
+        }
+    }
+}
+
 impl fmt::Display for DatabaseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

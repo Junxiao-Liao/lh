@@ -36,7 +36,7 @@ impl InstallStore {
         };
         let rows = ExtensionInstallRow::all()
             .order_by(ExtensionInstallRow::fields().extension_name().asc())
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<InstallError>(
                 self.database.path(),

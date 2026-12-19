@@ -1,13 +1,14 @@
 mod connect;
 mod error;
 mod lazy_database;
+pub(crate) mod lease;
 mod schema_version;
 mod session_database;
 mod strings;
 mod types;
 mod validation;
 
-pub(crate) use connect::{connect, connect_with, failure};
+pub(crate) use connect::{connect, failure};
 pub use error::DatabaseError;
 pub(crate) use lazy_database::LazyDatabase;
 pub(crate) use schema_version::{

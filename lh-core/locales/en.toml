@@ -17,8 +17,6 @@ _version = 1
 "store.database" = "%{operation} in %{path}: %{source}"
 "store.unsupported_schema_version" = "database %{path} uses schema version %{found}; this binary supports up to version %{supported}"
 "store.operation.open" = "open session database"
-"store.operation.open_database" = "open database"
-"store.operation.initialize_database" = "initialize database"
 
 "session.invalid_title" = "invalid session title: titles must not be empty"
 "session.unexpected_schema" = "open %{path}: session database schema does not match this build"

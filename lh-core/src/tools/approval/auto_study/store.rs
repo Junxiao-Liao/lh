@@ -31,7 +31,7 @@ impl AutoStudyStore {
             return Ok(AutoStudy::Ask);
         };
         let rows = AutoStudyRow::filter_by_scope(PROJECT_SCOPE.to_owned())
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<AutoStudyError>(
                 self.database.path(),

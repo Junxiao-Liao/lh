@@ -60,7 +60,7 @@ impl TrustStore {
             return Ok(false);
         };
         let rows = ExtensionTrustRow::filter_by_extension_name(name.to_owned())
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<TrustError>(self.database.path(), t!(TRUST_LIST)))?;
         Ok(rows.iter().any(|row| row.source_hash == source_hash))
@@ -118,7 +118,7 @@ impl TrustStore {
         };
         let rows = ExtensionTrustRow::all()
             .order_by(ExtensionTrustRow::fields().extension_name().asc())
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<TrustError>(self.database.path(), t!(TRUST_LIST)))?;
         Ok(rows
@@ -141,7 +141,7 @@ impl TrustStore {
             return Ok(false);
         };
         let existing = ExtensionTrustRow::filter_by_extension_name(name.to_owned())
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<TrustError>(
                 self.database.path(),
@@ -152,7 +152,7 @@ impl TrustStore {
         }
         ExtensionTrustRow::filter_by_extension_name(name.to_owned())
             .delete()
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<TrustError>(
                 self.database.path(),

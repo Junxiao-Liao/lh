@@ -32,7 +32,7 @@ impl ConfigurationStore {
             return Ok(Vec::new());
         };
         let rows = ConfigurationRow::all()
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<ConfigurationError>(
                 self.database.path(),
@@ -55,7 +55,7 @@ impl ConfigurationStore {
         ConfigurationRow::upsert_by_key(key)
             .value(value)
             .updated_at_ms(now)
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<ConfigurationError>(
                 self.database.path(),
@@ -75,7 +75,7 @@ impl ConfigurationStore {
         };
         ConfigurationRow::filter_by_key(key)
             .delete()
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<ConfigurationError>(
                 self.database.path(),

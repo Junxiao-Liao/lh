@@ -64,7 +64,7 @@ impl CatalogStore {
             return Ok(None);
         };
         let catalogs = ModelCatalogRow::filter_by_provider_id(provider_id.to_owned())
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<CatalogError>(
                 self.database.path(),
@@ -74,14 +74,14 @@ impl CatalogStore {
             return Ok(None);
         };
         let rows = ModelEntryRow::filter_by_provider_id(provider_id.to_owned())
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<CatalogError>(
                 self.database.path(),
                 t!(CATALOG_READ),
             ))?;
         let level_rows = ModelThinkingLevelRow::filter_by_provider_id(provider_id.to_owned())
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<CatalogError>(
                 self.database.path(),

@@ -19,13 +19,21 @@ use super::{DatabaseError, strings::OPERATION_OPEN};
 #[derive(Debug)]
 struct PragmaTurso {
     inner: toasty_driver_turso::Turso,
+    _access_lock: Option<crate::store::lease::AccessLockGuard>,
+    _drop_signal: std::sync::Arc<crate::store::lease::DriverDropSignal>,
 }
 
 impl PragmaTurso {
-    fn file(path: &Path) -> Self {
+    fn file(
+        path: &Path,
+        access_lock: Option<crate::store::lease::AccessLockGuard>,
+        drop_signal: std::sync::Arc<crate::store::lease::DriverDropSignal>,
+    ) -> Self {
         Self {
             inner: toasty_driver_turso::Turso::file(path)
                 .experimental_multiprocess_wal(!cfg!(windows)),
+            _access_lock: access_lock,
+            _drop_signal: drop_signal,
         }
     }
 }
@@ -141,7 +149,7 @@ pub(crate) async fn connect(
     connect_with(path, models, t!(OPERATION_OPEN)).await
 }
 
-pub(crate) async fn connect_with(
+async fn connect_with(
     path: &Path,
     models: toasty::ModelSet,
     operation: impl Into<String>,
@@ -152,7 +160,7 @@ pub(crate) async fn connect_with(
         let result: Result<toasty::Db, toasty::Error> = async {
             let mut db = toasty::Db::builder()
                 .models(models.clone())
-                .build(PragmaTurso::file(path))
+                .build(PragmaTurso::file(path, None, crate::store::lease::DriverDropSignal::new()))
                 .await?;
             toasty::sql::query("SELECT 1").exec(&mut db).await?;
             Ok(db)
@@ -164,9 +172,79 @@ pub(crate) async fn connect_with(
                 attempt += 1;
                 tokio::time::sleep(retry_delay(attempt)).await;
             }
-            Err(error) => return Err(failure::<DatabaseError>(path, operation)(error)),
+            Err(error) => return Err(failure::<DatabaseError>(path, operation.clone())(error)),
         }
     }
+}
+
+pub(crate) async fn open_database(
+    path: &Path,
+    models: toasty::ModelSet,
+    access_lock: Option<crate::store::lease::AccessLockGuard>,
+    drop_signal: std::sync::Arc<crate::store::lease::DriverDropSignal>,
+    initialize_schema: bool,
+) -> Result<toasty::Db, DatabaseError> {
+    let operation = t!(OPERATION_OPEN).to_string();
+    let initialization_guard = if initialize_schema {
+        create_parent(path)?;
+        Some(initialization_lock(path)?)
+    } else {
+        None
+    };
+    let result: Result<toasty::Db, toasty::Error> = async {
+        let mut db = toasty::Db::builder()
+            .models(models.clone())
+            .build(PragmaTurso::file(path, access_lock, drop_signal))
+            .await?;
+        if initialize_schema {
+            toasty::sql::query("PRAGMA journal_mode = WAL")
+                .exec(&mut db)
+                .await
+                .ok();
+        }
+        toasty::sql::query("SELECT 1").exec(&mut db).await?;
+        Ok(db)
+    }
+    .await;
+    let mut db = result.map_err(failure::<DatabaseError>(path, operation.clone()))?;
+    if initialization_guard.is_some() {
+        crate::store::schema_version::ensure_schema_version(&mut db, path, &operation).await?;
+    }
+    drop(initialization_guard);
+    Ok(db)
+}
+
+fn create_parent(path: &Path) -> Result<(), DatabaseError> {
+    let Some(parent) = path.parent() else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(parent).map_err(|source| DatabaseError::CreateDirectory {
+        path: parent.to_path_buf(),
+        source,
+    })
+}
+
+fn initialization_lock(path: &Path) -> Result<std::fs::File, DatabaseError> {
+    use fs4::fs_std::FileExt;
+    let mut lock_name = path.as_os_str().to_os_string();
+    lock_name.push(".init.lock");
+    let lock_path = std::path::PathBuf::from(lock_name);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|source| DatabaseError::Lock {
+            path: lock_path.clone(),
+            source,
+        })?;
+    file.lock_exclusive()
+        .map_err(|source| DatabaseError::Lock {
+            path: lock_path,
+            source,
+        })?;
+    Ok(file)
 }
 
 fn transient_connect_error(error: &toasty::Error) -> bool {

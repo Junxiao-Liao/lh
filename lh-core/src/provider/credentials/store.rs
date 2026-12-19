@@ -79,7 +79,7 @@ impl CredentialStore {
             provider_id.to_owned(),
             auth_method.to_owned(),
         )
-        .exec(&mut db)
+        .exec(&mut *db)
         .await
         .map_err(failure::<CredentialError>(
             self.database.path(),
@@ -93,7 +93,7 @@ impl CredentialStore {
                 provider_id.to_owned(),
                 auth_method.to_owned(),
             )
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<CredentialError>(
                 self.database.path(),
@@ -267,7 +267,7 @@ impl CredentialStore {
             return Ok(None);
         };
         let rows = HostIdentityRow::filter_by_id(HOST_ROW_KEY.to_owned())
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<CredentialError>(
                 self.database.path(),
@@ -284,7 +284,7 @@ impl CredentialStore {
             .map_err(CredentialError::Database)?;
         HostIdentityRow::upsert_by_id(HOST_ROW_KEY.to_owned())
             .host_id(host_id.to_owned())
-            .exec(&mut db)
+            .exec(&mut *db)
             .await
             .map_err(failure::<CredentialError>(
                 self.database.path(),

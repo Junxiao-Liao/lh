@@ -348,7 +348,11 @@ impl WorkspaceRuntime {
 
 pub fn open_project_database(workspace_root: &Path) -> ProjectDatabase {
     ProjectDatabase {
-        database: LazyDatabase::new(project_config_database(workspace_root), project_models()),
+        database: LazyDatabase::with_kind(
+            project_config_database(workspace_root),
+            crate::store::lease::DbKind::Project,
+            project_models(),
+        ),
     }
 }
 
