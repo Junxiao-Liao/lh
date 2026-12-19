@@ -84,6 +84,31 @@ pub(super) fn execute_command_with_typed(
             let session = state.tabs.active_id().unwrap_or("").to_owned();
             vec![Effect::LoadTree { session }]
         }
+        "fork" => {
+            if state
+                .active_session()
+                .is_some_and(|session| session.running_turn)
+            {
+                state.set_toast(t!("app.session_copy_busy"), ToastKind::Warning);
+                return Vec::new();
+            }
+            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            vec![Effect::ForkSession {
+                session,
+                leaf: None,
+            }]
+        }
+        "clone" => {
+            if state
+                .active_session()
+                .is_some_and(|session| session.running_turn)
+            {
+                state.set_toast(t!("app.session_copy_busy"), ToastKind::Warning);
+                return Vec::new();
+            }
+            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            vec![Effect::CloneSession { session }]
+        }
         "plan" => {
             if state
                 .active_session()
@@ -262,11 +287,7 @@ pub(super) fn execute_command_with_typed(
             vec![Effect::LoadWorkflows { direct_args }]
         }
         "reload" => {
-            if state
-                .sessions
-                .values()
-                .any(|session| session.running_turn)
-            {
+            if state.sessions.values().any(|session| session.running_turn) {
                 state.set_toast(t!("app.reload_busy"), ToastKind::Warning);
                 return Vec::new();
             }

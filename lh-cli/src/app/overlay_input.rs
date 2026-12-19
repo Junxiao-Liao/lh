@@ -408,6 +408,15 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                     tree.show_keys = true;
                     tree.keys_scroll_offset = None;
                 }
+                Key::Char('f') => {
+                    if let Some(node) = tree.selected_node() {
+                        let session = state.tabs.active_id().unwrap_or("").to_owned();
+                        return vec![Effect::ForkSession {
+                            session,
+                            leaf: Some(node.ordinal),
+                        }];
+                    }
+                }
                 Key::Enter => {
                     if let Some(node) = tree.selected_node() {
                         let session = state.tabs.active_id().unwrap_or("").to_owned();
@@ -504,10 +513,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Char(character) => flow.input(&character.to_string()),
                 Key::Enter => {
                     return match flow.confirm() {
-                        crate::subtask::SubtaskOutcome::Launch {
-                            agent,
-                            task,
-                        } => {
+                        crate::subtask::SubtaskOutcome::Launch { agent, task } => {
                             let session = state.tabs.active_id().unwrap_or("").to_owned();
                             vec![Effect::RunSubtask {
                                 session,
@@ -581,10 +587,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 return Vec::new();
             }
             if matches!(key, Key::Esc) {
-                if matches!(
-                    flow.cancel(),
-                    crate::research::ResearchFlowOutcome::Close
-                ) {
+                if matches!(flow.cancel(), crate::research::ResearchFlowOutcome::Close) {
                     return Vec::new();
                 }
                 state.push_overlay(Overlay::Research(flow));

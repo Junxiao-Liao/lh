@@ -3,7 +3,7 @@ use std::{error::Error, fmt, io, path::PathBuf};
 use rust_i18n::t;
 
 use super::strings::{
-    CREATE_DIRECTORY, DATABASE, INVALID_ID, INVALID_PAYLOAD, UNSUPPORTED_SCHEMA_VERSION,
+    CREATE_DIRECTORY, DATABASE, INVALID_ID, INVALID_PAYLOAD, LOCK, UNSUPPORTED_SCHEMA_VERSION,
 };
 
 #[derive(Debug)]
@@ -11,6 +11,10 @@ pub enum DatabaseError {
     InvalidId(String),
     InvalidPayload,
     CreateDirectory {
+        path: PathBuf,
+        source: io::Error,
+    },
+    Lock {
         path: PathBuf,
         source: io::Error,
     },
@@ -36,6 +40,9 @@ impl fmt::Display for DatabaseError {
                 "{}",
                 t!(CREATE_DIRECTORY, path = path.display(), source = source)
             ),
+            Self::Lock { path, source } => {
+                write!(f, "{}", t!(LOCK, path = path.display(), source = source))
+            }
             Self::Database {
                 path,
                 operation,
@@ -71,7 +78,7 @@ impl fmt::Display for DatabaseError {
 impl Error for DatabaseError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
-            Self::CreateDirectory { source, .. } => Some(source),
+            Self::CreateDirectory { source, .. } | Self::Lock { source, .. } => Some(source),
             Self::Database { source, .. } => Some(source),
             _ => None,
         }

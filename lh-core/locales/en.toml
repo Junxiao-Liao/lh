@@ -13,6 +13,7 @@ _version = 1
 "store.invalid_id" = "invalid record id %{id}: expected 1–128 ASCII letters, digits, hyphens or underscores"
 "store.invalid_payload" = "record payload must be valid JSON"
 "store.create_directory" = "create database directory %{path}: %{source}"
+"store.lock" = "lock database initialization %{path}: %{source}"
 "store.database" = "%{operation} in %{path}: %{source}"
 "store.unsupported_schema_version" = "database %{path} uses schema version %{found}; this binary supports up to version %{supported}"
 "store.operation.open" = "open session database"

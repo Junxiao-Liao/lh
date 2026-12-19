@@ -1,4 +1,4 @@
-use std::num::NonZeroU16;
+use std::{collections::BTreeMap, num::NonZeroU16};
 
 use rust_i18n::t;
 
@@ -14,6 +14,11 @@ use super::{
     types::{EntryKind, EntryOrdinal, MessageEntry},
 };
 use crate::store::{SessionDatabase, SessionId, TimestampMs, ensure_payload, failure};
+
+#[derive(Clone, Debug)]
+pub(crate) struct ImportedEntries {
+    pub(crate) ordinals: BTreeMap<EntryOrdinal, EntryOrdinal>,
+}
 
 #[derive(Clone)]
 pub struct EntryTree {
@@ -62,6 +67,19 @@ impl EntryTree {
                 self.database.path(),
                 t!(OPERATION_READ_ENTRY, ordinal = format!("{ordinal:?}")).to_string(),
             ))
+    }
+
+    pub async fn all_entries(&self) -> Result<Vec<MessageEntry>, EntryTreeError> {
+        let mut all = Vec::new();
+        let mut after = None;
+        loop {
+            let entries = self.entries_after(after, page_size()).await?;
+            if entries.is_empty() {
+                return Ok(all);
+            }
+            after = Some(entries[entries.len() - 1].ordinal);
+            all.extend(entries);
+        }
     }
 
     pub async fn entries_after(
@@ -140,7 +158,6 @@ impl EntryTree {
             ))
     }
 
-
     pub async fn entry_count(&self) -> Result<u64, EntryTreeError> {
         let mut db = self.database.db();
         MessageEntryRow::all()
@@ -168,6 +185,54 @@ impl EntryTree {
             }
             after = Some(entries[entries.len() - 1].ordinal);
         }
+    }
+
+    pub(crate) async fn import_entries(
+        &self,
+        entries: &[MessageEntry],
+        target_leaf: Option<EntryOrdinal>,
+        now: TimestampMs,
+    ) -> Result<ImportedEntries, EntryTreeError> {
+        let path = self.database.path().to_path_buf();
+        let operation = t!(OPERATION_APPEND_ENTRY, kind = "copy").to_string();
+        let mut db = self.database.db();
+        let mut tx = db
+            .transaction()
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        let mut ordinals = BTreeMap::new();
+        for entry in entries {
+            let parent = match entry.parent {
+                Some(parent) => ordinals
+                    .get(&parent)
+                    .copied()
+                    .ok_or(EntryTreeError::InvalidTranscript {
+                        ordinal: entry.ordinal,
+                    })
+                    .map(Some)?,
+                None => None,
+            };
+            let row = toasty::create!(MessageEntryRow {
+                parent_ordinal: parent,
+                kind: entry.kind,
+                payload: entry.payload.clone(),
+                created_at_ms: entry.created_at,
+            })
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+            ordinals.insert(entry.ordinal, EntryOrdinal(row.ordinal));
+        }
+        let active_leaf = target_leaf.and_then(|leaf| ordinals.get(&leaf).copied());
+        if let Some(leaf) = active_leaf {
+            leaf::move_in_tx(&mut tx, self.database.id(), leaf, now)
+                .await
+                .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        }
+        tx.commit()
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation))?;
+        Ok(ImportedEntries { ordinals })
     }
 
     pub(crate) async fn exists(&self, ordinal: EntryOrdinal) -> Result<bool, EntryTreeError> {

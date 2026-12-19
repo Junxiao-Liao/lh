@@ -13,6 +13,7 @@ async-trait = "0.1"
 base64 = "0.23"
 crossterm = "0.29"
 flate2 = "1"
+fs4 = "0.13.1"
 futures-util = "0.3"
 ignore = "0.4"
 lh-core = { path = "../lh-core" }
@@ -28,6 +29,7 @@ tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-th
 tokio-util = { version = "0.7", features = ["compat"] }
 toml = "1.2"
 unicode-width = "0.2"
+uuid = { version = "1", features = ["v4"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [features]

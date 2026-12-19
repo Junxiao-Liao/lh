@@ -93,12 +93,7 @@ pub async fn execute_one(
                 });
             }
             state.sessions.remove(&id);
-            if let Some(index) = state
-                .tabs
-                .entries()
-                .iter()
-                .position(|entry| entry.id == id)
-            {
+            if let Some(index) = state.tabs.entries().iter().position(|entry| entry.id == id) {
                 state.tabs.close(index);
             }
             if state.tabs.is_empty() {
@@ -145,14 +140,22 @@ pub async fn execute_one(
             let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
         }
         Effect::WriteSetting { key, value, scope } => {
-            if let Err(error) = handles.writer_mut().set(&key, &value, scope, now_ms()).await {
+            if let Err(error) = handles
+                .writer_mut()
+                .set(&key, &value, scope, now_ms())
+                .await
+            {
                 state.set_toast(error.to_string(), ToastKind::Error);
             }
             refresh_config_state(state, handles);
         }
         Effect::WriteSettingMany { entries, scope } => {
             for (key, value) in entries {
-                if let Err(error) = handles.writer_mut().set(&key, &value, scope, now_ms()).await {
+                if let Err(error) = handles
+                    .writer_mut()
+                    .set(&key, &value, scope, now_ms())
+                    .await
+                {
                     state.set_toast(error.to_string(), ToastKind::Error);
                     break;
                 }
@@ -180,11 +183,9 @@ pub async fn execute_one(
         }
         Effect::LoadMemoryPresence { session } => {
             if !handles.bridges.contains_key(&session) {
-                if let Err(error) = spawn_session_open(
-                    &session,
-                    PendingSessionAction::LoadMemoryPresence,
-                    handles,
-                ) {
+                if let Err(error) =
+                    spawn_session_open(&session, PendingSessionAction::LoadMemoryPresence, handles)
+                {
                     state.set_toast(error, ToastKind::Error);
                     state.study = crate::modes::StudyPhase::Idle;
                 }
@@ -217,7 +218,11 @@ pub async fn execute_one(
             let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
         }
         Effect::ResetConfigMany { keys, scope } => {
-            let mut result = Ok(format!("removed {} key(s) ({})", keys.len(), scope.as_str()));
+            let mut result = Ok(format!(
+                "removed {} key(s) ({})",
+                keys.len(),
+                scope.as_str()
+            ));
             for key in keys {
                 if let Err(error) = handles.writer_mut().reset(&key, scope).await {
                     result = Err(error.to_string());
@@ -383,7 +388,8 @@ pub async fn execute_one(
                             now_ms(),
                         )
                         .await;
-                        let _ = engine_tx.send(EngineMessage::SubscriptionDone { provider, result });
+                        let _ =
+                            engine_tx.send(EngineMessage::SubscriptionDone { provider, result });
                     }
                     Err(error) => {
                         let _ = engine_tx.send(EngineMessage::SubscriptionUrl {
@@ -479,6 +485,62 @@ pub async fn execute_one(
         }
         Effect::LoadTree { session } => {
             background::spawn_load_tree(handles, session);
+        }
+        Effect::ForkSession { session, leaf } => {
+            let workspace_root = handles.workspace_root().to_path_buf();
+            let copied =
+                lh_core::SessionId::new(session.clone()).map_err(|error| error.to_string());
+            let result = match copied {
+                Ok(id) => lh_core::bootstrap::fork_session(&workspace_root, &id, leaf, now_ms())
+                    .await
+                    .map_err(|error| error.to_string()),
+                Err(error) => Err(error),
+            };
+            match result {
+                Ok(id) => {
+                    let id = id.as_str().to_owned();
+                    state.set_toast(
+                        rust_i18n::t!("app.session_forked", id = id.as_str()),
+                        ToastKind::Success,
+                    );
+                    Box::pin(execute_one(
+                        Effect::OpenSession { id },
+                        state,
+                        handles,
+                        on_mouse_capture,
+                    ))
+                    .await;
+                }
+                Err(error) => state.set_toast(error, ToastKind::Error),
+            }
+        }
+        Effect::CloneSession { session } => {
+            let workspace_root = handles.workspace_root().to_path_buf();
+            let copied =
+                lh_core::SessionId::new(session.clone()).map_err(|error| error.to_string());
+            let result = match copied {
+                Ok(id) => lh_core::bootstrap::clone_session(&workspace_root, &id, now_ms())
+                    .await
+                    .map_err(|error| error.to_string()),
+                Err(error) => Err(error),
+            };
+            match result {
+                Ok(id) => {
+                    let id = id.as_str().to_owned();
+                    state.set_toast(
+                        rust_i18n::t!("app.session_cloned", id = id.as_str()),
+                        ToastKind::Success,
+                    );
+                    Box::pin(execute_one(
+                        Effect::OpenSession { id },
+                        state,
+                        handles,
+                        on_mouse_capture,
+                    ))
+                    .await;
+                }
+                Err(error) => state.set_toast(error, ToastKind::Error),
+            }
         }
         Effect::Rewind {
             session,
@@ -729,27 +791,26 @@ pub async fn execute_one(
                     path,
                     origin,
                 };
-                let source = match tokio::task::spawn_blocking(move || {
-                    lh_core::read_workflow_source(&file)
-                })
-                .await
-                {
-                    Ok(Ok(source)) => source,
-                    Ok(Err(error)) => {
-                        let _ = tx.send(EngineMessage::WorkflowFinished {
-                            session,
-                            result: Err(error.to_string()),
-                        });
-                        return;
-                    }
-                    Err(error) => {
-                        let _ = tx.send(EngineMessage::WorkflowFinished {
-                            session,
-                            result: Err(error.to_string()),
-                        });
-                        return;
-                    }
-                };
+                let source =
+                    match tokio::task::spawn_blocking(move || lh_core::read_workflow_source(&file))
+                        .await
+                    {
+                        Ok(Ok(source)) => source,
+                        Ok(Err(error)) => {
+                            let _ = tx.send(EngineMessage::WorkflowFinished {
+                                session,
+                                result: Err(error.to_string()),
+                            });
+                            return;
+                        }
+                        Err(error) => {
+                            let _ = tx.send(EngineMessage::WorkflowFinished {
+                                session,
+                                result: Err(error.to_string()),
+                            });
+                            return;
+                        }
+                    };
                 if origin == lh_core::WorkflowOrigin::Project {
                     let decider = crate::engine::InteractiveTrustDecider {
                         engine_tx: tx.clone(),

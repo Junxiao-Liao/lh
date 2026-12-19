@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use rust_i18n::t;
 
 use super::{
@@ -75,6 +77,56 @@ impl LiveContexts {
                 .to_string(),
             ))?
             .ok_or(LiveContextError::ContextNotOpen { sequence })
+    }
+
+    pub(crate) async fn all(&self) -> Result<Vec<LiveContext>, LiveContextError> {
+        let mut db = self.database.db();
+        let rows = LiveContextRow::all()
+            .order_by(LiveContextRow::fields().context_seq().asc())
+            .exec(&mut db)
+            .await
+            .map_err(failure::<LiveContextError>(
+                self.database.path(),
+                t!(OPERATION_READ_OPEN_LIVE_CONTEXT).to_string(),
+            ))?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    pub(crate) async fn import_contexts(
+        &self,
+        contexts: &[LiveContext],
+        ordinals: &BTreeMap<EntryOrdinal, EntryOrdinal>,
+    ) -> Result<(), LiveContextError> {
+        let path = self.database.path().to_path_buf();
+        let operation = t!(
+            OPERATION_START_LIVE_CONTEXT,
+            reason = "copy",
+            entry = "copy"
+        )
+        .to_string();
+        let mut db = self.database.db();
+        let mut tx = db
+            .transaction()
+            .await
+            .map_err(failure::<LiveContextError>(&path, operation.clone()))?;
+        for context in contexts {
+            let Some(start_entry) = ordinals.get(&context.start_entry).copied() else {
+                continue;
+            };
+            toasty::create!(LiveContextRow {
+                start_entry,
+                reason: context.reason,
+                started_at_ms: context.started_at,
+                completed_at_ms: context.completed_at,
+            })
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<LiveContextError>(&path, operation.clone()))?;
+        }
+        tx.commit()
+            .await
+            .map_err(failure::<LiveContextError>(&path, operation))?;
+        Ok(())
     }
 
     pub async fn open_live_context(&self) -> Result<Option<LiveContext>, LiveContextError> {

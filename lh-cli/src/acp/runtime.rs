@@ -35,8 +35,6 @@ use super::{
     v1 as acp_v1, v2 as acp_v2,
 };
 
-static ACP_SESSION_COUNTER: AtomicU64 = AtomicU64::new(0);
-
 pub async fn run() -> i32 {
     let host = Arc::new(AcpHost::new());
     let router = Agent
@@ -191,8 +189,7 @@ impl AcpHost {
         elicitation_supported: bool,
     ) -> Result<OpenedSession> {
         let workspace = self.workspace_for(cwd).await?;
-        let seq = ACP_SESSION_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let raw_id = format!("s-{}-{seq}", now_ms().0);
+        let raw_id = format!("s-{}-{}", now_ms().0, uuid::Uuid::new_v4().simple());
         let session_id = SessionId::new(&raw_id)
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
         self.open_session_internal(
@@ -215,9 +212,9 @@ impl AcpHost {
         {
             let guard = self.state.lock().await;
             if guard.sessions.contains_key(raw_id) {
-                return Err(Error::invalid_params().data(format!(
-                    "session `{raw_id}` is already attached"
-                )));
+                return Err(
+                    Error::invalid_params().data(format!("session `{raw_id}` is already attached"))
+                );
             }
         }
         let workspace = self.workspace_for(cwd).await?;
@@ -597,7 +594,9 @@ impl AcpSession {
 
     pub async fn set_mode_id(&self, mode_id: &str) -> Result<ApprovalMode> {
         let Some(mode) = parse_mode_id(mode_id, cfg!(feature = "bundled")) else {
-            return Err(Error::invalid_params().data(format!("unknown permission mode `{mode_id}`")));
+            return Err(
+                Error::invalid_params().data(format!("unknown permission mode `{mode_id}`"))
+            );
         };
         {
             let mut runtime = self.workspace.runtime.write().await;
@@ -618,6 +617,9 @@ impl AcpSession {
     }
 
     pub async fn set_model_id(&self, model_id: &str) -> Result<()> {
+        if self.runner.model() == model_id {
+            return Ok(());
+        }
         let Some(reference) = ModelReference::parse(model_id) else {
             return Err(Error::invalid_params().data(format!("invalid model `{model_id}`")));
         };

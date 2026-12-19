@@ -10,8 +10,9 @@ pub use extension_ops::{
     verify_extension_directory,
 };
 pub use session_open::{
-    list_sessions, open_headless_runner, open_read_only_existing_session, open_read_only_session,
-    open_runner, open_session, session_exists,
+    clone_session, fork_session, list_sessions, open_headless_runner,
+    open_read_only_existing_session, open_read_only_session, open_runner, open_session,
+    session_exists,
 };
 pub use workspace_runtime::{
     AuthDatabase, ProjectDatabase, UserDatabase, WorkspaceRuntime, build_catalog_fetcher,

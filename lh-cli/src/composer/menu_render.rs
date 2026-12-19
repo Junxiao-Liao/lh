@@ -40,9 +40,11 @@ pub fn draw_menu(
     if window.is_empty() {
         return;
     }
-    let width = composer_area
-        .width
-        .min(if menu.kind == MenuKind::Commands { 76 } else { 64 });
+    let width = composer_area.width.min(if menu.kind == MenuKind::Commands {
+        76
+    } else {
+        64
+    });
     if width < 4 {
         return;
     }
@@ -139,7 +141,11 @@ pub fn draw_menu(
         content.height.saturating_sub(1),
     );
     frame.render_widget(Paragraph::new(lines), rows_area);
-    let hint = rust_i18n::t!("menu.completion_hint").to_string();
+    let hint_key = match menu.kind {
+        MenuKind::Commands => "menu.completion_hint",
+        MenuKind::Files => strings::FILE_COMPLETION_HINT,
+    };
+    let hint = rust_i18n::t!(hint_key).to_string();
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
             format!("{}{}", glyphs::EMPTY_GUTTER, hint),

@@ -430,7 +430,7 @@ pub(super) fn accept_menu_item(state: &mut AppState, execute_if_command: bool) -
                 menu.line_index,
                 menu.start_char,
                 menu.end_char,
-                &format!("{selected} "),
+                &format!("@{selected} "),
             );
             Vec::new()
         }

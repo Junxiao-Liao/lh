@@ -131,11 +131,7 @@ fn model_options_ir(models: &[ProviderModelChoices]) -> ConfigChoicesIr {
         return ConfigChoicesIr::Ungrouped(models[0].choices.clone());
     }
     if models.is_empty() {
-        return ConfigChoicesIr::Ungrouped(vec![ConfigChoice {
-            id: "default".to_owned(),
-            name: "default".to_owned(),
-            description: None,
-        }]);
+        return ConfigChoicesIr::Ungrouped(Vec::new());
     }
     ConfigChoicesIr::Grouped(
         models
@@ -173,27 +169,27 @@ pub fn build_config_options(
             description: Some(mode_description(mode).to_owned()),
         })
         .collect();
-    let selected_model = if current_model.is_empty() {
-        first_model_choice(models).unwrap_or("default")
-    } else {
-        current_model
-    };
-    let mut options = vec![
-        ConfigOptionIr {
-            id: CONFIG_MODE_ID,
-            name: "Permission mode",
-            category: ConfigOptionCategoryIr::Mode,
-            current_value: resolved_mode.as_str().to_owned(),
-            options: ConfigChoicesIr::Ungrouped(mode_choices),
-        },
-        ConfigOptionIr {
+    let mut options = vec![ConfigOptionIr {
+        id: CONFIG_MODE_ID,
+        name: "Permission mode",
+        category: ConfigOptionCategoryIr::Mode,
+        current_value: resolved_mode.as_str().to_owned(),
+        options: ConfigChoicesIr::Ungrouped(mode_choices),
+    }];
+    if !models.is_empty() {
+        let selected_model = if current_model.contains('/') {
+            current_model
+        } else {
+            first_model_choice(models).unwrap_or(current_model)
+        };
+        options.push(ConfigOptionIr {
             id: CONFIG_MODEL_ID,
             name: "Model",
             category: ConfigOptionCategoryIr::Model,
             current_value: selected_model.to_owned(),
             options: model_options_ir(models),
-        },
-    ];
+        });
+    }
     if !thought_levels.is_empty() {
         options.push(ConfigOptionIr {
             id: CONFIG_THOUGHT_LEVEL_ID,

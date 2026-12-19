@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap, fs, io::IsTerminal, path::Path};
 
+use fs4::fs_std::FileExt;
 use lh_core::InstallScope;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -70,6 +71,17 @@ pub fn reconcile_official_extensions(home: &Path) -> Result<OfficialSyncReport, 
     let sentinel = data_dir.join(".official-extensions-seeded");
     let extensions_dir = data_dir.join("extensions");
     fs::create_dir_all(&extensions_dir).map_err(|error| error.to_string())?;
+    let lock_path = data_dir.join(".official-extensions.lock");
+    let lock_file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock_path)
+        .map_err(|error| error.to_string())?;
+    lock_file
+        .lock_exclusive()
+        .map_err(|error| error.to_string())?;
 
     let (mut state, was_legacy_format, file_exists) = read_official_state(&sentinel);
     let version = crate::update::current_version().to_owned();
@@ -459,12 +471,9 @@ fn remove_path_any(path: &Path) {
 }
 
 fn replace_extension_directory(target: &Path, extension: &OfficialExtension) -> Result<(), String> {
-    let parent = target.parent().ok_or_else(|| {
-        format!(
-            "cannot determine parent directory for {}",
-            target.display()
-        )
-    })?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| format!("cannot determine parent directory for {}", target.display()))?;
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     let pid = std::process::id();
     let staging = parent.join(format!(".staging-official-{}-{pid}", extension.name));

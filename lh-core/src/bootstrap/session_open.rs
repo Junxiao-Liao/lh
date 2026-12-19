@@ -1,4 +1,5 @@
 use std::{
+    fs,
     path::Path,
     sync::{Arc, atomic::AtomicBool},
 };
@@ -7,7 +8,10 @@ use crate::{
     extensions,
     project_state::sessions_directory,
     provider::CredentialStore,
-    session::{self, ReadOnlySession, SessionError, SessionOwnership, initialize, turn_loop},
+    session::{
+        self, CopyScope, ReadOnlySession, SessionError, SessionOwnership, copy_open_session,
+        initialize, turn_loop,
+    },
     store::{SessionDatabase, SessionId, TimestampMs, connect},
     tools::{ToolPolicy, approval},
 };
@@ -37,6 +41,62 @@ pub fn session_exists(workspace_root: &Path, id: &SessionId) -> bool {
     sessions_directory(workspace_root)
         .join(format!("{}.db", id.as_str()))
         .is_file()
+}
+
+pub async fn fork_session(
+    workspace_root: &Path,
+    source_id: &SessionId,
+    leaf: Option<crate::entry_tree::EntryOrdinal>,
+    now: TimestampMs,
+) -> Result<SessionId, turn_loop::TurnLoopError> {
+    copy_session(
+        workspace_root,
+        source_id,
+        CopyScope::ActiveBranch { leaf },
+        now,
+    )
+    .await
+}
+
+pub async fn clone_session(
+    workspace_root: &Path,
+    source_id: &SessionId,
+    now: TimestampMs,
+) -> Result<SessionId, turn_loop::TurnLoopError> {
+    copy_session(workspace_root, source_id, CopyScope::FullTree, now).await
+}
+
+async fn copy_session(
+    workspace_root: &Path,
+    source_id: &SessionId,
+    scope: CopyScope,
+    now: TimestampMs,
+) -> Result<SessionId, turn_loop::TurnLoopError> {
+    let target_id = SessionId::trusted(format!("s-{}-{}", now.0, uuid::Uuid::new_v4().simple()));
+    let sessions_dir = sessions_directory(workspace_root);
+    let target_path = sessions_dir.join(format!("{}.db", target_id.as_str()));
+    let result = async {
+        let source = open_session(&sessions_dir, source_id, now)
+            .await
+            .map_err(turn_loop::TurnLoopError::Session)?;
+        let target = open_session(&sessions_dir, &target_id, now)
+            .await
+            .map_err(turn_loop::TurnLoopError::Session)?;
+        copy_open_session(&source, &target, scope, now).await
+    }
+    .await;
+    if result.is_err() {
+        remove_session_files(&target_path);
+    }
+    result.map(|()| target_id)
+}
+
+fn remove_session_files(path: &Path) {
+    for suffix in ["", "-wal", "-shm"] {
+        let mut name = path.as_os_str().to_os_string();
+        name.push(suffix);
+        let _ = fs::remove_file(Path::new(&name));
+    }
 }
 
 pub async fn open_read_only_existing_session(

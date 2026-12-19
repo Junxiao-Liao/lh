@@ -15,6 +15,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use futures_util::future::join_all;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -1198,8 +1199,9 @@ fn handle_v2_batch_form(method: &str, params: &Value, form_count: &AtomicUsize) 
             .as_array()
             .unwrap()
             .iter()
-            .any(|option| option["const"] == "lint"
-                && option["description"] == "Run static checks."),
+            .any(
+                |option| option["const"] == "lint" && option["description"] == "Run static checks."
+            ),
         "multi-select titled options: {:?}",
         properties["question_2"]
     );
@@ -1403,6 +1405,315 @@ fn update_config_options_json(update: &Value) -> Vec<Value> {
         .as_array()
         .cloned()
         .unwrap_or_default()
+}
+
+async fn initialize_v2(client: &mut AcpClient) -> Value {
+    client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 2,
+                "info": { "name": "test-client", "version": "1.0" },
+                "capabilities": {},
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn acp_parallel_startup_creates_distinct_sessions_without_internal_errors() {
+    let fixture = AcpFixture::new("parallel-startup");
+    let server = MockLlmServer::start(Vec::new(), "ALLOW");
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut warm = AcpClient::spawn(&fixture).await;
+    initialize_v2(&mut warm).await;
+    let warm_created = warm
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        warm_created.get("error").is_none(),
+        "warm session starts: {warm_created:?}"
+    );
+    let _ = warm.child.kill().await;
+    let _ = warm.child.wait().await;
+
+    let mut clients = join_all((0..8).map(|_| {
+        let fixture = &fixture;
+        async move { AcpClient::spawn(fixture).await }
+    }))
+    .await;
+    let initialized = join_all(
+        clients
+            .iter_mut()
+            .map(|client| async move { initialize_v2(client).await }),
+    )
+    .await;
+    for response in &initialized {
+        assert!(
+            response.get("error").is_none(),
+            "parallel initialize succeeds: {response:?}"
+        );
+    }
+    let created = join_all(clients.iter_mut().map(|client| {
+        let root = fixture.root.clone();
+        async move {
+            client
+                .call(
+                    "session/new",
+                    json!({ "cwd": root, "mcpServers": [] }),
+                    |_, _| json!({}),
+                )
+                .await
+        }
+    }))
+    .await;
+    let mut ids = std::collections::BTreeSet::new();
+    for response in &created {
+        assert!(
+            response.get("error").is_none(),
+            "parallel session/new succeeds without -32603: {response:?}"
+        );
+        let id = response["result"]["sessionId"]
+            .as_str()
+            .unwrap_or_else(|| panic!("session id in {response:?}"))
+            .to_owned();
+        assert!(ids.insert(id.clone()), "duplicate session id {id}");
+        assert!(
+            fixture
+                .root
+                .join(format!(".agents/sessions/{id}.db"))
+                .is_file(),
+            "session database exists for {id}"
+        );
+    }
+    assert_eq!(ids.len(), 8, "created responses: {created:?}");
+    for client in &mut clients {
+        let _ = client.child.kill().await;
+        let _ = client.child.wait().await;
+    }
+}
+
+#[tokio::test]
+async fn acp_without_provider_credentials_omits_default_model_choice() {
+    let fixture = AcpFixture::new("unconfigured-credentials");
+    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_lh"))
+        .arg("acp")
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .env_remove("OPENROUTER_API_KEY")
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("GEMINI_API_KEY")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut client = AcpClient {
+        child,
+        stdin,
+        lines: BufReader::new(stdout).lines(),
+        next_id: 0,
+        updates: Vec::new(),
+    };
+    initialize_v2(&mut client).await;
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        created.get("error").is_none(),
+        "unconfigured session starts: {created:?}"
+    );
+    let options = config_options_json(&created);
+    let model = find_config_option(&options, "model");
+    assert!(
+        model.is_none(),
+        "model configOption is omitted without provider credentials: {options:?}"
+    );
+    assert!(
+        !options
+            .iter()
+            .flat_map(select_values)
+            .any(|value| value == "default"),
+        "no synthetic default model choice is advertised: {options:?}"
+    );
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_advertised_models_round_trip_and_current_model_set_is_idempotent() {
+    let fixture = AcpFixture::new("model-round-trip");
+    let server = MockLlmServer::start(Vec::new(), "ALLOW");
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut v2 = AcpClient::spawn(&fixture).await;
+    initialize_v2(&mut v2).await;
+    let created = v2
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let options = config_options_json(&created);
+    let model = find_config_option(&options, "model").unwrap();
+    let mut values = select_values(model);
+    values.sort();
+    values.dedup();
+    assert!(
+        values.contains(&"mock/m1".to_owned()) && values.contains(&"mock/m2".to_owned()),
+        "mock models are advertised: {values:?}"
+    );
+    assert!(
+        !values.iter().any(|value| value == "default"),
+        "no synthetic default model choice is advertised: {values:?}"
+    );
+    for value in &values {
+        let response = v2
+            .call(
+                "session/set_config_option",
+                json!({
+                    "sessionId": session_id,
+                    "configId": "model",
+                    "type": "id",
+                    "value": value
+                }),
+                |_, _| json!({}),
+            )
+            .await;
+        assert!(
+            response.get("error").is_none(),
+            "v2 accepts advertised model {value}: {response:?}"
+        );
+    }
+    let current = values.last().unwrap().clone();
+    let idempotent_v2 = v2
+        .call(
+            "session/set_config_option",
+            json!({
+                "sessionId": session_id,
+                "configId": "model",
+                "type": "id",
+                "value": current
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        idempotent_v2.get("error").is_none(),
+        "v2 current-model set is a clean no-op: {idempotent_v2:?}"
+    );
+    let _ = v2.child.kill().await;
+    let _ = v2.child.wait().await;
+
+    let mut v1 = AcpClient::spawn(&fixture).await;
+    v1.call(
+        "initialize",
+        json!({
+            "protocolVersion": 1,
+            "clientCapabilities": {
+                "auth": { "terminal": true },
+                "elicitation": { "form": {} },
+                "session": { "notices": {}, "compaction": {} }
+            }
+        }),
+        |_, _| json!({}),
+    )
+    .await;
+    let created = v1
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    for value in &values {
+        let response = v1
+            .call(
+                "session/set_model",
+                json!({
+                    "sessionId": session_id,
+                    "modelId": value
+                }),
+                |_, _| json!({}),
+            )
+            .await;
+        assert!(
+            response.get("error").is_none(),
+            "v1 accepts advertised model {value}: {response:?}"
+        );
+    }
+    let current = values.last().unwrap().clone();
+    let idempotent_v1 = v1
+        .call(
+            "session/set_model",
+            json!({
+                "sessionId": session_id,
+                "modelId": current
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        idempotent_v1.get("error").is_none(),
+        "v1 current-model set is a clean no-op: {idempotent_v1:?}"
+    );
+    let _ = v1.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_invalid_default_model_returns_invalid_params_with_detail() {
+    let fixture = AcpFixture::new("invalid-default-model");
+    let server = MockLlmServer::start(Vec::new(), "ALLOW");
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    initialize_v2(&mut client).await;
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let response = client
+        .call(
+            "session/set_config_option",
+            json!({
+                "sessionId": session_id,
+                "configId": "model",
+                "type": "id",
+                "value": "default"
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(response["error"]["code"], -32602, "response: {response:?}");
+    let detail = response["error"]["data"].as_str().unwrap_or("");
+    assert!(
+        detail.contains("invalid model") && detail.contains("default"),
+        "invalid model error has actionable detail: {response:?}"
+    );
+    let _ = client.child.kill().await;
 }
 
 #[tokio::test]

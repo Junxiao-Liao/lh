@@ -143,6 +143,23 @@ impl WorkspaceRuntime {
         &self.workspace_root
     }
 
+    pub async fn fork_session(
+        &self,
+        source_id: &SessionId,
+        leaf: Option<crate::entry_tree::EntryOrdinal>,
+        now: TimestampMs,
+    ) -> Result<SessionId, TurnLoopError> {
+        super::session_open::fork_session(&self.workspace_root, source_id, leaf, now).await
+    }
+
+    pub async fn clone_session(
+        &self,
+        source_id: &SessionId,
+        now: TimestampMs,
+    ) -> Result<SessionId, TurnLoopError> {
+        super::session_open::clone_session(&self.workspace_root, source_id, now).await
+    }
+
     pub fn home(&self) -> &Path {
         &self.home
     }
@@ -301,8 +318,7 @@ impl WorkspaceRuntime {
             .await,
         );
         let (providers, provider_errors) = build_provider_set(&extensions);
-        let catalog_fetcher =
-            build_catalog_fetcher_with_http(&self.http, &self.user, &extensions);
+        let catalog_fetcher = build_catalog_fetcher_with_http(&self.http, &self.user, &extensions);
         let mut all_keys = frontend_keys;
         all_keys.extend(extension_config_keys(&extensions));
         let configuration =
@@ -454,7 +470,13 @@ pub fn build_provider_factory_with_flows(
     catalog: CatalogFetcher,
     login_flows: LoginRegistry,
 ) -> ProviderFactory {
-    ProviderFactory::new(providers, credentials, catalog, login_flows, HttpClient::new())
+    ProviderFactory::new(
+        providers,
+        credentials,
+        catalog,
+        login_flows,
+        HttpClient::new(),
+    )
 }
 
 pub fn extension_config_keys(extensions: &extensions::LoadedExtensions) -> Vec<KeyEntry> {

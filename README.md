@@ -43,7 +43,9 @@ lh uninstall
 | `/setup` | Review the setup checklist and focused pages for Provider, Model & Effort, Permissions, Editing, Subagents, and Extensions |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id |
-| `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit |
+| `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind, edit, or fork with `f` |
+| `/fork` | Copy the active conversation branch into a new independent session without touching workspace files |
+| `/clone` | Copy the full conversation tree into a new independent session without touching workspace files |
 | `/plan` | Edit the session plan checklist |
 | `/btw <question>` | Ask a side question without interrupting the turn |
 | `/compact [instructions]` | Compact conversation context at the next boundary |
@@ -59,7 +61,7 @@ lh uninstall
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
 | `/help` | Show commands and keybindings |
 
-In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files.
+In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
 ## CLI commands
 

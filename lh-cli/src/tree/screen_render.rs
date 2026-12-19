@@ -275,6 +275,7 @@ fn tree_hint_pairs(state: &TreeState) -> Vec<(&'static str, String)> {
     let mut hints = Vec::new();
     if !state.rows.is_empty() {
         hints.push(("enter", tr(strings::HINT_REWIND)));
+        hints.push(("f", tr(strings::HINT_FORK)));
     }
     hints.push(("tab", tr(strings::HINT_FILTER)));
     hints.push(("/", tr(strings::HINT_SEARCH)));

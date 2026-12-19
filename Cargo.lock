@@ -3432,6 +3432,7 @@ dependencies = [
  "base64 0.23.1",
  "crossterm",
  "flate2",
+ "fs4",
  "futures-util",
  "ignore",
  "lh-core",
@@ -3449,6 +3450,7 @@ dependencies = [
  "toml 1.2.1+spec-1.1.0",
  "turso",
  "unicode-width 0.2.3",
+ "uuid",
  "zip",
 ]
 
@@ -3459,6 +3461,7 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "dunce",
+ "fs4",
  "futures-util",
  "image",
  "jsonschema",
@@ -3474,6 +3477,7 @@ dependencies = [
  "sha2 0.10.9",
  "similar",
  "toasty",
+ "toasty-core",
  "toasty-driver-turso",
  "tokio",
  "tokio-util",

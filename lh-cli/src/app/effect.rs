@@ -8,20 +8,54 @@ use crate::{
 
 #[derive(Clone, Debug)]
 pub enum Effect {
-    Submit { session: String, text: String },
-    Interrupt { session: String },
-    OpenSession { id: String },
+    Submit {
+        session: String,
+        text: String,
+    },
+    Interrupt {
+        session: String,
+    },
+    OpenSession {
+        id: String,
+    },
     NewSession,
-    CloseSession { id: String },
-    WriteConfig { key: String, value: String, scope: WriteScope },
-    WriteConfigMany { entries: Vec<(String, String)>, scope: WriteScope },
-    WriteSetting { key: String, value: String, scope: WriteScope },
-    WriteSettingMany { entries: Vec<(String, String)>, scope: WriteScope },
+    CloseSession {
+        id: String,
+    },
+    WriteConfig {
+        key: String,
+        value: String,
+        scope: WriteScope,
+    },
+    WriteConfigMany {
+        entries: Vec<(String, String)>,
+        scope: WriteScope,
+    },
+    WriteSetting {
+        key: String,
+        value: String,
+        scope: WriteScope,
+    },
+    WriteSettingMany {
+        entries: Vec<(String, String)>,
+        scope: WriteScope,
+    },
     DismissAutoStudy,
-    LoadMemoryPresence { session: String },
-    ResetConfig { key: String, scope: WriteScope },
-    ResetConfigMany { keys: Vec<String>, scope: WriteScope },
-    ResetSettingMany { keys: Vec<String>, scope: WriteScope },
+    LoadMemoryPresence {
+        session: String,
+    },
+    ResetConfig {
+        key: String,
+        scope: WriteScope,
+    },
+    ResetConfigMany {
+        keys: Vec<String>,
+        scope: WriteScope,
+    },
+    ResetSettingMany {
+        keys: Vec<String>,
+        scope: WriteScope,
+    },
     SetModelProtocol {
         model_ref: String,
         protocol: lh_core::WireProtocol,
@@ -32,9 +66,18 @@ pub enum Effect {
         scope: WriteScope,
     },
     RevokeGrant(GrantEntry),
-    StoreApiKey { provider: String, key: String },
-    RemoveCredential { provider: String, method: String },
-    BeginSubscription { provider: String, method: String },
+    StoreApiKey {
+        provider: String,
+        key: String,
+    },
+    RemoveCredential {
+        provider: String,
+        method: String,
+    },
+    BeginSubscription {
+        provider: String,
+        method: String,
+    },
     CreateCustomProvider(CustomProviderSpec),
     CreateStarterExtension {
         spec: lh_core::StarterExtensionSpec,
@@ -45,7 +88,11 @@ pub enum Effect {
         scope: lh_core::InstallScope,
     },
     RefreshProviders,
-    SetModel { session: String, reference: String, scope: WriteScope },
+    SetModel {
+        session: String,
+        reference: String,
+        scope: WriteScope,
+    },
     LoadModels {
         target: ModelPickerTarget,
         provider_filter: Option<String>,
@@ -61,24 +108,50 @@ pub enum Effect {
     },
     LoadSessions,
     LoadConfig(Option<super::state::ConfigOpenTarget>),
-    LoadTree { session: String },
+    LoadTree {
+        session: String,
+    },
+    ForkSession {
+        session: String,
+        leaf: Option<lh_core::EntryOrdinal>,
+    },
+    CloneSession {
+        session: String,
+    },
     Rewind {
         session: String,
         ordinal: Option<lh_core::EntryOrdinal>,
         prefill: Option<String>,
     },
-    LoadPlan { session: String },
-    WritePlan { session: String, entries: Vec<lh_core::PlanEntry> },
+    LoadPlan {
+        session: String,
+    },
+    WritePlan {
+        session: String,
+        entries: Vec<lh_core::PlanEntry>,
+    },
     SideRequest {
         session: String,
         question: String,
         cancel: tokio_util::sync::CancellationToken,
     },
-    LoadContext { session: String },
-    RequestCompaction { session: String, instructions: Option<String> },
-    BackgroundCommand { session: String },
-    LoadTaskOutput { session: String, task_id: lh_core::TaskId },
-    EnsureTurn { session: String },
+    LoadContext {
+        session: String,
+    },
+    RequestCompaction {
+        session: String,
+        instructions: Option<String>,
+    },
+    BackgroundCommand {
+        session: String,
+    },
+    LoadTaskOutput {
+        session: String,
+        task_id: lh_core::TaskId,
+    },
+    EnsureTurn {
+        session: String,
+    },
     LoadFiles {
         request_id: u64,
         session: String,
@@ -91,14 +164,28 @@ pub enum Effect {
         args: String,
         typed: Option<String>,
     },
-    Notify { message: String },
-    Copy { text: String },
-    ExportTranscript { session: String },
+    Notify {
+        message: String,
+    },
+    Copy {
+        text: String,
+    },
+    ExportTranscript {
+        session: String,
+    },
     SetMouseCapture(bool),
     Redraw,
-    LoadAgents { direct_args: Option<String> },
-    LoadWorkflows { direct_args: Option<String> },
-    RunSubtask { session: String, agent: String, task: String },
+    LoadAgents {
+        direct_args: Option<String>,
+    },
+    LoadWorkflows {
+        direct_args: Option<String>,
+    },
+    RunSubtask {
+        session: String,
+        agent: String,
+        task: String,
+    },
     RunWorkflow {
         session: String,
         name: String,
@@ -110,7 +197,9 @@ pub enum Effect {
         session: String,
         launch: Box<lh_core::ResearchLaunch>,
     },
-    OpenChildSession { id: String },
+    OpenChildSession {
+        id: String,
+    },
     ReloadExtensions,
     Quit,
 }

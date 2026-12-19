@@ -65,9 +65,9 @@ fn ensure_current_model(
     if present {
         return;
     }
-    let (provider_id, model_id) = current_model
-        .split_once('/')
-        .unwrap_or(("current", current_model));
+    let Some((provider_id, model_id)) = current_model.split_once('/') else {
+        return;
+    };
     groups
         .entry(provider_id.to_owned())
         .or_default()
@@ -111,16 +111,6 @@ pub async fn collect_model_choices(
             provider_id,
         })
         .collect();
-    if collected.is_empty() {
-        return vec![ProviderModelChoices {
-            provider_id: "default".to_owned(),
-            choices: vec![ConfigChoice {
-                id: "default".to_owned(),
-                name: "default".to_owned(),
-                description: None,
-            }],
-        }];
-    }
     collected
 }
 

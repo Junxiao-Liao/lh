@@ -9,7 +9,10 @@ use common::pty::{Pty, strip_ansi};
 use unicode_width::UnicodeWidthStr;
 
 fn visible(text: &str) -> String {
-    strip_ansi(text).chars().filter(|c| !c.is_whitespace()).collect()
+    strip_ansi(text)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect()
 }
 
 fn binary() -> &'static str {
@@ -48,7 +51,10 @@ impl Fixture {
         Pty::spawn_sized(
             binary(),
             &[],
-            &[("HOME", self.home.to_str().unwrap()), ("TERM", "xterm-256color")],
+            &[
+                ("HOME", self.home.to_str().unwrap()),
+                ("TERM", "xterm-256color"),
+            ],
             &self.root,
             cols,
             rows,
@@ -97,8 +103,16 @@ impl Fixture {
         );
     }
 
-    fn install_no_auth_provider_with_model_count_and_url(&self, model_count: usize, base_url: &str) {
-        self.install_no_auth_provider_with_model_count_and_url_thinking(model_count, base_url, false);
+    fn install_no_auth_provider_with_model_count_and_url(
+        &self,
+        model_count: usize,
+        base_url: &str,
+    ) {
+        self.install_no_auth_provider_with_model_count_and_url_thinking(
+            model_count,
+            base_url,
+            false,
+        );
     }
 
     fn install_no_auth_provider_with_model_count(&self, model_count: usize) {
@@ -111,9 +125,10 @@ impl Fixture {
             lh_core::ensure_state_tree(&self.root).unwrap();
             let project = lh_core::bootstrap::open_project_database(&self.root);
             let user = lh_core::bootstrap::open_user_database(&self.home);
-            let mut writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
-                .await
-                .unwrap();
+            let mut writer =
+                lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
+                    .await
+                    .unwrap();
             writer
                 .set(
                     "model",
@@ -178,10 +193,7 @@ impl Fixture {
             let writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
                 .await
                 .unwrap();
-            writer
-                .configuration()
-                .resolved_text(key)
-                .map(str::to_owned)
+            writer.configuration().resolved_text(key).map(str::to_owned)
         })
     }
 
@@ -214,8 +226,14 @@ fn wait_for_visible(pty: &mut Pty, needle: &str) -> String {
 fn dismiss_setup(pty: &mut Pty) -> String {
     pty.write("\x1b").unwrap();
     let confirm = wait_for(pty, "Quit setup?");
-    assert!(confirm.contains("[ Stay in setup ]"), "quit confirmation offers stay action: {confirm:?}");
-    assert!(confirm.contains("[ Exit anyway ]"), "quit confirmation offers exit action: {confirm:?}");
+    assert!(
+        confirm.contains("[ Stay in setup ]"),
+        "quit confirmation offers stay action: {confirm:?}"
+    );
+    assert!(
+        confirm.contains("[ Exit anyway ]"),
+        "quit confirmation offers exit action: {confirm:?}"
+    );
     pty.write("\r").unwrap();
     wait_for(pty, "/model")
 }
@@ -234,6 +252,246 @@ fn text_position(screen: &str, needle: &str) -> Option<(usize, usize)> {
 
 fn line_containing<'a>(screen: &'a str, needle: &str) -> Option<&'a str> {
     screen.lines().find(|line| line.contains(needle))
+}
+
+struct SessionSnapshot {
+    all: Vec<lh_core::MessageEntry>,
+    active: Vec<lh_core::MessageEntry>,
+    metadata: lh_core::SessionMetadata,
+}
+
+fn session_ids(root: &std::path::Path) -> std::collections::BTreeSet<String> {
+    let directory = root.join(".agents/sessions");
+    std::fs::read_dir(directory)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            (path.extension().and_then(|extension| extension.to_str()) == Some("db"))
+                .then(|| {
+                    path.file_stem()
+                        .and_then(|stem| stem.to_str())
+                        .map(str::to_owned)
+                })
+                .flatten()
+        })
+        .collect()
+}
+
+fn only_session_id(root: &std::path::Path) -> String {
+    let ids = session_ids(root);
+    assert_eq!(ids.len(), 1, "session ids: {ids:?}");
+    ids.into_iter().next().unwrap()
+}
+
+fn wait_for_new_session_id(
+    root: &std::path::Path,
+    before: &std::collections::BTreeSet<String>,
+) -> String {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let now = session_ids(root);
+        let mut new = now.difference(before);
+        if let Some(id) = new.next() {
+            assert!(new.next().is_none(), "multiple new session ids: {now:?}");
+            return id.clone();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "new session database appeared; before={before:?} now={now:?}"
+        );
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+fn try_snapshot_session(root: &std::path::Path, id: &str) -> Result<SessionSnapshot, String> {
+    let root = root.to_path_buf();
+    let id = id.to_owned();
+    let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
+    runtime.block_on(async move {
+        let session_id = lh_core::SessionId::new(id).map_err(|error| error.to_string())?;
+        let view = lh_core::bootstrap::open_read_only_existing_session(&root, &session_id)
+            .await
+            .map_err(|error| error.to_string())?
+            .ok_or_else(|| "session is missing".to_owned())?;
+        let metadata = view.metadata().await.map_err(|error| error.to_string())?;
+        let limit = std::num::NonZeroU16::new(500).unwrap();
+        let mut all = Vec::new();
+        let mut after = None;
+        loop {
+            let page = view
+                .history_page(after, limit)
+                .await
+                .map_err(|error| error.to_string())?;
+            if page.is_empty() {
+                break;
+            }
+            after = page.last().map(|entry| entry.ordinal);
+            all.extend(page);
+        }
+        let active = view
+            .active_branch_entries()
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(SessionSnapshot {
+            all,
+            active,
+            metadata,
+        })
+    })
+}
+
+fn wait_for_session_snapshot(
+    root: &std::path::Path,
+    id: &str,
+    predicate: impl Fn(&SessionSnapshot) -> bool,
+    description: &str,
+) -> SessionSnapshot {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let mut last: String;
+    loop {
+        match try_snapshot_session(root, id) {
+            Ok(snapshot) if predicate(&snapshot) => return snapshot,
+            Ok(_) => last = "snapshot did not satisfy the predicate".to_owned(),
+            Err(error) => last = error,
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{description}: {last}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn user_texts(entries: &[lh_core::MessageEntry]) -> Vec<String> {
+    entries
+        .iter()
+        .filter_map(|entry| match lh_core::decode_entry(entry) {
+            lh_core::EntryPayload::UserMessage(text) => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+fn graph_signature(
+    entries: &[lh_core::MessageEntry],
+) -> Vec<(lh_core::EntryKind, Option<usize>, String)> {
+    let positions: std::collections::HashMap<i64, usize> = entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| (entry.ordinal.0, index))
+        .collect();
+    entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.kind,
+                entry
+                    .parent
+                    .and_then(|parent| positions.get(&parent.0).copied()),
+                entry.payload.clone(),
+            )
+        })
+        .collect()
+}
+
+fn submit_prompt(pty: &mut Pty, prompt: &str, reply: &str) {
+    pty.write(&format!("{prompt}\r")).unwrap();
+    wait_for_screen(
+        pty,
+        |screen| screen.contains(reply) && !status_line(screen).contains("running"),
+        "prompt reply",
+    );
+}
+
+fn rewind_to_alpha(pty: &mut Pty) {
+    pty.write("/tree\r").unwrap();
+    wait_for_screen(
+        pty,
+        |screen| screen.contains("Conversation Tree") && screen.contains("BETA_REPLY"),
+        "tree overlay before rewind",
+    );
+    pty.write("\x1b[A\x1b[A\r").unwrap();
+    wait_for_screen(
+        pty,
+        |screen| {
+            !screen.contains("Conversation Tree")
+                && screen.contains("ALPHA_REPLY")
+                && !screen.contains("BETA_REPLY")
+        },
+        "rewind to ALPHA_REPLY",
+    );
+}
+
+fn create_branching_conversation(pty: &mut Pty) {
+    submit_prompt(pty, "FIRST_PROMPT", "ALPHA_REPLY");
+    submit_prompt(pty, "SECOND_PROMPT", "BETA_REPLY");
+    rewind_to_alpha(pty);
+    submit_prompt(pty, "GAMMA_PROMPT", "GAMMA_REPLY");
+}
+
+fn wait_for_child_session_id(root: &std::path::Path) -> String {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        for id in session_ids(root) {
+            if let Ok(snapshot) = try_snapshot_session(root, &id)
+                && snapshot.metadata.parent.is_some()
+            {
+                return id;
+            }
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "child session metadata appears"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn session_grant_count(root: &std::path::Path, id: &str) -> usize {
+    let root = root.to_path_buf();
+    let id = id.to_owned();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async move {
+        let session_id = lh_core::SessionId::new(id).unwrap();
+        let database = lh_core::bootstrap::open_session(
+            &root.join(".agents/sessions"),
+            &session_id,
+            lh_core::TimestampMs(1),
+        )
+        .await
+        .unwrap();
+        lh_core::SessionGrants::new(&database)
+            .grants()
+            .await
+            .unwrap()
+            .len()
+    })
+}
+
+fn record_session_grant(root: &std::path::Path, id: &str) {
+    let root = root.to_path_buf();
+    let id = id.to_owned();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async move {
+        let session_id = lh_core::SessionId::new(id).unwrap();
+        let database = lh_core::bootstrap::open_session(
+            &root.join(".agents/sessions"),
+            &session_id,
+            lh_core::TimestampMs(1),
+        )
+        .await
+        .unwrap();
+        lh_core::SessionGrants::new(&database)
+            .record(
+                &lh_core::GrantColumns::command("bash", "echo isolated", "."),
+                lh_core::TimestampMs(1),
+            )
+            .await
+            .unwrap();
+    });
 }
 
 fn mouse_click(pty: &mut Pty, x: usize, y: usize) {
@@ -277,11 +535,7 @@ fn status_line(screen: &str) -> &str {
         .unwrap_or("")
 }
 
-fn wait_for_screen(
-    pty: &mut Pty,
-    predicate: impl Fn(&str) -> bool,
-    description: &str,
-) -> String {
+fn wait_for_screen(pty: &mut Pty, predicate: impl Fn(&str) -> bool, description: &str) -> String {
     pty.wait_for_screen(predicate, description, Duration::from_secs(4))
         .unwrap_or_else(|error| panic!("{error}"));
     pty.screen_text()
@@ -363,18 +617,36 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     wait_for(&mut pty, "Quick Start");
     pty.write("/setup\r").unwrap();
     let hub = wait_for(&mut pty, "Setup Checklist");
-    assert!(hub.contains("mock (connected)"), "hub shows provider status: {hub:?}");
+    assert!(
+        hub.contains("mock (connected)"),
+        "hub shows provider status: {hub:?}"
+    );
     assert!(hub.contains("mock/m1"), "hub shows model status: {hub:?}");
-    assert!(hub.contains("Start chatting"), "hub shows start action: {hub:?}");
+    assert!(
+        hub.contains("Start chatting"),
+        "hub shows start action: {hub:?}"
+    );
 
     pty.write("\r").unwrap();
     let provider = wait_for(&mut pty, "Connect a provider");
-    assert!(provider.contains("Sign in to an installed provider"), "Enter opens provider sub-page: {provider:?}");
-    assert!(provider.contains("ctrl+s"), "provider sub-page shows scope action: {provider:?}");
-    assert!(!provider.contains("tab buttons"), "provider sub-page no longer uses nav-button hints: {provider:?}");
+    assert!(
+        provider.contains("Sign in to an installed provider"),
+        "Enter opens provider sub-page: {provider:?}"
+    );
+    assert!(
+        provider.contains("ctrl+s"),
+        "provider sub-page shows scope action: {provider:?}"
+    );
+    assert!(
+        !provider.contains("tab buttons"),
+        "provider sub-page no longer uses nav-button hints: {provider:?}"
+    );
     pty.write("\x1b").unwrap();
     let hub = wait_for(&mut pty, "Setup Checklist");
-    assert!(hub.contains("1. Provider"), "Esc returns to checklist hub: {hub:?}");
+    assert!(
+        hub.contains("1. Provider"),
+        "Esc returns to checklist hub: {hub:?}"
+    );
 
     pty.write("\x1b[B\r").unwrap();
     wait_for(&mut pty, "Choose your primary model");
@@ -383,43 +655,79 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
         |screen| screen.contains("Choose your primary model") && screen.contains("m1"),
         "model sub-page catalog",
     );
-    assert!(model.contains("m1"), "model sub-page renders catalog: {model:?}");
+    assert!(
+        model.contains("m1"),
+        "model sub-page renders catalog: {model:?}"
+    );
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Setup Checklist");
 
     pty.write("\x1b[B\r").unwrap();
     let permissions = wait_for(&mut pty, "Review permission mode");
-    assert!(permissions.contains("manual"), "permission choices render: {permissions:?}");
-    assert!(permissions.contains("tab steps"), "permission step advertises Tab step switching: {permissions:?}");
+    assert!(
+        permissions.contains("manual"),
+        "permission choices render: {permissions:?}"
+    );
+    assert!(
+        permissions.contains("tab steps"),
+        "permission step advertises Tab step switching: {permissions:?}"
+    );
     pty.write("\x1b[B").unwrap();
     pty.write("\x1b").unwrap();
     let cancelled = wait_for(&mut pty, "Setup Checklist");
-    assert!(!cancelled.contains("Saved: permission mode updated"), "Esc cancels the permission selection without saving: {cancelled:?}");
+    assert!(
+        !cancelled.contains("Saved: permission mode updated"),
+        "Esc cancels the permission selection without saving: {cancelled:?}"
+    );
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Review permission mode");
     pty.write("\r").unwrap();
     let hub = wait_for(&mut pty, "Saved: permission mode updated");
-    assert!(hub.contains("Setup Checklist"), "saving permissions returns to hub: {hub:?}");
+    assert!(
+        hub.contains("Setup Checklist"),
+        "saving permissions returns to hub: {hub:?}"
+    );
 
     pty.write("\x1b[B\r").unwrap();
     let editing = wait_for(&mut pty, "Choose file editing mode");
-    assert!(editing.contains("exact"), "editing choices render: {editing:?}");
+    assert!(
+        editing.contains("exact"),
+        "editing choices render: {editing:?}"
+    );
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Setup Checklist");
 
     pty.write("\x1b[B\r").unwrap();
     let subagents = wait_for(&mut pty, "Configure subagents");
-    assert!(subagents.contains("General subagent"), "subagent choices render: {subagents:?}");
-    assert!(!subagents.contains("external ACP"), "subagent page omits external-agent creation: {subagents:?}");
+    assert!(
+        subagents.contains("General subagent"),
+        "subagent choices render: {subagents:?}"
+    );
+    assert!(
+        !subagents.contains("external ACP"),
+        "subagent page omits external-agent creation: {subagents:?}"
+    );
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Setup Checklist");
 
     pty.write("\x1b[B\r").unwrap();
     let extensions = wait_for(&mut pty, "Add your own extension");
-    assert!(extensions.contains("Custom LLM Provider"), "extension menu offers custom providers: {extensions:?}");
-    assert!(extensions.contains("Starter Lua Extension"), "extension menu offers starter scaffolds: {extensions:?}");
-    assert!(extensions.contains("Install existing extension"), "extension menu offers installs: {extensions:?}");
-    assert!(extensions.contains("Build with lh"), "extension menu offers AI authoring: {extensions:?}");
+    assert!(
+        extensions.contains("Custom LLM Provider"),
+        "extension menu offers custom providers: {extensions:?}"
+    );
+    assert!(
+        extensions.contains("Starter Lua Extension"),
+        "extension menu offers starter scaffolds: {extensions:?}"
+    );
+    assert!(
+        extensions.contains("Install existing extension"),
+        "extension menu offers installs: {extensions:?}"
+    );
+    assert!(
+        extensions.contains("Build with lh"),
+        "extension menu offers AI authoring: {extensions:?}"
+    );
     pty.write("\t").unwrap();
     pty.read_for(Duration::from_millis(120));
     let after_tab = pty.screen_text();
@@ -430,7 +738,6 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Setup Checklist");
 }
-
 
 #[test]
 fn setup_extension_hub_creates_starter_lua_extension_from_form() {
@@ -448,20 +755,39 @@ fn setup_extension_hub_creates_starter_lua_extension_from_form() {
     pty.write("\x1b[B").unwrap();
     pty.write("\r").unwrap();
     let form = wait_for(&mut pty, "Create Starter Lua Extension");
-    assert!(form.contains("↑↓"), "form advertises vertical field movement: {form:?}");
-    assert!(!form.contains("ctrl+enter"), "form does not advertise Ctrl+Enter: {form:?}");
+    assert!(
+        form.contains("↑↓"),
+        "form advertises vertical field movement: {form:?}"
+    );
+    assert!(
+        !form.contains("ctrl+enter"),
+        "form does not advertise Ctrl+Enter: {form:?}"
+    );
     pty.write("pty_tool").unwrap();
     for _ in 0..6 {
         pty.write("\t").unwrap();
     }
     pty.write("\r").unwrap();
     let screen = wait_for(&mut pty, "extension pty_tool ready");
-    assert!(screen.contains("Add your own extension"), "successful creation returns to the extension menu: {screen:?}");
-    let manifest = fixture.home.join(".local/share/lh/extensions/pty_tool/extension.toml");
-    assert!(manifest.is_file(), "starter manifest exists at {manifest:?}");
+    assert!(
+        screen.contains("Add your own extension"),
+        "successful creation returns to the extension menu: {screen:?}"
+    );
+    let manifest = fixture
+        .home
+        .join(".local/share/lh/extensions/pty_tool/extension.toml");
+    assert!(
+        manifest.is_file(),
+        "starter manifest exists at {manifest:?}"
+    );
     let text = std::fs::read_to_string(manifest).unwrap();
     assert!(text.contains("name = \"pty_tool\""));
-    assert!(fixture.home.join(".local/share/lh/extensions/pty_tool/main.lua").is_file());
+    assert!(
+        fixture
+            .home
+            .join(".local/share/lh/extensions/pty_tool/main.lua")
+            .is_file()
+    );
 }
 
 #[test]
@@ -488,7 +814,10 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
         output.contains("/resume(/session)"),
         "help shows resume alias: {output:?}"
     );
-    assert!(output.contains("/skills"), "help shows skills command: {output:?}");
+    assert!(
+        output.contains("/skills"),
+        "help shows skills command: {output:?}"
+    );
     assert!(
         output.contains("Clickanycommandtoprefillthecomposer"),
         "help explains click-to-prefill at the top: {output:?}"
@@ -504,9 +833,11 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     pty.read_for(Duration::from_millis(180));
     pty.write("z").unwrap();
     let output = wait_for_visible(&mut pty, "z");
-    assert!(output.contains('z'), "composer accepts input after Esc: {output:?}");
+    assert!(
+        output.contains('z'),
+        "composer accepts input after Esc: {output:?}"
+    );
 }
-
 
 #[test]
 fn research_warns_when_no_web_tools_are_installed() {
@@ -534,11 +865,17 @@ fn btw_enter_does_not_close_the_answer_overlay() {
     wait_for(&mut pty, "Quick Start");
     pty.write("/btw hello\r").unwrap();
     let overlay = wait_for(&mut pty, "Answer ·");
-    assert!(overlay.contains("Answer ·"), "btw answer overlay opens: {overlay:?}");
+    assert!(
+        overlay.contains("Answer ·"),
+        "btw answer overlay opens: {overlay:?}"
+    );
     pty.write("\r").unwrap();
     pty.read_for(Duration::from_millis(300));
     let still_open = pty.screen_text();
-    assert!(still_open.contains("Answer ·"), "enter does not close btw: {still_open:?}");
+    assert!(
+        still_open.contains("Answer ·"),
+        "enter does not close btw: {still_open:?}"
+    );
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Quick Start");
 }
@@ -561,14 +898,19 @@ fn resume_rows_show_relative_time_message_count_and_open_badge() {
         "resume row metadata and open badge",
     );
     let compact = visible(&screen);
-    assert!(compact.contains("msgs"), "resume shows message counts: {screen:?}");
-    assert!(compact.contains("open"), "resume marks the already-open session: {screen:?}");
+    assert!(
+        compact.contains("msgs"),
+        "resume shows message counts: {screen:?}"
+    );
+    assert!(
+        compact.contains("open"),
+        "resume marks the already-open session: {screen:?}"
+    );
     assert!(
         compact.contains("now") || compact.contains("mago") || compact.contains("hago"),
         "resume shows a relative age: {screen:?}"
     );
 }
-
 
 #[test]
 fn login_no_auth_provider_shows_ready_next_step() {
@@ -578,7 +920,11 @@ fn login_no_auth_provider_shows_ready_next_step() {
     wait_for(&mut pty, "Quick Start");
     pty.write("/login\r").unwrap();
     let provider = wait_for(&mut pty, "mock");
-    assert_eq!(provider.matches("● active").count(), 1, "login has one active input panel: {provider:?}");
+    assert_eq!(
+        provider.matches("● active").count(),
+        1,
+        "login has one active input panel: {provider:?}"
+    );
     pty.write("\r").unwrap();
     let message = wait_for(&mut pty, "ready to use");
     assert!(
@@ -635,12 +981,21 @@ fn export_writes_markdown_transcript_file() {
         if let Some(path) = found {
             break path;
         }
-        assert!(std::time::Instant::now() < deadline, "export creates a Markdown transcript file");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "export creates a Markdown transcript file"
+        );
         pty.read_for(Duration::from_millis(30));
     };
     let markdown = std::fs::read_to_string(exported).expect("read exported transcript");
-    assert!(markdown.starts_with("# lh transcript"), "export writes a Markdown transcript: {markdown:?}");
-    assert!(markdown.contains("hello export"), "export includes the user message: {markdown:?}");
+    assert!(
+        markdown.starts_with("# lh transcript"),
+        "export writes a Markdown transcript: {markdown:?}"
+    );
+    assert!(
+        markdown.contains("hello export"),
+        "export includes the user message: {markdown:?}"
+    );
     assert!(
         markdown.contains("/export-skill export arguments"),
         "export keeps the compact skill invocation: {markdown:?}"
@@ -661,7 +1016,10 @@ fn double_esc_on_empty_composer_and_cli_resume_work() {
     let mut pty = Pty::spawn(
         binary(),
         &["resume", "--last"],
-        &[("HOME", fixture.home.to_str().unwrap()), ("TERM", "xterm-256color")],
+        &[
+            ("HOME", fixture.home.to_str().unwrap()),
+            ("TERM", "xterm-256color"),
+        ],
         &fixture.root,
     )
     .unwrap();
@@ -694,12 +1052,21 @@ fn typing_reaches_the_composer() {
     dismiss_setup(&mut pty);
     pty.write("hello world").unwrap();
     let output = wait_for_visible(&mut pty, "hello");
-    assert!(output.contains("helloworld"), "typed text echoes: {output:?}");
+    assert!(
+        output.contains("helloworld"),
+        "typed text echoes: {output:?}"
+    );
     pty.write("\x15").unwrap();
     pty.write("/").unwrap();
     let menu = wait_for(&mut pty, "tab complete");
-    assert!(menu.contains("search and select the session model"), "command menu shows descriptions: {menu:?}");
-    assert!(menu.contains("enter run"), "command menu shows action hints: {menu:?}");
+    assert!(
+        menu.contains("search and select the session model"),
+        "command menu shows descriptions: {menu:?}"
+    );
+    assert!(
+        menu.contains("enter run"),
+        "command menu shows action hints: {menu:?}"
+    );
 }
 
 #[test]
@@ -762,19 +1129,34 @@ fn config_opens_through_completion_and_routes_to_subagents() {
         |screen| screen.contains("Commands") && screen.contains("/config"),
         "slash completion popup to show /config",
     );
-    assert!(popup.contains("Commands"), "slash completion popup renders: {popup:?}");
+    assert!(
+        popup.contains("Commands"),
+        "slash completion popup renders: {popup:?}"
+    );
     pty.write("\t").unwrap();
     pty.read_for(Duration::from_millis(180));
     pty.write("\r").unwrap();
     let hub = wait_for(&mut pty, "Model + effort cascade");
-    assert!(hub.contains('╭'), "config panels use rounded borders: {hub:?}");
+    assert!(
+        hub.contains('╭'),
+        "config panels use rounded borders: {hub:?}"
+    );
     assert!(hub.contains("Config"), "config hub is rendered: {hub:?}");
-    assert!(hub.contains("tab sections"), "config advertises Tab section switching: {hub:?}");
-    assert!(hub.contains("↑↓ move"), "config advertises arrow row movement: {hub:?}");
+    assert!(
+        hub.contains("tab sections"),
+        "config advertises Tab section switching: {hub:?}"
+    );
+    assert!(
+        hub.contains("↑↓ move"),
+        "config advertises arrow row movement: {hub:?}"
+    );
 
     pty.write("\t").unwrap();
     let approvals = wait_for(&mut pty, "Permission mode");
-    assert!(approvals.contains("Approvals"), "Tab opens the next config section: {approvals:?}");
+    assert!(
+        approvals.contains("Approvals"),
+        "Tab opens the next config section: {approvals:?}"
+    );
     pty.write("\x1b").unwrap();
     let hub = wait_for(&mut pty, "Permission mode, saved grants, trust");
     assert!(
@@ -784,21 +1166,41 @@ fn config_opens_through_completion_and_routes_to_subagents() {
 
     pty.write("\x1b[A\r").unwrap();
     let models = wait_for(&mut pty, "Model & Effort Cascade");
-    assert!(models.contains("Primary"), "models page renders primary slot: {models:?}");
-    assert!(!models.contains("type to filter"), "config has no filter bar: {models:?}");
-    assert!(!models.contains("Connect a provider"), "models page has no connect-provider control: {models:?}");
-    assert!(!models.contains("Edit apply"), "exact editing hides edit-apply slot: {models:?}");
+    assert!(
+        models.contains("Primary"),
+        "models page renders primary slot: {models:?}"
+    );
+    assert!(
+        !models.contains("type to filter"),
+        "config has no filter bar: {models:?}"
+    );
+    assert!(
+        !models.contains("Connect a provider"),
+        "models page has no connect-provider control: {models:?}"
+    );
+    assert!(
+        !models.contains("Edit apply"),
+        "exact editing hides edit-apply slot: {models:?}"
+    );
 
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Model + effort cascade");
     pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
     let subagents = wait_for(&mut pty, "General subagent");
     let compact = visible(&subagents);
-    assert!(subagents.contains("General subagent"), "subagents page renders general row: {subagents:?}");
-    assert!(compact.contains("✓on"), "general subagent defaults on: {subagents:?}");
-    assert!(compact.contains("Subagents"), "subagents page is rendered: {subagents:?}");
+    assert!(
+        subagents.contains("General subagent"),
+        "subagents page renders general row: {subagents:?}"
+    );
+    assert!(
+        compact.contains("✓on"),
+        "general subagent defaults on: {subagents:?}"
+    );
+    assert!(
+        compact.contains("Subagents"),
+        "subagents page is rendered: {subagents:?}"
+    );
 }
-
 
 #[test]
 fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
@@ -816,18 +1218,40 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
     pty.read_for(Duration::from_millis(120));
     pty.write("\r").unwrap();
     let initial = wait_for(&mut pty, "Model & Effort Cascade");
-    assert_eq!(initial.matches("● active").count(), 1, "exactly one config pane is active: {initial:?}");
-    assert!(initial.contains("tab sections"), "config advertises Tab sections: {initial:?}");
-    assert!(initial.contains("←→ pane/value"), "split config advertises pane arrows: {initial:?}");
-    assert!(!initial.contains("tab categories"), "Tab no longer means pane focus: {initial:?}");
+    assert_eq!(
+        initial.matches("● active").count(),
+        1,
+        "exactly one config pane is active: {initial:?}"
+    );
+    assert!(
+        initial.contains("tab sections"),
+        "config advertises Tab sections: {initial:?}"
+    );
+    assert!(
+        initial.contains("←→ pane/value"),
+        "split config advertises pane arrows: {initial:?}"
+    );
+    assert!(
+        !initial.contains("tab categories"),
+        "Tab no longer means pane focus: {initial:?}"
+    );
     let (initial_active_x, _) = text_position(&initial, "● active").unwrap();
-    assert!(initial_active_x > 24, "wide config opens directly in the models body pane: {initial:?}");
+    assert!(
+        initial_active_x > 24,
+        "wide config opens directly in the models body pane: {initial:?}"
+    );
 
     pty.write("\t").unwrap();
     let approvals = wait_for(&mut pty, "Permission mode");
-    assert!(approvals.contains("Approvals"), "Tab switches to the next top-level config section: {approvals:?}");
+    assert!(
+        approvals.contains("Approvals"),
+        "Tab switches to the next top-level config section: {approvals:?}"
+    );
     let (tab_active_x, _) = text_position(&approvals, "● active").unwrap();
-    assert!(tab_active_x > 24, "Tab preserves body focus instead of switching panes: {approvals:?}");
+    assert!(
+        tab_active_x > 24,
+        "Tab preserves body focus instead of switching panes: {approvals:?}"
+    );
 
     pty.write("\x1b[D").unwrap();
     let rail_before_backtab = wait_for_screen(
@@ -835,14 +1259,26 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
         |screen| text_position(screen, "● active").is_some_and(|(x, _)| x < 24),
         "left arrow to focus the config rail",
     );
-    assert!(rail_before_backtab.contains("Permission mode"), "Left moves to the rail without changing sections: {rail_before_backtab:?}");
-    assert!(rail_before_backtab.contains("enter open"), "rail focus advertises opening the body instead of editing a body row: {rail_before_backtab:?}");
+    assert!(
+        rail_before_backtab.contains("Permission mode"),
+        "Left moves to the rail without changing sections: {rail_before_backtab:?}"
+    );
+    assert!(
+        rail_before_backtab.contains("enter open"),
+        "rail focus advertises opening the body instead of editing a body row: {rail_before_backtab:?}"
+    );
 
     pty.write("\x1b[Z").unwrap();
     let models = wait_for(&mut pty, "Model & Effort Cascade");
-    assert!(models.contains("Primary"), "Shift+Tab switches back to the previous config section: {models:?}");
+    assert!(
+        models.contains("Primary"),
+        "Shift+Tab switches back to the previous config section: {models:?}"
+    );
     let (backtab_active_x, _) = text_position(&models, "● active").unwrap();
-    assert!(backtab_active_x < 24, "Shift+Tab preserves rail focus instead of switching panes: {models:?}");
+    assert!(
+        backtab_active_x < 24,
+        "Shift+Tab preserves rail focus instead of switching panes: {models:?}"
+    );
 
     pty.write("\x1b[C").unwrap();
     let body_focus = wait_for_screen(
@@ -850,8 +1286,14 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
         |screen| text_position(screen, "● active").is_some_and(|(x, _)| x > 24),
         "right arrow to focus the config body",
     );
-    assert!(body_focus.contains("Model & Effort Cascade"), "Right enters the body without changing sections: {body_focus:?}");
-    assert!(body_focus.contains("enter change"), "body focus advertises the selected row action: {body_focus:?}");
+    assert!(
+        body_focus.contains("Model & Effort Cascade"),
+        "Right enters the body without changing sections: {body_focus:?}"
+    );
+    assert!(
+        body_focus.contains("enter change"),
+        "body focus advertises the selected row action: {body_focus:?}"
+    );
 
     pty.write("\x1b[D").unwrap();
     let rail_focus = wait_for_screen(
@@ -859,26 +1301,44 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
         |screen| text_position(screen, "● active").is_some_and(|(x, _)| x < 24),
         "left arrow to focus the config rail",
     );
-    assert!(rail_focus.contains("Model & Effort Cascade"), "Left returns to the rail without changing sections: {rail_focus:?}");
+    assert!(
+        rail_focus.contains("Model & Effort Cascade"),
+        "Left returns to the rail without changing sections: {rail_focus:?}"
+    );
 
     for _ in 0..6 {
         pty.write("\t").unwrap();
     }
     let extension_preview = wait_for(&mut pty, "Extensions");
-    assert!(extension_preview.contains("Extensions"), "repeated Tab cycles to the extensions section: {extension_preview:?}");
+    assert!(
+        extension_preview.contains("Extensions"),
+        "repeated Tab cycles to the extensions section: {extension_preview:?}"
+    );
     pty.write("\x1b[C").unwrap();
     let extensions = wait_for(&mut pty, "Reload extensions");
-    assert!(extensions.contains("Add your own extension"), "extensions page exposes creation: {extensions:?}");
-    assert!(extensions.contains("↻ Reload extensions"), "extensions page exposes reload: {extensions:?}");
-    assert_eq!(extensions.matches("● active").count(), 1, "extensions focus exactly one body pane: {extensions:?}");
+    assert!(
+        extensions.contains("Add your own extension"),
+        "extensions page exposes creation: {extensions:?}"
+    );
+    assert!(
+        extensions.contains("↻ Reload extensions"),
+        "extensions page exposes reload: {extensions:?}"
+    );
+    assert_eq!(
+        extensions.matches("● active").count(),
+        1,
+        "extensions focus exactly one body pane: {extensions:?}"
+    );
     let (extensions_active_x, _) = text_position(&extensions, "● active").unwrap();
-    assert!(extensions_active_x > 24, "Right focuses the extensions body pane: {extensions:?}");
+    assert!(
+        extensions_active_x > 24,
+        "Right focuses the extensions body pane: {extensions:?}"
+    );
 }
 
 #[test]
 fn skills_catalog_prefill_completion_and_file_completion_work() {
     let fixture = Fixture::new("skills-completion");
-    fixture.configured_mock();
     let skill_dir = fixture.root.join(".agents/skills/round-five-catalog");
     std::fs::create_dir_all(&skill_dir).unwrap();
     std::fs::write(
@@ -889,7 +1349,13 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
     std::fs::write(fixture.root.join(".gitignore"), "tmp/\n").unwrap();
     let tmp_dir = fixture.root.join("tmp");
     std::fs::create_dir_all(&tmp_dir).unwrap();
-    std::fs::write(tmp_dir.join(".round-five-ignore-target.txt"), "ignored\n").unwrap();
+    std::fs::write(
+        tmp_dir.join(".round-five-ignore-target.txt"),
+        "FILE_CONTENT_SENTINEL_9431\n",
+    )
+    .unwrap();
+    let server = MockChatServer::start(vec!["FILE_REFERENCE_REPLY"]);
+    fixture.configured_mock_server(&server.base_url());
 
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
@@ -899,9 +1365,18 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
         |screen| screen.contains(".agents/skills/round-five-catalog/SKILL.md"),
         "skills overlay to show project skill path",
     );
-    assert!(skills.contains("A catalog fixture"), "skills row shows description: {skills:?}");
-    assert!(skills.contains("move"), "skills action bar explains row movement: {skills:?}");
-    assert!(skills.contains(".agents/skills/round-five-catalog/SKILL.md"), "skills row shows project path: {skills:?}");
+    assert!(
+        skills.contains("A catalog fixture"),
+        "skills row shows description: {skills:?}"
+    );
+    assert!(
+        skills.contains("move"),
+        "skills action bar explains row movement: {skills:?}"
+    );
+    assert!(
+        skills.contains(".agents/skills/round-five-catalog/SKILL.md"),
+        "skills row shows project path: {skills:?}"
+    );
 
     pty.write("\r").unwrap();
     let prefilled = wait_for_screen(
@@ -909,9 +1384,18 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
         |screen| screen.contains("Quick Start") && screen.contains("/round-five-catalog"),
         "skills prefill to return to workspace",
     );
-    assert!(prefilled.contains("Quick Start"), "Enter returns to workspace instead of invoking: {prefilled:?}");
-    assert!(prefilled.contains("/round-five-catalog"), "Enter prefills skill invocation: {prefilled:?}");
-    assert!(!prefilled.contains("Skill catalog fixture instructions"), "prefill does not invoke skill: {prefilled:?}");
+    assert!(
+        prefilled.contains("Quick Start"),
+        "Enter returns to workspace instead of invoking: {prefilled:?}"
+    );
+    assert!(
+        prefilled.contains("/round-five-catalog"),
+        "Enter prefills skill invocation: {prefilled:?}"
+    );
+    assert!(
+        !prefilled.contains("Skill catalog fixture instructions"),
+        "prefill does not invoke skill: {prefilled:?}"
+    );
 
     clear_composer(&mut pty);
     pty.write("/round-five-cat").unwrap();
@@ -920,15 +1404,24 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
         |screen| screen.contains("Commands") && screen.contains("/round-five-catalog"),
         "slash popup to show skill completion",
     );
-    assert!(completion.contains("Commands"), "slash popup shows skill completion: {completion:?}");
+    assert!(
+        completion.contains("Commands"),
+        "slash popup shows skill completion: {completion:?}"
+    );
     pty.write("\t").unwrap();
     let inserted = wait_for_screen(
         &mut pty,
         |screen| !screen.contains("Commands") && screen.contains("/round-five-catalog"),
         "Tab to accept skill completion and close popup",
     );
-    assert!(inserted.contains("/round-five-catalog"), "Tab inserts the completed skill: {inserted:?}");
-    assert!(!inserted.contains("Commands"), "slash completion popup closes after Tab: {inserted:?}");
+    assert!(
+        inserted.contains("/round-five-catalog"),
+        "Tab inserts the completed skill: {inserted:?}"
+    );
+    assert!(
+        !inserted.contains("Commands"),
+        "slash completion popup closes after Tab: {inserted:?}"
+    );
 
     clear_composer(&mut pty);
     pty.write("@tmp/.round-five-ignore-tar").unwrap();
@@ -937,7 +1430,10 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
         |screen| screen.contains("Files") && screen.contains("tmp/.round-five-ignore-target.txt"),
         "file popup to show ignored hidden file",
     );
-    assert!(file_popup.contains("Files"), "hidden ignored file appears in file completion: {file_popup:?}");
+    assert!(
+        file_popup.contains("Files"),
+        "hidden ignored file appears in file completion: {file_popup:?}"
+    );
     pty.write("\t").unwrap();
     pty.read_for(Duration::from_millis(250));
     pty.write("x").unwrap();
@@ -946,8 +1442,64 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
         |screen| !screen.contains("Files") && screen.contains("tmp/.round-five-ignore-target.txt"),
         "Tab to accept ignored hidden file and close popup",
     );
-    assert!(!accepted.contains("Files"), "file completion popup closes after Tab: {accepted:?}");
-    assert!(accepted.contains("tmp/.round-five-ignore-target.txt"), "Tab accepts the ignored hidden file path: {accepted:?}");
+    assert!(
+        !accepted.contains("Files"),
+        "file completion popup closes after Tab: {accepted:?}"
+    );
+    assert!(
+        accepted.contains("@tmp/.round-five-ignore-target.txt"),
+        "Tab accepts the ignored hidden file citation with its leading @: {accepted:?}"
+    );
+
+    pty.write("\x7f\x7f").unwrap();
+    let reopened = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Files") && screen.contains("tmp/.round-five-ignore-target.txt"),
+        "backspacing into the accepted citation to reopen file completion",
+    );
+    assert!(
+        reopened.contains("Files"),
+        "backspacing into the citation reopens file completion: {reopened:?}"
+    );
+    pty.write("\t").unwrap();
+    pty.read_for(Duration::from_millis(250));
+    let reaccepted = wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("Files") && screen.contains("@tmp/.round-five-ignore-target.txt"),
+        "accepting the reopened file completion",
+    );
+    assert_eq!(
+        reaccepted
+            .matches("@tmp/.round-five-ignore-target.txt")
+            .count(),
+        1,
+        "re-completion keeps exactly one leading @: {reaccepted:?}"
+    );
+    assert!(
+        !reaccepted.contains("@@tmp/.round-five-ignore-target.txt"),
+        "re-completion does not produce @@: {reaccepted:?}"
+    );
+
+    pty.write("\r").unwrap();
+    let replied = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("FILE_REFERENCE_REPLY"),
+        "mock reply for file citation prompt",
+    );
+    assert!(
+        replied.contains("FILE_REFERENCE_REPLY"),
+        "file citation prompt completes: {replied:?}"
+    );
+    let requests = server.recorded_requests();
+    assert_eq!(requests.len(), 1, "recorded requests: {requests:?}");
+    assert!(
+        requests[0].contains("@tmp/.round-five-ignore-target.txt"),
+        "model request keeps the literal citation: {requests:?}"
+    );
+    assert!(
+        !requests[0].contains("FILE_CONTENT_SENTINEL_9431"),
+        "model request does not expand file contents: {requests:?}"
+    );
 }
 
 #[test]
@@ -960,8 +1512,14 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
     wait_for(&mut pty, "type to filter");
     pty.write("\r").unwrap();
     let effort = wait_for(&mut pty, "step 2 of 2");
-    assert!(effort.contains("←→"), "effort stage advertises horizontal stepping: {effort:?}");
-    assert!(!effort.contains("←→/↑↓"), "effort footer does not advertise vertical stepping: {effort:?}");
+    assert!(
+        effort.contains("←→"),
+        "effort stage advertises horizontal stepping: {effort:?}"
+    );
+    assert!(
+        !effort.contains("←→/↑↓"),
+        "effort footer does not advertise vertical stepping: {effort:?}"
+    );
 
     pty.write("\x1b[B\r").unwrap();
     wait_for_screen(
@@ -973,7 +1531,10 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
     pty.kill();
     drop(pty);
     let after_down = fixture.project_config_value("thinking").unwrap_or_default();
-    assert_eq!(after_down, "0", "Down does not step the horizontal effort slider");
+    assert_eq!(
+        after_down, "0",
+        "Down does not step the horizontal effort slider"
+    );
 
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
@@ -1009,7 +1570,11 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     let fixture = Fixture::new("model-mouse-scroll");
     fixture.configured_mock_with_model_count(30);
     let mut pty = fixture.spawn();
-    let startup = wait_for_screen(&mut pty, |screen| screen.contains("Quick Start") || screen.contains("Setup Checklist"), "workspace or setup");
+    let startup = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Quick Start") || screen.contains("Setup Checklist"),
+        "workspace or setup",
+    );
     if startup.contains("Setup Checklist") {
         pty.write("\x1b").unwrap();
         wait_for(&mut pty, "Quick Start");
@@ -1018,41 +1583,86 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
     wait_for(&mut pty, "Setup Checklist");
     pty.write("\x1b[B\r").unwrap();
     let setup_model = wait_for(&mut pty, "showing 1-");
-    assert!(setup_model.contains("Choose your primary model"), "setup model page renders its catalog: {setup_model:?}");
-    let setup_m1 = line_containing(&setup_model, "m1").unwrap_or_else(|| panic!("setup m1 row visible: {setup_model:?}"));
-    assert!(setup_m1.contains('▶'), "setup m1 initially holds the selection gutter: {setup_model:?}");
+    assert!(
+        setup_model.contains("Choose your primary model"),
+        "setup model page renders its catalog: {setup_model:?}"
+    );
+    let setup_m1 = line_containing(&setup_model, "m1")
+        .unwrap_or_else(|| panic!("setup m1 row visible: {setup_model:?}"));
+    assert!(
+        setup_m1.contains('▶'),
+        "setup m1 initially holds the selection gutter: {setup_model:?}"
+    );
     let (setup_m1_x, setup_m1_y) = text_position(&setup_model, "m1").unwrap();
     mouse_wheel_down(&mut pty, setup_m1_x, setup_m1_y);
     let setup_scrolled = wait_for(&mut pty, "showing 4-");
-    assert!(!line_containing(&setup_scrolled, "m4").is_some_and(|line| line.contains('▶')), "setup model wheel scroll does not move selection to m4: {setup_scrolled:?}");
+    assert!(
+        !line_containing(&setup_scrolled, "m4").is_some_and(|line| line.contains('▶')),
+        "setup model wheel scroll does not move selection to m4: {setup_scrolled:?}"
+    );
     pty.write("\x1b").unwrap();
     pty.read_for(Duration::from_millis(120));
     pty.write("\x1b").unwrap();
     let setup_closed = wait_for(&mut pty, "Quick Start");
-    assert!(!setup_closed.contains("Choose your primary model"), "Esc leaves setup before the dock check: {setup_closed:?}");
+    assert!(
+        !setup_closed.contains("Choose your primary model"),
+        "Esc leaves setup before the dock check: {setup_closed:?}"
+    );
 
     pty.write("/model\r").unwrap();
     let initial = wait_for(&mut pty, "showing 1-");
-    let initial_m1 = line_containing(&initial, "m1").unwrap_or_else(|| panic!("m1 row visible: {initial:?}"));
-    assert!(initial_m1.contains('▶'), "m1 initially holds the selection gutter: {initial:?}");
-    assert!(initial_m1.contains('✓'), "m1 initially holds the active marker: {initial:?}");
-    assert!(status_line(&initial).contains("m1"), "boot status line shows m1: {initial:?}");
-    assert!(initial.contains("↑↓ move"), "model picker keeps a minimal row-movement footer: {initial:?}");
-    assert!(initial.contains("esc cancel"), "model footer advertises cancel: {initial:?}");
+    let initial_m1 =
+        line_containing(&initial, "m1").unwrap_or_else(|| panic!("m1 row visible: {initial:?}"));
+    assert!(
+        initial_m1.contains('▶'),
+        "m1 initially holds the selection gutter: {initial:?}"
+    );
+    assert!(
+        initial_m1.contains('✓'),
+        "m1 initially holds the active marker: {initial:?}"
+    );
+    assert!(
+        status_line(&initial).contains("m1"),
+        "boot status line shows m1: {initial:?}"
+    );
+    assert!(
+        initial.contains("↑↓ move"),
+        "model picker keeps a minimal row-movement footer: {initial:?}"
+    );
+    assert!(
+        initial.contains("esc cancel"),
+        "model footer advertises cancel: {initial:?}"
+    );
     pty.write("\t").unwrap();
     pty.read_for(Duration::from_millis(120));
     let after_tab = pty.screen_text();
-    assert!(line_containing(&after_tab, "m1").is_some_and(|line| line.contains('▶')), "Tab does not move the model list selection: {after_tab:?}");
-    assert!(after_tab.contains("type to filter"), "Tab leaves the model picker open: {after_tab:?}");
+    assert!(
+        line_containing(&after_tab, "m1").is_some_and(|line| line.contains('▶')),
+        "Tab does not move the model list selection: {after_tab:?}"
+    );
+    assert!(
+        after_tab.contains("type to filter"),
+        "Tab leaves the model picker open: {after_tab:?}"
+    );
     let (m1_x, m1_y) = text_position(&initial, "m1").unwrap();
 
     mouse_wheel_down(&mut pty, m1_x, m1_y);
     let scrolled = wait_for(&mut pty, "showing 4-");
-    assert!(scrolled.contains("m4"), "wheel scrolls the list range without keyboard selection movement: {scrolled:?}");
-    assert!(!line_containing(&scrolled, "m4").is_some_and(|line| line.contains('▶')), "wheel alone does not move the selection gutter to m4: {scrolled:?}");
+    assert!(
+        scrolled.contains("m4"),
+        "wheel scrolls the list range without keyboard selection movement: {scrolled:?}"
+    );
+    assert!(
+        !line_containing(&scrolled, "m4").is_some_and(|line| line.contains('▶')),
+        "wheel alone does not move the selection gutter to m4: {scrolled:?}"
+    );
 
     pty.write("\r").unwrap();
-    wait_for_screen(&mut pty, |screen| !screen.contains("type to filter"), "wheel-only two-step commit to close the model picker");
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("type to filter"),
+        "wheel-only two-step commit to close the model picker",
+    );
     pty.write("/model\r").unwrap();
     let reopened = wait_for_screen(
         &mut pty,
@@ -1062,52 +1672,77 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
         },
         "reopened picker to reload m1 as the selected active model",
     );
-    let reopened_m1 = line_containing(&reopened, "m1").unwrap_or_else(|| panic!("m1 remains in the reopened initial range: {reopened:?}"));
-    assert!(reopened_m1.contains('▶'), "reopened picker keeps the selection gutter on m1: {reopened:?}");
-    assert!(reopened_m1.contains('✓'), "Enter twice after wheel-only scrolling still commits active m1: {reopened:?}");
-    assert!(status_line(&reopened).contains("m1"), "reopened picker keeps status model m1: {reopened:?}");
+    let reopened_m1 = line_containing(&reopened, "m1")
+        .unwrap_or_else(|| panic!("m1 remains in the reopened initial range: {reopened:?}"));
+    assert!(
+        reopened_m1.contains('▶'),
+        "reopened picker keeps the selection gutter on m1: {reopened:?}"
+    );
+    assert!(
+        reopened_m1.contains('✓'),
+        "Enter twice after wheel-only scrolling still commits active m1: {reopened:?}"
+    );
+    assert!(
+        status_line(&reopened).contains("m1"),
+        "reopened picker keeps status model m1: {reopened:?}"
+    );
 
     let (m1_x, m1_y) = text_position(&reopened, "m1").unwrap();
     mouse_wheel_down(&mut pty, m1_x, m1_y);
     let scrolled_again = wait_for(&mut pty, "showing 4-");
-    let (track_x, _) = thumb_position(&scrolled_again).unwrap_or_else(|| panic!("model list scrollbar thumb visible: {scrolled_again:?}"));
-    let (_, bottom_row_y) = text_position(&scrolled_again, "m5").unwrap_or_else(|| panic!("bottom visible model row present: {scrolled_again:?}"));
+    let (track_x, _) = thumb_position(&scrolled_again)
+        .unwrap_or_else(|| panic!("model list scrollbar thumb visible: {scrolled_again:?}"));
+    let (_, bottom_row_y) = text_position(&scrolled_again, "m5")
+        .unwrap_or_else(|| panic!("bottom visible model row present: {scrolled_again:?}"));
     mouse_click(&mut pty, track_x, bottom_row_y);
     let paged = wait_for_screen(
         &mut pty,
         |screen| screen.contains("showing 9-"),
         "track click to page the model list",
     );
-    let (thumb_x, thumb_y) = thumb_position(&paged).unwrap_or_else(|| panic!("thumb remains visible after paging: {paged:?}"));
-    let (_, drag_bottom_y) = text_position(&paged, "m13").unwrap_or_else(|| panic!("bottom visible row present after paging: {paged:?}"));
+    let (thumb_x, thumb_y) = thumb_position(&paged)
+        .unwrap_or_else(|| panic!("thumb remains visible after paging: {paged:?}"));
+    let (_, drag_bottom_y) = text_position(&paged, "m13")
+        .unwrap_or_else(|| panic!("bottom visible row present after paging: {paged:?}"));
     mouse_drag(&mut pty, thumb_x, thumb_y, thumb_x, drag_bottom_y);
     let dragged = wait_for_screen(
         &mut pty,
         |screen| screen.contains("m29"),
         "thumb drag to reach the end of the model list",
     );
-    assert!(dragged.contains("m29"), "dragging the thumb reaches the final model rows: {dragged:?}");
+    assert!(
+        dragged.contains("m29"),
+        "dragging the thumb reaches the final model rows: {dragged:?}"
+    );
 
-    let (m29_x, m29_y) = text_position(&dragged, "m29").unwrap_or_else(|| panic!("m29 visible after thumb drag: {dragged:?}"));
+    let (m29_x, m29_y) = text_position(&dragged, "m29")
+        .unwrap_or_else(|| panic!("m29 visible after thumb drag: {dragged:?}"));
     mouse_click(&mut pty, m29_x, m29_y);
     let clicked = wait_for_screen(
         &mut pty,
         |screen| line_containing(screen, "m29").is_some_and(|line| line.contains('▶')),
         "click to move the selection gutter to m29",
     );
-    assert!(line_containing(&clicked, "m29").is_some_and(|line| line.contains('▶')), "clicking a visible row moves the selection gutter to m29: {clicked:?}");
+    assert!(
+        line_containing(&clicked, "m29").is_some_and(|line| line.contains('▶')),
+        "clicking a visible row moves the selection gutter to m29: {clicked:?}"
+    );
     pty.write("\r").unwrap();
     let committed = wait_for_screen(
         &mut pty,
         |screen| !screen.contains("type to filter") && status_line(screen).contains("m29"),
         "clicked model commit to reach the status line",
     );
-    assert!(status_line(&committed).contains("m29"), "final status line shows the clicked model: {committed:?}");
+    assert!(
+        status_line(&committed).contains("m29"),
+        "final status line shows the clicked model: {committed:?}"
+    );
 }
 
 struct MockChatServer {
     port: u16,
     shutdown: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    recorded: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -1128,8 +1763,13 @@ impl MockChatServer {
         listener.set_nonblocking(true).unwrap();
         let shutdown = Arc::new(AtomicBool::new(false));
         let queue = Arc::new(Mutex::new(
-            replies.into_iter().map(str::to_owned).collect::<VecDeque<_>>(),
+            replies
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<VecDeque<_>>(),
         ));
+        let recorded = Arc::new(Mutex::new(Vec::new()));
+        let recorded_requests = Arc::clone(&recorded);
         let flag = Arc::clone(&shutdown);
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
@@ -1137,6 +1777,7 @@ impl MockChatServer {
                     Ok((mut stream, _)) => {
                         stream.set_nonblocking(false).unwrap();
                         let queue = Arc::clone(&queue);
+                        let recorded_requests = Arc::clone(&recorded_requests);
                         std::thread::spawn(move || {
                             let mut buf = Vec::new();
                             let mut chunk = [0u8; 4096];
@@ -1157,7 +1798,8 @@ impl MockChatServer {
                                                 if let Some((name, val)) = line.split_once(':')
                                                     && name.eq_ignore_ascii_case("content-length")
                                                 {
-                                                    content_length = val.trim().parse().unwrap_or(0);
+                                                    content_length =
+                                                        val.trim().parse().unwrap_or(0);
                                                 }
                                             }
                                         }
@@ -1170,17 +1812,47 @@ impl MockChatServer {
                                     Err(_) => return,
                                 }
                             }
+                            let mut request_body = String::new();
+                            if let Some(end) = header_end {
+                                request_body = String::from_utf8_lossy(
+                                    &buf[end..buf.len().min(end + content_length)],
+                                )
+                                .to_string();
+                                recorded_requests.lock().unwrap().push(request_body.clone());
+                            }
                             let text = queue
                                 .lock()
                                 .unwrap()
                                 .pop_front()
                                 .unwrap_or_else(|| "FALLBACK_REPLY".to_owned());
-                            let sse = format!(
-                                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{text}\"}},\"finish_reason\":null}}]}}\n\ndata: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":120,\"completion_tokens\":15}}}}\n\ndata: [DONE]\n\n"
-                            );
+                            let (content_type, response_body) = if request_body
+                                .contains("\"stream\":true")
+                            {
+                                (
+                                    "text/event-stream",
+                                    format!(
+                                        "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{text}\"}},\"finish_reason\":null}}]}}\n\ndata: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":120,\"completion_tokens\":15}}}}\n\ndata: [DONE]\n\n"
+                                    ),
+                                )
+                            } else {
+                                (
+                                    "application/json",
+                                    serde_json::json!({
+                                        "choices": [{
+                                            "message": { "content": text },
+                                            "finish_reason": "stop"
+                                        }],
+                                        "usage": {
+                                            "prompt_tokens": 120,
+                                            "completion_tokens": 15
+                                        }
+                                    })
+                                    .to_string(),
+                                )
+                            };
                             let response = format!(
-                                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sse}",
-                                sse.len()
+                                "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
+                                response_body.len()
                             );
                             let _ = stream.write_all(response.as_bytes());
                             let _ = stream.flush();
@@ -1196,12 +1868,17 @@ impl MockChatServer {
         Self {
             port,
             shutdown,
+            recorded,
             handle: Some(handle),
         }
     }
 
     fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn recorded_requests(&self) -> Vec<String> {
+        self.recorded.lock().unwrap().clone()
     }
 }
 
@@ -1233,7 +1910,10 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
         },
         "first turn reply and ctx indicator",
     );
-    assert!(after_first.contains("FIRST_PROMPT"), "first prompt rendered: {after_first:?}");
+    assert!(
+        after_first.contains("FIRST_PROMPT"),
+        "first prompt rendered: {after_first:?}"
+    );
 
     pty.write("SECOND_PROMPT\r").unwrap();
     let after_second = wait_for_screen(
@@ -1241,7 +1921,10 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
         |screen| screen.contains("BETA_REPLY") && !status_line(screen).contains("running"),
         "second turn reply",
     );
-    assert!(after_second.contains("SECOND_PROMPT"), "second prompt rendered: {after_second:?}");
+    assert!(
+        after_second.contains("SECOND_PROMPT"),
+        "second prompt rendered: {after_second:?}"
+    );
 
     pty.write("/tree\r").unwrap();
     wait_for_screen(
@@ -1269,9 +1952,18 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
         },
         "transcript to shrink to ALPHA_REPLY after rewind",
     );
-    assert!(rewound.contains("FIRST_PROMPT"), "first prompt stays rendered: {rewound:?}");
-    assert!(!status_line(&rewound).contains("ctx"), "ctx indicator cleared after rewind: {rewound:?}");
-    assert!(!status_line(&rewound).contains("cache"), "cache indicator cleared after rewind: {rewound:?}");
+    assert!(
+        rewound.contains("FIRST_PROMPT"),
+        "first prompt stays rendered: {rewound:?}"
+    );
+    assert!(
+        !status_line(&rewound).contains("ctx"),
+        "ctx indicator cleared after rewind: {rewound:?}"
+    );
+    assert!(
+        !status_line(&rewound).contains("cache"),
+        "cache indicator cleared after rewind: {rewound:?}"
+    );
 
     pty.write("/export\r").unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
@@ -1290,12 +1982,21 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
         if let Some(path) = found {
             break path;
         }
-        assert!(std::time::Instant::now() < deadline, "export creates a Markdown transcript file");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "export creates a Markdown transcript file"
+        );
         pty.read_for(Duration::from_millis(30));
     };
     let markdown = std::fs::read_to_string(exported).expect("read exported transcript");
-    assert!(markdown.contains("FIRST_PROMPT") && markdown.contains("ALPHA_REPLY"), "export contains active branch: {markdown:?}");
-    assert!(!markdown.contains("SECOND_PROMPT") && !markdown.contains("BETA_REPLY"), "export excludes rewound turns: {markdown:?}");
+    assert!(
+        markdown.contains("FIRST_PROMPT") && markdown.contains("ALPHA_REPLY"),
+        "export contains active branch: {markdown:?}"
+    );
+    assert!(
+        !markdown.contains("SECOND_PROMPT") && !markdown.contains("BETA_REPLY"),
+        "export excludes rewound turns: {markdown:?}"
+    );
 
     pty.write("/tree\r").unwrap();
     wait_for_screen(
@@ -1320,8 +2021,243 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
         },
         "minimal local rewind notice when rewound before first message",
     );
-    assert!(!at_start.contains("Quick Start"), "welcome screen is not shown when rewound to start: {at_start:?}");
-    assert!(at_start.contains("FIRST_PROMPT"), "composer is prefilled with FIRST_PROMPT: {at_start:?}");
+    assert!(
+        !at_start.contains("Quick Start"),
+        "welcome screen is not shown when rewound to start: {at_start:?}"
+    );
+    assert!(
+        at_start.contains("FIRST_PROMPT"),
+        "composer is prefilled with FIRST_PROMPT: {at_start:?}"
+    );
+}
+
+#[test]
+fn fork_copies_only_the_active_branch_and_preserves_the_source() {
+    let fixture = Fixture::new("fork-active-branch");
+    let server = MockChatServer::start(vec!["ALPHA_REPLY", "BETA_REPLY", "GAMMA_REPLY"]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    create_branching_conversation(&mut pty);
+
+    let source_id = only_session_id(&fixture.root);
+    let source_before = wait_for_session_snapshot(
+        &fixture.root,
+        &source_id,
+        |snapshot| user_texts(&snapshot.all).len() == 3,
+        "source branch fixture",
+    );
+    std::fs::write(fixture.root.join("fork-watch.txt"), "before fork\n").unwrap();
+    let before_ids = session_ids(&fixture.root);
+
+    pty.write("/fork\r").unwrap();
+    let fork_id = wait_for_new_session_id(&fixture.root, &before_ids);
+    let fork = wait_for_session_snapshot(
+        &fixture.root,
+        &fork_id,
+        |snapshot| user_texts(&snapshot.active).len() == 2,
+        "forked active branch copy",
+    );
+    assert_eq!(
+        user_texts(&fork.active),
+        vec!["FIRST_PROMPT".to_owned(), "GAMMA_PROMPT".to_owned()],
+        "fork copies only the active branch"
+    );
+    assert_eq!(
+        user_texts(&fork.all),
+        vec!["FIRST_PROMPT".to_owned(), "GAMMA_PROMPT".to_owned()],
+        "fork does not copy the inactive sibling branch"
+    );
+    assert!(
+        fork.metadata.parent.is_none(),
+        "fork is a top-level session: {:?}",
+        fork.metadata
+    );
+    assert_eq!(
+        fork.metadata.model, source_before.metadata.model,
+        "fork preserves the session model"
+    );
+
+    let source_after = wait_for_session_snapshot(
+        &fixture.root,
+        &source_id,
+        |snapshot| user_texts(&snapshot.all).len() == 3,
+        "source after fork",
+    );
+    assert_eq!(
+        graph_signature(&source_after.all),
+        graph_signature(&source_before.all),
+        "fork leaves every source branch untouched"
+    );
+    assert_eq!(
+        user_texts(&source_after.active),
+        vec!["FIRST_PROMPT".to_owned(), "GAMMA_PROMPT".to_owned()],
+        "fork leaves the source active leaf unchanged"
+    );
+    assert_eq!(
+        std::fs::read_to_string(fixture.root.join("fork-watch.txt")).unwrap(),
+        "before fork\n",
+        "fork does not rewind or modify workspace files"
+    );
+
+    pty.write("/resume\r").unwrap();
+    let picker = wait_for_screen(
+        &mut pty,
+        |screen| visible(screen).contains("showing1-2of2"),
+        "resume picker listing source and fork",
+    );
+    assert!(
+        visible(&picker).contains("showing1-2of2"),
+        "source and fork are both listed in /resume: {picker:?}"
+    );
+    pty.write("\x1b[B\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("type to filter sessions"),
+        "selecting the second session in /resume",
+    );
+}
+
+#[test]
+fn fork_preserves_compaction_boundaries_and_plan_entries() {
+    let fixture = Fixture::new("fork-compaction-plan");
+    let long_alpha = concat!(
+        "ALPHA_LONG_REPLY ",
+        "alpha context alpha context alpha context alpha context alpha context ",
+        "alpha context alpha context alpha context alpha context alpha context"
+    );
+    let server = MockChatServer::start(vec![
+        long_alpha,
+        "BETA_LONG_REPLY beta context beta context beta context beta context beta context",
+        "COMPACTED_SUMMARY",
+        "FOLLOWUP_AFTER_FORK_REPLY",
+    ]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    submit_prompt(
+        &mut pty,
+        "COMPACT_ONE_LONG_PROMPT with enough words to make the compacted span substantially larger than the summary",
+        "ALPHA_LONG_REPLY",
+    );
+    submit_prompt(&mut pty, "COMPACT_TWO_PROMPT", "BETA_LONG_REPLY");
+
+    pty.write("/plan\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Session Plan"),
+        "plan overlay",
+    );
+    pty.write("a").unwrap();
+    pty.read_for(Duration::from_millis(100));
+    pty.write("PLAN_KEEP").unwrap();
+    pty.write("\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("PLAN_KEEP") && screen.contains("in system prompt"),
+        "plan entry saved in overlay",
+    );
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("Session Plan"),
+        "plan overlay closes",
+    );
+
+    pty.write("/compact\r").unwrap();
+    pty.read_for(Duration::from_millis(120));
+    pty.write("\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("compacted · above summarized"),
+        "manual compaction completes",
+    );
+    let before_ids = session_ids(&fixture.root);
+    pty.write("/fork\r").unwrap();
+    let fork_id = wait_for_new_session_id(&fixture.root, &before_ids);
+    let fork = wait_for_session_snapshot(
+        &fixture.root,
+        &fork_id,
+        |snapshot| {
+            snapshot
+                .active
+                .iter()
+                .any(|entry| entry.kind == lh_core::EntryKind::CompactionSummary)
+        },
+        "forked compaction summary copy",
+    );
+    assert!(
+        fork.active
+            .iter()
+            .any(|entry| entry.kind == lh_core::EntryKind::CompactionSummary),
+        "fork copies the compaction summary entry"
+    );
+
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("[\u{d7}]"),
+        "forked session tab opens active before follow-up",
+    );
+    submit_prompt(&mut pty, "FOLLOWUP_AFTER_FORK", "FOLLOWUP_AFTER_FORK_REPLY");
+    let requests = server.recorded_requests();
+    assert_eq!(requests.len(), 4, "recorded requests: {requests:?}");
+    let followup = &requests[3];
+    assert!(
+        followup.contains("COMPACTED_SUMMARY"),
+        "forked follow-up uses the copied compaction summary: {followup:?}"
+    );
+    assert!(
+        followup.contains("PLAN_KEEP"),
+        "forked follow-up uses the copied session plan: {followup:?}"
+    );
+    assert!(
+        !followup.contains("COMPACT_ONE_LONG_PROMPT"),
+        "forked follow-up does not resurrect compacted entries: {followup:?}"
+    );
+}
+
+#[test]
+fn tree_f_forks_from_the_selected_entry() {
+    let fixture = Fixture::new("tree-entry-fork");
+    let server = MockChatServer::start(vec!["ALPHA_REPLY", "BETA_REPLY"]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    submit_prompt(&mut pty, "FIRST_PROMPT", "ALPHA_REPLY");
+    submit_prompt(&mut pty, "SECOND_PROMPT", "BETA_REPLY");
+    let source_id = only_session_id(&fixture.root);
+    let before_ids = session_ids(&fixture.root);
+
+    pty.write("/tree\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Conversation Tree") && screen.contains("BETA_REPLY"),
+        "tree overlay before entry fork",
+    );
+    pty.write("\x1b[A\x1b[Af").unwrap();
+    let fork_id = wait_for_new_session_id(&fixture.root, &before_ids);
+    let fork = wait_for_session_snapshot(
+        &fixture.root,
+        &fork_id,
+        |snapshot| user_texts(&snapshot.active).len() == 1,
+        "selected-entry fork copy",
+    );
+    assert_eq!(
+        user_texts(&fork.active),
+        vec!["FIRST_PROMPT".to_owned()],
+        "tree f forks root-to-selected-entry rather than the active leaf"
+    );
+    let source = wait_for_session_snapshot(
+        &fixture.root,
+        &source_id,
+        |snapshot| user_texts(&snapshot.all).len() == 2,
+        "source after selected-entry fork",
+    );
+    assert_eq!(
+        user_texts(&source.active),
+        vec!["FIRST_PROMPT".to_owned(), "SECOND_PROMPT".to_owned()],
+        "selected-entry fork leaves the source active leaf unchanged"
+    );
 }
 
 struct GatedStreamingChatServer {
@@ -1385,7 +2321,8 @@ impl GatedStreamingChatServer {
                                                 if let Some((name, val)) = line.split_once(':')
                                                     && name.eq_ignore_ascii_case("content-length")
                                                 {
-                                                    content_length = val.trim().parse().unwrap_or(0);
+                                                    content_length =
+                                                        val.trim().parse().unwrap_or(0);
                                                 }
                                             }
                                         }
@@ -1462,6 +2399,346 @@ impl GatedStreamingChatServer {
     }
 }
 
+#[test]
+fn fork_warns_while_a_turn_is_running() {
+    let fixture = Fixture::new("fork-busy");
+    let (server, release_tx) = GatedStreamingChatServer::start(
+        "BUSY_HEAD".to_owned(),
+        "BUSY_TAIL".to_owned(),
+        "BUSY_FOLLOWUP".to_owned(),
+    );
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(100, 24);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("RUNNING_PROMPT\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("BUSY_HEAD") && status_line(screen).contains("running"),
+        "gated turn is running",
+    );
+    let before_ids = session_ids(&fixture.root);
+
+    pty.write("/fork\r").unwrap();
+    let warned = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("cannot copy the conversation while a turn runs"),
+        "busy fork warning",
+    );
+    assert!(
+        warned.contains("cannot copy the conversation while a turn runs"),
+        "fork is blocked while the turn runs: {warned:?}"
+    );
+    assert_eq!(
+        session_ids(&fixture.root),
+        before_ids,
+        "busy fork does not create a partial session database"
+    );
+    release_tx.send(()).unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("BUSY_TAIL") && !status_line(screen).contains("running"),
+        "gated turn completes",
+    );
+}
+
+#[test]
+fn clone_copies_the_full_tree_and_isolates_sessions_and_grants() {
+    let fixture = Fixture::new("clone-full-tree");
+    let server = MockChatServer::start(vec![
+        "ALPHA_REPLY",
+        "BETA_REPLY",
+        "GAMMA_REPLY",
+        "CLONE_FOLLOWUP_REPLY",
+        "SOURCE_FOLLOWUP_REPLY",
+    ]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    create_branching_conversation(&mut pty);
+    let source_id = only_session_id(&fixture.root);
+    let source_before = wait_for_session_snapshot(
+        &fixture.root,
+        &source_id,
+        |snapshot| user_texts(&snapshot.all).len() == 3,
+        "source branching tree before clone",
+    );
+    record_session_grant(&fixture.root, &source_id);
+    assert_eq!(session_grant_count(&fixture.root, &source_id), 1);
+    let before_ids = session_ids(&fixture.root);
+
+    pty.write("/clone\r").unwrap();
+    let clone_id = wait_for_new_session_id(&fixture.root, &before_ids);
+    let clone = wait_for_session_snapshot(
+        &fixture.root,
+        &clone_id,
+        |snapshot| snapshot.all.len() == source_before.all.len(),
+        "full-tree clone copy",
+    );
+    assert_eq!(
+        graph_signature(&clone.all),
+        graph_signature(&source_before.all),
+        "clone preserves the complete branching graph"
+    );
+    assert_eq!(
+        user_texts(&clone.active),
+        vec!["FIRST_PROMPT".to_owned(), "GAMMA_PROMPT".to_owned()],
+        "clone keeps the same active branch leaf"
+    );
+    assert!(
+        clone.metadata.parent.is_none(),
+        "clone is a top-level session: {:?}",
+        clone.metadata
+    );
+    assert_eq!(
+        session_grant_count(&fixture.root, &clone_id),
+        0,
+        "clone does not inherit one-off session approval grants"
+    );
+    assert_eq!(
+        session_grant_count(&fixture.root, &source_id),
+        1,
+        "source session grant remains intact"
+    );
+
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("[\u{d7}]"),
+        "cloned session tab opens active before follow-up",
+    );
+    submit_prompt(&mut pty, "CLONE_FOLLOWUP", "CLONE_FOLLOWUP_REPLY");
+    let clone_after = wait_for_session_snapshot(
+        &fixture.root,
+        &clone_id,
+        |snapshot| user_texts(&snapshot.all).contains(&"CLONE_FOLLOWUP".to_owned()),
+        "clone follow-up write",
+    );
+    let source_after_clone_write = wait_for_session_snapshot(
+        &fixture.root,
+        &source_id,
+        |snapshot| user_texts(&snapshot.all).len() == 3,
+        "source after clone write",
+    );
+    assert!(
+        user_texts(&clone_after.all).contains(&"CLONE_FOLLOWUP".to_owned()),
+        "clone accepts its own follow-up"
+    );
+    assert!(
+        !user_texts(&source_after_clone_write.all).contains(&"CLONE_FOLLOWUP".to_owned()),
+        "clone writes do not appear in the source"
+    );
+
+    let output = Command::new(binary())
+        .args(["exec", "--json", "--session", &source_id, "SOURCE_FOLLOWUP"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "source follow-up exec succeeds: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let source_final = wait_for_session_snapshot(
+        &fixture.root,
+        &source_id,
+        |snapshot| user_texts(&snapshot.all).contains(&"SOURCE_FOLLOWUP".to_owned()),
+        "source follow-up write",
+    );
+    let clone_final = wait_for_session_snapshot(
+        &fixture.root,
+        &clone_id,
+        |snapshot| user_texts(&snapshot.all).contains(&"CLONE_FOLLOWUP".to_owned()),
+        "clone after source write",
+    );
+    assert!(
+        user_texts(&source_final.all).contains(&"SOURCE_FOLLOWUP".to_owned()),
+        "source accepts its own follow-up"
+    );
+    assert!(
+        !user_texts(&clone_final.all).contains(&"SOURCE_FOLLOWUP".to_owned()),
+        "source writes do not appear in the clone"
+    );
+
+    pty.write("/tree\r").unwrap();
+    let tree = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Conversation Tree") && screen.contains("GAMMA_REPLY"),
+        "cloned full tree overlay",
+    );
+    assert!(
+        tree.contains("BETA_REPLY") && tree.contains("GAMMA_REPLY"),
+        "cloned /tree renders both sibling branches: {tree:?}"
+    );
+    pty.write("\x1b").unwrap();
+}
+
+#[test]
+fn clone_empty_session_creates_a_writable_listed_copy() {
+    let fixture = Fixture::new("clone-empty");
+    let server = MockChatServer::start(vec!["EMPTY_CLONE_REPLY"]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(100, 24);
+    wait_for(&mut pty, "Quick Start");
+    assert!(
+        session_ids(&fixture.root).is_empty(),
+        "the initial empty session is not materialized yet"
+    );
+
+    pty.write("/clone\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("cloned session"),
+        "empty clone confirmation",
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    let ids = loop {
+        let ids = session_ids(&fixture.root);
+        if ids.len() == 2 {
+            break ids;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "empty clone materializes source and target sessions: {ids:?}"
+        );
+        pty.read_for(Duration::from_millis(40));
+    };
+    let clone_id = ids
+        .iter()
+        .find(|id| id.matches('-').count() >= 2)
+        .unwrap_or_else(|| panic!("clone id in {ids:?}"))
+        .clone();
+    let clone = wait_for_session_snapshot(
+        &fixture.root,
+        &clone_id,
+        |snapshot| snapshot.all.is_empty(),
+        "empty clone snapshot",
+    );
+    assert!(clone.active.is_empty(), "empty clone has no active entries");
+    assert!(
+        clone.metadata.parent.is_none(),
+        "empty clone is a top-level session"
+    );
+
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("[\u{d7}]"),
+        "cloned empty session tab opens active before prompt",
+    );
+    submit_prompt(&mut pty, "EMPTY_CLONE_PROMPT", "EMPTY_CLONE_REPLY");
+    let written = wait_for_session_snapshot(
+        &fixture.root,
+        &clone_id,
+        |snapshot| user_texts(&snapshot.active) == vec!["EMPTY_CLONE_PROMPT".to_owned()],
+        "empty clone accepts a prompt",
+    );
+    assert_eq!(
+        user_texts(&written.active),
+        vec!["EMPTY_CLONE_PROMPT".to_owned()],
+        "cloned empty session is writable"
+    );
+
+    pty.write("/resume\r").unwrap();
+    let picker = wait_for_screen(
+        &mut pty,
+        |screen| visible(screen).contains("showing1-2of2"),
+        "resume picker listing empty source and clone",
+    );
+    assert!(
+        visible(&picker).contains("showing1-2of2"),
+        "empty source and clone are listed in /resume: {picker:?}"
+    );
+}
+
+#[test]
+fn clone_read_only_child_session_creates_writable_top_level_copy() {
+    let fixture = Fixture::new("clone-read-only-child");
+    let (server, release_tx) = GatedStreamingChatServer::start(
+        "CHILD_HEAD".to_owned(),
+        "CHILD_TAIL".to_owned(),
+        "CLONED_CHILD_REPLY".to_owned(),
+    );
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(100, 30);
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("/subtask\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("New subtask") && screen.contains("Choose Subagent"),
+        "subtask agent picker",
+    );
+    pty.write("\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Task Prompt"),
+        "subtask task prompt",
+    );
+    pty.write("READ_ONLY_CHILD_TASK\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("explore") && screen.contains("running"),
+        "running child in the tasks footer",
+    );
+
+    let child_id = wait_for_child_session_id(&fixture.root);
+    pty.write("\x1b[B").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("enter expand"),
+        "tasks footer focused",
+    );
+    pty.write("\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("[read-only]"),
+        "owned child opens read-only",
+    );
+    let child_before = wait_for_session_snapshot(
+        &fixture.root,
+        &child_id,
+        |snapshot| !snapshot.active.is_empty(),
+        "running child entries before clone",
+    );
+    let before_ids = session_ids(&fixture.root);
+    pty.write("/clone\r").unwrap();
+    let clone_id = wait_for_new_session_id(&fixture.root, &before_ids);
+    let clone = wait_for_session_snapshot(
+        &fixture.root,
+        &clone_id,
+        |snapshot| snapshot.all.len() == child_before.all.len(),
+        "read-only child clone copy",
+    );
+    assert!(
+        clone.metadata.parent.is_none(),
+        "clone of a read-only child is a top-level session: {:?}",
+        clone.metadata
+    );
+    assert_eq!(
+        graph_signature(&clone.all),
+        graph_signature(&child_before.all),
+        "clone copies the running child entries visible to the read-only view"
+    );
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("[read-only]"),
+        "cloned session opens writable",
+    );
+
+    release_tx.send(()).unwrap();
+    submit_prompt(&mut pty, "CLONED_CHILD_PROMPT", "CLONED_CHILD_REPLY");
+    let written = wait_for_session_snapshot(
+        &fixture.root,
+        &clone_id,
+        |snapshot| user_texts(&snapshot.all).contains(&"CLONED_CHILD_PROMPT".to_owned()),
+        "clone of a read-only child accepts a prompt",
+    );
+    assert!(
+        user_texts(&written.all).contains(&"CLONED_CHILD_PROMPT".to_owned()),
+        "cloned read-only child session is writable"
+    );
+}
+
 impl Drop for GatedStreamingChatServer {
     fn drop(&mut self) {
         self.shutdown
@@ -1524,7 +2801,9 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
         "streaming turn completed while scrolled up",
     );
     let after_row = text_position(&after_stream, "STREAM_HEAD_05")
-        .unwrap_or_else(|| panic!("STREAM_HEAD_05 stayed pinned after more output: {after_stream:?}"))
+        .unwrap_or_else(|| {
+            panic!("STREAM_HEAD_05 stayed pinned after more output: {after_stream:?}")
+        })
         .1;
     assert_eq!(
         after_row, pinned_row,
@@ -1601,10 +2880,7 @@ fn markdown_table_wraps_long_cells_without_ellipsis_truncation() {
         screen.contains('╭') && screen.contains('╰') && screen.contains('│'),
         "markdown table keeps bordered layout: {screen:?}"
     );
-    let table_lines: Vec<&str> = screen
-        .lines()
-        .filter(|line| line.contains('│'))
-        .collect();
+    let table_lines: Vec<&str> = screen.lines().filter(|line| line.contains('│')).collect();
     assert!(
         table_lines.len() >= 3,
         "long cell wraps across multiple table rows: {table_lines:?}"
