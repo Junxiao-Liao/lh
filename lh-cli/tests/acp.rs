@@ -710,7 +710,7 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         write_shape
             .2
             .iter()
-            .any(|path| path.ends_with("v1.txt") && path.starts_with('/')),
+            .any(|path| path.ends_with("v1.txt") && std::path::Path::new(path).is_absolute()),
         "absolute write location present: {:?}",
         write_shape.2
     );
@@ -1167,7 +1167,10 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
                     .map(|locations| locations
                         .iter()
                         .filter_map(|location| location["path"].as_str())
-                        .any(|path| path.ends_with("dropped.txt") && path.starts_with('/')))
+                        .any(|path| {
+                            path.ends_with("dropped.txt")
+                                && std::path::Path::new(path).is_absolute()
+                        }))
                     .unwrap_or(false),
                 "absolute write location on v2 permission: {msg}"
             );
