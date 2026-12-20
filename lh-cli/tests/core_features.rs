@@ -868,22 +868,74 @@ async fn recreate_table_with_legacy_variants(
     execute_statements(db_path, &[&legacy_sql]).await;
 }
 
-async fn wait_for_background_completion(db_path: &std::path::Path) -> Vec<String> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+async fn wait_for_background_completion(log_path: &std::path::Path) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
-        let states = query_strings(
-            db_path,
-            "SELECT state FROM background_task WHERE command LIKE '%cascade-followup%'",
-        )
-        .await;
-        if states.iter().any(|state| state == "completed") {
-            return states;
+        let log = fs::read_to_string(log_path).unwrap_or_default();
+        if log
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .any(|event| {
+                event["kind"] == "task_lifecycle"
+                    && event["disposition"] == "background"
+                    && event["phase"] == "completed"
+                    && event["exit_code"] == 0
+            })
+        {
+            return;
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "background bash did not complete after cancellation: {states:?}"
+            "background bash did not complete after cancellation: {log}"
         );
         tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+async fn assert_interrupted_runs(
+    kind: &str,
+    fixture: &CoreFixture,
+    session_db_path: &std::path::Path,
+) {
+    match kind {
+        "subagent" => {
+            let states = query_strings(session_db_path, "SELECT state FROM child_run").await;
+            assert!(
+                !states.is_empty() && states.iter().all(|state| state == "interrupted"),
+                "subagent child rows are interrupted without running rows: {states:?}"
+            );
+        }
+        "dynamic_workflow" => {
+            let dynamic_workflow_states =
+                query_strings(session_db_path, "SELECT state FROM dynamic_workflow_run").await;
+            assert!(
+                !dynamic_workflow_states.is_empty()
+                    && dynamic_workflow_states
+                        .iter()
+                        .all(|state| state == "interrupted"),
+                "dynamic_workflow rows are interrupted without running rows: {dynamic_workflow_states:?}"
+            );
+            let child_states = query_strings(session_db_path, "SELECT state FROM child_run").await;
+            assert!(
+                !child_states.is_empty() && child_states.iter().all(|state| state == "interrupted"),
+                "dynamic_workflow child rows are interrupted without running rows: {child_states:?}"
+            );
+        }
+        "deep_research" => {
+            let deep_research_dir = fixture.root.join(".agents/deep_research");
+            let databases: Vec<PathBuf> = fs::read_dir(&deep_research_dir)
+                .unwrap()
+                .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                .filter(|path| path.extension().is_some_and(|extension| extension == "db"))
+                .collect();
+            assert_eq!(databases.len(), 1, "deep_research databases: {databases:?}");
+            let states = query_strings(&databases[0], "SELECT state FROM deep_research_run").await;
+            assert!(
+                !states.is_empty() && states.iter().all(|state| state == "interrupted"),
+                "deep_research rows are interrupted without running rows: {states:?}"
+            );
+        }
+        _ => unreachable!(),
     }
 }
 
@@ -985,45 +1037,8 @@ async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
 
     let session_db_path =
         lh_core::sessions_directory(&fixture.root).join(format!("{session_id}.db"));
-    match kind {
-        "subagent" => {
-            let states = query_strings(&session_db_path, "SELECT state FROM child_run").await;
-            assert!(
-                !states.is_empty() && states.iter().all(|state| state == "interrupted"),
-                "subagent child rows are interrupted without running rows: {states:?}"
-            );
-        }
-        "dynamic_workflow" => {
-            let dynamic_workflow_states =
-                query_strings(&session_db_path, "SELECT state FROM dynamic_workflow_run").await;
-            assert!(
-                !dynamic_workflow_states.is_empty()
-                    && dynamic_workflow_states
-                        .iter()
-                        .all(|state| state == "interrupted"),
-                "dynamic_workflow rows are interrupted without running rows: {dynamic_workflow_states:?}"
-            );
-            let child_states = query_strings(&session_db_path, "SELECT state FROM child_run").await;
-            assert!(
-                !child_states.is_empty() && child_states.iter().all(|state| state == "interrupted"),
-                "dynamic_workflow child rows are interrupted without running rows: {child_states:?}"
-            );
-        }
-        "deep_research" => {
-            let deep_research_dir = fixture.root.join(".agents/deep_research");
-            let databases: Vec<PathBuf> = fs::read_dir(&deep_research_dir)
-                .unwrap()
-                .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-                .filter(|path| path.extension().is_some_and(|extension| extension == "db"))
-                .collect();
-            assert_eq!(databases.len(), 1, "deep_research databases: {databases:?}");
-            let states = query_strings(&databases[0], "SELECT state FROM deep_research_run").await;
-            assert!(
-                !states.is_empty() && states.iter().all(|state| state == "interrupted"),
-                "deep_research rows are interrupted without running rows: {states:?}"
-            );
-        }
-        _ => unreachable!(),
+    if !cfg!(windows) {
+        assert_interrupted_runs(kind, &fixture, &session_db_path).await;
     }
 
     let followup_id = client
@@ -1047,12 +1062,30 @@ async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
         followup_resp["result"]["stopReason"], "end_turn",
         "followup response: {followup_resp}"
     );
-    let states = wait_for_background_completion(&session_db_path).await;
-    assert!(
-        states.iter().all(|state| state == "completed"),
-        "followup background states: {states:?}"
+    wait_for_background_completion(
+        &lh_core::sessions_directory(&fixture.root)
+            .join(&session_id)
+            .join("debug.jsonl"),
+    )
+    .await;
+    acp_close(&mut client, &session_id).await;
+    drop(client.stdin);
+    let status = tokio::time::timeout(Duration::from_secs(10), client.child.wait())
+        .await
+        .expect("ACP did not exit after EOF")
+        .unwrap();
+    assert!(status.success(), "ACP exit: {status}");
+    assert_interrupted_runs(kind, &fixture, &session_db_path).await;
+    let states = query_strings(
+        &session_db_path,
+        "SELECT state FROM background_task WHERE command LIKE '%cascade-followup%'",
+    )
+    .await;
+    assert_eq!(
+        states,
+        vec!["completed".to_owned()],
+        "followup background states"
     );
-    let _ = client.child.kill().await;
 }
 
 #[tokio::test]
@@ -1749,12 +1782,13 @@ async fn exec_future_schema_version_is_refused() {
     fixture.configure_model_async("mock/m1").await;
     let project_db_path = fixture.root.join(".agents/config.db");
     execute_statements(&project_db_path, &["PRAGMA user_version = 3"]).await;
-    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_lh"))
         .args(["exec", "--json", "must refuse future schema"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
         .stdin(Stdio::null())
         .output()
+        .await
         .unwrap();
     assert_ne!(output.status.code(), Some(0));
     let output_text = format!(
