@@ -3,7 +3,7 @@ use serde_json::json;
 pub(super) const MAX_QUESTIONS: usize = 4;
 
 pub(super) fn description() -> &'static str {
-    "Ask the user for a decision or missing information you cannot infer from the workspace. Always pass a questions array, even for one question. Put one decision per item and batch only independent questions. Keep questions and choices short; wait for the answers before acting. For decisions, offer distinct choices with brief trade-offs and place any recommended choice first, marked '(Recommended)'. Omit options for a free-text question. Do not add an 'Other' choice; custom answers are available by default."
+    "Ask the user for decisions or missing information you cannot infer. Always pass questions, with one decision per item. Omit options for free text, do not add Other, and place any recommended choice first marked '(Recommended)'."
 }
 
 pub(super) fn input_schema() -> serde_json::Value {

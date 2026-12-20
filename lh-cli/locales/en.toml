@@ -423,7 +423,6 @@
 "context.label_estimated" = "estimated"
 "context.label_window" = "window"
 "context.read_only_estimate" = "read-only estimate"
-"context.section.guidance" = "guidance"
 "context.section.skills" = "skills"
 "context.section.memory" = "memory index"
 "context.section.plan" = "session plan"
@@ -804,7 +803,6 @@ Options:
 
 "app.subtask_report" = "Subtask %{agent} %{status}: %{report}"
 
-"context.section_agent_catalog" = "agent catalog"
 "context.section_agent_prompt" = "agent prompt"
 
 "command.subtask" = "delegate a task to a built-in subagent"

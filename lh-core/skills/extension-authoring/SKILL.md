@@ -137,14 +137,14 @@ input_image = false
 Tools tagged with role `"web_search"` or `"web_fetch"` are auto-discovered by `research` when `research.search_tools` / `research.fetch_tools` are unset.
 
 ### `"web_search"` contract
-- Input schema properties: `query` (string, required), `limit` (integer, optional).
+- Input schema properties: `query` (string, required), `limit` (integer, optional), `scope` (string, optional).
 - Return JSON string (or Lua table) with:
-  `{ query = "...", results = { { title = "...", url = "https://...", snippet = "...", published_at = "..." } } }`
+  `{ scope = "...", exhaustive = false, results = { { url = "https://...", title = "...", snippet = "..." } } }`
 
 ### `"web_fetch"` contract
 - Input schema properties: `url` (string, required), `max_bytes` (integer, optional).
 - Return JSON string (or Lua table) with:
-  `{ url = "https://...", final_url = "https://...", title = "...", content = "...", content_type = "text/plain", truncated = false }`
+  `{ final_url = "https://...", status = 200, content_type = "text/markdown", complete = true, title = "...", text = "..." }`
 
 ## Mandatory verification and activation checklist
 

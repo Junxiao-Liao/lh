@@ -1,14 +1,13 @@
 use std::sync::Mutex;
 
 use crate::{
-    agents::catalog_entries,
     compaction::{MaskPlan, estimate_entries, plan_mask},
     entry_tree::{EntryKind, EntryOrdinal, EntryTree, MessageEntry},
     project_memory::MemoryIndex,
     provider::ModelRequest,
     request_construction::{
         ContextReport, PrefixSections, UsageBaseline, assemble_context_report, build_from_entries,
-        render_catalog_section, render_memory_section, render_plan_section, render_skills_section,
+        render_skills_section,
     },
     session_plan::PlanEntry,
     skills,
@@ -204,18 +203,10 @@ pub(super) async fn assemble_request_from_entries(
     let mask: MaskPlan = plan_mask(entries);
     let memory = cached_memory(engine).await;
     let skills_section = cached_skills_section(engine).await;
-    let catalog = if engine.child_prompt.is_none() {
-        Some(render_catalog_section(&catalog_entries(
-            &engine.configuration.get(),
-        )))
-    } else {
-        None
-    };
     let sections = PrefixSections {
         skills: skills_section.as_deref(),
         memory: &memory,
         plan,
-        catalog: catalog.as_deref(),
         agent_prompt: engine.child_prompt.as_deref(),
     };
     let mut request = build_from_entries(
@@ -233,7 +224,7 @@ pub(super) async fn assemble_request_from_entries(
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
     request.thinking = engine.thinking_value();
-    request.tools = (*engine.tool_definitions).clone();
+    request.tools = engine.tools.definitions();
     Ok(request)
 }
 
@@ -260,25 +251,8 @@ pub(super) async fn build_context_report(
         .entries()
         .await
         .map_err(TurnLoopError::SessionPlan)?;
-    let memory = engine.memory.index().await.unwrap_or_default();
-    let skills_section = if engine.child_prompt.is_none() {
-        let workspace_root = engine.workspace_root.clone();
-        let current_dir = engine.current_dir.clone();
-        let extension_home = engine.extension_home.clone();
-        tokio::task::spawn_blocking(move || {
-            let catalog = skills::discover(
-                &workspace_root,
-                current_dir.as_deref(),
-                extension_home.as_deref(),
-            );
-            (!catalog.is_empty()).then(|| render_skills_section(&catalog))
-        })
-        .await
-        .ok()
-        .flatten()
-    } else {
-        None
-    };
+    let memory = cached_memory(engine).await;
+    let skills_section = cached_skills_section(engine).await;
     let skills_present = skills_section.is_some();
     let start = engine
         .live_contexts
@@ -291,39 +265,7 @@ pub(super) async fn build_context_report(
         Some(leaf) => chain_entries(engine, leaf, start).await?,
         None => Vec::new(),
     };
-    let request = match leaf {
-        Some(_) => assemble_request_from_entries(engine, &entries, &plan).await?,
-        None => {
-            let mut system = Vec::new();
-            if let Some(prompt) = &engine.child_prompt {
-                system.push(prompt.clone());
-            } else {
-                if let Some(skills_text) = &skills_section {
-                    system.push(skills_text.clone());
-                }
-                if !memory.is_empty() {
-                    system.push(render_memory_section(&memory));
-                }
-                if !plan.is_empty() {
-                    system.push(render_plan_section(&plan));
-                }
-                system.push(render_catalog_section(&catalog_entries(
-                    &engine.configuration.get(),
-                )));
-            }
-            ModelRequest {
-                model: engine
-                    .model
-                    .read()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .clone(),
-                thinking: engine.thinking_value(),
-                system,
-                tools: (*engine.tool_definitions).clone(),
-                ..Default::default()
-            }
-        }
-    };
+    let request = assemble_request_from_entries(engine, &entries, &plan).await?;
     let mut baseline = None;
     if let Some(row) = engine
         .usage
@@ -354,7 +296,6 @@ pub(super) async fn build_context_report(
         skills_present,
         engine.child_prompt.is_none() && !memory.is_empty(),
         engine.child_prompt.is_none() && !plan.is_empty(),
-        engine.child_prompt.is_none(),
         engine.child_prompt.is_some(),
         baseline,
         window,

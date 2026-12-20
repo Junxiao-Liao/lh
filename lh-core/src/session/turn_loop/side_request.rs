@@ -13,7 +13,9 @@ use crate::{
 };
 
 use super::{
-    engine::SessionEngine, error::TurnLoopError, request_assembly::assemble_request,
+    engine::SessionEngine,
+    error::TurnLoopError,
+    request_assembly::{assemble_request, assemble_request_from_entries},
     strings::SIDE_QUESTION,
 };
 
@@ -53,20 +55,7 @@ pub async fn run(
                 .unwrap_or(EntryOrdinal(0));
             assemble_request(engine, leaf, start, &plan).await?
         }
-        None => crate::provider::ModelRequest {
-            model: engine
-                .model
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone(),
-            thinking: engine.thinking_value(),
-            system: if plan.is_empty() {
-                Vec::new()
-            } else {
-                vec![crate::request_construction::render_plan_section(&plan)]
-            },
-            ..Default::default()
-        },
+        None => assemble_request_from_entries(engine, &[], &plan).await?,
     };
     request.tools = Vec::new();
     request.messages.push(ModelMessage::User {

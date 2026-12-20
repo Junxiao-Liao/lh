@@ -284,11 +284,9 @@ fn measure_row(
 
 fn section_label(kind: ContextSectionKind) -> String {
     let key = match kind {
-        ContextSectionKind::Guidance => strings::SECTION_GUIDANCE,
         ContextSectionKind::Skills => strings::SECTION_SKILLS,
         ContextSectionKind::MemoryIndex => strings::SECTION_MEMORY,
         ContextSectionKind::Plan => strings::SECTION_PLAN,
-        ContextSectionKind::AgentCatalog => strings::SECTION_AGENT_CATALOG,
         ContextSectionKind::AgentPrompt => strings::SECTION_AGENT_PROMPT,
         ContextSectionKind::ToolSchemas => strings::SECTION_TOOLS,
         ContextSectionKind::Conversation => strings::SECTION_CONVERSATION,

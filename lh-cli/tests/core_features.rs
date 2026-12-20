@@ -415,6 +415,24 @@ impl CoreFixture {
             .unwrap();
     }
 
+    async fn configure_key_async(&self, key: &str, value: &str) {
+        lh_core::ensure_state_tree(&self.root).unwrap();
+        let project = lh_core::bootstrap::open_project_database(&self.root);
+        let user = lh_core::bootstrap::open_user_database(&self.home);
+        let mut writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
+            .await
+            .unwrap();
+        writer
+            .set(
+                key,
+                value,
+                lh_core::WriteScope::Project,
+                lh_core::TimestampMs(10),
+            )
+            .await
+            .unwrap();
+    }
+
     fn configure_model(&self, model: &str) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(self.configure_model_async(model));
@@ -582,6 +600,72 @@ impl AcpClient {
                 self.notifications.push(msg);
             }
         }
+    }
+}
+
+fn captured_json_requests(server: &MockLlmServer) -> Vec<Value> {
+    server
+        .captured_requests()
+        .iter()
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect()
+}
+
+fn request_system_text(request: &Value) -> String {
+    request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == "system")
+        .filter_map(|message| message["content"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn request_tool_names(request: &Value) -> Vec<String> {
+    request["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool.pointer("/function/name").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn subagent_tool(request: &Value) -> Option<&Value> {
+    request["tools"]
+        .as_array()?
+        .iter()
+        .find(|tool| tool.pointer("/function/name").and_then(Value::as_str) == Some("subagent"))
+}
+
+fn subagent_agent_enum(request: &Value) -> Vec<String> {
+    subagent_tool(request)
+        .and_then(|tool| tool.pointer("/function/parameters/properties/agent/enum"))
+        .and_then(Value::as_array)
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+fn assert_parent_system_contract(request: &Value) {
+    let system = request_system_text(request);
+    for forbidden in [
+        "Available native lh subagents",
+        "agent catalog",
+        "model:",
+        "/config",
+        "enabled by default",
+        "accessed via an API",
+        "think step-by-step",
+        "System reminders",
+    ] {
+        assert!(
+            !system.contains(forbidden),
+            "parent system must not contain {forbidden:?}: {system}"
+        );
     }
 }
 
@@ -966,6 +1050,25 @@ register_tool(
     assert!(all_requests.contains("lua-tag:e2e"));
     assert!(all_requests.contains("Child found after line."));
 
+    let requests = captured_json_requests(&server);
+    let first = requests.first().unwrap();
+    assert_parent_system_contract(first);
+    assert_eq!(
+        subagent_agent_enum(first),
+        vec!["explore".to_owned(), "general".to_owned()]
+    );
+    let explore_child = requests
+        .iter()
+        .find(|request| request_system_text(request).contains("You are explore"))
+        .unwrap_or_else(|| panic!("missing explore child provider request: {all_requests}"));
+    let mut explore_tools = request_tool_names(explore_child);
+    explore_tools.sort();
+    assert_eq!(explore_tools, vec!["bash".to_owned(), "read".to_owned()]);
+    assert!(
+        !explore_tools.iter().any(|tool| tool == "echo_tag"),
+        "extension tool leaked into explore child: {explore_tools:?}"
+    );
+
     let session_id = parsed["session_id"].as_str().unwrap();
     let debug_log_path = fixture
         .root
@@ -1124,7 +1227,68 @@ async fn acp_core_memory_and_lua_workflow_end_to_end() {
     assert!(all_requests.contains("Workflow child ok."));
     assert!(all_requests.contains("Default general child completed."));
 
+    let requests = captured_json_requests(&server);
+    let first = requests.first().unwrap();
+    assert_parent_system_contract(first);
+    assert_eq!(
+        subagent_agent_enum(first),
+        vec!["explore".to_owned(), "general".to_owned()]
+    );
+    let general_child = requests
+        .iter()
+        .find(|request| request_system_text(request).contains("You are general"))
+        .unwrap_or_else(|| panic!("missing general child provider request: {all_requests}"));
+    let mut general_tools = request_tool_names(general_child);
+    general_tools.sort();
+    assert_eq!(
+        general_tools,
+        vec![
+            "bash".to_owned(),
+            "edit".to_owned(),
+            "read".to_owned(),
+            "write".to_owned()
+        ]
+    );
+    assert!(
+        !general_tools.iter().any(|tool| tool == "echo_tag"),
+        "extension tool leaked into general child: {general_tools:?}"
+    );
+
     let _ = client.child.kill().await;
+}
+
+#[test]
+fn exec_subagent_schema_omits_disabled_general_agent() {
+    let fixture = CoreFixture::new("exec-disabled-general");
+    let server = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "schema inspected".to_owned(),
+        }],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "");
+    fixture.configure_model("mock/m1");
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(fixture.configure_key_async("subagents.general.enabled", "false"));
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "Inspect schema"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let requests = captured_json_requests(&server);
+    let first = requests.first().unwrap();
+    assert_parent_system_contract(first);
+    assert_eq!(subagent_agent_enum(first), vec!["explore".to_owned()]);
 }
 
 #[tokio::test]

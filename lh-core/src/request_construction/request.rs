@@ -18,7 +18,6 @@ pub struct PrefixSections<'a> {
     pub skills: Option<&'a str>,
     pub memory: &'a MemoryIndex,
     pub plan: &'a [PlanEntry],
-    pub catalog: Option<&'a str>,
     pub agent_prompt: Option<&'a str>,
 }
 
@@ -102,9 +101,6 @@ pub async fn build_from_entries(
         }
         if !sections.plan.is_empty() {
             system.push(render_plan_section(sections.plan));
-        }
-        if let Some(catalog) = sections.catalog {
-            system.push(catalog.to_owned());
         }
     }
     Ok(ModelRequest {

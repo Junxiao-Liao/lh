@@ -5,11 +5,9 @@ use crate::provider::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextSectionKind {
-    Guidance,
     Skills,
     MemoryIndex,
     Plan,
-    AgentCatalog,
     AgentPrompt,
     ToolSchemas,
     Conversation,
@@ -49,7 +47,6 @@ pub fn assemble_context_report(
     skills_present: bool,
     memory_present: bool,
     plan_present: bool,
-    catalog_present: bool,
     agent_prompt_present: bool,
     baseline: Option<UsageBaseline>,
     window: Option<u64>,
@@ -69,15 +66,9 @@ pub fn assemble_context_report(
     let skills_tokens = next_tokens(skills_present);
     let memory_tokens = next_tokens(memory_present);
     let plan_tokens = next_tokens(plan_present);
-    let catalog_tokens = next_tokens(catalog_present);
     let tool_tokens: u64 = request.tools.iter().map(estimate_tool_tokens).sum();
     let conversation_tokens: u64 = request.messages.iter().map(estimate_message_tokens).sum();
     let sections = vec![
-        ContextSection {
-            kind: ContextSectionKind::Guidance,
-            present: false,
-            estimated_tokens: 0,
-        },
         ContextSection {
             kind: ContextSectionKind::Skills,
             present: skills_present,
@@ -92,11 +83,6 @@ pub fn assemble_context_report(
             kind: ContextSectionKind::Plan,
             present: plan_present,
             estimated_tokens: plan_tokens,
-        },
-        ContextSection {
-            kind: ContextSectionKind::AgentCatalog,
-            present: catalog_present,
-            estimated_tokens: catalog_tokens,
         },
         ContextSection {
             kind: ContextSectionKind::AgentPrompt,

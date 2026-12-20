@@ -12,9 +12,7 @@ use crate::{
     extensions::{ExtensionManagerTool, LoadedExtensions, TrustDecider},
     input_admission::InputAdmission,
     project_memory::ProjectMemory,
-    provider::{
-        CatalogStore, CredentialStore, Provider, ProviderFactory, SwappableProvider, ToolDefinition,
-    },
+    provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, SwappableProvider},
     session::{ChildDatabaseOpener, ChildRegistry, RequestUsages, Session, SessionOwnership},
     session_debug_log::SessionDebugLog,
     session_events::EventSink,
@@ -89,7 +87,6 @@ pub struct SessionEngine {
     pub(super) model: Arc<RwLock<String>>,
     pub(super) thinking: AtomicU64,
     pub(super) tools: ToolRegistry,
-    pub(super) tool_definitions: Arc<Vec<ToolDefinition>>,
     pub(super) research_tools: Arc<ToolRegistry>,
     pub(super) tasks: Arc<TaskRegistry>,
     pub(super) approval: Arc<ApprovalGate>,
@@ -312,16 +309,18 @@ impl SessionEngine {
             thinking,
             &debug_log,
         );
-        register_extension_tools(
-            &mut tools,
-            &extensions,
-            &workspace_root,
-            &session_id,
-            &write_locks,
-            &configuration,
-            extension_credentials.as_ref(),
-            &events,
-        );
+        if child.is_none() {
+            register_extension_tools(
+                &mut tools,
+                &extensions,
+                &workspace_root,
+                &session_id,
+                &write_locks,
+                &configuration,
+                extension_credentials.as_ref(),
+                &events,
+            );
+        }
         let approval = Arc::new(
             ApprovalGate::new(&workspace_root, &database, project_grants.clone())
                 .with_reviewer(Arc::clone(&reviewer))
@@ -383,7 +382,6 @@ impl SessionEngine {
                 &usage_store,
             );
         }
-        let tool_definitions = Arc::new(tools.definitions());
         Self {
             session: Session::new(&database),
             database: database.clone(),
@@ -403,7 +401,6 @@ impl SessionEngine {
             model: model_lock,
             thinking: AtomicU64::new(thinking.to_bits()),
             tools,
-            tool_definitions,
             research_tools,
             tasks,
             events,

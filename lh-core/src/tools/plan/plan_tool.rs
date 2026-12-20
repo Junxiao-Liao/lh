@@ -28,11 +28,7 @@ impl Tool for PlanTool {
     }
 
     fn description(&self) -> &str {
-        "Maintain the session plan: an ordered checklist of the work. Each call replaces the \
-         whole list. Use it for multi-step work, mark an entry in_progress when starting it, \
-         keep at most one entry in_progress, and mark entries completed when done. Preserve user \
-         edits beyond the requested change. A completed entry is direction, not evidence; tool \
-         records remain the proof. The plan never restricts tools or approvals."
+        "Maintain the session plan checklist. Each call replaces the whole list; keep at most one entry in_progress. Completed entries are direction, not evidence; the plan never restricts tools or approvals."
     }
 
     fn input_schema(&self) -> serde_json::Value {

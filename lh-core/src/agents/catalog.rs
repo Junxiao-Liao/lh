@@ -11,14 +11,14 @@ pub struct AgentDefinition {
 
 pub const EXPLORE: AgentDefinition = AgentDefinition {
     name: "explore",
-    description: "Read-only investigation: locate code, trace behavior, survey tests and architecture. Returns findings with paths and line ranges; its intermediate searches and reads stay out of the parent context.",
+    description: "Read-only codebase investigation.",
     access: ChildAccess::ReadOnly,
     tools: &["read", "bash"],
 };
 
 pub const GENERAL: AgentDefinition = AgentDefinition {
     name: "general",
-    description: "Write-capable delegation for implementation tasks (enabled by default; can be disabled in /config). Every command and file mutation stays an approved action; the spawn itself is approved.",
+    description: "Write-capable implementation.",
     access: ChildAccess::Write,
     tools: &["read", "edit", "write", "bash"],
 };

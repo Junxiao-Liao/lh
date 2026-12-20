@@ -122,17 +122,7 @@ impl Tool for WorkflowTool {
     }
 
     fn description(&self) -> &str {
-        "Run a deterministic Lua dynamic workflow script that orchestrates child sessions. \
-         Primitives: agent{prompt, agent, label, phase, model, schema} returns \
-         the child's report (or a schema-validated object, or a failure table); \
-         parallel(thunks) runs thunks concurrently and waits for all; pipeline(items, \
-         stages) advances each item through stages without a barrier; phase(name) groups \
-         progress; log(line) is diagnostic only; budget() reads total/spent/remaining \
-         tokens. Children always run as native lh subagents. \
-         The script is a pure function of args and child reports: no clock, no randomness. \
-         Every run shows the script and arguments for approval before any child starts; \
-         children pass the same spawn approvals and tool policies as subagents. Use \
-         resume with a run id to replay an interrupted run from its stored children."
+        "Run a deterministic Lua script orchestrating child sessions. Primitives: agent{prompt, agent, label, phase, model, schema}, parallel(thunks), pipeline(items, stages), phase(name), log(line), budget(). Scripts are pure functions of args and child reports. Runs require approval; children use subagent approvals and policies. Use resume with a run id after interruption."
     }
 
     fn input_schema(&self) -> Json {

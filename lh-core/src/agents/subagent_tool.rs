@@ -119,25 +119,28 @@ impl Tool for SubagentTool {
     }
 
     fn description(&self) -> &str {
-        "Delegate one task to a native lh subagent in an isolated child session. \
-         Choose agent explore for read-only investigation or general for delegated \
-         implementation (enabled by default; can be disabled in /config). Brief the \
-         child like a colleague that sees none of this conversation: goal, relevant \
-         paths, what was tried, constraints, expected output. background runs \
-         concurrently and reports by notification; foreground blocks until the \
-         report arrives. Foreground calls in one message run in order; a brief that \
-         depends on a report waits for a later turn. Continue an idle native child \
-         of this session with child_id; a running child rejects a second task. The \
-         child's bounded final report returns here; never invent its findings."
+        "Delegate a self-contained brief (goal, paths, constraints, expected output). Children do not see parent history. Foreground calls run in order; wait for the report before assigning dependent work."
     }
 
     fn input_schema(&self) -> Json {
+        let configuration = self.configuration.get();
+        let agents = super::catalog::catalog_entries(&configuration)
+            .into_iter()
+            .filter(|agent| agent.enabled)
+            .collect::<Vec<_>>();
+        let names = agents.iter().map(|agent| &agent.name).collect::<Vec<_>>();
+        let choices = agents
+            .iter()
+            .map(|agent| format!("{}: {}", agent.name, agent.description))
+            .collect::<Vec<_>>()
+            .join(" ");
         json!({
             "type": "object",
             "properties": {
                 "agent": {
                     "type": "string",
-                    "description": "The native lh agent to run: explore or general. Required for a new child; optional when continuing child_id."
+                    "enum": names,
+                    "description": format!("Required for a new child. {choices}")
                 },
                 "task": {
                     "type": "string",

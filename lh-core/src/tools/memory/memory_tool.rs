@@ -50,38 +50,23 @@ impl Tool for MemoryTool {
     }
 
     fn description(&self) -> &str {
-        "Maintain project memory: durable project knowledge for future sessions, stored as \
-         Markdown entries under .agents/memory/. Actions: remember creates an entry (title, \
-         type, hook, body, source); update revises one entry by path; forget removes one entry \
-         by exact path; search finds entries by text and returns index lines without bodies; \
-         read loads one entry's body by path with offset/limit continuation. Entry types: fact \
-         (non-derivable project state or constraint), decision (a chosen approach and its \
-         reason), preference (a project-scoped working preference and its reason), reference \
-         (an external system pointer and its purpose). Record why something matters, not \
-         procedures, code structure or task progress. Every write is reviewed before it lands. \
-         Never store credentials, tokens, private keys, personal data or cross-project \
-         preferences; no global memory exists. Give each entry a durable source - a user \
-         statement, a file path and line, a dated observation or an external reference - and \
-         never invent it; keep the hook to one line. Before relying on a changeable fact, \
-         verify it against current files, Git state or the user; update or forget entries that \
-         no longer hold, and update duplicates rather than appending. The index in your \
-         context lists every entry; load bodies with read."
+        "Maintain durable project memory in .agents/memory/ for this project only. Actions: remember, update, forget, search, read. Record why knowledge matters, not procedures, code structure or task progress; never store secrets, personal data or cross-project preferences. Verify changeable facts and update duplicates instead of appending. Writes are reviewed. Load bodies with read."
     }
 
     fn input_schema(&self) -> serde_json::Value {
         serde_json::json!({
             "type": "object",
             "properties": {
-                "action": { "type": "string", "enum": ["remember", "update", "forget", "search", "read"] },
-                "title": { "type": "string" },
-                "type": { "type": "string", "enum": ["fact", "decision", "preference", "reference"] },
-                "hook": { "type": "string" },
-                "body": { "type": "string" },
-                "source": { "type": "string" },
-                "path": { "type": "string" },
-                "query": { "type": "string" },
-                "offset": { "type": "number" },
-                "limit": { "type": "number" }
+                "action": { "type": "string", "enum": ["remember", "update", "forget", "search", "read"], "description": "remember creates, update revises, forget removes, search returns index lines, read loads one body." },
+                "title": { "type": "string", "description": "Concise durable entry title." },
+                "type": { "type": "string", "enum": ["fact", "decision", "preference", "reference"], "description": "fact: non-derivable project state; decision: chosen approach and reason; preference: project working preference; reference: external system pointer." },
+                "hook": { "type": "string", "description": "One-line retrieval cue shown in the memory index." },
+                "body": { "type": "string", "description": "Entry body explaining what matters and why." },
+                "source": { "type": "string", "description": "Durable evidence: user statement, file path and line, dated observation, or external reference." },
+                "path": { "type": "string", "description": "Exact memory entry path for update, forget, or read." },
+                "query": { "type": "string", "description": "Text to search in memory entries." },
+                "offset": { "type": "number", "description": "Line offset for continuing a long entry body." },
+                "limit": { "type": "number", "description": "Maximum body lines to read." }
             },
             "required": ["action"],
             "additionalProperties": false

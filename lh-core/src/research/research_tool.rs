@@ -223,10 +223,7 @@ impl Tool for ResearchTool {
     }
 
     fn description(&self) -> &str {
-        "Run, resume, list, or inspect offline evidence from a standalone research run. \
-         Supports depth presets (quick, standard, deep, very_deep), optional parent context, \
-         run-wide token budget with synthesis reserve, configurable multi-backend search/fetch \
-         extension tools plus workspace read, and offline claim-to-passage citation verification."
+        "Run, resume, list, or inspect offline evidence from a standalone research run. Supports depth presets, parent context, token budget, search/fetch extension tools, workspace reads, and claim-to-passage citation verification."
     }
 
     fn input_schema(&self) -> Json {
@@ -281,7 +278,7 @@ impl Tool for ResearchTool {
                 },
                 "passage_id": {
                     "type": "string",
-                    "description": "Passage id (p-<8hex>) for offline read_passage."
+                    "description": "Passage id (p-<8-32 lowercase hex>) for offline read_passage."
                 }
             },
             "additionalProperties": false,
