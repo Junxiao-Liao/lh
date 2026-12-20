@@ -77,7 +77,6 @@ pub struct ConfigSnapshot {
     pub grants: Vec<super::grants::GrantEntry>,
     pub sandbox_range: Option<Vec<String>>,
     pub extensions: Vec<ExtensionSummary>,
-    pub workflows: Vec<lh_core::WorkflowFile>,
     pub search_tools: Vec<String>,
     pub fetch_tools: Vec<String>,
     pub model_levels: std::collections::HashMap<String, Vec<String>>,

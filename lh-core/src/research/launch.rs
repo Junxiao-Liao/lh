@@ -53,20 +53,12 @@ pub(super) async fn bootstrap_run(
             }
         });
     let search_tools = request.launch.search_tools.clone().unwrap_or_else(|| {
-        let configured = ResearchSearchToolsKey::resolve(&config);
-        if configured.is_empty() {
-            request.tools.tools_with_role(ToolRole::WebSearch)
-        } else {
-            configured
-        }
+        ResearchSearchToolsKey::resolve(&config)
+            .into_names(|| request.tools.tools_with_role(ToolRole::WebSearch))
     });
     let fetch_tools = request.launch.fetch_tools.clone().unwrap_or_else(|| {
-        let configured = ResearchFetchToolsKey::resolve(&config);
-        if configured.is_empty() {
-            request.tools.tools_with_role(ToolRole::WebFetch)
-        } else {
-            configured
-        }
+        ResearchFetchToolsKey::resolve(&config)
+            .into_names(|| request.tools.tools_with_role(ToolRole::WebFetch))
     });
 
     let (database, run_record) = match &request.launch.resume {

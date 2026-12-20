@@ -45,7 +45,6 @@ pub const HINT_MOVE: &str = "onboarding.hint_move";
 pub const HINT_STEPS: &str = "onboarding.hint_steps";
 pub const HINT_OPEN: &str = "onboarding.hint_open";
 pub const HINT_SAVE: &str = "onboarding.hint_save";
-pub const HINT_TOGGLE: &str = "onboarding.hint_toggle";
 pub const HINT_BACK: &str = "onboarding.hint_back";
 pub const HINT_SCOPE: &str = "onboarding.hint_scope";
 pub const HINT_INHERIT: &str = "onboarding.hint_inherit";

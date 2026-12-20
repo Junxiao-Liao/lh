@@ -82,8 +82,9 @@ pub use research::{
     GapRecord, GapStatus, PassageId, PassageRecord, ReportSection, ResearchDefaultDepthKey,
     ResearchEffortKey, ResearchError, ResearchFetchToolsKey, ResearchLaunch, ResearchListing,
     ResearchModelKey, ResearchOutcome, ResearchParallelKey, ResearchRunRecord,
-    ResearchSearchToolsKey, ResearchUsageRecorder, RetainedPassage, SearchHit, SearchResponse,
-    SourceKind, SourceRecord, SourceStatus, StructuredReport, VerificationReport,
+    ResearchSearchToolsKey, ResearchToolSelection, ResearchUsageRecorder, RetainedPassage,
+    SearchHit, SearchResponse, SourceKind, SourceRecord, SourceStatus, StructuredReport,
+    VerificationReport,
 };
 #[cfg(feature = "sandbox")]
 pub use sandbox::{

@@ -137,14 +137,15 @@ pub fn register_box_line_regions(
             let visible_start = content_start.max(offset);
             let visible_end = content_end.min(offset + viewport.height as usize);
             if visible_start < visible_end && width > 2 {
-                hit_map.push_selection_region(Rect::new(
+                let inner = Rect::new(
                     viewport.x.saturating_add(1),
                     viewport
                         .y
                         .saturating_add(visible_start.saturating_sub(offset) as u16),
                     width.saturating_sub(2).min(u16::MAX as usize) as u16,
                     (visible_end - visible_start).min(u16::MAX as usize) as u16,
-                ));
+                );
+                hit_map.push_selection_region(inner.intersection(viewport));
             }
             index = bottom + 1;
         } else {

@@ -93,17 +93,15 @@ pub enum ConfigOutcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigPageGroup {
     Core,
-    Automation,
     Workspace,
 }
 
 impl ConfigPageGroup {
-    pub const ALL: &'static [ConfigPageGroup] = &[Self::Core, Self::Automation, Self::Workspace];
+    pub const ALL: &'static [ConfigPageGroup] = &[Self::Core, Self::Workspace];
 
     pub fn title(self) -> String {
         match self {
             Self::Core => tr(super::strings::GROUP_CORE),
-            Self::Automation => tr(super::strings::GROUP_AUTOMATION),
             Self::Workspace => tr(super::strings::GROUP_WORKSPACE),
         }
     }
@@ -114,8 +112,6 @@ pub enum ConfigPageId {
     Models,
     Approvals,
     Editing,
-    Subagents,
-    DynamicWorkflows,
     Research,
     Extensions,
     Appearance,
@@ -127,8 +123,6 @@ impl ConfigPageId {
         ConfigPageId::Models,
         ConfigPageId::Approvals,
         ConfigPageId::Editing,
-        ConfigPageId::Subagents,
-        ConfigPageId::DynamicWorkflows,
         ConfigPageId::Research,
         ConfigPageId::Extensions,
         ConfigPageId::Appearance,
@@ -137,9 +131,8 @@ impl ConfigPageId {
 
     pub fn group(self) -> ConfigPageGroup {
         match self {
-            Self::Models | Self::Approvals | Self::Editing => ConfigPageGroup::Core,
-            Self::Subagents | Self::DynamicWorkflows | Self::Research => {
-                ConfigPageGroup::Automation
+            Self::Models | Self::Approvals | Self::Editing | Self::Research => {
+                ConfigPageGroup::Core
             }
             Self::Extensions | Self::Appearance | Self::Diagnostics => ConfigPageGroup::Workspace,
         }
@@ -150,8 +143,6 @@ impl ConfigPageId {
             Self::Models => tr(super::strings::PAGE_MODELS),
             Self::Approvals => tr(super::strings::PAGE_APPROVALS),
             Self::Editing => tr(super::strings::PAGE_EDITING),
-            Self::Subagents => tr(super::strings::PAGE_SUBAGENTS),
-            Self::DynamicWorkflows => tr(super::strings::PAGE_WORKFLOWS),
             Self::Research => tr(super::strings::PAGE_RESEARCH),
             Self::Extensions => tr(super::strings::PAGE_EXTENSIONS),
             Self::Appearance => tr(super::strings::PAGE_APPEARANCE),
@@ -164,8 +155,6 @@ impl ConfigPageId {
             Self::Models => tr(super::strings::SUMMARY_MODELS),
             Self::Approvals => tr(super::strings::SUMMARY_APPROVALS),
             Self::Editing => tr(super::strings::SUMMARY_EDITING),
-            Self::Subagents => tr(super::strings::SUMMARY_SUBAGENTS),
-            Self::DynamicWorkflows => tr(super::strings::SUMMARY_WORKFLOWS),
             Self::Research => tr(super::strings::SUMMARY_RESEARCH),
             Self::Extensions => tr(super::strings::SUMMARY_EXTENSIONS),
             Self::Appearance => tr(super::strings::SUMMARY_APPEARANCE),
@@ -210,6 +199,9 @@ pub enum ConfigItemAction {
         key: String,
         tool_name: String,
         enabled: bool,
+    },
+    UseAllInstalled {
+        key: String,
     },
     AddExtension,
     ReloadExtensions,

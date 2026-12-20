@@ -99,7 +99,7 @@ fn key_options(name: &str, workspace_root: &Path) -> Option<Vec<String>> {
             Some(vec!["true".to_owned(), "false".to_owned()])
         }
         "research.default_depth" => Some(
-            ["quick", "standard", "deep"]
+            ["quick", "standard", "deep", "very_deep"]
                 .into_iter()
                 .map(str::to_owned)
                 .collect(),

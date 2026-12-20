@@ -3,7 +3,7 @@ use lh_core::{ThinkingValue, WriteScope, infer_thinking, select_level};
 use super::{
     extension_view::ConfigSnapshot,
     model::{ConfigItem, ConfigItemAction, ConfigPageGroup, ConfigPageId, KeyRow},
-    pages_automation::{build_dynamic_workflows_page, build_research_page, build_subagents_page},
+    pages_automation::build_research_page,
     pages_workspace::{build_appearance_page, build_diagnostics_page, build_extensions_index},
 };
 use crate::{
@@ -43,8 +43,6 @@ pub fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) -> Vec<Co
         ConfigPageId::Models => build_models_page(snapshot),
         ConfigPageId::Approvals => build_approvals_page(snapshot),
         ConfigPageId::Editing => build_editing_page(snapshot),
-        ConfigPageId::Subagents => build_subagents_page(snapshot),
-        ConfigPageId::DynamicWorkflows => build_dynamic_workflows_page(snapshot),
         ConfigPageId::Research => build_research_page(snapshot),
         ConfigPageId::Extensions => build_extensions_index(snapshot),
         ConfigPageId::Appearance => build_appearance_page(snapshot),
@@ -285,11 +283,6 @@ fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
                 &[("{theme}", &theme), ("{alerts}", &alerts)],
             )
         }
-        ConfigPageId::Subagents => tr(super::strings::STATE_BUILTIN),
-        ConfigPageId::DynamicWorkflows => {
-            let count = snapshot.workflows.len().to_string();
-            tr_replace(super::strings::FORMAT_SCRIPTS, &[("{count}", &count)])
-        }
         ConfigPageId::Research => {
             let depth = value_of(snapshot, "research.default_depth");
             let tools = (snapshot.search_tools.len() + snapshot.fetch_tools.len()).to_string();
@@ -486,12 +479,4 @@ pub(super) fn info_item(label: &str, value: &str, description: &str) -> ConfigIt
         action: ConfigItemAction::InfoOnly,
         space_action: None,
     }
-}
-
-pub(super) fn parse_csv(raw: &str) -> Vec<String> {
-    raw.split(',')
-        .map(str::trim)
-        .filter(|entry| !entry.is_empty())
-        .map(str::to_owned)
-        .collect()
 }

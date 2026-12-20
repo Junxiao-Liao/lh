@@ -64,13 +64,7 @@ fn subpage_hint_pairs(flow: &OnboardingFlow) -> Vec<(&'static str, String)> {
             ("ctrl+s", scope),
             ("esc", back),
         ],
-        OnboardingStep::Subagents => vec![
-            ("tab", tr(super::strings::HINT_STEPS)),
-            ("↑↓", tr(super::strings::HINT_MOVE)),
-            ("space", tr(super::strings::HINT_TOGGLE)),
-            ("ctrl+s", scope),
-            ("esc", back),
-        ],
+        OnboardingStep::Subagents => vec![("tab", tr(super::strings::HINT_STEPS)), ("esc", back)],
         OnboardingStep::Extensions => vec![
             ("tab", tr(super::strings::HINT_STEPS)),
             ("↑↓", tr(super::strings::HINT_MOVE)),

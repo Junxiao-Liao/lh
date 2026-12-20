@@ -1,9 +1,8 @@
-use lh_core::WireProtocol;
+use lh_core::{ResearchToolSelection, WireProtocol, WriteScope};
 
 use super::{
     key_catalog::wire_protocol_options,
     model::{ConfigEdit, ConfigItemAction, ConfigOutcome, ConfigPageId, ConfigPane, ConfigRoute},
-    pages_core::parse_csv,
     surface::{ConfigSurface, page_index},
 };
 use crate::{
@@ -153,20 +152,47 @@ impl ConfigSurface {
                 } else {
                     &self.snapshot.fetch_tools
                 };
-                let mut current = parse_csv(&self.key_value(&key));
-                if current.is_empty() {
-                    current = available.clone();
-                }
+                let selection =
+                    ResearchToolSelection::parse(&self.key_value(&key)).unwrap_or_default();
+                let mut current = selection.into_names(|| available.clone());
                 if enabled {
                     current.retain(|item| item != &tool_name);
                 } else if !current.iter().any(|item| item == &tool_name) {
                     current.push(tool_name);
                 }
-                let value = current.join(",");
+                let value = if current.is_empty() {
+                    "none".to_owned()
+                } else {
+                    current.join(",")
+                };
                 ConfigOutcome::Write {
                     key,
                     value,
                     scope: self.target_scope,
+                }
+            }
+            ConfigItemAction::UseAllInstalled { key } => {
+                let source = self
+                    .snapshot
+                    .keys
+                    .iter()
+                    .find(|row| row.name == key)
+                    .and_then(|row| row.source);
+                if source == Some(self.target_scope) {
+                    ConfigOutcome::Reset {
+                        key,
+                        scope: self.target_scope,
+                    }
+                } else if source == Some(WriteScope::Global)
+                    && self.target_scope == WriteScope::Project
+                {
+                    ConfigOutcome::Write {
+                        key,
+                        value: "*".to_owned(),
+                        scope: self.target_scope,
+                    }
+                } else {
+                    ConfigOutcome::None
                 }
             }
             ConfigItemAction::AddExtension => ConfigOutcome::OpenExtensionSetup,

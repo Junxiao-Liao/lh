@@ -625,6 +625,9 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                     | ConfigItemAction::ToggleToolInList { .. } => {
                         Some(tr(super::strings::ACTION_TOGGLE))
                     }
+                    ConfigItemAction::UseAllInstalled { .. } => {
+                        Some(tr(super::strings::ACTION_RESET))
+                    }
                     ConfigItemAction::OpenPage(_) | ConfigItemAction::OpenExtension(_) => {
                         Some(tr(super::strings::ACTION_OPEN))
                     }

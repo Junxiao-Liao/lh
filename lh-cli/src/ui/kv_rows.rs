@@ -113,10 +113,19 @@ pub fn render_kv_row(
 
     if !full_value.is_empty() || meta_width > 0 {
         let target_value_col = display_width(gutter) + label_width;
-        let pad_after_label = if used + 2 <= target_value_col {
+        let aligned_pad = if used + 2 <= target_value_col {
             target_value_col - used
         } else {
             2
+        };
+        let value_width = display_width(&full_value);
+        let meta_reserve = if meta_width > 0 { meta_width + 2 } else { 0 };
+        let aligned_fits = used + aligned_pad + value_width + meta_reserve <= right_limit;
+        let compact_fits = used + 2 + value_width + meta_reserve <= right_limit;
+        let pad_after_label = if !aligned_fits && compact_fits {
+            2
+        } else {
+            aligned_pad
         };
         if used + pad_after_label < right_limit {
             spans.push(Span::raw(" ".repeat(pad_after_label)));

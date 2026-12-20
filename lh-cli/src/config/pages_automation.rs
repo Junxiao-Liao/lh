@@ -1,66 +1,13 @@
+use lh_core::ResearchToolSelection;
+
 use super::{
     extension_view::ConfigSnapshot,
     model::{ConfigItem, ConfigItemAction},
-    pages_core::{
-        bool_item, choice_item, info_item, parse_csv, section_header, source_of, text_item,
-        value_of,
-    },
+    pages_core::{bool_item, choice_item, info_item, section_header, source_of, value_of},
 };
-use crate::ui::{glyphs, tr, tr_replace};
-
-pub(super) fn build_subagents_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    vec![
-        section_header(&tr(super::strings::SECTION_DEFAULTS)),
-        bool_item(
-            snapshot,
-            "subagents.general.enabled",
-            &tr(super::strings::LABEL_GENERAL_SUBAGENT),
-            &tr(super::strings::DESC_GENERAL_SUBAGENT),
-        ),
-        info_item(
-            &tr(super::strings::LABEL_BACKEND),
-            &tr(super::strings::STATE_BUILTIN_LH),
-            &tr(super::strings::DESC_RUNNER_DEFAULT),
-        ),
-    ]
-}
-
-pub(super) fn build_dynamic_workflows_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    let mut items = vec![
-        section_header(&tr(super::strings::SECTION_RUNNER)),
-        info_item(
-            &tr(super::strings::LABEL_DEFAULT_WORKFLOW_RUNNER),
-            &tr(super::strings::STATE_BUILTIN_LH),
-            &tr(super::strings::DESC_WORKFLOW_BUILTIN),
-        ),
-        section_header(&tr(super::strings::SECTION_AVAILABLE_SCRIPTS)),
-    ];
-    if snapshot.workflows.is_empty() {
-        items.push(info_item(
-            &tr(super::strings::LABEL_AVAILABLE_SCRIPTS),
-            &tr(super::strings::STATE_NONE_FOUND),
-            &tr(super::strings::DESC_NO_SCRIPTS),
-        ));
-    } else {
-        for file in &snapshot.workflows {
-            let path = file.path.display().to_string();
-            items.push(info_item(
-                &tr_replace(super::strings::LABEL_SCRIPT, &[("{name}", &file.name)]),
-                file.origin.as_str(),
-                &tr_replace(
-                    super::strings::DESC_SCRIPT_RUN,
-                    &[("{path}", &path), ("{name}", &file.name)],
-                ),
-            ));
-        }
-    }
-    items
-}
+use crate::ui::{glyphs, tr};
 
 pub(super) fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    let active_search = parse_csv(&value_of(snapshot, "research.search_tools"));
-    let active_fetch = parse_csv(&value_of(snapshot, "research.fetch_tools"));
-
     let mut items = vec![
         section_header(&tr(super::strings::SECTION_DEFAULTS)),
         choice_item(
@@ -77,110 +24,140 @@ pub(super) fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> 
         ),
         section_header(&tr(super::strings::SECTION_SEARCH_TOOLS)),
     ];
-
-    if snapshot.search_tools.is_empty() {
-        items.push(info_item(
-            &tr(super::strings::LABEL_AVAILABLE_SEARCH_TOOLS),
-            &tr(super::strings::STATE_NONE_INSTALLED),
-            &tr(super::strings::DESC_INSTALL_SEARCH),
-        ));
-    } else {
-        for tool in &snapshot.search_tools {
-            let enabled = active_search.is_empty() || active_search.iter().any(|t| t == tool);
-            let mode_note = if active_search.is_empty() {
-                tr(super::strings::STATE_AUTO)
-            } else if enabled {
-                tr(super::strings::STATE_ON)
-            } else {
-                tr(super::strings::STATE_OFF)
-            };
-            items.push(ConfigItem {
-                label: tool.clone(),
-                value: if active_search.is_empty() {
-                    mode_note
-                } else {
-                    format!(
-                        "{} {}",
-                        if enabled { glyphs::ON } else { glyphs::OFF },
-                        mode_note
-                    )
-                },
-                source: source_of(snapshot, "research.search_tools"),
-                inherited: false,
-                prefix: None,
-                meta: source_of(snapshot, "research.search_tools").map(|s| s.as_str().to_owned()),
-                warning: false,
-                description: tr(super::strings::DESC_TOGGLE_SEARCH),
-                reset_key: Some("research.search_tools".to_owned()),
-                action: ConfigItemAction::ToggleToolInList {
-                    key: "research.search_tools".to_owned(),
-                    tool_name: tool.clone(),
-                    enabled,
-                },
-                space_action: None,
-            });
-        }
-    }
-    if !snapshot.search_tools.is_empty() || source_of(snapshot, "research.search_tools").is_some() {
-        items.push(text_item(
-            snapshot,
-            "research.search_tools",
-            &tr(super::strings::LABEL_CUSTOM_SEARCH_CSV),
-            &tr(super::strings::DESC_CUSTOM_SEARCH),
-        ));
-    }
-
+    add_tool_section(
+        &mut items,
+        snapshot,
+        ToolSectionSpec {
+            key: "research.search_tools",
+            available: &snapshot.search_tools,
+            behavior: &tr(super::strings::DESC_SEARCH_BEHAVIOR),
+            available_label: &tr(super::strings::LABEL_AVAILABLE_SEARCH_TOOLS),
+            install_description: &tr(super::strings::DESC_INSTALL_SEARCH),
+            toggle_description: &tr(super::strings::DESC_TOGGLE_SEARCH),
+        },
+    );
     items.push(section_header(&tr(super::strings::SECTION_FETCH_TOOLS)));
-    if snapshot.fetch_tools.is_empty() {
-        items.push(info_item(
-            &tr(super::strings::LABEL_AVAILABLE_FETCH_TOOLS),
-            &tr(super::strings::STATE_NONE_INSTALLED),
-            &tr(super::strings::DESC_INSTALL_FETCH),
-        ));
-    } else {
-        for tool in &snapshot.fetch_tools {
-            let enabled = active_fetch.is_empty() || active_fetch.iter().any(|t| t == tool);
-            let mode_note = if active_fetch.is_empty() {
-                tr(super::strings::STATE_AUTO)
-            } else if enabled {
-                tr(super::strings::STATE_ON)
-            } else {
-                tr(super::strings::STATE_OFF)
-            };
-            items.push(ConfigItem {
-                label: tool.clone(),
-                value: if active_fetch.is_empty() {
-                    mode_note
-                } else {
-                    format!(
-                        "{} {}",
-                        if enabled { glyphs::ON } else { glyphs::OFF },
-                        mode_note
-                    )
-                },
-                source: source_of(snapshot, "research.fetch_tools"),
-                inherited: false,
-                prefix: None,
-                meta: source_of(snapshot, "research.fetch_tools").map(|s| s.as_str().to_owned()),
-                warning: false,
-                description: tr(super::strings::DESC_TOGGLE_FETCH),
-                reset_key: Some("research.fetch_tools".to_owned()),
-                action: ConfigItemAction::ToggleToolInList {
-                    key: "research.fetch_tools".to_owned(),
-                    tool_name: tool.clone(),
-                    enabled,
-                },
-                space_action: None,
-            });
-        }
-    }
-    if !snapshot.fetch_tools.is_empty() || source_of(snapshot, "research.fetch_tools").is_some() {
-        items.push(text_item(
-            snapshot,
-            "research.fetch_tools",
-            &tr(super::strings::LABEL_CUSTOM_FETCH_CSV),
-            &tr(super::strings::DESC_CUSTOM_FETCH),
-        ));
-    }
+    add_tool_section(
+        &mut items,
+        snapshot,
+        ToolSectionSpec {
+            key: "research.fetch_tools",
+            available: &snapshot.fetch_tools,
+            behavior: &tr(super::strings::DESC_FETCH_BEHAVIOR),
+            available_label: &tr(super::strings::LABEL_AVAILABLE_FETCH_TOOLS),
+            install_description: &tr(super::strings::DESC_INSTALL_FETCH),
+            toggle_description: &tr(super::strings::DESC_TOGGLE_FETCH),
+        },
+    );
     items
+}
+
+struct ToolSectionSpec<'a> {
+    key: &'a str,
+    available: &'a [String],
+    behavior: &'a str,
+    available_label: &'a str,
+    install_description: &'a str,
+    toggle_description: &'a str,
+}
+
+fn add_tool_section(
+    items: &mut Vec<ConfigItem>,
+    snapshot: &ConfigSnapshot,
+    spec: ToolSectionSpec<'_>,
+) {
+    let key = spec.key;
+    let available = spec.available;
+    let behavior = spec.behavior;
+    let available_label = spec.available_label;
+    let install_description = spec.install_description;
+    let toggle_description = spec.toggle_description;
+    items.push(info_item(
+        &tr(super::strings::LABEL_BEHAVIOR),
+        behavior,
+        behavior,
+    ));
+    if available.is_empty() {
+        items.push(info_item(
+            available_label,
+            &tr(super::strings::STATE_NONE_INSTALLED),
+            install_description,
+        ));
+        return;
+    }
+
+    let selection = ResearchToolSelection::parse(&value_of(snapshot, key)).unwrap_or_default();
+    let source = source_of(snapshot, key);
+    let mode_value = match &selection {
+        ResearchToolSelection::AllInstalled => {
+            let state = if source.is_none() {
+                tr(super::strings::STATE_ALL_INSTALLED_DEFAULT)
+            } else {
+                tr(super::strings::STATE_ALL_INSTALLED)
+            };
+            format!("{}  {state}", glyphs::ON)
+        }
+        ResearchToolSelection::Selected(selected) if selected.is_empty() => {
+            format!(
+                "{}  {}",
+                glyphs::OFF,
+                tr(super::strings::STATE_DISABLED_ZERO)
+            )
+        }
+        ResearchToolSelection::Selected(_) => {
+            format!(
+                "{}  {}",
+                glyphs::OFF,
+                tr(super::strings::STATE_SELECTED_ONLY)
+            )
+        }
+    };
+    items.push(ConfigItem {
+        label: tr(super::strings::LABEL_USE_ALL_INSTALLED),
+        value: mode_value,
+        source,
+        inherited: false,
+        prefix: None,
+        meta: source.map(|scope| scope.as_str().to_owned()),
+        warning: false,
+        description: tr(super::strings::DESC_USE_ALL_INSTALLED),
+        reset_key: None,
+        action: ConfigItemAction::UseAllInstalled {
+            key: key.to_owned(),
+        },
+        space_action: None,
+    });
+
+    for tool in available {
+        let enabled = match &selection {
+            ResearchToolSelection::AllInstalled => true,
+            ResearchToolSelection::Selected(selected) => selected.iter().any(|name| name == tool),
+        };
+        let state = match (&selection, enabled) {
+            (ResearchToolSelection::AllInstalled, true) => tr(super::strings::STATE_ON_DEFAULT),
+            (_, true) => tr(super::strings::STATE_ON),
+            (_, false) => tr(super::strings::STATE_OFF),
+        };
+        items.push(ConfigItem {
+            label: tool.clone(),
+            value: format!(
+                "{} {}",
+                if enabled { glyphs::ON } else { glyphs::OFF },
+                state
+            ),
+            source,
+            inherited: false,
+            prefix: None,
+            meta: source.map(|scope| scope.as_str().to_owned()),
+            warning: false,
+            description: toggle_description.to_owned(),
+            reset_key: Some(key.to_owned()),
+            action: ConfigItemAction::ToggleToolInList {
+                key: key.to_owned(),
+                tool_name: tool.clone(),
+                enabled,
+            },
+            space_action: None,
+        });
+    }
 }

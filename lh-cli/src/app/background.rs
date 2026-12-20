@@ -138,8 +138,6 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
     let configuration = handles.writer().configuration().clone();
     let keys = config_keys(handles);
     let base_extensions = handles.loaded_extensions.clone();
-    let home = handles.home().to_path_buf();
-    let workspace_root = handles.workspace_root().to_path_buf();
     let model_refs: Vec<String> = ModelSlot::ALL
         .iter()
         .filter_map(|slot| {
@@ -166,12 +164,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
-        let (fs_result, grants, sandbox_range, model_protocols) = tokio::join!(
-            tokio::task::spawn_blocking(move || {
-                let extensions = base_extensions.clone();
-                let workflows = lh_core::discover_workflows(&home, &workspace_root);
-                (extensions, workflows)
-            }),
+        let (grants, sandbox_range, model_protocols) = tokio::join!(
             async {
                 match session_grants {
                     Some(session_grants) => {
@@ -184,7 +177,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
             async { model_protocols_store.list().await.unwrap_or_default() },
         );
 
-        let (mut extensions, workflows) = fs_result.unwrap_or_default();
+        let mut extensions = base_extensions;
         let (search_tools, fetch_tools) = collect_research_tools(&extensions);
 
         for extension in &mut extensions {
@@ -211,7 +204,6 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
             grants,
             sandbox_range,
             extensions,
-            workflows,
             search_tools,
             fetch_tools,
             model_levels,

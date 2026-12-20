@@ -10,6 +10,46 @@ use super::strings::{
     INVALID_DEPTH, INVALID_EFFORT, INVALID_MODEL, INVALID_PARALLEL, INVALID_TOOL_LIST,
 };
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ResearchToolSelection {
+    #[default]
+    AllInstalled,
+    Selected(Vec<String>),
+}
+
+impl ResearchToolSelection {
+    pub fn parse(text: &str) -> Option<Self> {
+        let trimmed = text.trim();
+        match trimmed {
+            "" | "*" => return Some(Self::AllInstalled),
+            "none" => return Some(Self::Selected(Vec::new())),
+            _ => {}
+        }
+        let mut names = Vec::new();
+        for raw in trimmed.split(',') {
+            let name = raw.trim();
+            let valid = !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'));
+            if !valid {
+                return None;
+            }
+            if !names.iter().any(|existing| existing == name) {
+                names.push(name.to_owned());
+            }
+        }
+        Some(Self::Selected(names))
+    }
+
+    pub fn into_names(self, installed: impl FnOnce() -> Vec<String>) -> Vec<String> {
+        match self {
+            Self::AllInstalled => installed(),
+            Self::Selected(names) => names,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResearchSearchToolsKey;
 
@@ -28,28 +68,6 @@ pub struct ResearchModelKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResearchEffortKey;
 
-fn parse_tool_list(text: &str) -> Option<Vec<String>> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return Some(Vec::new());
-    }
-    let mut names = Vec::new();
-    for raw in trimmed.split(',') {
-        let name = raw.trim();
-        let valid = !name.is_empty()
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'));
-        if !valid {
-            return None;
-        }
-        if !names.iter().any(|existing| existing == name) {
-            names.push(name.to_owned());
-        }
-    }
-    Some(names)
-}
-
 fn parse_bool(text: &str) -> Option<bool> {
     match text.trim().to_ascii_lowercase().as_str() {
         "true" | "1" | "yes" | "on" => Some(true),
@@ -60,9 +78,9 @@ fn parse_bool(text: &str) -> Option<bool> {
 
 impl ConfigurationKey for ResearchSearchToolsKey {
     const NAME: &'static str = "research.search_tools";
-    type Value = Vec<String>;
-    fn parse(text: &str) -> Option<Vec<String>> {
-        parse_tool_list(text)
+    type Value = ResearchToolSelection;
+    fn parse(text: &str) -> Option<ResearchToolSelection> {
+        ResearchToolSelection::parse(text)
     }
     fn default_text() -> Option<&'static str> {
         None
@@ -74,9 +92,9 @@ impl ConfigurationKey for ResearchSearchToolsKey {
 
 impl ConfigurationKey for ResearchFetchToolsKey {
     const NAME: &'static str = "research.fetch_tools";
-    type Value = Vec<String>;
-    fn parse(text: &str) -> Option<Vec<String>> {
-        parse_tool_list(text)
+    type Value = ResearchToolSelection;
+    fn parse(text: &str) -> Option<ResearchToolSelection> {
+        ResearchToolSelection::parse(text)
     }
     fn default_text() -> Option<&'static str> {
         None
@@ -143,7 +161,7 @@ impl ConfigurationKey for ResearchEffortKey {
 }
 
 impl ResearchSearchToolsKey {
-    pub fn resolve(configuration: &Configuration) -> Vec<String> {
+    pub fn resolve(configuration: &Configuration) -> ResearchToolSelection {
         configuration
             .resolved_text(Self::NAME)
             .and_then(Self::parse)
@@ -152,7 +170,7 @@ impl ResearchSearchToolsKey {
 }
 
 impl ResearchFetchToolsKey {
-    pub fn resolve(configuration: &Configuration) -> Vec<String> {
+    pub fn resolve(configuration: &Configuration) -> ResearchToolSelection {
         configuration
             .resolved_text(Self::NAME)
             .and_then(Self::parse)

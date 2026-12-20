@@ -168,6 +168,43 @@ impl Fixture {
         .unwrap();
     }
 
+    fn install_mock_web_tools(&self) {
+        let ext_src = self.root.parent().unwrap().join("mock-web-ext");
+        std::fs::create_dir_all(&ext_src).unwrap();
+        std::fs::write(
+            ext_src.join("extension.toml"),
+            "name = \"mockweb\"
+version = \"0.1.0\"
+entry = \"main.lua\"
+kinds = [\"tool\"]
+",
+        )
+        .unwrap();
+        std::fs::write(
+            ext_src.join("main.lua"),
+            r#"local schema = { type = "object" }
+register_tool("mock_search", "Mock search", schema, function(args)
+    return { scope = "web", exhaustive = false, results = {} }
+end, "web_search")
+register_tool("mock_fetch", "Mock fetch", schema, function(args)
+    return { final_url = args.url or "", status = 200, content_type = "text/plain", complete = true, text = "" }
+end, "web_fetch")
+"#,
+        )
+        .unwrap();
+        let install_out = Command::new(binary())
+            .args(["install", ext_src.to_str().unwrap()])
+            .current_dir(&self.root)
+            .env("HOME", &self.home)
+            .output()
+            .unwrap();
+        assert!(
+            install_out.status.success(),
+            "install mock web tools failed: {}",
+            String::from_utf8_lossy(&install_out.stderr)
+        );
+    }
+
     fn configured_mock_with_model_count(&self, model_count: usize) {
         self.suppress_official_extensions();
         self.install_no_auth_provider_with_model_count(model_count);
@@ -941,7 +978,7 @@ fn setup_extension_hub_creates_starter_lua_extension_from_form() {
         "form does not advertise Ctrl+Enter: {form:?}"
     );
     pty.write("pty_tool").unwrap();
-    for _ in 0..6 {
+    for _ in 0..4 {
         pty.write("\t").unwrap();
     }
     pty.write("\r").unwrap();
@@ -1295,7 +1332,7 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
 }
 
 #[test]
-fn config_opens_through_completion_and_routes_to_subagents() {
+fn config_opens_through_completion_and_routes_to_deep_research() {
     let fixture = Fixture::new("config-pages");
     fixture.configured_mock();
     let mut pty = fixture.spawn();
@@ -1363,19 +1400,103 @@ fn config_opens_through_completion_and_routes_to_subagents() {
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Model + effort cascade");
     pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
-    let subagents = wait_for(&mut pty, "General subagent");
-    let compact = visible(&subagents);
+    let research = wait_for(&mut pty, "Parallel scouts");
+    let compact = visible(&research);
     assert!(
-        subagents.contains("General subagent"),
-        "subagents page renders general row: {subagents:?}"
+        research.contains("Deep Research"),
+        "deep research page is rendered: {research:?}"
     );
     assert!(
-        compact.contains("✓on"),
-        "general subagent defaults on: {subagents:?}"
+        research.contains("Web Search Tools") && research.contains("Web Fetch Tools"),
+        "deep research keeps flat search and fetch sections: {research:?}"
     );
     assert!(
-        compact.contains("Subagents"),
-        "subagents page is rendered: {subagents:?}"
+        compact.contains("Parallelscouts"),
+        "parallel scout row uses the accurate label: {research:?}"
+    );
+    for absent in [
+        "Subagents",
+        "Workflows",
+        "Automation",
+        "Custom search CSV",
+        "Custom fetch CSV",
+    ] {
+        assert!(
+            !research.contains(absent),
+            "config no longer contains {absent}: {research:?}"
+        );
+    }
+}
+
+fn wait_for_project_config_value(fixture: &Fixture, key: &str, expected: Option<&str>) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        if fixture.project_config_value(key).as_deref() == expected {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "project config {key} becomes {expected:?}, got {:?}",
+            fixture.project_config_value(key)
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+#[test]
+fn config_research_tool_selection_writes_none_and_reset_restores_default() {
+    let fixture = Fixture::new("config-research-tools");
+    fixture.configured_mock();
+    fixture.install_mock_web_tools();
+    let mut pty = fixture.spawn_sized(80, 34);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
+    let research = wait_for(&mut pty, "Parallel scouts");
+    for expected in [
+        "quick — 2 rounds, 24k tok, up to 2 scouts",
+        "standard — 4 rounds, 64k tok, up to 3 scouts (default)",
+        "deep — 7 rounds, 140k tok, up to 4 scouts",
+        "very_deep — 12 rounds, 300k tok, up to 5 scouts",
+        "Queries all enabled search tools and merges results.",
+        "Tries enabled fetch tools in order as fallbacks.",
+        "All installed (default)",
+        "mock_search",
+        "mock_fetch",
+    ] {
+        assert!(
+            research.contains(expected),
+            "research page includes {expected}: {research:?}"
+        );
+    }
+    for absent in [
+        "Custom search CSV",
+        "Custom fetch CSV",
+        "runner",
+        "Subagents",
+        "Workflows",
+    ] {
+        assert!(
+            !research.contains(absent),
+            "research page omits {absent}: {research:?}"
+        );
+    }
+
+    pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
+    wait_for_project_config_value(&fixture, "research.search_tools", Some("none"));
+    let disabled = wait_for(&mut pty, "Disabled (0 tools)");
+    assert!(
+        disabled.contains("mock_search") && disabled.contains("✗ off"),
+        "last search tool off leaves an explicitly disabled row: {disabled:?}"
+    );
+
+    pty.write("\x1b[A\r").unwrap();
+    wait_for_project_config_value(&fixture, "research.search_tools", None);
+    let restored = wait_for(&mut pty, "All installed (default)");
+    assert!(
+        restored.contains("mock_search") && restored.contains("✓ on (default)"),
+        "reset restores all-installed default search selection: {restored:?}"
     );
 }
 
@@ -1483,10 +1604,10 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
         "Left returns to the rail without changing sections: {rail_focus:?}"
     );
 
-    for _ in 0..6 {
+    for _ in 0..4 {
         pty.write("\t").unwrap();
     }
-    let extension_preview = wait_for(&mut pty, "Extensions");
+    let extension_preview = wait_for(&mut pty, "Add your own extension");
     assert!(
         extension_preview.contains("Extensions"),
         "repeated Tab cycles to the extensions section: {extension_preview:?}"

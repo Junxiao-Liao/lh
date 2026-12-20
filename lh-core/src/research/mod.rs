@@ -42,7 +42,7 @@ pub use citation_types::{
 pub use error::ResearchError;
 pub use keys::{
     ResearchDefaultDepthKey, ResearchEffortKey, ResearchFetchToolsKey, ResearchModelKey,
-    ResearchParallelKey, ResearchSearchToolsKey, config_keys,
+    ResearchParallelKey, ResearchSearchToolsKey, ResearchToolSelection, config_keys,
 };
 pub use listing::list_research_runs;
 pub use passage_io::read_retained_passage;
