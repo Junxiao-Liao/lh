@@ -2,7 +2,10 @@ use ratatui::{Frame, layout::Rect, text::Line, widgets::Paragraph};
 
 use crate::{
     theme::Theme,
-    ui::{HitMap, HitTarget, ScrollZone, ScrollbarState, ScrollbarZone, render_scrollbar},
+    ui::{
+        HitMap, HitTarget, ScrollZone, ScrollbarState, ScrollbarZone, register_box_line_regions,
+        render_scrollbar,
+    },
 };
 
 pub struct LineWindow {
@@ -77,6 +80,13 @@ pub fn draw_line_window(
     let viewport = area.height as usize;
     let total = window.lines.len();
     let (offset, end) = line_window_bounds(total, viewport, window.follow_line, scroll);
+    let content_width = if total > viewport {
+        area.width.saturating_sub(1)
+    } else {
+        area.width
+    };
+    hit_map.push_selection_region(Rect::new(area.x, area.y, content_width, area.height));
+    register_box_line_regions(hit_map, &window.lines, area, offset);
     let visible = window.lines[offset..end].to_vec();
     let hits = window.hits.iter();
     draw_resolved_line_window(
@@ -118,6 +128,12 @@ pub fn draw_line_window_mapped(
     }
     let viewport = area.height as usize;
     let (offset, end) = line_window_bounds(total_lines, viewport, follow_line, scroll);
+    let content_width = if total_lines > viewport {
+        area.width.saturating_sub(1)
+    } else {
+        area.width
+    };
+    hit_map.push_selection_region(Rect::new(area.x, area.y, content_width, area.height));
     let mut visible = Vec::new();
     let mut hits = Vec::new();
     for line_index in offset..end {

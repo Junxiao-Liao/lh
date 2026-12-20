@@ -45,6 +45,7 @@ pub fn render_form_dialog(
     if inner.width == 0 || inner.height == 0 {
         return FormRenderMetrics::default();
     }
+    hit_map.push_selection_region(inner);
 
     let width = inner.width as usize;
     let label_width = form

@@ -17,6 +17,8 @@ use super::{
 };
 use crate::{theme::Theme, transcript::display_width};
 
+use super::hit_map::HitMap;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelTone {
     Default,
@@ -108,6 +110,85 @@ pub fn render_section_box(
     } else {
         (inner, None)
     }
+}
+
+pub fn register_box_line_regions(
+    hit_map: &mut HitMap,
+    lines: &[Line<'static>],
+    viewport: Rect,
+    offset: usize,
+) {
+    if viewport.width < 4 || viewport.height == 0 {
+        return;
+    }
+    let mut index = 0usize;
+    while index < lines.len() {
+        let Some(width) = box_top_width(&lines[index]) else {
+            index += 1;
+            continue;
+        };
+        let mut bottom = index + 1;
+        while bottom < lines.len() && is_box_middle(&lines[bottom], width) {
+            bottom += 1;
+        }
+        if bottom < lines.len() && is_box_bottom(&lines[bottom], width) {
+            let content_start = index + 1;
+            let content_end = bottom;
+            let visible_start = content_start.max(offset);
+            let visible_end = content_end.min(offset + viewport.height as usize);
+            if visible_start < visible_end && width > 2 {
+                hit_map.push_selection_region(Rect::new(
+                    viewport.x.saturating_add(1),
+                    viewport
+                        .y
+                        .saturating_add(visible_start.saturating_sub(offset) as u16),
+                    width.saturating_sub(2).min(u16::MAX as usize) as u16,
+                    (visible_end - visible_start).min(u16::MAX as usize) as u16,
+                ));
+            }
+            index = bottom + 1;
+        } else {
+            index += 1;
+        }
+    }
+}
+
+fn box_top_width(line: &Line<'static>) -> Option<usize> {
+    let rounded = line_starts_with(line, BOX_TOP_LEFT) && line_ends_with(line, BOX_TOP_RIGHT);
+    let thick = line_starts_with(line, THICK_TOP_LEFT) && line_ends_with(line, THICK_TOP_RIGHT);
+    (rounded || thick).then(|| line_width(line))
+}
+
+fn is_box_middle(line: &Line<'static>, width: usize) -> bool {
+    line_width(line) == width
+        && ((line_starts_with(line, BOX_VERTICAL) && line_ends_with(line, BOX_VERTICAL))
+            || (line_starts_with(line, THICK_VERTICAL) && line_ends_with(line, THICK_VERTICAL)))
+}
+
+fn is_box_bottom(line: &Line<'static>, width: usize) -> bool {
+    line_width(line) == width
+        && ((line_starts_with(line, BOX_BOTTOM_LEFT) && line_ends_with(line, BOX_BOTTOM_RIGHT))
+            || (line_starts_with(line, THICK_BOTTOM_LEFT)
+                && line_ends_with(line, THICK_BOTTOM_RIGHT)))
+}
+
+fn line_width(line: &Line<'static>) -> usize {
+    line.spans
+        .iter()
+        .map(|span| display_width(span.content.as_ref()))
+        .sum()
+}
+
+fn line_starts_with(line: &Line<'static>, prefix: &str) -> bool {
+    line.spans
+        .first()
+        .is_some_and(|span| span.content.starts_with(prefix))
+}
+
+fn line_ends_with(line: &Line<'static>, suffix: &str) -> bool {
+    line.spans
+        .last()
+        .is_some_and(|span| span.content.ends_with(suffix))
 }
 
 pub fn box_lines(

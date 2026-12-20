@@ -69,7 +69,7 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
     ];
 
     let panel_width = width.clamp(20, 76);
-    let rows = quick_rows(panel_width.saturating_sub(4).max(1), theme);
+    let (rows, item_width, two_columns) = quick_rows(panel_width.saturating_sub(4).max(1), theme);
     let panel_start = lines.len();
     let boxed = box_lines(
         Some(t!("welcome.quick_start").as_ref()),
@@ -80,7 +80,39 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
         PanelTone::Default,
         theme,
     );
+    let boxed_height = boxed.len();
     lines.extend(boxed);
+    hit_map.push_selection_region(
+        Rect::new(
+            area.x.saturating_add(1),
+            area.y.saturating_add((panel_start + 1) as u16),
+            panel_width.saturating_sub(2).min(u16::MAX as usize) as u16,
+            boxed_height.saturating_sub(2).min(u16::MAX as usize) as u16,
+        )
+        .intersection(area),
+    );
+    if two_columns {
+        let rows_height = rows.len().min(u16::MAX as usize) as u16;
+        let left_width = item_width.min(u16::MAX as usize) as u16;
+        let right_start = item_width.saturating_add(3).min(u16::MAX as usize) as u16;
+        let content_x = area.x.saturating_add(2);
+        let content_y = area.y.saturating_add((panel_start + 1) as u16);
+        hit_map.push_selection_region(
+            Rect::new(content_x, content_y, left_width, rows_height).intersection(area),
+        );
+        hit_map.push_selection_region(
+            Rect::new(
+                content_x.saturating_add(right_start),
+                content_y,
+                panel_width
+                    .saturating_sub(4)
+                    .saturating_sub(item_width + 3)
+                    .min(u16::MAX as usize) as u16,
+                rows_height,
+            )
+            .intersection(area),
+        );
+    }
     let quick_rows_len = rows.len();
     for (row_index, row) in rows.into_iter().enumerate() {
         let y = area.y.saturating_add((panel_start + 1 + row_index) as u16);
@@ -101,7 +133,8 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
 
     if !has_providers {
         lines.push(Line::default());
-        lines.extend(render_callout(
+        let callout_y = lines.len();
+        let callout_lines = render_callout(
             &Callout {
                 tone: CalloutTone::Warning,
                 title: Some("No provider configured"),
@@ -109,10 +142,22 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
             },
             width,
             theme,
-        ));
+        );
+        let callout_height = callout_lines.len().min(u16::MAX as usize) as u16;
+        lines.extend(callout_lines);
+        hit_map.push_selection_region(
+            Rect::new(
+                area.x,
+                area.y.saturating_add(callout_y as u16),
+                area.width,
+                callout_height,
+            )
+            .intersection(area),
+        );
     } else if !has_model {
         lines.push(Line::default());
-        lines.extend(render_callout(
+        let callout_y = lines.len();
+        let callout_lines = render_callout(
             &Callout {
                 tone: CalloutTone::Info,
                 title: Some("No model selected"),
@@ -120,13 +165,24 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
             },
             width,
             theme,
-        ));
+        );
+        let callout_height = callout_lines.len().min(u16::MAX as usize) as u16;
+        lines.extend(callout_lines);
+        hit_map.push_selection_region(
+            Rect::new(
+                area.x,
+                area.y.saturating_add(callout_y as u16),
+                area.width,
+                callout_height,
+            )
+            .intersection(area),
+        );
     }
 
     frame.render_widget(Paragraph::new(lines), area);
 }
 
-fn quick_rows(width: usize, theme: &Theme) -> Vec<QuickRow> {
+fn quick_rows(width: usize, theme: &Theme) -> (Vec<QuickRow>, usize, bool) {
     let key_style = Style::default()
         .fg(theme.accent)
         .add_modifier(Modifier::BOLD);
@@ -197,5 +253,5 @@ fn quick_rows(width: usize, theme: &Theme) -> Vec<QuickRow> {
             hits,
         });
     }
-    rows
+    (rows, item_width, two_columns)
 }

@@ -159,11 +159,16 @@ fn pointer_drag(
     pointer.dragged = true;
     pointer.pending_target = None;
     if state.drag_selection.is_none() && state.screen_selection.is_none() {
-        if point_in_transcript(origin.0, origin.1, metrics) {
+        let floating_popup = point_in_floating_popup(origin.0, origin.1, metrics);
+        if !floating_popup && point_in_transcript(origin.0, origin.1, metrics) {
             let (line, col) = transcript_position(origin.0, origin.1, metrics);
             state.drag_selection = Some(DragSelection::start(line, col));
         } else {
-            state.screen_selection = Some(ScreenSelection::start(origin.1, origin.0));
+            let bounds = metrics
+                .hit_map
+                .selection_region_at(origin.0, origin.1)
+                .unwrap_or(metrics.screen_area);
+            state.screen_selection = Some(ScreenSelection::start(origin.1, origin.0, bounds));
         }
     }
     update_selection_position(state, mouse.column, mouse.row, metrics, false);
@@ -227,7 +232,9 @@ fn pointer_up(
                 None,
             );
         }
-    } else if point_in_transcript(mouse.column, mouse.row, metrics) {
+    } else if !point_in_floating_popup(mouse.column, mouse.row, metrics)
+        && point_in_transcript(mouse.column, mouse.row, metrics)
+    {
         let (line, column) = transcript_position(mouse.column, mouse.row, metrics);
         let now = Instant::now();
         let count = pointer
@@ -277,6 +284,13 @@ fn copy_selection_effect(state: &mut AppState, text: String) -> Effect {
         ToastKind::Success,
     );
     Effect::Copy { text }
+}
+
+fn point_in_floating_popup(col: u16, row: u16, metrics: &RenderMetrics) -> bool {
+    matches!(
+        metrics.hit_map.scroll_zone_at(col, row),
+        Some(ScrollZone::CompletionMenu)
+    )
 }
 
 fn point_in_transcript(col: u16, row: u16, metrics: &RenderMetrics) -> bool {

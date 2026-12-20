@@ -531,6 +531,179 @@ fn mouse_drag(pty: &mut Pty, from_x: usize, from_y: usize, to_x: usize, to_y: us
     pty.write(&format!("\x1b[<0;{to_x};{to_y}m")).unwrap();
 }
 
+fn take_copied_text(pty: &mut Pty) -> String {
+    let _ = pty.read_for(Duration::from_millis(250));
+    let payloads = pty.take_osc52_payloads();
+    assert!(!payloads.is_empty(), "mouse copy emits an OSC52 payload");
+    let encoded = payloads.last().unwrap();
+    let bytes = base64::engine::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded)
+        .unwrap();
+    String::from_utf8(bytes).unwrap()
+}
+
+#[test]
+fn bounded_mouse_selection_config_split_copies_only_rail() {
+    let fixture = Fixture::new("bounded-config-rail");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn_sized(120, 34);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/conf").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Commands") && screen.contains("/config"),
+        "slash completion popup for bounded config selection",
+    );
+    pty.write("\t").unwrap();
+    pty.read_for(Duration::from_millis(120));
+    pty.write("\r").unwrap();
+    let screen = wait_for(&mut pty, "Model & Effort Cascade");
+    let (models_y, models_line) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| line.contains("│▶ Models").then_some((row + 1, line)))
+        .unwrap();
+    let models_byte = models_line.find("Models").unwrap();
+    let models_x = UnicodeWidthStr::width(&models_line[..models_byte]) + 1;
+    let editing_y = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| line.contains("│  Editing").then_some(row + 1))
+        .unwrap();
+    assert!(
+        models_x < 24,
+        "models rail row is in the left pane: {screen:?}"
+    );
+
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(&mut pty, models_x, models_y, 22, editing_y);
+    let copied = take_copied_text(&mut pty);
+    assert!(
+        copied.contains("Models") && copied.contains("Approvals") && copied.contains("Editing"),
+        "multiline rail copy includes rail entries from ({models_x}, {models_y}) to row {editing_y}: {copied:?}"
+    );
+    assert!(
+        !copied.contains('│'),
+        "rail copy excludes panel borders and the split divider: {copied:?}"
+    );
+    assert!(
+        !copied.contains("Primary") && !copied.contains("Model & Effort Cascade"),
+        "rail copy excludes the right config pane: {copied:?}"
+    );
+
+    let (primary_x, primary_y) = text_position(&screen, "Primary").unwrap();
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(&mut pty, primary_x, primary_y, 118, primary_y + 2);
+    let copied = take_copied_text(&mut pty);
+    assert!(
+        copied.contains("Primary"),
+        "right-pane copy includes body content: {copied:?}"
+    );
+    assert!(
+        !copied.contains('│'),
+        "right-pane copy excludes body panel borders: {copied:?}"
+    );
+    assert!(
+        !copied.contains("Approvals") && !copied.contains("Editing"),
+        "right-pane copy excludes the left config rail: {copied:?}"
+    );
+}
+
+#[test]
+fn bounded_mouse_selection_welcome_column_excludes_neighbor_card() {
+    let fixture = Fixture::new("bounded-welcome-column");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn_sized(100, 30);
+    let screen = wait_for(&mut pty, "Quick Start");
+    let (model_x, model_y) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            (line.contains("/model") && line.contains("/tree")).then(|| {
+                let byte = line.find("/model").unwrap();
+                (UnicodeWidthStr::width(&line[..byte]) + 1, row + 1)
+            })
+        })
+        .unwrap();
+
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(&mut pty, model_x, model_y, 96, model_y + 2);
+    let copied = take_copied_text(&mut pty);
+    assert!(
+        copied.contains("/model") && copied.contains("/config") && copied.contains("/setup"),
+        "welcome column copy includes left-column commands: {copied:?}"
+    );
+    assert!(
+        !copied.contains("/tree") && !copied.contains("/resume"),
+        "welcome column copy excludes the neighboring right column: {copied:?}"
+    );
+
+    let (tree_x, tree_y) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            (line.contains("/model") && line.contains("/tree")).then(|| {
+                let byte = line.find("/tree").unwrap();
+                (UnicodeWidthStr::width(&line[..byte]) + 1, row + 1)
+            })
+        })
+        .unwrap();
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(&mut pty, tree_x, tree_y, 96, tree_y + 2);
+    let copied = take_copied_text(&mut pty);
+    assert!(
+        copied.contains("/tree") && copied.contains("/resume"),
+        "welcome right-column copy includes right-column commands: {copied:?}"
+    );
+    assert!(
+        !copied.contains("/config") && !copied.contains("/setup"),
+        "welcome right-column copy excludes the neighboring left column: {copied:?}"
+    );
+}
+
+#[test]
+fn bounded_mouse_selection_completion_menu_copies_commands_not_transcript() {
+    let fixture = Fixture::new("bounded-completion-menu");
+    let server = MockChatServer::start(vec!["MENU_HIDDEN_REPLY"]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(100, 30);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("MENU_HIDDEN_PROMPT\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("MENU_HIDDEN_REPLY") && !status_line(screen).contains("running"),
+        "transcript before bounded completion selection",
+    );
+
+    pty.write("/").unwrap();
+    let popup = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Commands") && screen.contains("/config"),
+        "completion popup for bounded mouse selection",
+    );
+    let (command_x, command_y) = text_position(&popup, "/config").unwrap();
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(
+        &mut pty,
+        command_x,
+        command_y,
+        (command_x + 24).min(96),
+        command_y + 2,
+    );
+    let copied = take_copied_text(&mut pty);
+    assert!(
+        copied.contains("/config"),
+        "completion copy includes popup commands: {copied:?}"
+    );
+    assert!(
+        !copied.contains("MENU_HIDDEN_PROMPT") && !copied.contains("MENU_HIDDEN_REPLY"),
+        "completion copy excludes hidden transcript text: {copied:?}"
+    );
+    assert!(
+        !copied.contains('│'),
+        "completion copy excludes popup borders: {copied:?}"
+    );
+}
+
 fn status_line(screen: &str) -> &str {
     screen
         .lines()

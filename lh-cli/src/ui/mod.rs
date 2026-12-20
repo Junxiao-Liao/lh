@@ -42,10 +42,13 @@ pub use kv_rows::{KvRow, render_kv_row, render_section_header, render_section_he
 pub use overlay_surface::{
     APPROVAL_GRACE_MS, approval_grace_deadline_ms, is_approval_commit_key, is_approval_in_grace,
 };
-pub use panel::{PanelSpec, PanelTone, box_lines, render_panel, render_section_box};
+pub use panel::{
+    PanelSpec, PanelTone, box_lines, register_box_line_regions, render_panel, render_section_box,
+};
 pub use screen::{
     ScreenFrame, ScreenRenderMetrics, build_breadcrumb_spans, render_screen,
-    render_screen_with_metrics, render_screen_with_metrics_drag, title_row_right_start,
+    render_screen_with_metrics, render_screen_with_metrics_drag,
+    render_screen_with_metrics_drag_hits, render_screen_with_metrics_hits, title_row_right_start,
 };
 pub use scrollbar::{ScrollbarMetrics, ScrollbarState, clamp_scroll, render_scrollbar};
 pub use segmented::{

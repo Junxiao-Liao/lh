@@ -11,6 +11,8 @@ use crate::theme::Theme;
 use super::{
     callout::{Callout, render_callout},
     glyphs::{CRUMB_SEP, HAIRLINE},
+    hit_map::HitMap,
+    panel::register_box_line_regions,
     scrollbar::{ScrollbarMetrics, ScrollbarState, render_scrollbar},
     text::{display_width, truncate_spans_ellipsis},
 };
@@ -42,7 +44,17 @@ pub fn render_screen_with_metrics(
     screen: ScreenFrame<'_>,
     theme: &Theme,
 ) -> ScreenRenderMetrics {
-    render_screen_with_metrics_drag(frame, area, screen, theme, false)
+    render_screen_inner(frame, area, screen, theme, false, None)
+}
+
+pub fn render_screen_with_metrics_hits(
+    frame: &mut Frame,
+    area: Rect,
+    screen: ScreenFrame<'_>,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) -> ScreenRenderMetrics {
+    render_screen_inner(frame, area, screen, theme, false, Some(hit_map))
 }
 
 pub fn render_screen_with_metrics_drag(
@@ -51,6 +63,35 @@ pub fn render_screen_with_metrics_drag(
     screen: ScreenFrame<'_>,
     theme: &Theme,
     dragging_scrollbar: bool,
+) -> ScreenRenderMetrics {
+    render_screen_inner(frame, area, screen, theme, dragging_scrollbar, None)
+}
+
+pub fn render_screen_with_metrics_drag_hits(
+    frame: &mut Frame,
+    area: Rect,
+    screen: ScreenFrame<'_>,
+    theme: &Theme,
+    dragging_scrollbar: bool,
+    hit_map: &mut HitMap,
+) -> ScreenRenderMetrics {
+    render_screen_inner(
+        frame,
+        area,
+        screen,
+        theme,
+        dragging_scrollbar,
+        Some(hit_map),
+    )
+}
+
+fn render_screen_inner(
+    frame: &mut Frame,
+    area: Rect,
+    screen: ScreenFrame<'_>,
+    theme: &Theme,
+    dragging_scrollbar: bool,
+    mut hit_map: Option<&mut HitMap>,
 ) -> ScreenRenderMetrics {
     if area.width == 0 || area.height == 0 {
         return ScreenRenderMetrics {
@@ -61,6 +102,17 @@ pub fn render_screen_with_metrics_drag(
         };
     }
     clear_surface(frame, area, theme);
+    if let Some(hit_map) = hit_map.as_deref_mut() {
+        hit_map.push_selection_region(Rect::new(area.x, area.y, area.width, 1));
+        if area.height > 0 {
+            hit_map.push_selection_region(Rect::new(
+                area.x,
+                area.y + area.height - 1,
+                area.width,
+                1,
+            ));
+        }
+    }
 
     let title_spans = build_breadcrumb_spans(screen.breadcrumbs, theme);
     let title_line = compose_title_row(title_spans, screen.right_chips, area.width as usize);
@@ -120,6 +172,9 @@ pub fn render_screen_with_metrics_drag(
         area.width,
         area.height.saturating_sub(4 + breathing),
     );
+    if let Some(hit_map) = hit_map.as_deref_mut() {
+        hit_map.push_selection_region(middle_area);
+    }
     let scrollbar = render_middle_with_callout(
         frame,
         middle_area,
@@ -128,6 +183,7 @@ pub fn render_screen_with_metrics_drag(
         screen.scroll,
         theme,
         dragging_scrollbar,
+        hit_map,
     );
     ScreenRenderMetrics {
         body_area: middle_area,
@@ -243,6 +299,7 @@ pub(super) fn compose_title_row(
     Line::from(spans)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render_middle_with_callout(
     frame: &mut Frame,
     area: Rect,
@@ -251,6 +308,7 @@ pub(super) fn render_middle_with_callout(
     scroll: usize,
     theme: &Theme,
     dragging_scrollbar: bool,
+    mut hit_map: Option<&mut HitMap>,
 ) -> Option<ScrollbarMetrics> {
     if area.height == 0 || area.width == 0 {
         return None;
@@ -273,10 +331,21 @@ pub(super) fn render_middle_with_callout(
 
     let needs_scrollbar = body_height > 0 && body.len() > body_height;
     let body_width = area.width.saturating_sub(1).max(1);
+    if let Some(hit_map) = hit_map.as_deref_mut() {
+        hit_map.push_selection_region(Rect::new(area.x, area.y, body_width, area.height));
+    }
     if body_height > 0 && !body.is_empty() {
         let max_scroll = body.len().saturating_sub(body_height);
         let clamped_scroll = scroll.min(max_scroll);
         let end = (clamped_scroll + body_height).min(body.len());
+        if let Some(hit_map) = hit_map.as_deref_mut() {
+            register_box_line_regions(
+                hit_map,
+                body,
+                Rect::new(area.x, area.y, body_width, body_height as u16),
+                clamped_scroll,
+            );
+        }
         let visible_body = body[clamped_scroll..end].to_vec();
         frame.render_widget(
             Paragraph::new(visible_body),
@@ -307,6 +376,14 @@ pub(super) fn render_middle_with_callout(
                 .take(available)
                 .collect::<Vec<_>>();
             let count = shown.len() as u16;
+            if let Some(hit_map) = hit_map {
+                hit_map.push_selection_region(Rect::new(
+                    area.x,
+                    area.y + offset as u16,
+                    area.width,
+                    count,
+                ));
+            }
             frame.render_widget(
                 Paragraph::new(shown),
                 Rect::new(area.x, area.y + offset as u16, area.width, count),

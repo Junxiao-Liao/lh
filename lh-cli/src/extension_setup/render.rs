@@ -12,7 +12,7 @@ use crate::{
     ui::{
         HitMap, HitTarget, KeyHint, KvRow, PanelSpec, PanelTone, ScreenFrame, ScreenRenderMetrics,
         glyphs, register_action_bar_keys, render_action_bar_with_hits, render_form_dialog,
-        render_kv_row, render_screen_with_metrics, render_section_box,
+        render_kv_row, render_screen_with_metrics_hits, render_section_box,
     },
 };
 
@@ -61,7 +61,7 @@ pub fn draw_extension_setup_screen(
         ]
     };
     let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
-    let metrics = render_screen_with_metrics(
+    let metrics = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -73,6 +73,7 @@ pub fn draw_extension_setup_screen(
             scroll: 0,
         },
         theme,
+        hit_map,
     );
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
     let body = metrics.body_area;
@@ -131,6 +132,7 @@ pub fn draw_extension_setup_screen(
         true,
         theme,
     );
+    hit_map.push_selection_region(inner);
     for (position, (_, item)) in flow.selection.visible().iter().enumerate() {
         if position as u16 >= inner.height {
             break;

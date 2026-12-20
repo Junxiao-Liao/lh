@@ -18,7 +18,7 @@ use crate::{
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, glyphs, register_action_bar_keys,
-        render_action_bar_with_hits, render_input_line, render_screen_with_metrics,
+        render_action_bar_with_hits, render_input_line, render_screen_with_metrics_hits,
         render_section_box, truncate_ellipsis,
     },
 };
@@ -64,7 +64,7 @@ pub fn draw_session_picker_screen(
         })
         .collect();
     let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
-    let metrics = render_screen_with_metrics(
+    let metrics = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -76,6 +76,7 @@ pub fn draw_session_picker_screen(
             scroll: 0,
         },
         theme,
+        hit_map,
     );
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
 
@@ -125,6 +126,7 @@ fn draw_search(
         false,
         theme,
     );
+    hit_map.push_selection_region(inner);
     if inner.width == 0 || inner.height == 0 {
         return None;
     }
@@ -227,6 +229,7 @@ fn draw_session_list(
         false,
         theme,
     );
+    hit_map.push_selection_region(inner);
     if picker.listings.is_empty() {
         draw_empty(frame, inner, tr(strings::EMPTY_WORKSPACE), theme);
         hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);

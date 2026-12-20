@@ -17,7 +17,7 @@ use crate::{
         Callout, CalloutTone, HitMap, HitTarget, KeyHint, PanelTone, ScreenFrame,
         ScreenRenderMetrics, box_lines,
         glyphs::{EMPTY_GUTTER, FOCUS_GUTTER},
-        render_action_bar_with_hits, render_screen_with_metrics, render_section_header,
+        render_action_bar_with_hits, render_screen_with_metrics_hits, render_section_header,
     },
 };
 
@@ -76,7 +76,7 @@ pub fn draw_skills_screen(
     let skills_title = t!(strings::TITLE).to_string();
     let breadcrumbs_owned = ["lh".to_owned(), skills_title];
     let breadcrumbs: Vec<&str> = breadcrumbs_owned.iter().map(String::as_str).collect();
-    let metrics = render_screen_with_metrics(
+    let metrics = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -96,6 +96,7 @@ pub fn draw_skills_screen(
             scroll,
         },
         theme,
+        hit_map,
     );
 
     register_row_hits(hit_map, metrics.body_area, &layout, scroll);

@@ -14,8 +14,8 @@ use crate::{
         Callout, CalloutTone, HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec,
         PanelTone, ScreenFrame, ScrollZone, ScrollbarZone, build_breadcrumb_spans,
         render_action_bar_with_hits, render_callout, render_chip_group_with_hits,
-        render_screen_with_metrics, render_scrollbar, render_split_panes, title_row_right_start,
-        tr, tr_replace,
+        render_screen_with_metrics_hits, render_scrollbar, render_split_panes,
+        title_row_right_start, tr, tr_replace,
     },
 };
 
@@ -67,7 +67,7 @@ pub fn draw_config_screen(
         })
         .collect();
     let action_bar = render_action_bar_with_hits(&hints, true, width, theme);
-    let base = render_screen_with_metrics(
+    let base = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -79,6 +79,7 @@ pub fn draw_config_screen(
             scroll: 0,
         },
         theme,
+        hit_map,
     );
 
     let title_spans = build_breadcrumb_spans(&breadcrumbs, theme);
@@ -239,6 +240,9 @@ fn draw_split_content(
         false,
         theme,
     );
+    hit_map.push_selection_region(split.left);
+    hit_map.push_selection_region(rail_inner);
+    hit_map.push_selection_region(split.divider);
     let body_title = body_title(surface, true);
     let (body_inner, _) = crate::ui::render_section_box(
         frame,
@@ -253,6 +257,8 @@ fn draw_split_content(
         false,
         theme,
     );
+    hit_map.push_selection_region(split.right);
+    hit_map.push_selection_region(body_inner);
 
     let rail_active = surface.pane == ConfigPane::Rail && surface.edit.is_none();
     let body_active = surface.pane == ConfigPane::Body || surface.edit.is_some();
@@ -363,6 +369,7 @@ fn draw_narrow_content(
         false,
         theme,
     );
+    hit_map.push_selection_region(inner);
     let width = inner.width as usize;
     let viewport_height = inner.height as usize;
     let (window, model_list) = if surface.edit.is_some() {
@@ -474,6 +481,12 @@ fn register_model_list_viewport(
     ) {
         hit_map.push_scrollbar(ScrollbarZone::ConfigModelList, scrollbar, model_list.height);
     }
+    hit_map.push_selection_region(Rect::new(
+        area.x.saturating_add(1),
+        row,
+        width.saturating_sub(3).min(u16::MAX as usize) as u16,
+        height,
+    ));
     hit_map.push_scroll_zone(
         Rect::new(area.x, row, width.min(u16::MAX as usize) as u16, height),
         ScrollZone::ConfigModelList,

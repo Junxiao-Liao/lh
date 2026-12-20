@@ -18,7 +18,7 @@ use crate::{
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field, glyphs,
-        register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics,
+        register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics_hits,
         render_section_box, truncate_ellipsis,
     },
 };
@@ -68,7 +68,7 @@ pub fn draw_workflow_screen(
         })
         .unwrap_or_default();
     let title = tr(strings::WORKFLOW_TITLE);
-    let metrics = render_screen_with_metrics(
+    let metrics = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -80,6 +80,7 @@ pub fn draw_workflow_screen(
             scroll: 0,
         },
         theme,
+        hit_map,
     );
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
     let body = metrics.body_area;
@@ -112,7 +113,7 @@ pub fn draw_workflow_screen(
             }
         }
         WorkflowStage::EnterArguments { file, editor } => {
-            let input = draw_arguments(frame, body, flow, &file.name, editor, theme);
+            let input = draw_arguments(frame, body, flow, &file.name, editor, theme, hit_map);
             WorkflowOverlayRender {
                 input,
                 screen: metrics,
@@ -160,6 +161,7 @@ fn draw_select(
         filter_editor,
         false,
         theme,
+        hit_map,
     );
     let notice_height = flow
         .message
@@ -180,6 +182,7 @@ fn draw_select(
             ),
             message,
             theme,
+            hit_map,
         );
     }
     let hint_height = if area.height.saturating_sub(search_height + notice_height) >= 8 {
@@ -208,6 +211,7 @@ fn draw_select(
         false,
         theme,
     );
+    hit_map.push_selection_region(inner);
     if inner.width == 0 || inner.height == 0 {
         return input;
     }
@@ -351,6 +355,7 @@ fn draw_arguments(
     name: &str,
     editor: &crate::composer::Editor,
     theme: &Theme,
+    hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
     let input_height = if area.height >= 3 { 3 } else { 1 };
     let input = draw_inline_field(
@@ -362,6 +367,7 @@ fn draw_arguments(
         editor,
         false,
         theme,
+        hit_map,
     );
     let mut y = area.y.saturating_add(input_height);
     let mut remaining = area.height.saturating_sub(input_height);
@@ -382,6 +388,7 @@ fn draw_arguments(
             false,
             theme,
         );
+        hit_map.push_selection_region(inner);
         render_wrapped_lines(frame, inner, message, theme.warning, theme);
         y = y.saturating_add(warning_area.height);
         remaining = remaining.saturating_sub(warning_area.height);
@@ -398,7 +405,13 @@ fn draw_arguments(
     input
 }
 
-fn draw_notice_box(frame: &mut Frame, area: Rect, message: &str, theme: &Theme) {
+fn draw_notice_box(
+    frame: &mut Frame,
+    area: Rect,
+    message: &str,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -415,6 +428,7 @@ fn draw_notice_box(frame: &mut Frame, area: Rect, message: &str, theme: &Theme) 
         false,
         theme,
     );
+    hit_map.push_selection_region(inner);
     render_wrapped_lines(frame, inner, message, theme.warning, theme);
 }
 

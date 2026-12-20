@@ -20,7 +20,7 @@ use crate::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field, glyphs,
         register_action_bar_keys, render_action_bar_with_hits, render_form_dialog,
-        render_screen_with_metrics, render_section_box, truncate_ellipsis,
+        render_screen_with_metrics_hits, render_section_box, truncate_ellipsis,
     },
 };
 
@@ -64,7 +64,7 @@ pub fn draw_login_screen(
     let step = login_step_label(flow);
     let right_chips = login_right_chips(flow, theme);
     let title = tr(title_key);
-    let metrics = render_screen_with_metrics(
+    let metrics = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -76,6 +76,7 @@ pub fn draw_login_screen(
             scroll: 0,
         },
         theme,
+        hit_map,
     );
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
     let body = metrics.body_area;
@@ -104,9 +105,9 @@ pub fn draw_login_screen(
         LoginStage::EnterCredential {
             provider_id,
             editor,
-        } => draw_credential(frame, body, flow, provider_id, editor, theme),
+        } => draw_credential(frame, body, flow, provider_id, editor, theme, hit_map),
         LoginStage::Subscription { url, .. } => {
-            draw_subscription(frame, body, flow, url, tick, theme);
+            draw_subscription(frame, body, flow, url, tick, theme, hit_map);
             None
         }
         LoginStage::CustomProvider(form) => {
@@ -204,6 +205,7 @@ fn draw_provider_select(
         filter_editor,
         false,
         theme,
+        hit_map,
     );
     let notice_height = flow
         .message
@@ -229,6 +231,7 @@ fn draw_provider_select(
             message,
             flow.message_is_error,
             theme,
+            hit_map,
         );
     }
     let list_y = area.y.saturating_add(search_height + notice_height);
@@ -250,6 +253,7 @@ fn draw_provider_select(
         false,
         theme,
     );
+    hit_map.push_selection_region(inner);
     if inner.width == 0 || inner.height == 0 {
         return input;
     }
@@ -385,6 +389,7 @@ fn draw_credential(
     provider_id: &str,
     editor: &Editor,
     theme: &Theme,
+    hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
     let input_height = if area.height >= 3 { 3 } else { 1 };
     let placeholder = t!(strings::KEY_PLACEHOLDER, provider = provider_id).to_string();
@@ -397,6 +402,7 @@ fn draw_credential(
         editor,
         true,
         theme,
+        hit_map,
     );
     draw_flow_message(frame, area, flow, input_height, theme);
     input
@@ -409,6 +415,7 @@ fn draw_subscription(
     url: &str,
     tick: usize,
     theme: &Theme,
+    hit_map: &mut HitMap,
 ) {
     let message_height = if flow.message.is_some() && area.height >= 7 {
         3
@@ -430,6 +437,7 @@ fn draw_subscription(
             false,
             theme,
         );
+        hit_map.push_selection_region(inner);
         let mut lines = Vec::new();
         lines.push(Line::from(Span::styled(
             tr(strings::SUBSCRIPTION_URL),
@@ -483,7 +491,14 @@ fn draw_custom_provider(
     None
 }
 
-fn draw_notice_box(frame: &mut Frame, area: Rect, message: &str, is_error: bool, theme: &Theme) {
+fn draw_notice_box(
+    frame: &mut Frame,
+    area: Rect,
+    message: &str,
+    is_error: bool,
+    theme: &Theme,
+    hit_map: &mut HitMap,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -509,6 +524,7 @@ fn draw_notice_box(frame: &mut Frame, area: Rect, message: &str, is_error: bool,
         false,
         theme,
     );
+    hit_map.push_selection_region(inner);
     render_text_lines(
         frame,
         inner,

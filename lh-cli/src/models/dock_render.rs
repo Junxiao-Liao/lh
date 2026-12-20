@@ -157,6 +157,7 @@ pub fn render_model_effort_dock(
         0,
         theme,
         dragging_scrollbar == Some(ScrollbarZone::OverlayPrimary),
+        hit_map,
     );
 
     hit_map.push_scroll_zone(metrics.body_area, crate::ui::ScrollZone::OverlayPrimary);

@@ -21,8 +21,8 @@ use crate::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, display_width, glyphs,
         register_action_bar_keys, render_action_bar_with_hits, render_chip_group_with_hits,
-        render_input_line, render_screen_with_metrics, render_section_box, title_row_right_start,
-        tr, tr_replace, truncate_ellipsis,
+        render_input_line, render_screen_with_metrics_hits, render_section_box,
+        title_row_right_start, tr, tr_replace, truncate_ellipsis,
     },
 };
 
@@ -59,7 +59,7 @@ pub fn draw_tree_screen(
         .collect();
     let show_keys_hint = !state.search_active && !state.show_keys;
     let action_bar = render_action_bar_with_hits(&hints, show_keys_hint, width, theme);
-    let metrics = render_screen_with_metrics(
+    let metrics = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -73,6 +73,7 @@ pub fn draw_tree_screen(
             scroll: 0,
         },
         theme,
+        hit_map,
     );
 
     if let Some(chips) = &chips {
@@ -115,6 +116,7 @@ pub fn draw_tree_screen(
         false,
         theme,
     );
+    hit_map.push_selection_region(search_inner);
     let input = if search_inner.height > 0 && search_inner.width > 0 {
         let input_width = search_inner.width as usize;
         let field = if state.search_active {
@@ -236,6 +238,7 @@ pub fn draw_tree_screen(
             false,
             theme,
         );
+        hit_map.push_selection_region(preview_inner);
         let visible: Vec<Line<'static>> = preview_lines
             .into_iter()
             .take(preview_inner.height as usize)
@@ -361,6 +364,7 @@ fn draw_tree_list(
         false,
         theme,
     );
+    hit_map.push_selection_region(inner);
     if total == 0 {
         let text = if state.nodes.is_empty() {
             tr(strings::EMPTY_ENTRIES)
@@ -442,6 +446,7 @@ fn draw_tree_keys(
     } else {
         area
     };
+    hit_map.push_selection_region(inner);
     if inner.width == 0 || inner.height == 0 {
         return;
     }

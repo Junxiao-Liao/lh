@@ -28,6 +28,7 @@ use super::{
 };
 
 pub struct RenderMetrics {
+    pub screen_area: Rect,
     pub transcript_area: Rect,
     pub composer_area: Rect,
     pub composer_scroll_top: usize,
@@ -80,14 +81,6 @@ fn sandbox_status_label(_session: &SessionState) -> Option<String> {
     None
 }
 
-fn maybe_snapshot_buffer(frame: &mut Frame, state: &AppState) -> Option<Buffer> {
-    if state.copy_mode || state.screen_selection.is_some() {
-        Some(frame.buffer_mut().clone())
-    } else {
-        None
-    }
-}
-
 fn has_backgroundable_running(session: &SessionState) -> bool {
     session.transcript.blocks().iter().any(|block| {
         matches!(
@@ -117,6 +110,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
     }
 
     let mut metrics = RenderMetrics {
+        screen_area: area,
         transcript_area: Rect::default(),
         composer_area: Rect::default(),
         composer_scroll_top: 0,
@@ -141,7 +135,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             state.hover_target.as_ref(),
             &state.theme,
         );
-        metrics.frame_buffer = maybe_snapshot_buffer(frame, state);
+        metrics.frame_buffer = Some(frame.buffer_mut().clone());
         apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
         return metrics;
     }
@@ -172,6 +166,31 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
     );
     metrics.transcript_area = regions.transcript;
     metrics.composer_area = regions.composer;
+    metrics.hit_map.push_selection_region(regions.header);
+    if let Some(rule) = regions.header_rule {
+        metrics.hit_map.push_selection_region(rule);
+    }
+    if let Some(tabs) = regions.tabs {
+        metrics.hit_map.push_selection_region(tabs);
+    }
+    metrics.hit_map.push_selection_region(regions.transcript);
+    if let Some(dock) = regions.dock {
+        metrics.hit_map.push_selection_region(dock);
+    }
+    if let Some(toast) = regions.toast {
+        metrics.hit_map.push_selection_region(toast);
+    }
+    if let Some(rule) = regions.composer_top_rule {
+        metrics.hit_map.push_selection_region(rule);
+    }
+    metrics.hit_map.push_selection_region(regions.composer);
+    if let Some(rule) = regions.composer_bottom_rule {
+        metrics.hit_map.push_selection_region(rule);
+    }
+    metrics.hit_map.push_selection_region(regions.status);
+    if let Some(tasks) = regions.tasks {
+        metrics.hit_map.push_selection_region(tasks);
+    }
 
     chrome::draw_header(frame, state, regions.header, &mut metrics.hit_map);
     if let Some(rule) = regions.header_rule {
@@ -371,7 +390,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         state.hover_target.as_ref(),
         &state.theme,
     );
-    metrics.frame_buffer = maybe_snapshot_buffer(frame, state);
+    metrics.frame_buffer = Some(frame.buffer_mut().clone());
     apply_screen_highlight(frame.buffer_mut(), state.screen_selection.as_ref());
 
     metrics
@@ -396,6 +415,17 @@ fn draw_tasks_footer(
     let show_tasks_scrollbar =
         rendered_tasks.total_items > rendered_tasks.rows.len() && !rendered_tasks.rows.is_empty();
     hit_map.push_scroll_zone(tasks_area, ScrollZone::TasksFooter);
+    let selection_width = if show_tasks_scrollbar {
+        tasks_area.width.saturating_sub(1)
+    } else {
+        tasks_area.width
+    };
+    hit_map.push_selection_region(Rect::new(
+        tasks_area.x,
+        tasks_area.y,
+        selection_width,
+        tasks_area.height,
+    ));
     let row_width = tasks_area.width.saturating_sub(1).max(1);
     for (row_offset, absolute_index) in &rendered_tasks.rows {
         hit_map.push_target(

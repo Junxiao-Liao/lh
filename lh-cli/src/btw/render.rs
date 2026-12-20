@@ -14,7 +14,7 @@ use crate::{
     ui::{
         HitMap, KeyHint, PanelTone, ScreenFrame, ScreenRenderMetrics, ScrollZone, ScrollbarZone,
         box_lines, register_action_bar_keys, render_action_bar_with_hits,
-        render_screen_with_metrics,
+        render_screen_with_metrics_hits,
     },
 };
 
@@ -48,7 +48,7 @@ pub fn draw_btw_screen(
         .collect();
     let action_bar = render_action_bar_with_hits(&hints, false, area.width as usize, theme);
     let title = tr(strings::TITLE);
-    let metrics = render_screen_with_metrics(
+    let metrics = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -60,6 +60,7 @@ pub fn draw_btw_screen(
             scroll: 0,
         },
         theme,
+        hit_map,
     );
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
     let body = metrics.body_area;

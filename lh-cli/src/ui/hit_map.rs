@@ -96,6 +96,7 @@ pub struct HitMap {
     targets: Vec<(Rect, HitTarget)>,
     scroll_zones: Vec<(Rect, ScrollZone)>,
     scrollbars: Vec<(ScrollbarZone, ScrollbarMetrics, usize)>,
+    selection_regions: Vec<Rect>,
 }
 
 impl HitMap {
@@ -109,6 +110,20 @@ impl HitMap {
         if rect.width > 0 && rect.height > 0 {
             self.scroll_zones.push((rect, zone));
         }
+    }
+
+    pub fn push_selection_region(&mut self, rect: Rect) {
+        if !rect.is_empty() {
+            self.selection_regions.push(rect);
+        }
+    }
+
+    pub fn selection_region_at(&self, col: u16, row: u16) -> Option<Rect> {
+        self.selection_regions
+            .iter()
+            .rev()
+            .copied()
+            .find(|rect| contains(*rect, col, row))
     }
 
     pub fn push_scrollbar(

@@ -17,9 +17,9 @@ use crate::{
     ui::{
         HitMap, HitTarget, KeyHint, KvRow, PanelSpec, PanelTone, ScreenFrame, ScreenRenderMetrics,
         ScrollZone, ScrollbarState, ScrollbarZone, StatusBannerTone, box_lines, display_width,
-        glyphs, register_action_bar_keys, render_action_bar_with_hits, render_chip_group_with_hits,
-        render_kv_row, render_screen_with_metrics, render_scrollbar, render_section_box,
-        render_status_banner, tr,
+        glyphs, register_action_bar_keys, register_box_line_regions, render_action_bar_with_hits,
+        render_chip_group_with_hits, render_kv_row, render_screen_with_metrics_hits,
+        render_scrollbar, render_section_box, render_status_banner, tr,
     },
 };
 
@@ -109,7 +109,7 @@ pub fn draw_onboarding_screen(
         .collect::<Vec<_>>();
     let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
     let breadcrumbs: Vec<&str> = vec!["lh", "setup"];
-    let base = render_screen_with_metrics(
+    let base = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -121,6 +121,7 @@ pub fn draw_onboarding_screen(
             scroll: 0,
         },
         theme,
+        hit_map,
     );
     register_action_bar_keys(area, base.bottom_row_y, &action_bar, &hints, hit_map);
 
@@ -159,10 +160,9 @@ pub fn draw_onboarding_screen(
             theme,
         );
         let height = lines.len().min(middle.height as usize) as u16;
-        frame.render_widget(
-            Paragraph::new(lines),
-            Rect::new(middle.x, cursor_y, middle.width, height),
-        );
+        let box_area = Rect::new(middle.x, cursor_y, middle.width, height);
+        register_box_line_regions(hit_map, &lines, box_area, 0);
+        frame.render_widget(Paragraph::new(lines), box_area);
         cursor_y = cursor_y.saturating_add(height);
     }
     if let Some((message, is_error)) = &flow.status_message {
@@ -204,6 +204,7 @@ pub fn draw_onboarding_screen(
         true,
         theme,
     );
+    hit_map.push_selection_region(content_area);
 
     let content_width = content_area.width as usize;
     let viewport = content_area.height as usize;
@@ -291,6 +292,7 @@ pub fn draw_onboarding_screen(
     } else {
         flow.scroll.min(max_scroll)
     };
+    register_box_line_regions(hit_map, &lines, content_area, effective_scroll);
     let visible: Vec<Line<'static>> = lines
         .iter()
         .skip(effective_scroll)
@@ -474,7 +476,7 @@ fn draw_setup_hub(
         lh_core::WriteScope::Global => " scope: global ",
     };
     let breadcrumbs = ["lh", "setup"];
-    let base = render_screen_with_metrics(
+    let base = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -492,6 +494,7 @@ fn draw_setup_hub(
             scroll: 0,
         },
         theme,
+        hit_map,
     );
     register_action_bar_keys(area, base.bottom_row_y, &action_bar, &hints, hit_map);
     let body = base.body_area;
@@ -611,6 +614,7 @@ fn draw_setup_hub(
         true,
         theme,
     );
+    hit_map.push_selection_region(inner);
     if inner.height == 0 {
         return (None, base);
     }

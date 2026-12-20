@@ -159,6 +159,15 @@ pub fn draw_menu(
         ),
     );
 
+    hit_map.push_selection_region(area);
+    hit_map.push_selection_region(content);
+    hit_map.push_selection_region(rows_area);
+    hit_map.push_selection_region(Rect::new(
+        content.x,
+        content.bottom().saturating_sub(1),
+        content.width,
+        1,
+    ));
     hit_map.push_scroll_zone(area, ScrollZone::CompletionMenu);
     for row in 0..window.len() {
         hit_map.push_target(

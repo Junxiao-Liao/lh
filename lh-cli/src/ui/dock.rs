@@ -9,6 +9,8 @@ use crate::theme::Theme;
 
 use super::{
     callout::Callout,
+    hit_map::HitMap,
+    panel::register_box_line_regions,
     screen::{
         ScreenRenderMetrics, clear_surface, compose_title_row, render_hairline_row,
         render_middle_with_callout,
@@ -106,6 +108,7 @@ pub fn render_dock_frame(
         dock.scroll,
         theme,
         dock.dragging_scrollbar,
+        None,
     );
     ScreenRenderMetrics {
         body_area: middle_area,
@@ -183,6 +186,7 @@ pub fn render_dock_with_pinned(
     scroll: usize,
     theme: &Theme,
     dragging_scrollbar: bool,
+    hit_map: &mut HitMap,
 ) -> PinnedDockMetrics {
     if area.width == 0 || area.height == 0 {
         return PinnedDockMetrics {
@@ -231,18 +235,35 @@ pub fn render_dock_with_pinned(
         area.width,
         pinned_height,
     );
+    hit_map.push_selection_region(Rect::new(area.x, title_row_y, area.width, 1));
+    hit_map.push_selection_region(body_area);
+    hit_map.push_selection_region(pinned_area);
+    hit_map.push_selection_region(Rect::new(
+        area.x,
+        bottom_row_y.saturating_sub(1),
+        area.width,
+        1,
+    ));
     let body_width = area.width.saturating_sub(1).max(1);
+    hit_map.push_selection_region(Rect::new(area.x, middle_y, body_width, body_height));
     let needs_scrollbar = body_height > 0 && body.len() > body_height as usize;
     if body_height > 0 && !body.is_empty() {
         let max_scroll = body.len().saturating_sub(body_height as usize);
         let clamped = scroll.min(max_scroll);
         let end = (clamped + body_height as usize).min(body.len());
+        register_box_line_regions(
+            hit_map,
+            &body,
+            Rect::new(area.x, middle_y, body_width, body_height),
+            clamped,
+        );
         frame.render_widget(
             Paragraph::new(body[clamped..end].to_vec()),
             Rect::new(area.x, middle_y, body_width, body_height),
         );
     }
     if pinned_height > 0 {
+        register_box_line_regions(hit_map, &pinned_footer, pinned_area, 0);
         frame.render_widget(Paragraph::new(pinned_footer), pinned_area);
     }
     let scrollbar = if needs_scrollbar {

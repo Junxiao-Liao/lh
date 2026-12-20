@@ -164,6 +164,11 @@ impl Pty {
     }
 
     #[allow(dead_code)]
+    pub fn take_osc52_payloads(&mut self) -> Vec<String> {
+        self.screen.take_osc52_payloads()
+    }
+
+    #[allow(dead_code)]
     pub fn row_style(&self, row: usize) -> Vec<(Option<CellBg>, bool)> {
         self.screen
             .row_cells(row)
@@ -251,6 +256,8 @@ struct TerminalScreen {
     cursor_col: usize,
     state: ParseState,
     csi: String,
+    osc: String,
+    osc52_payloads: Vec<String>,
     pending: Vec<u8>,
     alternate_screen: bool,
     frame_text: Option<String>,
@@ -268,6 +275,8 @@ impl TerminalScreen {
             cursor_col: 0,
             state: ParseState::Ground,
             csi: String::new(),
+            osc: String::new(),
+            osc52_payloads: Vec::new(),
             pending: Vec::new(),
             alternate_screen: false,
             frame_text: None,
@@ -324,6 +333,7 @@ impl TerminalScreen {
                     self.csi.clear();
                     self.state = ParseState::Csi;
                 } else if ch == ']' {
+                    self.osc.clear();
                     self.state = ParseState::Osc;
                 } else if ch == 'c' {
                     self.clear_all();
@@ -350,19 +360,36 @@ impl TerminalScreen {
             }
             ParseState::Osc => {
                 if ch == '\x07' {
+                    self.finish_osc();
                     self.state = ParseState::Ground;
                 } else if ch == '\x1b' {
                     self.state = ParseState::OscEscape;
+                } else {
+                    self.osc.push(ch);
                 }
             }
             ParseState::OscEscape => {
-                self.state = if ch == '\\' {
-                    ParseState::Ground
+                if ch == '\\' {
+                    self.finish_osc();
+                    self.state = ParseState::Ground;
                 } else {
-                    ParseState::Osc
-                };
+                    self.osc.push(ch);
+                    self.state = ParseState::Osc;
+                }
             }
         }
+    }
+
+    fn finish_osc(&mut self) {
+        if let Some(payload) = self.osc.strip_prefix("52;c;") {
+            self.osc52_payloads.push(payload.to_owned());
+        }
+        self.osc.clear();
+    }
+
+    #[allow(dead_code)]
+    fn take_osc52_payloads(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.osc52_payloads)
     }
 
     fn put_char(&mut self, ch: char) {

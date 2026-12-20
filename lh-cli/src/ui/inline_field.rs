@@ -10,7 +10,7 @@ use crate::{
     composer::Editor,
     theme::Theme,
     transcript::display_width,
-    ui::{OverlayInputMetrics, PanelSpec, PanelTone, render_section_box},
+    ui::{HitMap, OverlayInputMetrics, PanelSpec, PanelTone, render_section_box},
 };
 
 #[allow(clippy::too_many_arguments)]
@@ -23,6 +23,7 @@ pub fn draw_inline_field(
     editor: &Editor,
     masked: bool,
     theme: &Theme,
+    hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
     if area.width == 0 || area.height == 0 {
         return None;
@@ -48,6 +49,7 @@ pub fn draw_inline_field(
     if inner.width == 0 || inner.height == 0 {
         return None;
     }
+    hit_map.push_selection_region(inner);
     frame.render_widget(
         Paragraph::new(render_input_line(
             prefix,

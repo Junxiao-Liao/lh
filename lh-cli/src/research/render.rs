@@ -18,7 +18,7 @@ use crate::{
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field, glyphs,
-        register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics,
+        register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics_hits,
         render_section_box, truncate_ellipsis,
     },
 };
@@ -77,7 +77,7 @@ pub fn draw_research_screen(
         .unwrap_or_default();
     let title = tr(strings::RESEARCH_TITLE);
     let no_web_tools = tr(strings::NO_WEB_TOOLS);
-    let metrics = render_screen_with_metrics(
+    let metrics = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
@@ -89,6 +89,7 @@ pub fn draw_research_screen(
             scroll: 0,
         },
         theme,
+        hit_map,
     );
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
 
@@ -121,6 +122,7 @@ pub fn draw_research_screen(
                     false,
                     theme,
                 );
+                hit_map.push_selection_region(warning_inner);
                 let warning_lines: Vec<Line<'static>> = wrap_line(
                     &no_web_tools,
                     warning_inner.width.saturating_sub(1) as usize,
@@ -163,7 +165,7 @@ pub fn draw_research_screen(
             }
         }
         ResearchStage::EnterQuestion { editor, .. } => {
-            let input = draw_question(frame, body, flow, editor, theme);
+            let input = draw_question(frame, body, flow, editor, theme, hit_map);
             ResearchOverlayRender {
                 input,
                 screen: metrics,
@@ -216,6 +218,7 @@ fn draw_depths(
         false,
         theme,
     );
+    hit_map.push_selection_region(inner);
     if inner.width == 0 || inner.height == 0 {
         return;
     }
@@ -327,6 +330,7 @@ fn draw_question(
     flow: &ResearchFlow,
     editor: &crate::composer::Editor,
     theme: &Theme,
+    hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
     let input_height = if area.height >= 3 { 3 } else { 1 };
     let input = draw_inline_field(
@@ -338,6 +342,7 @@ fn draw_question(
         editor,
         false,
         theme,
+        hit_map,
     );
     let mut y = area.y.saturating_add(input_height);
     let mut remaining = area.height.saturating_sub(input_height);
@@ -358,6 +363,7 @@ fn draw_question(
             false,
             theme,
         );
+        hit_map.push_selection_region(inner);
         let text = wrap_line(message, inner.width as usize)
             .into_iter()
             .take(inner.height as usize)
