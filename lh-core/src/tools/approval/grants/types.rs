@@ -13,8 +13,8 @@ pub enum GrantKind {
     Egress,
     SubagentModel,
     SubagentWrite,
-    WorkflowScript,
-    WorkflowFanout,
+    DynamicWorkflowScript,
+    DynamicWorkflowFanout,
 }
 
 impl GrantKind {
@@ -26,8 +26,8 @@ impl GrantKind {
             Self::Egress => "egress",
             Self::SubagentModel => "subagent-model",
             Self::SubagentWrite => "subagent-write",
-            Self::WorkflowScript => "workflow-script",
-            Self::WorkflowFanout => "workflow-fanout",
+            Self::DynamicWorkflowScript => "dynamic-workflow-script",
+            Self::DynamicWorkflowFanout => "dynamic-workflow-fanout",
         }
     }
 }
@@ -134,9 +134,9 @@ impl GrantColumns {
         }
     }
 
-    pub fn workflow_script(digest: impl Into<String>) -> Self {
+    pub fn dynamic_workflow_script(digest: impl Into<String>) -> Self {
         Self {
-            kind: GrantKind::WorkflowScript,
+            kind: GrantKind::DynamicWorkflowScript,
             program: None,
             argument_prefix: None,
             path_scope: None,
@@ -148,9 +148,9 @@ impl GrantColumns {
         }
     }
 
-    pub fn workflow_fanout() -> Self {
+    pub fn dynamic_workflow_fanout() -> Self {
         Self {
-            kind: GrantKind::WorkflowFanout,
+            kind: GrantKind::DynamicWorkflowFanout,
             program: None,
             argument_prefix: None,
             path_scope: None,
@@ -179,8 +179,8 @@ impl From<GrantKind> for GrantKindRow {
             GrantKind::Egress => Self::Egress,
             GrantKind::SubagentModel => Self::SubagentModel,
             GrantKind::SubagentWrite => Self::SubagentWrite,
-            GrantKind::WorkflowScript => Self::WorkflowScript,
-            GrantKind::WorkflowFanout => Self::WorkflowFanout,
+            GrantKind::DynamicWorkflowScript => Self::DynamicWorkflowScript,
+            GrantKind::DynamicWorkflowFanout => Self::DynamicWorkflowFanout,
         }
     }
 }
@@ -194,8 +194,8 @@ impl From<GrantKindRow> for GrantKind {
             GrantKindRow::Egress => Self::Egress,
             GrantKindRow::SubagentModel => Self::SubagentModel,
             GrantKindRow::SubagentWrite => Self::SubagentWrite,
-            GrantKindRow::WorkflowScript => Self::WorkflowScript,
-            GrantKindRow::WorkflowFanout => Self::WorkflowFanout,
+            GrantKindRow::DynamicWorkflowScript => Self::DynamicWorkflowScript,
+            GrantKindRow::DynamicWorkflowFanout => Self::DynamicWorkflowFanout,
         }
     }
 }

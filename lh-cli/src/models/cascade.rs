@@ -11,8 +11,8 @@ pub enum ModelSlot {
     SubagentsDefault,
     SubagentsExplore,
     SubagentsGeneral,
-    Workflows,
-    Research,
+    DynamicWorkflows,
+    DeepResearch,
 }
 
 impl ModelSlot {
@@ -23,8 +23,8 @@ impl ModelSlot {
         Self::SubagentsDefault,
         Self::SubagentsExplore,
         Self::SubagentsGeneral,
-        Self::Workflows,
-        Self::Research,
+        Self::DynamicWorkflows,
+        Self::DeepResearch,
     ];
 
     pub fn model_key(self) -> &'static str {
@@ -35,8 +35,8 @@ impl ModelSlot {
             Self::SubagentsDefault => "subagents.default_model",
             Self::SubagentsExplore => "subagents.models.explore",
             Self::SubagentsGeneral => "subagents.models.general",
-            Self::Workflows => "dynamic_workflows.default_model",
-            Self::Research => "research.model",
+            Self::DynamicWorkflows => "dynamic_workflows.default_model",
+            Self::DeepResearch => "deep_research.model",
         }
     }
 
@@ -48,18 +48,18 @@ impl ModelSlot {
             Self::SubagentsDefault => "subagents.default_effort",
             Self::SubagentsExplore => "subagents.efforts.explore",
             Self::SubagentsGeneral => "subagents.efforts.general",
-            Self::Workflows => "dynamic_workflows.default_effort",
-            Self::Research => "research.effort",
+            Self::DynamicWorkflows => "dynamic_workflows.default_effort",
+            Self::DeepResearch => "deep_research.effort",
         }
     }
 
     pub fn parent(self) -> Option<ModelSlot> {
         match self {
             Self::Primary => None,
-            Self::Reviewer | Self::EditApply | Self::SubagentsDefault | Self::Research => {
+            Self::Reviewer | Self::EditApply | Self::SubagentsDefault | Self::DeepResearch => {
                 Some(Self::Primary)
             }
-            Self::SubagentsExplore | Self::SubagentsGeneral | Self::Workflows => {
+            Self::SubagentsExplore | Self::SubagentsGeneral | Self::DynamicWorkflows => {
                 Some(Self::SubagentsDefault)
             }
         }
@@ -73,8 +73,8 @@ impl ModelSlot {
             Self::SubagentsDefault => "Subagents",
             Self::SubagentsExplore => "Explore",
             Self::SubagentsGeneral => "General",
-            Self::Workflows => "Workflows",
-            Self::Research => "Research",
+            Self::DynamicWorkflows => "Dynamic Workflows",
+            Self::DeepResearch => "Deep Research",
         }
     }
 
@@ -101,7 +101,7 @@ impl ModelSlot {
     pub fn description(self) -> &'static str {
         match self {
             Self::Primary => {
-                "This is your primary model. Reviewer, edit apply, subagents, workflows and research inherit it unless you override them."
+                "This is your primary model. Reviewer, edit apply, subagents, dynamic workflows, and deep research inherit it unless you override them."
             }
             Self::Reviewer => {
                 "Reviewer judges risky tool calls in auto modes. It follows Primary unless you pin its own model and effort."
@@ -110,7 +110,7 @@ impl ModelSlot {
                 "Fast apply model used when edit.mode is set to lazy. Follows Primary unless overridden."
             }
             Self::SubagentsDefault => {
-                "Default model and effort for delegated subagents. Explore, General, and Workflows inherit it unless overridden."
+                "Default model and effort for delegated subagents. Explore, General, and Dynamic Workflows inherit it unless overridden."
             }
             Self::SubagentsExplore => {
                 "Read-only codebase exploration subagent. Follows Subagents unless overridden."
@@ -118,11 +118,11 @@ impl ModelSlot {
             Self::SubagentsGeneral => {
                 "Write-capable general subagent. Follows Subagents unless overridden."
             }
-            Self::Workflows => {
+            Self::DynamicWorkflows => {
                 "Default model and effort for child agents spawned by dynamic Lua workflows."
             }
-            Self::Research => {
-                "Dedicated model and effort for /research runs. Follows Primary unless overridden."
+            Self::DeepResearch => {
+                "Dedicated model and effort for /deep-research runs. Follows Primary unless overridden."
             }
         }
     }

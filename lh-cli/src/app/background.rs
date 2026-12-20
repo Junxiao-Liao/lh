@@ -178,7 +178,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
         );
 
         let mut extensions = base_extensions;
-        let (search_tools, fetch_tools) = collect_research_tools(&extensions);
+        let (search_tools, fetch_tools) = collect_deep_research_tools(&extensions);
 
         for extension in &mut extensions {
             let provider = lh_core::extension_secret_provider_id(&extension.name);
@@ -232,7 +232,7 @@ async fn load_sandbox_range(
     None
 }
 
-fn collect_research_tools(
+fn collect_deep_research_tools(
     extensions: &[crate::config::ExtensionSummary],
 ) -> (Vec<String>, Vec<String>) {
     let mut search = BTreeSet::new();

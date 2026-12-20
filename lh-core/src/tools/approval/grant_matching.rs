@@ -51,10 +51,10 @@ pub fn matches_for(
         (GrantKey::SubagentWrite { agent, revision }, Action::SubagentWrite(write)) => {
             agent == &write.agent && revision == &write.policy_revision
         }
-        (GrantKey::WorkflowScript { digest }, Action::WorkflowScript(script)) => {
+        (GrantKey::DynamicWorkflowScript { digest }, Action::DynamicWorkflowScript(script)) => {
             digest == &script.digest
         }
-        (GrantKey::WorkflowFanout, Action::WorkflowFanout(_)) => true,
+        (GrantKey::DynamicWorkflowFanout, Action::DynamicWorkflowFanout(_)) => true,
         _ => false,
     }
 }

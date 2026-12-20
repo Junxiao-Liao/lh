@@ -36,8 +36,8 @@ pub(crate) fn denial(
         Action::MemoryWrite(_) => Some(CHILD_POLICY_MEMORY),
         Action::SubagentSpawn(_)
         | Action::SubagentWrite(_)
-        | Action::WorkflowScript(_)
-        | Action::WorkflowFanout(_) => Some(CHILD_POLICY_DELEGATION),
+        | Action::DynamicWorkflowScript(_)
+        | Action::DynamicWorkflowFanout(_) => Some(CHILD_POLICY_DELEGATION),
         Action::PathRead(_) | Action::Egress(_) => None,
     }
 }

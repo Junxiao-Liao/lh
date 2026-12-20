@@ -162,8 +162,8 @@ pub enum Overlay {
         scroll: usize,
     },
     Subtask(crate::subtask::SubtaskFlow),
-    Workflow(crate::workflows::WorkflowFlow),
-    Research(crate::research::ResearchFlow),
+    DynamicWorkflow(crate::dynamic_workflows::DynamicWorkflowFlow),
+    DeepResearch(crate::deep_research::DeepResearchFlow),
     Trust {
         name: String,
         summary: String,
@@ -213,7 +213,7 @@ impl GenerationStats {
                 + totals.side.generation_ms
                 + totals.summary.generation_ms
                 + totals.child.generation_ms
-                + totals.research.generation_ms,
+                + totals.deep_research.generation_ms,
         }
     }
 }

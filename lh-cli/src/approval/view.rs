@@ -66,7 +66,7 @@ impl ApprovalView {
         };
         let review_body = match &request.action {
             Action::Egress(egress) => egress.command.clone(),
-            Action::WorkflowScript(script) => Some(script.script.clone()),
+            Action::DynamicWorkflowScript(script) => Some(script.script.clone()),
             Action::MemoryWrite(write) => Some(write.entry_text.clone()),
             _ => None,
         };
@@ -77,8 +77,8 @@ impl ApprovalView {
             Action::Egress(egress) => ("Egress", egress.command.as_ref().map(|_| "Command")),
             Action::MemoryWrite(_) => ("Memory Write", Some("Memory Entry")),
             Action::SubagentSpawn(_) | Action::SubagentWrite(_) => ("Subagent", None),
-            Action::WorkflowScript(_) => ("Workflow", Some("Script")),
-            Action::WorkflowFanout(_) => ("Workflow", None),
+            Action::DynamicWorkflowScript(_) => ("Dynamic Workflow", Some("Script")),
+            Action::DynamicWorkflowFanout(_) => ("Dynamic Workflow", None),
         };
         let working_directory = match &request.action {
             Action::Command(command) if command.working_directory != workspace_root => {
@@ -153,15 +153,15 @@ fn action_line(action: &Action) -> String {
                 write.agent, write.task_label
             )
         }
-        Action::WorkflowScript(script) => {
+        Action::DynamicWorkflowScript(script) => {
             format!(
-                "run model-authored workflow {} with args {}",
+                "run model-authored dynamic workflow {} with args {}",
                 script.name, script.arguments
             )
         }
-        Action::WorkflowFanout(fanout) => {
+        Action::DynamicWorkflowFanout(fanout) => {
             format!(
-                "workflow {} starts child {}",
+                "dynamic workflow {} starts child {}",
                 fanout.name, fanout.child_count
             )
         }

@@ -1,8 +1,9 @@
 use crate::{entry_tree::EntryOrdinal, provider::Usage, session_plan::PlanEntry, store::SessionId};
 
 use super::{
-    child::ChildSummary, request_kind::RequestKind, research::ResearchSummary, task::TaskState,
-    task::TaskSummary, workflow::WorkflowSummary,
+    child::ChildSummary, deep_research::DeepResearchSummary,
+    dynamic_workflow::DynamicWorkflowSummary, request_kind::RequestKind, task::TaskState,
+    task::TaskSummary,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,24 +108,24 @@ pub enum SessionEvent {
         status: TaskState,
         report: String,
     },
-    WorkflowStarted {
-        workflow: WorkflowSummary,
+    DynamicWorkflowStarted {
+        dynamic_workflow: DynamicWorkflowSummary,
     },
-    WorkflowUpdated {
-        workflow: WorkflowSummary,
+    DynamicWorkflowUpdated {
+        dynamic_workflow: DynamicWorkflowSummary,
     },
-    WorkflowCompleted {
-        workflow: WorkflowSummary,
+    DynamicWorkflowCompleted {
+        dynamic_workflow: DynamicWorkflowSummary,
         notification: String,
     },
-    ResearchStarted {
-        research: ResearchSummary,
+    DeepResearchStarted {
+        deep_research: DeepResearchSummary,
     },
-    ResearchUpdated {
-        research: ResearchSummary,
+    DeepResearchUpdated {
+        deep_research: DeepResearchSummary,
     },
-    ResearchCompleted {
-        research: ResearchSummary,
+    DeepResearchCompleted {
+        deep_research: DeepResearchSummary,
         notification: String,
     },
 }

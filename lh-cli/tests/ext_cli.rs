@@ -308,7 +308,7 @@ fn install_list_remove_local_and_project_work_without_sessions() {
 
 #[test]
 fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
-    let fixture = CliFixture::new("git-workflow");
+    let fixture = CliFixture::new("git-dynamic_workflow");
     let repo = fixture.base.join("git-ext");
     let sha = init_git_extension(&repo, "git-tool", "1.4.0");
     let repo_url = repo.to_string_lossy().replace('\\', "/");

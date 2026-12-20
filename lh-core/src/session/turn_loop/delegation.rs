@@ -2,21 +2,23 @@ use std::sync::{Arc, atomic::Ordering};
 
 use crate::{
     agents::ChildSpawner,
-    entry_tree::{EntryKind, text_payload},
-    research::{
-        PassageId, ResearchLaunch, ResearchListing, ResearchOutcome, ResearchRunRequest,
-        ResearchUsageRecorder, RetainedPassage,
+    deep_research::{
+        DeepResearchLaunch, DeepResearchListing, DeepResearchOutcome, DeepResearchRunRequest,
+        DeepResearchUsageRecorder, PassageId, RetainedPassage,
     },
-    session_events::{ResearchRunId, WorkflowRunId},
+    dynamic_workflows::{
+        DynamicWorkflowOrigin, DynamicWorkflowOutcome, DynamicWorkflowRun, DynamicWorkflowsError,
+    },
+    entry_tree::{EntryKind, text_payload},
+    session_events::{DeepResearchRunId, DynamicWorkflowRunId},
     store::TimestampMs,
-    workflows::{WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsError},
 };
 
 use super::{
     engine::SessionEngine,
     error::TurnLoopError,
     subtask::{self, SubtaskOutcome, SubtaskRequest},
-    tool_wiring::SessionResearchUsageRecorder,
+    tool_wiring::SessionDeepResearchUsageRecorder,
 };
 
 pub(super) async fn request_subtask(
@@ -32,18 +34,18 @@ pub(super) async fn request_subtask(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn run_workflow(
+pub(super) async fn run_dynamic_workflow(
     engine: &SessionEngine,
     name: &str,
-    origin: WorkflowOrigin,
+    origin: DynamicWorkflowOrigin,
     script: &str,
     arguments: serde_json::Value,
     budget_tokens: Option<u64>,
-    resume: Option<WorkflowRunId>,
+    resume: Option<DynamicWorkflowRunId>,
     now: TimestampMs,
-) -> Result<WorkflowOutcome, TurnLoopError> {
+) -> Result<DynamicWorkflowOutcome, TurnLoopError> {
     let unavailable = || {
-        TurnLoopError::Workflows(WorkflowsError::Script {
+        TurnLoopError::DynamicWorkflows(DynamicWorkflowsError::Script {
             detail: "delegation is unavailable in this session".to_owned(),
         })
     };
@@ -65,7 +67,7 @@ pub(super) async fn run_workflow(
                 .entry_tree
                 .append(
                     EntryKind::UserMessage,
-                    &text_payload(&format!("/workflow {name}"))
+                    &text_payload(&format!("/dynamic-workflow {name}"))
                         .map_err(TurnLoopError::EntryTree)?,
                     now,
                 )
@@ -75,7 +77,7 @@ pub(super) async fn run_workflow(
             entry.ordinal
         }
     };
-    crate::workflows::run(WorkflowRun {
+    crate::dynamic_workflows::run(DynamicWorkflowRun {
         run_id: resume,
         name: name.to_owned(),
         origin,
@@ -95,14 +97,14 @@ pub(super) async fn run_workflow(
         now,
     })
     .await
-    .map_err(TurnLoopError::Workflows)
+    .map_err(TurnLoopError::DynamicWorkflows)
 }
 
-pub(super) async fn run_research(
+pub(super) async fn run_deep_research(
     engine: &SessionEngine,
-    mut launch: ResearchLaunch,
+    mut launch: DeepResearchLaunch,
     now: TimestampMs,
-) -> Result<ResearchOutcome, TurnLoopError> {
+) -> Result<DeepResearchOutcome, TurnLoopError> {
     let call_entry = match engine
         .entry_tree
         .active_leaf()
@@ -114,14 +116,14 @@ pub(super) async fn run_research(
             let prompt_line = launch
                 .question
                 .as_deref()
-                .map(|q| format!("/research {q}"))
+                .map(|q| format!("/deep-research {q}"))
                 .or_else(|| {
                     launch
                         .resume
                         .as_ref()
-                        .map(|id| format!("/research resume {}", id.as_str()))
+                        .map(|id| format!("/deep-research resume {}", id.as_str()))
                 })
-                .unwrap_or_else(|| "/research".to_owned());
+                .unwrap_or_else(|| "/deep-research".to_owned());
             let entry = engine
                 .entry_tree
                 .append(
@@ -143,9 +145,9 @@ pub(super) async fn run_research(
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
-    let usage_recorder: Arc<dyn ResearchUsageRecorder> =
-        Arc::new(SessionResearchUsageRecorder::new(engine.usage.clone()));
-    crate::research::run(ResearchRunRequest {
+    let usage_recorder: Arc<dyn DeepResearchUsageRecorder> =
+        Arc::new(SessionDeepResearchUsageRecorder::new(engine.usage.clone()));
+    crate::deep_research::run(DeepResearchRunRequest {
         workspace_root: engine.workspace_root.clone(),
         launch,
         provider: engine.provider.clone(),
@@ -153,7 +155,7 @@ pub(super) async fn run_research(
         thinking: engine.thinking_value(),
         provider_factory: engine.provider_factory.clone(),
         configuration: engine.configuration.clone(),
-        tools: Arc::clone(&engine.research_tools),
+        tools: Arc::clone(&engine.deep_research_tools),
         approver: engine.approval.approver(),
         call_entry,
         output: &engine.output_recorder,
@@ -164,19 +166,19 @@ pub(super) async fn run_research(
         now,
     })
     .await
-    .map_err(TurnLoopError::Research)
+    .map_err(TurnLoopError::DeepResearch)
 }
 
-pub(super) async fn list_research_runs(engine: &SessionEngine) -> Vec<ResearchListing> {
-    crate::research::list_research_runs(&engine.workspace_root).await
+pub(super) async fn list_deep_research_runs(engine: &SessionEngine) -> Vec<DeepResearchListing> {
+    crate::deep_research::list_deep_research_runs(&engine.workspace_root).await
 }
 
-pub(super) async fn read_research_passage(
+pub(super) async fn read_deep_research_passage(
     engine: &SessionEngine,
-    run_id: &ResearchRunId,
+    run_id: &DeepResearchRunId,
     passage_id: &PassageId,
 ) -> Result<RetainedPassage, TurnLoopError> {
-    crate::research::read_retained_passage(&engine.workspace_root, run_id, passage_id)
+    crate::deep_research::read_retained_passage(&engine.workspace_root, run_id, passage_id)
         .await
-        .map_err(TurnLoopError::Research)
+        .map_err(TurnLoopError::DeepResearch)
 }

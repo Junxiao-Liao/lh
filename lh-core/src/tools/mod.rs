@@ -17,12 +17,13 @@ mod tool;
 pub use approval::{
     Action, Answer, AnswerError, Answerer, ApprovalError, ApprovalGate, ApprovalMode,
     ApprovalModeKey, ApprovalPrompt, Approver, AutoStudy, AutoStudyError, AutoStudyStore,
-    CommandAction, Decision, DecisionReviewer, EgressAction, ExecutionLocation, FailClosedReviewer,
-    GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope, MemoryWriteAction,
-    ModelReviewer, PathReadAction, PathWriteAction, ProjectGrantError, ProjectGrantStore,
-    ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants,
-    StoredGrantScope, SubagentSpawnAction, SubagentWriteAction, ToolPolicy, UnavailableAnswerer,
-    Verdict, VerdictKind, WorkflowFanoutAction, WorkflowScriptAction,
+    CommandAction, Decision, DecisionReviewer, DynamicWorkflowFanoutAction,
+    DynamicWorkflowScriptAction, EgressAction, ExecutionLocation, FailClosedReviewer, GrantColumns,
+    GrantId, GrantKind, GrantRecord, GrantRow, GrantScope, MemoryWriteAction, ModelReviewer,
+    PathReadAction, PathWriteAction, ProjectGrantError, ProjectGrantStore, ReviewError,
+    ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
+    SubagentSpawnAction, SubagentWriteAction, ToolPolicy, UnavailableAnswerer, Verdict,
+    VerdictKind,
 };
 #[cfg(feature = "sandbox")]
 pub use approval::{AllowBasis, GrantKey};

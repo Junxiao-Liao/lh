@@ -9,8 +9,8 @@ pub enum Action {
     MemoryWrite(MemoryWriteAction),
     SubagentSpawn(SubagentSpawnAction),
     SubagentWrite(SubagentWriteAction),
-    WorkflowScript(WorkflowScriptAction),
-    WorkflowFanout(WorkflowFanoutAction),
+    DynamicWorkflowScript(DynamicWorkflowScriptAction),
+    DynamicWorkflowFanout(DynamicWorkflowFanoutAction),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,7 +60,7 @@ pub struct SubagentWriteAction {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorkflowScriptAction {
+pub struct DynamicWorkflowScriptAction {
     pub name: String,
     pub digest: String,
     pub script: String,
@@ -68,7 +68,7 @@ pub struct WorkflowScriptAction {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WorkflowFanoutAction {
+pub struct DynamicWorkflowFanoutAction {
     pub name: String,
     pub child_count: u64,
 }
@@ -97,8 +97,8 @@ impl Action {
             Self::MemoryWrite(_)
             | Self::SubagentSpawn(_)
             | Self::SubagentWrite(_)
-            | Self::WorkflowScript(_)
-            | Self::WorkflowFanout(_) => ExecutionLocation::Host,
+            | Self::DynamicWorkflowScript(_)
+            | Self::DynamicWorkflowFanout(_) => ExecutionLocation::Host,
         }
     }
 
@@ -111,8 +111,8 @@ impl Action {
             Self::MemoryWrite(_) => "memory-write",
             Self::SubagentSpawn(_) => "subagent-spawn",
             Self::SubagentWrite(_) => "subagent-write",
-            Self::WorkflowScript(_) => "workflow-script",
-            Self::WorkflowFanout(_) => "workflow-fanout",
+            Self::DynamicWorkflowScript(_) => "dynamic-workflow-script",
+            Self::DynamicWorkflowFanout(_) => "dynamic-workflow-fanout",
         }
     }
 
@@ -125,8 +125,8 @@ impl Action {
             Self::MemoryWrite(write) => write.path.display().to_string(),
             Self::SubagentSpawn(spawn) => format!("{} {}", spawn.agent, spawn.model),
             Self::SubagentWrite(write) => write.agent.clone(),
-            Self::WorkflowScript(script) => format!("{} {}", script.name, script.digest),
-            Self::WorkflowFanout(fanout) => fanout.name.clone(),
+            Self::DynamicWorkflowScript(script) => format!("{} {}", script.name, script.digest),
+            Self::DynamicWorkflowFanout(fanout) => fanout.name.clone(),
         }
     }
 }

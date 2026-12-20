@@ -1,8 +1,7 @@
 use crate::{
-    agents, configuration, entry_tree, extensions, input_admission, provider, research, session,
-    session_debug_log, session_plan,
+    agents, configuration, deep_research, dynamic_workflows, entry_tree, extensions,
+    input_admission, provider, session, session_debug_log, session_plan,
     tools::{approval, edit, results, tasks},
-    workflows,
 };
 
 pub(super) fn project_models() -> toasty::ModelSet {
@@ -41,7 +40,7 @@ pub(super) fn session_models() -> toasty::ModelSet {
     approval::register_session(&mut set);
     approval::register_decisions(&mut set);
     agents::register(&mut set);
-    workflows::register(&mut set);
+    dynamic_workflows::register(&mut set);
     set
 }
 
@@ -58,8 +57,8 @@ fn sandbox_config_keys() -> Vec<configuration::KeyEntry> {
 pub(super) fn configuration_keys() -> Vec<configuration::KeyEntry> {
     let mut keys = configuration::config_keys();
     keys.extend(agents::keys::config_keys());
-    keys.extend(workflows::config_keys());
-    keys.extend(research::config_keys());
+    keys.extend(dynamic_workflows::config_keys());
+    keys.extend(deep_research::config_keys());
     keys.extend(approval::config_keys());
     keys.extend(provider::keys::config_keys());
     keys.extend(edit::config_keys());

@@ -7,8 +7,8 @@ use tokio::sync::Notify;
 
 use super::file_lock::acquire_access_lock;
 use super::policy::{DbKind, LeaseMode, LeasePolicy};
-use crate::store::DatabaseError;
 use crate::store::connect::open_database;
+use crate::store::{DatabaseError, DbSchemaKind};
 
 #[derive(Clone)]
 pub(crate) struct LeaseManager {
@@ -19,12 +19,14 @@ pub(crate) struct ManagerInner {
     pub(crate) path: PathBuf,
     pub(crate) policy: LeasePolicy,
     pub(crate) models: toasty::ModelSet,
+    pub(crate) schema_kind: DbSchemaKind,
     state: StdMutex<ManagerState>,
     state_changed: Notify,
     supervisor_wake: Notify,
     supervisor_running: AtomicBool,
     next_generation: AtomicU64,
     schema_ready: AtomicBool,
+    unsupported_schema_version: StdMutex<Option<(i64, i64)>>,
 }
 
 struct Generation {
@@ -137,7 +139,12 @@ fn registry() -> &'static StdMutex<std::collections::HashMap<PathBuf, std::sync:
 }
 
 impl LeaseManager {
-    pub(crate) fn new(path: PathBuf, kind: DbKind, models: toasty::ModelSet) -> Self {
+    pub(crate) fn new(
+        path: PathBuf,
+        kind: DbKind,
+        schema_kind: DbSchemaKind,
+        models: toasty::ModelSet,
+    ) -> Self {
         let key = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
         let registry = registry();
         let mut registry = registry
@@ -150,6 +157,7 @@ impl LeaseManager {
             path,
             policy: LeasePolicy::for_current_platform(kind),
             models,
+            schema_kind,
             state: StdMutex::new(ManagerState::Closed {
                 cooldown_until: None,
                 want_open: false,
@@ -159,6 +167,7 @@ impl LeaseManager {
             supervisor_running: AtomicBool::new(false),
             next_generation: AtomicU64::new(1),
             schema_ready: AtomicBool::new(false),
+            unsupported_schema_version: StdMutex::new(None),
         });
         registry.insert(key, Arc::downgrade(&inner));
         Self { inner }
@@ -174,6 +183,21 @@ impl LeaseManager {
     ) -> Result<DatabaseLease, DatabaseError> {
         let deadline = Instant::now() + self.inner.policy.acquire_timeout;
         loop {
+            let unsupported_version = {
+                let unsupported = self
+                    .inner
+                    .unsupported_schema_version
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                *unsupported
+            };
+            if let Some((found, supported)) = unsupported_version {
+                return Err(DatabaseError::UnsupportedSchemaVersion {
+                    path: self.inner.path.clone(),
+                    found,
+                    supported,
+                });
+            }
             {
                 let mut state = lock_state(&self.inner);
                 match &mut *state {
@@ -235,7 +259,17 @@ async fn open_task(inner: Arc<ManagerInner>) {
             Ok(generation) => {
                 *state = ManagerState::Open { generation };
             }
-            Err(_error) => {
+            Err(error) => {
+                if let DatabaseError::UnsupportedSchemaVersion {
+                    found, supported, ..
+                } = &error
+                {
+                    let mut unsupported = inner
+                        .unsupported_schema_version
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    *unsupported = Some((*found, *supported));
+                }
                 *state = ManagerState::Closed {
                     cooldown_until: Some(Instant::now() + Duration::from_millis(50)),
                     want_open: false,
@@ -404,6 +438,7 @@ async fn open_generation(inner: Arc<ManagerInner>) -> Result<Generation, Databas
         lock,
         signal,
         initialize_schema,
+        inner.schema_kind,
     )
     .await?;
     inner.schema_ready.store(true, Ordering::Release);

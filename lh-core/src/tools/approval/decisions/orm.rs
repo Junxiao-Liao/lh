@@ -17,10 +17,10 @@ pub(super) enum ActionKindRow {
     SubagentSpawn,
     #[column(variant = "subagent-write")]
     SubagentWrite,
-    #[column(variant = "workflow-script")]
-    WorkflowScript,
-    #[column(variant = "workflow-fanout")]
-    WorkflowFanout,
+    #[column(variant = "dynamic-workflow-script")]
+    DynamicWorkflowScript,
+    #[column(variant = "dynamic-workflow-fanout")]
+    DynamicWorkflowFanout,
     #[column(variant = "external-permission")]
     ExternalPermission,
 }
@@ -80,8 +80,8 @@ impl ActionKindRow {
             "memory-write" => Some(Self::MemoryWrite),
             "subagent-spawn" => Some(Self::SubagentSpawn),
             "subagent-write" => Some(Self::SubagentWrite),
-            "workflow-script" => Some(Self::WorkflowScript),
-            "workflow-fanout" => Some(Self::WorkflowFanout),
+            "dynamic-workflow-script" => Some(Self::DynamicWorkflowScript),
+            "dynamic-workflow-fanout" => Some(Self::DynamicWorkflowFanout),
             "external-permission" => Some(Self::ExternalPermission),
             _ => None,
         }
@@ -96,8 +96,8 @@ impl ActionKindRow {
             Self::MemoryWrite => "memory-write",
             Self::SubagentSpawn => "subagent-spawn",
             Self::SubagentWrite => "subagent-write",
-            Self::WorkflowScript => "workflow-script",
-            Self::WorkflowFanout => "workflow-fanout",
+            Self::DynamicWorkflowScript => "dynamic-workflow-script",
+            Self::DynamicWorkflowFanout => "dynamic-workflow-fanout",
             Self::ExternalPermission => "external-permission",
         }
     }

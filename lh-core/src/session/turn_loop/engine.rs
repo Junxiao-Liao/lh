@@ -31,8 +31,8 @@ use super::{
     plan_updates::PlanUpdates,
     request_assembly::SessionContextCache,
     tool_wiring::{
-        register_delegation_tools, register_extension_tools, register_primary_tools,
-        register_research_tool, register_workspace_tools,
+        register_deep_research_tool, register_delegation_tools, register_extension_tools,
+        register_primary_tools, register_workspace_tools,
     },
 };
 
@@ -87,7 +87,7 @@ pub struct SessionEngine {
     pub(super) model: Arc<RwLock<String>>,
     pub(super) thinking: AtomicU64,
     pub(super) tools: ToolRegistry,
-    pub(super) research_tools: Arc<ToolRegistry>,
+    pub(super) deep_research_tools: Arc<ToolRegistry>,
     pub(super) tasks: Arc<TaskRegistry>,
     pub(super) approval: Arc<ApprovalGate>,
     pub(super) events: Arc<dyn EventSink>,
@@ -365,10 +365,10 @@ impl SessionEngine {
                 &events,
             );
         }
-        let research_tools = Arc::new(tools.clone());
+        let deep_research_tools = Arc::new(tools.clone());
         let usage_store = RequestUsages::new(&database);
         if child.is_none() {
-            register_research_tool(
+            register_deep_research_tool(
                 &mut tools,
                 &workspace_root,
                 &database,
@@ -377,7 +377,7 @@ impl SessionEngine {
                 thinking,
                 provider_factory.as_ref(),
                 &configuration,
-                &research_tools,
+                &deep_research_tools,
                 &events,
                 &usage_store,
             );
@@ -401,7 +401,7 @@ impl SessionEngine {
             model: model_lock,
             thinking: AtomicU64::new(thinking.to_bits()),
             tools,
-            research_tools,
+            deep_research_tools,
             tasks,
             events,
             interrupt_signal,

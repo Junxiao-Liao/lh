@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use super::DatabaseError;
 use super::lease::{DatabaseLease, DbKind, LeaseManager};
+use super::{DatabaseError, DbSchemaKind};
 
 #[derive(Clone)]
 pub(crate) struct LazyDatabase {
@@ -9,15 +9,20 @@ pub(crate) struct LazyDatabase {
 }
 
 impl LazyDatabase {
-    pub(crate) fn new(path: PathBuf, models: toasty::ModelSet) -> Self {
+    pub(crate) fn new(path: PathBuf, schema_kind: DbSchemaKind, models: toasty::ModelSet) -> Self {
         Self {
-            manager: LeaseManager::new(path, DbKind::Config, models),
+            manager: LeaseManager::new(path, DbKind::Config, schema_kind, models),
         }
     }
 
-    pub(crate) fn with_kind(path: PathBuf, kind: DbKind, models: toasty::ModelSet) -> Self {
+    pub(crate) fn with_kind(
+        path: PathBuf,
+        kind: DbKind,
+        schema_kind: DbSchemaKind,
+        models: toasty::ModelSet,
+    ) -> Self {
         Self {
-            manager: LeaseManager::new(path, kind, models),
+            manager: LeaseManager::new(path, kind, schema_kind, models),
         }
     }
 

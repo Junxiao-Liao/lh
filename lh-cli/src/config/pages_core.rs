@@ -3,7 +3,7 @@ use lh_core::{ThinkingValue, WriteScope, infer_thinking, select_level};
 use super::{
     extension_view::ConfigSnapshot,
     model::{ConfigItem, ConfigItemAction, ConfigPageGroup, ConfigPageId, KeyRow},
-    pages_automation::build_research_page,
+    pages_automation::build_deep_research_page,
     pages_workspace::{build_appearance_page, build_diagnostics_page, build_extensions_index},
 };
 use crate::{
@@ -43,7 +43,7 @@ pub fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) -> Vec<Co
         ConfigPageId::Models => build_models_page(snapshot),
         ConfigPageId::Approvals => build_approvals_page(snapshot),
         ConfigPageId::Editing => build_editing_page(snapshot),
-        ConfigPageId::Research => build_research_page(snapshot),
+        ConfigPageId::DeepResearch => build_deep_research_page(snapshot),
         ConfigPageId::Extensions => build_extensions_index(snapshot),
         ConfigPageId::Appearance => build_appearance_page(snapshot),
         ConfigPageId::Diagnostics => build_diagnostics_page(snapshot),
@@ -283,8 +283,8 @@ fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
                 &[("{theme}", &theme), ("{alerts}", &alerts)],
             )
         }
-        ConfigPageId::Research => {
-            let depth = value_of(snapshot, "research.default_depth");
+        ConfigPageId::DeepResearch => {
+            let depth = value_of(snapshot, "deep_research.default_depth");
             let tools = (snapshot.search_tools.len() + snapshot.fetch_tools.len()).to_string();
             tr_replace(
                 super::strings::FORMAT_WEB_TOOLS,

@@ -1,6 +1,6 @@
 ---
 name: extension-authoring
-description: Create, copy/override, edit, verify, and troubleshoot lh Lua extensions, manifests, providers, secrets, config keys, and web tools.
+description: Build and troubleshoot Lua extensions and their web tools.
 ---
 
 # Extension Authoring for lh
@@ -18,7 +18,7 @@ Discovery loads the highest-precedence valid copy per extension `name` (lower-pr
 4. User overrides (`~/.local/share/lh/extensions-overrides/<name>/`)
 5. User installed (`~/.local/share/lh/extensions/<name>/`)
 
-## Modifying an existing extension (copy-and-edit workflow)
+## Modifying an existing extension (copy-and-edit process)
 
 Never edit an upstream/online-installed extension directly inside `extensions/<name>/` if it has install provenance — doing so would be overwritten by `lh ext sync`.
 
@@ -132,9 +132,9 @@ input_image = false
 - Secret substitution: put `{{secret:NAME}}` in `url` or `headers` values. The host resolves it from `auth.db` (`ext:<extension_name>`) or env var ONLY when the target host matches the secret's `hosts` allowlist. Lua never sees raw secrets, and cross-host redirects strip sensitive headers.
 - Returns `{ status, final_url, content_type, headers, body, truncated, bytes_read, output_file }` (`output_file` is present when an oversized body was streamed to disk spool).
 
-## Research web-tool JSON contracts
+## Deep Research web-tool JSON contracts
 
-Tools tagged with role `"web_search"` or `"web_fetch"` are auto-discovered by `research` when `research.search_tools` / `research.fetch_tools` are unset.
+Tools tagged with role `"web_search"` or `"web_fetch"` are auto-discovered by `deep_research` when `deep_research.search_tools` / `deep_research.fetch_tools` are unset.
 
 ### `"web_search"` contract
 - Input schema properties: `query` (string, required), `limit` (integer, optional), `scope` (string, optional).

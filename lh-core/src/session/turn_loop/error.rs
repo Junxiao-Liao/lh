@@ -7,10 +7,11 @@ use super::{
     strings::{BUSY, EMPTY_INPUT, INTERRUPTED, PAYLOAD_ENCODE},
 };
 use crate::{
-    agents::AgentsError, compaction::CompactionError, entry_tree::EntryTreeError,
+    agents::AgentsError, compaction::CompactionError, deep_research::DeepResearchError,
+    dynamic_workflows::DynamicWorkflowsError, entry_tree::EntryTreeError,
     input_admission::InputAdmissionError, provider::ProviderError,
-    request_construction::RequestConstructionError, research::ResearchError, session::SessionError,
-    session_plan::SessionPlanError, tools::tasks::BackgroundTaskError, workflows::WorkflowsError,
+    request_construction::RequestConstructionError, session::SessionError,
+    session_plan::SessionPlanError, tools::tasks::BackgroundTaskError,
 };
 
 #[derive(Debug)]
@@ -25,8 +26,8 @@ pub enum TurnLoopError {
     Compaction(CompactionError),
     BackgroundTask(BackgroundTaskError),
     Agents(AgentsError),
-    Workflows(WorkflowsError),
-    Research(ResearchError),
+    DynamicWorkflows(DynamicWorkflowsError),
+    DeepResearch(DeepResearchError),
     Busy { lock_file: PathBuf },
     EmptyInput,
     Interrupted,
@@ -52,8 +53,8 @@ impl fmt::Display for TurnLoopError {
             Self::Compaction(source) => write!(f, "{source}"),
             Self::BackgroundTask(source) => write!(f, "{source}"),
             Self::Agents(source) => write!(f, "{source}"),
-            Self::Workflows(source) => write!(f, "{source}"),
-            Self::Research(source) => write!(f, "{source}"),
+            Self::DynamicWorkflows(source) => write!(f, "{source}"),
+            Self::DeepResearch(source) => write!(f, "{source}"),
             Self::Busy { lock_file } => {
                 write!(f, "{}", t!(BUSY, lock_file = lock_file.display()))
             }
@@ -79,8 +80,8 @@ impl Error for TurnLoopError {
             Self::Compaction(source) => Some(source),
             Self::BackgroundTask(source) => Some(source),
             Self::Agents(source) => Some(source),
-            Self::Workflows(source) => Some(source),
-            Self::Research(source) => Some(source),
+            Self::DynamicWorkflows(source) => Some(source),
+            Self::DeepResearch(source) => Some(source),
             Self::PayloadEncode { source } => Some(source),
             _ => None,
         }

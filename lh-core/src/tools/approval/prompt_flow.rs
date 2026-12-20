@@ -37,7 +37,7 @@ impl ApprovalGate {
             &[GrantScope::Once]
         } else if prepare::is_harness_state_write(action, &self.workspace_root) {
             &[GrantScope::Once, GrantScope::Session]
-        } else if matches!(action, Action::WorkflowFanout(_)) {
+        } else if matches!(action, Action::DynamicWorkflowFanout(_)) {
             &[GrantScope::Once, GrantScope::Project]
         } else {
             &[GrantScope::Once, GrantScope::Session, GrantScope::Project]

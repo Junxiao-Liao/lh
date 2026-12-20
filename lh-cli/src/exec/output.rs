@@ -59,7 +59,12 @@ pub struct UsageSummary {
 
 impl From<UsageTotals> for UsageSummary {
     fn from(totals: UsageTotals) -> Self {
-        let kinds = [totals.turn, totals.side, totals.summary, totals.research];
+        let kinds = [
+            totals.turn,
+            totals.side,
+            totals.summary,
+            totals.deep_research,
+        ];
         let reasoning = kinds
             .iter()
             .filter_map(|kind| kind.reasoning)

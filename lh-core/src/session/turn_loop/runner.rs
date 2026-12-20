@@ -318,11 +318,14 @@ impl SessionRunner {
         Ok(())
     }
 
-    pub(crate) async fn reconcile_workflows(&self, now: TimestampMs) -> Result<(), TurnLoopError> {
-        crate::workflows::WorkflowStore::new(&self.engine.database)
+    pub(crate) async fn reconcile_dynamic_workflows(
+        &self,
+        now: TimestampMs,
+    ) -> Result<(), TurnLoopError> {
+        crate::dynamic_workflows::DynamicWorkflowStore::new(&self.engine.database)
             .reconcile_interrupted(now)
             .await
-            .map_err(TurnLoopError::Workflows)?;
+            .map_err(TurnLoopError::DynamicWorkflows)?;
         Ok(())
     }
 
@@ -380,17 +383,17 @@ impl SessionRunner {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn run_workflow(
+    pub async fn run_dynamic_workflow(
         &self,
         name: &str,
-        origin: crate::workflows::WorkflowOrigin,
+        origin: crate::dynamic_workflows::DynamicWorkflowOrigin,
         script: &str,
         arguments: serde_json::Value,
         budget_tokens: Option<u64>,
-        resume: Option<crate::session_events::WorkflowRunId>,
+        resume: Option<crate::session_events::DynamicWorkflowRunId>,
         now: TimestampMs,
-    ) -> Result<crate::workflows::WorkflowOutcome, TurnLoopError> {
-        delegation::run_workflow(
+    ) -> Result<crate::dynamic_workflows::DynamicWorkflowOutcome, TurnLoopError> {
+        delegation::run_dynamic_workflow(
             &self.engine,
             name,
             origin,
@@ -403,24 +406,24 @@ impl SessionRunner {
         .await
     }
 
-    pub async fn run_research(
+    pub async fn run_deep_research(
         &self,
-        launch: crate::research::ResearchLaunch,
+        launch: crate::deep_research::DeepResearchLaunch,
         now: TimestampMs,
-    ) -> Result<crate::research::ResearchOutcome, TurnLoopError> {
-        delegation::run_research(&self.engine, launch, now).await
+    ) -> Result<crate::deep_research::DeepResearchOutcome, TurnLoopError> {
+        delegation::run_deep_research(&self.engine, launch, now).await
     }
 
-    pub async fn list_research_runs(&self) -> Vec<crate::research::ResearchListing> {
-        delegation::list_research_runs(&self.engine).await
+    pub async fn list_deep_research_runs(&self) -> Vec<crate::deep_research::DeepResearchListing> {
+        delegation::list_deep_research_runs(&self.engine).await
     }
 
-    pub async fn read_research_passage(
+    pub async fn read_deep_research_passage(
         &self,
-        run_id: &crate::session_events::ResearchRunId,
-        passage_id: &crate::research::PassageId,
-    ) -> Result<crate::research::RetainedPassage, TurnLoopError> {
-        delegation::read_research_passage(&self.engine, run_id, passage_id).await
+        run_id: &crate::session_events::DeepResearchRunId,
+        passage_id: &crate::deep_research::PassageId,
+    ) -> Result<crate::deep_research::RetainedPassage, TurnLoopError> {
+        delegation::read_deep_research_passage(&self.engine, run_id, passage_id).await
     }
 
     pub async fn request_compaction(

@@ -1,8 +1,8 @@
 use std::{num::NonZeroU16, path::PathBuf};
 
 use lh_core::{
-    EntryOrdinal, EntryPayload, ResearchDepth, ResearchLaunch, SubtaskOutcome, SubtaskRequest,
-    TimestampMs, decode_entry,
+    DeepResearchDepth, DeepResearchLaunch, EntryOrdinal, EntryPayload, SubtaskOutcome,
+    SubtaskRequest, TimestampMs, decode_entry,
 };
 use rust_i18n::t;
 
@@ -15,8 +15,19 @@ use crate::{
 use super::{domain::CommandDescriptor, runtime::AcpSession};
 
 pub const ACP_COMMANDS: &[&str] = &[
-    "session", "plan", "context", "compact", "btw", "tree", "research", "subtask", "reload",
-    "skills", "config", "export", "help",
+    "session",
+    "plan",
+    "context",
+    "compact",
+    "btw",
+    "tree",
+    "deep-research",
+    "subtask",
+    "reload",
+    "skills",
+    "config",
+    "export",
+    "help",
 ];
 
 pub enum SlashDisposition {
@@ -247,21 +258,21 @@ async fn execute_command(
                 }
             }
         }
-        "research" => {
+        "deep-research" => {
             if trimmed.is_empty() {
                 return usage_failure(name);
             }
             let (depth, rest) = match trimmed.split_once(char::is_whitespace) {
-                Some((head, tail)) => match ResearchDepth::parse(head.trim()) {
+                Some((head, tail)) => match DeepResearchDepth::parse(head.trim()) {
                     Some(depth) => (depth, tail.trim()),
-                    None => (ResearchDepth::Standard, trimmed),
+                    None => (DeepResearchDepth::Standard, trimmed),
                 },
-                None => (ResearchDepth::Standard, trimmed),
+                None => (DeepResearchDepth::Standard, trimmed),
             };
             if rest.is_empty() {
                 return usage_failure(name);
             }
-            let launch = ResearchLaunch {
+            let launch = DeepResearchLaunch {
                 resume: None,
                 question: Some(rest.to_owned()),
                 depth: Some(depth),
@@ -272,7 +283,7 @@ async fn execute_command(
                 search_tools: None,
                 fetch_tools: None,
             };
-            match runner.run_research(launch, now).await {
+            match runner.run_deep_research(launch, now).await {
                 Ok(outcome) => SlashDisposition::Handled {
                     output: outcome.report_markdown,
                 },

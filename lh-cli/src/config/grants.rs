@@ -124,10 +124,10 @@ pub fn grant_label(columns: &GrantColumns) -> String {
             columns.agent.as_deref().unwrap_or(""),
             columns.revision.as_deref().unwrap_or("")
         ),
-        GrantKind::WorkflowScript => format!(
-            "workflow script: {}",
+        GrantKind::DynamicWorkflowScript => format!(
+            "dynamic workflow script: {}",
             columns.digest.as_deref().unwrap_or("")
         ),
-        GrantKind::WorkflowFanout => "workflow fan-out: always allowed".to_owned(),
+        GrantKind::DynamicWorkflowFanout => "dynamic workflow fan-out: always allowed".to_owned(),
     }
 }

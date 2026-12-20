@@ -178,7 +178,7 @@ pub enum Effect {
     LoadAgents {
         direct_args: Option<String>,
     },
-    LoadWorkflows {
+    LoadDynamicWorkflows {
         direct_args: Option<String>,
     },
     RunSubtask {
@@ -186,16 +186,16 @@ pub enum Effect {
         agent: String,
         task: String,
     },
-    RunWorkflow {
+    RunDynamicWorkflow {
         session: String,
         name: String,
         path: std::path::PathBuf,
-        origin: lh_core::WorkflowOrigin,
+        origin: lh_core::DynamicWorkflowOrigin,
         arguments: String,
     },
-    RunResearch {
+    RunDeepResearch {
         session: String,
-        launch: Box<lh_core::ResearchLaunch>,
+        launch: Box<lh_core::DeepResearchLaunch>,
     },
     OpenChildSession {
         id: String,

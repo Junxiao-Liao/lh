@@ -163,8 +163,8 @@ pub enum EngineMessage {
         agents: Vec<lh_core::CatalogEntry>,
         direct_args: Option<String>,
     },
-    WorkflowsLoaded {
-        files: Vec<lh_core::WorkflowFile>,
+    DynamicWorkflowsLoaded {
+        files: Vec<lh_core::DynamicWorkflowFile>,
         direct_args: Option<String>,
     },
     SkillsLoaded(lh_core::SkillCatalog),
@@ -179,13 +179,13 @@ pub enum EngineMessage {
         session: String,
         result: Result<Box<lh_core::SubtaskOutcome>, String>,
     },
-    WorkflowFinished {
+    DynamicWorkflowFinished {
         session: String,
-        result: Result<lh_core::WorkflowOutcome, String>,
+        result: Result<lh_core::DynamicWorkflowOutcome, String>,
     },
-    ResearchFinished {
+    DeepResearchFinished {
         session: String,
-        result: Result<Box<lh_core::ResearchOutcome>, String>,
+        result: Result<Box<lh_core::DeepResearchOutcome>, String>,
     },
     ReadOnlyLoaded {
         session: String,
@@ -233,14 +233,14 @@ pub enum PendingSessionAction {
         agent: String,
         task: String,
     },
-    RunWorkflow {
+    RunDynamicWorkflow {
         name: String,
         path: std::path::PathBuf,
-        origin: lh_core::WorkflowOrigin,
+        origin: lh_core::DynamicWorkflowOrigin,
         arguments: String,
     },
-    RunResearch {
-        launch: Box<lh_core::ResearchLaunch>,
+    RunDeepResearch {
+        launch: Box<lh_core::DeepResearchLaunch>,
     },
     Reloaded,
 }

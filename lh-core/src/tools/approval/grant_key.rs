@@ -35,10 +35,10 @@ pub enum GrantKey {
         agent: String,
         revision: String,
     },
-    WorkflowScript {
+    DynamicWorkflowScript {
         digest: String,
     },
-    WorkflowFanout,
+    DynamicWorkflowFanout,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,15 +124,15 @@ impl GrantKey {
                     revision: write.policy_revision.clone(),
                 })
             }
-            Action::WorkflowScript(script) => {
+            Action::DynamicWorkflowScript(script) => {
                 if script.digest.is_empty() {
                     return Err(GrantKeyError::InvalidResource);
                 }
-                Ok(Self::WorkflowScript {
+                Ok(Self::DynamicWorkflowScript {
                     digest: script.digest.clone(),
                 })
             }
-            Action::WorkflowFanout(_) => Ok(Self::WorkflowFanout),
+            Action::DynamicWorkflowFanout(_) => Ok(Self::DynamicWorkflowFanout),
         }
     }
 
@@ -156,8 +156,10 @@ impl GrantKey {
             Self::SubagentWrite { agent, revision } => {
                 GrantColumns::subagent_write(agent.clone(), revision.clone())
             }
-            Self::WorkflowScript { digest } => GrantColumns::workflow_script(digest.clone()),
-            Self::WorkflowFanout => GrantColumns::workflow_fanout(),
+            Self::DynamicWorkflowScript { digest } => {
+                GrantColumns::dynamic_workflow_script(digest.clone())
+            }
+            Self::DynamicWorkflowFanout => GrantColumns::dynamic_workflow_fanout(),
         }
     }
 
@@ -252,7 +254,7 @@ impl GrantKey {
                 }
                 Self::SubagentWrite { agent, revision }
             }
-            GrantKind::WorkflowScript => {
+            GrantKind::DynamicWorkflowScript => {
                 let digest = row
                     .columns
                     .digest
@@ -261,9 +263,9 @@ impl GrantKey {
                 if digest.is_empty() {
                     return Err(GrantKeyError::InvalidRow);
                 }
-                Self::WorkflowScript { digest }
+                Self::DynamicWorkflowScript { digest }
             }
-            GrantKind::WorkflowFanout => Self::WorkflowFanout,
+            GrantKind::DynamicWorkflowFanout => Self::DynamicWorkflowFanout,
         };
         Ok(GrantRecord {
             id: row.id,

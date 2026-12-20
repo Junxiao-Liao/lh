@@ -101,8 +101,8 @@ pub fn set_overlay_list_scroll(state: &mut AppState, offset: usize) {
         Some(Overlay::SessionPicker(picker)) => picker.set_scroll(offset),
         Some(Overlay::Login(flow)) => flow.set_scroll(offset),
         Some(Overlay::Subtask(flow)) => flow.set_scroll(offset),
-        Some(Overlay::Workflow(flow)) => flow.set_scroll(offset),
-        Some(Overlay::Research(flow)) => flow.set_scroll(offset),
+        Some(Overlay::DynamicWorkflow(flow)) => flow.set_scroll(offset),
+        Some(Overlay::DeepResearch(flow)) => flow.set_scroll(offset),
         Some(Overlay::ModelEffort(picker)) => picker.set_list_scroll(offset),
         Some(Overlay::Onboarding(flow)) => {
             if flow.current == OnboardingStep::Model
@@ -485,19 +485,21 @@ pub fn handle_overlay_click(
                 activate |= was_selected;
             }
         }
-        HitTarget::WorkflowRow(index) => {
-            if let Some(Overlay::Workflow(flow)) = state.active_overlay_mut()
-                && let crate::workflows::WorkflowStage::SelectWorkflow { selection, .. } =
-                    &mut flow.stage
+        HitTarget::DynamicWorkflowRow(index) => {
+            if let Some(Overlay::DynamicWorkflow(flow)) = state.active_overlay_mut()
+                && let crate::dynamic_workflows::DynamicWorkflowStage::SelectDynamicWorkflow {
+                    selection,
+                    ..
+                } = &mut flow.stage
             {
                 let was_selected = selection.selected_position() == index;
                 selection.select_position(index);
                 activate |= was_selected;
             }
         }
-        HitTarget::ResearchRow(index) => {
-            if let Some(Overlay::Research(flow)) = state.active_overlay_mut()
-                && let crate::research::ResearchStage::SelectDepth { selection, .. } =
+        HitTarget::DeepResearchRow(index) => {
+            if let Some(Overlay::DeepResearch(flow)) = state.active_overlay_mut()
+                && let crate::deep_research::DeepResearchStage::SelectDepth { selection, .. } =
                     &mut flow.stage
             {
                 let was_selected = selection.selected_position() == index;

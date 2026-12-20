@@ -5,10 +5,10 @@ use std::{
 
 use crate::{
     configuration::SharedConfiguration,
+    deep_research::DeepResearchUsageRecorder,
     extensions::{ExtensionManagerTool, LoadedExtensions, capability::ExtensionTool},
     project_memory::ProjectMemory,
     provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, Usage},
-    research::ResearchUsageRecorder,
     session::{ChildRegistry, RequestUsages},
     session_debug_log::SessionDebugLog,
     session_events::{EventSink, SessionEvent},
@@ -189,18 +189,20 @@ pub(super) fn register_delegation_tools(
         catalog.clone(),
         factory.providers().clone(),
     )));
-    tools.register(Arc::new(crate::workflows::WorkflowTool::new(
-        spawner,
-        configuration.clone(),
-        catalog.clone(),
-        factory.providers().clone(),
-        database.clone(),
-        Arc::clone(events),
-    )));
+    tools.register(Arc::new(
+        crate::dynamic_workflows::DynamicWorkflowTool::new(
+            spawner,
+            configuration.clone(),
+            catalog.clone(),
+            factory.providers().clone(),
+            database.clone(),
+            Arc::clone(events),
+        ),
+    ));
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn register_research_tool(
+pub(super) fn register_deep_research_tool(
     tools: &mut ToolRegistry,
     workspace_root: &Path,
     database: &SessionDatabase,
@@ -209,13 +211,13 @@ pub(super) fn register_research_tool(
     thinking: f64,
     provider_factory: Option<&ProviderFactory>,
     configuration: &SharedConfiguration,
-    research_tools: &Arc<ToolRegistry>,
+    deep_research_tools: &Arc<ToolRegistry>,
     events: &Arc<dyn EventSink>,
     usage_store: &RequestUsages,
 ) {
-    let usage_recorder: Arc<dyn ResearchUsageRecorder> =
-        Arc::new(SessionResearchUsageRecorder::new(usage_store.clone()));
-    tools.register(Arc::new(crate::research::ResearchTool::new(
+    let usage_recorder: Arc<dyn DeepResearchUsageRecorder> =
+        Arc::new(SessionDeepResearchUsageRecorder::new(usage_store.clone()));
+    tools.register(Arc::new(crate::deep_research::DeepResearchTool::new(
         workspace_root.to_path_buf(),
         database.id().clone(),
         Arc::clone(provider),
@@ -223,29 +225,29 @@ pub(super) fn register_research_tool(
         thinking,
         provider_factory.cloned(),
         configuration.clone(),
-        Arc::clone(research_tools),
+        Arc::clone(deep_research_tools),
         Arc::clone(events),
         Some(usage_recorder),
     )));
 }
 
-pub(super) struct SessionResearchUsageRecorder {
+pub(super) struct SessionDeepResearchUsageRecorder {
     usage: RequestUsages,
 }
 
-impl SessionResearchUsageRecorder {
+impl SessionDeepResearchUsageRecorder {
     pub(super) fn new(usage: RequestUsages) -> Self {
         Self { usage }
     }
 }
 
 #[async_trait::async_trait]
-impl ResearchUsageRecorder for SessionResearchUsageRecorder {
+impl DeepResearchUsageRecorder for SessionDeepResearchUsageRecorder {
     async fn record(&self, model: &str, usage: Option<Usage>, duration_ms: u64, now: TimestampMs) {
         let _ = self
             .usage
             .record(
-                crate::session_events::RequestKind::Research,
+                crate::session_events::RequestKind::DeepResearch,
                 model,
                 None,
                 usage,

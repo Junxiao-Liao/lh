@@ -2,7 +2,16 @@ use std::path::Path;
 
 use super::{DatabaseError, connect::failure};
 
-pub(crate) const SCHEMA_VERSION: i64 = 1;
+pub(crate) const SCHEMA_VERSION: i64 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DbSchemaKind {
+    Project,
+    User,
+    Auth,
+    Session,
+    DeepResearch,
+}
 
 pub(crate) async fn read_user_version(
     db: &mut toasty::Db,
@@ -40,6 +49,7 @@ pub(crate) async fn ensure_schema_version(
     db: &mut toasty::Db,
     path: &Path,
     operation: &str,
+    kind: DbSchemaKind,
 ) -> Result<bool, DatabaseError> {
     let version = read_user_version(db, path, operation).await?;
     if version > SCHEMA_VERSION {
@@ -59,18 +69,353 @@ pub(crate) async fn ensure_schema_version(
         set_user_version(db, path, operation, SCHEMA_VERSION).await?;
         return Ok(true);
     }
-    apply_migrations(db, path, operation, version).await?;
-    set_user_version(db, path, operation, SCHEMA_VERSION).await?;
+    apply_migrations(db, path, operation, version, kind).await?;
     Ok(false)
 }
 
 async fn apply_migrations(
-    _db: &mut toasty::Db,
-    _path: &Path,
-    _operation: &str,
-    _from_version: i64,
+    db: &mut toasty::Db,
+    path: &Path,
+    operation: &str,
+    from_version: i64,
+    kind: DbSchemaKind,
 ) -> Result<(), DatabaseError> {
+    if from_version != 1 {
+        return Err(DatabaseError::UnsupportedSchemaVersion {
+            path: path.to_path_buf(),
+            found: from_version,
+            supported: SCHEMA_VERSION,
+        });
+    }
+    let mut tx = db
+        .transaction()
+        .await
+        .map_err(failure::<DatabaseError>(path, operation))?;
+    let result = apply_v1_migration(&mut tx, kind).await;
+    if let Err(error) = result {
+        let _ = tx.rollback().await;
+        return Err(failure::<DatabaseError>(path, operation)(error));
+    }
+    tx.commit()
+        .await
+        .map_err(failure::<DatabaseError>(path, operation))?;
     Ok(())
+}
+
+async fn apply_v1_migration(
+    tx: &mut toasty::Transaction<'_>,
+    kind: DbSchemaKind,
+) -> toasty::Result<()> {
+    match kind {
+        DbSchemaKind::Session => migrate_session_v1(tx).await?,
+        DbSchemaKind::DeepResearch => migrate_deep_research_v1(tx).await?,
+        DbSchemaKind::Project => {
+            migrate_project_v1(tx).await?;
+            migrate_configuration_v1(tx).await?;
+        }
+        DbSchemaKind::User => migrate_configuration_v1(tx).await?,
+        DbSchemaKind::Auth => {}
+    }
+    toasty::sql::query("PRAGMA user_version = 2")
+        .exec(tx)
+        .await?;
+    Ok(())
+}
+
+async fn migrate_session_v1(tx: &mut toasty::Transaction<'_>) -> toasty::Result<()> {
+    rename_table_if_needed(tx, "workflow_run", "dynamic_workflow_run").await?;
+    rename_table_if_needed(tx, "workflow_child", "dynamic_workflow_child").await?;
+    rebuild_table_with_canonical_values(
+        tx,
+        "request_usage",
+        "kind",
+        &[("research", "deep_research"), ("Research", "deep_research")],
+    )
+    .await?;
+    rebuild_table_with_canonical_values(
+        tx,
+        "session_grant",
+        "kind",
+        &[
+            ("workflow-script", "dynamic-workflow-script"),
+            ("workflow-fanout", "dynamic-workflow-fanout"),
+        ],
+    )
+    .await?;
+    rebuild_table_with_canonical_values(
+        tx,
+        "approval_decision",
+        "action_kind",
+        &[
+            ("workflow-script", "dynamic-workflow-script"),
+            ("workflow-fanout", "dynamic-workflow-fanout"),
+        ],
+    )
+    .await?;
+    if table_exists(tx, "request_usage").await? {
+        execute(
+            tx,
+            "CREATE INDEX IF NOT EXISTS index_request_usage_by_kind ON request_usage(kind)",
+        )
+        .await?;
+    }
+    if table_exists(tx, "approval_decision").await? {
+        execute(
+            tx,
+            "CREATE INDEX IF NOT EXISTS index_approval_decision_by_call_entry ON approval_decision(call_entry)",
+        )
+        .await?;
+    }
+    if table_exists(tx, "dynamic_workflow_run").await? {
+        execute(tx, "DROP INDEX IF EXISTS index_workflow_run_by_state").await?;
+        execute(
+            tx,
+            "CREATE INDEX IF NOT EXISTS index_dynamic_workflow_run_by_state ON dynamic_workflow_run(state)",
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn migrate_deep_research_v1(tx: &mut toasty::Transaction<'_>) -> toasty::Result<()> {
+    for (legacy, current) in [
+        ("research_run", "deep_research_run"),
+        ("research_outline_section", "deep_research_outline_section"),
+        ("research_gap", "deep_research_gap"),
+        ("research_source", "deep_research_source"),
+        ("research_passage", "deep_research_passage"),
+        ("research_step", "deep_research_step"),
+        ("research_verification", "deep_research_verification"),
+        (
+            "research_verification_citation",
+            "deep_research_verification_citation",
+        ),
+    ] {
+        rename_table_if_needed(tx, legacy, current).await?;
+    }
+    if table_exists(tx, "deep_research_passage").await? {
+        execute(
+            tx,
+            "UPDATE deep_research_passage SET file_rel_path = '.agents/deep_research/' || substr(file_rel_path, length('.agents/research/') + 1) WHERE substr(file_rel_path, 1, 17) = '.agents/research/'",
+        )
+        .await?;
+        execute(
+            tx,
+            "DROP INDEX IF EXISTS index_research_passage_by_canonical_locator",
+        )
+        .await?;
+        execute(
+            tx,
+            "CREATE INDEX IF NOT EXISTS index_deep_research_passage_by_canonical_locator ON deep_research_passage(canonical_locator)",
+        )
+        .await?;
+    }
+    if table_exists(tx, "deep_research_verification").await? {
+        execute(
+            tx,
+            "DROP INDEX IF EXISTS index_research_verification_by_pass_number",
+        )
+        .await?;
+        execute(
+            tx,
+            "CREATE INDEX IF NOT EXISTS index_deep_research_verification_by_pass_number ON deep_research_verification(pass_number)",
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn migrate_project_v1(tx: &mut toasty::Transaction<'_>) -> toasty::Result<()> {
+    rebuild_table_with_canonical_values(
+        tx,
+        "project_grant",
+        "kind",
+        &[
+            ("workflow-script", "dynamic-workflow-script"),
+            ("workflow-fanout", "dynamic-workflow-fanout"),
+        ],
+    )
+    .await?;
+    if table_exists(tx, "extension_trust").await? {
+        execute(
+            tx,
+            "UPDATE extension_trust SET extension_name = 'dynamic-workflow:' || substr(extension_name, length('workflow:') + 1) WHERE substr(extension_name, 1, 9) = 'workflow:' AND NOT EXISTS (SELECT 1 FROM extension_trust canonical WHERE canonical.extension_name = 'dynamic-workflow:' || substr(extension_trust.extension_name, length('workflow:') + 1))",
+        )
+        .await?;
+        execute(
+            tx,
+            "DELETE FROM extension_trust WHERE substr(extension_name, 1, 9) = 'workflow:'",
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn migrate_configuration_v1(tx: &mut toasty::Transaction<'_>) -> toasty::Result<()> {
+    if table_exists(tx, "configuration").await? {
+        execute(
+            tx,
+            "UPDATE configuration SET key = 'deep_research.' || substr(key, length('research.') + 1) WHERE substr(key, 1, 9) = 'research.' AND NOT EXISTS (SELECT 1 FROM configuration canonical WHERE canonical.key = 'deep_research.' || substr(configuration.key, length('research.') + 1))",
+        )
+        .await?;
+        execute(
+            tx,
+            "DELETE FROM configuration WHERE substr(key, 1, 9) = 'research.'",
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn rebuild_table_with_canonical_values(
+    tx: &mut toasty::Transaction<'_>,
+    table: &str,
+    value_column: &str,
+    replacements: &[(&str, &str)],
+) -> toasty::Result<()> {
+    if !table_exists(tx, table).await? {
+        return Ok(());
+    }
+    let statement =
+        format!("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '{table}'");
+    let rows = toasty::sql::query(&statement).exec(tx).await?;
+    let Some(sql) = rows
+        .first()
+        .and_then(|row| row.as_record())
+        .and_then(|record| record.fields.first())
+        .and_then(value_as_string)
+    else {
+        return Err(toasty::Error::from_args(format_args!(
+            "missing sqlite DDL for migration table {table}"
+        )));
+    };
+    if !replacements
+        .iter()
+        .any(|(legacy, _)| sql.contains(&format!("'{legacy}'")))
+    {
+        if replacements
+            .iter()
+            .any(|(_, current)| sql.contains(&format!("'{current}'")))
+        {
+            return Ok(());
+        }
+        for (legacy, current) in replacements {
+            execute(
+                tx,
+                &format!(
+                    "UPDATE {} SET {} = '{current}' WHERE {} = '{legacy}'",
+                    quote_identifier(table),
+                    quote_identifier(value_column),
+                    quote_identifier(value_column)
+                ),
+            )
+            .await?;
+        }
+        return Ok(());
+    }
+    let temporary = format!("lh_v2_migration_{table}");
+    let mut temporary_sql = sql.replacen(table, &temporary, 1);
+    for (legacy, current) in replacements {
+        temporary_sql = temporary_sql.replace(&format!("'{legacy}'"), &format!("'{current}'"));
+    }
+    execute(tx, &temporary_sql).await?;
+    let columns = table_columns(tx, table).await?;
+    let quoted_columns = columns
+        .iter()
+        .map(|column| quote_identifier(column))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let selected_columns = columns
+        .iter()
+        .map(|column| {
+            let quoted = quote_identifier(column);
+            if column == value_column {
+                let cases = replacements
+                    .iter()
+                    .map(|(legacy, current)| format!("WHEN {quoted} = '{legacy}' THEN '{current}'"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                format!("CASE {cases} ELSE {quoted} END")
+            } else {
+                quoted
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    execute(
+        tx,
+        &format!(
+            "INSERT INTO {} ({quoted_columns}) SELECT {selected_columns} FROM {}",
+            quote_identifier(&temporary),
+            quote_identifier(table)
+        ),
+    )
+    .await?;
+    execute(tx, &format!("DROP TABLE {}", quote_identifier(table))).await?;
+    execute(
+        tx,
+        &format!(
+            "ALTER TABLE {} RENAME TO {}",
+            quote_identifier(&temporary),
+            quote_identifier(table)
+        ),
+    )
+    .await?;
+    Ok(())
+}
+
+async fn table_columns(
+    tx: &mut toasty::Transaction<'_>,
+    table: &str,
+) -> toasty::Result<Vec<String>> {
+    let statement = format!("PRAGMA table_info({})", quote_identifier(table));
+    let rows = toasty::sql::query(&statement).exec(tx).await?;
+    Ok(rows
+        .iter()
+        .filter_map(|row| row.as_record())
+        .filter_map(|record| record.fields.get(1))
+        .filter_map(value_as_string)
+        .collect())
+}
+
+fn quote_identifier(identifier: &str) -> String {
+    format!("\"{}\"", identifier.replace('"', "\"\""))
+}
+
+async fn rename_table_if_needed(
+    tx: &mut toasty::Transaction<'_>,
+    legacy: &str,
+    current: &str,
+) -> toasty::Result<()> {
+    if table_exists(tx, legacy).await? {
+        execute(tx, &format!("ALTER TABLE {legacy} RENAME TO {current}")).await?;
+    }
+    Ok(())
+}
+
+async fn table_exists(tx: &mut toasty::Transaction<'_>, name: &str) -> toasty::Result<bool> {
+    let statement =
+        format!("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '{name}'");
+    let rows = toasty::sql::query(&statement).exec(tx).await?;
+    let count = rows
+        .first()
+        .and_then(|row| row.as_record())
+        .and_then(|record| record.fields.first())
+        .and_then(value_as_i64)
+        .unwrap_or(0);
+    Ok(count > 0)
+}
+
+async fn execute(tx: &mut toasty::Transaction<'_>, statement: &str) -> toasty::Result<()> {
+    toasty::sql::query(statement).exec(tx).await?;
+    Ok(())
+}
+
+fn value_as_string(value: &toasty::stmt::Value) -> Option<String> {
+    match value {
+        toasty::stmt::Value::String(value) => Some(value.clone()),
+        _ => None,
+    }
 }
 
 fn value_as_i64(value: &toasty::stmt::Value) -> Option<i64> {

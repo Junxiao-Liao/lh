@@ -7,6 +7,8 @@ pub(crate) mod agents;
 pub mod bootstrap;
 pub(crate) mod compaction;
 pub(crate) mod configuration;
+pub(crate) mod deep_research;
+pub(crate) mod dynamic_workflows;
 pub(crate) mod entry_tree;
 pub(crate) mod extensions;
 pub(crate) mod input_admission;
@@ -15,7 +17,6 @@ pub(crate) mod project_memory;
 pub(crate) mod project_state;
 pub(crate) mod provider;
 pub(crate) mod request_construction;
-pub(crate) mod research;
 #[cfg(feature = "sandbox")]
 pub(crate) mod sandbox;
 pub(crate) mod session;
@@ -25,7 +26,6 @@ pub(crate) mod session_plan;
 pub(crate) mod skills;
 pub(crate) mod store;
 pub(crate) mod tools;
-pub(crate) mod workflows;
 
 pub use agents::keys::{
     SubagentsDefaultEffortKey, SubagentsDefaultModelKey, SubagentsEffortsExploreKey,
@@ -40,6 +40,21 @@ pub use compaction::{MaskPlan, plan_mask};
 pub use configuration::{
     Configuration, ConfigurationError, ConfigurationKey, ConfigurationWriter, FamilyField,
     KeyEntry, KeyFamily, SharedConfiguration, WriteScope,
+};
+pub use deep_research::{
+    CitationRef, CitationVerdictKind, CitedClaim, ClaimVerification, DeepResearchDefaultDepthKey,
+    DeepResearchEffortKey, DeepResearchError, DeepResearchFetchToolsKey, DeepResearchLaunch,
+    DeepResearchListing, DeepResearchModelKey, DeepResearchOutcome, DeepResearchParallelKey,
+    DeepResearchRunRecord, DeepResearchSearchToolsKey, DeepResearchToolSelection,
+    DeepResearchUsageRecorder, DepthProfile, FetchResponse, GapRecord, GapStatus, PassageId,
+    PassageRecord, ReportSection, RetainedPassage, SearchHit, SearchResponse, SourceKind,
+    SourceRecord, SourceStatus, StructuredReport, VerificationReport,
+};
+pub use dynamic_workflows::{
+    DynamicWorkflowFile, DynamicWorkflowOrigin, DynamicWorkflowOutcome, DynamicWorkflowRun,
+    DynamicWorkflowsDefaultEffortKey, DynamicWorkflowsDefaultModelKey, DynamicWorkflowsError,
+    discover as discover_dynamic_workflows, ensure_trusted as ensure_dynamic_workflow_trusted,
+    read_source as read_dynamic_workflow_source,
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::manifest::{
@@ -77,15 +92,6 @@ pub use provider::{
 pub use request_construction::{
     ContextReport, ContextSection, ContextSectionKind, RequestConstructionError, UsageBaseline,
 };
-pub use research::{
-    CitationRef, CitationVerdictKind, CitedClaim, ClaimVerification, DepthProfile, FetchResponse,
-    GapRecord, GapStatus, PassageId, PassageRecord, ReportSection, ResearchDefaultDepthKey,
-    ResearchEffortKey, ResearchError, ResearchFetchToolsKey, ResearchLaunch, ResearchListing,
-    ResearchModelKey, ResearchOutcome, ResearchParallelKey, ResearchRunRecord,
-    ResearchSearchToolsKey, ResearchToolSelection, ResearchUsageRecorder, RetainedPassage,
-    SearchHit, SearchResponse, SourceKind, SourceRecord, SourceStatus, StructuredReport,
-    VerificationReport,
-};
 #[cfg(feature = "sandbox")]
 pub use sandbox::{
     AccessRange, SandboxError, SandboxSetupReport, keys::DEFAULT_IMAGE as DEFAULT_SANDBOX_IMAGE,
@@ -101,10 +107,10 @@ pub use session::{
 };
 pub use session_debug_log::{DebugLogMaxBytesKey, DebugLogMaxFilesKey};
 pub use session_events::{
-    ChildAccess, ChildDisposition, ChildSummary, EventSink, NullEventSink, RequestKind,
-    ResearchDepth, ResearchRunId, ResearchRunState, ResearchSummary, SessionEvent, StopReason,
-    TaskDisposition, TaskId, TaskState, TaskSummary, ToolOutcome, ToolProgress, WorkflowRunId,
-    WorkflowRunState, WorkflowSummary,
+    ChildAccess, ChildDisposition, ChildSummary, DeepResearchDepth, DeepResearchRunId,
+    DeepResearchRunState, DeepResearchSummary, DynamicWorkflowRunId, DynamicWorkflowRunState,
+    DynamicWorkflowSummary, EventSink, NullEventSink, RequestKind, SessionEvent, StopReason,
+    TaskDisposition, TaskId, TaskState, TaskSummary, ToolOutcome, ToolProgress,
 };
 pub use session_plan::{PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionPlanError};
 pub use skills::{SkillCatalog, SkillDiagnostic, SkillDocument, SkillSource, SkillSummary};
@@ -113,19 +119,14 @@ pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notif
 pub use tools::{
     Action, Answer, AnswerError, Answerer, ApplyEffortKey, ApplyModelKey, ApprovalError,
     ApprovalMode, ApprovalModeKey, ApprovalPrompt, AskTool, AutoStudy, AutoStudyError,
-    AutoStudyStore, BashTool, ChildReport, CommandAction, DecisionReviewer, EditMode, EditModeKey,
-    EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome, FailClosedReviewer,
-    GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope, MemoryWriteAction,
-    ModelReviewer, OutputFileError, PathReadAction, PathWriteAction, PlatformShellError,
-    ProjectGrantError, ProjectGrantStore, QuestionAnswer, QuestionAsker, QuestionError,
-    QuestionItem, QuestionOption, QuestionPrompt, ReviewError, ReviewRequest, Reviewer,
-    ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope, SubagentSpawnAction,
-    SubagentWriteAction, TaskReport, Termination, Tool, ToolCallContext, ToolPolicy, ToolRegistry,
-    ToolResult, ToolRole, UnavailableAnswerer, UnavailableAsker, Verdict, VerdictKind,
-    WorkflowFanoutAction, WorkflowScriptAction, verify_platform_shell,
-};
-pub use workflows::{
-    WorkflowFile, WorkflowOrigin, WorkflowOutcome, WorkflowRun, WorkflowsDefaultEffortKey,
-    WorkflowsDefaultModelKey, WorkflowsError, discover as discover_workflows,
-    ensure_trusted as ensure_workflow_trusted, read_source as read_workflow_source,
+    AutoStudyStore, BashTool, ChildReport, CommandAction, DecisionReviewer,
+    DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EditMode, EditModeKey, EffectOutcome,
+    EgressAction, ExecutionLocation, ExecutionOutcome, FailClosedReviewer, GrantColumns, GrantId,
+    GrantKind, GrantRecord, GrantRow, GrantScope, MemoryWriteAction, ModelReviewer,
+    OutputFileError, PathReadAction, PathWriteAction, PlatformShellError, ProjectGrantError,
+    ProjectGrantStore, QuestionAnswer, QuestionAsker, QuestionError, QuestionItem, QuestionOption,
+    QuestionPrompt, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey,
+    SessionGrants, StoredGrantScope, SubagentSpawnAction, SubagentWriteAction, TaskReport,
+    Termination, Tool, ToolCallContext, ToolPolicy, ToolRegistry, ToolResult, ToolRole,
+    UnavailableAnswerer, UnavailableAsker, Verdict, VerdictKind, verify_platform_shell,
 };

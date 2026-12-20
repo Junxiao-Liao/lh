@@ -187,6 +187,7 @@ pub(crate) async fn open_database(
     access_lock: Option<crate::store::lease::AccessLockGuard>,
     drop_signal: std::sync::Arc<crate::store::lease::DriverDropSignal>,
     initialize_schema: bool,
+    schema_kind: crate::store::DbSchemaKind,
 ) -> Result<toasty::Db, DatabaseError> {
     let operation = t!(OPERATION_OPEN).to_string();
     let initialization_guard = if initialize_schema {
@@ -212,7 +213,8 @@ pub(crate) async fn open_database(
     .await;
     let mut db = result.map_err(failure::<DatabaseError>(path, operation.clone()))?;
     if initialization_guard.is_some() {
-        crate::store::schema_version::ensure_schema_version(&mut db, path, &operation).await?;
+        crate::store::schema_version::ensure_schema_version(&mut db, path, &operation, schema_kind)
+            .await?;
     }
     drop(initialization_guard);
     Ok(db)

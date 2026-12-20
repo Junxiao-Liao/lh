@@ -27,12 +27,12 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "subagents.general.enabled",
     "dynamic_workflows.default_model",
     "dynamic_workflows.default_effort",
-    "research.search_tools",
-    "research.fetch_tools",
-    "research.default_depth",
-    "research.parallel",
-    "research.model",
-    "research.effort",
+    "deep_research.search_tools",
+    "deep_research.fetch_tools",
+    "deep_research.default_depth",
+    "deep_research.parallel",
+    "deep_research.model",
+    "deep_research.effort",
     "debug_log.max_bytes",
     "debug_log.max_files",
 ];
@@ -48,6 +48,7 @@ pub fn build_config_keys(
             name: (*name).to_owned(),
             value: configuration.resolved_text(name).unwrap_or("").to_owned(),
             source: configuration.source(name),
+            shadowed_global: configuration.shadowed_global(name).map(str::to_owned),
             options: key_options(name, workspace_root),
         })
         .collect();
@@ -60,6 +61,7 @@ pub fn build_config_keys(
             name: name.clone(),
             value: configuration.resolved_text(name).unwrap_or("").to_owned(),
             source: configuration.source(name),
+            shadowed_global: configuration.shadowed_global(name).map(str::to_owned),
             options: None,
         });
     }
@@ -71,6 +73,7 @@ pub fn build_config_keys(
             name: name.to_owned(),
             value: value.to_owned(),
             source,
+            shadowed_global: configuration.shadowed_global(name).map(str::to_owned),
             options: None,
         });
     }
@@ -95,10 +98,10 @@ fn key_options(name: &str, workspace_root: &Path) -> Option<Vec<String>> {
         ),
         "theme" => Some(theme::available_themes(workspace_root)),
         "approval.mode" => Some(approval_mode_options()),
-        "notifications.enabled" | "subagents.general.enabled" | "research.parallel" => {
+        "notifications.enabled" | "subagents.general.enabled" | "deep_research.parallel" => {
             Some(vec!["true".to_owned(), "false".to_owned()])
         }
-        "research.default_depth" => Some(
+        "deep_research.default_depth" => Some(
             ["quick", "standard", "deep", "very_deep"]
                 .into_iter()
                 .map(str::to_owned)

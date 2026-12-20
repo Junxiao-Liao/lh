@@ -13,8 +13,8 @@ use super::{
 use crate::{
     entry_tree::create_in_tx,
     store::{
-        SCHEMA_VERSION, SessionDatabase, SessionId, TimestampMs, failure, read_user_version,
-        set_user_version,
+        DbSchemaKind, SCHEMA_VERSION, SessionDatabase, SessionId, TimestampMs,
+        ensure_schema_version, failure, read_user_version, set_user_version,
     },
 };
 
@@ -134,6 +134,7 @@ pub(crate) async fn initialize(
         set_user_version(db, path, &operation, SCHEMA_VERSION).await?;
         return Ok(());
     }
+    ensure_schema_version(db, path, &operation, DbSchemaKind::Session).await?;
     let rows = SessionMetadataRow::all()
         .exec(db)
         .await

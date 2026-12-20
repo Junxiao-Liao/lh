@@ -388,7 +388,7 @@ async fn execute_tool_batch(
                 };
                 let result = if matches!(
                     call.tool_name.as_str(),
-                    "bash" | "subagent" | "dynamic_workflow" | "research"
+                    "bash" | "subagent" | "dynamic_workflow" | "deep_research"
                 ) {
                     engine.tools.execute(&call, &context).await
                 } else {

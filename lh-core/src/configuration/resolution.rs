@@ -24,6 +24,9 @@ pub(crate) fn resolve(
                 Resolved {
                     text: text.to_owned(),
                     source,
+                    shadowed_global: (source == Some(WriteScope::Project))
+                        .then(|| find(global, entry.name()).map(str::to_owned))
+                        .flatten(),
                 },
             );
         }
@@ -45,6 +48,9 @@ pub(crate) fn resolve(
                     Resolved {
                         text: text.to_owned(),
                         source,
+                        shadowed_global: (source == Some(WriteScope::Project))
+                            .then(|| find(global, name).map(str::to_owned))
+                            .flatten(),
                     },
                 );
             }

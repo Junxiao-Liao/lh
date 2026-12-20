@@ -15,10 +15,10 @@ pub(super) enum GrantKindRow {
     SubagentModel,
     #[column(variant = "subagent-write")]
     SubagentWrite,
-    #[column(variant = "workflow-script")]
-    WorkflowScript,
-    #[column(variant = "workflow-fanout")]
-    WorkflowFanout,
+    #[column(variant = "dynamic-workflow-script")]
+    DynamicWorkflowScript,
+    #[column(variant = "dynamic-workflow-fanout")]
+    DynamicWorkflowFanout,
 }
 
 #[derive(Debug, Model)]

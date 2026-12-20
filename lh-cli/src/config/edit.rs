@@ -1,4 +1,4 @@
-use lh_core::{ResearchToolSelection, WireProtocol, WriteScope};
+use lh_core::{DeepResearchToolSelection, WireProtocol, WriteScope};
 
 use super::{
     key_catalog::wire_protocol_options,
@@ -147,13 +147,13 @@ impl ConfigSurface {
                 tool_name,
                 enabled,
             } => {
-                let available = if key == "research.search_tools" {
+                let available = if key == "deep_research.search_tools" {
                     &self.snapshot.search_tools
                 } else {
                     &self.snapshot.fetch_tools
                 };
                 let selection =
-                    ResearchToolSelection::parse(&self.key_value(&key)).unwrap_or_default();
+                    DeepResearchToolSelection::parse(&self.key_value(&key)).unwrap_or_default();
                 let mut current = selection.into_names(|| available.clone());
                 if enabled {
                     current.retain(|item| item != &tool_name);
@@ -172,19 +172,21 @@ impl ConfigSurface {
                 }
             }
             ConfigItemAction::UseAllInstalled { key } => {
-                let source = self
-                    .snapshot
-                    .keys
-                    .iter()
-                    .find(|row| row.name == key)
-                    .and_then(|row| row.source);
-                if source == Some(self.target_scope) {
+                let row = self.snapshot.keys.iter().find(|row| row.name == key);
+                let source = row.and_then(|row| row.source);
+                let inherited_custom = row
+                    .and_then(|row| row.shadowed_global.as_deref())
+                    .and_then(DeepResearchToolSelection::parse)
+                    .is_some_and(|selection| {
+                        matches!(selection, DeepResearchToolSelection::Selected(_))
+                    });
+                if source == Some(self.target_scope) && !inherited_custom {
                     ConfigOutcome::Reset {
                         key,
                         scope: self.target_scope,
                     }
-                } else if source == Some(WriteScope::Global)
-                    && self.target_scope == WriteScope::Project
+                } else if self.target_scope == WriteScope::Project
+                    && (source == Some(WriteScope::Global) || inherited_custom)
                 {
                     ConfigOutcome::Write {
                         key,

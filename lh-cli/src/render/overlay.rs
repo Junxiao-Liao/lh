@@ -855,8 +855,8 @@ pub fn draw_screen(
                 manages_scroll_zones: true,
             }
         }
-        Overlay::Workflow(flow) => {
-            let rendered = crate::workflows::draw_workflow_screen(
+        Overlay::DynamicWorkflow(flow) => {
+            let rendered = crate::dynamic_workflows::draw_dynamic_workflow_screen(
                 frame,
                 area,
                 flow,
@@ -870,8 +870,8 @@ pub fn draw_screen(
                 manages_scroll_zones: true,
             }
         }
-        Overlay::Research(flow) => {
-            let rendered = crate::research::draw_research_screen(
+        Overlay::DeepResearch(flow) => {
+            let rendered = crate::deep_research::draw_deep_research_screen(
                 frame,
                 area,
                 flow,

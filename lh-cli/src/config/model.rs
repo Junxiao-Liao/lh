@@ -13,6 +13,7 @@ pub struct KeyRow {
     pub name: String,
     pub value: String,
     pub source: Option<WriteScope>,
+    pub shadowed_global: Option<String>,
     pub options: Option<Vec<String>>,
 }
 
@@ -112,7 +113,7 @@ pub enum ConfigPageId {
     Models,
     Approvals,
     Editing,
-    Research,
+    DeepResearch,
     Extensions,
     Appearance,
     Diagnostics,
@@ -123,7 +124,7 @@ impl ConfigPageId {
         ConfigPageId::Models,
         ConfigPageId::Approvals,
         ConfigPageId::Editing,
-        ConfigPageId::Research,
+        ConfigPageId::DeepResearch,
         ConfigPageId::Extensions,
         ConfigPageId::Appearance,
         ConfigPageId::Diagnostics,
@@ -131,7 +132,7 @@ impl ConfigPageId {
 
     pub fn group(self) -> ConfigPageGroup {
         match self {
-            Self::Models | Self::Approvals | Self::Editing | Self::Research => {
+            Self::Models | Self::Approvals | Self::Editing | Self::DeepResearch => {
                 ConfigPageGroup::Core
             }
             Self::Extensions | Self::Appearance | Self::Diagnostics => ConfigPageGroup::Workspace,
@@ -143,7 +144,7 @@ impl ConfigPageId {
             Self::Models => tr(super::strings::PAGE_MODELS),
             Self::Approvals => tr(super::strings::PAGE_APPROVALS),
             Self::Editing => tr(super::strings::PAGE_EDITING),
-            Self::Research => tr(super::strings::PAGE_RESEARCH),
+            Self::DeepResearch => tr(super::strings::PAGE_DEEP_RESEARCH),
             Self::Extensions => tr(super::strings::PAGE_EXTENSIONS),
             Self::Appearance => tr(super::strings::PAGE_APPEARANCE),
             Self::Diagnostics => tr(super::strings::PAGE_DIAGNOSTICS),
@@ -155,7 +156,7 @@ impl ConfigPageId {
             Self::Models => tr(super::strings::SUMMARY_MODELS),
             Self::Approvals => tr(super::strings::SUMMARY_APPROVALS),
             Self::Editing => tr(super::strings::SUMMARY_EDITING),
-            Self::Research => tr(super::strings::SUMMARY_RESEARCH),
+            Self::DeepResearch => tr(super::strings::SUMMARY_DEEP_RESEARCH),
             Self::Extensions => tr(super::strings::SUMMARY_EXTENSIONS),
             Self::Appearance => tr(super::strings::SUMMARY_APPEARANCE),
             Self::Diagnostics => tr(super::strings::SUMMARY_DIAGNOSTICS),

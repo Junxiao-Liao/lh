@@ -823,10 +823,15 @@ impl AcpSession {
                     + b.reported.output
             })
             .unwrap_or_else(|| {
-                [totals.turn, totals.side, totals.summary, totals.research]
-                    .iter()
-                    .map(|k| k.reported)
-                    .sum()
+                [
+                    totals.turn,
+                    totals.side,
+                    totals.summary,
+                    totals.deep_research,
+                ]
+                .iter()
+                .map(|k| k.reported)
+                .sum()
             });
         let size = report.window.unwrap_or(0);
         Some(UsageSnapshot { used, size })

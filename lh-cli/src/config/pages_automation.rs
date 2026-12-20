@@ -1,4 +1,4 @@
-use lh_core::ResearchToolSelection;
+use lh_core::DeepResearchToolSelection;
 
 use super::{
     extension_view::ConfigSnapshot,
@@ -7,20 +7,20 @@ use super::{
 };
 use crate::ui::{glyphs, tr};
 
-pub(super) fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
+pub(super) fn build_deep_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mut items = vec![
         section_header(&tr(super::strings::SECTION_DEFAULTS)),
         choice_item(
             snapshot,
-            "research.default_depth",
+            "deep_research.default_depth",
             &tr(super::strings::LABEL_DEFAULT_DEPTH),
-            &tr(super::strings::DESC_RESEARCH_DEPTH),
+            &tr(super::strings::DESC_DEEP_RESEARCH_DEPTH),
         ),
         bool_item(
             snapshot,
-            "research.parallel",
+            "deep_research.parallel",
             &tr(super::strings::LABEL_PARALLEL_GATHERING),
-            &tr(super::strings::DESC_RESEARCH_PARALLEL),
+            &tr(super::strings::DESC_DEEP_RESEARCH_PARALLEL),
         ),
         section_header(&tr(super::strings::SECTION_SEARCH_TOOLS)),
     ];
@@ -28,7 +28,7 @@ pub(super) fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> 
         &mut items,
         snapshot,
         ToolSectionSpec {
-            key: "research.search_tools",
+            key: "deep_research.search_tools",
             available: &snapshot.search_tools,
             behavior: &tr(super::strings::DESC_SEARCH_BEHAVIOR),
             available_label: &tr(super::strings::LABEL_AVAILABLE_SEARCH_TOOLS),
@@ -41,7 +41,7 @@ pub(super) fn build_research_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> 
         &mut items,
         snapshot,
         ToolSectionSpec {
-            key: "research.fetch_tools",
+            key: "deep_research.fetch_tools",
             available: &snapshot.fetch_tools,
             behavior: &tr(super::strings::DESC_FETCH_BEHAVIOR),
             available_label: &tr(super::strings::LABEL_AVAILABLE_FETCH_TOOLS),
@@ -72,11 +72,6 @@ fn add_tool_section(
     let available_label = spec.available_label;
     let install_description = spec.install_description;
     let toggle_description = spec.toggle_description;
-    items.push(info_item(
-        &tr(super::strings::LABEL_BEHAVIOR),
-        behavior,
-        behavior,
-    ));
     if available.is_empty() {
         items.push(info_item(
             available_label,
@@ -85,11 +80,16 @@ fn add_tool_section(
         ));
         return;
     }
+    items.push(info_item(
+        &tr(super::strings::LABEL_BEHAVIOR),
+        behavior,
+        behavior,
+    ));
 
-    let selection = ResearchToolSelection::parse(&value_of(snapshot, key)).unwrap_or_default();
+    let selection = DeepResearchToolSelection::parse(&value_of(snapshot, key)).unwrap_or_default();
     let source = source_of(snapshot, key);
     let mode_value = match &selection {
-        ResearchToolSelection::AllInstalled => {
+        DeepResearchToolSelection::AllInstalled => {
             let state = if source.is_none() {
                 tr(super::strings::STATE_ALL_INSTALLED_DEFAULT)
             } else {
@@ -97,14 +97,14 @@ fn add_tool_section(
             };
             format!("{}  {state}", glyphs::ON)
         }
-        ResearchToolSelection::Selected(selected) if selected.is_empty() => {
+        DeepResearchToolSelection::Selected(selected) if selected.is_empty() => {
             format!(
                 "{}  {}",
                 glyphs::OFF,
                 tr(super::strings::STATE_DISABLED_ZERO)
             )
         }
-        ResearchToolSelection::Selected(_) => {
+        DeepResearchToolSelection::Selected(_) => {
             format!(
                 "{}  {}",
                 glyphs::OFF,
@@ -130,11 +130,13 @@ fn add_tool_section(
 
     for tool in available {
         let enabled = match &selection {
-            ResearchToolSelection::AllInstalled => true,
-            ResearchToolSelection::Selected(selected) => selected.iter().any(|name| name == tool),
+            DeepResearchToolSelection::AllInstalled => true,
+            DeepResearchToolSelection::Selected(selected) => {
+                selected.iter().any(|name| name == tool)
+            }
         };
         let state = match (&selection, enabled) {
-            (ResearchToolSelection::AllInstalled, true) => tr(super::strings::STATE_ON_DEFAULT),
+            (DeepResearchToolSelection::AllInstalled, true) => tr(super::strings::STATE_ON_DEFAULT),
             (_, true) => tr(super::strings::STATE_ON),
             (_, false) => tr(super::strings::STATE_OFF),
         };

@@ -42,7 +42,7 @@ pub struct UsageTotals {
     pub side: KindTotals,
     pub summary: KindTotals,
     pub child: KindTotals,
-    pub research: KindTotals,
+    pub deep_research: KindTotals,
 }
 
 impl UsageTotals {
@@ -51,7 +51,7 @@ impl UsageTotals {
             + self.side.requests
             + self.summary.requests
             + self.child.requests
-            + self.research.requests
+            + self.deep_research.requests
     }
 
     pub fn total_input(&self) -> u64 {
@@ -59,7 +59,7 @@ impl UsageTotals {
             + self.side.total_input()
             + self.summary.total_input()
             + self.child.total_input()
-            + self.research.total_input()
+            + self.deep_research.total_input()
     }
 
     pub fn total_output(&self) -> u64 {
@@ -67,7 +67,7 @@ impl UsageTotals {
             + self.side.output
             + self.summary.output
             + self.child.output
-            + self.research.output
+            + self.deep_research.output
     }
 
     pub fn output_rate(&self) -> Option<f64> {
@@ -76,7 +76,7 @@ impl UsageTotals {
             + self.side.generation_ms
             + self.summary.generation_ms
             + self.child.generation_ms
-            + self.research.generation_ms;
+            + self.deep_research.generation_ms;
         if ms == 0 {
             None
         } else {
@@ -90,7 +90,7 @@ impl UsageTotals {
             + self.side.reported
             + self.summary.reported
             + self.child.reported
-            + self.research.reported;
+            + self.deep_research.reported;
         if input == 0 || reported == 0 {
             None
         } else {
@@ -98,7 +98,7 @@ impl UsageTotals {
                 + self.side.cache_read
                 + self.summary.cache_read
                 + self.child.cache_read
-                + self.research.cache_read;
+                + self.deep_research.cache_read;
             Some(read as f64 / input as f64)
         }
     }
@@ -112,7 +112,7 @@ pub fn usage_totals(rows: &[RequestUsage]) -> UsageTotals {
             RequestKind::Side => totals.side.record(row),
             RequestKind::Summary => totals.summary.record(row),
             RequestKind::Child => totals.child.record(row),
-            RequestKind::Research => totals.research.record(row),
+            RequestKind::DeepResearch => totals.deep_research.record(row),
         }
     }
     totals

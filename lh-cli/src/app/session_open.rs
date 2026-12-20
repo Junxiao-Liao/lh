@@ -127,19 +127,19 @@ pub async fn finish_session_open(
                     agent,
                     task,
                 },
-                PendingSessionAction::RunWorkflow {
+                PendingSessionAction::RunDynamicWorkflow {
                     name,
                     path,
                     origin,
                     arguments,
-                } => Effect::RunWorkflow {
+                } => Effect::RunDynamicWorkflow {
                     session: id,
                     name,
                     path,
                     origin,
                     arguments,
                 },
-                PendingSessionAction::RunResearch { launch } => Effect::RunResearch {
+                PendingSessionAction::RunDeepResearch { launch } => Effect::RunDeepResearch {
                     session: id,
                     launch,
                 },
@@ -169,8 +169,8 @@ pub async fn finish_session_open(
                 });
             }
             PendingSessionAction::RunSubtask { .. }
-            | PendingSessionAction::RunWorkflow { .. }
-            | PendingSessionAction::RunResearch { .. }
+            | PendingSessionAction::RunDynamicWorkflow { .. }
+            | PendingSessionAction::RunDeepResearch { .. }
             | PendingSessionAction::Reloaded => {
                 state.set_toast(error, ToastKind::Error);
             }

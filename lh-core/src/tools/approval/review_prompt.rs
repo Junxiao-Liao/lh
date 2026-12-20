@@ -28,9 +28,9 @@ pub fn render_context(request: &ReviewRequest<'_>) -> String {
                 write.entry_text
             )
         }
-        super::action::Action::WorkflowScript(script) => {
+        super::action::Action::DynamicWorkflowScript(script) => {
             format!(
-                "workflow-script {}\narguments: {}\n{}",
+                "dynamic-workflow-script {}\narguments: {}\n{}",
                 script.name, script.arguments, script.script
             )
         }

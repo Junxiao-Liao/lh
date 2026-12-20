@@ -73,8 +73,8 @@ pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
         }
         Some(Overlay::Plan(editor)) => editor.edit_input(&single_line),
         Some(Overlay::Subtask(flow)) => flow.input(&single_line),
-        Some(Overlay::Workflow(flow)) => flow.input(&single_line),
-        Some(Overlay::Research(flow)) => flow.input(&single_line),
+        Some(Overlay::DynamicWorkflow(flow)) => flow.input(&single_line),
+        Some(Overlay::DeepResearch(flow)) => flow.input(&single_line),
         _ => {}
     }
     Vec::new()
@@ -109,8 +109,8 @@ pub fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
         Overlay::Tree(tree) => tree.search_active.then_some(&mut tree.search_editor),
         Overlay::Plan(editor) => editor.active_editor_mut(),
         Overlay::Subtask(flow) => flow.active_editor_mut(),
-        Overlay::Workflow(flow) => flow.active_editor_mut(),
-        Overlay::Research(flow) => flow.active_editor_mut(),
+        Overlay::DynamicWorkflow(flow) => flow.active_editor_mut(),
+        Overlay::DeepResearch(flow) => flow.active_editor_mut(),
         _ => None,
     }
 }
@@ -533,21 +533,24 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             state.push_overlay(Overlay::Subtask(flow));
             Vec::new()
         }
-        Some(Overlay::Workflow(mut flow)) => {
+        Some(Overlay::DynamicWorkflow(mut flow)) => {
             if is_interrupt {
                 return Vec::new();
             }
             if matches!(key, Key::Esc) {
-                if matches!(flow.cancel(), crate::workflows::WorkflowOutcome::Close) {
+                if matches!(
+                    flow.cancel(),
+                    crate::dynamic_workflows::DynamicWorkflowOutcome::Close
+                ) {
                     return Vec::new();
                 }
-                state.push_overlay(Overlay::Workflow(flow));
+                state.push_overlay(Overlay::DynamicWorkflow(flow));
                 return Vec::new();
             }
             if let Some(editor) = flow.active_editor_mut()
                 && handle_inline_editor_key(editor, key, action)
             {
-                state.push_overlay(Overlay::Workflow(flow));
+                state.push_overlay(Overlay::DynamicWorkflow(flow));
                 return Vec::new();
             }
             match key {
@@ -560,9 +563,12 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Char(character) => flow.input(&character.to_string()),
                 Key::Enter => {
                     return match flow.confirm() {
-                        crate::workflows::WorkflowOutcome::Launch { file, arguments } => {
+                        crate::dynamic_workflows::DynamicWorkflowOutcome::Launch {
+                            file,
+                            arguments,
+                        } => {
                             let session = state.tabs.active_id().unwrap_or("").to_owned();
-                            vec![Effect::RunWorkflow {
+                            vec![Effect::RunDynamicWorkflow {
                                 session,
                                 name: file.name,
                                 path: file.path,
@@ -570,33 +576,36 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                                 arguments,
                             }]
                         }
-                        crate::workflows::WorkflowOutcome::Close => Vec::new(),
-                        crate::workflows::WorkflowOutcome::None => {
-                            state.push_overlay(Overlay::Workflow(flow));
+                        crate::dynamic_workflows::DynamicWorkflowOutcome::Close => Vec::new(),
+                        crate::dynamic_workflows::DynamicWorkflowOutcome::None => {
+                            state.push_overlay(Overlay::DynamicWorkflow(flow));
                             Vec::new()
                         }
                     };
                 }
                 _ => {}
             }
-            state.push_overlay(Overlay::Workflow(flow));
+            state.push_overlay(Overlay::DynamicWorkflow(flow));
             Vec::new()
         }
-        Some(Overlay::Research(mut flow)) => {
+        Some(Overlay::DeepResearch(mut flow)) => {
             if is_interrupt {
                 return Vec::new();
             }
             if matches!(key, Key::Esc) {
-                if matches!(flow.cancel(), crate::research::ResearchFlowOutcome::Close) {
+                if matches!(
+                    flow.cancel(),
+                    crate::deep_research::DeepResearchFlowOutcome::Close
+                ) {
                     return Vec::new();
                 }
-                state.push_overlay(Overlay::Research(flow));
+                state.push_overlay(Overlay::DeepResearch(flow));
                 return Vec::new();
             }
             if let Some(editor) = flow.active_editor_mut()
                 && handle_inline_editor_key(editor, key, action)
             {
-                state.push_overlay(Overlay::Research(flow));
+                state.push_overlay(Overlay::DeepResearch(flow));
                 return Vec::new();
             }
             match key {
@@ -607,15 +616,18 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Char(character) => flow.input(&character.to_string()),
                 Key::Enter => {
                     return match flow.confirm() {
-                        crate::research::ResearchFlowOutcome::Launch { depth, question } => {
+                        crate::deep_research::DeepResearchFlowOutcome::Launch {
+                            depth,
+                            question,
+                        } => {
                             let session = state.tabs.active_id().unwrap_or("").to_owned();
                             let context_brief = state
                                 .active_session()
                                 .and_then(|s| s.transcript.last_assistant_text())
                                 .map(str::to_owned);
-                            vec![Effect::RunResearch {
+                            vec![Effect::RunDeepResearch {
                                 session,
-                                launch: Box::new(lh_core::ResearchLaunch {
+                                launch: Box::new(lh_core::DeepResearchLaunch {
                                     resume: None,
                                     question: Some(question),
                                     depth: Some(depth),
@@ -628,16 +640,16 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                                 }),
                             }]
                         }
-                        crate::research::ResearchFlowOutcome::Close => Vec::new(),
-                        crate::research::ResearchFlowOutcome::None => {
-                            state.push_overlay(Overlay::Research(flow));
+                        crate::deep_research::DeepResearchFlowOutcome::Close => Vec::new(),
+                        crate::deep_research::DeepResearchFlowOutcome::None => {
+                            state.push_overlay(Overlay::DeepResearch(flow));
                             Vec::new()
                         }
                     };
                 }
                 _ => {}
             }
-            state.push_overlay(Overlay::Research(flow));
+            state.push_overlay(Overlay::DeepResearch(flow));
             Vec::new()
         }
         Some(Overlay::Config(surface)) => {

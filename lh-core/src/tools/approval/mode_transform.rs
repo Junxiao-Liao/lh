@@ -56,8 +56,8 @@ pub(super) fn verdict_effect(
             | Action::PathWrite(_)
             | Action::SubagentSpawn(_)
             | Action::SubagentWrite(_)
-            | Action::WorkflowScript(_)
-            | Action::WorkflowFanout(_)
+            | Action::DynamicWorkflowScript(_)
+            | Action::DynamicWorkflowFanout(_)
     );
     match mode {
         ApprovalMode::Yolo => VerdictEffect::Run,

@@ -119,7 +119,7 @@ impl Fixture {
         self.install_no_auth_provider_with_model_count_and_url(model_count, "http://127.0.0.1:9");
     }
 
-    fn configure_project_value(&self, key: &str, value: &str) {
+    fn configure_scoped_value(&self, key: &str, value: &str, scope: lh_core::WriteScope) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             lh_core::ensure_state_tree(&self.root).unwrap();
@@ -130,15 +130,14 @@ impl Fixture {
                     .await
                     .unwrap();
             writer
-                .set(
-                    key,
-                    value,
-                    lh_core::WriteScope::Project,
-                    lh_core::TimestampMs(1),
-                )
+                .set(key, value, scope, lh_core::TimestampMs(1))
                 .await
                 .unwrap();
         });
+    }
+
+    fn configure_project_value(&self, key: &str, value: &str) {
+        self.configure_scoped_value(key, value, lh_core::WriteScope::Project);
     }
 
     fn configure_mock_model(&self) {
@@ -912,7 +911,7 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     wait_for(&mut pty, "Setup Checklist");
 
     pty.write("\x1b[B\r").unwrap();
-    let subagents = wait_for(&mut pty, "Configure subagents");
+    let subagents = wait_for(&mut pty, "Subagent availability");
     assert!(
         subagents.contains("General subagent"),
         "subagent choices render: {subagents:?}"
@@ -978,8 +977,8 @@ fn setup_extension_hub_creates_starter_lua_extension_from_form() {
         "form does not advertise Ctrl+Enter: {form:?}"
     );
     pty.write("pty_tool").unwrap();
-    for _ in 0..4 {
-        pty.write("\t").unwrap();
+    for _ in 0..6 {
+        pty.write("\x1b[B").unwrap();
     }
     pty.write("\r").unwrap();
     let screen = wait_for(&mut pty, "extension pty_tool ready");
@@ -1054,20 +1053,20 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
 }
 
 #[test]
-fn research_warns_when_no_web_tools_are_installed() {
-    let fixture = Fixture::new("research-no-web-tools");
+fn deep_research_warns_when_no_web_tools_are_installed() {
+    let fixture = Fixture::new("deep-research-no-web-tools");
     fixture.configured_mock();
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
-    pty.write("/research\r").unwrap();
+    pty.write("/deep-research\r").unwrap();
     let screen = wait_for_screen(
         &mut pty,
         |screen| visible(screen).contains("Noweb_searchorweb_fetchextension"),
-        "research warning about missing web tools",
+        "deep_research warning about missing web tools",
     );
     assert!(
         screen.contains("install or enable"),
-        "research warning explains the next step: {screen:?}"
+        "deep_research warning explains the next step: {screen:?}"
     );
 }
 
@@ -1400,30 +1399,30 @@ fn config_opens_through_completion_and_routes_to_deep_research() {
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Model + effort cascade");
     pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
-    let research = wait_for(&mut pty, "Parallel scouts");
-    let compact = visible(&research);
+    let deep_research = wait_for(&mut pty, "Parallel scouts");
+    let compact = visible(&deep_research);
     assert!(
-        research.contains("Deep Research"),
-        "deep research page is rendered: {research:?}"
+        deep_research.contains("Deep Research"),
+        "deep research page is rendered: {deep_research:?}"
     );
     assert!(
-        research.contains("Web Search Tools") && research.contains("Web Fetch Tools"),
-        "deep research keeps flat search and fetch sections: {research:?}"
+        deep_research.contains("Web Search Tools") && deep_research.contains("Web Fetch Tools"),
+        "deep research keeps flat search and fetch sections: {deep_research:?}"
     );
     assert!(
         compact.contains("Parallelscouts"),
-        "parallel scout row uses the accurate label: {research:?}"
+        "parallel scout row uses the accurate label: {deep_research:?}"
     );
     for absent in [
         "Subagents",
-        "Workflows",
+        "DynamicWorkflows",
         "Automation",
         "Custom search CSV",
         "Custom fetch CSV",
     ] {
         assert!(
-            !research.contains(absent),
-            "config no longer contains {absent}: {research:?}"
+            !deep_research.contains(absent),
+            "config no longer contains {absent}: {deep_research:?}"
         );
     }
 }
@@ -1444,8 +1443,8 @@ fn wait_for_project_config_value(fixture: &Fixture, key: &str, expected: Option<
 }
 
 #[test]
-fn config_research_tool_selection_writes_none_and_reset_restores_default() {
-    let fixture = Fixture::new("config-research-tools");
+fn config_deep_research_tool_selection_writes_none_and_reset_restores_default() {
+    let fixture = Fixture::new("config-deep-research-tools");
     fixture.configured_mock();
     fixture.install_mock_web_tools();
     let mut pty = fixture.spawn_sized(80, 34);
@@ -1453,7 +1452,7 @@ fn config_research_tool_selection_writes_none_and_reset_restores_default() {
     pty.write("/config\r").unwrap();
     wait_for(&mut pty, "Model + effort cascade");
     pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
-    let research = wait_for(&mut pty, "Parallel scouts");
+    let deep_research = wait_for(&mut pty, "Parallel scouts");
     for expected in [
         "quick — 2 rounds, 24k tok, up to 2 scouts",
         "standard — 4 rounds, 64k tok, up to 3 scouts (default)",
@@ -1466,8 +1465,8 @@ fn config_research_tool_selection_writes_none_and_reset_restores_default() {
         "mock_fetch",
     ] {
         assert!(
-            research.contains(expected),
-            "research page includes {expected}: {research:?}"
+            deep_research.contains(expected),
+            "deep_research page includes {expected}: {deep_research:?}"
         );
     }
     for absent in [
@@ -1475,16 +1474,16 @@ fn config_research_tool_selection_writes_none_and_reset_restores_default() {
         "Custom fetch CSV",
         "runner",
         "Subagents",
-        "Workflows",
+        "DynamicWorkflows",
     ] {
         assert!(
-            !research.contains(absent),
-            "research page omits {absent}: {research:?}"
+            !deep_research.contains(absent),
+            "deep_research page omits {absent}: {deep_research:?}"
         );
     }
 
     pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
-    wait_for_project_config_value(&fixture, "research.search_tools", Some("none"));
+    wait_for_project_config_value(&fixture, "deep_research.search_tools", Some("none"));
     let disabled = wait_for(&mut pty, "Disabled (0 tools)");
     assert!(
         disabled.contains("mock_search") && disabled.contains("✗ off"),
@@ -1492,11 +1491,37 @@ fn config_research_tool_selection_writes_none_and_reset_restores_default() {
     );
 
     pty.write("\x1b[A\r").unwrap();
-    wait_for_project_config_value(&fixture, "research.search_tools", None);
+    wait_for_project_config_value(&fixture, "deep_research.search_tools", None);
     let restored = wait_for(&mut pty, "All installed (default)");
     assert!(
         restored.contains("mock_search") && restored.contains("✓ on (default)"),
         "reset restores all-installed default search selection: {restored:?}"
+    );
+}
+
+#[test]
+fn config_deep_research_use_all_overrides_shadowed_global_custom() {
+    let fixture = Fixture::new("config-deep-research-shadowed-global");
+    fixture.configured_mock();
+    fixture.install_mock_web_tools();
+    fixture.configure_scoped_value(
+        "deep_research.search_tools",
+        "none",
+        lh_core::WriteScope::Global,
+    );
+    fixture.configure_project_value("deep_research.search_tools", "none");
+    let mut pty = fixture.spawn_sized(80, 34);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
+    wait_for(&mut pty, "Parallel scouts");
+    pty.write("\x1b[B\x1b[B\r").unwrap();
+    wait_for_project_config_value(&fixture, "deep_research.search_tools", Some("*"));
+    let restored = wait_for(&mut pty, "All installed");
+    assert!(
+        restored.contains("mock_search") && restored.contains("✓ on"),
+        "use all installed overrides a shadowed global custom selection: {restored:?}"
     );
 }
 

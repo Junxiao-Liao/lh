@@ -1,0 +1,21 @@
+pub const OPERATION_RECORD_RUN: &str = "dynamic_workflows.operation.record_run";
+pub const OPERATION_READ_RUN: &str = "dynamic_workflows.operation.read_run";
+pub const OPERATION_UPDATE_RUN: &str = "dynamic_workflows.operation.update_run";
+pub const OPERATION_RECORD_CHILD: &str = "dynamic_workflows.operation.record_child";
+pub const OPERATION_LIST_CHILDREN: &str = "dynamic_workflows.operation.list_children";
+pub const OPERATION_RECONCILE_RUNS: &str = "dynamic_workflows.operation.reconcile_runs";
+
+pub const INVALID_STATE: &str = "dynamic_workflows.invalid_state";
+pub const INVALID_ORIGIN: &str = "dynamic_workflows.invalid_origin";
+pub const SCRIPT_FAILED: &str = "dynamic_workflows.script_failed";
+pub const SPAWN_FAILED: &str = "dynamic_workflows.spawn_failed";
+pub const FANOUT_DENIED: &str = "dynamic_workflows.fanout_denied";
+pub const INTERRUPTED: &str = "dynamic_workflows.interrupted";
+pub const TRUST_REQUIRED: &str = "dynamic_workflows.trust_required";
+pub const TRUST_FAILED: &str = "dynamic_workflows.trust_failed";
+pub const DISCOVERY_READ: &str = "dynamic_workflows.discovery_read";
+pub const INVALID_ARGUMENTS: &str = "dynamic_workflows.invalid_arguments";
+pub const RUN_NOT_FOUND: &str = "dynamic_workflows.run_not_found";
+pub const INVALID_MODEL: &str = "dynamic_workflows.invalid_model";
+pub const INVALID_EFFORT: &str = "dynamic_workflows.invalid_effort";
+pub const BACKEND_REMOVED: &str = "dynamic_workflows.backend_removed";

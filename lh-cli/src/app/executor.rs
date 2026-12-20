@@ -707,13 +707,13 @@ pub async fn execute_one(
                 direct_args,
             });
         }
-        Effect::LoadWorkflows { direct_args } => {
+        Effect::LoadDynamicWorkflows { direct_args } => {
             let home = handles.home().to_path_buf();
             let workspace_root = handles.workspace_root().to_path_buf();
             let tx = handles.engine_tx.clone();
             tokio::task::spawn_blocking(move || {
-                let files = lh_core::discover_workflows(&home, &workspace_root);
-                let _ = tx.send(EngineMessage::WorkflowsLoaded { files, direct_args });
+                let files = lh_core::discover_dynamic_workflows(&home, &workspace_root);
+                let _ = tx.send(EngineMessage::DynamicWorkflowsLoaded { files, direct_args });
             });
         }
         Effect::RunSubtask {
@@ -754,7 +754,7 @@ pub async fn execute_one(
                 let _ = tx.send(EngineMessage::SubtaskFinished { session, result });
             });
         }
-        Effect::RunWorkflow {
+        Effect::RunDynamicWorkflow {
             session,
             name,
             path,
@@ -764,7 +764,7 @@ pub async fn execute_one(
             if !handles.bridges.contains_key(&session) {
                 if let Err(error) = spawn_session_open(
                     &session,
-                    PendingSessionAction::RunWorkflow {
+                    PendingSessionAction::RunDynamicWorkflow {
                         name,
                         path,
                         origin,
@@ -783,42 +783,47 @@ pub async fn execute_one(
             let runner = std::sync::Arc::clone(bridge.runner());
             let tx = handles.engine_tx.clone();
             let trust_store = handles.project_trust().clone();
-            let (arguments, budget_tokens) = parse_workflow_arguments(&arguments);
+            let (arguments, budget_tokens) = parse_dynamic_workflow_arguments(&arguments);
             state.set_sticky_toast(
-                rust_i18n::t!("app.workflow_progress", name = name.as_str(), phase = ""),
+                rust_i18n::t!(
+                    "app.dynamic_workflow_progress",
+                    name = name.as_str(),
+                    phase = ""
+                ),
                 ToastKind::Info,
             );
             tokio::spawn(async move {
-                let file = lh_core::WorkflowFile {
+                let file = lh_core::DynamicWorkflowFile {
                     name: name.clone(),
                     path,
                     origin,
                 };
-                let source =
-                    match tokio::task::spawn_blocking(move || lh_core::read_workflow_source(&file))
-                        .await
-                    {
-                        Ok(Ok(source)) => source,
-                        Ok(Err(error)) => {
-                            let _ = tx.send(EngineMessage::WorkflowFinished {
-                                session,
-                                result: Err(error.to_string()),
-                            });
-                            return;
-                        }
-                        Err(error) => {
-                            let _ = tx.send(EngineMessage::WorkflowFinished {
-                                session,
-                                result: Err(error.to_string()),
-                            });
-                            return;
-                        }
-                    };
-                if origin == lh_core::WorkflowOrigin::Project {
+                let source = match tokio::task::spawn_blocking(move || {
+                    lh_core::read_dynamic_workflow_source(&file)
+                })
+                .await
+                {
+                    Ok(Ok(source)) => source,
+                    Ok(Err(error)) => {
+                        let _ = tx.send(EngineMessage::DynamicWorkflowFinished {
+                            session,
+                            result: Err(error.to_string()),
+                        });
+                        return;
+                    }
+                    Err(error) => {
+                        let _ = tx.send(EngineMessage::DynamicWorkflowFinished {
+                            session,
+                            result: Err(error.to_string()),
+                        });
+                        return;
+                    }
+                };
+                if origin == lh_core::DynamicWorkflowOrigin::Project {
                     let decider = crate::engine::InteractiveTrustDecider {
                         engine_tx: tx.clone(),
                     };
-                    match lh_core::ensure_workflow_trusted(
+                    match lh_core::ensure_dynamic_workflow_trusted(
                         &trust_store,
                         &decider,
                         &name,
@@ -829,10 +834,10 @@ pub async fn execute_one(
                     {
                         Ok(true) => {}
                         Ok(false) => {
-                            let _ = tx.send(EngineMessage::WorkflowFinished {
+                            let _ = tx.send(EngineMessage::DynamicWorkflowFinished {
                                 session,
                                 result: Err(rust_i18n::t!(
-                                    "app.workflow_trust_refused",
+                                    "app.dynamic_workflow_trust_refused",
                                     name = name.as_str()
                                 )
                                 .to_string()),
@@ -840,7 +845,7 @@ pub async fn execute_one(
                             return;
                         }
                         Err(error) => {
-                            let _ = tx.send(EngineMessage::WorkflowFinished {
+                            let _ = tx.send(EngineMessage::DynamicWorkflowFinished {
                                 session,
                                 result: Err(error.to_string()),
                             });
@@ -849,7 +854,7 @@ pub async fn execute_one(
                     }
                 }
                 let result = runner
-                    .run_workflow(
+                    .run_dynamic_workflow(
                         &name,
                         origin,
                         &source,
@@ -860,14 +865,14 @@ pub async fn execute_one(
                     )
                     .await
                     .map_err(|error| error.to_string());
-                let _ = tx.send(EngineMessage::WorkflowFinished { session, result });
+                let _ = tx.send(EngineMessage::DynamicWorkflowFinished { session, result });
             });
         }
-        Effect::RunResearch { session, launch } => {
+        Effect::RunDeepResearch { session, launch } => {
             if !handles.bridges.contains_key(&session) {
                 if let Err(error) = spawn_session_open(
                     &session,
-                    PendingSessionAction::RunResearch { launch },
+                    PendingSessionAction::RunDeepResearch { launch },
                     handles,
                 ) {
                     state.set_toast(error, ToastKind::Error);
@@ -882,11 +887,11 @@ pub async fn execute_one(
             let tx = handles.engine_tx.clone();
             tokio::spawn(async move {
                 let result = runner
-                    .run_research(*launch, now_ms())
+                    .run_deep_research(*launch, now_ms())
                     .await
                     .map(Box::new)
                     .map_err(|error| error.to_string());
-                let _ = tx.send(EngineMessage::ResearchFinished { session, result });
+                let _ = tx.send(EngineMessage::DeepResearchFinished { session, result });
             });
         }
         Effect::OpenChildSession { id } => {
@@ -960,7 +965,7 @@ fn begin_slash_run(state: &mut AppState, session: &str, bridge: &crate::engine::
     }
 }
 
-fn parse_workflow_arguments(text: &str) -> (serde_json::Value, Option<u64>) {
+fn parse_dynamic_workflow_arguments(text: &str) -> (serde_json::Value, Option<u64>) {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return (serde_json::Value::Null, None);

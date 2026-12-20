@@ -284,7 +284,7 @@ pub(super) fn execute_command_with_typed(
         }
         "dynamic-workflow" => {
             let direct_args = (!args.trim().is_empty()).then(|| args.trim().to_owned());
-            vec![Effect::LoadWorkflows { direct_args }]
+            vec![Effect::LoadDynamicWorkflows { direct_args }]
         }
         "reload" => {
             if state.sessions.values().any(|session| session.running_turn) {
@@ -293,9 +293,9 @@ pub(super) fn execute_command_with_typed(
             }
             vec![Effect::ReloadExtensions]
         }
-        "research" => match crate::research::parse_direct_args(args) {
-            crate::research::DirectResearchArgs::OpenOverlay(depth) => {
-                let mut flow = crate::research::ResearchFlow::with_depth(depth);
+        "deep-research" => match crate::deep_research::parse_direct_args(args) {
+            crate::deep_research::DirectDeepResearchArgs::OpenOverlay(depth) => {
+                let mut flow = crate::deep_research::DeepResearchFlow::with_depth(depth);
                 flow.web_tools_available = state.extensions.iter().any(|extension| {
                     extension.tools.iter().any(|tool| {
                         matches!(
@@ -304,20 +304,20 @@ pub(super) fn execute_command_with_typed(
                         )
                     })
                 });
-                state.push_overlay(Overlay::Research(flow));
+                state.push_overlay(Overlay::DeepResearch(flow));
                 Vec::new()
             }
-            crate::research::DirectResearchArgs::MissingResumeId => {
-                state.set_toast("usage: /research resume <run-id>", ToastKind::Warning);
+            crate::deep_research::DirectDeepResearchArgs::MissingResumeId => {
+                state.set_toast("usage: /deep-research resume <run-id>", ToastKind::Warning);
                 Vec::new()
             }
-            crate::research::DirectResearchArgs::Resume(raw_id) => {
-                match lh_core::ResearchRunId::new(raw_id.clone()) {
+            crate::deep_research::DirectDeepResearchArgs::Resume(raw_id) => {
+                match lh_core::DeepResearchRunId::new(raw_id.clone()) {
                     Ok(run_id) => {
                         let session = state.tabs.active_id().unwrap_or("").to_owned();
-                        vec![Effect::RunResearch {
+                        vec![Effect::RunDeepResearch {
                             session,
-                            launch: Box::new(lh_core::ResearchLaunch {
+                            launch: Box::new(lh_core::DeepResearchLaunch {
                                 resume: Some(run_id),
                                 question: None,
                                 depth: None,
@@ -332,22 +332,22 @@ pub(super) fn execute_command_with_typed(
                     }
                     Err(_) => {
                         state.set_toast(
-                            t!("research.invalid_run_id", run_id = raw_id.as_str()),
+                            t!("deep_research.invalid_run_id", run_id = raw_id.as_str()),
                             ToastKind::Warning,
                         );
                         Vec::new()
                     }
                 }
             }
-            crate::research::DirectResearchArgs::Launch { depth, question } => {
+            crate::deep_research::DirectDeepResearchArgs::Launch { depth, question } => {
                 let session = state.tabs.active_id().unwrap_or("").to_owned();
                 let context_brief = state
                     .active_session()
                     .and_then(|s| s.transcript.last_assistant_text())
                     .map(str::to_owned);
-                vec![Effect::RunResearch {
+                vec![Effect::RunDeepResearch {
                     session,
-                    launch: Box::new(lh_core::ResearchLaunch {
+                    launch: Box::new(lh_core::DeepResearchLaunch {
                         resume: None,
                         question: Some(question),
                         depth,

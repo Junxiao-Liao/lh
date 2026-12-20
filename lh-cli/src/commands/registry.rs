@@ -163,13 +163,13 @@ pub fn registry() -> Vec<Command> {
         Command {
             name: "dynamic-workflow",
             aliases: &[],
-            description_key: strings::WORKFLOW,
+            description_key: strings::DYNAMIC_WORKFLOW,
             args: ArgShape::ChoiceThenText,
         },
         Command {
-            name: "research",
+            name: "deep-research",
             aliases: &[],
-            description_key: strings::RESEARCH,
+            description_key: strings::DEEP_RESEARCH,
             args: ArgShape::ChoiceThenText,
         },
         Command {

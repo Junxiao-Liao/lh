@@ -218,7 +218,7 @@ fn request_kind_name(kind: lh_core::RequestKind) -> &'static str {
         lh_core::RequestKind::Turn => "turn",
         lh_core::RequestKind::Side => "side",
         lh_core::RequestKind::Summary => "summary",
-        lh_core::RequestKind::Research => "research",
+        lh_core::RequestKind::DeepResearch => "deep_research",
         lh_core::RequestKind::Child => "child",
     }
 }

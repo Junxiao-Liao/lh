@@ -34,9 +34,9 @@ mod strings;
 mod verdict;
 
 pub use action::{
-    Action, CommandAction, EgressAction, ExecutionLocation, MemoryWriteAction, PathReadAction,
-    PathWriteAction, SubagentSpawnAction, SubagentWriteAction, WorkflowFanoutAction,
-    WorkflowScriptAction,
+    Action, CommandAction, DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EgressAction,
+    ExecutionLocation, MemoryWriteAction, PathReadAction, PathWriteAction, SubagentSpawnAction,
+    SubagentWriteAction,
 };
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub use approver::Approver;

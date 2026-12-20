@@ -178,15 +178,15 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             state.push_overlay(Overlay::Subtask(crate::subtask::SubtaskFlow::new(agents)));
             Vec::new()
         }
-        EngineMessage::WorkflowsLoaded { files, direct_args } => {
+        EngineMessage::DynamicWorkflowsLoaded { files, direct_args } => {
             if let Some(args) = direct_args
-                && let Some((workflow_name, rest)) = split_first_token(&args)
+                && let Some((dynamic_workflow_name, rest)) = split_first_token(&args)
                 && let Some(found) = files
                     .iter()
-                    .find(|file| file.name.eq_ignore_ascii_case(workflow_name))
+                    .find(|file| file.name.eq_ignore_ascii_case(dynamic_workflow_name))
             {
                 let session = state.tabs.active_id().unwrap_or("").to_owned();
-                return vec![Effect::RunWorkflow {
+                return vec![Effect::RunDynamicWorkflow {
                     session,
                     name: found.name.clone(),
                     path: found.path.clone(),
@@ -194,9 +194,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                     arguments: rest.to_owned(),
                 }];
             }
-            state.push_overlay(Overlay::Workflow(crate::workflows::WorkflowFlow::new(
-                files,
-            )));
+            state.push_overlay(Overlay::DynamicWorkflow(
+                crate::dynamic_workflows::DynamicWorkflowFlow::new(files),
+            ));
             Vec::new()
         }
         EngineMessage::SkillsLoaded(catalog) => {
@@ -247,7 +247,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             let _ = session;
             Vec::new()
         }
-        EngineMessage::WorkflowFinished { session, result } => {
+        EngineMessage::DynamicWorkflowFinished { session, result } => {
             super::overlay_prompt::prune_closed_interactions(state);
             if let Some(session_state) = state.sessions.get_mut(&session) {
                 session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
@@ -255,7 +255,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                     Ok(outcome) => {
                         session_state.transcript.push_local_system(
                             t!(
-                                "app.workflow_result",
+                                "app.dynamic_workflow_result",
                                 name = outcome.run_id.as_str(),
                                 state = outcome.state.as_str(),
                                 result = outcome.result.as_deref().unwrap_or("")
@@ -272,7 +272,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             }
             Vec::new()
         }
-        EngineMessage::ResearchFinished { session, result } => {
+        EngineMessage::DeepResearchFinished { session, result } => {
             super::overlay_prompt::prune_closed_interactions(state);
             if let Some(session_state) = state.sessions.get_mut(&session) {
                 session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
@@ -281,7 +281,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                         let outcome = *outcome;
                         session_state.transcript.push_local_system(
                             t!(
-                                "app.research_result",
+                                "app.deep_research_result",
                                 run_id = outcome.run_id.as_str(),
                                 state = outcome.state.as_str(),
                                 stop_reason = outcome.stop_reason.as_str(),

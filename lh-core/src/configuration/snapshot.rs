@@ -11,6 +11,7 @@ pub struct Configuration {
 pub(crate) struct Resolved {
     pub(crate) text: String,
     pub(crate) source: Option<WriteScope>,
+    pub(crate) shadowed_global: Option<String>,
 }
 
 impl Configuration {
@@ -24,6 +25,10 @@ impl Configuration {
 
     pub fn source(&self, name: &str) -> Option<WriteScope> {
         self.resolved.get(name).and_then(|value| value.source)
+    }
+
+    pub fn shadowed_global(&self, name: &str) -> Option<&str> {
+        self.resolved.get(name)?.shadowed_global.as_deref()
     }
 
     pub fn resolved_under(&self, prefix: &str) -> Vec<(&str, &str, Option<WriteScope>)> {

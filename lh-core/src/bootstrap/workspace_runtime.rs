@@ -351,6 +351,7 @@ pub fn open_project_database(workspace_root: &Path) -> ProjectDatabase {
         database: LazyDatabase::with_kind(
             project_config_database(workspace_root),
             crate::store::lease::DbKind::Project,
+            crate::store::DbSchemaKind::Project,
             project_models(),
         ),
     }
@@ -358,13 +359,21 @@ pub fn open_project_database(workspace_root: &Path) -> ProjectDatabase {
 
 pub fn open_user_database(home: &Path) -> UserDatabase {
     UserDatabase {
-        database: LazyDatabase::new(user_config_database(home), user_models()),
+        database: LazyDatabase::new(
+            user_config_database(home),
+            crate::store::DbSchemaKind::User,
+            user_models(),
+        ),
     }
 }
 
 pub fn open_auth_database(home: &Path) -> AuthDatabase {
     AuthDatabase {
-        database: LazyDatabase::new(user_auth_database(home), auth_models()),
+        database: LazyDatabase::new(
+            user_auth_database(home),
+            crate::store::DbSchemaKind::Auth,
+            auth_models(),
+        ),
     }
 }
 

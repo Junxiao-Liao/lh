@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::{extensions, research, skills, store::TimestampMs};
+use crate::{deep_research, extensions, skills, store::TimestampMs};
 
 use super::workspace_runtime::{
     ProjectDatabase, UserDatabase, open_project_install_store, open_trust_store,
@@ -284,14 +284,16 @@ pub fn load_skill(
     skills::load_skill(workspace_root, current_dir, home, name)
 }
 
-pub async fn list_research_runs(workspace_root: &Path) -> Vec<research::ResearchListing> {
-    research::list_research_runs(workspace_root).await
+pub async fn list_deep_research_runs(
+    workspace_root: &Path,
+) -> Vec<deep_research::DeepResearchListing> {
+    deep_research::list_deep_research_runs(workspace_root).await
 }
 
-pub async fn read_research_passage(
+pub async fn read_deep_research_passage(
     workspace_root: &Path,
-    run_id: &research::ResearchRunId,
-    passage_id: &research::PassageId,
-) -> Result<research::RetainedPassage, research::ResearchError> {
-    research::read_retained_passage(workspace_root, run_id, passage_id).await
+    run_id: &deep_research::DeepResearchRunId,
+    passage_id: &deep_research::PassageId,
+) -> Result<deep_research::RetainedPassage, deep_research::DeepResearchError> {
+    deep_research::read_retained_passage(workspace_root, run_id, passage_id).await
 }
