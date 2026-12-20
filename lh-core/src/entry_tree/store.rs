@@ -44,7 +44,9 @@ impl EntryTree {
         let operation = t!(OPERATION_APPEND_ENTRY, kind = format!("{kind:?}")).to_string();
         let mut db = self.database.db();
         let mut tx = db
-            .transaction()
+            .transaction_builder()
+            .mode(toasty_core::driver::operation::TransactionMode::Immediate)
+            .begin()
             .await
             .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
         let entry = append_in_tx(&mut tx, &id, kind, payload, now)

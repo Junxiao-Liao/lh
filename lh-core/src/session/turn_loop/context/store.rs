@@ -159,7 +159,11 @@ async fn complete(
     sequence: ContextSeq,
     now: TimestampMs,
 ) -> toasty::Result<Option<LiveContext>> {
-    let mut tx = db.transaction().await?;
+    let mut tx = db
+        .transaction_builder()
+        .mode(toasty_core::driver::operation::TransactionMode::Immediate)
+        .begin()
+        .await?;
     let row = LiveContextRow::filter_by_context_seq(sequence.0)
         .exec(&mut tx)
         .await?
