@@ -646,6 +646,89 @@ fn request_system_text(request: &Value) -> String {
         .join("\n")
 }
 
+fn request_role_text(request: &Value, role: &str) -> String {
+    let mut texts = Vec::new();
+    for message in request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] == role)
+    {
+        match &message["content"] {
+            Value::String(text) => texts.push(text.clone()),
+            Value::Array(parts) => texts.extend(
+                parts
+                    .iter()
+                    .filter_map(|part| part["text"].as_str().map(str::to_owned)),
+            ),
+            _ => {}
+        }
+    }
+    texts.join("\n")
+}
+
+fn acp_text_prompt(text: &str) -> Value {
+    json!({
+        "mode": "append",
+        "content": [{ "type": "text", "text": text }]
+    })
+}
+
+fn acp_initialize_params(version: u64) -> Value {
+    if version == 1 {
+        json!({
+            "protocolVersion": 1,
+            "clientCapabilities": {}
+        })
+    } else {
+        json!({
+            "protocolVersion": 2,
+            "info": { "name": "core-features", "version": "0" },
+            "capabilities": {}
+        })
+    }
+}
+
+async fn acp_initialize(client: &mut AcpClient, version: u64) -> Value {
+    client
+        .call("initialize", acp_initialize_params(version), |_, _| {
+            json!({})
+        })
+        .await
+}
+
+async fn acp_close(client: &mut AcpClient, session_id: &str) {
+    let response = client
+        .call(
+            "session/close",
+            json!({ "sessionId": session_id }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        response.get("error").is_none(),
+        "session/close failed: {response}"
+    );
+}
+
+async fn acp_prompt_text(client: &mut AcpClient, session_id: &str, text: &str) -> Value {
+    client
+        .call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": text }]
+            }),
+            |method, _| {
+                if method == "session/request_permission" {
+                    return json!({ "outcome": { "outcome": "selected", "optionId": "allow_once" } });
+                }
+                json!({})
+            },
+        )
+        .await
+}
+
 fn request_tool_names(request: &Value) -> Vec<String> {
     request["tools"]
         .as_array()
@@ -2092,6 +2175,343 @@ fn exec_subagent_schema_omits_disabled_general_agent() {
     let first = requests.first().unwrap();
     assert_parent_system_contract(first);
     assert_eq!(subagent_agent_enum(first), vec!["explore".to_owned()]);
+}
+
+#[tokio::test]
+async fn acp_system_prompt_capabilities_and_validation_v1_v2() {
+    let fixture = CoreFixture::new("acp-system-prompt-validation");
+    for version in [1, 2] {
+        let mut client = AcpClient::spawn(&fixture).await;
+        let init = acp_initialize(&mut client, version).await;
+        assert!(
+            init.get("error").is_none(),
+            "v{version} initialize failed: {init}"
+        );
+        if version == 1 {
+            let capabilities = &init["result"]["agentCapabilities"];
+            assert_eq!(capabilities["mcpCapabilities"]["stdio"], false);
+            assert_eq!(
+                capabilities["sessionCapabilities"]["systemPrompt"],
+                json!({})
+            );
+            assert_eq!(capabilities["sessionCapabilities"]["fork"], json!({}));
+        } else {
+            let capabilities = &init["result"]["capabilities"];
+            assert_eq!(capabilities["session"]["systemPrompt"], json!({}));
+            assert_eq!(capabilities["session"]["fork"], json!({}));
+            assert!(capabilities["session"].get("mcp").is_none());
+        }
+
+        for system_prompt in [
+            json!({
+                "mode": "override",
+                "content": [{ "type": "text", "text": "replacement" }]
+            }),
+            json!({
+                "mode": "append",
+                "content": [{ "type": "image", "data": "AA==", "mimeType": "image/png" }]
+            }),
+        ] {
+            let response = client
+                .call(
+                    "session/new",
+                    json!({
+                        "cwd": fixture.root,
+                        "mcpServers": [],
+                        "systemPrompt": system_prompt
+                    }),
+                    |_, _| json!({}),
+                )
+                .await;
+            assert_eq!(
+                response["error"]["code"], -32602,
+                "v{version} invalid systemPrompt response: {response}"
+            );
+        }
+        let _ = client.child.kill().await;
+    }
+}
+
+#[tokio::test]
+async fn acp_system_prompt_append_resume_load_replace_and_fork_v1() {
+    let fixture = CoreFixture::new("acp-system-prompt-v1");
+    let server = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "system prompt fixture reply".to_owned(),
+        }],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "");
+    fixture.configure_model_async("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    let init = acp_initialize(&mut client, 1).await;
+    assert!(init.get("error").is_none(), "initialize failed: {init}");
+    let created = client
+        .call(
+            "session/new",
+            json!({
+                "cwd": fixture.root,
+                "mcpServers": [],
+                "systemPrompt": {
+                    "mode": "append",
+                    "content": [
+                        { "type": "text", "text": "ACP_SYSTEM_ONE" },
+                        { "type": "text", "text": "   " },
+                        { "type": "text", "text": "ACP_SYSTEM_TWO" }
+                    ]
+                }
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        created.get("error").is_none(),
+        "session/new failed: {created}"
+    );
+    let source_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+
+    let response = acp_prompt_text(&mut client, &source_id, "first clean user message").await;
+    assert!(
+        response.get("error").is_none(),
+        "initial prompt failed: {response}"
+    );
+    acp_close(&mut client, &source_id).await;
+
+    let resumed = client
+        .call(
+            "session/resume",
+            json!({ "sessionId": source_id, "cwd": fixture.root }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        resumed.get("error").is_none(),
+        "omitted-prompt resume failed: {resumed}"
+    );
+    let response = acp_prompt_text(&mut client, &source_id, "resume user message").await;
+    assert!(
+        response.get("error").is_none(),
+        "resume prompt failed: {response}"
+    );
+    acp_close(&mut client, &source_id).await;
+
+    let loaded = client
+        .call(
+            "session/load",
+            json!({ "sessionId": source_id, "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        loaded.get("error").is_none(),
+        "omitted-prompt load failed: {loaded}"
+    );
+    let response = acp_prompt_text(&mut client, &source_id, "load user message").await;
+    assert!(
+        response.get("error").is_none(),
+        "load prompt failed: {response}"
+    );
+    acp_close(&mut client, &source_id).await;
+
+    let replaced = client
+        .call(
+            "session/resume",
+            json!({
+                "sessionId": source_id,
+                "cwd": fixture.root,
+                "systemPrompt": acp_text_prompt("ACP_SYSTEM_REPLACEMENT")
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        replaced.get("error").is_none(),
+        "replacement resume failed: {replaced}"
+    );
+    let response = acp_prompt_text(&mut client, &source_id, "replacement user message").await;
+    assert!(
+        response.get("error").is_none(),
+        "replacement prompt failed: {response}"
+    );
+    acp_close(&mut client, &source_id).await;
+
+    let forked = client
+        .call(
+            "session/fork",
+            json!({ "sessionId": source_id, "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(forked.get("error").is_none(), "fork failed: {forked}");
+    let inherited_fork_id = forked["result"]["sessionId"].as_str().unwrap().to_owned();
+    let response = acp_prompt_text(&mut client, &inherited_fork_id, "inherited fork message").await;
+    assert!(
+        response.get("error").is_none(),
+        "inherited fork prompt failed: {response}"
+    );
+    acp_close(&mut client, &inherited_fork_id).await;
+
+    let forked = client
+        .call(
+            "session/fork",
+            json!({
+                "sessionId": source_id,
+                "cwd": fixture.root,
+                "mcpServers": [],
+                "systemPrompt": acp_text_prompt("ACP_SYSTEM_FORK")
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        forked.get("error").is_none(),
+        "explicit fork failed: {forked}"
+    );
+    let explicit_fork_id = forked["result"]["sessionId"].as_str().unwrap().to_owned();
+    let response = acp_prompt_text(&mut client, &explicit_fork_id, "explicit fork message").await;
+    assert!(
+        response.get("error").is_none(),
+        "explicit fork prompt failed: {response}"
+    );
+    acp_close(&mut client, &explicit_fork_id).await;
+
+    let resumed = client
+        .call(
+            "session/resume",
+            json!({ "sessionId": source_id, "cwd": fixture.root }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        resumed.get("error").is_none(),
+        "source resume after fork failed: {resumed}"
+    );
+    let response = acp_prompt_text(&mut client, &source_id, "source after fork message").await;
+    assert!(
+        response.get("error").is_none(),
+        "source after fork prompt failed: {response}"
+    );
+
+    let requests = captured_json_requests(&server);
+    assert!(
+        requests.len() >= 7,
+        "expected at least seven provider requests, got {}",
+        requests.len()
+    );
+    let first_system = request_system_text(&requests[0]);
+    let first_one = first_system.find("ACP_SYSTEM_ONE").unwrap();
+    let first_two = first_system.find("ACP_SYSTEM_TWO").unwrap();
+    let skills = first_system
+        .find("Skills (load with the skill tool):")
+        .unwrap_or_else(|| panic!("missing skills section in system prompt: {first_system}"));
+    assert!(first_one < first_two && first_two < skills);
+    assert!(!first_system.contains("   \nACP_SYSTEM_TWO"));
+    assert!(!request_role_text(&requests[0], "user").contains("ACP_SYSTEM_ONE"));
+    assert!(!request_role_text(&requests[0], "user").contains("ACP_SYSTEM_TWO"));
+
+    for index in [1, 2] {
+        let system = request_system_text(&requests[index]);
+        assert!(system.contains("ACP_SYSTEM_ONE"));
+        assert!(system.contains("ACP_SYSTEM_TWO"));
+    }
+
+    let replacement = request_system_text(&requests[3]);
+    assert_eq!(replacement.matches("ACP_SYSTEM_REPLACEMENT").count(), 1);
+    assert!(!replacement.contains("ACP_SYSTEM_ONE"));
+    assert!(!replacement.contains("ACP_SYSTEM_TWO"));
+
+    let inherited_fork = request_system_text(&requests[4]);
+    assert_eq!(inherited_fork.matches("ACP_SYSTEM_REPLACEMENT").count(), 1);
+    assert!(!inherited_fork.contains("ACP_SYSTEM_FORK"));
+
+    let explicit_fork = request_system_text(&requests[5]);
+    assert_eq!(explicit_fork.matches("ACP_SYSTEM_FORK").count(), 1);
+    assert!(!explicit_fork.contains("ACP_SYSTEM_REPLACEMENT"));
+
+    let source_after_fork = request_system_text(&requests[6]);
+    assert_eq!(
+        source_after_fork.matches("ACP_SYSTEM_REPLACEMENT").count(),
+        1
+    );
+    assert!(!source_after_fork.contains("ACP_SYSTEM_FORK"));
+
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_system_prompt_resume_inherits_sections_v2() {
+    let fixture = CoreFixture::new("acp-system-prompt-v2");
+    let server = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "v2 system prompt fixture reply".to_owned(),
+        }],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "");
+    fixture.configure_model_async("mock/m1").await;
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    let init = acp_initialize(&mut client, 2).await;
+    assert!(init.get("error").is_none(), "initialize failed: {init}");
+    let created = client
+        .call(
+            "session/new",
+            json!({
+                "cwd": fixture.root,
+                "mcpServers": [],
+                "systemPrompt": acp_text_prompt("ACP_SYSTEM_V2")
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        created.get("error").is_none(),
+        "session/new failed: {created}"
+    );
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+    let response = acp_prompt_text(&mut client, &session_id, "v2 first user message").await;
+    assert!(
+        response.get("error").is_none(),
+        "initial v2 prompt failed: {response}"
+    );
+    wait_for_mock_requests(&server, 1).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    acp_close(&mut client, &session_id).await;
+    let resumed = client
+        .call(
+            "session/resume",
+            json!({
+                "sessionId": session_id,
+                "cwd": fixture.root,
+                "replayFrom": { "type": "start" }
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert!(
+        resumed.get("error").is_none(),
+        "v2 resume failed: {resumed}"
+    );
+    let response = acp_prompt_text(&mut client, &session_id, "v2 resumed user message").await;
+    assert!(
+        response.get("error").is_none(),
+        "resumed v2 prompt failed: {response}"
+    );
+    wait_for_mock_requests(&server, 2).await;
+
+    let requests = captured_json_requests(&server);
+    assert!(
+        requests.len() >= 2,
+        "expected two provider requests, got {}",
+        requests.len()
+    );
+    for request in &requests[..2] {
+        assert!(request_system_text(request).contains("ACP_SYSTEM_V2"));
+        assert!(!request_role_text(request, "user").contains("ACP_SYSTEM_V2"));
+    }
+
+    let _ = client.child.kill().await;
 }
 
 #[tokio::test]

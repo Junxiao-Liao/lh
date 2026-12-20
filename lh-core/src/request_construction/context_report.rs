@@ -5,6 +5,7 @@ use crate::provider::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextSectionKind {
+    AcpSystemPrompt,
     Skills,
     MemoryIndex,
     Plan,
@@ -44,6 +45,7 @@ pub struct ContextReport {
 #[allow(clippy::too_many_arguments)]
 pub fn assemble_context_report(
     request: &crate::provider::ModelRequest,
+    acp_system_section_count: usize,
     skills_present: bool,
     memory_present: bool,
     plan_present: bool,
@@ -51,7 +53,13 @@ pub fn assemble_context_report(
     baseline: Option<UsageBaseline>,
     window: Option<u64>,
 ) -> ContextReport {
-    let mut system = request.system.iter();
+    let acp_system_tokens = request
+        .system
+        .iter()
+        .take(acp_system_section_count)
+        .map(|section| estimate_text_tokens(section))
+        .sum();
+    let mut system = request.system.iter().skip(acp_system_section_count);
     let mut next_tokens = |present: bool| -> u64 {
         if present {
             system
@@ -68,7 +76,15 @@ pub fn assemble_context_report(
     let plan_tokens = next_tokens(plan_present);
     let tool_tokens: u64 = request.tools.iter().map(estimate_tool_tokens).sum();
     let conversation_tokens: u64 = request.messages.iter().map(estimate_message_tokens).sum();
-    let sections = vec![
+    let mut sections = Vec::new();
+    if acp_system_section_count > 0 {
+        sections.push(ContextSection {
+            kind: ContextSectionKind::AcpSystemPrompt,
+            present: true,
+            estimated_tokens: acp_system_tokens,
+        });
+    }
+    sections.extend([
         ContextSection {
             kind: ContextSectionKind::Skills,
             present: skills_present,
@@ -99,7 +115,7 @@ pub fn assemble_context_report(
             present: !request.messages.is_empty(),
             estimated_tokens: conversation_tokens,
         },
-    ];
+    ]);
     let total_estimated = match baseline {
         Some(baseline) => baseline.total(),
         None => estimate_request_tokens(request),

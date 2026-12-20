@@ -20,6 +20,7 @@ pub use error::SessionError;
 pub use list::list_sessions;
 pub use listing::SessionListing;
 pub use ownership::SessionOwnership;
+pub(crate) use ownership::wait_released;
 pub use read_only::ReadOnlySession;
 pub use store::{Session, SessionMetadata};
 pub use title::{TITLE_LIMIT, ensure_title};

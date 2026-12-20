@@ -109,6 +109,7 @@ pub struct SessionEngine {
     pub(super) debug_log: Arc<SessionDebugLog>,
     pub(super) session_started: AtomicBool,
     pub(super) context_cache: SessionContextCache,
+    pub(super) extra_system_sections: Vec<String>,
     pub(super) sandbox: SandboxHandle,
 }
 
@@ -422,6 +423,7 @@ impl SessionEngine {
             debug_log,
             session_started: AtomicBool::new(false),
             context_cache: SessionContextCache::new(),
+            extra_system_sections: Vec::new(),
             sandbox: backend.sandbox,
         }
     }

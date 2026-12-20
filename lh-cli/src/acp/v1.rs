@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use agent_client_protocol::v1::{ConnectionTo, Responder, schema};
-use agent_client_protocol::{Agent, Client, ConnectTo, Error, Result};
+use agent_client_protocol::{
+    Agent, Client, ConnectTo, Dispatch, Error, HandleDispatchFrom, Handled, Result,
+};
 use lh_core::QuestionAnswer;
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
@@ -19,6 +21,7 @@ use super::{
     question_answers::read_v1_answers,
     question_form::{build_v1_form, form_message},
     runtime::{AcpHost, AcpSession, OpenedSession, PromptRunOutcome, PromptSlot},
+    system_prompt::{unsupported_mode_error, validate_sections},
 };
 
 #[derive(
@@ -77,15 +80,9 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
     Agent
         .v1()
         .name("lh")
-        .on_receive_request(
-            {
-                let conn_state = Arc::clone(&conn_state);
-                async move |req, responder, _conn| {
-                    handle_initialize(&conn_state, req, responder).await
-                }
-            },
-            agent_client_protocol::on_receive_request!(),
-        )
+        .with_handler(V1InitializeHandler {
+            conn_state: Arc::clone(&conn_state),
+        })
         .on_receive_request(
             {
                 let host = Arc::clone(&host);
@@ -119,6 +116,16 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
                 let conn_state = Arc::clone(&conn_state);
                 async move |req, responder, conn| {
                     handle_resume_session(&host, &conn_state, req, responder, conn).await
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let host = Arc::clone(&host);
+                let conn_state = Arc::clone(&conn_state);
+                async move |req, responder, conn| {
+                    handle_fork_session(&host, &conn_state, req, responder, conn).await
                 }
             },
             agent_client_protocol::on_receive_request!(),
@@ -190,22 +197,69 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         )
 }
 
-async fn handle_initialize(
-    conn_state: &AsyncMutex<V1ConnectionState>,
-    request: schema::InitializeRequest,
-    responder: Responder<schema::InitializeResponse>,
-) -> Result<()> {
-    let mut state = conn_state.lock().await;
-    state.notices_supported = v1_supports_notices(&request.client_capabilities);
-    state.compaction_supported = v1_supports_compaction(&request.client_capabilities);
-    state.elicitation_supported = v1_supports_form_elicitation(&request.client_capabilities);
-    let auth_methods = v1_auth_methods(&request.client_capabilities);
-    responder.respond(
-        schema::InitializeResponse::new(request.protocol_version)
-            .agent_info(v1_agent_info())
-            .agent_capabilities(v1_agent_capabilities())
-            .auth_methods(auth_methods),
-    )
+fn parse_system_prompt(prompt: Option<schema::SystemPrompt>) -> Result<Option<Vec<String>>> {
+    let Some(prompt) = prompt else {
+        return Ok(None);
+    };
+    if prompt.mode != schema::SystemPromptMode::Append {
+        return Err(unsupported_mode_error());
+    }
+    validate_sections(prompt.content, |block| match block {
+        schema::ContentBlock::Text(text) => Some(text.text),
+        _ => None,
+    })
+    .map(Some)
+}
+
+struct V1InitializeHandler {
+    conn_state: Arc<AsyncMutex<V1ConnectionState>>,
+}
+
+impl HandleDispatchFrom<Client> for V1InitializeHandler {
+    fn handle_dispatch_from(
+        &mut self,
+        message: Dispatch,
+        _connection: agent_client_protocol::ConnectionTo<Client>,
+    ) -> impl std::future::Future<Output = Result<Handled<Dispatch>>> + Send {
+        let conn_state = Arc::clone(&self.conn_state);
+        async move {
+            match message {
+                Dispatch::Request(request, responder) if request.method() == "initialize" => {
+                    let request: schema::InitializeRequest =
+                        serde_json::from_value(request.params.clone()).map_err(|error| {
+                            Error::invalid_params()
+                                .data(format!("invalid initialize params: {error}"))
+                        })?;
+                    let mut state = conn_state.lock().await;
+                    state.notices_supported = v1_supports_notices(&request.client_capabilities);
+                    state.compaction_supported =
+                        v1_supports_compaction(&request.client_capabilities);
+                    state.elicitation_supported =
+                        v1_supports_form_elicitation(&request.client_capabilities);
+                    let auth_methods = v1_auth_methods(&request.client_capabilities);
+                    drop(state);
+                    let response = schema::InitializeResponse::new(request.protocol_version)
+                        .agent_info(v1_agent_info())
+                        .agent_capabilities(v1_agent_capabilities())
+                        .auth_methods(auth_methods);
+                    let mut value = serde_json::to_value(response)
+                        .map_err(|error| Error::internal_error().data(error.to_string()))?;
+                    value["agentCapabilities"]["mcpCapabilities"]["stdio"] =
+                        serde_json::Value::Bool(false);
+                    responder.respond(value)?;
+                    Ok(Handled::Yes)
+                }
+                message => Ok(Handled::No {
+                    message,
+                    retry: false,
+                }),
+            }
+        }
+    }
+
+    fn describe_chain(&self) -> impl std::fmt::Debug {
+        "v1 initialize"
+    }
 }
 
 async fn handle_new_session(
@@ -215,6 +269,10 @@ async fn handle_new_session(
     responder: Responder<schema::NewSessionResponse>,
     connection: ConnectionTo<Client>,
 ) -> Result<()> {
+    let system_sections = match parse_system_prompt(request.system_prompt) {
+        Ok(sections) => sections,
+        Err(error) => return responder.respond_with_error(error),
+    };
     let (elicitation_supported, options) = {
         let state = conn_state.lock().await;
         (state.elicitation_supported, state.replay_options())
@@ -225,7 +283,7 @@ async fn handle_new_session(
         questions,
         updates,
     } = match host
-        .create_session(&request.cwd, elicitation_supported)
+        .create_session(&request.cwd, elicitation_supported, system_sections)
         .await
     {
         Ok(opened) => opened,
@@ -294,6 +352,10 @@ async fn handle_load_session(
     responder: Responder<schema::LoadSessionResponse>,
     connection: ConnectionTo<Client>,
 ) -> Result<()> {
+    let system_sections = match parse_system_prompt(request.system_prompt) {
+        Ok(sections) => sections,
+        Err(error) => return responder.respond_with_error(error),
+    };
     let (elicitation_supported, options) = {
         let state = conn_state.lock().await;
         (state.elicitation_supported, state.replay_options())
@@ -308,6 +370,7 @@ async fn handle_load_session(
             request.session_id.0.as_ref(),
             &request.cwd,
             elicitation_supported,
+            system_sections,
         )
         .await
     {
@@ -374,6 +437,10 @@ async fn handle_resume_session(
     responder: Responder<schema::ResumeSessionResponse>,
     connection: ConnectionTo<Client>,
 ) -> Result<()> {
+    let system_sections = match parse_system_prompt(request.system_prompt) {
+        Ok(sections) => sections,
+        Err(error) => return responder.respond_with_error(error),
+    };
     let (elicitation_supported, options) = {
         let state = conn_state.lock().await;
         (state.elicitation_supported, state.replay_options())
@@ -388,6 +455,7 @@ async fn handle_resume_session(
             request.session_id.0.as_ref(),
             &request.cwd,
             elicitation_supported,
+            system_sections,
         )
         .await
     {
@@ -423,6 +491,65 @@ async fn handle_resume_session(
         .modes(modes)
         .config_options(config_options);
     responder.respond(response)?;
+    spawn_catalog_refresh(&connection, &session);
+    Ok(())
+}
+
+async fn handle_fork_session(
+    host: &AcpHost,
+    conn_state: &AsyncMutex<V1ConnectionState>,
+    request: schema::ForkSessionRequest,
+    responder: Responder<schema::ForkSessionResponse>,
+    connection: ConnectionTo<Client>,
+) -> Result<()> {
+    let system_sections = match parse_system_prompt(request.system_prompt) {
+        Ok(sections) => sections,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    let (elicitation_supported, options) = {
+        let state = conn_state.lock().await;
+        (state.elicitation_supported, state.replay_options())
+    };
+    let OpenedSession {
+        session,
+        permissions,
+        questions,
+        updates,
+    } = match host
+        .fork_session(
+            request.session_id.0.as_ref(),
+            &request.cwd,
+            elicitation_supported,
+            system_sections,
+        )
+        .await
+    {
+        Ok(opened) => opened,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    let modes = build_v1_mode_state(session.current_mode(), cfg!(feature = "bundled"));
+    session.refresh_empty_catalogs_briefly().await;
+    let config_options = to_v1_config_options(&session.config_options().await);
+    let available_commands = v1_available_commands(&session.skill_catalog().await);
+    spawn_session_bridges(
+        &connection,
+        &session,
+        permissions,
+        questions,
+        updates,
+        options,
+    );
+    let response = schema::ForkSessionResponse::new(session.id.clone())
+        .modes(modes)
+        .config_options(config_options);
+    responder.respond(response)?;
+    send_update(
+        &connection,
+        &session.id,
+        schema::SessionUpdate::AvailableCommandsUpdate(schema::AvailableCommandsUpdate::new(
+            available_commands,
+        )),
+    )?;
     spawn_catalog_refresh(&connection, &session);
     Ok(())
 }
@@ -686,10 +813,13 @@ fn spawn_session_bridges(
     });
 
     let perm_conn = connection.clone();
-    let perm_session = Arc::clone(session);
+    let perm_session = Arc::downgrade(session);
     let _ = connection.spawn(async move {
         let mut seq = 0u64;
         while let Some(request) = perm_rx.recv().await {
+            let Some(perm_session) = perm_session.upgrade() else {
+                break;
+            };
             let interaction_id = perm_session.track_permission(&request);
             seq += 1;
             let mut fields = schema::ToolCallUpdateFields::new()
@@ -711,11 +841,13 @@ fn spawn_session_bridges(
                 schema::RequestPermissionRequest::new(perm_session.id.clone(), tool_call, options);
             let offered_scopes = request.scopes.clone();
             let slot = Arc::clone(&request.responder);
-            let release_session = Arc::clone(&perm_session);
+            let release_session = Arc::downgrade(&perm_session);
             let _ = perm_conn
                 .send_request(rpc_req)
                 .on_receiving_result(move |result| async move {
-                    release_session.release_permission(interaction_id);
+                    if let Some(session) = release_session.upgrade() {
+                        session.release_permission(interaction_id);
+                    }
                     let outcome = match result {
                         Ok(response) => match response.outcome {
                             schema::RequestPermissionOutcome::Selected(selected) => {
@@ -745,9 +877,12 @@ fn spawn_session_bridges(
     });
 
     let quest_conn = connection.clone();
-    let quest_session = Arc::clone(session);
+    let quest_session = Arc::downgrade(session);
     let _ = connection.spawn(async move {
         while let Some(request) = quest_rx.recv().await {
+            let Some(quest_session) = quest_session.upgrade() else {
+                break;
+            };
             let interaction_id = quest_session.track_question(&request);
             let schema_def = build_v1_form(&request.prompt);
             let mode = schema::ElicitationFormMode::new(
@@ -759,12 +894,14 @@ fn spawn_session_bridges(
                 schema::CreateElicitationRequest::new(mode, form_message(&request.prompt));
             let prompt = request.prompt;
             let slot = Arc::clone(&request.responder);
-            let release_session = Arc::clone(&quest_session);
+            let release_session = Arc::downgrade(&quest_session);
             let _ =
                 quest_conn
                     .send_request(rpc_req)
                     .on_receiving_result(move |result| async move {
-                        release_session.release_question(interaction_id);
+                        if let Some(session) = release_session.upgrade() {
+                            session.release_question(interaction_id);
+                        }
                         let answer = match result {
                             Ok(response) => match response.action {
                                 schema::ElicitationAction::Accept(accept) => {

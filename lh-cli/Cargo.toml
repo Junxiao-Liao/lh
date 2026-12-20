@@ -8,7 +8,7 @@ name = "lh"
 path = "src/main.rs"
 
 [dependencies]
-agent-client-protocol = { version = "=5.3.0", features = ["stdio", "unstable_protocol_v2"] }
+agent-client-protocol = { version = "=5.3.0", features = ["stdio", "unstable_protocol_v2", "unstable_session_fork"] }
 async-trait = "0.1"
 base64 = "0.23"
 crossterm = "0.29"

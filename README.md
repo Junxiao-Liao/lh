@@ -82,3 +82,7 @@ Configuration groups model slots and per-model protocol overrides under Models, 
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
 | `lh ext <new\|copy\|sync\|diff\|revert>` | Create starter extensions, override, sync (`--official` for built-in pack), diff, or revert extensions |
 | `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |
+
+## ACP system instructions
+
+ACP clients may send `systemPrompt` in `append` mode when creating, loading, resuming, or forking a session. `lh` accepts text blocks, prepends them to its own system context, keeps them for that running ACP host when later lifecycle requests omit the field, and replaces them when a request supplies a new prompt. They are runtime client instructions rather than project files or session database content, so a new ACP host or client should send them again. `lh` does not accept MCP server configuration; protocol v1 initialization explicitly advertises `mcpCapabilities.stdio` as `false`.

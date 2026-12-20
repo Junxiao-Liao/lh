@@ -43,6 +43,11 @@ pub fn session_exists(workspace_root: &Path, id: &SessionId) -> bool {
         .is_file()
 }
 
+pub async fn wait_session_ownership_released(workspace_root: &Path, id: &SessionId) {
+    let path = sessions_directory(workspace_root).join(format!("{}.db", id.as_str()));
+    session::wait_released(path).await;
+}
+
 pub async fn fork_session(
     workspace_root: &Path,
     source_id: &SessionId,

@@ -1,3 +1,5 @@
+use tokio::sync::Notify;
+
 use std::{
     collections::HashSet,
     path::PathBuf,
@@ -5,6 +7,7 @@ use std::{
 };
 
 static OWNED: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+static RELEASE_NOTIFY: LazyLock<Notify> = LazyLock::new(Notify::new);
 
 pub struct SessionOwnership {
     database: PathBuf,
@@ -23,6 +26,19 @@ impl SessionOwnership {
 impl Drop for SessionOwnership {
     fn drop(&mut self) {
         registry().remove(&self.database);
+        RELEASE_NOTIFY.notify_waiters();
+    }
+}
+
+pub(crate) async fn wait_released(database: PathBuf) {
+    loop {
+        let notified = RELEASE_NOTIFY.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if !registry().contains(&database) {
+            return;
+        }
+        notified.await;
     }
 }
 

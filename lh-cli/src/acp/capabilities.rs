@@ -33,7 +33,9 @@ pub fn v1_agent_capabilities() -> v1::schema::AgentCapabilities {
     let session = v1::schema::SessionCapabilities::new()
         .list(v1::schema::SessionListCapabilities::new())
         .resume(v1::schema::SessionResumeCapabilities::new())
-        .close(v1::schema::SessionCloseCapabilities::new());
+        .close(v1::schema::SessionCloseCapabilities::new())
+        .system_prompt(v1::schema::SessionSystemPromptCapabilities::new())
+        .fork(v1::schema::SessionForkCapabilities::new());
     v1::schema::AgentCapabilities::new()
         .load_session(true)
         .session_capabilities(session)
@@ -42,7 +44,11 @@ pub fn v1_agent_capabilities() -> v1::schema::AgentCapabilities {
 
 pub fn v2_agent_capabilities() -> v2::schema::AgentCapabilities {
     v2::schema::AgentCapabilities::new()
-        .session(v2::schema::SessionCapabilities::new())
+        .session(
+            v2::schema::SessionCapabilities::new()
+                .system_prompt(v2::schema::SessionSystemPromptCapabilities::new())
+                .fork(v2::schema::SessionForkCapabilities::new()),
+        )
         .meta(mid_turn_meta())
 }
 

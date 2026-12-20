@@ -59,6 +59,7 @@ pub struct AcpHost {
 struct HostState {
     workspaces: HashMap<PathBuf, Arc<WorkspaceContext>>,
     sessions: HashMap<String, Arc<AcpSession>>,
+    system_sections: HashMap<(PathBuf, String), Vec<String>>,
 }
 
 pub struct WorkspaceContext {
@@ -135,6 +136,7 @@ impl AcpHost {
             state: Mutex::new(HostState {
                 workspaces: HashMap::new(),
                 sessions: HashMap::new(),
+                system_sections: HashMap::new(),
             }),
         }
     }
@@ -187,6 +189,7 @@ impl AcpHost {
         &self,
         cwd: &Path,
         elicitation_supported: bool,
+        system_sections: Option<Vec<String>>,
     ) -> Result<OpenedSession> {
         let workspace = self.workspace_for(cwd).await?;
         let raw_id = format!("s-{}-{}", now_ms().0, uuid::Uuid::new_v4().simple());
@@ -198,6 +201,7 @@ impl AcpHost {
             session_id,
             elicitation_supported,
             None,
+            system_sections,
         )
         .await
     }
@@ -207,6 +211,7 @@ impl AcpHost {
         raw_id: &str,
         cwd: &Path,
         elicitation_supported: bool,
+        system_sections: Option<Vec<String>>,
     ) -> Result<OpenedSession> {
         let session_id = SessionId::new(raw_id)
             .map_err(|error| Error::invalid_params().data(error.to_string()))?;
@@ -242,6 +247,57 @@ impl AcpHost {
             session_id,
             elicitation_supported,
             session_model,
+            system_sections,
+        )
+        .await
+    }
+
+    pub async fn fork_session(
+        &self,
+        raw_id: &str,
+        cwd: &Path,
+        elicitation_supported: bool,
+        system_sections: Option<Vec<String>>,
+    ) -> Result<OpenedSession> {
+        let source_id = SessionId::new(raw_id)
+            .map_err(|error| Error::invalid_params().data(error.to_string()))?;
+        let workspace = self.workspace_for(cwd).await?;
+        let existing = bootstrap::open_read_only_existing_session(&workspace.root, &source_id)
+            .await
+            .map_err(|error| Error::internal_error().data(error.to_string()))?;
+        let Some(ro) = existing else {
+            return Err(session_not_found_error(raw_id));
+        };
+        let meta = ro
+            .metadata()
+            .await
+            .map_err(|error| Error::internal_error().data(error.to_string()))?;
+        drop(ro);
+        if meta.parent.is_some() {
+            return Err(Error::invalid_params().data(format!(
+                "child session `{raw_id}` cannot be forked directly"
+            )));
+        }
+        let inherited = if system_sections.is_none() {
+            let guard = self.state.lock().await;
+            guard
+                .system_sections
+                .get(&(workspace.root.clone(), raw_id.to_owned()))
+                .cloned()
+        } else {
+            None
+        };
+        let session_model = meta.model.filter(|model| !model.trim().is_empty());
+        let fork_id = bootstrap::fork_session(&workspace.root, &source_id, None, now_ms())
+            .await
+            .map_err(|error| Error::internal_error().data(error.to_string()))?;
+        self.open_session_internal(
+            workspace,
+            cwd.to_path_buf(),
+            fork_id,
+            elicitation_supported,
+            session_model,
+            system_sections.or(inherited),
         )
         .await
     }
@@ -253,7 +309,20 @@ impl AcpHost {
         session_id: SessionId,
         elicitation_supported: bool,
         session_model: Option<String>,
+        system_sections: Option<Vec<String>>,
     ) -> Result<OpenedSession> {
+        let sections_key = (workspace.root.clone(), session_id.as_str().to_owned());
+        let effective_sections = match system_sections {
+            Some(sections) => sections,
+            None => {
+                let guard = self.state.lock().await;
+                guard
+                    .system_sections
+                    .get(&sections_key)
+                    .cloned()
+                    .unwrap_or_default()
+            }
+        };
         let (perm_tx, perm_rx) = mpsc::unbounded_channel();
         let (quest_tx, quest_rx) = mpsc::unbounded_channel();
         let (updates_tx, updates_rx) = mpsc::unbounded_channel();
@@ -283,6 +352,7 @@ impl AcpHost {
             let runner = runtime
                 .open_runner(&session_id, capabilities, now_ms())
                 .await
+                .map(|runner| runner.with_extra_system_sections(effective_sections.clone()))
                 .map_err(|error| match error {
                     TurnLoopError::Busy { .. } => Error::invalid_params()
                         .data(format!("session `{}` is already open", session_id.as_str())),
@@ -322,6 +392,13 @@ impl AcpHost {
         guard
             .sessions
             .insert(session.id.clone(), Arc::clone(&session));
+        if effective_sections.is_empty() {
+            guard.system_sections.remove(&sections_key);
+        } else {
+            guard
+                .system_sections
+                .insert(sections_key, effective_sections);
+        }
         Ok(OpenedSession {
             session,
             permissions: perm_rx,
@@ -339,15 +416,25 @@ impl AcpHost {
             .ok_or_else(|| session_not_found_error(id))
     }
 
-    pub async fn close_session(&self, id: &str) -> Result<Option<Arc<AcpSession>>> {
+    pub async fn close_session(&self, id: &str) -> Result<bool> {
         let removed = {
             let mut guard = self.state.lock().await;
             guard.sessions.remove(id)
         };
-        if let Some(ref session) = removed {
+        let existed = removed.is_some();
+        if let Some(session) = removed {
+            let workspace_root = session.workspace.root.clone();
             session.fail_closed_shutdown().await;
+            drop(session);
+            if let Ok(session_id) = SessionId::new(id) {
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    bootstrap::wait_session_ownership_released(&workspace_root, &session_id),
+                )
+                .await;
+            }
         }
-        Ok(removed)
+        Ok(existed)
     }
 
     pub async fn logout_all(&self) -> Result<()> {

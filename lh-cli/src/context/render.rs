@@ -284,6 +284,7 @@ fn measure_row(
 
 fn section_label(kind: ContextSectionKind) -> String {
     let key = match kind {
+        ContextSectionKind::AcpSystemPrompt => strings::SECTION_ACP_SYSTEM_PROMPT,
         ContextSectionKind::Skills => strings::SECTION_SKILLS,
         ContextSectionKind::MemoryIndex => strings::SECTION_MEMORY,
         ContextSectionKind::Plan => strings::SECTION_PLAN,

@@ -42,6 +42,11 @@ impl SessionRunner {
         Self { engine }
     }
 
+    pub fn with_extra_system_sections(mut self, sections: Vec<String>) -> Self {
+        self.engine.extra_system_sections = sections;
+        self
+    }
+
     pub fn interrupt(&self) -> Interrupt {
         Interrupt::from_signal(&self.engine.interrupt_signal)
     }

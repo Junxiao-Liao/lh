@@ -204,6 +204,7 @@ pub(super) async fn assemble_request_from_entries(
     let memory = cached_memory(engine).await;
     let skills_section = cached_skills_section(engine).await;
     let sections = PrefixSections {
+        extra_system_sections: &engine.extra_system_sections,
         skills: skills_section.as_deref(),
         memory: &memory,
         plan,
@@ -293,6 +294,7 @@ pub(super) async fn build_context_report(
     let (window, _) = compaction_pass::model_window(engine).await;
     Ok(assemble_context_report(
         &request,
+        engine.extra_system_sections.len(),
         skills_present,
         engine.child_prompt.is_none() && !memory.is_empty(),
         engine.child_prompt.is_none() && !plan.is_empty(),

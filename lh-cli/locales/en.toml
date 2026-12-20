@@ -789,6 +789,7 @@ Options:
 "app.subtask_report" = "Subtask %{agent} %{status}: %{report}"
 
 "context.section_agent_prompt" = "agent prompt"
+"context.section_acp_system_prompt" = "ACP system prompt"
 
 "command.subtask" = "delegate a task to a built-in subagent"
 "command.dynamic_workflow" = "run a deterministic dynamic workflow script over child sessions"

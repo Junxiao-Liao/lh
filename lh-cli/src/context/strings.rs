@@ -5,4 +5,5 @@ pub(super) const SECTION_TOOLS: &str = "context.section.tools";
 pub(super) const SECTION_CONVERSATION: &str = "context.section.conversation";
 pub(super) const SECTION_ABSENT: &str = "context.section_absent";
 pub(super) const WINDOW_UNAVAILABLE: &str = "context.window_unavailable";
+pub const SECTION_ACP_SYSTEM_PROMPT: &str = "context.section_acp_system_prompt";
 pub const SECTION_AGENT_PROMPT: &str = "context.section_agent_prompt";

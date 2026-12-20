@@ -19,6 +19,7 @@ use super::{
     question_answers::read_v2_answers,
     question_form::{build_v2_form, form_message},
     runtime::{AcpHost, AcpSession, OpenedSession, PromptRunOutcome, PromptSlot},
+    system_prompt::{unsupported_mode_error, validate_sections},
 };
 
 #[derive(Default)]
@@ -100,6 +101,16 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         .on_receive_request(
             {
                 let host = Arc::clone(&host);
+                let conn_state = Arc::clone(&conn_state);
+                async move |req, responder, conn| {
+                    handle_fork_session(&host, &conn_state, req, responder, conn).await
+                }
+            },
+            agent_client_protocol::on_receive_request!(),
+        )
+        .on_receive_request(
+            {
+                let host = Arc::clone(&host);
                 async move |req: schema::CloseSessionRequest,
                             responder: Responder<schema::CloseSessionResponse>,
                             _conn: ConnectionTo<Client>| {
@@ -148,6 +159,20 @@ pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
         )
 }
 
+fn parse_system_prompt(prompt: Option<schema::SystemPrompt>) -> Result<Option<Vec<String>>> {
+    let Some(prompt) = prompt else {
+        return Ok(None);
+    };
+    if prompt.mode != schema::SystemPromptMode::Append {
+        return Err(unsupported_mode_error());
+    }
+    validate_sections(prompt.content, |block| match block {
+        schema::ContentBlock::Text(text) => Some(text.text),
+        _ => None,
+    })
+    .map(Some)
+}
+
 async fn handle_initialize(
     conn_state: &AsyncMutex<V2ConnectionState>,
     request: schema::InitializeRequest,
@@ -193,6 +218,10 @@ async fn handle_new_session(
     responder: Responder<schema::NewSessionResponse>,
     connection: ConnectionTo<Client>,
 ) -> Result<()> {
+    let system_sections = match parse_system_prompt(request.system_prompt) {
+        Ok(sections) => sections,
+        Err(error) => return responder.respond_with_error(error),
+    };
     let elicitation_supported = conn_state.lock().await.elicitation_supported;
     let OpenedSession {
         session,
@@ -200,7 +229,7 @@ async fn handle_new_session(
         questions,
         updates,
     } = match host
-        .create_session(request.cwd.as_ref(), elicitation_supported)
+        .create_session(request.cwd.as_ref(), elicitation_supported, system_sections)
         .await
     {
         Ok(opened) => opened,
@@ -261,6 +290,10 @@ async fn handle_resume_session(
     responder: Responder<schema::ResumeSessionResponse>,
     connection: ConnectionTo<Client>,
 ) -> Result<()> {
+    let system_sections = match parse_system_prompt(request.system_prompt) {
+        Ok(sections) => sections,
+        Err(error) => return responder.respond_with_error(error),
+    };
     let elicitation_supported = conn_state.lock().await.elicitation_supported;
     let replay_requested = match &request.replay_from {
         None => false,
@@ -280,6 +313,7 @@ async fn handle_resume_session(
             request.session_id.0.as_ref(),
             request.cwd.as_ref(),
             elicitation_supported,
+            system_sections,
         )
         .await
     {
@@ -348,6 +382,54 @@ async fn handle_resume_session(
         schema::ResumeSessionResponse::new()
             .config_options(config_options)
             .available_commands(available_commands),
+    )?;
+    spawn_catalog_refresh(&connection, &session);
+    Ok(())
+}
+
+async fn handle_fork_session(
+    host: &AcpHost,
+    conn_state: &AsyncMutex<V2ConnectionState>,
+    request: schema::ForkSessionRequest,
+    responder: Responder<schema::ForkSessionResponse>,
+    connection: ConnectionTo<Client>,
+) -> Result<()> {
+    let system_sections = match parse_system_prompt(request.system_prompt) {
+        Ok(sections) => sections,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    let elicitation_supported = conn_state.lock().await.elicitation_supported;
+    let OpenedSession {
+        session,
+        permissions,
+        questions,
+        updates,
+    } = match host
+        .fork_session(
+            request.session_id.0.as_ref(),
+            request.cwd.as_ref(),
+            elicitation_supported,
+            system_sections,
+        )
+        .await
+    {
+        Ok(opened) => opened,
+        Err(error) => return responder.respond_with_error(error),
+    };
+    session.refresh_empty_catalogs_briefly().await;
+    let config_options = to_v2_config_options(&session.config_options().await);
+    let available_commands = v2_available_commands(&session.skill_catalog().await);
+    spawn_session_bridges(&connection, &session, permissions, questions, updates);
+    let response = schema::ForkSessionResponse::new(session.id.clone())
+        .config_options(config_options)
+        .available_commands(available_commands);
+    responder.respond(response)?;
+    send_update(
+        &connection,
+        &session.id,
+        schema::SessionUpdate::StateUpdate(schema::StateUpdate::Idle(
+            schema::IdleStateUpdate::new(),
+        )),
     )?;
     spawn_catalog_refresh(&connection, &session);
     Ok(())
@@ -600,10 +682,13 @@ fn spawn_session_bridges(
     });
 
     let perm_conn = connection.clone();
-    let perm_session = Arc::clone(session);
+    let perm_session = Arc::downgrade(session);
     let _ = connection.spawn(async move {
         let mut seq = 0u64;
         while let Some(request) = perm_rx.recv().await {
+            let Some(perm_session) = perm_session.upgrade() else {
+                break;
+            };
             let interaction_id = perm_session.track_permission(&request);
             seq += 1;
             let _ = send_update(
@@ -655,11 +740,13 @@ fn spawn_session_bridges(
             let slot = Arc::clone(&request.responder);
             let resume_conn = perm_conn.clone();
             let resume_sid = perm_session.id.clone();
-            let release_session = Arc::clone(&perm_session);
+            let release_session = Arc::downgrade(&perm_session);
             let _ = perm_conn
                 .send_request(rpc_req)
                 .on_receiving_result(move |result| async move {
-                    release_session.release_permission(interaction_id);
+                    if let Some(session) = release_session.upgrade() {
+                        session.release_permission(interaction_id);
+                    }
                     let _ = send_update(
                         &resume_conn,
                         &resume_sid,
@@ -696,9 +783,12 @@ fn spawn_session_bridges(
     });
 
     let quest_conn = connection.clone();
-    let quest_session = Arc::clone(session);
+    let quest_session = Arc::downgrade(session);
     let _ = connection.spawn(async move {
         while let Some(request) = quest_rx.recv().await {
+            let Some(quest_session) = quest_session.upgrade() else {
+                break;
+            };
             let interaction_id = quest_session.track_question(&request);
             let _ = send_update(
                 &quest_conn,
@@ -719,12 +809,14 @@ fn spawn_session_bridges(
             let slot = Arc::clone(&request.responder);
             let resume_conn = quest_conn.clone();
             let resume_sid = quest_session.id.clone();
-            let release_session = Arc::clone(&quest_session);
+            let release_session = Arc::downgrade(&quest_session);
             let _ =
                 quest_conn
                     .send_request(rpc_req)
                     .on_receiving_result(move |result| async move {
-                        release_session.release_question(interaction_id);
+                        if let Some(session) = release_session.upgrade() {
+                            session.release_question(interaction_id);
+                        }
                         let _ = send_update(
                             &resume_conn,
                             &resume_sid,
