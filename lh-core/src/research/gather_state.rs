@@ -9,6 +9,7 @@ use std::{
 
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     entry_tree::EntryOrdinal,
@@ -275,6 +276,7 @@ pub(super) struct GatherContext<'a> {
     pub progress: ToolProgress,
     pub call_entry: EntryOrdinal,
     pub interrupt: Arc<AtomicBool>,
+    pub cancel: CancellationToken,
     pub search_tools: &'a [String],
     pub fetch_tools: &'a [String],
     pub shared: Arc<SharedGatherState>,

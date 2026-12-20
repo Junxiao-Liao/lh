@@ -103,6 +103,7 @@ impl Tool for ExtensionTool {
             session_id: self.session_id.clone(),
             output: context.output,
             interrupt: Arc::clone(&context.interrupt),
+            cancel: context.cancel.child_token(),
             now: context.now,
             progress: context.progress.clone(),
             write_locks: self.write_locks.clone(),

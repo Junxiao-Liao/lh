@@ -1,8 +1,4 @@
-use std::{
-    num::NonZeroU16,
-    path::PathBuf,
-    sync::{Arc, atomic::AtomicBool},
-};
+use std::{num::NonZeroU16, path::PathBuf, sync::Arc};
 
 use crate::{
     agents::{
@@ -15,7 +11,8 @@ use crate::{
     session::{
         RequestUsages, Session, TITLE_LIMIT,
         turn_loop::{
-            ChildContext, SessionCapabilities, SessionEngine, SessionRunner, TurnLoopError,
+            ChildContext, InterruptSignal, SessionCapabilities, SessionEngine, SessionRunner,
+            TurnLoopError,
         },
     },
     session_events::TaskState,
@@ -91,7 +88,7 @@ pub async fn run(
     assembly: &ChildAssembly,
     request: &ChildSpawnRequest,
     child_id: &SessionId,
-    interrupt: Arc<AtomicBool>,
+    interrupt: Arc<InterruptSignal>,
     now: TimestampMs,
 ) -> ChildRunOutput {
     let model = &request.model;
@@ -177,7 +174,7 @@ pub async fn run(
     );
     let runner = SessionRunner::new(engine);
     let _ = runner.reconcile_background_tasks(now).await;
-    if interrupt.load(std::sync::atomic::Ordering::Relaxed) {
+    if interrupt.is_requested() {
         return ChildRunOutput {
             state: TaskState::Interrupted,
             report: String::new(),
@@ -189,6 +186,7 @@ pub async fn run(
         return failed(error.to_string(), Some(database));
     }
     let drive = drive_turns(&runner, &interrupt).await;
+    runner.end_session().await;
     let report = last_assistant_text(&runner).await.unwrap_or_default();
     let usage = child_usage(&runner).await;
     let (state, report) = match drive {
@@ -211,26 +209,27 @@ pub async fn run(
     }
 }
 
-async fn drive_turns(runner: &SessionRunner, interrupt: &AtomicBool) -> Result<(), TurnLoopError> {
+async fn drive_turns(
+    runner: &SessionRunner,
+    interrupt: &InterruptSignal,
+) -> Result<(), TurnLoopError> {
     let mut now = current_timestamp;
     loop {
         runner.run_turns(&mut now).await?;
-        if interrupt.load(std::sync::atomic::Ordering::Relaxed) {
+        if interrupt.is_requested() {
             return Err(TurnLoopError::Interrupted);
         }
         let tasks = runner.background_tasks().await?;
         if tasks.is_empty() && !runner.has_pending_input().await {
             return Ok(());
         }
-        while !runner.has_pending_input().await
-            && !interrupt.load(std::sync::atomic::Ordering::Relaxed)
-        {
+        while !runner.has_pending_input().await && !interrupt.is_requested() {
             if runner.background_tasks().await?.is_empty() {
                 return Ok(());
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
-        if interrupt.load(std::sync::atomic::Ordering::Relaxed) {
+        if interrupt.is_requested() {
             return Err(TurnLoopError::Interrupted);
         }
         if !runner.has_pending_input().await {

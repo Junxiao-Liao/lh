@@ -27,6 +27,7 @@ pub use completed_turn::CompletedTurn;
 pub use engine::{ExtensionRequest, SessionCapabilities};
 pub use error::TurnLoopError;
 pub use interrupt::Interrupt;
+pub(crate) use interrupt::InterruptSignal;
 pub use runner::SessionRunner;
 pub use side_request::SideAnswer;
 pub use submit::SubmitHandle;

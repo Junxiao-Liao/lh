@@ -378,6 +378,7 @@ impl Tool for ResearchTool {
                     events: Arc::clone(&self.events),
                     usage_recorder: self.usage_recorder.clone(),
                     interrupt: Arc::clone(&context.interrupt),
+                    cancel: context.cancel.child_token(),
                     now: context.now,
                 })
                 .await;

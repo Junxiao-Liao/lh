@@ -22,25 +22,41 @@ impl InterruptSignal {
         }
     }
 
+    pub(crate) fn child_of(parent: &CancellationToken) -> Self {
+        Self {
+            requested: Arc::new(AtomicBool::new(false)),
+            token: Mutex::new(parent.child_token()),
+        }
+    }
+
     pub(crate) fn request(&self) {
-        self.requested.store(true, Ordering::Relaxed);
-        self.token
+        let guard = self
+            .token
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .cancel();
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        self.requested.store(true, Ordering::Relaxed);
+        guard.cancel();
     }
 
     pub(crate) fn reset(&self) {
-        self.requested.store(false, Ordering::Relaxed);
         let mut guard = self
             .token
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !self.requested.load(Ordering::Relaxed) && !guard.is_cancelled() {
+            return;
+        }
+        self.requested.store(false, Ordering::Relaxed);
         *guard = CancellationToken::new();
     }
 
     pub(crate) fn is_requested(&self) -> bool {
         self.requested.load(Ordering::Relaxed)
+            || self
+                .token
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_cancelled()
     }
 
     pub(crate) fn flag(&self) -> Arc<AtomicBool> {
@@ -78,5 +94,9 @@ impl Interrupt {
 
     pub fn is_requested(&self) -> bool {
         self.signal.is_requested()
+    }
+
+    pub fn reset(&self) {
+        self.signal.reset();
     }
 }

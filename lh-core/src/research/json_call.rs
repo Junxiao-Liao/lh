@@ -3,6 +3,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use tokio_util::sync::CancellationToken;
+
 use crate::{
     provider::{ModelMessage, ModelRequest, Provider, ProviderErrorKind},
     session_events::EventSink,
@@ -23,12 +25,14 @@ pub(super) struct JsonCallResult<T> {
     pub tokens_estimated: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn complete_json_with_retry<T, F>(
     provider: &dyn Provider,
     mut request: ModelRequest,
     events: &Arc<dyn EventSink>,
     usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
     interrupt: &Arc<AtomicBool>,
+    cancel: &CancellationToken,
     now: TimestampMs,
     parse: F,
 ) -> Result<JsonCallResult<T>, ResearchError>
@@ -38,30 +42,13 @@ where
     let mut total_tokens_spent = 0u64;
     let mut any_estimated = false;
     for attempt in 0..=MAX_JSON_RETRIES {
-        if interrupt.load(Ordering::Relaxed) {
+        if interrupt.load(Ordering::Relaxed) || cancel.is_cancelled() {
             return Err(ResearchError::Interrupted);
         }
-        let cancel_token = tokio_util::sync::CancellationToken::new();
-        let watcher_flag = Arc::clone(interrupt);
-        let watcher_token = cancel_token.clone();
-        let watcher = tokio::spawn(async move {
-            loop {
-                if watcher_flag.load(Ordering::Relaxed) {
-                    watcher_token.cancel();
-                    break;
-                }
-                tokio::select! {
-                    _ = watcher_token.cancelled() => break,
-                    _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
-                }
-            }
-        });
         let started = std::time::Instant::now();
         let response = provider
-            .complete_cancellable(&request, cancel_token.clone())
+            .complete_cancellable(&request, cancel.child_token())
             .await;
-        cancel_token.cancel();
-        let _ = watcher.await;
         let response = match response {
             Ok(response) => response,
             Err(error) if error.kind == ProviderErrorKind::Cancelled => {

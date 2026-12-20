@@ -166,7 +166,7 @@ impl SessionRunner {
     }
 
     pub async fn terminate_background(&self, now: TimestampMs) {
-        self.engine.tasks.terminate_all(now).await;
+        self.engine.tasks.shutdown(now).await;
         if let Some(children) = &self.engine.children {
             children.terminate_all(now).await;
         }
@@ -195,7 +195,6 @@ impl SessionRunner {
         &self,
         now: &mut (dyn FnMut() -> TimestampMs + Send),
     ) -> Result<Vec<CompletedTurn>, TurnLoopError> {
-        self.engine.interrupt_signal.reset();
         let _input_activity = self.engine.input_admission.activate();
         self.engine.turn_active.store(true, Ordering::Relaxed);
         let _active = TurnActiveGuard(Arc::clone(&self.engine.turn_active));

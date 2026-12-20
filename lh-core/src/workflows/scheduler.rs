@@ -1,14 +1,10 @@
 use std::{
     collections::VecDeque,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, atomic::Ordering},
 };
 
 use mlua::{Function, Lua, Thread, Value, thread::ThreadStatus};
-use tokio::task::{JoinHandle, JoinSet};
-use tokio_util::sync::CancellationToken;
+use tokio::task::JoinSet;
 
 use crate::{agents::SpawnApprover, entry_tree::EntryOrdinal, lua::from_lua, store::TimestampMs};
 
@@ -54,44 +50,6 @@ struct Barrier {
     results: Vec<Option<Value>>,
 }
 
-struct InterruptBridge {
-    token: CancellationToken,
-    watcher: JoinHandle<()>,
-}
-
-impl InterruptBridge {
-    fn spawn(interrupt: Arc<AtomicBool>) -> Self {
-        let token = CancellationToken::new();
-        let watcher_token = token.clone();
-        let watcher = tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_millis(50));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                if interrupt.load(Ordering::Relaxed) {
-                    watcher_token.cancel();
-                    break;
-                }
-                tokio::select! {
-                    _ = watcher_token.cancelled() => break,
-                    _ = interval.tick() => {}
-                }
-            }
-        });
-        Self { token, watcher }
-    }
-
-    async fn cancelled(&self) {
-        self.token.cancelled().await;
-    }
-}
-
-impl Drop for InterruptBridge {
-    fn drop(&mut self) {
-        self.token.cancel();
-        self.watcher.abort();
-    }
-}
-
 pub async fn drive_threads(
     lua: &Lua,
     state: &Arc<RunState>,
@@ -100,6 +58,36 @@ pub async fn drive_threads(
     now: TimestampMs,
     threads: Vec<Thread>,
     initial: Vec<Vec<Value>>,
+) -> Result<Vec<Value>, WorkflowsError> {
+    let mut join_set: JoinSet<(usize, ChildOutcome)> = JoinSet::new();
+    let result = drive_threads_inner(
+        lua,
+        state,
+        approver,
+        call_entry,
+        now,
+        threads,
+        initial,
+        &mut join_set,
+    )
+    .await;
+    if result.is_err() {
+        state.cancel.cancel();
+        drain_join_set(&mut join_set).await;
+    }
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn drive_threads_inner(
+    lua: &Lua,
+    state: &Arc<RunState>,
+    approver: &SpawnApprover<'_>,
+    call_entry: EntryOrdinal,
+    now: TimestampMs,
+    threads: Vec<Thread>,
+    initial: Vec<Vec<Value>>,
+    join_set: &mut JoinSet<(usize, ChildOutcome)>,
 ) -> Result<Vec<Value>, WorkflowsError> {
     let root_count = threads.len();
     if root_count == 0 {
@@ -119,14 +107,11 @@ pub async fn drive_threads(
     }
 
     let mut barriers: Vec<Barrier> = Vec::new();
-    let mut join_set: JoinSet<(usize, ChildOutcome)> = JoinSet::new();
-    let interrupt_bridge = InterruptBridge::spawn(Arc::clone(&state.interrupt));
     let mut pipeline_wrapper: Option<Function> = None;
 
     loop {
         while let Some(task_id) = ready_queue.pop_front() {
             if state.interrupt.load(Ordering::Relaxed) {
-                join_set.abort_all();
                 return Err(WorkflowsError::Interrupted);
             }
             let args = match std::mem::replace(&mut tasks[task_id].slot, TaskSlot::WaitingChild) {
@@ -309,7 +294,6 @@ pub async fn drive_threads(
                             )?;
                         }
                         other => {
-                            join_set.abort_all();
                             return Err(WorkflowsError::Script {
                                 detail: format!("unknown orchestration request {other}"),
                             });
@@ -317,7 +301,6 @@ pub async fn drive_threads(
                     }
                 }
                 other => {
-                    join_set.abort_all();
                     return Err(WorkflowsError::Script {
                         detail: format!("script thread in unexpected state {other:?}"),
                     });
@@ -333,14 +316,12 @@ pub async fn drive_threads(
         }
 
         if state.interrupt.load(Ordering::Relaxed) {
-            join_set.abort_all();
             return Err(WorkflowsError::Interrupted);
         }
 
         tokio::select! {
             biased;
-            _ = interrupt_bridge.cancelled() => {
-                join_set.abort_all();
+            _ = state.cancel.cancelled() => {
                 return Err(WorkflowsError::Interrupted);
             }
             completed = join_set.join_next() => {
@@ -355,7 +336,6 @@ pub async fn drive_threads(
                         ready_queue.push_back(task_id);
                     }
                     Some(Err(error)) => {
-                        join_set.abort_all();
                         return Err(WorkflowsError::Script {
                             detail: format!("a child task failed: {error}"),
                         });
@@ -368,6 +348,17 @@ pub async fn drive_threads(
                 }
             }
         }
+    }
+}
+
+async fn drain_join_set(join_set: &mut JoinSet<(usize, ChildOutcome)>) {
+    let drain = async { while join_set.join_next().await.is_some() {} };
+    if tokio::time::timeout(std::time::Duration::from_secs(2), drain)
+        .await
+        .is_err()
+    {
+        join_set.abort_all();
+        while join_set.join_next().await.is_some() {}
     }
 }
 

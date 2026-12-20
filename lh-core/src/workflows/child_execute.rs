@@ -43,7 +43,6 @@ pub(super) async fn execute_child(
             };
         }
     };
-    state.lock().children.push(child_id.clone());
     let _ = state
         .store
         .record_child(&WorkflowChildRecord {
@@ -102,6 +101,7 @@ pub(super) async fn execute_child(
                             let continuation = ChildSpawnRequest {
                                 task: repair,
                                 child_id: Some(child_id.clone()),
+                                new_child_id: None,
                                 call_entry,
                                 now,
                                 ..prepared.request.clone()

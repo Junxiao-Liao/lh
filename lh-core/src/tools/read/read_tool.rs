@@ -123,11 +123,14 @@ impl ReadTool {
             path: resolved.clone(),
             location: self.file_access.location(),
         });
-        if let Decision::Denied { reason } = context
-            .approval
-            .authorize(&action, context.call_entry, context.now)
-            .await
-        {
+        let decision = tokio::select! {
+            biased;
+            _ = context.cancel.cancelled() => {
+                return crate::tools::interrupted_tool_result(call, self.file_access.location());
+            }
+            decision = context.approval.authorize(&action, context.call_entry, context.now) => decision,
+        };
+        if let Decision::Denied { reason } = decision {
             return read_result::rejected(call, display, reason);
         }
         let bytes = match self.load(call, &resolved).await {

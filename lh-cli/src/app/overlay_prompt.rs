@@ -14,6 +14,44 @@ use crate::{
     ui::{is_approval_commit_key, is_approval_in_grace},
 };
 
+pub fn prune_closed_interactions(state: &mut AppState) {
+    state
+        .pending_approvals
+        .retain(|(_, answer)| !answer.is_closed());
+    state
+        .pending_questions
+        .retain(|(_, answer)| !answer.is_closed());
+    let had_approval = state
+        .overlay_stack
+        .iter()
+        .any(|overlay| matches!(overlay, Overlay::Approval { .. }));
+    let had_question = state
+        .overlay_stack
+        .iter()
+        .any(|overlay| matches!(overlay, Overlay::Question { .. }));
+    state.overlay_stack.retain(|overlay| match overlay {
+        Overlay::Approval { answer, .. } => !answer.is_closed(),
+        Overlay::Question { answer, .. } => !answer.is_closed(),
+        _ => true,
+    });
+    let approval_removed = had_approval
+        && !state
+            .overlay_stack
+            .iter()
+            .any(|overlay| matches!(overlay, Overlay::Approval { .. }));
+    let question_removed = had_question
+        && !state
+            .overlay_stack
+            .iter()
+            .any(|overlay| matches!(overlay, Overlay::Question { .. }));
+    if approval_removed {
+        finish_approval(state);
+    }
+    if question_removed {
+        finish_question(state);
+    }
+}
+
 pub fn finish_approval(state: &mut AppState) {
     if let Some((view, answer)) = state.pending_approvals.pop_front() {
         let opened_at_ms = crate::engine::now_ms().0.max(0) as u64;

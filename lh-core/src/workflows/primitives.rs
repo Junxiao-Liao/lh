@@ -1,6 +1,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, atomic::AtomicBool};
 
 use mlua::{Lua, Value};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     agents::ChildSpawner,
@@ -39,6 +40,7 @@ pub struct RunState {
     pub providers: ProviderSet,
     pub events: Arc<dyn EventSink>,
     pub interrupt: Arc<AtomicBool>,
+    pub cancel: CancellationToken,
     pub budget_tokens: Option<u64>,
     pub inner: Mutex<RunInner>,
 }

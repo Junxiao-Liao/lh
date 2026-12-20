@@ -72,6 +72,10 @@ impl SessionBridge {
         self.interrupt.request();
     }
 
+    pub fn reset_interrupt(&self) {
+        self.interrupt.reset();
+    }
+
     pub async fn ensure_turn(&self) {
         if self.turn_running.load(Ordering::SeqCst) {
             return;
@@ -84,6 +88,7 @@ impl SessionBridge {
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
         {
+            self.interrupt.reset();
             self.spawn_turn();
         }
     }
@@ -98,6 +103,7 @@ impl SessionBridge {
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
         {
+            self.interrupt.reset();
             self.spawn_turn();
         }
         Ok(())
@@ -126,6 +132,8 @@ impl SessionBridge {
     }
 
     pub async fn close(&self) {
+        self.interrupt.request();
+        self.runner.terminate_background(now_ms()).await;
         self.runner.end_session().await;
     }
 }

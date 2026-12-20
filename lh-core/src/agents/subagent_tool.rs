@@ -202,6 +202,7 @@ impl Tool for SubagentTool {
         };
         let approver = SpawnApprover {
             approver: context.approval,
+            cancel: context.cancel.clone(),
             call_entry: context.call_entry,
             now: context.now,
         };
@@ -230,6 +231,8 @@ impl Tool for SubagentTool {
             background: arguments.background,
             notify_parent: true,
             child_id: arguments.child_id,
+            new_child_id: None,
+            cancel: context.cancel.clone(),
             call_entry: context.call_entry,
             now: context.now,
         };

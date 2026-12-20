@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     entry_tree::EntryOrdinal,
@@ -20,6 +21,8 @@ pub struct ChildSpawnRequest {
     pub background: bool,
     pub notify_parent: bool,
     pub child_id: Option<SessionId>,
+    pub new_child_id: Option<SessionId>,
+    pub cancel: CancellationToken,
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
 }

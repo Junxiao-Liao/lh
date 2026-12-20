@@ -45,10 +45,26 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                         session_state
                             .transcript
                             .push_local_system(t!("app.interrupted").to_string());
+                        session_state.children.clear();
+                        if state
+                            .tabs
+                            .active_id()
+                            .is_some_and(|active| active == session.as_str())
+                        {
+                            state.footer.clamp(session_state.tasks.len());
+                            if state
+                                .toast
+                                .as_ref()
+                                .is_some_and(|toast| toast.expires_at_ms.is_none())
+                            {
+                                state.toast = None;
+                            }
+                        }
                     }
                     TurnOutcome::Completed(_) => {}
                 }
             }
+            super::overlay_prompt::prune_closed_interactions(state);
             let mut effects = notify(
                 state,
                 NoticeKind::TurnComplete,
@@ -86,6 +102,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             Vec::new()
         }
         EngineMessage::Approval { request, answer } => {
+            if answer.is_closed() {
+                return Vec::new();
+            }
             let view = crate::approval::ApprovalView::new(&request, &state.workspace_root);
             if matches!(state.active_overlay(), Some(Overlay::Approval { .. })) {
                 state.pending_approvals.push_back((view, answer));
@@ -105,6 +124,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             )
         }
         EngineMessage::Question { prompt, answer } => {
+            if answer.is_closed() {
+                return Vec::new();
+            }
             let view = crate::question::QuestionView::new(&prompt);
             if matches!(state.active_overlay(), Some(Overlay::Question { .. })) {
                 state.pending_questions.push_back((view, answer));
@@ -200,6 +222,10 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             skill,
         } => finish_skill_command(state, &session, &name, &args, typed.as_deref(), skill),
         EngineMessage::SubtaskFinished { session, result } => {
+            super::overlay_prompt::prune_closed_interactions(state);
+            if let Some(session_state) = state.sessions.get_mut(&session) {
+                session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
+            }
             match result.map(|outcome| *outcome) {
                 Ok(lh_core::SubtaskOutcome::Pending) => {
                     state.set_toast(t!("app.subtask_pending"), ToastKind::Info);
@@ -222,7 +248,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             Vec::new()
         }
         EngineMessage::WorkflowFinished { session, result } => {
+            super::overlay_prompt::prune_closed_interactions(state);
             if let Some(session_state) = state.sessions.get_mut(&session) {
+                session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
                 match result {
                     Ok(outcome) => {
                         session_state.transcript.push_local_system(
@@ -245,7 +273,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             Vec::new()
         }
         EngineMessage::ResearchFinished { session, result } => {
+            super::overlay_prompt::prune_closed_interactions(state);
             if let Some(session_state) = state.sessions.get_mut(&session) {
+                session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
                 match result {
                     Ok(outcome) => {
                         let outcome = *outcome;

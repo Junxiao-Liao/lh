@@ -81,6 +81,7 @@ pub(super) async fn run(
     };
     let approver = SpawnApprover {
         approver: engine.approval.approver(),
+        cancel: engine.interrupt_signal.token(),
         call_entry,
         now,
     };
@@ -114,6 +115,8 @@ pub(super) async fn run(
             background: false,
             notify_parent: true,
             child_id: None,
+            new_child_id: None,
+            cancel: engine.interrupt_signal.token(),
             call_entry,
             now,
         })

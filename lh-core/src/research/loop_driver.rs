@@ -235,6 +235,7 @@ pub(super) async fn run_exploration_loop(
             ),
             call_entry: tools.call_entry,
             interrupt: Arc::clone(stage.interrupt),
+            cancel: stage.cancel.child_token(),
             search_tools: tools.search_tools,
             fetch_tools: tools.fetch_tools,
             shared: Arc::clone(&shared_gather),

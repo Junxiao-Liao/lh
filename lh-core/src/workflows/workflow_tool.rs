@@ -198,11 +198,14 @@ impl Tool for WorkflowTool {
                 script,
                 arguments: serde_json::to_string(&arguments.arguments).unwrap_or_default(),
             });
-            match context
-                .approval
-                .authorize(&action, context.call_entry, context.now)
-                .await
-            {
+            let decision = tokio::select! {
+                biased;
+                _ = context.cancel.cancelled() => {
+                    return crate::tools::interrupted_tool_result(call, ExecutionLocation::Host);
+                }
+                decision = context.approval.authorize(&action, context.call_entry, context.now) => decision,
+            };
+            match decision {
                 Decision::Allowed { .. } => {}
                 Decision::Denied { reason } => {
                     return self.base(call, ExecutionOutcome::Rejected, reason);
@@ -225,6 +228,7 @@ impl Tool for WorkflowTool {
             database: self.database.clone(),
             events: Arc::clone(&self.events),
             interrupt: Arc::clone(&context.interrupt),
+            cancel: context.cancel.child_token(),
             now: context.now,
         })
         .await;

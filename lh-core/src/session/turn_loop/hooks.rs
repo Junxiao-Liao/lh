@@ -159,7 +159,7 @@ pub(super) async fn after_tool_result(
 
 pub(super) async fn interrupted(engine: &SessionEngine) {
     let now = crate::tools::tasks::current_timestamp();
-    engine.tasks.terminate_all(now).await;
+    engine.tasks.terminate_active_for_interrupt(now).await;
     if engine.child_prompt.is_some() {
         return;
     }
@@ -171,7 +171,7 @@ pub(super) async fn interrupted(engine: &SessionEngine) {
 
 pub(super) async fn session_end(engine: &SessionEngine) {
     let now = crate::tools::tasks::current_timestamp();
-    engine.tasks.terminate_all(now).await;
+    engine.tasks.shutdown(now).await;
     if engine.child_prompt.is_some() {
         return;
     }

@@ -7,6 +7,8 @@ use std::{
     },
 };
 
+use tokio_util::sync::CancellationToken;
+
 use crate::{
     configuration::SharedConfiguration,
     entry_tree::EntryOrdinal,
@@ -48,6 +50,7 @@ pub struct ResearchRunRequest<'a> {
     pub events: Arc<dyn EventSink>,
     pub usage_recorder: Option<Arc<dyn ResearchUsageRecorder>>,
     pub interrupt: Arc<AtomicBool>,
+    pub cancel: CancellationToken,
     pub now: TimestampMs,
 }
 
@@ -69,6 +72,7 @@ pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, Res
     let store = ResearchStore::new(&database);
     emit_event(&request.events, &store, &run_record, Some("plan"), true).await?;
 
+    let run_cancel = request.cancel.child_token();
     let stage = StageContext {
         workspace_root: &request.workspace_root,
         store: &store,
@@ -78,6 +82,7 @@ pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, Res
         events: &request.events,
         usage_recorder: request.usage_recorder.as_ref(),
         interrupt: &request.interrupt,
+        cancel: &run_cancel,
         now: request.now,
     };
     let exploration_tools = ExplorationTools {
@@ -92,6 +97,7 @@ pub async fn run(request: ResearchRunRequest<'_>) -> Result<ResearchOutcome, Res
     match execute_run_stages(&stage, &mut run_record, profile, &exploration_tools).await {
         Ok(outcome) => Ok(outcome),
         Err(ResearchError::Interrupted) => {
+            run_cancel.cancel();
             finish_interrupted(&request.events, &store, &mut run_record, request.now).await
         }
         Err(error) => Err(error),

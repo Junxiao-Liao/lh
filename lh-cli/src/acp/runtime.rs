@@ -455,17 +455,17 @@ impl AcpSession {
     }
 
     pub fn request_cancel(&self) {
-        self.cancelled.store(true, Ordering::Relaxed);
-        self.runner.interrupt().request();
-        self.cancel_pending_interactions();
         {
             let mut state = self
                 .turn_state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            self.cancelled.store(true, Ordering::Relaxed);
+            self.runner.interrupt().request();
             state.cancelled = true;
             state.cancel_epoch += 1;
         }
+        self.cancel_pending_interactions();
         self.turn_notify.notify_waiters();
     }
 
@@ -500,6 +500,7 @@ impl AcpSession {
         } else {
             state.foreground_work = true;
             state.cancelled = false;
+            self.runner.interrupt().reset();
             self.cancelled.store(false, Ordering::Relaxed);
             PromptSlot::Immediate
         }
@@ -525,6 +526,7 @@ impl AcpSession {
                     state.held_prompts.pop_front();
                     state.foreground_work = true;
                     state.cancelled = false;
+                    self.runner.interrupt().reset();
                     self.cancelled.store(false, Ordering::Relaxed);
                     return Ok(());
                 }

@@ -9,6 +9,8 @@ use std::{
 use rust_i18n::t;
 use serde_json::{Value as Json, json};
 
+use tokio_util::sync::CancellationToken;
+
 use crate::{
     configuration::SharedConfiguration,
     entry_tree::EntryOrdinal,
@@ -37,6 +39,7 @@ pub struct EffectContext<'a> {
     pub session_id: String,
     pub output: &'a OutputRecorder,
     pub interrupt: Arc<AtomicBool>,
+    pub cancel: CancellationToken,
     pub now: TimestampMs,
     pub progress: ToolProgress,
     pub write_locks: PathWriteLocks,
@@ -76,10 +79,11 @@ impl<'a> EffectDispatcher<'a> {
     }
 
     async fn authorize(&self, context: &EffectContext<'_>, action: &Action) -> Result<(), String> {
-        let decision = context
-            .approver
-            .authorize(action, context.call_entry, context.now)
-            .await;
+        let decision = tokio::select! {
+            biased;
+            _ = context.cancel.cancelled() => return Err("interrupted".to_owned()),
+            decision = context.approver.authorize(action, context.call_entry, context.now) => decision,
+        };
         match decision {
             Decision::Allowed { .. } => Ok(()),
             Decision::Denied { reason } => {

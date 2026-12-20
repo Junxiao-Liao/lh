@@ -4,6 +4,8 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
+use tokio_util::sync::CancellationToken;
+
 use crate::{provider::Provider, session_events::EventSink, store::TimestampMs};
 
 use super::{
@@ -37,6 +39,7 @@ pub async fn verify_report(
     events: &Arc<dyn EventSink>,
     usage_recorder: Option<&Arc<dyn ResearchUsageRecorder>>,
     interrupt: &Arc<AtomicBool>,
+    cancel: &CancellationToken,
     now: TimestampMs,
 ) -> Result<JudgeOutcome, ResearchError> {
     let passage_map: HashMap<String, PassageRecord> = passages
@@ -83,6 +86,7 @@ pub async fn verify_report(
         events,
         usage_recorder,
         interrupt,
+        cancel,
         now,
         parse_judge_reply,
     )

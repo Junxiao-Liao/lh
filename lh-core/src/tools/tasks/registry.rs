@@ -220,8 +220,18 @@ impl TaskRegistry {
         Ok(())
     }
 
-    pub async fn terminate_all(&self, now: TimestampMs) {
-        self.shutting_down.store(true, Ordering::Relaxed);
+    pub async fn terminate_active_for_interrupt(&self, now: TimestampMs) {
+        self.terminate_active(now, false).await;
+    }
+
+    pub async fn shutdown(&self, now: TimestampMs) {
+        self.terminate_active(now, true).await;
+    }
+
+    async fn terminate_active(&self, now: TimestampMs, permanent: bool) {
+        if permanent {
+            self.shutting_down.store(true, Ordering::Relaxed);
+        }
         let queued: Vec<TaskId> = self
             .queue
             .lock()

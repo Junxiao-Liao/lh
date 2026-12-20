@@ -9,6 +9,7 @@ use std::{
 };
 
 use serde_json::{Map, Value as Json, json};
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     extensions::manifest::SecretDecl,
@@ -125,11 +126,12 @@ pub async fn execute_fetch(
             command: Some(format!("{method} {redacted_url}")),
             location: ExecutionLocation::Host,
         });
-        match context
-            .approver
-            .authorize(&action, context.call_entry, context.now)
-            .await
-        {
+        let decision = tokio::select! {
+            biased;
+            _ = context.cancel.cancelled() => return Err("fetch interrupted".to_owned()),
+            decision = context.approver.authorize(&action, context.call_entry, context.now) => decision,
+        };
+        match decision {
             Decision::Allowed { .. } => {}
             Decision::Denied { reason } => {
                 return Err(format!("fetch denied for {host}: {reason}"));
@@ -158,6 +160,7 @@ pub async fn execute_fetch(
             options.max_bytes,
             &spool_abs_path,
             &context.interrupt,
+            &context.cancel,
         )
         .await
         .map_err(|error| redact(&error, &redacted_secrets))?;
@@ -233,6 +236,7 @@ async fn perform_single_hop(
     max_bytes: usize,
     spool_path: &Path,
     interrupt: &AtomicBool,
+    cancel: &CancellationToken,
 ) -> Result<HopOutcome, String> {
     let client = shared_fetch_client();
     let req_method = match method {
@@ -253,10 +257,11 @@ async fn perform_single_hop(
     if let Some(payload) = body {
         req = req.body(payload.to_owned());
     }
-    let mut response = req
-        .send()
-        .await
-        .map_err(|error| format!("fetch transport error: {error}"))?;
+    let mut response = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return Err("fetch interrupted".to_owned()),
+        response = req.send() => response.map_err(|error| format!("fetch transport error: {error}"))?,
+    };
 
     let status = response.status().as_u16();
     let content_type = response
@@ -294,11 +299,15 @@ async fn perform_single_hop(
     let mut total_bytes: u64 = 0;
     let mut truncated = false;
 
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| format!("fetch read error: {error}"))?
-    {
+    loop {
+        let chunk = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err("fetch interrupted".to_owned()),
+            chunk = response.chunk() => chunk.map_err(|error| format!("fetch read error: {error}"))?,
+        };
+        let Some(chunk) = chunk else {
+            break;
+        };
         if interrupt.load(Ordering::Relaxed) {
             return Err("fetch interrupted".to_owned());
         }

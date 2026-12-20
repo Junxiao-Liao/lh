@@ -386,7 +386,10 @@ async fn execute_tool_batch(
                     output: &engine.output_recorder,
                     progress,
                 };
-                let result = if call.tool_name == "bash" {
+                let result = if matches!(
+                    call.tool_name.as_str(),
+                    "bash" | "subagent" | "dynamic_workflow" | "research"
+                ) {
                     engine.tools.execute(&call, &context).await
                 } else {
                     tokio::select! {

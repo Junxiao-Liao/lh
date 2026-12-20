@@ -265,9 +265,9 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
         }
         return Vec::new();
     }
-    let running = state
-        .active_session()
-        .is_some_and(|session| session.running_turn || session.turn_started_ms.is_some());
+    let running = state.active_session().is_some_and(|session| {
+        session.running_turn || session.turn_started_ms.is_some() || session.active_slash_runs > 0
+    });
     if running {
         let now = crate::engine::now_ms().0.max(0) as u64;
         if state
@@ -316,9 +316,9 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
     if state.drag_selection.take().is_some() || state.screen_selection.take().is_some() {
         return Vec::new();
     }
-    let running = state
-        .active_session()
-        .is_some_and(|session| session.running_turn || session.turn_started_ms.is_some());
+    let running = state.active_session().is_some_and(|session| {
+        session.running_turn || session.turn_started_ms.is_some() || session.active_slash_runs > 0
+    });
     if running {
         let session = state.tabs.active_id().unwrap_or("").to_owned();
         if let StudyPhase::Learning { session: studying } = &state.study

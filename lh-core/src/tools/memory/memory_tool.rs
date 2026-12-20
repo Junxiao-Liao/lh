@@ -140,11 +140,14 @@ impl MemoryTool {
             path: self.memory.entries_directory(),
             entry_text: render_entry(&preview),
         });
-        if let Decision::Denied { reason } = context
-            .approval
-            .authorize(&review, context.call_entry, context.now)
-            .await
-        {
+        let decision = tokio::select! {
+            biased;
+            _ = context.cancel.cancelled() => {
+                return crate::tools::interrupted_tool_result(call, crate::tools::ExecutionLocation::Host);
+            }
+            decision = context.approval.authorize(&review, context.call_entry, context.now) => decision,
+        };
+        if let Decision::Denied { reason } = decision {
             return memory_result::rejected(call, "remember".to_owned(), reason);
         }
         match self.memory.remember(draft, context.now).await {
@@ -212,11 +215,14 @@ impl MemoryTool {
             path: self.memory.entry_path(path),
             entry_text: entry_text.to_owned(),
         });
-        match context
-            .approval
-            .authorize(&review, context.call_entry, context.now)
-            .await
-        {
+        let decision = tokio::select! {
+            biased;
+            _ = context.cancel.cancelled() => {
+                return Some(crate::tools::interrupted_tool_result(call, crate::tools::ExecutionLocation::Host));
+            }
+            decision = context.approval.authorize(&review, context.call_entry, context.now) => decision,
+        };
+        match decision {
             Decision::Denied { reason } => {
                 Some(memory_result::rejected(call, path.to_owned(), reason))
             }

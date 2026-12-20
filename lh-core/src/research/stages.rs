@@ -10,6 +10,7 @@ use std::{
 };
 
 use tokio::sync::Semaphore;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     provider::Provider,
@@ -50,6 +51,7 @@ pub(super) struct StageContext<'a> {
     pub events: &'a Arc<dyn EventSink>,
     pub usage_recorder: Option<&'a Arc<dyn ResearchUsageRecorder>>,
     pub interrupt: &'a Arc<AtomicBool>,
+    pub cancel: &'a CancellationToken,
     pub now: TimestampMs,
 }
 
@@ -84,6 +86,7 @@ pub(super) async fn ensure_initial_plan(
         stage.events,
         stage.usage_recorder,
         stage.interrupt,
+        stage.cancel,
         stage.now,
         parse_plan_reply,
     )
@@ -149,19 +152,23 @@ pub(super) async fn run_scout_batch(
         .map(|gap| {
             let permit_pool = Arc::clone(&semaphore);
             let fut: ScoutFuture<'_> = Box::pin(async move {
-                let _permit = permit_pool.acquire_owned().await.map_err(|_| {
-                    ResearchError::ModelResponse {
-                        stage: "gather".to_owned(),
-                        detail: "scout concurrency semaphore closed".to_owned(),
-                    }
-                })?;
+                let _permit = tokio::select! {
+                    biased;
+                    _ = stage.cancel.cancelled() => return Err(ResearchError::Interrupted),
+                    permit = permit_pool.acquire_owned() => permit.map_err(|_| {
+                        ResearchError::ModelResponse {
+                            stage: "gather".to_owned(),
+                            detail: "scout concurrency semaphore closed".to_owned(),
+                        }
+                    })?,
+                };
                 run_single_scout(stage, gather_ctx, run_record, round, gap).await
             });
             fut
         })
         .collect();
 
-    let results = join_all_pinned(futures).await;
+    let results = join_all_pinned(futures, stage.cancel).await;
     let mut outcomes = Vec::with_capacity(results.len());
     for item in results {
         outcomes.push(item?);
@@ -176,7 +183,7 @@ async fn run_single_scout(
     round: u32,
     gap: &GapRecord,
 ) -> Result<GatherBatchOutcome, ResearchError> {
-    if gather_ctx.interrupt.load(Ordering::Relaxed) {
+    if gather_ctx.interrupt.load(Ordering::Relaxed) || stage.cancel.is_cancelled() {
         return Ok(GatherBatchOutcome {
             interrupted: true,
             ..GatherBatchOutcome::default()
@@ -227,6 +234,7 @@ async fn run_single_scout(
             stage.events,
             stage.usage_recorder,
             stage.interrupt,
+            stage.cancel,
             gather_ctx.now,
             parse_gather_reply,
         )
@@ -281,6 +289,7 @@ pub(super) async fn run_reflect_step(
         stage.events,
         stage.usage_recorder,
         stage.interrupt,
+        stage.cancel,
         stage.now,
         parse_reflect_reply,
     )
@@ -332,6 +341,7 @@ pub(super) async fn run_synthesize_step(
         stage.events,
         stage.usage_recorder,
         stage.interrupt,
+        stage.cancel,
         stage.now,
         |raw| parse_report_reply(raw, "synthesize"),
     )
@@ -376,6 +386,7 @@ pub(super) async fn run_verify_and_repair(
         stage.events,
         stage.usage_recorder,
         stage.interrupt,
+        stage.cancel,
         stage.now,
     )
     .await?;
@@ -402,6 +413,7 @@ pub(super) async fn run_verify_and_repair(
                     stage.events,
                     stage.usage_recorder,
                     stage.interrupt,
+                    stage.cancel,
                     stage.now,
                 )
                 .await?;
@@ -445,6 +457,7 @@ async fn run_repair_step(
         stage.events,
         stage.usage_recorder,
         stage.interrupt,
+        stage.cancel,
         stage.now,
         |raw| parse_report_reply(raw, "repair"),
     )
@@ -466,18 +479,32 @@ async fn run_repair_step(
     Ok(Some(call.parsed))
 }
 
-async fn join_all_pinned<T>(
-    mut futures: Vec<Pin<Box<dyn Future<Output = T> + Send + '_>>>,
-) -> Vec<T> {
-    let mut outputs: Vec<Option<T>> = (0..futures.len()).map(|_| None).collect();
-    std::future::poll_fn(|cx| {
+async fn join_all_pinned(
+    mut futures: Vec<ScoutFuture<'_>>,
+    cancel: &CancellationToken,
+) -> Vec<Result<GatherBatchOutcome, ResearchError>> {
+    let mut outputs: Vec<Option<Result<GatherBatchOutcome, ResearchError>>> =
+        (0..futures.len()).map(|_| None).collect();
+    let collect = std::future::poll_fn(|cx| {
         let mut all_done = true;
         for (index, future) in futures.iter_mut().enumerate() {
             if outputs[index].is_some() {
                 continue;
             }
             match future.as_mut().poll(cx) {
-                Poll::Ready(value) => outputs[index] = Some(value),
+                Poll::Ready(value) => {
+                    let interrupted = match &value {
+                        Err(ResearchError::Interrupted) => true,
+                        Ok(outcome) => outcome.interrupted,
+                        Err(_) => false,
+                    };
+                    if interrupted {
+                        cancel.cancel();
+                        outputs[index] = Some(Err(ResearchError::Interrupted));
+                        return Poll::Ready(());
+                    }
+                    outputs[index] = Some(value);
+                }
                 Poll::Pending => all_done = false,
             }
         }
@@ -486,7 +513,11 @@ async fn join_all_pinned<T>(
         } else {
             Poll::Pending
         }
-    })
-    .await;
+    });
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => return vec![Err(ResearchError::Interrupted)],
+        () = collect => {}
+    }
     outputs.into_iter().flatten().collect()
 }

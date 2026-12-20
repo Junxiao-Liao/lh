@@ -10,7 +10,7 @@ use crate::{
     },
     entry_tree::EntryOrdinal,
     provider::{ModelReference, ThinkingValue, keys::ModelKey},
-    store::TimestampMs,
+    store::{SessionId, TimestampMs},
     tools::{Action, Decision, WorkflowFanoutAction},
 };
 
@@ -147,19 +147,31 @@ pub(super) async fn prepare_child(
             name: state.run_name.clone(),
             child_count,
         });
-        match approver.approver.authorize(&action, call_entry, now).await {
+        let decision = tokio::select! {
+            biased;
+            _ = state.cancel.cancelled() => return Err(WorkflowsError::Interrupted),
+            decision = approver.approver.authorize(&action, call_entry, now) => decision,
+        };
+        match decision {
             Decision::Allowed { .. } => state.lock().fanout_approved = true,
             Decision::Denied { reason } => {
                 return Err(WorkflowsError::FanoutDenied { reason });
             }
         }
     }
-    let start_order = {
+    let (start_order, child_id) = {
         let mut inner = state.lock();
         let start_order = inner.start_order;
         inner.start_order += 1;
         inner.spawned += 1;
-        start_order
+        let child_id =
+            SessionId::new(format!("c-{}", uuid::Uuid::new_v4().simple())).map_err(|error| {
+                WorkflowsError::Script {
+                    detail: error.to_string(),
+                }
+            })?;
+        inner.children.push(child_id.clone());
+        (start_order, child_id)
     };
     Ok(Prepared::Spawn(Box::new(SpawnPrepared {
         request: ChildSpawnRequest {
@@ -171,6 +183,8 @@ pub(super) async fn prepare_child(
             background: true,
             notify_parent: false,
             child_id: None,
+            new_child_id: Some(child_id),
+            cancel: state.cancel.clone(),
             call_entry,
             now,
         },

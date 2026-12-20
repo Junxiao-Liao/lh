@@ -18,11 +18,12 @@ pub async fn finish(
     child_id: &SessionId,
     output: ChildRunOutput,
     now: TimestampMs,
+    generation: u64,
 ) -> ChildRunResult {
-    let live = inner.take_live(child_id);
-    let completion_sender = live.as_ref().map(|live| live.completion.clone());
-    let (mut summary, terminating) = match live {
-        Some(live) => (live.summary, live.terminating),
+    let tracked = inner.live_snapshot(child_id, generation);
+    let owns_live = tracked.is_some();
+    let (mut summary, terminating) = match tracked {
+        Some((summary, terminating)) => (summary, terminating),
         None => (
             ChildSummary {
                 child_id: child_id.clone(),
@@ -59,10 +60,12 @@ pub async fn finish(
         None
     };
 
-    let _ = inner
-        .runs
-        .set_end(child_id, state, summary.disposition, now)
-        .await;
+    if owns_live {
+        let _ = inner
+            .runs
+            .set_end(child_id, state, summary.disposition, now)
+            .await;
+    }
     let notification = if summary.disposition == ChildDisposition::Background
         && state != TaskState::Interrupted
         && request.notify_parent
@@ -78,10 +81,12 @@ pub async fn finish(
     } else {
         String::new()
     };
-    inner.events.emit(SessionEvent::ChildCompleted {
-        child: summary.clone(),
-        notification: notification.clone(),
-    });
+    if owns_live {
+        inner.events.emit(SessionEvent::ChildCompleted {
+            child: summary.clone(),
+            notification: notification.clone(),
+        });
+    }
     inner.debug_log.record(
         now,
         DebugEventKind::ChildLifecycle {
@@ -92,7 +97,8 @@ pub async fn finish(
             model: (!summary.model.is_empty()).then(|| summary.model.clone()),
         },
     );
-    if !notification.is_empty()
+    if owns_live
+        && !notification.is_empty()
         && let Ok(payload) = serde_json::to_string(&notification)
     {
         let _ = inner.admission.admit(&payload, now).await;
@@ -104,8 +110,8 @@ pub async fn finish(
         usage: output.usage,
         output_file,
     };
-    if let Some(sender) = completion_sender {
-        let _ = sender.send(Some(result.clone()));
+    if let Some(live) = inner.take_live(child_id, generation) {
+        let _ = live.completion.send(Some(result.clone()));
     }
     result
 }

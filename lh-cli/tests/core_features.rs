@@ -22,6 +22,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 enum MockTurnReply {
+    Hold,
     Text {
         text: String,
     },
@@ -62,8 +63,16 @@ impl MockLlmServer {
                         let review_text = Arc::clone(&review_text);
                         let captured = Arc::clone(&captured);
                         let captured_paths = Arc::clone(&captured_paths);
+                        let worker_flag = Arc::clone(&flag);
                         thread::spawn(move || {
-                            serve_http(stream, &queue, &review_text, &captured, &captured_paths)
+                            serve_http(
+                                stream,
+                                &queue,
+                                &review_text,
+                                &captured,
+                                &captured_paths,
+                                worker_flag,
+                            )
                         });
                     }
                     Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
@@ -110,6 +119,7 @@ fn serve_http(
     review_text: &str,
     captured: &Mutex<Vec<String>>,
     captured_paths: &Mutex<Vec<String>>,
+    shutdown: Arc<AtomicBool>,
 ) {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
@@ -191,6 +201,11 @@ fn serve_http(
         });
     let is_responses = request_target.ends_with("/responses");
     match reply {
+        MockTurnReply::Hold => {
+            while !shutdown.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
         MockTurnReply::Text { text } if is_responses => {
             let event1 = json!({
                 "type": "response.output_text.delta",
@@ -489,6 +504,62 @@ impl AcpClient {
         }
     }
 
+    async fn begin_call(&mut self, method: &str, params: Value) -> u64 {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.send_raw(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        }))
+        .await;
+        id
+    }
+
+    async fn notify(&mut self, method: &str, params: Value) {
+        self.send_raw(&json!({
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params,
+        }))
+        .await;
+    }
+
+    async fn wait_response<F>(&mut self, id: u64, window: Duration, mut on_server_req: F) -> Value
+    where
+        F: FnMut(&str, &Value) -> Value,
+    {
+        let deadline = tokio::time::Instant::now() + window;
+        loop {
+            let remaining = deadline
+                .checked_duration_since(tokio::time::Instant::now())
+                .expect("timed out waiting for ACP response");
+            let line = tokio::time::timeout(remaining, self.lines.next_line())
+                .await
+                .expect("timed out waiting for ACP output")
+                .unwrap()
+                .expect("unexpected EOF on ACP stdout");
+            let msg: Value = serde_json::from_str(&line).unwrap();
+            if msg.get("id").and_then(Value::as_u64) == Some(id) && msg.get("method").is_none() {
+                return msg;
+            }
+            if let Some(req_method) = msg.get("method").and_then(Value::as_str)
+                && let Some(req_id) = msg.get("id")
+            {
+                let result = on_server_req(req_method, &msg["params"]);
+                self.send_raw(&json!({
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": result,
+                }))
+                .await;
+            } else if msg.get("method").is_some() {
+                self.notifications.push(msg);
+            }
+        }
+    }
+
     async fn collect_notifications(&mut self, window: Duration) {
         let deadline = tokio::time::Instant::now() + window;
         while let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) {
@@ -512,6 +583,261 @@ impl AcpClient {
             }
         }
     }
+}
+
+async fn wait_for_mock_requests(server: &MockLlmServer, count: usize) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if server.captured_requests().len() >= count {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "timed out waiting for {count} mock provider requests: {:?}",
+            server.captured_requests()
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+async fn query_strings(db_path: &std::path::Path, sql: &str) -> Vec<String> {
+    let raw = turso::Builder::new_local(db_path.to_str().unwrap())
+        .build()
+        .await
+        .unwrap()
+        .connect()
+        .unwrap();
+    let mut rows = raw.query(sql, ()).await.unwrap();
+    let mut values = Vec::new();
+    while let Some(row) = rows.next().await.unwrap() {
+        values.push(row.get::<String>(0).unwrap());
+    }
+    values
+}
+
+async fn wait_for_background_completion(db_path: &std::path::Path) -> Vec<String> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let states = query_strings(
+            db_path,
+            "SELECT state FROM background_task WHERE command LIKE '%cascade-followup%'",
+        )
+        .await;
+        if states.iter().any(|state| state == "completed") {
+            return states;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "background bash did not complete after cancellation: {states:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
+    let fixture = CoreFixture::new(&format!("cascade-{kind}"));
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: format!("{kind}-call"),
+                name: kind.to_owned(),
+                args: tool_args,
+            },
+            MockTurnReply::Hold,
+            MockTurnReply::ToolCall {
+                call_id: format!("{kind}-followup"),
+                name: "bash".to_owned(),
+                args: json!({
+                    "command": "echo cascade-followup",
+                    "disposition": "background",
+                    "description": "cascade followup"
+                }),
+            },
+            MockTurnReply::Text {
+                text: "followup turn completed".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "");
+    fixture.configure_model_async("mock/m1").await;
+    lh_core::ensure_state_tree(&fixture.root).unwrap();
+    let project = lh_core::bootstrap::open_project_database(&fixture.root);
+    let user = lh_core::bootstrap::open_user_database(&fixture.home);
+    let mut writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
+        .await
+        .unwrap();
+    writer
+        .set(
+            "approval.mode",
+            "yolo",
+            lh_core::WriteScope::Project,
+            lh_core::TimestampMs(4),
+        )
+        .await
+        .unwrap();
+
+    let mut client = AcpClient::spawn(&fixture).await;
+    let init = client
+        .call(
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(init["result"]["protocolVersion"], 1);
+    let created = client
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
+    let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
+
+    let prompt_id = client
+        .begin_call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": format!("start {kind} cascade fixture") }]
+            }),
+        )
+        .await;
+    wait_for_mock_requests(&server, 2).await;
+    let started = tokio::time::Instant::now();
+    client
+        .notify("session/cancel", json!({ "sessionId": session_id }))
+        .await;
+    let prompt_resp = client
+        .wait_response(prompt_id, Duration::from_secs(5), |method, _| {
+            if method == "session/request_permission" {
+                return json!({ "outcome": { "outcome": "selected", "optionId": "allow_once" } });
+            }
+            json!({})
+        })
+        .await;
+    let elapsed = started.elapsed();
+    assert_eq!(
+        prompt_resp["result"]["stopReason"], "cancelled",
+        "prompt response after cancel: {prompt_resp}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "cancelled prompt took {elapsed:?}"
+    );
+
+    let session_db_path =
+        lh_core::sessions_directory(&fixture.root).join(format!("{session_id}.db"));
+    match kind {
+        "subagent" => {
+            let states = query_strings(&session_db_path, "SELECT state FROM child_run").await;
+            assert!(
+                !states.is_empty() && states.iter().all(|state| state == "interrupted"),
+                "subagent child rows are interrupted without running rows: {states:?}"
+            );
+        }
+        "dynamic_workflow" => {
+            let workflow_states =
+                query_strings(&session_db_path, "SELECT state FROM workflow_run").await;
+            assert!(
+                !workflow_states.is_empty()
+                    && workflow_states.iter().all(|state| state == "interrupted"),
+                "workflow rows are interrupted without running rows: {workflow_states:?}"
+            );
+            let child_states = query_strings(&session_db_path, "SELECT state FROM child_run").await;
+            assert!(
+                !child_states.is_empty() && child_states.iter().all(|state| state == "interrupted"),
+                "workflow child rows are interrupted without running rows: {child_states:?}"
+            );
+        }
+        "research" => {
+            let research_dir = fixture.root.join(".agents/research");
+            let databases: Vec<PathBuf> = fs::read_dir(&research_dir)
+                .unwrap()
+                .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                .filter(|path| path.extension().is_some_and(|extension| extension == "db"))
+                .collect();
+            assert_eq!(databases.len(), 1, "research databases: {databases:?}");
+            let states = query_strings(&databases[0], "SELECT state FROM research_run").await;
+            assert!(
+                !states.is_empty() && states.iter().all(|state| state == "interrupted"),
+                "research rows are interrupted without running rows: {states:?}"
+            );
+        }
+        _ => unreachable!(),
+    }
+
+    let followup_id = client
+        .begin_call(
+            "session/prompt",
+            json!({
+                "sessionId": session_id,
+                "prompt": [{ "type": "text", "text": "run the followup background command" }]
+            }),
+        )
+        .await;
+    let followup_resp = client
+        .wait_response(followup_id, Duration::from_secs(15), |method, _| {
+            if method == "session/request_permission" {
+                return json!({ "outcome": { "outcome": "selected", "optionId": "allow_once" } });
+            }
+            json!({})
+        })
+        .await;
+    assert_eq!(
+        followup_resp["result"]["stopReason"], "end_turn",
+        "followup response: {followup_resp}"
+    );
+    let states = wait_for_background_completion(&session_db_path).await;
+    assert!(
+        states.iter().all(|state| state == "completed"),
+        "followup background states: {states:?}"
+    );
+    let _ = client.child.kill().await;
+}
+
+#[tokio::test]
+async fn acp_cascade_cancel_subagent() {
+    run_cascade_cancel_fixture(
+        "subagent",
+        json!({
+            "agent": "explore",
+            "task": "hold subagent child open",
+            "description": "cascade subagent"
+        }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn acp_cascade_cancel_dynamic_workflow() {
+    run_cascade_cancel_fixture(
+        "dynamic_workflow",
+        json!({
+            "name": "cascade-flow",
+            "script": "local r = agent{agent = 'explore', prompt = 'hold workflow child open', label = 'workflow child'}; return { summary = r }"
+        }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn acp_cascade_cancel_research() {
+    run_cascade_cancel_fixture(
+        "research",
+        json!({
+            "action": "run",
+            "question": "hold research provider open",
+            "depth": "quick",
+            "search_tools": [],
+            "fetch_tools": []
+        }),
+    )
+    .await;
 }
 
 #[test]

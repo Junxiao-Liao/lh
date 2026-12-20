@@ -112,11 +112,14 @@ impl WriteTool {
             path: resolved.clone(),
             location: self.file_access.location(),
         });
-        if let Decision::Denied { reason } = context
-            .approval
-            .authorize(&action, context.call_entry, context.now)
-            .await
-        {
+        let decision = tokio::select! {
+            biased;
+            _ = context.cancel.cancelled() => {
+                return crate::tools::interrupted_tool_result(call, self.file_access.location());
+            }
+            decision = context.approval.authorize(&action, context.call_entry, context.now) => decision,
+        };
+        if let Decision::Denied { reason } = decision {
             return file_write_rejected(call, display, reason);
         }
         let existing = match self.load(&resolved).await {

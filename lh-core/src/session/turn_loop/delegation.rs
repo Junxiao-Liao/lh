@@ -91,6 +91,7 @@ pub(super) async fn run_workflow(
         database: engine.database.clone(),
         events: Arc::clone(&engine.events),
         interrupt: engine.interrupt_signal.flag(),
+        cancel: engine.interrupt_signal.token().child_token(),
         now,
     })
     .await
@@ -159,6 +160,7 @@ pub(super) async fn run_research(
         events: Arc::clone(&engine.events),
         usage_recorder: Some(usage_recorder),
         interrupt: engine.interrupt_signal.flag(),
+        cancel: engine.interrupt_signal.token(),
         now,
     })
     .await

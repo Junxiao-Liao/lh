@@ -1,4 +1,5 @@
 use rust_i18n::t;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     configuration::Configuration,
@@ -21,6 +22,7 @@ pub enum SpawnFailure {
     Unconfigured { agent: String },
     ModelUnavailable { model: String },
     Denied { reason: String },
+    Interrupted,
 }
 
 impl std::fmt::Display for SpawnFailure {
@@ -34,6 +36,7 @@ impl std::fmt::Display for SpawnFailure {
                 t!(MODEL_UNAVAILABLE, model = model.as_str()).to_string()
             }
             Self::Denied { reason } => reason.clone(),
+            Self::Interrupted => "interrupted".to_owned(),
         };
         formatter.write_str(&text)
     }
@@ -41,6 +44,7 @@ impl std::fmt::Display for SpawnFailure {
 
 pub struct SpawnApprover<'a> {
     pub approver: Approver<'a>,
+    pub cancel: CancellationToken,
     pub call_entry: EntryOrdinal,
     pub now: TimestampMs,
 }
@@ -111,11 +115,12 @@ impl SpawnApprover<'_> {
     }
 
     async fn authorize_action(&self, action: &Action) -> Result<(), SpawnFailure> {
-        match self
-            .approver
-            .authorize(action, self.call_entry, self.now)
-            .await
-        {
+        let decision = tokio::select! {
+            biased;
+            _ = self.cancel.cancelled() => return Err(SpawnFailure::Interrupted),
+            decision = self.approver.authorize(action, self.call_entry, self.now) => decision,
+        };
+        match decision {
             Decision::Allowed { .. } => Ok(()),
             Decision::Denied { reason } => Err(SpawnFailure::Denied { reason }),
         }

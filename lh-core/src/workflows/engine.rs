@@ -1,6 +1,10 @@
-use std::sync::{Arc, atomic::AtomicBool};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 use serde_json::Value as Json;
+use tokio_util::sync::CancellationToken;
 
 use crate::{
     agents::{ChildSpawner, SpawnApprover},
@@ -37,6 +41,7 @@ pub struct WorkflowRun<'a> {
     pub database: SessionDatabase,
     pub events: Arc<dyn EventSink>,
     pub interrupt: Arc<AtomicBool>,
+    pub cancel: CancellationToken,
     pub now: TimestampMs,
 }
 
@@ -115,6 +120,7 @@ pub async fn run(request: WorkflowRun<'_>) -> Result<WorkflowOutcome, WorkflowsE
         providers: request.providers.clone(),
         events: Arc::clone(&request.events),
         interrupt: Arc::clone(&request.interrupt),
+        cancel: request.cancel.clone(),
         budget_tokens,
         inner: std::sync::Mutex::new(RunInner {
             replay_valid: !replay.is_empty(),
@@ -127,6 +133,7 @@ pub async fn run(request: WorkflowRun<'_>) -> Result<WorkflowOutcome, WorkflowsE
     });
     let executed = execute(&request, &state, &script, &arguments).await;
     if executed.is_err() {
+        state.cancel.cancel();
         let children = state.lock().children.clone();
         for child_id in children {
             request.spawner.interrupt_child(&child_id);
@@ -135,6 +142,9 @@ pub async fn run(request: WorkflowRun<'_>) -> Result<WorkflowOutcome, WorkflowsE
     let (run_state, result) = match executed {
         Ok(result) => (WorkflowRunState::Completed, Some(result)),
         Err(WorkflowsError::Interrupted) => (WorkflowRunState::Interrupted, None),
+        Err(_) if request.interrupt.load(Ordering::Relaxed) => {
+            (WorkflowRunState::Interrupted, None)
+        }
         Err(error) => (WorkflowRunState::Failed, Some(error.to_string())),
     };
     let _ = store
@@ -193,6 +203,7 @@ async fn execute(
     })?;
     let approver = SpawnApprover {
         approver: request.approver,
+        cancel: request.cancel.clone(),
         call_entry: request.call_entry,
         now: request.now,
     };

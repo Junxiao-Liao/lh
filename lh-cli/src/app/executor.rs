@@ -62,6 +62,7 @@ pub async fn execute_one(
             if let Some(bridge) = handles.bridges.get(&session) {
                 bridge.interrupt();
             }
+            super::overlay_prompt::prune_closed_interactions(state);
         }
         Effect::OpenSession { id } => {
             if !handles.bridges.contains_key(&id) {
@@ -733,6 +734,7 @@ pub async fn execute_one(
             let Some(bridge) = handles.bridges.get(&session) else {
                 return;
             };
+            begin_slash_run(state, &session, bridge);
             let runner = std::sync::Arc::clone(bridge.runner());
             let tx = handles.engine_tx.clone();
             tokio::spawn(async move {
@@ -777,6 +779,7 @@ pub async fn execute_one(
             let Some(bridge) = handles.bridges.get(&session) else {
                 return;
             };
+            begin_slash_run(state, &session, bridge);
             let runner = std::sync::Arc::clone(bridge.runner());
             let tx = handles.engine_tx.clone();
             let trust_store = handles.project_trust().clone();
@@ -874,6 +877,7 @@ pub async fn execute_one(
             let Some(bridge) = handles.bridges.get(&session) else {
                 return;
             };
+            begin_slash_run(state, &session, bridge);
             let runner = std::sync::Arc::clone(bridge.runner());
             let tx = handles.engine_tx.clone();
             tokio::spawn(async move {
@@ -939,6 +943,20 @@ pub async fn execute_one(
         Effect::Quit => {
             state.running = false;
         }
+    }
+}
+
+fn begin_slash_run(state: &mut AppState, session: &str, bridge: &crate::engine::SessionBridge) {
+    if !bridge.is_turn_running()
+        && state
+            .sessions
+            .get(session)
+            .is_some_and(|session_state| session_state.active_slash_runs == 0)
+    {
+        bridge.reset_interrupt();
+    }
+    if let Some(session_state) = state.sessions.get_mut(session) {
+        session_state.active_slash_runs += 1;
     }
 }
 
