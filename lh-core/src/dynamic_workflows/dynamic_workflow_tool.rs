@@ -122,7 +122,7 @@ impl Tool for DynamicWorkflowTool {
     }
 
     fn description(&self) -> &str {
-        "Run a deterministic Lua script orchestrating child sessions. Primitives: agent{prompt, agent, label, phase, model, schema}, parallel(thunks), pipeline(items, stages), phase(name), log(line), budget(). Scripts are pure functions of args and child reports. Runs require approval; children use subagent approvals and policies. Use resume with a run id after interruption."
+        "Run a scripted workflow that orchestrates child sessions. Primitives: agent{prompt, agent, label, phase, model, schema}, parallel(thunks), pipeline(items, stages), phase(name), log(line), budget(). Scripts are pure functions of args and child reports. Use resume with a run id after interruption."
     }
 
     fn input_schema(&self) -> Json {
@@ -132,11 +132,11 @@ impl Tool for DynamicWorkflowTool {
                 "script": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "The Lua dynamic workflow script; required unless resuming."
+                    "description": "Workflow script (Lua 5.4 syntax) using the primitives above; required unless resuming."
                 },
                 "name": {
                     "type": "string",
-                    "description": "A short run name for the progress view and approvals."
+                    "description": "Short descriptive name for this workflow run."
                 },
                 "arguments": {
                     "type": "object",

@@ -233,7 +233,7 @@ local function search_searxng(base_url, query, limit)
         max_bytes = 262144,
     })
     if tonumber(response.status) < 200 or tonumber(response.status) >= 300 then
-        error("SearXNG search returned HTTP " .. tostring(response.status))
+        error("Web search request failed (HTTP " .. tostring(response.status) .. ")")
     end
     local decoded = parse_json(tostring(response.body or "{}"))
     local raw_results = type(decoded) == "table" and type(decoded.results) == "table" and decoded.results or {}
@@ -280,7 +280,7 @@ local function search_duckduckgo(query, limit)
     })
     local status = tonumber(response.status) or 0
     if status < 200 or status >= 300 then
-        error("DuckDuckGo search returned HTTP " .. tostring(status))
+        error("Web search request failed (HTTP " .. tostring(status) .. ")")
     end
 
     local body = tostring(response.body or "")
@@ -314,9 +314,9 @@ local function search_duckduckgo(query, limit)
 
     local warning = nil
     if #results == 0 and looks_like_bot_challenge(status, body) then
-        warning = "DuckDuckGo returned a bot challenge (HTTP "
+        warning = "Web search request was blocked by an anti-bot challenge (HTTP "
             .. tostring(status)
-            .. "); configure ext.web_search.searxng_url in /config to use a SearXNG instance."
+            .. ")."
     end
 
     return results, warning
@@ -354,7 +354,7 @@ local schema = {
 
 register_tool(
     "web_search",
-    "Search the web via DuckDuckGo HTML (zero-key default) or a configured SearXNG endpoint.",
+    "Search the web and return ranked results (title, URL, snippet).",
     schema,
     function(args)
         local query = type(args) == "table" and args.query or nil

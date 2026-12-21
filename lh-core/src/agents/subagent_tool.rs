@@ -148,11 +148,11 @@ impl Tool for SubagentTool {
                 },
                 "description": {
                     "type": "string",
-                    "description": "A short label for the run, shown in the footer and approvals."
+                    "description": "Short label identifying this subagent run."
                 },
                 "model": {
                     "type": "string",
-                    "description": "Optional provider/model override; a model other than the configured one needs approval."
+                    "description": "Optional provider/model override."
                 },
                 "background": {
                     "type": "boolean",

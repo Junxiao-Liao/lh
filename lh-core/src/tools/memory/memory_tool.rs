@@ -31,6 +31,7 @@ pub struct MemoryTool {
     memory: ProjectMemory,
     workspace_root: PathBuf,
     session_id: String,
+    read_only: bool,
 }
 
 impl MemoryTool {
@@ -39,6 +40,16 @@ impl MemoryTool {
             memory,
             workspace_root: workspace_root.to_path_buf(),
             session_id: session_id.to_owned(),
+            read_only: false,
+        }
+    }
+
+    pub fn read_only(memory: ProjectMemory, workspace_root: &Path, session_id: &str) -> Self {
+        Self {
+            memory,
+            workspace_root: workspace_root.to_path_buf(),
+            session_id: session_id.to_owned(),
+            read_only: true,
         }
     }
 }
@@ -50,10 +61,28 @@ impl Tool for MemoryTool {
     }
 
     fn description(&self) -> &str {
-        "Maintain durable project memory in .agents/memory/ for this project only. Actions: remember, update, forget, search, read. Record why knowledge matters, not procedures, code structure or task progress; never store secrets, personal data or cross-project preferences. Verify changeable facts and update duplicates instead of appending. Writes are reviewed. Load bodies with read."
+        if self.read_only {
+            "Read durable memory for this project. Actions: search, read. Search returns index lines; read loads one full entry."
+        } else {
+            "Maintain durable memory for this project. Actions: remember, update, forget, search, read. Record why knowledge matters, not procedures, code structure or task progress; never store secrets, personal data or cross-project preferences. Verify changeable facts and update duplicates instead of appending. Load full entries with read."
+        }
     }
 
     fn input_schema(&self) -> serde_json::Value {
+        if self.read_only {
+            return serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "enum": ["search", "read"], "description": "search returns index lines, read loads one body." },
+                    "path": { "type": "string", "description": "Exact memory entry path for read." },
+                    "query": { "type": "string", "description": "Text to search in memory entries." },
+                    "offset": { "type": "number", "description": "Line offset for continuing a long entry body." },
+                    "limit": { "type": "number", "description": "Maximum body lines to read." }
+                },
+                "required": ["action"],
+                "additionalProperties": false
+            });
+        }
         serde_json::json!({
             "type": "object",
             "properties": {
@@ -80,6 +109,18 @@ impl Tool for MemoryTool {
                 return memory_result::rejected(call, call.arguments.clone(), error.message());
             }
         };
+        if self.read_only
+            && matches!(
+                action,
+                MemoryAction::Remember(_) | MemoryAction::Update { .. } | MemoryAction::Forget { .. }
+            )
+        {
+            return memory_result::rejected(
+                call,
+                call.arguments.clone(),
+                "memory is read-only in this session".to_owned(),
+            );
+        }
         match action {
             MemoryAction::Remember(draft) => self.remember(call, context, draft).await,
             MemoryAction::Update { path, changes } => {

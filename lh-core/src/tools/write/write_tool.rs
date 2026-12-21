@@ -58,8 +58,7 @@ impl Tool for WriteTool {
 
     fn description(&self) -> &str {
         "Create a file or replace it whole with content. Replacing an existing file requires \
-         having read the whole file at its current revision; use edit for targeted changes. \
-         Every write passes approval."
+         having read the whole file at its current revision; use edit for targeted changes."
     }
 
     fn input_schema(&self) -> serde_json::Value {

@@ -6,7 +6,7 @@ use super::{
     types::{PassageRecord, SourceRecord, SourceStatus},
 };
 
-pub const ATTRIBUTION_NOTE: &str = "Citation verification checks that each claim resolves to an offline retained passage and is entailed by that passage; attribution validity does not establish independent factual truth.";
+pub const ATTRIBUTION_NOTE: &str = "Citation verification checks that each claim resolves to a stored retained passage and is entailed by that passage; attribution validity does not establish independent factual truth.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingAttributionCheck {
@@ -96,7 +96,7 @@ pub fn check_structure(
                     cited_passages: cited_ids,
                     verdict: CitationVerdictKind::FailedSource,
                     rationale: format!(
-                        "cited source(s) failed or offline passage unavailable: {}",
+                        "cited source(s) failed or stored passage unavailable: {}",
                         failed_sources.join(", ")
                     ),
                 });
@@ -109,7 +109,7 @@ pub fn check_structure(
                     cited_passages: cited_ids,
                     verdict: CitationVerdictKind::UnsupportedAttribution,
                     rationale: format!(
-                        "passage exists offline, but supplied quote does not appear in: {}",
+                        "passage is stored, but supplied quote does not appear in: {}",
                         bad_quotes.join(", ")
                     ),
                 });

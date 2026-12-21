@@ -107,7 +107,7 @@ pub async fn verify_report(
                             CitationVerdictKind::Supported => {
                                 "supported by retained passage".to_owned()
                             }
-                            _ => "passage exists offline, but does not support claim".to_owned(),
+                            _ => "passage is stored, but does not support claim".to_owned(),
                         }
                     } else {
                         rationale.clone()

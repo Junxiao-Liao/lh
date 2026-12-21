@@ -33,8 +33,8 @@ pub(super) fn description(mode: EditMode) -> &'static str {
         }
         EditMode::Lazy => {
             "Edit files by lazy skeleton: files[].skeleton is the new file with unchanged \
-             regions elided as '... existing code ...' lines; a fast apply model merges it \
-             into the whole file. Read the whole file first."
+             regions elided as '... existing code ...' lines; the harness merges it into \
+             the whole file. Read the whole file first."
         }
     }
 }

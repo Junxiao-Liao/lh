@@ -93,6 +93,9 @@ pub async fn build_from_entries(
     let mut system = Vec::new();
     if let Some(prompt) = sections.agent_prompt {
         system.push(prompt.to_owned());
+        if !sections.memory.is_empty() {
+            system.push(render_memory_section(sections.memory));
+        }
     } else {
         system.extend_from_slice(sections.extra_system_sections);
         if let Some(skills) = sections.skills {

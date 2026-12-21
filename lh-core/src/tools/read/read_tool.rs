@@ -67,8 +67,7 @@ impl Tool for ReadTool {
     fn description(&self) -> &str {
         "Read a workspace file: a bounded line range of its body with the served range, \
          revision and continuation recorded. offset is a 1-indexed line, limit a line count. \
-         Images are served to vision models; binary files return a record. Reads inside the \
-         workspace run without a prompt; outside paths need a grant."
+         Images are served to vision models; binary files return a record."
     }
 
     fn input_schema(&self) -> serde_json::Value {

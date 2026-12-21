@@ -118,7 +118,7 @@ pub fn render_markdown(context: &ReportRenderContext<'_>) -> String {
         for (passage_id, record) in cited_order {
             let title = record.title.as_deref().unwrap_or("Untitled");
             out.push_str(&format!(
-                "- [{passage_id}] {title} — {} ({}, offline: `{}`)\n",
+                "- [{passage_id}] {title} — {} ({}, passage: `{}`)\n",
                 record.canonical_locator, record.excerpt_span, record.file_rel_path
             ));
         }

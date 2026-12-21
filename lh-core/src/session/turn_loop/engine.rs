@@ -19,8 +19,8 @@ use crate::{
     session_plan::{PlanWriter, SessionPlan},
     store::SessionDatabase,
     tools::{
-        Answerer, ApprovalGate, OutputFiles, OutputRecorder, PathWriteLocks, ProjectGrantStore,
-        QuestionAsker, Reviewer, ToolPolicy, ToolRegistry, tasks::TaskRegistry,
+        Answerer, ApprovalGate, MemoryTool, OutputFiles, OutputRecorder, PathWriteLocks,
+        ProjectGrantStore, QuestionAsker, Reviewer, ToolPolicy, ToolRegistry, tasks::TaskRegistry,
     },
 };
 
@@ -256,7 +256,13 @@ impl SessionEngine {
         let plan_writer: Arc<dyn PlanWriter> =
             Arc::new(PlanUpdates::new(plan.clone(), Arc::clone(&events)));
         let memory = ProjectMemory::new(&workspace_root);
-        if child.is_none() {
+        if child.is_some() {
+            tools.register(Arc::new(MemoryTool::read_only(
+                memory.clone(),
+                &workspace_root,
+                &session_id,
+            )));
+        } else {
             register_primary_tools(
                 &mut tools,
                 &workspace_root,

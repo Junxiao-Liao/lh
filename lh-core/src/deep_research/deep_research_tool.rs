@@ -223,7 +223,7 @@ impl Tool for DeepResearchTool {
     }
 
     fn description(&self) -> &str {
-        "Run, resume, list, or inspect offline evidence from a standalone deep research run. Supports depth presets, parent context, token budget, search/fetch extension tools, workspace reads, and claim-to-passage citation verification."
+        "Run, resume, list, or inspect saved evidence from a deep research run. Gathers evidence across web search/fetch and workspace reads, stores cited passages, and verifies claims against retained passages."
     }
 
     fn input_schema(&self) -> Json {
@@ -265,12 +265,12 @@ impl Tool for DeepResearchTool {
                 "search_tools": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "Optional ordered list of registered search tool names."
+                    "description": "Optional ordered list of tool names to restrict search to."
                 },
                 "fetch_tools": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "Optional ordered list of registered fetch tool names."
+                    "description": "Optional ordered list of tool names to restrict fetch to."
                 },
                 "run_id": {
                     "type": "string",
@@ -278,7 +278,7 @@ impl Tool for DeepResearchTool {
                 },
                 "passage_id": {
                     "type": "string",
-                    "description": "Passage id (p-<8-32 lowercase hex>) for offline read_passage."
+                    "description": "Passage id (p-<8-32 lowercase hex>) to inspect from a run's saved evidence."
                 }
             },
             "additionalProperties": false,
