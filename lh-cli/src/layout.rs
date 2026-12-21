@@ -9,7 +9,6 @@ pub const MAX_FOOTER_LINES: u16 = 4;
 pub struct Layout {
     pub header: Rect,
     pub header_rule: Option<Rect>,
-    pub tabs: Option<Rect>,
     pub transcript: Rect,
     pub dock: Option<Rect>,
     pub toast: Option<Rect>,
@@ -25,7 +24,6 @@ pub fn compute(
     width: u16,
     height: u16,
     composer_lines: u16,
-    tab_count: usize,
     task_count: usize,
     footer_focused: bool,
     has_toast: bool,
@@ -33,7 +31,6 @@ pub fn compute(
 ) -> Layout {
     let header_h = if height >= 3 { 1 } else { 0 };
     let header_rule_h = u16::from(height >= 9 && header_h > 0);
-    let tab_h = if tab_count > 1 && height >= 7 { 2 } else { 0 };
     let status_h = if height >= 2 { 1 } else { 0 };
     let show_rules = height >= 9;
     let suppress_composer_top_rule = dock_lines > 0 && !has_toast;
@@ -50,11 +47,11 @@ pub fn compute(
         0
     };
     let footer_h =
-        raw_footer.min(height.saturating_sub(header_h + header_rule_h + tab_h + status_h + 2));
+        raw_footer.min(height.saturating_sub(header_h + header_rule_h + status_h + 2));
 
     let max_composer = height
         .saturating_sub(
-            header_h + header_rule_h + tab_h + status_h + rules_h + toast_h + footer_h + 1,
+            header_h + header_rule_h + status_h + rules_h + toast_h + footer_h + 1,
         )
         .min(MAX_COMPOSER_LINES);
     let composer_h = if max_composer == 0 {
@@ -64,13 +61,12 @@ pub fn compute(
     };
 
     let max_dock = height.saturating_sub(
-        header_h + header_rule_h + tab_h + status_h + rules_h + toast_h + footer_h + composer_h + 2,
+        header_h + header_rule_h + status_h + rules_h + toast_h + footer_h + composer_h + 2,
     );
     let dock_h = dock_lines.min(max_dock);
 
     let used = header_h
         + header_rule_h
-        + tab_h
         + dock_h
         + toast_h
         + rules_h
@@ -86,14 +82,6 @@ pub fn compute(
     let header_rule = if header_rule_h > 0 {
         let rect = Rect::new(0, y, width, 1);
         y += 1;
-        Some(rect)
-    } else {
-        None
-    };
-
-    let tabs = if tab_h > 0 {
-        let rect = Rect::new(0, y, width, tab_h);
-        y += tab_h;
         Some(rect)
     } else {
         None
@@ -149,7 +137,6 @@ pub fn compute(
     Layout {
         header,
         header_rule,
-        tabs,
         transcript,
         dock,
         toast,

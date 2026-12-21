@@ -44,7 +44,7 @@ pub fn draw_session_picker_screen(
     frame: &mut Frame,
     area: Rect,
     picker: &SessionPicker,
-    tabs: &crate::sessions::Tabs,
+    active_id: &str,
     theme: &Theme,
     hit_map: &mut HitMap,
     dragging: bool,
@@ -95,7 +95,7 @@ pub fn draw_session_picker_screen(
         frame,
         Rect::new(body.x, list_y, body.width, list_height),
         picker,
-        tabs,
+        active_id,
         theme,
         hit_map,
         dragging,
@@ -182,7 +182,7 @@ fn draw_session_list(
     frame: &mut Frame,
     area: Rect,
     picker: &SessionPicker,
-    tabs: &crate::sessions::Tabs,
+    active_id: &str,
     theme: &Theme,
     hit_map: &mut HitMap,
     dragging: bool,
@@ -256,10 +256,7 @@ fn draw_session_list(
     for (position, (listing_index, _)) in visible.iter().enumerate() {
         let focused = position == picker.selection.selected_position();
         let listing = &picker.listings[*listing_index];
-        let open = tabs
-            .entries()
-            .iter()
-            .any(|entry| entry.id == listing.id.as_str());
+        let open = active_id == listing.id.as_str();
         lines.push(session_row(listing, open, focused, width, theme));
         hits.push(ViewportHit {
             line: position,

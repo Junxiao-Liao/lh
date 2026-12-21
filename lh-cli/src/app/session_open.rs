@@ -142,7 +142,7 @@ pub async fn finish_session_open(
         }
         Err(error) => match after {
             PendingSessionAction::OpenHistory => {
-                spawn_open_read_only(handles, id, Some(error));
+                spawn_open_read_only(handles, id, Some(error), false, 0);
             }
             PendingSessionAction::SideRequest { .. } => {
                 let _ = handles.engine_tx.send(EngineMessage::BtwFinished {
@@ -215,17 +215,28 @@ pub async fn open_loaded_session(id: String, state: &mut AppState, handles: &Han
         session_state.tasks = tasks.unwrap_or_default();
         session_state.children = children;
     }
+    session_state.read_only = false;
+    if !title.is_empty() {
+        session_state.title = title;
+    }
     populate_transcript(
         &mut session_state.transcript,
         branch.blocks,
         branch.rewound_to_start,
         plan,
     );
-    state.tabs.open(&id, &title);
+    state.collapse_view_chain(&id);
+    state.active_id = id;
     state.clear_overlays();
 }
 
-pub fn spawn_open_read_only(handles: &Handles, id: String, fallback_error: Option<String>) {
+pub fn spawn_open_read_only(
+    handles: &Handles,
+    id: String,
+    fallback_error: Option<String>,
+    as_child_view: bool,
+    generation: u64,
+) {
     let workspace_root = handles.workspace_root().to_path_buf();
     let default_model = handles.default_model.clone();
     let tx = handles.engine_tx.clone();
@@ -237,6 +248,8 @@ pub fn spawn_open_read_only(handles: &Handles, id: String, fallback_error: Optio
                     blocks: branch.blocks,
                     rewound_to_start: branch.rewound_to_start,
                     model,
+                    as_child_view,
+                    generation,
                 });
             }
             Err(error) => {

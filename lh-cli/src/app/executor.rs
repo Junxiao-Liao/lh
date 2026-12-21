@@ -55,17 +55,47 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             super::overlay_prompt::prune_closed_interactions(state);
         }
         Effect::OpenSession { id } => {
+            let root = state.root_session_id().to_owned();
+            if root != id {
+                if state.switching_busy() {
+                    state.set_toast(
+                        rust_i18n::t!("app.session_switch_busy"),
+                        ToastKind::Warning,
+                    );
+                    return;
+                }
+                if let Some(bridge) = handles.bridges.remove(&root) {
+                    tokio::spawn(async move {
+                        bridge.close().await;
+                    });
+                }
+                state.collapse_view_chain(&id);
+            }
             if !handles.bridges.contains_key(&id) {
                 if let Err(error) =
                     spawn_session_open(&id, PendingSessionAction::OpenHistory, handles)
                 {
-                    spawn_open_read_only(handles, id, Some(error));
+                    spawn_open_read_only(handles, id, Some(error), false, 0);
                 }
                 return;
             }
             open_loaded_session(id, state, handles).await;
         }
         Effect::NewSession => {
+            if state.switching_busy() {
+                state.set_toast(
+                    rust_i18n::t!("app.session_switch_busy"),
+                    ToastKind::Warning,
+                );
+                return;
+            }
+            let root = state.root_session_id().to_owned();
+            if let Some(bridge) = handles.bridges.remove(&root) {
+                tokio::spawn(async move {
+                    bridge.close().await;
+                });
+            }
+            state.collapse_view_chain("");
             let id = format!("s-{}", now_ms().0);
             let model = handles
                 .default_model
@@ -74,22 +104,8 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             state
                 .sessions
                 .insert(id.clone(), SessionState::new(&id, &model));
-            state.tabs.open(&id, "");
+            state.active_id = id;
             state.clear_overlays();
-        }
-        Effect::CloseSession { id } => {
-            if let Some(bridge) = handles.bridges.remove(&id) {
-                tokio::spawn(async move {
-                    bridge.close().await;
-                });
-            }
-            state.sessions.remove(&id);
-            if let Some(index) = state.tabs.entries().iter().position(|entry| entry.id == id) {
-                state.tabs.close(index);
-            }
-            if state.tabs.is_empty() {
-                state.running = false;
-            }
         }
         Effect::WriteConfig { key, value, scope } => {
             let workspace_root = handles.workspace_root().to_path_buf();
@@ -833,23 +849,18 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             });
         }
         Effect::OpenChildSession { id } => {
-            spawn_open_read_only(handles, id, None);
+            let generation = state.child_view_generation;
+            spawn_open_read_only(handles, id, None, true, generation);
         }
         Effect::ReloadExtensions => {
             background::spawn_refresh_skills(handles);
+            let root_id = state.root_session_id().to_owned();
             let active_id = state
-                .tabs
-                .active_id()
-                .filter(|id| {
-                    state
-                        .sessions
-                        .get(*id)
-                        .is_some_and(|session| !session.read_only)
-                })
-                .map(str::to_owned);
-            let had_active_bridge = active_id
-                .as_deref()
-                .is_some_and(|id| handles.bridges.contains_key(id));
+                .sessions
+                .get(&root_id)
+                .filter(|session| !session.read_only)
+                .map(|_| root_id.clone());
+            let had_active_bridge = handles.bridges.contains_key(&root_id);
             match handles.reload_extensions().await {
                 Ok(report) => {
                     state.providers = report.provider_choices;
@@ -868,9 +879,9 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                         ToastKind::Success,
                     );
                     if had_active_bridge
-                        && let Some(id) = active_id
+                        && active_id.is_some()
                         && let Err(error) =
-                            spawn_session_open(&id, PendingSessionAction::Reloaded, handles)
+                            spawn_session_open(&root_id, PendingSessionAction::Reloaded, handles)
                     {
                         state.set_toast(error, ToastKind::Error);
                     }
@@ -926,9 +937,8 @@ fn parse_dynamic_workflow_arguments(text: &str) -> (serde_json::Value, Option<u6
 }
 
 fn active_session_grants(handles: &Handles, state: &AppState) -> Option<lh_core::SessionGrants> {
-    let id = state.tabs.active_id()?;
     handles
         .bridges
-        .get(id)
+        .get(&state.active_id)
         .map(|bridge| bridge.runner().session_grants())
 }

@@ -13,6 +13,8 @@ pub(super) fn apply_session_event(
     event: SessionEvent,
 ) -> Vec<Effect> {
     let mut effects = Vec::new();
+    let active_id = state.active_id.clone();
+    let viewing_child = state.viewing_child();
     let Some(session_state) = state.sessions.get_mut(session) else {
         return effects;
     };
@@ -123,17 +125,37 @@ pub(super) fn apply_session_event(
             session_state.transcript.push_local_system(message);
         }
         SessionEvent::ChildStarted { child } | SessionEvent::ChildUpdated { child } => {
+            let finished_viewing = child.child_id.as_str() == active_id
+                && child.state != lh_core::TaskState::Running
+                && viewing_child;
             upsert_child(&mut session_state.children, child);
             state.footer.clamp(footer_count(session_state));
+            if finished_viewing {
+                effects.push(Effect::OpenChildSession {
+                    id: active_id.clone(),
+                });
+            }
         }
         SessionEvent::ChildCompleted {
             child,
             notification,
         } => {
-            session_state
+            let viewing_completed = child.child_id.as_str() == active_id
+                && viewing_child;
+            match session_state
                 .children
-                .retain(|existing| existing.child_id != child.child_id);
+                .iter_mut()
+                .find(|existing| existing.child_id == child.child_id)
+            {
+                Some(existing) => *existing = child.clone(),
+                None => session_state.children.push(child.clone()),
+            }
             state.footer.clamp(footer_count(session_state));
+            if viewing_completed {
+                effects.push(Effect::OpenChildSession {
+                    id: active_id.clone(),
+                });
+            }
             if !notification.is_empty() {
                 session_state.transcript.push_model_system(notification);
                 effects.push(Effect::EnsureTurn {

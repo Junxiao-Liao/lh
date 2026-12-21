@@ -81,32 +81,26 @@ pub(super) fn execute_command_with_typed(
                 state.set_toast(t!("app.tree_busy"), ToastKind::Warning);
                 return Vec::new();
             }
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let session = state.active_id.clone();
             vec![Effect::LoadTree { session }]
         }
         "fork" => {
-            if state
-                .active_session()
-                .is_some_and(|session| session.running_turn)
-            {
+            if state.switching_busy() {
                 state.set_toast(t!("app.session_copy_busy"), ToastKind::Warning);
                 return Vec::new();
             }
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let session = state.active_id.clone();
             vec![Effect::ForkSession {
                 session,
                 leaf: None,
             }]
         }
         "clone" => {
-            if state
-                .active_session()
-                .is_some_and(|session| session.running_turn)
-            {
+            if state.switching_busy() {
                 state.set_toast(t!("app.session_copy_busy"), ToastKind::Warning);
                 return Vec::new();
             }
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let session = state.active_id.clone();
             vec![Effect::CloneSession { session }]
         }
         "plan" => {
@@ -117,7 +111,7 @@ pub(super) fn execute_command_with_typed(
                 state.set_toast(t!("app.plan_read_only"), ToastKind::Warning);
                 return Vec::new();
             }
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let session = state.active_id.clone();
             vec![Effect::LoadPlan { session }]
         }
         "btw" => {
@@ -125,7 +119,7 @@ pub(super) fn execute_command_with_typed(
                 state.set_toast(t!(crate::btw::EMPTY_QUESTION), ToastKind::Warning);
                 return Vec::new();
             }
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let session = state.active_id.clone();
             let cancel = tokio_util::sync::CancellationToken::new();
             state.push_overlay(Overlay::Btw(Box::new(crate::btw::BtwOverlay::new(
                 args,
@@ -138,15 +132,15 @@ pub(super) fn execute_command_with_typed(
             }]
         }
         "context" => {
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let session = state.active_id.clone();
             vec![Effect::LoadContext { session }]
         }
         "export" => {
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let session = state.active_id.clone();
             vec![Effect::ExportTranscript { session }]
         }
         "compact" => {
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let session = state.active_id.clone();
             let instructions = if args.trim().is_empty() {
                 None
             } else {
@@ -310,7 +304,7 @@ pub(super) fn execute_command_with_typed(
             crate::deep_research::DirectDeepResearchArgs::Resume(raw_id) => {
                 match lh_core::DeepResearchRunId::new(raw_id.clone()) {
                     Ok(run_id) => {
-                        let session = state.tabs.active_id().unwrap_or("").to_owned();
+                        let session = state.active_id.clone();
                         vec![Effect::RunDeepResearch {
                             session,
                             launch: Box::new(lh_core::DeepResearchLaunch {
@@ -336,7 +330,7 @@ pub(super) fn execute_command_with_typed(
                 }
             }
             crate::deep_research::DirectDeepResearchArgs::Launch { depth, question } => {
-                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                let session = state.active_id.clone();
                 let context_brief = state
                     .active_session()
                     .and_then(|s| s.transcript.last_assistant_text())
@@ -382,9 +376,7 @@ fn execute_skill_command(
         state.set_toast(t!(crate::skills::strings::READ_ONLY), ToastKind::Warning);
         return Vec::new();
     }
-    let Some(session) = state.tabs.active_id().map(str::to_owned) else {
-        return Vec::new();
-    };
+    let session = state.active_id.clone();
     vec![Effect::LoadSkill {
         session,
         name: name.to_owned(),

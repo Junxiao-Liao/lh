@@ -19,9 +19,6 @@ pub enum Effect {
         id: String,
     },
     NewSession,
-    CloseSession {
-        id: String,
-    },
     WriteConfig {
         key: String,
         value: String,

@@ -297,6 +297,10 @@ impl Transcript {
         self.scroll_position = ScrollPosition::FollowBottom;
     }
 
+    pub fn following_bottom(&self) -> bool {
+        matches!(self.scroll_position, ScrollPosition::FollowBottom)
+    }
+
     pub fn set_scroll_top(&mut self, top_line: usize, max_top: usize) {
         self.scroll_position = if top_line >= max_top {
             ScrollPosition::FollowBottom

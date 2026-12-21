@@ -14,22 +14,6 @@ pub(super) fn handle_mouse_click(
     is_double: bool,
 ) -> Vec<Effect> {
     match target {
-        HitTarget::Tab(index) => {
-            state.tabs.set_active(index);
-            state.drag_selection = None;
-            state.screen_selection = None;
-            Vec::new()
-        }
-        HitTarget::TabClose(index) => {
-            if state.tabs.len() > 1
-                && let Some(entry) = state.tabs.entries().get(index)
-            {
-                return vec![Effect::CloseSession {
-                    id: entry.id.clone(),
-                }];
-            }
-            Vec::new()
-        }
         HitTarget::Composer => Vec::new(),
         HitTarget::StatusMode => cycle_mode(state),
         HitTarget::StatusModel => execute_command(state, "model", ""),
@@ -61,7 +45,7 @@ pub(super) fn handle_mouse_click(
             Vec::new()
         }
         HitTarget::TaskFooterRow(index) => {
-            let session_id = state.tabs.active_id().unwrap_or("").to_owned();
+            let session_id = state.active_id.clone();
             let count = state.active_session().map(footer_count).unwrap_or(0);
             state.footer.enter(count);
             state.footer.selection = index.min(count.saturating_sub(1));
@@ -79,6 +63,9 @@ pub(super) fn handle_mouse_click(
                         }),
                 }
             });
+            if matches!(effect, Some(Effect::OpenChildSession { .. })) {
+                state.footer.exit();
+            }
             effect.into_iter().collect()
         }
         HitTarget::TasksFooterFocus => {

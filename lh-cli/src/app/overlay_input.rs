@@ -388,7 +388,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 }
                 Key::Char('f') => {
                     if let Some(node) = tree.selected_node() {
-                        let session = state.tabs.active_id().unwrap_or("").to_owned();
+                        let session = state.active_id.clone();
                         return vec![Effect::ForkSession {
                             session,
                             leaf: Some(node.ordinal),
@@ -397,7 +397,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 }
                 Key::Enter => {
                     if let Some(node) = tree.selected_node() {
-                        let session = state.tabs.active_id().unwrap_or("").to_owned();
+                        let session = state.active_id.clone();
                         match &node.rewind {
                             RewindAction::EditUser { parent, prefill } => {
                                 return vec![Effect::Rewind {
@@ -452,7 +452,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Enter => {
                     return match flow.confirm() {
                         crate::subtask::SubtaskOutcome::Launch { agent, task } => {
-                            let session = state.tabs.active_id().unwrap_or("").to_owned();
+                            let session = state.active_id.clone();
                             vec![Effect::RunSubtask {
                                 session,
                                 agent,
@@ -505,7 +505,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                             file,
                             arguments,
                         } => {
-                            let session = state.tabs.active_id().unwrap_or("").to_owned();
+                            let session = state.active_id.clone();
                             vec![Effect::RunDynamicWorkflow {
                                 session,
                                 name: file.name,
@@ -558,7 +558,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                             depth,
                             question,
                         } => {
-                            let session = state.tabs.active_id().unwrap_or("").to_owned();
+                            let session = state.active_id.clone();
                             let context_brief = state
                                 .active_session()
                                 .and_then(|s| s.transcript.last_assistant_text())
@@ -661,7 +661,7 @@ fn apply_model_effort_commit(
             );
             state.set_toast(msg.clone(), ToastKind::Success);
             if slot == ModelSlot::Primary {
-                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                let session = state.active_id.clone();
                 effects.push(Effect::SetModel {
                     session,
                     reference: model,
@@ -770,7 +770,7 @@ fn finish_plan(
 ) -> Vec<Effect> {
     match outcome {
         crate::plans::PlanOutcome::Write(entries) => {
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
+            let session = state.active_id.clone();
             state.push_overlay(Overlay::Plan(Box::new(editor)));
             vec![Effect::WritePlan { session, entries }]
         }

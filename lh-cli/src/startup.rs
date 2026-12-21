@@ -339,8 +339,6 @@ pub async fn initialize(
     let model_label = default_model
         .clone()
         .unwrap_or_else(|| "no model".to_owned());
-    let mut tabs = crate::sessions::Tabs::new();
-    tabs.open(&session_id, "");
     let mut sessions = HashMap::new();
     let mut initial_session = SessionState::new(&session_id, &model_label);
     initial_session.ctx_window = initial_ctx_window;
@@ -371,7 +369,8 @@ pub async fn initialize(
     });
 
     let state = AppState {
-        tabs,
+        active_id: session_id,
+        view_stack: Vec::new(),
         sessions,
         overlay_stack: Vec::new(),
         pending_approvals: std::collections::VecDeque::new(),
@@ -408,6 +407,8 @@ pub async fn initialize(
         home,
         skills: SkillCatalog::default(),
         file_completion_request_id: 0,
+        child_view_refreshed_ms: 0,
+        child_view_generation: 0,
     };
 
     let handles = Handles {

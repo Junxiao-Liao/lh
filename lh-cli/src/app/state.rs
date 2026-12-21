@@ -17,7 +17,7 @@ use crate::{
     login::LoginFlow,
     models::ModelEffortPicker,
     question::QuestionView,
-    sessions::{SessionPicker, Tabs},
+    sessions::SessionPicker,
     terminal::ScreenSelection,
     theme::Theme,
     transcript::{DragSelection, Transcript},
@@ -61,6 +61,7 @@ impl Toast {
 
 pub struct SessionState {
     pub id: String,
+    pub title: String,
     pub transcript: Transcript,
     pub composer: Editor,
     pub menu: Option<Menu>,
@@ -84,6 +85,7 @@ impl SessionState {
     pub fn new(id: &str, model: &str) -> Self {
         Self {
             id: id.to_owned(),
+            title: String::new(),
             transcript: Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT),
             composer: Editor::new(),
             menu: None,
@@ -212,7 +214,8 @@ impl GenerationStats {
 }
 
 pub struct AppState {
-    pub tabs: Tabs,
+    pub active_id: String,
+    pub view_stack: Vec<String>,
     pub sessions: HashMap<String, SessionState>,
     pub overlay_stack: Vec<Overlay>,
     pub pending_approvals: VecDeque<(ApprovalView, oneshot::Sender<Answer>)>,
@@ -249,6 +252,8 @@ pub struct AppState {
     pub home: PathBuf,
     pub skills: lh_core::SkillCatalog,
     pub file_completion_request_id: u64,
+    pub child_view_refreshed_ms: u64,
+    pub child_view_generation: u64,
 }
 
 impl AppState {
@@ -311,12 +316,71 @@ impl AppState {
     }
 
     pub fn active_session(&self) -> Option<&SessionState> {
-        self.tabs.active_id().and_then(|id| self.sessions.get(id))
+        self.sessions.get(&self.active_id)
     }
 
     pub fn active_session_mut(&mut self) -> Option<&mut SessionState> {
-        let id = self.tabs.active_id()?.to_owned();
+        let id = self.active_id.clone();
         self.sessions.get_mut(&id)
+    }
+
+    pub fn viewing_child(&self) -> bool {
+        !self.view_stack.is_empty()
+    }
+
+    pub fn root_session_id(&self) -> &str {
+        self.view_stack.first().unwrap_or(&self.active_id)
+    }
+
+    pub fn collapse_view_chain(&mut self, keep: &str) {
+        self.child_view_generation = self.child_view_generation.wrapping_add(1);
+        let mut chain = std::mem::take(&mut self.view_stack);
+        chain.push(self.active_id.clone());
+        for id in chain {
+            if id != keep {
+                self.sessions.remove(&id);
+            }
+        }
+    }
+
+    pub fn child_view_label(&self) -> Option<String> {
+        if self.view_stack.is_empty() {
+            return None;
+        }
+        let root = self.root_session_id();
+        let found = self.sessions.get(root).and_then(|root_state| {
+            root_state
+                .children
+                .iter()
+                .find(|child| child.child_id.as_str() == self.active_id)
+                .map(|child| child.label.clone())
+        });
+        found.or_else(|| {
+            self.active_session().and_then(|session| {
+                if session.title.is_empty() {
+                    None
+                } else {
+                    Some(session.title.clone())
+                }
+            })
+        })
+    }
+
+    pub fn switching_busy(&self) -> bool {
+        let root = self.root_session_id();
+        self.sessions.get(root).is_some_and(|session| {
+            session.running_turn
+                || session.turn_started_ms.is_some()
+                || session.active_slash_runs > 0
+                || session
+                    .tasks
+                    .iter()
+                    .any(|task| task.state == lh_core::TaskState::Running)
+                || session
+                    .children
+                    .iter()
+                    .any(|child| child.state == lh_core::TaskState::Running)
+        })
     }
 
     pub fn set_toast(&mut self, text: impl Into<String>, kind: ToastKind) {

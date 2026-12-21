@@ -94,7 +94,7 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
                 return Vec::new();
             }
             Key::Enter => {
-                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                let session = state.active_id.clone();
                 let selection = state.footer.selection;
                 let target = state.active_session().and_then(|session_state| {
                     match session_state.tasks.get(selection) {
@@ -110,6 +110,9 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
                             }),
                     }
                 });
+                if matches!(target, Some(Effect::OpenChildSession { .. })) {
+                    state.footer.exit();
+                }
                 return target.into_iter().collect();
             }
             _ => state.footer.exit(),
@@ -128,7 +131,7 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
     }
 
     if let Some(Action::BackgroundTask) = action {
-        let session = state.tabs.active_id().unwrap_or("").to_owned();
+        let session = state.active_id.clone();
         return vec![Effect::BackgroundCommand { session }];
     }
 
@@ -151,21 +154,6 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
     if let Some(Action::ToggleHelp) = action {
         state.push_overlay(Overlay::Help { scroll: 0 });
         return Vec::new();
-    }
-
-    if let Some(Action::NextTab) = action {
-        state.tabs.next();
-        state.drag_selection = None;
-        return Vec::new();
-    }
-    if let Some(Action::PreviousTab) = action {
-        state.tabs.previous();
-        state.drag_selection = None;
-        return Vec::new();
-    }
-    if let Some(Action::CloseTab) = action {
-        let id = state.tabs.active_id().unwrap_or("").to_owned();
-        return vec![Effect::CloseSession { id }];
     }
 
     if matches!(action, Some(Action::CursorDown))
@@ -241,7 +229,7 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
             return vec![Effect::Quit];
         }
         state.last_ctrl_c_ms = Some(now);
-        let session = state.tabs.active_id().unwrap_or("").to_owned();
+        let session = state.active_id.clone();
         state.set_toast(t!("app.interrupting_ctrl_c"), ToastKind::Info);
         return vec![Effect::Interrupt { session }];
     }
@@ -272,11 +260,19 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
     if state.drag_selection.take().is_some() || state.screen_selection.take().is_some() {
         return Vec::new();
     }
+    if let Some(parent) = state.view_stack.pop() {
+        let current = state.active_id.clone();
+        state.sessions.remove(&current);
+        state.active_id = parent;
+        state.child_view_generation = state.child_view_generation.wrapping_add(1);
+        state.last_empty_esc_ms = None;
+        return Vec::new();
+    }
     let running = state.active_session().is_some_and(|session| {
         session.running_turn || session.turn_started_ms.is_some() || session.active_slash_runs > 0
     });
     if running {
-        let session = state.tabs.active_id().unwrap_or("").to_owned();
+        let session = state.active_id.clone();
         state.set_toast(t!("app.interrupting"), ToastKind::Info);
         return vec![Effect::Interrupt { session }];
     }
@@ -387,9 +383,7 @@ pub(super) fn accept_menu_item(state: &mut AppState, execute_if_command: bool) -
 }
 
 pub(super) fn sync_inline_menu(state: &mut AppState) -> Vec<Effect> {
-    let Some(session_id) = state.tabs.active_id().map(str::to_owned) else {
-        return Vec::new();
-    };
+    let session_id = state.active_id.clone();
     let Some(trigger) = state
         .active_session()
         .and_then(|session| detect_trigger(&session.composer))
@@ -540,9 +534,7 @@ pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
 }
 
 fn queue_user_prompt(state: &mut AppState, text: String, title_text: &str) -> Vec<Effect> {
-    let Some(session) = state.tabs.active_id().map(str::to_owned) else {
-        return Vec::new();
-    };
+    let session = state.active_id.clone();
     queue_user_prompt_for_session(state, &session, text, title_text)
 }
 
@@ -559,8 +551,7 @@ pub(super) fn queue_user_prompt_for_session(
     session_state.queued += 1;
     session_state.transcript.push_user(text.clone());
     if is_first_prompt {
-        let title = make_session_title(title_text);
-        state.tabs.set_title(session, &title);
+        session_state.title = make_session_title(title_text);
     }
     vec![Effect::Submit {
         session: session.to_owned(),

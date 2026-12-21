@@ -174,7 +174,7 @@ fn finish_config(
             state.push_overlay(Overlay::Config(Box::new(surface)));
             let mut effects = vec![Effect::WriteConfigMany { entries, scope }];
             if let Some(reference) = primary_model {
-                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                let session = state.active_id.clone();
                 effects.push(Effect::SetModel {
                     session,
                     reference,

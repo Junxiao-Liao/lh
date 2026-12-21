@@ -158,7 +158,6 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         area.width,
         area.height,
         composer_lines,
-        state.tabs.len(),
         task_count,
         state.footer.focused,
         state.toast.is_some(),
@@ -169,9 +168,6 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
     metrics.hit_map.push_selection_region(regions.header);
     if let Some(rule) = regions.header_rule {
         metrics.hit_map.push_selection_region(rule);
-    }
-    if let Some(tabs) = regions.tabs {
-        metrics.hit_map.push_selection_region(tabs);
     }
     metrics.hit_map.push_selection_region(regions.transcript);
     if let Some(dock) = regions.dock {
@@ -196,10 +192,6 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
     if let Some(rule) = regions.header_rule {
         chrome::draw_hairline(frame, rule, &state.theme, false);
     }
-    if let Some(tabs) = regions.tabs {
-        chrome::draw_tabs(frame, state, tabs, &mut metrics.hit_map);
-    }
-
     if let Some(session) = state.active_session() {
         if session.transcript.is_empty() {
             welcome::draw_welcome(frame, state, regions.transcript, &mut metrics.hit_map);
@@ -305,8 +297,10 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
                 &mut metrics.hit_map,
             );
         }
-        let placeholder = if session.read_only {
-            Some("read-only session (esc or alt+w to close)")
+        let placeholder = if session.read_only && state.viewing_child() {
+            Some("subagent view (read-only) \u{00b7} esc back to main")
+        } else if session.read_only {
+            Some("read-only session")
         } else if session.transcript.is_empty() {
             Some("ask anything   / commands   @ files   ? keys")
         } else {

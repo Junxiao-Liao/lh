@@ -152,15 +152,14 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
     let model_protocols_store = handles.model_protocols().clone();
     let project_grants = handles.project_grants().clone();
     let project_trust = handles.project_trust().clone();
-    let session_grants = state
-        .tabs
-        .active_id()
-        .and_then(|id| handles.bridges.get(id))
+    let root_id = state.root_session_id();
+    let session_grants = handles
+        .bridges
+        .get(root_id)
         .map(|bridge| bridge.runner().session_grants());
-    let active_runner = state
-        .tabs
-        .active_id()
-        .and_then(|id| handles.bridges.get(id))
+    let active_runner = handles
+        .bridges
+        .get(root_id)
         .map(|bridge| std::sync::Arc::clone(bridge.runner()));
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {

@@ -25,7 +25,39 @@ pub fn update(state: &mut AppState, event: Event) -> Vec<Effect> {
         Event::Tick => {
             state.tick = state.tick.wrapping_add(1);
             state.clear_expired_toast();
-            Vec::new()
+            child_view_refresh(state)
         }
     }
+}
+
+fn child_view_refresh(state: &mut AppState) -> Vec<Effect> {
+    if !state.viewing_child() {
+        return Vec::new();
+    }
+    let now = crate::engine::now_ms().0.max(0) as u64;
+    if now.saturating_sub(state.child_view_refreshed_ms) < 1_000 {
+        return Vec::new();
+    }
+    let running = state
+        .sessions
+        .get(state.root_session_id())
+        .is_some_and(|root| {
+            root.children.iter().any(|child| {
+                child.child_id.as_str() == state.active_id
+                    && child.state == lh_core::TaskState::Running
+            })
+        });
+    if !running {
+        return Vec::new();
+    }
+    let following = state
+        .active_session()
+        .is_some_and(|session| session.transcript.following_bottom());
+    if !following {
+        return Vec::new();
+    }
+    state.child_view_refreshed_ms = now;
+    vec![Effect::OpenChildSession {
+        id: state.active_id.clone(),
+    }]
 }

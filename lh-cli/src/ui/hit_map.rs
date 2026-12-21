@@ -15,8 +15,6 @@ pub struct OverlayInputMetrics {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HitTarget {
-    Tab(usize),
-    TabClose(usize),
     Composer,
     StatusMode,
     StatusModel,

@@ -325,6 +325,7 @@
 "status.esc_stop" = "esc stop"
 "status.ctrl_b_bg" = "ctrl+b bg"
 "app.esc_rewind_hint" = "Press Esc again to rewind the conversation (/tree)"
+"app.session_switch_busy" = "wait for or interrupt the active turn before switching sessions"
 "menu.completion_hint" = "tab complete   enter run   esc close"
 "menu.file_completion_hint" = "tab/enter insert @path citation   esc close"
 "config.label_reload_extensions" = "↻ Reload extensions"

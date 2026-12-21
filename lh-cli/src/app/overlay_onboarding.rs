@@ -231,7 +231,7 @@ pub(super) fn handle_onboarding(
                         } = commit
                         {
                             let scope = picker.scope;
-                            let session = state.tabs.active_id().unwrap_or("").to_owned();
+                            let session = state.active_id.clone();
                             flow.return_to_hub(
                                 6,
                                 Some(rust_i18n::t!("onboarding.hub_saved_model").to_string()),

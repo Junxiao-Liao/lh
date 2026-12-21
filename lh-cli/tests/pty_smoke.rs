@@ -2599,8 +2599,8 @@ fn fork_preserves_compaction_boundaries_and_plan_entries() {
 
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("[\u{d7}]"),
-        "forked session tab opens active before follow-up",
+        |screen| screen.contains("forked session"),
+        "forked session opens active before follow-up",
     );
     submit_prompt(&mut pty, "FOLLOWUP_AFTER_FORK", "FOLLOWUP_AFTER_FORK_REPLY");
     let requests = server.recorded_requests();
@@ -2672,6 +2672,14 @@ struct GatedStreamingChatServer {
 
 impl GatedStreamingChatServer {
     fn start(
+        first_chunk: String,
+        second_chunk: String,
+        follow_up_reply: String,
+    ) -> (Self, std::sync::mpsc::Sender<()>) {
+        Self::start_inner(first_chunk, second_chunk, follow_up_reply)
+    }
+
+    fn start_inner(
         first_chunk: String,
         second_chunk: String,
         follow_up_reply: String,
@@ -2748,7 +2756,8 @@ impl GatedStreamingChatServer {
                                 let _ = stream.write_all(frame.as_bytes());
                                 let _ = stream.flush();
                             };
-                            if turn_index == 0 {
+                            let gated = turn_index == 0;
+                            if gated {
                                 let payload_one = serde_json::json!({
                                     "choices": [{
                                         "delta": { "content": first_chunk },
@@ -2906,8 +2915,8 @@ fn clone_copies_the_full_tree_and_isolates_sessions_and_grants() {
 
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("[\u{d7}]"),
-        "cloned session tab opens active before follow-up",
+        |screen| screen.contains("cloned session"),
+        "cloned session opens active before follow-up",
     );
     submit_prompt(&mut pty, "CLONE_FOLLOWUP", "CLONE_FOLLOWUP_REPLY");
     let clone_after = wait_for_session_snapshot(
@@ -3026,8 +3035,8 @@ fn clone_empty_session_creates_a_writable_listed_copy() {
 
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("[\u{d7}]"),
-        "cloned empty session tab opens active before prompt",
+        |screen| screen.contains("cloned session"),
+        "cloned empty session opens active before prompt",
     );
     submit_prompt(&mut pty, "EMPTY_CLONE_PROMPT", "EMPTY_CLONE_REPLY");
     let written = wait_for_session_snapshot(
@@ -3057,14 +3066,16 @@ fn clone_empty_session_creates_a_writable_listed_copy() {
 #[test]
 fn clone_read_only_child_session_creates_writable_top_level_copy() {
     let fixture = Fixture::new("clone-read-only-child");
-    let (server, release_tx) = GatedStreamingChatServer::start(
-        "CHILD_HEAD".to_owned(),
-        "CHILD_TAIL".to_owned(),
-        "CLONED_CHILD_REPLY".to_owned(),
-    );
+    let server = MockChatServer::start(vec![
+        "WARMUP_REPLY",
+        "CHILD_REPLY",
+        "COMPLETION_REPLY",
+        "CLONED_CHILD_REPLY",
+    ]);
     fixture.configured_mock_server(&server.base_url());
     let mut pty = fixture.spawn_sized(100, 30);
     wait_for(&mut pty, "Quick Start");
+    submit_prompt(&mut pty, "WARMUP_PROMPT", "WARMUP_REPLY");
 
     pty.write("/subtask\r").unwrap();
     wait_for_screen(
@@ -3079,13 +3090,35 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
         "subtask task prompt",
     );
     pty.write("READ_ONLY_CHILD_TASK\r").unwrap();
+    let child_id = wait_for_child_session_id(&fixture.root);
+    let child_before = wait_for_session_snapshot(
+        &fixture.root,
+        &child_id,
+        |snapshot| {
+            snapshot.all.iter().any(|entry| {
+                matches!(
+                    lh_core::decode_entry(entry),
+                    lh_core::EntryPayload::AssistantMessage(text) if text.contains("CHILD_REPLY")
+                )
+            })
+        },
+        "child completes its reply",
+    );
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("explore") && screen.contains("running"),
-        "running child in the tasks footer",
+        |screen| screen.contains("explore") && screen.contains("completed"),
+        "completed child stays in the tasks footer",
+    );
+    let parent_id = session_ids(&fixture.root)
+        .into_iter()
+        .find(|id| *id != child_id)
+        .expect("parent session id");
+    wait_for_screen(
+        &mut pty,
+        |screen| !status_line(screen).contains("running"),
+        "parent idle after child completion",
     );
 
-    let child_id = wait_for_child_session_id(&fixture.root);
     pty.write("\x1b[B").unwrap();
     wait_for_screen(
         &mut pty,
@@ -3095,15 +3128,30 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
+        |screen| {
+            screen.contains("[read-only]") && screen.contains("esc back") && screen.contains("CHILD_REPLY")
+        },
+        "completed child opens read-only in place with return breadcrumb",
+    );
+    pty.write("\x1b").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("[read-only]") && !screen.contains("esc back"),
+        "esc returns from the subagent view to the parent",
+    );
+    pty.write("\x1b[B").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("enter expand"),
+        "tasks footer focused again",
+    );
+    pty.write("\r").unwrap();
+    wait_for_screen(
+        &mut pty,
         |screen| screen.contains("[read-only]"),
-        "owned child opens read-only",
+        "subagent view reopens",
     );
-    let child_before = wait_for_session_snapshot(
-        &fixture.root,
-        &child_id,
-        |snapshot| !snapshot.active.is_empty(),
-        "running child entries before clone",
-    );
+
     let before_ids = session_ids(&fixture.root);
     pty.write("/clone\r").unwrap();
     let clone_id = wait_for_new_session_id(&fixture.root, &before_ids);
@@ -3121,7 +3169,7 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
     assert_eq!(
         graph_signature(&clone.all),
         graph_signature(&child_before.all),
-        "clone copies the running child entries visible to the read-only view"
+        "clone copies the child entries visible to the read-only view"
     );
     wait_for_screen(
         &mut pty,
@@ -3129,8 +3177,7 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
         "cloned session opens writable",
     );
 
-    release_tx.send(()).unwrap();
-    submit_prompt(&mut pty, "CLONED_CHILD_PROMPT", "CLONED_CHILD_REPLY");
+    submit_prompt(&mut pty, "CLONED_CHILD_PROMPT", "COMPLETION_REPLY");
     let written = wait_for_session_snapshot(
         &fixture.root,
         &clone_id,
@@ -3141,6 +3188,7 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
         user_texts(&written.all).contains(&"CLONED_CHILD_PROMPT".to_owned()),
         "cloned read-only child session is writable"
     );
+    let _ = parent_id;
 }
 
 impl Drop for GatedStreamingChatServer {
@@ -3471,3 +3519,10 @@ fn hover_highlight_tracks_content_span_and_skips_composer() {
         "tool row highlight must clear after moving to composer: columns {still_highlighted:?}"
     );
 }
+
+
+
+
+
+
+

@@ -188,6 +188,8 @@ pub enum EngineMessage {
         blocks: Vec<crate::transcript::Block>,
         rewound_to_start: bool,
         model: String,
+        as_child_view: bool,
+        generation: u64,
     },
     TrustPrompt {
         name: String,

@@ -43,11 +43,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                             .transcript
                             .push_local_system(t!("app.interrupted").to_string());
                         session_state.children.clear();
-                        if state
-                            .tabs
-                            .active_id()
-                            .is_some_and(|active| active == session.as_str())
-                        {
+                        if state.active_id == session {
                             state.footer.clamp(session_state.tasks.len());
                             if state
                                 .toast
@@ -135,7 +131,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                     );
                     return Vec::new();
                 }
-                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                let session = state.active_id.clone();
                 return vec![Effect::RunSubtask {
                     session,
                     agent: found.name.clone(),
@@ -152,7 +148,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                     .iter()
                     .find(|file| file.name.eq_ignore_ascii_case(dynamic_workflow_name))
             {
-                let session = state.tabs.active_id().unwrap_or("").to_owned();
+                let session = state.active_id.clone();
                 return vec![Effect::RunDynamicWorkflow {
                     session,
                     name: found.name.clone(),
@@ -271,22 +267,39 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             blocks,
             rewound_to_start,
             model,
+            as_child_view,
+            generation,
         } => {
+            if as_child_view && generation != state.child_view_generation {
+                return Vec::new();
+            }
+            let refreshing = as_child_view && state.active_id == session;
             let title = first_user_title(&blocks);
+            if as_child_view && !refreshing {
+                state.view_stack.push(state.active_id.clone());
+            }
+            if !as_child_view {
+                state.collapse_view_chain(&session);
+            }
             let session_state = state
                 .sessions
                 .entry(session.clone())
                 .or_insert_with(|| SessionState::new(&session, &model));
             session_state.read_only = true;
             session_state.model = model;
+            if !title.is_empty() {
+                session_state.title = title;
+            }
             populate_transcript(
                 &mut session_state.transcript,
                 blocks,
                 rewound_to_start,
                 Vec::new(),
             );
-            state.tabs.open(&session, &title);
-            state.clear_overlays();
+            state.active_id = session;
+            if !refreshing {
+                state.clear_overlays();
+            }
             Vec::new()
         }
         EngineMessage::TrustPrompt {
@@ -710,11 +723,13 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                         session_state.last_cache_hit = None;
                         session_state.has_request = false;
                     }
-                    if state.tabs.active_id() == Some(session.as_str()) {
+                    if state.active_id == session {
                         state.drag_selection = None;
                         state.screen_selection = None;
                     }
-                    state.tabs.set_title(&session, &title);
+                    if let Some(session_state) = state.sessions.get_mut(&session) {
+                        session_state.title = title;
+                    }
                     state.set_toast(t!("app.rewound"), ToastKind::Success);
                 }
                 Err(error) => {
@@ -747,7 +762,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             Vec::new()
         }
         EngineMessage::BtwDelta { session, text } => {
-            if state.tabs.active_id() == Some(session.as_str())
+            if state.active_id == session
                 && let Some(Overlay::Btw(overlay)) = state.active_overlay_mut()
             {
                 overlay.delta(&text);
@@ -763,7 +778,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                     .generation
                     .record(usage.output, answer.duration_ms);
             }
-            if state.tabs.active_id() == Some(session.as_str())
+            if state.active_id == session
                 && let Some(Overlay::Btw(overlay)) = state.active_overlay_mut()
             {
                 match result {
@@ -787,7 +802,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             Vec::new()
         }
         EngineMessage::TaskOutputLoaded { session, output } => {
-            if state.tabs.active_id() == Some(session.as_str()) {
+            if state.active_id == session {
                 match output {
                     Ok(task) => {
                         state.push_overlay(Overlay::TaskOutput { task, scroll: 0 });
