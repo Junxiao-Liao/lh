@@ -200,10 +200,6 @@ impl WorkspaceRuntime {
         &self.trust_store
     }
 
-    pub fn auto_study_store(&self) -> approval::AutoStudyStore {
-        open_auto_study_store(self.project.clone())
-    }
-
     pub fn extensions(&self) -> &Arc<extensions::LoadedExtensions> {
         &self.extensions
     }
@@ -529,10 +525,6 @@ pub async fn open_configuration_writer(
 
 pub fn open_project_grants(project: ProjectDatabase) -> approval::ProjectGrantStore {
     approval::ProjectGrantStore::new(project.database)
-}
-
-pub fn open_auto_study_store(project: ProjectDatabase) -> approval::AutoStudyStore {
-    approval::AutoStudyStore::new(project.database)
 }
 
 pub fn open_trust_store(project: ProjectDatabase) -> extensions::manifest::TrustStore {

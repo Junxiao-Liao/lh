@@ -2,7 +2,6 @@ mod action;
 mod answerer;
 mod approver;
 mod audit;
-mod auto_study;
 mod child_policy;
 mod command_tokens;
 mod decision_reviewer;
@@ -40,7 +39,6 @@ pub use action::{
 };
 pub use answerer::{Answer, AnswerError, Answerer, ApprovalPrompt, UnavailableAnswerer};
 pub use approver::Approver;
-pub use auto_study::{AutoStudy, AutoStudyError, AutoStudyStore};
 pub use child_policy::ToolPolicy;
 pub use decision_reviewer::DecisionReviewer;
 pub use error::{ApprovalError, ProjectGrantError};
@@ -64,7 +62,6 @@ pub(crate) use grants::register_session;
 
 pub(crate) fn register_project(set: &mut toasty::ModelSet) {
     grants::register_project(set);
-    auto_study::register(set);
 }
 
 use crate::configuration::KeyEntry;

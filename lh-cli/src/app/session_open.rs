@@ -110,9 +110,6 @@ pub async fn finish_session_open(
             let follow_up = match after {
                 PendingSessionAction::Submit { text } => Effect::Submit { session: id, text },
                 PendingSessionAction::OpenHistory => Effect::OpenSession { id },
-                PendingSessionAction::LoadMemoryPresence => {
-                    Effect::LoadMemoryPresence { session: id }
-                }
                 PendingSessionAction::SideRequest { question, cancel } => Effect::SideRequest {
                     session: id,
                     question,
@@ -146,10 +143,6 @@ pub async fn finish_session_open(
         Err(error) => match after {
             PendingSessionAction::OpenHistory => {
                 spawn_open_read_only(handles, id, Some(error));
-            }
-            PendingSessionAction::LoadMemoryPresence => {
-                state.set_toast(error, ToastKind::Error);
-                state.study = crate::modes::StudyPhase::Idle;
             }
             PendingSessionAction::SideRequest { .. } => {
                 let _ = handles.engine_tx.send(EngineMessage::BtwFinished {

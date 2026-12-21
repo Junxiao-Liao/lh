@@ -156,7 +156,6 @@ pub enum Overlay {
         totals: Option<lh_core::UsageTotals>,
         scroll: usize,
     },
-    StudyOffer(crate::modes::StudyOffer),
     TaskOutput {
         task: crate::tasks::TaskOutput,
         scroll: usize,
@@ -181,7 +180,6 @@ impl Overlay {
                 | Self::Question { .. }
                 | Self::Trust { .. }
                 | Self::ModelEffort(_)
-                | Self::StudyOffer(_)
         )
     }
 }
@@ -242,8 +240,6 @@ pub struct AppState {
     pub active_scrollbar_drag: Option<crate::ui::ScrollZone>,
     pub scope_policy: crate::config::ScopePolicy,
     pub mode: String,
-    pub study: crate::modes::StudyPhase,
-    pub auto_study: lh_core::AutoStudy,
     pub reviewer_model_configured: bool,
     pub reviewer_model: Option<String>,
     pub edit_mode: String,

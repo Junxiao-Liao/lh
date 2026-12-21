@@ -40,10 +40,6 @@ pub enum Effect {
         entries: Vec<(String, String)>,
         scope: WriteScope,
     },
-    DismissAutoStudy,
-    LoadMemoryPresence {
-        session: String,
-    },
     ResetConfig {
         key: String,
         scope: WriteScope,

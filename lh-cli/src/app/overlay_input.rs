@@ -13,7 +13,7 @@ use super::{
     overlay_onboarding::handle_onboarding,
     overlay_prompt::{handle_approval, handle_question, handle_trust},
     state::{AppState, ConfigOpenTarget, Overlay, ToastKind},
-    update::{enter_auto_mode, start_study, write_mode},
+    update::write_mode,
 };
 use crate::{
     composer::Editor,
@@ -22,7 +22,6 @@ use crate::{
         ModelEffortCommit, ModelEffortKeyOutcome, ModelSlot, PickerContinuation, format_effort,
         handle_model_effort_key, handle_model_effort_paste,
     },
-    modes::{StudyChoice, StudyPhase},
     onboarding::{OnboardingStep, SetupFocus},
     question::handle_question_paste,
     terminal::Key,
@@ -446,46 +445,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             state.push_overlay(Overlay::Tree(tree));
             Vec::new()
         }
-        Some(Overlay::StudyOffer(mut offer)) => {
-            if is_interrupt || matches!(key, Key::Esc) {
-                state.study = StudyPhase::Idle;
-                return Vec::new();
-            }
-            let mut quick_choice = None;
-            match key {
-                Key::Up | Key::Left => offer.selection.move_up(),
-                Key::Down | Key::Right => offer.selection.move_down(),
-                Key::PageUp => offer.scroll = offer.scroll.saturating_sub(6),
-                Key::PageDown => offer.scroll = offer.scroll.saturating_add(6),
-                Key::Enter => quick_choice = Some(offer.choice()),
-                Key::Char(ch @ '1'..='3') => {
-                    offer
-                        .selection
-                        .select_position((ch as usize) - ('1' as usize));
-                    quick_choice = Some(offer.choice());
-                }
-                _ => {}
-            }
-            if let Some(choice) = quick_choice {
-                let session = offer.session.clone();
-                return match choice {
-                    StudyChoice::Learn => start_study(state, session),
-                    StudyChoice::NotNow => {
-                        state.study = StudyPhase::Idle;
-                        vec![write_mode(state, ApprovalMode::Auto)]
-                    }
-                    StudyChoice::Never => {
-                        state.study = StudyPhase::Idle;
-                        vec![
-                            Effect::DismissAutoStudy,
-                            write_mode(state, ApprovalMode::Auto),
-                        ]
-                    }
-                };
-            }
-            state.push_overlay(Overlay::StudyOffer(offer));
-            Vec::new()
-        }
         Some(Overlay::Subtask(mut flow)) => {
             if is_interrupt {
                 return Vec::new();
@@ -874,13 +833,7 @@ fn finish_picker_continuation(
             }
             Vec::new()
         }
-        PickerContinuation::EnterAutoMode => {
-            if let Some(session) = state.tabs.active_id().map(str::to_owned) {
-                enter_auto_mode(state, session)
-            } else {
-                Vec::new()
-            }
-        }
+        PickerContinuation::EnterAutoMode => vec![write_mode(state, ApprovalMode::Auto)],
     }
 }
 

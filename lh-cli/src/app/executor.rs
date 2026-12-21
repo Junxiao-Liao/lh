@@ -162,39 +162,6 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             }
             refresh_config_state(state, handles);
         }
-        Effect::DismissAutoStudy => {
-            state.auto_study = lh_core::AutoStudy::Never;
-            let store = handles.auto_study.clone();
-            let tx = handles.engine_tx.clone();
-            tokio::spawn(async move {
-                if let Err(error) = store.record(lh_core::AutoStudy::Never, now_ms()).await {
-                    let _ = tx.send(EngineMessage::ConfigWritten(Err(error.to_string())));
-                }
-            });
-        }
-        Effect::LoadMemoryPresence { session } => {
-            if !handles.bridges.contains_key(&session) {
-                if let Err(error) =
-                    spawn_session_open(&session, PendingSessionAction::LoadMemoryPresence, handles)
-                {
-                    state.set_toast(error, ToastKind::Error);
-                    state.study = crate::modes::StudyPhase::Idle;
-                }
-                return;
-            }
-            let runner = handles
-                .bridges
-                .get(&session)
-                .map(|bridge| std::sync::Arc::clone(bridge.runner()));
-            let tx = handles.engine_tx.clone();
-            tokio::spawn(async move {
-                let present = match runner {
-                    Some(runner) => runner.has_memory_entries().await,
-                    None => false,
-                };
-                let _ = tx.send(EngineMessage::MemoryPresence { session, present });
-            });
-        }
         Effect::ResetConfig { key, scope } => {
             let result = handles
                 .writer_mut()

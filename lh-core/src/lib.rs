@@ -118,8 +118,8 @@ pub use store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
 pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notification};
 pub use tools::{
     Action, Answer, AnswerError, Answerer, ApplyEffortKey, ApplyModelKey, ApprovalError,
-    ApprovalMode, ApprovalModeKey, ApprovalPrompt, AskTool, AutoStudy, AutoStudyError,
-    AutoStudyStore, BashTool, ChildReport, CommandAction, DecisionReviewer,
+    ApprovalMode, ApprovalModeKey, ApprovalPrompt, AskTool, BashTool, ChildReport, CommandAction,
+    DecisionReviewer,
     DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EditMode, EditModeKey, EffectOutcome,
     EgressAction, ExecutionLocation, ExecutionOutcome, FailClosedReviewer, GrantColumns, GrantId,
     GrantKind, GrantRecord, GrantRow, GrantScope, MemoryWriteAction, ModelReviewer,

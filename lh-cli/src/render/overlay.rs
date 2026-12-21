@@ -172,34 +172,6 @@ fn trust_pinned(selection: &Selection, width: usize, theme: &Theme) -> ChoiceRen
     render_numbered_choices(&labels, selection.selected_index(), width, theme)
 }
 
-fn study_body(width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let content_width = width.saturating_sub(4).max(1);
-    let explanation = rust_i18n::t!("modes.offer_title").to_string();
-    let body = crate::transcript::wrap_line(&explanation, content_width)
-        .into_iter()
-        .map(|line| Line::styled(line, Style::default().fg(theme.text_strong)))
-        .collect();
-    crate::ui::box_lines(
-        Some("Project Study"),
-        None,
-        body,
-        width,
-        false,
-        crate::ui::PanelTone::Accent,
-        theme,
-    )
-}
-
-fn study_pinned(offer: &crate::modes::StudyOffer, width: usize, theme: &Theme) -> ChoiceRender {
-    let labels = offer
-        .selection
-        .visible()
-        .iter()
-        .map(|entry| entry.1.to_string())
-        .collect::<Vec<_>>();
-    render_numbered_choices(&labels, offer.selection.selected_index(), width, theme)
-}
-
 pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16, theme: &Theme) -> u16 {
     let Some(overlay) = overlay else {
         return 0;
@@ -227,9 +199,6 @@ pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16, theme
         }
         Overlay::ModelEffort(picker) => {
             crate::models::model_effort_dock_content_height(picker, width, theme)
-        }
-        Overlay::StudyOffer(offer) => {
-            study_body(body_width, theme).len() + study_pinned(offer, width, theme).0.len() + 4
         }
         _ => return 0,
     };
@@ -426,64 +395,6 @@ pub fn draw_dock(
                 input
             });
             result.input = input;
-        }
-        Overlay::StudyOffer(offer) => {
-            let title_left = vec![
-                Span::styled(
-                    "auto mode",
-                    Style::default()
-                        .fg(state.theme.accent)
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(" · ", Style::default().fg(state.theme.text_faint)),
-                Span::styled(
-                    "project study",
-                    Style::default().fg(state.theme.text_strong),
-                ),
-            ];
-            let lines = study_body(body_width, &state.theme);
-            let (pinned, hits) = study_pinned(offer, width, &state.theme);
-            let hints = [
-                KeyHint {
-                    key: "←→/↑↓",
-                    label: "choose",
-                },
-                KeyHint {
-                    key: "1-3",
-                    label: "quick",
-                },
-                KeyHint {
-                    key: "enter",
-                    label: "confirm",
-                },
-                KeyHint {
-                    key: "esc",
-                    label: "cancel",
-                },
-            ];
-            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
-            let bottom = action_bar.line.clone();
-            let metrics = crate::ui::render_dock_with_pinned(
-                frame,
-                area,
-                title_left,
-                Vec::new(),
-                lines,
-                pinned,
-                bottom,
-                offer.scroll,
-                &state.theme,
-                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
-                hit_map,
-            );
-            register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
-            register_choice_hits(
-                hit_map,
-                metrics.pinned_area,
-                hits,
-                HitTarget::StudyOfferChoice,
-            );
-            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
         }
         _ => {}
     }

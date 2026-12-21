@@ -57,20 +57,6 @@ impl ProjectMemory {
         })?
     }
 
-    pub async fn has_entries(&self) -> Result<bool, ProjectMemoryError> {
-        let store = self.clone();
-        tokio::task::spawn_blocking(move || {
-            let (entries, _) = store.scan()?;
-            Ok(!entries.is_empty())
-        })
-        .await
-        .map_err(|error| ProjectMemoryError::Io {
-            path: self.memory_root.clone(),
-            operation: t!(OPERATION_SCAN).to_string(),
-            source: std::io::Error::other(error.to_string()),
-        })?
-    }
-
     pub async fn rebuild(&self) -> Result<(), ProjectMemoryError> {
         let _guard = locks::lock(&self.memory_root).await;
         self.rebuild_locked()

@@ -11,7 +11,6 @@ use crate::{
     commands,
     composer::{Menu, MenuKind, detect_trigger},
     keymap::Action,
-    modes::{StudyPhase, strings as mode_strings},
     terminal::{Input, Key, MouseAction},
     transcript::Block,
 };
@@ -266,14 +265,7 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
         }
         state.last_ctrl_c_ms = Some(now);
         let session = state.tabs.active_id().unwrap_or("").to_owned();
-        if let StudyPhase::Learning { session: studying } = &state.study
-            && studying == &session
-        {
-            state.study = StudyPhase::Idle;
-            state.set_toast(t!(mode_strings::STUDY_CANCELED), ToastKind::Warning);
-        } else {
-            state.set_toast(t!("app.interrupting_ctrl_c"), ToastKind::Info);
-        }
+        state.set_toast(t!("app.interrupting_ctrl_c"), ToastKind::Info);
         return vec![Effect::Interrupt { session }];
     }
     let has_draft = state
@@ -308,14 +300,7 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
     });
     if running {
         let session = state.tabs.active_id().unwrap_or("").to_owned();
-        if let StudyPhase::Learning { session: studying } = &state.study
-            && studying == &session
-        {
-            state.study = StudyPhase::Idle;
-            state.set_toast(t!(mode_strings::STUDY_CANCELED), ToastKind::Warning);
-        } else {
-            state.set_toast(t!("app.interrupting"), ToastKind::Info);
-        }
+        state.set_toast(t!("app.interrupting"), ToastKind::Info);
         return vec![Effect::Interrupt { session }];
     }
     let empty_composer = state

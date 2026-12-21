@@ -267,10 +267,6 @@ impl SessionRunner {
         self.engine.sandbox.cached_range()
     }
 
-    pub async fn has_memory_entries(&self) -> bool {
-        self.engine.memory.has_entries().await.unwrap_or(false)
-    }
-
     pub async fn background_tasks(&self) -> Result<Vec<crate::TaskSummary>, TurnLoopError> {
         self.engine
             .tasks

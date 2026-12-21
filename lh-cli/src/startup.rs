@@ -5,7 +5,7 @@ use std::{
 };
 
 use lh_core::{
-    ApplyModelKey, ApprovalModeKey, AutoStudyStore, ConfigurationWriter, CredentialStore,
+    ApplyModelKey, ApprovalModeKey, ConfigurationWriter, CredentialStore,
     EditModeKey, FailClosedTrust, KeyEntry, ModelKey, ModelProtocolStore, ModelReference,
     ModelReviewer, OpenAiLogin, ProviderSet, ReviewerEffortKey, ReviewerModelKey, SessionId,
     SharedConfiguration, SkillCatalog, ThinkingKey, ToolRegistry, bootstrap,
@@ -45,7 +45,6 @@ pub struct Handles {
     pub runtime: bootstrap::WorkspaceRuntime,
     pub current_dir: PathBuf,
     pub explicit_extensions: Vec<PathBuf>,
-    pub auto_study: AutoStudyStore,
     pub bridges: HashMap<String, SessionBridge>,
     pub engine_tx: mpsc::UnboundedSender<EngineMessage>,
     pub default_model: Option<String>,
@@ -313,11 +312,9 @@ pub async fn initialize(
         active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults();
 
-    let auto_study_store = runtime.auto_study_store();
     let declarations: Vec<lh_core::ProviderDeclaration> =
         runtime.providers().declarations().cloned().collect();
-    let (auto_study_result, initial_ctx_window, providers_choices) = tokio::join!(
-        auto_study_store.read(),
+    let (initial_ctx_window, providers_choices) = tokio::join!(
         async {
             match default_model.as_deref() {
                 Some(reference) => lookup_cached_window(runtime.catalog_store(), reference).await,
@@ -326,7 +323,6 @@ pub async fn initialize(
         },
         resolve_provider_choices(&declarations, runtime.credentials()),
     );
-    let auto_study = auto_study_result.map_err(|error| error.to_string())?;
 
     let current_provider = default_model
         .as_deref()
@@ -398,8 +394,6 @@ pub async fn initialize(
         active_scrollbar_drag: None,
         scope_policy: ScopePolicy::new(),
         mode,
-        study: crate::modes::StudyPhase::Idle,
-        auto_study,
         reviewer_model_configured,
         reviewer_model,
         edit_mode,
@@ -420,7 +414,6 @@ pub async fn initialize(
         runtime,
         current_dir: start,
         explicit_extensions,
-        auto_study: auto_study_store,
         bridges: HashMap::new(),
         engine_tx,
         default_model,

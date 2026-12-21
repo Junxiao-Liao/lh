@@ -1,4 +1,4 @@
-pub(crate) use super::slash_command::{enter_auto_mode, start_study, write_mode};
+pub(crate) use super::slash_command::write_mode;
 use super::{
     composer_input::handle_input,
     effect::Effect,

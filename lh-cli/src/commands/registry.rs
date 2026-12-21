@@ -149,12 +149,6 @@ pub fn registry() -> Vec<Command> {
             args: ArgShape::None,
         },
         Command {
-            name: "learn-auto",
-            aliases: &[],
-            description_key: strings::LEARN_AUTO,
-            args: ArgShape::None,
-        },
-        Command {
             name: "subtask",
             aliases: &[],
             description_key: strings::SUBTASK,

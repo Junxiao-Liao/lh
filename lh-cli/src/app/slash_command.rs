@@ -1,4 +1,4 @@
-use lh_core::{ApprovalMode, AutoStudy, WriteScope};
+use lh_core::{ApprovalMode, WriteScope};
 use rust_i18n::t;
 
 use super::{
@@ -11,7 +11,7 @@ use crate::{
     commands,
     config::ConfigRoute,
     models::{ModelPickerTarget, PickerContinuation},
-    modes::{self, StudyPhase, strings as mode_strings},
+    modes::{self},
 };
 
 #[cfg(feature = "bundled")]
@@ -144,10 +144,6 @@ pub(super) fn execute_command_with_typed(
         "export" => {
             let session = state.tabs.active_id().unwrap_or("").to_owned();
             vec![Effect::ExportTranscript { session }]
-        }
-        "learn-auto" => {
-            let session = state.tabs.active_id().unwrap_or("").to_owned();
-            start_study(state, session)
         }
         "compact" => {
             let session = state.tabs.active_id().unwrap_or("").to_owned();
@@ -442,39 +438,12 @@ pub(super) fn finish_skill_command(
 }
 
 pub(super) fn cycle_mode(state: &mut AppState) -> Vec<Effect> {
-    let mut effects = Vec::new();
-    if let StudyPhase::Learning { session } = &state.study {
-        effects.push(Effect::Interrupt {
-            session: session.clone(),
-        });
-        state.study = StudyPhase::Idle;
-        state.set_toast(t!(mode_strings::STUDY_CANCELED), ToastKind::Warning);
-    }
     let current = ApprovalMode::parse(&state.mode).unwrap_or_default();
     let next = modes::next(current, is_bundled_variant());
-    let Some(session) = state.tabs.active_id().map(str::to_owned) else {
-        return effects;
-    };
-    if next == ApprovalMode::Auto {
-        if !state.reviewer_model_configured {
-            effects.extend(open_auto_reviewer_picker(state));
-            return effects;
-        }
-        effects.extend(enter_auto_mode(state, session));
-        return effects;
+    if next == ApprovalMode::Auto && !state.reviewer_model_configured {
+        return open_auto_reviewer_picker(state);
     }
-    effects.push(write_mode(state, next));
-    effects
-}
-
-pub(crate) fn enter_auto_mode(state: &mut AppState, session: String) -> Vec<Effect> {
-    if state.auto_study == AutoStudy::Never {
-        return vec![write_mode(state, ApprovalMode::Auto)];
-    }
-    state.study = StudyPhase::Checking {
-        session: session.clone(),
-    };
-    vec![Effect::LoadMemoryPresence { session }]
+    vec![write_mode(state, next)]
 }
 
 fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
@@ -511,36 +480,9 @@ fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
     }]
 }
 
-pub(crate) fn start_study(state: &mut AppState, session: String) -> Vec<Effect> {
-    if !state.reviewer_model_configured {
-        return open_auto_reviewer_picker(state);
-    }
-    if state
-        .sessions
-        .get(&session)
-        .is_some_and(|session| session.running_turn)
-    {
-        state.set_toast(t!(mode_strings::STUDY_BUSY), ToastKind::Warning);
-        return Vec::new();
-    }
-    state.study = StudyPhase::Learning {
-        session: session.clone(),
-    };
-    let prompt = modes::prompt();
-    if let Some(session_state) = state.sessions.get_mut(&session) {
-        session_state.transcript.push_user(prompt.clone());
-        session_state.queued += 1;
-    }
-    state.set_toast(t!(mode_strings::STUDY_STARTED), ToastKind::Info);
-    vec![Effect::Submit {
-        session,
-        text: prompt,
-    }]
-}
-
 pub(crate) fn write_mode(state: &mut AppState, mode: ApprovalMode) -> Effect {
     state.set_toast(
-        t!(mode_strings::SWITCHED, mode = mode.as_str()),
+        t!("modes.switched", mode = mode.as_str()),
         ToastKind::Info,
     );
     Effect::WriteSetting {

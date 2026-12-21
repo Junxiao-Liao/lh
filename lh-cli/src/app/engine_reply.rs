@@ -1,4 +1,3 @@
-use lh_core::ApprovalMode;
 use rust_i18n::t;
 
 use super::{
@@ -7,7 +6,7 @@ use super::{
     overlay_input,
     session_event::apply_session_event,
     session_open::populate_transcript,
-    slash_command::{finish_skill_command, split_first_token, write_mode},
+    slash_command::{finish_skill_command, split_first_token},
     state::{
         AppState, ConfigOpenTarget, EngineMessage, Overlay, SessionState, ToastKind, TurnOutcome,
     },
@@ -17,7 +16,6 @@ use crate::{
     config::{ConfigPageId, ConfigRoute},
     login::{LoginContinuation, ProviderChoice},
     models::{ModelPickerTarget, PickerContinuation},
-    modes::{self, StudyPhase, strings as mode_strings},
     selection::Selection,
     transcript::Block,
 };
@@ -64,25 +62,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 }
             }
             super::overlay_prompt::prune_closed_interactions(state);
-            let mut effects = Vec::new();
-            let ensure_session = session.clone();
-            if let StudyPhase::Learning { session: studying } = &state.study
-                && studying == &session
-            {
-                match outcome {
-                    TurnOutcome::Completed(_) => {
-                        effects.push(Effect::LoadMemoryPresence { session });
-                    }
-                    TurnOutcome::Interrupted | TurnOutcome::Failed(_) => {
-                        state.study = StudyPhase::Idle;
-                        state.set_toast(t!(mode_strings::STUDY_CANCELED), ToastKind::Warning);
-                    }
-                }
-            }
-            effects.push(Effect::EnsureTurn {
-                session: ensure_session,
-            });
-            effects
+            vec![Effect::EnsureTurn { session }]
         }
         EngineMessage::SubmitFailed {
             session,
@@ -833,32 +813,6 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             }
             Vec::new()
         }
-        EngineMessage::MemoryPresence { session, present } => match state.study.clone() {
-            StudyPhase::Checking { session: checking } if checking == session => {
-                if modes::study_required(ApprovalMode::Auto, present, state.auto_study) {
-                    state.study = StudyPhase::Offering {
-                        session: session.clone(),
-                    };
-                    state.push_overlay(Overlay::StudyOffer(modes::StudyOffer::new(session)));
-                    Vec::new()
-                } else {
-                    state.study = StudyPhase::Idle;
-                    vec![write_mode(state, ApprovalMode::Auto)]
-                }
-            }
-            StudyPhase::Learning { session: studying } if studying == session => {
-                if present {
-                    state.study = StudyPhase::Idle;
-                    let effect = write_mode(state, ApprovalMode::Auto);
-                    state.set_toast(t!(mode_strings::STUDY_COMPLETED), ToastKind::Success);
-                    vec![effect]
-                } else {
-                    state.set_toast(t!(mode_strings::STUDY_NO_ENTRIES), ToastKind::Warning);
-                    Vec::new()
-                }
-            }
-            _ => Vec::new(),
-        },
         EngineMessage::FilesLoaded {
             request_id,
             session,

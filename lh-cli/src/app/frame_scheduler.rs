@@ -63,12 +63,11 @@ pub fn needs_animation(state: &AppState) -> bool {
                 .iter()
                 .any(|child| child.state == lh_core::TaskState::Running)
     });
-    let study_running = matches!(state.study, crate::modes::StudyPhase::Learning { .. });
     let btw_streaming = matches!(
         state.active_overlay(),
         Some(Overlay::Btw(overlay)) if overlay.pending
     );
-    session_busy || study_running || btw_streaming
+    session_busy || btw_streaming
 }
 
 pub fn next_deadline_ms(state: &AppState, now_ms: u64) -> Option<u64> {

@@ -155,10 +155,6 @@ pub enum EngineMessage {
         prefix: String,
         files: Vec<String>,
     },
-    MemoryPresence {
-        session: String,
-        present: bool,
-    },
     AgentsLoaded {
         agents: Vec<lh_core::CatalogEntry>,
         direct_args: Option<String>,
@@ -224,7 +220,6 @@ pub enum PendingSessionAction {
         text: String,
     },
     OpenHistory,
-    LoadMemoryPresence,
     SideRequest {
         question: String,
         cancel: tokio_util::sync::CancellationToken,

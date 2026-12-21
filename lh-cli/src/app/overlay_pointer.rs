@@ -39,14 +39,8 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
         (Some(Overlay::Question { view, .. }), MouseAction::ScrollDown) => {
             view.scroll_down(step);
         }
-        (Some(Overlay::StudyOffer(offer)), MouseAction::ScrollUp) => {
-            offer.scroll = offer.scroll.saturating_sub(step);
-        }
         (Some(Overlay::Btw(overlay)), MouseAction::ScrollUp) => {
             overlay.scroll = overlay.scroll.saturating_sub(step);
-        }
-        (Some(Overlay::StudyOffer(offer)), MouseAction::ScrollDown) => {
-            offer.scroll = offer.scroll.saturating_add(step);
         }
         (Some(Overlay::Btw(overlay)), MouseAction::ScrollDown) => {
             overlay.scroll = overlay.scroll.saturating_add(step);
@@ -69,7 +63,6 @@ pub fn clamp_overlay_primary_scroll(
         | Some(Overlay::Approval { scroll, .. })
         | Some(Overlay::Trust { scroll, .. }) => *scroll = (*scroll).min(max_offset),
         Some(Overlay::Question { view, .. }) => view.clamp_scroll(effective_offset, max_offset),
-        Some(Overlay::StudyOffer(offer)) => offer.scroll = offer.scroll.min(max_offset),
         Some(Overlay::Btw(overlay)) => overlay.scroll = overlay.scroll.min(max_offset),
         Some(Overlay::Onboarding(flow)) => flow.scroll = flow.scroll.min(max_offset),
         Some(Overlay::Skills(view)) => view.clamp_scroll(max_offset),
@@ -86,7 +79,6 @@ pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
         | Some(Overlay::Approval { scroll, .. })
         | Some(Overlay::Trust { scroll, .. }) => *scroll = offset,
         Some(Overlay::Question { view, .. }) => view.set_scroll(offset),
-        Some(Overlay::StudyOffer(offer)) => offer.scroll = offset,
         Some(Overlay::Btw(overlay)) => overlay.scroll = offset,
         Some(Overlay::Onboarding(flow)) => flow.scroll = offset,
         Some(Overlay::Skills(view)) => view.set_scroll(offset),
@@ -190,12 +182,6 @@ pub fn handle_overlay_click(
         HitTarget::TrustChoice(index) => {
             if let Some(Overlay::Trust { selection, .. }) = state.active_overlay_mut() {
                 selection.select_position(index);
-            }
-            activate = true;
-        }
-        HitTarget::StudyOfferChoice(index) => {
-            if let Some(Overlay::StudyOffer(offer)) = state.active_overlay_mut() {
-                offer.selection.select_position(index);
             }
             activate = true;
         }
