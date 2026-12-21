@@ -129,10 +129,6 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         return Vec::new();
     }
 
-    if let Some(Action::Redraw) = action {
-        return vec![Effect::Redraw];
-    }
-
     if let Some(Action::BackgroundTask) = action {
         let session = state.tabs.active_id().unwrap_or("").to_owned();
         return vec![Effect::BackgroundCommand { session }];

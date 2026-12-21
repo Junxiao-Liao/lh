@@ -91,5 +91,4 @@ const DEFAULT_BINDINGS: &[(Key, Action)] = &[
     (Key::Ctrl('r'), Action::ReviewDiff),
     (Key::Ctrl('b'), Action::BackgroundTask),
     (Key::Ctrl('o'), Action::ToggleBrief),
-    (Key::Ctrl('l'), Action::Redraw),
 ];

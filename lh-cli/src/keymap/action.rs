@@ -36,7 +36,6 @@ pub enum Action {
     CycleMode,
     BackgroundTask,
     ToggleBrief,
-    Redraw,
 }
 
 impl Action {
@@ -77,7 +76,6 @@ impl Action {
         Action::CycleMode,
         Action::BackgroundTask,
         Action::ToggleBrief,
-        Action::Redraw,
     ];
 
     pub fn name(self) -> &'static str {
@@ -118,7 +116,6 @@ impl Action {
             Action::CycleMode => "cycle_mode",
             Action::BackgroundTask => "background_task",
             Action::ToggleBrief => "toggle_brief",
-            Action::Redraw => "redraw",
         }
     }
 
@@ -160,7 +157,6 @@ impl Action {
             Action::CycleMode => "cycle permission mode",
             Action::BackgroundTask => "background running command",
             Action::ToggleBrief => "toggle full/brief output",
-            Action::Redraw => "redraw screen",
         }
     }
 }

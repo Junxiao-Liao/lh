@@ -671,7 +671,6 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
         Effect::ExportTranscript { session } => {
             spawn_export_transcript(state, handles, session);
         }
-        Effect::Redraw => {}
         Effect::LoadAgents { direct_args } => {
             let agents = lh_core::catalog_entries(&handles.shared_configuration().get());
             let _ = handles.engine_tx.send(EngineMessage::AgentsLoaded {

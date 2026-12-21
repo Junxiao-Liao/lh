@@ -2,7 +2,6 @@ use ratatui::{Terminal, backend::Backend};
 use tokio::sync::mpsc;
 
 use super::{
-    effect::Effect,
     event::{EngineMessage, Event, SessionOpened},
     executor::execute,
     frame_scheduler::FrameScheduler,
@@ -114,8 +113,6 @@ pub async fn run<B: Backend>(
         };
 
         let first = process_event(
-            terminal,
-            &mut cache,
             event,
             &mut state,
             &mut handles,
@@ -143,14 +140,12 @@ pub async fn run<B: Backend>(
             }
             batch_len += 1;
             let outcome = process_event(
-                terminal,
-                &mut cache,
                 next,
                 &mut state,
                 &mut handles,
                 &last_metrics,
                 &mut pointer,
-                )
+            )
             .await;
             needs_redraw |= outcome.needs_redraw;
             layout_dirty |= outcome.layout_dirty;
@@ -165,9 +160,7 @@ pub async fn run<B: Backend>(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn process_event<B: Backend>(
-    terminal: &mut Terminal<B>,
-    cache: &mut RenderCache,
+async fn process_event(
     event: Event,
     state: &mut AppState,
     handles: &mut Handles,
@@ -216,10 +209,8 @@ async fn process_event<B: Backend>(
                             max_offset: bar.max_offset,
                         },
                     );
-                    let force_clear = apply_redraw_effects(terminal, cache, &effects);
                     execute(effects, state, handles).await;
                     outcome.layout_dirty = true;
-                    outcome.stop_batch = force_clear;
                 }
                 outcome.needs_redraw = true;
                 outcome.stop_batch |= !state.running;
@@ -232,11 +223,10 @@ async fn process_event<B: Backend>(
                     up: mouse.action == MouseAction::ScrollUp,
                 },
             );
-            let force_clear = apply_redraw_effects(terminal, cache, &effects);
             execute(effects, state, handles).await;
             outcome.needs_redraw = true;
             outcome.layout_dirty = true;
-            outcome.stop_batch = force_clear || !state.running;
+            outcome.stop_batch = !state.running;
             return outcome;
         }
         if matches!(
@@ -260,9 +250,7 @@ async fn process_event<B: Backend>(
             if let Some(effect) = copy_effect {
                 effects.push(effect);
             }
-            let force_clear = apply_redraw_effects(terminal, cache, &effects);
             execute(effects, state, handles).await;
-            outcome.stop_batch = force_clear;
         }
         outcome.needs_redraw = true;
         outcome.stop_batch |= !state.running;
@@ -279,25 +267,10 @@ async fn process_event<B: Backend>(
     }
 
     let effects = update(state, event);
-    let force_clear = apply_redraw_effects(terminal, cache, &effects);
     execute(effects, state, handles).await;
     outcome.needs_redraw = true;
     outcome.layout_dirty = true;
-    outcome.stop_batch = force_clear || !state.running;
+    outcome.stop_batch = !state.running;
     outcome
 }
 
-fn apply_redraw_effects<B: Backend>(
-    terminal: &mut Terminal<B>,
-    cache: &mut RenderCache,
-    effects: &[Effect],
-) -> bool {
-    let force_clear = effects
-        .iter()
-        .any(|effect| matches!(effect, Effect::Redraw));
-    if force_clear {
-        cache.clear();
-        let _ = terminal.clear();
-    }
-    force_clear
-}

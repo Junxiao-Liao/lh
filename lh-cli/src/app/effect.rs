@@ -170,7 +170,6 @@ pub enum Effect {
     ExportTranscript {
         session: String,
     },
-    Redraw,
     LoadAgents {
         direct_args: Option<String>,
     },
