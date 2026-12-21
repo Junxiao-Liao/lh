@@ -20,7 +20,7 @@ use crate::{
     approval::InteractiveAnswerer,
     config::ScopePolicy,
     engine::{ChannelEventSink, SessionBridge, now_ms},
-    keymap::{Keymap, KeymapOverridesKey},
+    keymap::Keymap,
     paths,
     question::InteractiveAsker,
     theme::{ThemeKey, active_theme},
@@ -311,7 +311,7 @@ pub async fn initialize(
     let subagent_general_enabled = lh_core::SubagentsGeneralEnabledKey::resolve(configuration);
     let (theme, theme_diagnostic) =
         active_theme(&workspace_root, &ThemeKey::resolve(configuration));
-    let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
+    let keymap = Keymap::defaults();
 
     let auto_study_store = runtime.auto_study_store();
     let declarations: Vec<lh_core::ProviderDeclaration> =
@@ -434,10 +434,7 @@ pub async fn initialize(
 }
 
 fn frontend_config_keys() -> Vec<KeyEntry> {
-    vec![
-        KeyEntry::of::<KeymapOverridesKey>(),
-        KeyEntry::of::<ThemeKey>(),
-    ]
+    vec![KeyEntry::of::<ThemeKey>()]
 }
 
 #[cfg(feature = "bundled")]

@@ -16,7 +16,6 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "edit.apply_model",
     "edit.apply_effort",
     "theme",
-    "keymap.overrides",
     "subagents.default_model",
     "subagents.default_effort",
     "subagents.models.explore",

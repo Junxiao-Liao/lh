@@ -14,13 +14,6 @@ pub(super) fn build_appearance_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem
             &tr(super::strings::LABEL_COLOR_THEME),
             &tr(super::strings::DESC_THEME),
         ),
-        section_header(&tr(super::strings::SECTION_TERMINAL)),
-        text_item(
-            snapshot,
-            "keymap.overrides",
-            &tr(super::strings::LABEL_KEYMAP_OVERRIDES),
-            &tr(super::strings::DESC_KEYMAP),
-        ),
     ]
 }
 

@@ -70,8 +70,7 @@ pub fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
     state.extensions = handles.loaded_extensions.clone();
     let workspace_root = handles.workspace_root().to_path_buf();
     refresh_theme_from_config(state, &workspace_root, &configuration);
-    state.keymap = crate::keymap::Keymap::defaults()
-        .with_overrides(&crate::keymap::KeymapOverridesKey::resolve(&configuration));
+    state.keymap = crate::keymap::Keymap::defaults();
     if let Some(reference) = lh_core::ModelKey::resolve(&configuration) {
         handles.default_model = Some(reference.as_str().to_owned());
     }

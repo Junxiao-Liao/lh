@@ -8,7 +8,7 @@ use crate::{
     commands,
     keymap::{Action, Keymap},
     theme::Theme,
-    ui::{KeyHint, PanelTone, box_lines, glyphs::WARN, truncate_ellipsis},
+    ui::{KeyHint, PanelTone, box_lines, truncate_ellipsis},
 };
 
 pub fn action_hints() -> Vec<KeyHint<'static>> {
@@ -165,31 +165,6 @@ pub fn render(keymap: &Keymap, width: usize, theme: &Theme) -> RenderedHelp {
         PanelTone::Default,
         theme,
     ));
-
-    let diagnostics = keymap.diagnostics();
-    if !diagnostics.is_empty() {
-        lines.push(Line::default());
-        let mut warning_lines = Vec::new();
-        for diagnostic in diagnostics {
-            for wrapped in
-                crate::transcript::wrap_line(diagnostic, inner_width.saturating_sub(4).max(16))
-            {
-                warning_lines.push(Line::from(vec![
-                    Span::styled(format!("{WARN} "), Style::default().fg(theme.warning)),
-                    Span::styled(wrapped, Style::default().fg(theme.warning)),
-                ]));
-            }
-        }
-        lines.extend(box_lines(
-            Some(t!("help.warnings").as_ref()),
-            None,
-            warning_lines,
-            width,
-            false,
-            PanelTone::Warning,
-            theme,
-        ));
-    }
 
     RenderedHelp {
         lines,

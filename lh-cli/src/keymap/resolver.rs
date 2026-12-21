@@ -1,17 +1,10 @@
 use std::collections::HashMap;
 
-use rust_i18n::t;
-
-use super::{
-    action::Action,
-    binding,
-    strings::{CONFLICT, INVALID_BINDING, UNKNOWN_ACTION},
-};
+use super::{action::Action, binding};
 use crate::terminal::Key;
 
 pub struct Keymap {
     bindings: HashMap<Key, Action>,
-    diagnostics: Vec<String>,
 }
 
 impl Keymap {
@@ -20,46 +13,7 @@ impl Keymap {
             .iter()
             .copied()
             .collect::<HashMap<Key, Action>>();
-        Self {
-            bindings,
-            diagnostics: Vec::new(),
-        }
-    }
-
-    pub fn with_overrides(mut self, overrides: &str) -> Self {
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(overrides) else {
-            return self;
-        };
-        let Some(entries) = value.as_object() else {
-            return self;
-        };
-        for (name, binding_value) in entries {
-            let Some(action) = Action::from_name(name) else {
-                self.diagnostics
-                    .push(t!(UNKNOWN_ACTION, action = name.as_str()).to_string());
-                continue;
-            };
-            let Some(text) = binding_value.as_str() else {
-                self.diagnostics
-                    .push(t!(INVALID_BINDING, action = name.as_str(), binding = "").to_string());
-                continue;
-            };
-            let Some(key) = binding::parse(text) else {
-                self.diagnostics
-                    .push(t!(INVALID_BINDING, action = name.as_str(), binding = text).to_string());
-                continue;
-            };
-            if let Some(existing) = self.bindings.get(&key)
-                && *existing != action
-            {
-                self.diagnostics
-                    .push(t!(CONFLICT, binding = text, action = existing.name()).to_string());
-                continue;
-            }
-            self.bindings.retain(|_, bound| *bound != action);
-            self.bindings.insert(key, action);
-        }
-        self
+        Self { bindings }
     }
 
     pub fn resolve(&self, key: Key) -> Option<Action> {
@@ -88,9 +42,6 @@ impl Keymap {
         keys.into_iter().next().map(|(_, key)| key)
     }
 
-    pub fn diagnostics(&self) -> &[String] {
-        &self.diagnostics
-    }
 }
 
 const DEFAULT_BINDINGS: &[(Key, Action)] = &[
