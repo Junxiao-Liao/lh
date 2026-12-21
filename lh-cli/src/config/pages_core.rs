@@ -422,7 +422,6 @@ pub(super) fn choice_item_with_options(
         reset_key: Some(key.to_owned()),
         action: ConfigItemAction::PickChoice {
             key: key.to_owned(),
-            label: label.to_owned(),
             options,
         },
         space_action: None,

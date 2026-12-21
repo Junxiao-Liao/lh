@@ -135,12 +135,6 @@ pub(super) fn build_edit_window(
             width,
             theme,
         ),
-        Some(ConfigEdit::Choice {
-            key,
-            label,
-            selection,
-            filter_editor,
-        }) => choice_window(key, label, selection, filter_editor, width, theme),
         Some(ConfigEdit::ConfirmRevoke(entry)) => {
             let body = tr_replace(
                 super::strings::CONFIRM_REVOKE_BODY,

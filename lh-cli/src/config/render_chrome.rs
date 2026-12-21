@@ -303,6 +303,7 @@ fn draw_split_content(
                 false,
                 body_width.saturating_sub(1).max(1),
                 body_theme,
+                None,
             ),
             None,
         )
@@ -315,6 +316,7 @@ fn draw_split_content(
                 surface.pane == ConfigPane::Body,
                 body_width.saturating_sub(1).max(1),
                 body_theme,
+                surface.inline_choice.as_ref(),
             ),
             None,
         )
@@ -388,6 +390,7 @@ fn draw_narrow_content(
                 true,
                 width.saturating_sub(1).max(1),
                 theme,
+                surface.inline_choice.as_ref(),
             ),
             None,
         )
@@ -632,9 +635,7 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                         Some(tr(super::strings::ACTION_OPEN))
                     }
                     ConfigItemAction::RevokeGrant(_) => Some(tr(super::strings::ACTION_REVOKE)),
-                    ConfigItemAction::ConnectProvider
-                    | ConfigItemAction::AddExtension
-                    | ConfigItemAction::ReloadExtensions
+                    ConfigItemAction::AddExtension
                     | ConfigItemAction::AddModelProtocolOverride => {
                         Some(tr(super::strings::ACTION_ADD))
                     }

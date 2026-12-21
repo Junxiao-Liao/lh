@@ -23,6 +23,7 @@ pub struct ConfigSurface {
     pub editor_scroll: Option<usize>,
     pub model_list_scroll: Option<usize>,
     pub edit: Option<ConfigEdit>,
+    pub inline_choice: Option<super::model::InlineChoice>,
     pub message: Option<String>,
     pub message_is_error: bool,
 }
@@ -58,6 +59,7 @@ impl ConfigSurface {
             editor_scroll: None,
             model_list_scroll: None,
             edit: None,
+            inline_choice: None,
             message: None,
             message_is_error: false,
         };
@@ -120,8 +122,7 @@ impl ConfigSurface {
 
     pub fn move_up(&mut self) {
         match &mut self.edit {
-            Some(ConfigEdit::Choice { selection, .. })
-            | Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
+            Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
                 selection.move_up();
                 self.editor_scroll = None;
             }
@@ -152,8 +153,7 @@ impl ConfigSurface {
 
     pub fn move_down(&mut self) {
         match &mut self.edit {
-            Some(ConfigEdit::Choice { selection, .. })
-            | Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
+            Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
                 selection.move_down();
                 self.editor_scroll = None;
             }
@@ -183,8 +183,7 @@ impl ConfigSurface {
 
     pub fn move_page_up(&mut self) {
         match &mut self.edit {
-            Some(ConfigEdit::Choice { selection, .. })
-            | Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
+            Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
                 selection.move_page_up(8);
                 self.editor_scroll = None;
             }
@@ -214,8 +213,7 @@ impl ConfigSurface {
 
     pub fn move_page_down(&mut self) {
         match &mut self.edit {
-            Some(ConfigEdit::Choice { selection, .. })
-            | Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
+            Some(ConfigEdit::ModelProtocolChoice { selection, .. }) => {
                 selection.move_page_down(8);
                 self.editor_scroll = None;
             }
@@ -243,23 +241,44 @@ impl ConfigSurface {
         }
     }
 
-    pub fn step_left(&mut self) {
+    pub fn step_left(&mut self) -> super::model::ConfigOutcome {
         match &mut self.edit {
-            Some(ConfigEdit::ModelEffort(picker)) => picker.step_effort_left(),
-            Some(_) => {}
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                picker.step_effort_left();
+                super::model::ConfigOutcome::None
+            }
+            Some(_) => super::model::ConfigOutcome::None,
             None => {
+                if self.inline_choice.is_some() {
+                    return super::model::ConfigOutcome::None;
+                }
                 if self.pane == ConfigPane::Body && !matches!(self.route, ConfigRoute::Hub) {
+                    if let Some(outcome) = self.step_choice_value(false) {
+                        return outcome;
+                    }
                     self.pane = ConfigPane::Rail;
                 }
+                super::model::ConfigOutcome::None
             }
         }
     }
 
-    pub fn step_right(&mut self) {
+    pub fn step_right(&mut self) -> super::model::ConfigOutcome {
         match &mut self.edit {
-            Some(ConfigEdit::ModelEffort(picker)) => picker.step_effort_right(),
-            Some(_) => {}
+            Some(ConfigEdit::ModelEffort(picker)) => {
+                picker.step_effort_right();
+                super::model::ConfigOutcome::None
+            }
+            Some(_) => super::model::ConfigOutcome::None,
             None => {
+                if self.inline_choice.is_some() {
+                    return super::model::ConfigOutcome::None;
+                }
+                if self.pane == ConfigPane::Body && !matches!(self.route, ConfigRoute::Hub)
+                    && let Some(outcome) = self.step_choice_value(true)
+                {
+                    return outcome;
+                }
                 if self.pane == ConfigPane::Rail {
                     let page = self.active_rail_page();
                     self.route = ConfigRoute::Page(page);
@@ -267,6 +286,7 @@ impl ConfigSurface {
                     self.reset_scroll_offsets();
                     self.rebuild_items(0);
                 }
+                super::model::ConfigOutcome::None
             }
         }
     }

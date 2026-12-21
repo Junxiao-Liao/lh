@@ -101,6 +101,7 @@ pub(super) fn build_rail_window(
 struct SectionAccumulator<'a> {
     lines: Vec<Line<'static>>,
     hits: Vec<ViewportHit>,
+    extra_hits: Vec<(usize, HitTarget)>,
     follow_line: Option<usize>,
     selectable_items: &'a [usize],
     width: usize,
@@ -144,6 +145,14 @@ impl<'a> SectionAccumulator<'a> {
                 });
             }
         }
+        for (row, target) in std::mem::take(&mut self.extra_hits) {
+            self.hits.push(ViewportHit {
+                line: base + 1 + row,
+                start_col: 0,
+                end_col: self.width,
+                target,
+            });
+        }
         if self.focus_rows
             && let Some(row) = section_focus.take()
         {
@@ -159,6 +168,7 @@ pub(super) fn build_items_window(
     focus_rows: bool,
     width: usize,
     theme: &Theme,
+    inline_choice: Option<&super::model::InlineChoice>,
 ) -> LineWindow {
     let label_width = items
         .iter()
@@ -176,6 +186,7 @@ pub(super) fn build_items_window(
     let mut acc = SectionAccumulator {
         lines: Vec::new(),
         hits: Vec::new(),
+        extra_hits: Vec::new(),
         follow_line: None,
         selectable_items,
         width,
@@ -210,9 +221,16 @@ pub(super) fn build_items_window(
         let muted_value = matches!(item.value.as_str(), "(unset)" | "none" | "none found")
             || item.value == crate::ui::tr(super::strings::STATE_NONE_INSTALLED)
             || item.value.ends_with("off");
+        let is_choice = matches!(item.action, super::model::ConfigItemAction::PickChoice { .. });
+        let decorated_value;
         let row = KvRow {
             label: &item.label,
-            value: &item.value,
+            value: if is_choice {
+                decorated_value = format!("\u{2039} {} \u{25be} \u{203a}", item.value);
+                &decorated_value
+            } else {
+                &item.value
+            },
             meta: item.meta.as_deref().unwrap_or(""),
             inherited: item.inherited,
             focused,
@@ -230,6 +248,31 @@ pub(super) fn build_items_window(
             section_hits.push((section_lines.len(), position));
         }
         section_lines.push(line);
+        if focused
+            && let Some(choice) = inline_choice
+            && is_choice
+        {
+            for (option_index, option) in choice.options.iter().enumerate() {
+                let highlighted = option_index == choice.position;
+                let marker = if option == &choice.current { "\u{2713}" } else { " " };
+                let gutter = if highlighted { "\u{25b8}" } else { " " };
+                let style = if highlighted {
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default().fg(theme.text_muted)
+                };
+                let indent = " ".repeat(label_width);
+                let line_index = section_lines.len();
+                section_lines.push(Line::from(vec![
+                    Span::raw(format!("{}{indent}{gutter} {marker} ", glyphs::EMPTY_GUTTER)),
+                    Span::styled(option.clone(), style),
+                ]));
+                acc.extra_hits
+                    .push((line_index, HitTarget::ConfigChoiceRow(option_index)));
+            }
+        }
     }
     acc.finish(
         section_title.take(),

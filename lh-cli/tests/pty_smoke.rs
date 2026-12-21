@@ -1427,6 +1427,79 @@ fn config_opens_through_completion_and_routes_to_deep_research() {
     }
 }
 
+#[test]
+fn config_choice_rows_step_inline_and_open_inline_dropdown() {
+    let fixture = Fixture::new("config-choice-inline");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn_sized(120, 34);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/conf").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Commands") && screen.contains("/config"),
+        "slash completion popup for /config",
+    );
+    pty.write("\t").unwrap();
+    pty.read_for(Duration::from_millis(120));
+    pty.write("\r").unwrap();
+    wait_for(&mut pty, "Model & Effort Cascade");
+    for _ in 0..3 {
+        pty.write("\t").unwrap();
+    }
+    let page = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Default depth") && screen.contains("\u{2039} standard"),
+        "deep research page with chevron-cued default depth row",
+    );
+    assert!(
+        page.contains("\u{2039} standard \u{25be} \u{203a}"),
+        "choice row renders inline chevron cues: {page:?}"
+    );
+    assert!(
+        !page.contains("type to filter"),
+        "choice rows no longer use a filter sub-view: {page:?}"
+    );
+
+    pty.write("\x1b[C").unwrap();
+    let stepped = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2039} deep \u{25be} \u{203a}"),
+        "right arrow to step the depth inline",
+    );
+    assert!(
+        stepped.contains("Default depth"),
+        "stepping stays on the same page: {stepped:?}"
+    );
+    wait_for_project_config_value(&fixture, "deep_research.default_depth", Some("deep"));
+
+    pty.write("\x1b[D").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2039} standard \u{25be} \u{203a}"),
+        "left arrow to step the depth back inline",
+    );
+    wait_for_project_config_value(&fixture, "deep_research.default_depth", Some("standard"));
+
+    pty.write("\r").unwrap();
+    let dropdown = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2713} standard") && screen.contains("very_deep"),
+        "enter to open the inline dropdown",
+    );
+    assert!(
+        dropdown.contains("quick") && dropdown.contains("deep"),
+        "inline dropdown lists every option: {dropdown:?}"
+    );
+
+    pty.write("\x1b[B\x1b[B\r").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2039} very_deep \u{25be} \u{203a}"),
+        "dropdown selection to write very_deep",
+    );
+    wait_for_project_config_value(&fixture, "deep_research.default_depth", Some("very_deep"));
+}
+
 fn wait_for_project_config_value(fixture: &Fixture, key: &str, expected: Option<&str>) {
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
     loop {
@@ -1564,6 +1637,21 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
         "wide config opens directly in the models body pane: {initial:?}"
     );
 
+    pty.write("\x1b[D").unwrap();
+    let rail_focus = wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x < 24),
+        "left arrow to focus the config rail",
+    );
+    assert!(
+        rail_focus.contains("Model & Effort Cascade"),
+        "Left moves to the rail without changing sections: {rail_focus:?}"
+    );
+    assert!(
+        rail_focus.contains("enter open"),
+        "rail focus advertises opening the body instead of editing a body row: {rail_focus:?}"
+    );
+
     pty.write("\t").unwrap();
     let approvals = wait_for(&mut pty, "Permission mode");
     assert!(
@@ -1572,23 +1660,8 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
     );
     let (tab_active_x, _) = text_position(&approvals, "● active").unwrap();
     assert!(
-        tab_active_x > 24,
-        "Tab preserves body focus instead of switching panes: {approvals:?}"
-    );
-
-    pty.write("\x1b[D").unwrap();
-    let rail_before_backtab = wait_for_screen(
-        &mut pty,
-        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x < 24),
-        "left arrow to focus the config rail",
-    );
-    assert!(
-        rail_before_backtab.contains("Permission mode"),
-        "Left moves to the rail without changing sections: {rail_before_backtab:?}"
-    );
-    assert!(
-        rail_before_backtab.contains("enter open"),
-        "rail focus advertises opening the body instead of editing a body row: {rail_before_backtab:?}"
+        tab_active_x < 24,
+        "Tab preserves rail focus instead of switching panes: {approvals:?}"
     );
 
     pty.write("\x1b[Z").unwrap();
@@ -1618,16 +1691,15 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
         "body focus advertises the selected row action: {body_focus:?}"
     );
 
-    pty.write("\x1b[D").unwrap();
-    let rail_focus = wait_for_screen(
-        &mut pty,
-        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x < 24),
-        "left arrow to focus the config rail",
-    );
+    pty.write("\t").unwrap();
+    let approvals_body = wait_for(&mut pty, "Permission mode");
+    let (approvals_body_x, _) = text_position(&approvals_body, "● active").unwrap();
     assert!(
-        rail_focus.contains("Model & Effort Cascade"),
-        "Left returns to the rail without changing sections: {rail_focus:?}"
+        approvals_body_x > 24,
+        "Tab preserves body focus instead of switching panes: {approvals_body:?}"
     );
+    pty.write("\x1b[Z").unwrap();
+    wait_for(&mut pty, "Model & Effort Cascade");
 
     for _ in 0..4 {
         pty.write("\t").unwrap();
@@ -1638,14 +1710,17 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
         "repeated Tab cycles to the extensions section: {extension_preview:?}"
     );
     pty.write("\x1b[C").unwrap();
-    let extensions = wait_for(&mut pty, "Reload extensions");
-    assert!(
-        extensions.contains("Add your own extension"),
-        "extensions page exposes creation: {extensions:?}"
+    let extensions = wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("Add your own extension")
+                && text_position(screen, "● active").is_some_and(|(x, _)| x > 24)
+        },
+        "right arrow to focus the extensions body",
     );
     assert!(
-        extensions.contains("↻ Reload extensions"),
-        "extensions page exposes reload: {extensions:?}"
+        !extensions.contains("Reload extensions"),
+        "extensions page no longer exposes a reload button: {extensions:?}"
     );
     assert_eq!(
         extensions.matches("● active").count(),

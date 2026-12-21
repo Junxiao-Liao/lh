@@ -269,14 +269,22 @@ pub fn handle_overlay_click(
             activate = false;
         }
         HitTarget::ConfigChoiceRow(index) => {
-            if let Some(Overlay::Config(surface)) = state.active_overlay_mut()
-                && let Some(
-                    ConfigEdit::Choice { selection, .. }
-                    | ConfigEdit::ModelProtocolChoice { selection, .. },
-                ) = &mut surface.edit
-            {
-                selection.select_position(index);
-                activate = true;
+            let mut confirm_inline = false;
+            if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
+                if surface.inline_choice.is_some() {
+                    if let Some(choice) = &mut surface.inline_choice {
+                        choice.position = index.min(choice.options.len().saturating_sub(1));
+                    }
+                    confirm_inline = true;
+                } else if let Some(ConfigEdit::ModelProtocolChoice { selection, .. }) =
+                    &mut surface.edit
+                {
+                    selection.select_position(index);
+                    activate = true;
+                }
+            }
+            if confirm_inline {
+                return handle_overlay(state, Key::Enter);
             }
         }
         HitTarget::ConfigBodyRow(index) => {
@@ -284,6 +292,9 @@ pub fn handle_overlay_click(
             if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
                 let was_selected = surface.route != crate::config::ConfigRoute::Hub
                     && surface.selection.selected_position() == index;
+                if !was_selected {
+                    surface.close_inline_choice();
+                }
                 if surface.route == crate::config::ConfigRoute::Hub {
                     surface.focus_body();
                 } else {

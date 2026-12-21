@@ -15,12 +15,7 @@ impl ConfigSurface {
     pub fn sync_filter(&mut self) {
         self.editor_scroll = None;
         match &mut self.edit {
-            Some(ConfigEdit::Choice {
-                selection,
-                filter_editor,
-                ..
-            })
-            | Some(ConfigEdit::ModelProtocolChoice {
+            Some(ConfigEdit::ModelProtocolChoice {
                 selection,
                 filter_editor,
                 ..
@@ -61,9 +56,9 @@ impl ConfigSurface {
         };
         let action = item.space_action.unwrap_or(item.action);
         match action {
-            ConfigItemAction::ToggleBool { .. } | ConfigItemAction::ToggleToolInList { .. } => {
-                self.execute_action(action)
-            }
+            ConfigItemAction::ToggleBool { .. }
+            | ConfigItemAction::ToggleToolInList { .. }
+            | ConfigItemAction::PickChoice { .. } => self.execute_action(action),
             _ => ConfigOutcome::None,
         }
     }
@@ -86,28 +81,13 @@ impl ConfigSurface {
                 self.rebuild_items(0);
                 ConfigOutcome::None
             }
-            ConfigItemAction::ConnectProvider => ConfigOutcome::OpenLogin,
             ConfigItemAction::ToggleBool { key, current } => ConfigOutcome::Write {
                 key,
                 value: if current { "false" } else { "true" }.to_owned(),
                 scope: self.target_scope,
             },
-            ConfigItemAction::PickChoice {
-                key,
-                label,
-                options,
-            } => {
-                let current_val = self.key_value(&key);
-                let mut selection = Selection::new(options.clone());
-                if let Some(pos) = options.iter().position(|opt| opt == &current_val) {
-                    selection.select_position(pos);
-                }
-                self.edit = Some(ConfigEdit::Choice {
-                    key,
-                    label,
-                    selection,
-                    filter_editor: Editor::new(),
-                });
+            ConfigItemAction::PickChoice { key, options, .. } => {
+                self.open_inline_choice(key, options);
                 ConfigOutcome::None
             }
             ConfigItemAction::PickModelSlot(slot) => ConfigOutcome::OpenModelSlot {
@@ -198,12 +178,80 @@ impl ConfigSurface {
                 }
             }
             ConfigItemAction::AddExtension => ConfigOutcome::OpenExtensionSetup,
-            ConfigItemAction::ReloadExtensions => ConfigOutcome::ReloadExtensions,
             ConfigItemAction::RevokeGrant(entry) => {
                 self.edit = Some(ConfigEdit::ConfirmRevoke(entry));
                 ConfigOutcome::None
             }
         }
+    }
+
+    pub fn open_inline_choice(&mut self, key: String, options: Vec<String>) {
+        let current = self.key_value(&key);
+        let position = options
+            .iter()
+            .position(|option| option == &current)
+            .unwrap_or(0);
+        self.inline_choice = Some(super::model::InlineChoice {
+            key,
+            options,
+            position,
+            current,
+        });
+    }
+
+    pub fn close_inline_choice(&mut self) {
+        self.inline_choice = None;
+    }
+
+    pub fn move_inline_choice(&mut self, forward: bool) {
+        if let Some(choice) = &mut self.inline_choice {
+            let last = choice.options.len().saturating_sub(1);
+            choice.position = if forward {
+                (choice.position + 1).min(last)
+            } else {
+                choice.position.saturating_sub(1)
+            };
+        }
+    }
+
+    pub fn confirm_inline_choice(&mut self) -> ConfigOutcome {
+        let Some(choice) = self.inline_choice.take() else {
+            return ConfigOutcome::None;
+        };
+        let Some(value) = choice.selected_value().map(str::to_owned) else {
+            return ConfigOutcome::None;
+        };
+        ConfigOutcome::Write {
+            key: choice.key,
+            value,
+            scope: self.target_scope,
+        }
+    }
+
+    pub fn step_choice_value(&mut self, forward: bool) -> Option<ConfigOutcome> {
+        let item = self.selected_item()?.clone();
+        let ConfigItemAction::PickChoice { key, options } = item.action else {
+            return None;
+        };
+        if options.is_empty() {
+            return None;
+        }
+        let current = self.key_value(&key);
+        let position = options.iter().position(|option| option == &current);
+        let next = match (position, forward) {
+            (Some(pos), true) => (pos + 1).min(options.len() - 1),
+            (Some(pos), false) => pos.saturating_sub(1),
+            (None, true) => 0,
+            (None, false) => options.len() - 1,
+        };
+        if position == Some(next) {
+            return Some(ConfigOutcome::None);
+        }
+        Some(ConfigOutcome::Write {
+            key,
+            value: options[next].clone(),
+            scope: self.target_scope,
+        })
     }
 
     pub fn reset_selected(&mut self) -> ConfigOutcome {
@@ -245,12 +293,7 @@ impl ConfigSurface {
             | Some(ConfigEdit::NewModelProtocol { editor }) => {
                 editor.insert(&cleaned);
             }
-            Some(ConfigEdit::Choice {
-                selection,
-                filter_editor,
-                ..
-            })
-            | Some(ConfigEdit::ModelProtocolChoice {
+            Some(ConfigEdit::ModelProtocolChoice {
                 selection,
                 filter_editor,
                 ..
@@ -275,12 +318,7 @@ impl ConfigSurface {
             | Some(ConfigEdit::NewModelProtocol { editor }) => {
                 editor.backspace();
             }
-            Some(ConfigEdit::Choice {
-                selection,
-                filter_editor,
-                ..
-            })
-            | Some(ConfigEdit::ModelProtocolChoice {
+            Some(ConfigEdit::ModelProtocolChoice {
                 selection,
                 filter_editor,
                 ..
@@ -304,8 +342,7 @@ impl ConfigSurface {
         match &self.edit {
             Some(ConfigEdit::Value { editor, .. })
             | Some(ConfigEdit::NewModelProtocol { editor }) => Some(editor),
-            Some(ConfigEdit::Choice { filter_editor, .. })
-            | Some(ConfigEdit::ModelProtocolChoice { filter_editor, .. }) => Some(filter_editor),
+            Some(ConfigEdit::ModelProtocolChoice { filter_editor, .. }) => Some(filter_editor),
             Some(ConfigEdit::ModelEffort(picker)) => {
                 if picker.in_effort_stage() {
                     Some(&picker.effort_editor)
@@ -322,8 +359,7 @@ impl ConfigSurface {
         match &mut self.edit {
             Some(ConfigEdit::Value { editor, .. })
             | Some(ConfigEdit::NewModelProtocol { editor }) => Some(editor),
-            Some(ConfigEdit::Choice { filter_editor, .. })
-            | Some(ConfigEdit::ModelProtocolChoice { filter_editor, .. }) => Some(filter_editor),
+            Some(ConfigEdit::ModelProtocolChoice { filter_editor, .. }) => Some(filter_editor),
             Some(ConfigEdit::ModelEffort(picker)) => {
                 if picker.in_effort_stage() {
                     Some(&mut picker.effort_editor)
@@ -387,27 +423,6 @@ impl ConfigSurface {
                 value: editor.text(),
                 scope: self.target_scope,
             },
-            Some(ConfigEdit::Choice {
-                key,
-                label,
-                selection,
-                filter_editor,
-            }) => {
-                let Some(value) = selection.selected_item().map(str::to_owned) else {
-                    self.edit = Some(ConfigEdit::Choice {
-                        key,
-                        label,
-                        selection,
-                        filter_editor,
-                    });
-                    return ConfigOutcome::None;
-                };
-                ConfigOutcome::Write {
-                    key,
-                    value,
-                    scope: self.target_scope,
-                }
-            }
             Some(ConfigEdit::ModelEffort(mut picker)) => {
                 if picker.advance_to_effort_for_commit() {
                     self.edit = Some(ConfigEdit::ModelEffort(picker));

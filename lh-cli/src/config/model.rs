@@ -30,12 +30,6 @@ pub enum ConfigEdit {
         label: String,
         editor: Editor,
     },
-    Choice {
-        key: String,
-        label: String,
-        selection: Selection,
-        filter_editor: Editor,
-    },
     NewModelProtocol {
         editor: Editor,
     },
@@ -83,9 +77,22 @@ pub enum ConfigOutcome {
         scope: WriteScope,
     },
     OpenExtensionSetup,
-    ReloadExtensions,
     OpenLogin,
     Close,
+}
+
+#[derive(Clone, Debug)]
+pub struct InlineChoice {
+    pub key: String,
+    pub options: Vec<String>,
+    pub position: usize,
+    pub current: String,
+}
+
+impl InlineChoice {
+    pub fn selected_value(&self) -> Option<&str> {
+        self.options.get(self.position).map(String::as_str)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,14 +180,12 @@ pub enum ConfigItemAction {
     SectionHeader,
     OpenPage(ConfigPageId),
     OpenExtension(String),
-    ConnectProvider,
     ToggleBool {
         key: String,
         current: bool,
     },
     PickChoice {
         key: String,
-        label: String,
         options: Vec<String>,
     },
     PickModelSlot(ModelSlot),
@@ -202,7 +207,6 @@ pub enum ConfigItemAction {
         key: String,
     },
     AddExtension,
-    ReloadExtensions,
     RevokeGrant(GrantEntry),
     InfoOnly,
 }

@@ -328,8 +328,6 @@
 "app.session_switch_busy" = "wait for or interrupt the active turn before switching sessions"
 "menu.completion_hint" = "tab complete   enter run   esc close"
 "menu.file_completion_hint" = "tab/enter insert @path citation   esc close"
-"config.label_reload_extensions" = "↻ Reload extensions"
-"config.desc_reload_extensions" = "Reload extension code, providers, commands, and tools without restarting lh"
 "config.section_secrets" = "Secrets"
 "config.label_extension_secret" = "{name}"
 "config.desc_extension_secret" = "Set this secret in the auth store or environment variable {env}"

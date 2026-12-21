@@ -97,6 +97,21 @@ pub(super) fn handle_config(
         return Vec::new();
     }
 
+    if surface.inline_choice.is_some() {
+        match key {
+            Key::Up => surface.move_inline_choice(false),
+            Key::Down => surface.move_inline_choice(true),
+            Key::Enter => {
+                let outcome = surface.confirm_inline_choice();
+                return finish_config(state, surface, outcome);
+            }
+            Key::Esc | Key::Char(' ') => surface.close_inline_choice(),
+            _ => {}
+        }
+        state.push_overlay(Overlay::Config(Box::new(surface)));
+        return Vec::new();
+    }
+
     let split_layout = state.width >= 100;
     surface.normalize_layout(split_layout);
     if matches!(key, Key::Char('?')) {
@@ -104,20 +119,16 @@ pub(super) fn handle_config(
         state.push_overlay(Overlay::Help { scroll: 0 });
         return Vec::new();
     }
-    if split_layout {
-        match key {
-            Key::Left => {
-                surface.step_left();
-                state.push_overlay(Overlay::Config(Box::new(surface)));
-                return Vec::new();
-            }
-            Key::Right => {
-                surface.step_right();
-                state.push_overlay(Overlay::Config(Box::new(surface)));
-                return Vec::new();
-            }
-            _ => {}
+    match key {
+        Key::Left => {
+            let outcome = surface.step_left();
+            return finish_config(state, surface, outcome);
         }
+        Key::Right => {
+            let outcome = surface.step_right();
+            return finish_config(state, surface, outcome);
+        }
+        _ => {}
     }
 
     match key {
@@ -128,10 +139,6 @@ pub(super) fn handle_config(
             return finish_config(state, surface, outcome);
         }
         Key::Ctrl('s') => surface.toggle_scope(),
-        Key::Ctrl('l') => {
-            state.push_overlay(Overlay::Config(Box::new(surface)));
-            return vec![Effect::LoadConfig(None)];
-        }
         Key::Ctrl('r') => {
             let outcome = surface.reset_selected();
             return finish_config(state, surface, outcome);
@@ -242,10 +249,6 @@ fn finish_config(
             surface.open_model_effort(picker);
             state.push_overlay(Overlay::Config(Box::new(surface)));
             vec![Effect::LoadConfigModelSlot { slot, scope }]
-        }
-        ConfigOutcome::ReloadExtensions => {
-            state.push_overlay(Overlay::Config(Box::new(surface)));
-            vec![Effect::ReloadExtensions]
         }
         ConfigOutcome::OpenExtensionSetup => {
             let continuation = crate::extension_setup::ExtensionSetupContinuation::ReturnToConfig {

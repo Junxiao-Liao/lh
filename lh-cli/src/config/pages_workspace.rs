@@ -18,18 +18,11 @@ pub(super) fn build_appearance_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem
 }
 
 pub(super) fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    let mut items = vec![
-        action_item(
-            &tr(super::strings::LABEL_ADD_EXTENSION),
-            &tr(super::strings::DESC_ADD_EXTENSION),
-            ConfigItemAction::AddExtension,
-        ),
-        action_item(
-            &tr(super::strings::LABEL_RELOAD_EXTENSIONS),
-            &tr(super::strings::DESC_RELOAD_EXTENSIONS),
-            ConfigItemAction::ReloadExtensions,
-        ),
-    ];
+    let mut items = vec![action_item(
+        &tr(super::strings::LABEL_ADD_EXTENSION),
+        &tr(super::strings::DESC_ADD_EXTENSION),
+        ConfigItemAction::AddExtension,
+    )];
     if snapshot.extensions.is_empty() {
         items.push(info_item(
             &tr(super::strings::LABEL_NO_EXTENSIONS),
