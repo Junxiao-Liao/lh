@@ -81,6 +81,12 @@ pub async fn finish(
     } else {
         String::new()
     };
+    if owns_live
+        && !notification.is_empty()
+        && let Ok(payload) = serde_json::to_string(&notification)
+    {
+        let _ = inner.admission.admit(&payload, now).await;
+    }
     if owns_live {
         inner.events.emit(SessionEvent::ChildCompleted {
             child: summary.clone(),
@@ -97,12 +103,6 @@ pub async fn finish(
             model: (!summary.model.is_empty()).then(|| summary.model.clone()),
         },
     );
-    if owns_live
-        && !notification.is_empty()
-        && let Ok(payload) = serde_json::to_string(&notification)
-    {
-        let _ = inner.admission.admit(&payload, now).await;
-    }
     let result = ChildRunResult {
         summary,
         status: state,

@@ -83,6 +83,9 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
         state,
         exit_code,
     };
+    if !terminating && state != TaskState::Interrupted {
+        let _ = registry.admit_notification(&text, now).await;
+    }
     registry
         .events()
         .emit(SessionEvent::BackgroundTaskCompleted {
@@ -103,9 +106,6 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
             location: Some(location.to_owned()),
         },
     );
-    if !terminating && state != TaskState::Interrupted {
-        let _ = registry.admit_notification(&text, now).await;
-    }
     registry.admit_next_queued().await;
 }
 
