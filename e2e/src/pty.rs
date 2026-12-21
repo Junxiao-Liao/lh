@@ -1,0 +1,262 @@
+use std::{
+    io::{self, Read, Write},
+    num::NonZeroU16,
+    path::Path,
+    sync::mpsc::{self, Receiver, TryRecvError},
+    thread,
+    time::{Duration, Instant},
+};
+
+use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+
+pub struct Pty {
+    _master: Box<dyn MasterPty + Send>,
+    writer: Box<dyn Write + Send>,
+    child: Box<dyn portable_pty::Child + Send>,
+    incoming: Receiver<Vec<u8>>,
+    parser: vt100::Parser<ClipboardCallbacks>,
+}
+
+impl Pty {
+    #[allow(dead_code)]
+    pub fn spawn(
+        program: &str,
+        args: &[&str],
+        envs: &[(&str, &str)],
+        cwd: &Path,
+    ) -> io::Result<Pty> {
+        Self::spawn_sized(program, args, envs, cwd, 80, 24)
+    }
+
+    pub fn spawn_sized(
+        program: &str,
+        args: &[&str],
+        envs: &[(&str, &str)],
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+    ) -> io::Result<Pty> {
+        let size = PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        let pair = native_pty_system()
+            .openpty(size)
+            .map_err(io::Error::other)?;
+        let mut command = CommandBuilder::new(program);
+        command.args(args);
+        command.cwd(cwd);
+        for (key, value) in envs {
+            command.env(key, value);
+        }
+        let child = pair
+            .slave
+            .spawn_command(command)
+            .map_err(io::Error::other)?;
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().map_err(io::Error::other)?;
+        let writer = pair.master.take_writer().map_err(io::Error::other)?;
+        let (sender, incoming) = mpsc::channel();
+        thread::spawn(move || {
+            let mut buffer = [0u8; 8192];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(count) => {
+                        if sender.send(buffer[..count].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        let rows = NonZeroU16::new(rows).unwrap_or(vt100::Parser::DEFAULT_ROWS);
+        let cols = NonZeroU16::new(cols).unwrap_or(vt100::Parser::DEFAULT_COLS);
+        Ok(Pty {
+            _master: pair.master,
+            writer,
+            child,
+            incoming,
+            parser: vt100::Parser::new_with_callbacks(rows, cols, 0, ClipboardCallbacks::default()),
+        })
+    }
+
+    pub fn write(&mut self, data: &str) -> io::Result<()> {
+        self.writer.write_all(data.as_bytes())?;
+        self.writer.flush()
+    }
+
+    pub fn read_until(&mut self, needle: &str, timeout: Duration) -> io::Result<String> {
+        self.wait_for_screen(|screen| screen.contains(needle), needle, timeout)
+    }
+
+    pub fn wait_for_screen(
+        &mut self,
+        predicate: impl Fn(&str) -> bool,
+        description: &str,
+        timeout: Duration,
+    ) -> io::Result<String> {
+        let deadline = Instant::now() + timeout;
+        let mut output = Vec::new();
+        loop {
+            output.extend(self.pump_pending());
+            if predicate(&self.screen_text()) {
+                return Ok(String::from_utf8_lossy(&output).into_owned());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match self
+                .incoming
+                .recv_timeout(remaining.min(Duration::from_millis(50)))
+            {
+                Ok(bytes) => {
+                    output.extend_from_slice(&bytes);
+                    self.parser.process(&bytes);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    if predicate(&self.screen_text()) {
+                        return Ok(String::from_utf8_lossy(&output).into_owned());
+                    }
+                    break;
+                }
+            }
+        }
+        let text = self.screen_text();
+        let tail: String = text
+            .chars()
+            .rev()
+            .take(6000)
+            .collect::<String>()
+            .chars()
+            .rev()
+            .collect();
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!("timed out waiting for {description:?}; visible output tail: {tail:?}"),
+        ))
+    }
+
+    pub fn read_for(&mut self, window: Duration) -> String {
+        let deadline = Instant::now() + window;
+        let mut output = self.pump_pending();
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match self.incoming.recv_timeout(remaining) {
+                Ok(bytes) => {
+                    output.extend_from_slice(&bytes);
+                    self.parser.process(&bytes);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        String::from_utf8_lossy(&output).to_string()
+    }
+
+    fn pump_pending(&mut self) -> Vec<u8> {
+        let mut output = Vec::new();
+        loop {
+            match self.incoming.try_recv() {
+                Ok(bytes) => {
+                    output.extend_from_slice(&bytes);
+                    self.parser.process(&bytes);
+                }
+                Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
+            }
+        }
+        output
+    }
+
+    pub fn screen_text(&self) -> String {
+        self.parser.screen().contents()
+    }
+
+    #[allow(dead_code)]
+    pub fn take_osc52_payloads(&mut self) -> Vec<String> {
+        self.pump_pending();
+        std::mem::take(&mut self.parser.callbacks_mut().osc52_payloads)
+    }
+
+    #[allow(dead_code)]
+    pub fn row_style(&self, row: usize) -> Vec<(Option<CellBg>, bool)> {
+        let (_, cols) = self.parser.screen().size();
+        (0..cols.get())
+            .filter_map(|col| {
+                self.parser.screen().cell(row as u16, col).map(|cell| {
+                    let bg = match cell.bgcolor() {
+                        vt100::Color::Default => None,
+                        vt100::Color::Idx(index) => Some(CellBg::Indexed(index)),
+                        vt100::Color::Rgb(red, green, blue) => Some(CellBg::Rgb(red, green, blue)),
+                    };
+                    (bg, cell.underline())
+                })
+            })
+            .collect()
+    }
+
+    pub fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for Pty {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+#[derive(Default)]
+pub struct ClipboardCallbacks {
+    osc52_payloads: Vec<String>,
+}
+
+impl vt100::Callbacks for ClipboardCallbacks {
+    fn copy_to_clipboard(&mut self, _: &mut vt100::Screen, _ty: &[u8], data: &[u8]) {
+        self.osc52_payloads
+            .push(String::from_utf8_lossy(data).into_owned());
+    }
+}
+
+#[allow(dead_code)]
+pub fn strip_ansi(text: &str) -> String {
+    let mut result = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(character) = chars.next() {
+        if character == '\x1b' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for next in chars.by_ref() {
+                    if next.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            } else if chars.peek() == Some(&']') {
+                chars.next();
+                for next in chars.by_ref() {
+                    if next == '\x07' || next == '\\' {
+                        break;
+                    }
+                }
+            }
+        } else if character != '\r' {
+            result.push(character);
+        }
+    }
+    result
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CellBg {
+    Indexed(u8),
+    Rgb(u8, u8, u8),
+}
