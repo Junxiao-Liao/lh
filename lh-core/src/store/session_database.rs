@@ -1,17 +1,32 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::SessionId;
 
+pub(crate) struct SessionDatabaseShared {
+    db: toasty::Db,
+}
+
+impl SessionDatabaseShared {
+    pub(crate) fn new(db: toasty::Db) -> Self {
+        Self { db }
+    }
+
+    pub(crate) fn db(&self) -> &toasty::Db {
+        &self.db
+    }
+}
+
 #[derive(Clone)]
 pub struct SessionDatabase {
-    db: toasty::Db,
+    pub(crate) shared: Arc<SessionDatabaseShared>,
     path: PathBuf,
     id: SessionId,
 }
 
 impl SessionDatabase {
-    pub(crate) fn new(db: toasty::Db, path: PathBuf, id: SessionId) -> Self {
-        Self { db, path, id }
+    pub(crate) fn new(shared: Arc<SessionDatabaseShared>, path: PathBuf, id: SessionId) -> Self {
+        Self { shared, path, id }
     }
 
     pub fn path(&self) -> &Path {
@@ -23,6 +38,6 @@ impl SessionDatabase {
     }
 
     pub(crate) fn db(&self) -> toasty::Db {
-        self.db.clone()
+        self.shared.db().clone()
     }
 }

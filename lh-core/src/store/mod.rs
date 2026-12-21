@@ -15,5 +15,6 @@ pub(crate) use schema_version::{
     DbSchemaKind, SCHEMA_VERSION, ensure_schema_version, read_user_version, set_user_version,
 };
 pub use session_database::SessionDatabase;
+pub(crate) use session_database::SessionDatabaseShared;
 pub use types::{SessionId, TimestampMs};
 pub(crate) use validation::{ensure_payload, valid_id};

@@ -1,7 +1,8 @@
 use std::{
+    collections::HashMap,
     fs,
-    path::Path,
-    sync::{Arc, atomic::AtomicBool},
+    path::{Path, PathBuf},
+    sync::{Arc, OnceLock, Weak, atomic::AtomicBool},
 };
 
 use crate::{
@@ -12,7 +13,7 @@ use crate::{
         self, ReadOnlySession, SessionError, SessionOwnership, copy_open_session,
         initialize, turn_loop,
     },
-    store::{SessionDatabase, SessionId, TimestampMs, connect},
+    store::{DatabaseError, SessionDatabase, SessionDatabaseShared, SessionId, TimestampMs, connect},
     tools::{ToolPolicy, approval},
 };
 
@@ -23,28 +24,40 @@ use super::{
     },
 };
 
+pub async fn open_shared_session_database(
+    path: &Path,
+    id: &SessionId,
+) -> Result<SessionDatabase, DatabaseError> {
+    let key = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut registry = shared_session_databases().lock().await;
+    if let Some(shared) = registry.get(&key).and_then(Weak::upgrade) {
+        return Ok(SessionDatabase::new(shared, path.to_path_buf(), id.clone()));
+    }
+    let db = connect(path, session_models()).await?;
+    let shared = Arc::new(SessionDatabaseShared::new(db));
+    registry.insert(key, Arc::downgrade(&shared));
+    Ok(SessionDatabase::new(shared, path.to_path_buf(), id.clone()))
+}
+
+fn shared_session_databases() -> &'static tokio::sync::Mutex<HashMap<PathBuf, Weak<SessionDatabaseShared>>>
+{
+    static REGISTRY: OnceLock<tokio::sync::Mutex<HashMap<PathBuf, Weak<SessionDatabaseShared>>>> =
+        OnceLock::new();
+    REGISTRY.get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
+}
+
 pub async fn open_session(
     sessions_directory: &Path,
     id: &SessionId,
     now: TimestampMs,
 ) -> Result<SessionDatabase, SessionError> {
     let path = sessions_directory.join(format!("{}.db", id.as_str()));
-    let mut attempts = 0u32;
-    let mut db = loop {
-        match connect(&path, session_models()).await {
-            Ok(db) => break db,
-            Err(error) => {
-                attempts += 1;
-                let teardown_in_flight = error.to_string().contains("shared WAL coordination");
-                if !teardown_in_flight || attempts >= 40 {
-                    return Err(SessionError::Database(error));
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-            }
-        }
-    };
+    let database = open_shared_session_database(&path, id)
+        .await
+        .map_err(SessionError::Database)?;
+    let mut db = database.db();
     initialize(&mut db, &path, id, now).await?;
-    Ok(SessionDatabase::new(db, path, id.clone()))
+    Ok(database)
 }
 
 pub fn session_exists(workspace_root: &Path, id: &SessionId) -> bool {

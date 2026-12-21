@@ -10,7 +10,7 @@ pub use extension_ops::{
     scaffold_starter_extension, sync_extensions, verify_extension_directory,
 };
 pub use session_open::{
-    fork_session, list_sessions, open_headless_runner,
+    fork_session, list_sessions, open_headless_runner, open_shared_session_database,
     open_read_only_existing_session, open_read_only_session, open_runner, open_session,
     session_exists, wait_session_ownership_released,
 };

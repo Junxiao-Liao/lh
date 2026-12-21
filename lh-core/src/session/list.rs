@@ -1,11 +1,7 @@
 use std::{fs, path::Path};
 
 use super::listing::SessionListing;
-use crate::{
-    entry_tree::{EntryTree, register},
-    session::Session,
-    store::{SessionDatabase, SessionId, connect},
-};
+use crate::{entry_tree::EntryTree, session::Session, store::SessionId};
 
 pub async fn list_sessions(sessions_directory: &Path) -> Vec<SessionListing> {
     let Ok(entries) = fs::read_dir(sessions_directory) else {
@@ -33,11 +29,9 @@ pub async fn list_sessions(sessions_directory: &Path) -> Vec<SessionListing> {
 }
 
 async fn read_listing(path: &Path, id: SessionId) -> Option<SessionListing> {
-    let mut models = toasty::ModelSet::new();
-    crate::session::register(&mut models);
-    register(&mut models);
-    let database = connect(path, models).await.ok()?;
-    let database = SessionDatabase::new(database, path.to_path_buf(), id);
+    let database = crate::bootstrap::open_shared_session_database(path, &id)
+        .await
+        .ok()?;
     let metadata = Session::new(&database).metadata().await.ok()?;
     if metadata.parent.is_some() {
         return None;
