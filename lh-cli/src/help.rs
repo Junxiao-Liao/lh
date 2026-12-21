@@ -6,7 +6,6 @@ use rust_i18n::t;
 
 use crate::{
     commands,
-    keymap::{Action, Keymap},
     theme::Theme,
     ui::{KeyHint, PanelTone, box_lines, truncate_ellipsis},
 };
@@ -64,7 +63,7 @@ fn aligned_row(
     ])
 }
 
-pub fn render(keymap: &Keymap, width: usize, theme: &Theme) -> RenderedHelp {
+pub fn render(width: usize, theme: &Theme) -> RenderedHelp {
     let width = width.max(1);
     let inner_width = width.saturating_sub(4).max(1);
     let registry = commands::registry();
@@ -102,37 +101,38 @@ pub fn render(keymap: &Keymap, width: usize, theme: &Theme) -> RenderedHelp {
     ));
     lines.push(Line::default());
 
-    let binding_rows: Vec<(String, &'static str, bool)> = Action::ALL
-        .iter()
-        .map(|action| {
-            let bindings = keymap.bindings_for(*action);
-            if bindings.is_empty() {
-                (t!("help.unbound").to_string(), action.label(), true)
-            } else {
-                (bindings.join(", "), action.label(), false)
-            }
-        })
-        .collect();
+    let binding_rows: Vec<(String, String)> = [
+        ("shift+tab", "help.key_cycle_mode"),
+        ("ctrl+b", "help.key_background"),
+        ("ctrl+o", "help.key_brief"),
+        ("esc", "help.key_esc"),
+        ("ctrl+c", "help.key_ctrl_c"),
+        ("pageup / pagedown", "help.key_scroll"),
+        ("\u{2193} (empty input)", "help.key_footer"),
+    ]
+    .into_iter()
+    .map(|(keys, label_key)| (keys.to_owned(), t!(label_key).to_string()))
+    .collect();
     let key_col = binding_rows
         .iter()
-        .map(|(keys, _, _)| keys.len())
+        .map(|(keys, _)| keys.len())
         .max()
         .unwrap_or(16)
         .min(30);
     let key_lines = binding_rows
         .iter()
-        .map(|(binding_text, action_label, unbound)| {
+        .map(|(binding_text, action_label)| {
             aligned_row(
                 binding_text,
                 action_label,
                 key_col,
                 inner_width,
-                *unbound,
+                false,
                 false,
                 theme,
             )
         })
-        .collect();
+        .collect::<Vec<_>>();
     lines.extend(box_lines(
         Some(t!("help.keybindings").as_ref()),
         None,

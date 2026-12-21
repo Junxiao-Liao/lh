@@ -215,43 +215,6 @@ impl Editor {
         self.cursor.1 = start;
     }
 
-    pub fn delete_word_forward(&mut self) {
-        let (line, offset) = self.cursor;
-        let characters: Vec<char> = self.lines[line].chars().collect();
-        if offset >= characters.len() {
-            self.delete_forward();
-            return;
-        }
-        self.snapshot();
-        let end = word_boundary_right(&characters, offset);
-        let kept: String = characters[..offset]
-            .iter()
-            .chain(characters[end..].iter())
-            .collect();
-        self.lines[line] = kept;
-    }
-
-    pub fn kill_to_start(&mut self) {
-        let (line, offset) = self.cursor;
-        if offset == 0 {
-            return;
-        }
-        self.snapshot();
-        let characters: Vec<char> = self.lines[line].chars().collect();
-        self.lines[line] = characters[offset..].iter().collect();
-        self.cursor.1 = 0;
-    }
-
-    pub fn kill_to_end(&mut self) {
-        let (line, offset) = self.cursor;
-        let characters: Vec<char> = self.lines[line].chars().collect();
-        if offset >= characters.len() {
-            return;
-        }
-        self.snapshot();
-        self.lines[line] = characters[..offset].iter().collect();
-    }
-
     pub fn move_left(&mut self) {
         let (line, offset) = self.cursor;
         if offset > 0 {

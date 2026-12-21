@@ -50,9 +50,7 @@ fn decode_key(key: KeyEvent) -> Option<Key> {
             }
         }
         KeyCode::Enter => {
-            if ctrl {
-                Key::CtrlEnter
-            } else if alt {
+            if alt {
                 Key::AltEnter
             } else if shift {
                 Key::ShiftEnter

@@ -799,9 +799,6 @@ pub(super) fn handle_inline_editor_key(
         (_, Some(Action::CursorWordLeft)) => editor.move_word_left(),
         (_, Some(Action::CursorWordRight)) => editor.move_word_right(),
         (_, Some(Action::DeleteWordBackward)) => editor.delete_word_backward(),
-        (_, Some(Action::DeleteWordForward)) => editor.delete_word_forward(),
-        (_, Some(Action::KillLineBackward)) => editor.kill_to_start(),
-        (_, Some(Action::KillLineForward)) => editor.kill_to_end(),
         _ => return false,
     }
     true

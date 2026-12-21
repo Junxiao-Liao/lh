@@ -541,9 +541,9 @@ pub fn draw_screen(
             }
         }
         Overlay::Help { scroll } => {
-            let probe = help::render(&state.keymap, inner_width, &state.theme);
+            let probe = help::render(inner_width, &state.theme);
             let rendered = if probe.lines.len() > body_viewport && inner_width > 1 {
-                help::render(&state.keymap, inner_width - 1, &state.theme)
+                help::render(inner_width - 1, &state.theme)
             } else {
                 probe
             };

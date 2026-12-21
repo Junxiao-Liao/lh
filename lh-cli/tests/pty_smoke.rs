@@ -279,7 +279,7 @@ fn dismiss_setup(pty: &mut Pty) -> String {
 }
 
 fn clear_composer(pty: &mut Pty) {
-    pty.write("\x15").unwrap();
+    pty.write(&"\x7f".repeat(120)).unwrap();
     pty.read_for(Duration::from_millis(120));
 }
 
@@ -1037,10 +1037,14 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     );
     pty.write("\x1b[6~").unwrap();
     pty.write("\x1b[6~").unwrap();
-    let scrolled = wait_for_visible(&mut pty, "keybindings");
+    let scrolled = wait_for_visible(&mut pty, "shortcuts");
     assert!(
-        scrolled.contains("keybindings"),
-        "help scrolls to keybindings: {scrolled:?}"
+        scrolled.contains("cycleapprovalmode"),
+        "help lists the curated approval-mode row: {scrolled:?}"
+    );
+    assert!(
+        !scrolled.contains("wordleft") && !scrolled.contains("deletebackward"),
+        "help omits standard text-editing keys: {scrolled:?}"
     );
     pty.write("\x1b").unwrap();
     pty.read_for(Duration::from_millis(180));
@@ -1290,7 +1294,7 @@ fn typing_reaches_the_composer() {
         output.contains("helloworld"),
         "typed text echoes: {output:?}"
     );
-    pty.write("\x15").unwrap();
+    pty.write(&"\x7f".repeat(40)).unwrap();
     pty.write("/").unwrap();
     let menu = wait_for(&mut pty, "tab complete");
     assert!(

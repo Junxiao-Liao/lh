@@ -189,16 +189,6 @@ impl FormDialog {
                     self.clear_error(index);
                     FormOutcome::Consumed
                 }
-                Key::Ctrl('w') => {
-                    editor.delete_word_backward();
-                    self.clear_error(index);
-                    FormOutcome::Consumed
-                }
-                Key::Ctrl('k') => {
-                    editor.kill_to_end();
-                    self.clear_error(index);
-                    FormOutcome::Consumed
-                }
                 _ => FormOutcome::Ignored,
             },
             Some(FormFieldState::Choice { selected }) => {

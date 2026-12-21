@@ -135,14 +135,6 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         return vec![Effect::BackgroundCommand { session }];
     }
 
-    if let Some(Action::Quit) = action
-        && state
-            .active_session()
-            .is_some_and(|session| session.composer.is_empty())
-    {
-        return vec![Effect::Quit];
-    }
-
     if let Some(Action::Interrupt) = action {
         return handle_ctrl_c(state);
     }
@@ -449,9 +441,6 @@ fn apply_editor_action(session: &mut SessionState, action: Option<Action>) {
         Action::DeleteBackward => editor.backspace(),
         Action::DeleteForward => editor.delete_forward(),
         Action::DeleteWordBackward => editor.delete_word_backward(),
-        Action::DeleteWordForward => editor.delete_word_forward(),
-        Action::KillLineBackward => editor.kill_to_start(),
-        Action::KillLineForward => editor.kill_to_end(),
         Action::CursorLeft => editor.move_left(),
         Action::CursorRight => editor.move_right(),
         Action::CursorUp => {
@@ -476,8 +465,6 @@ fn apply_editor_action(session: &mut SessionState, action: Option<Action>) {
         Action::HistoryNext => editor.history_next(),
         Action::Undo => editor.undo(),
         Action::Redo => editor.redo(),
-        Action::ScrollUp => session.transcript.scroll_up(1),
-        Action::ScrollDown => session.transcript.scroll_down(1),
         Action::PageUp => session.transcript.scroll_up(10),
         Action::PageDown => session.transcript.scroll_down(10),
         _ => {}
