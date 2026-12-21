@@ -1983,7 +1983,10 @@ register_tool(
         .unwrap_or_else(|| panic!("missing explore child provider request: {all_requests}"));
     let mut explore_tools = request_tool_names(explore_child);
     explore_tools.sort();
-    assert_eq!(explore_tools, vec!["bash".to_owned(), "read".to_owned()]);
+    assert_eq!(
+        explore_tools,
+        vec!["bash".to_owned(), "memory".to_owned(), "read".to_owned()]
+    );
     assert!(
         !explore_tools.iter().any(|tool| tool == "echo_tag"),
         "extension tool leaked into explore child: {explore_tools:?}"
@@ -2165,6 +2168,7 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
         vec![
             "bash".to_owned(),
             "edit".to_owned(),
+            "memory".to_owned(),
             "read".to_owned(),
             "write".to_owned()
         ]
