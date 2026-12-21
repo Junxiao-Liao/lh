@@ -477,6 +477,8 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
             Some("sync") => Ok(CliCommand::Help(HelpTopic::ExtSync)),
             Some("diff") => Ok(CliCommand::Help(HelpTopic::ExtDiff)),
             Some("revert") => Ok(CliCommand::Help(HelpTopic::ExtRevert)),
+            Some("verify") => Ok(CliCommand::Help(HelpTopic::ExtVerify)),
+            Some("inspect") => Ok(CliCommand::Help(HelpTopic::ExtInspect)),
             Some(other) => Err(CliParseError::UnknownExtSubcommand(other.to_owned())),
         },
         "new" => match parse_scoped_single_arg(&args[1..], HelpTopic::ExtNew, "ext new <name>")? {
@@ -496,6 +498,26 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
                 ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
                 ScopedArg::Value { value, scope } => {
                     Ok(CliCommand::ExtRevert { name: value, scope })
+                }
+            }
+        }
+        "verify" => {
+            match parse_scoped_single_arg(&args[1..], HelpTopic::ExtVerify, "ext verify <name|path>")?
+            {
+                ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
+                ScopedArg::Value { value, scope } => {
+                    Ok(CliCommand::ExtVerify {
+                        target: value,
+                        scope,
+                    })
+                }
+            }
+        }
+        "inspect" => {
+            match parse_scoped_single_arg(&args[1..], HelpTopic::ExtInspect, "ext inspect <name>")? {
+                ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
+                ScopedArg::Value { value, scope } => {
+                    Ok(CliCommand::ExtInspect { name: value, scope })
                 }
             }
         }

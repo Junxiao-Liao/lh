@@ -24,6 +24,8 @@ pub enum HelpTopic {
     ExtSync,
     ExtDiff,
     ExtRevert,
+    ExtVerify,
+    ExtInspect,
     Exec,
     Acp,
     Sandbox,
@@ -87,6 +89,14 @@ pub enum CliCommand {
         scope: InstallScope,
     },
     ExtRevert {
+        name: String,
+        scope: InstallScope,
+    },
+    ExtVerify {
+        target: String,
+        scope: InstallScope,
+    },
+    ExtInspect {
         name: String,
         scope: InstallScope,
     },

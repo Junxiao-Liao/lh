@@ -1,8 +1,8 @@
 use rust_i18n::t;
 
 use crate::ext::strings::{
-    COPY_USAGE, DIFF_USAGE, INSTALL_USAGE, LIST_USAGE, NEW_USAGE, REMOVE_USAGE, REVERT_USAGE,
-    SYNC_USAGE, USAGE,
+    COPY_USAGE, DIFF_USAGE, INSPECT_USAGE, INSTALL_USAGE, LIST_USAGE, NEW_USAGE, REMOVE_USAGE,
+    REVERT_USAGE, SYNC_USAGE, USAGE, VERIFY_USAGE,
 };
 
 use super::types::HelpTopic;
@@ -22,6 +22,8 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::ExtSync => SYNC_USAGE,
         HelpTopic::ExtDiff => DIFF_USAGE,
         HelpTopic::ExtRevert => REVERT_USAGE,
+        HelpTopic::ExtVerify => VERIFY_USAGE,
+        HelpTopic::ExtInspect => INSPECT_USAGE,
         HelpTopic::Exec => crate::strings::EXEC_USAGE,
         HelpTopic::Acp => crate::strings::ACP_USAGE,
         HelpTopic::Sandbox => crate::strings::SANDBOX_USAGE,
@@ -62,6 +64,8 @@ pub fn error_help_topic(args: &[String]) -> HelpTopic {
                         Some("sync") => HelpTopic::ExtSync,
                         Some("diff") => HelpTopic::ExtDiff,
                         Some("revert") => HelpTopic::ExtRevert,
+                        Some("verify") => HelpTopic::ExtVerify,
+                        Some("inspect") => HelpTopic::ExtInspect,
                         _ => HelpTopic::Ext,
                     };
                 }

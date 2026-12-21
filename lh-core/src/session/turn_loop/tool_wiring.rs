@@ -6,7 +6,7 @@ use std::{
 use crate::{
     configuration::SharedConfiguration,
     deep_research::DeepResearchUsageRecorder,
-    extensions::{ExtensionManagerTool, LoadedExtensions, capability::ExtensionTool},
+    extensions::{LoadedExtensions, capability::ExtensionTool},
     project_memory::ProjectMemory,
     provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, Usage},
     session::{ChildRegistry, RequestUsages},
@@ -34,7 +34,6 @@ pub(super) fn register_primary_tools(
     plan_writer: &Arc<dyn PlanWriter>,
     asker: &Arc<dyn QuestionAsker>,
     memory: &ProjectMemory,
-    extension_manager: Option<Arc<ExtensionManagerTool>>,
     events: &Arc<dyn EventSink>,
 ) {
     tools.register(Arc::new(PlanTool::new(Arc::clone(plan_writer))));
@@ -51,9 +50,6 @@ pub(super) fn register_primary_tools(
         current_dir.cloned(),
         extension_home.cloned(),
     )));
-    if let Some(manager) = extension_manager {
-        tools.register(manager);
-    }
     for diagnostic in discover_skills(
         workspace_root,
         current_dir.map(PathBuf::as_path),

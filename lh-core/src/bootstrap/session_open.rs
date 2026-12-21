@@ -20,7 +20,6 @@ use super::{
     registry::session_models,
     workspace_runtime::{
         ProjectDatabase, WorkspaceRuntime, open_auth_database, open_credential_store,
-        open_project_install_store, open_trust_store, open_user_database, open_user_install_store,
     },
 };
 
@@ -180,13 +179,6 @@ pub(super) async fn open_runner_from_runtime(
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
     let interrupt = Arc::new(AtomicBool::new(false));
-    let manager = Arc::new(extensions::ExtensionManagerTool::new(
-        workspace_root.to_path_buf(),
-        runtime.home().to_path_buf(),
-        open_user_install_store(runtime.user()),
-        open_project_install_store(runtime.project()),
-        runtime.trust_store().clone(),
-    ));
     assemble_and_reconcile(
         workspace_root,
         &sessions_dir,
@@ -197,7 +189,6 @@ pub(super) async fn open_runner_from_runtime(
         Arc::clone(runtime.extensions()),
         false,
         Some(runtime.credentials().clone()),
-        Some(manager),
         interrupt,
         policy,
         now,
@@ -221,7 +212,7 @@ async fn open_runner_with_policy(
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
     let interrupt = Arc::new(AtomicBool::new(false));
-    let (extensions, owns_extensions, extension_credentials, extension_manager) =
+    let (extensions, owns_extensions, extension_credentials) =
         match &capabilities.extensions {
             Some(request) => {
                 let loaded = extensions::load(
@@ -235,15 +226,7 @@ async fn open_runner_with_policy(
                 )
                 .await;
                 let credentials = open_credential_store(open_auth_database(&request.home));
-                let user_db = open_user_database(&request.home);
-                let manager = Arc::new(extensions::ExtensionManagerTool::new(
-                    workspace_root.to_path_buf(),
-                    request.home.clone(),
-                    open_user_install_store(&user_db),
-                    open_project_install_store(&project),
-                    open_trust_store(project.clone()),
-                ));
-                (Arc::new(loaded), true, Some(credentials), Some(manager))
+                (Arc::new(loaded), true, Some(credentials))
             }
             None => (
                 Arc::new(extensions::LoadedExtensions {
@@ -251,7 +234,6 @@ async fn open_runner_with_policy(
                     errors: Vec::new(),
                 }),
                 false,
-                None,
                 None,
             ),
         };
@@ -265,7 +247,6 @@ async fn open_runner_with_policy(
         extensions,
         owns_extensions,
         extension_credentials,
-        extension_manager,
         interrupt,
         policy,
         now,
@@ -284,7 +265,6 @@ async fn assemble_and_reconcile(
     extensions: Arc<extensions::LoadedExtensions>,
     owns_extensions: bool,
     extension_credentials: Option<CredentialStore>,
-    extension_manager: Option<Arc<extensions::ExtensionManagerTool>>,
     interrupt: Arc<AtomicBool>,
     policy: ToolPolicy,
     now: TimestampMs,
@@ -306,7 +286,6 @@ async fn assemble_and_reconcile(
             extensions,
             owns_extensions,
             extension_credentials,
-            extension_manager,
             interrupt,
             child_opener,
             allow_mutations,
@@ -320,7 +299,6 @@ async fn assemble_and_reconcile(
             extensions,
             owns_extensions,
             extension_credentials,
-            extension_manager,
             interrupt,
             child_opener,
         ),

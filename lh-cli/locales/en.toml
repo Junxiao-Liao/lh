@@ -604,7 +604,7 @@ Options:
 "cli.exec.session_not_found" = "session %{id} does not exist"
 "cli.exec.child_session_rejected" = "child session %{id} cannot be targeted directly; specify a parent session"
 "ext.usage" = """
-lh ext - copy/override, sync, diff, and revert extensions
+lh ext - copy/override, sync, diff, revert, verify, and inspect extensions
 
 Usage:
   lh ext new   <name> [--local]
@@ -612,6 +612,8 @@ Usage:
   lh ext sync [name] [-l|--local] | --official       Re-fetch git/local extensions or refresh built-in official extensions
   lh ext diff <name> [-l|--local]                    Show unified diff between an editable override and upstream
   lh ext revert <name> [-l|--local]                  Remove an editable override and fall back to upstream
+  lh ext verify <name|path> [-l|--local]             Validate an extension and list its registrations
+  lh ext inspect <name> [-l|--local]                 Show scope, provenance, files, and extension.toml
   lh ext help [subcommand]                           Show detailed help for an ext subcommand
 
 Precedence (highest wins per extension name):
@@ -755,6 +757,46 @@ Arguments:
 Options:
   -l, --local  Remove the project override (.agents/extensions-overrides/<name>/) and revoke its trust record instead of user scope.
   -h, --help   Show this help message"""
+"ext.verify_usage" = """
+lh ext verify - validate an extension directory and list its registrations
+
+Usage:
+  lh ext verify <name|path> [-l|--local]
+
+Arguments:
+  <name|path>  Installed extension name (resolved through the normal precedence layers) or a direct extension directory path.
+
+Options:
+  -l, --local  Resolve the name in project scope (.agents/extensions/) and validate project-scope rules (no [provider] declaration).
+  -h, --help   Show this help message
+
+Behavior:
+  Validates extension.toml as data without installing, loads the entry script to enumerate declared tools, commands, hooks, catalog readers, provider, config keys, and secrets, and exits non-zero on any validation error.
+
+Examples:
+  lh ext verify web_search
+  lh ext verify ./my-extension
+  lh ext verify my_tool -l"""
+"ext.inspect_usage" = """
+lh ext inspect - show an installed extension's scope, provenance, files, and manifest
+
+Usage:
+  lh ext inspect <name> [-l|--local]
+
+Arguments:
+  <name>  Installed extension name.
+
+Options:
+  -l, --local  Inspect the project-scoped extension (.agents/extensions/ or override) instead of user scope.
+  -h, --help   Show this help message
+
+Output:
+  Shows resolved scope, override/shadowed/trust badges, directory path, recorded install source and commit, the recursive file list, and the raw extension.toml contents.
+
+Examples:
+  lh ext inspect web_search
+  lh ext inspect my_tool -l"""
+"ext.not_installed" = "extension %{name} is not installed in %{scope} scope"
 "ext.created" = "created starter extension %{name} (%{scope}) at %{path}"
 "ext.installed" = "installed %{name} (%{scope}) from %{source}"
 "ext.removed" = "removed %{name} (%{scope})"

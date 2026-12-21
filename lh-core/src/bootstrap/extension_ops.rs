@@ -267,6 +267,15 @@ pub async fn verify_extension_directory(
     extensions::install::verify_extension_directory(directory, is_project).await
 }
 
+pub fn locate_extension(
+    workspace_root: &Path,
+    home: &Path,
+    name: &str,
+    scope: Option<extensions::InstallScope>,
+) -> Option<(std::path::PathBuf, extensions::InstallScope, bool)> {
+    extensions::install::locate_extension(workspace_root, home, name, scope)
+}
+
 pub fn discover_skills(
     workspace_root: &Path,
     current_dir: Option<&Path>,

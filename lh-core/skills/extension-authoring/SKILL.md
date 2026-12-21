@@ -1,6 +1,6 @@
 ---
 name: extension-authoring
-description: Build and troubleshoot Lua extensions and their web tools.
+description: Create, modify, and verify lh extensions.
 ---
 
 # Extension Authoring for lh
@@ -23,16 +23,15 @@ Discovery loads the highest-precedence valid copy per extension `name` (lower-pr
 Never edit an upstream/online-installed extension directly inside `extensions/<name>/` if it has install provenance — doing so would be overwritten by `lh ext sync`.
 
 Instead:
-- Call the `extension` tool with `action: "copy"` and `name: "<existing>"` (plus `scope: "user"` or `"project"`). This copies the extension into `extensions-overrides/<name>/`, which shadows the original while leaving `extensions/<name>/` untouched and cleanly syncable via `lh ext sync`.
-- Pass `as_name: "<new-name>"` to `copy` if the user wants an independent fork under a new name rather than an override.
-- Use `action: "diff"` to compare an override against its upstream original, and `action: "revert"` to drop the override and return to the synced original.
+- Run `lh ext copy <name>` via `bash` (add `-l` for project scope). This copies the extension into `extensions-overrides/<name>/`, which shadows the original while leaving `extensions/<name>/` untouched and cleanly syncable via `lh ext sync`.
+- Pass `--as <new-name>` to `lh ext copy` if the user wants an independent fork under a new name rather than an override.
+- Use `lh ext diff <name>` to compare an override against its upstream original, and `lh ext revert <name>` to drop the override and return to the synced original.
 
 ## Creating a new extension
 
-- Call the `extension` tool with `action: "create"`, specifying `name`, `scope` (`"user"` default or `"project"`), `manifest` (contents of `extension.toml`), `entry_content` (contents of the Lua entry file), and optional `files` map for extra files.
-- To edit files in an existing extension:
-  - In host/slim builds, use the ordinary `read`, `edit`, and `write` tools on the extension directory path returned by `extension` (`list`/`inspect`/`copy`).
-  - In sandboxed VM builds where `~/.local/share/lh/` is outside the guest VM, use the `extension` tool's `read_file` and `write_file` actions (when present in the tool schema).
+- Run `lh ext new <name>` via `bash` (add `-l` for project scope) to scaffold `extension.toml` + `main.lua`, or write the directory and files directly with the `write` tool.
+- To edit files in an existing extension, use the ordinary `read`, `edit`, and `write` tools on the extension directory path shown by `lh list` or `lh ext inspect <name>`.
+- Scope note: in KVM-sandboxed builds, `~/.local/share/lh/` (user scope) is outside the guest VM, so only project-scope extensions (`.agents/extensions/`) are directly writable by the agent; user-scope edits require host mode or manual CLI invocation by the user.
 
 ## Manifest schema (`extension.toml`)
 
@@ -148,7 +147,8 @@ Tools tagged with role `"web_search"` or `"web_fetch"` are auto-discovered by `d
 
 ## Mandatory verification and activation checklist
 
-1. After creating or editing ANY extension, ALWAYS call the `extension` tool with `action: "verify"` (passing `name` or `path`).
-2. `verify` parses `extension.toml`, checks entry paths and project-provider rules, and dry-loads the Lua entry in a zero-effect sandbox, reporting exact `file:line` errors and discovered registrations.
-3. If `verify` fails, fix the issue and re-run `verify` until it succeeds.
-4. Once verified, tell the user the extension path, what was registered, any required config keys (`ext.<name>.<key>`) or secrets (`ext:<name>` / env var), and remind them to run `/reload` in the TUI (or start a new session) for changes to take effect.
+1. After creating or editing ANY extension, ALWAYS run `lh ext verify <name-or-path>` via `bash` (add `-l` for project scope).
+2. `lh ext verify` parses `extension.toml`, checks entry paths and project-provider rules, and dry-loads the Lua entry in a zero-effect sandbox, reporting exact `file:line` errors and discovered registrations.
+3. If verification fails, fix the issue and re-run `lh ext verify` until it succeeds.
+4. Use `lh ext inspect <name>` to review scope, provenance, files, and manifest when troubleshooting an installed extension.
+5. Once verified, tell the user the extension path, what was registered, any required config keys (`ext.<name>.<key>`) or secrets (`ext:<name>` / env var), and remind them to run `/reload` in the TUI (or start a new session) for changes to take effect.

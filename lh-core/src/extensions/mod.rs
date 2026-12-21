@@ -3,7 +3,6 @@ pub mod config_keys;
 pub mod install;
 pub mod lua;
 pub mod manifest;
-pub mod tool;
 
 mod error;
 mod loader;
@@ -20,7 +19,6 @@ pub use loader::{
     FailClosedTrust, LoadedExtension, LoadedExtensions, ScriptedExtension, TrustDecider,
 };
 pub use manifest::{ConfigKeyDecl, SecretDecl};
-pub use tool::ExtensionManagerTool;
 
 pub(crate) use loader::load;
 

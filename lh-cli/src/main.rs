@@ -74,7 +74,9 @@ fn main() {
         | CliCommand::ExtCopy { .. }
         | CliCommand::ExtSync { .. }
         | CliCommand::ExtDiff { .. }
-        | CliCommand::ExtRevert { .. } => {
+        | CliCommand::ExtRevert { .. }
+        | CliCommand::ExtVerify { .. }
+        | CliCommand::ExtInspect { .. } => {
             if let Err(error) = run_ext(command) {
                 eprintln!("lh: {error}");
                 std::process::exit(1);

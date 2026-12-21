@@ -2,6 +2,7 @@ use std::io::IsTerminal;
 
 use lh_core::{
     CopyResult, InstallRecord, InstallScope, InstallSourceKind, ListedExtension, SyncEntry,
+    VerifyReport,
 };
 use rust_i18n::t;
 
@@ -258,6 +259,83 @@ fn collect_badges(entry: &ListedExtension, styled: bool) -> Vec<String> {
         ));
     }
     badges
+}
+
+pub fn format_verified(report: &VerifyReport) -> String {
+    let styled = stdout_styled();
+    let mut lines = vec![cli_ui::format_ok(
+        &format!(
+            "verified {} {} ({})",
+            report.name,
+            report.version,
+            report.directory.display()
+        ),
+        styled,
+    )];
+    push_named_list(&mut lines, "primitives", &report.primitives);
+    push_named_list(&mut lines, "kinds", &report.kinds);
+    push_named_list(&mut lines, "tools", &report.tools);
+    push_named_list(&mut lines, "commands", &report.commands);
+    push_named_list(&mut lines, "hooks", &report.hooks);
+    push_named_list(&mut lines, "catalog readers", &report.catalog_readers);
+    if let Some(provider) = &report.provider_id {
+        lines.push(format!("  provider: {provider}"));
+    }
+    push_named_list(&mut lines, "config keys", &report.config_keys);
+    push_named_list(&mut lines, "secrets", &report.secrets);
+    lines.join("\n")
+}
+
+fn push_named_list(lines: &mut Vec<String>, label: &str, values: &[String]) {
+    if values.is_empty() {
+        return;
+    }
+    lines.push(format!("  {label}: {}", values.join(", ")));
+}
+
+pub fn format_inspected(
+    entry: &ListedExtension,
+    files: &[String],
+    manifest: Option<&str>,
+) -> String {
+    let styled = stdout_styled();
+    let mut lines = Vec::new();
+    let label = match &entry.version {
+        Some(version) => format!("{} {}", entry.name, version),
+        None => entry.name.clone(),
+    };
+    let mut header = cli_ui::format_heading(&label, styled);
+    let badges = collect_badges(entry, styled);
+    if !badges.is_empty() {
+        header.push(' ');
+        header.push_str(&badges.join(" "));
+    }
+    lines.push(header);
+    lines.push(format!("  scope: {}", entry.scope.as_str()));
+    lines.push(format!("  directory: {}", entry.directory.display()));
+    if let Some(record) = &entry.provenance {
+        let provenance = match record.source_kind {
+            InstallSourceKind::Git => match &record.git_commit {
+                Some(commit) => format!("{} ({})", record.source_spec, short_hash(commit)),
+                None => record.source_spec.clone(),
+            },
+            InstallSourceKind::Local => record.source_spec.clone(),
+        };
+        lines.push(format!("  source: {provenance}"));
+    }
+    if !files.is_empty() {
+        lines.push("  files:".to_owned());
+        for file in files {
+            lines.push(format!("    {file}"));
+        }
+    }
+    if let Some(manifest) = manifest {
+        lines.push("  extension.toml:".to_owned());
+        for line in manifest.lines() {
+            lines.push(format!("    {line}"));
+        }
+    }
+    lines.join("\n")
 }
 
 fn short_hash(hash: &str) -> &str {

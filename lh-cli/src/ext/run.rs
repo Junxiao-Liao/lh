@@ -1,12 +1,16 @@
 use std::{io::IsTerminal, path::Path};
 
 use lh_core::{InstallScope, bootstrap};
+use rust_i18n::t;
 
 use crate::{cli::CliCommand, engine::now_ms};
 
-use super::output::{
-    format_copied, format_created, format_diff, format_installed, format_listed, format_removed,
-    format_reverted, format_synced,
+use super::{
+    output::{
+        format_copied, format_created, format_diff, format_inspected, format_installed,
+        format_listed, format_removed, format_reverted, format_synced, format_verified,
+    },
+    strings::NOT_INSTALLED,
 };
 
 pub fn try_run_sync_cli_command(
@@ -131,8 +135,89 @@ pub async fn run_cli_command(
                     .map_err(|error| error.to_string())?;
             Ok(format_reverted(&reverted, scope))
         }
+        CliCommand::ExtVerify { target, scope } => {
+            let workspace_root = workspace_for_scope(cwd, scope)?;
+            let (directory, resolved_scope) =
+                resolve_verify_target(&workspace_root, home, &target, scope)?;
+            let report = bootstrap::verify_extension_directory(
+                &directory,
+                resolved_scope == InstallScope::Project,
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+            Ok(format_verified(&report))
+        }
+        CliCommand::ExtInspect { name, scope } => {
+            let workspace_root = workspace_for_scope(cwd, scope)?;
+            let user = bootstrap::open_user_database(home);
+            let project = bootstrap::open_project_database(&workspace_root);
+            let listed = bootstrap::list_extensions(&workspace_root, home, &user, &project)
+                .await
+                .map_err(|error| error.to_string())?;
+            let entry = listed
+                .iter()
+                .find(|entry| entry.name == name && entry.scope == scope)
+                .ok_or_else(|| {
+                    t!(NOT_INSTALLED, name = name.as_str(), scope = scope.as_str()).to_string()
+                })?;
+            Ok(format_inspected(
+                entry,
+                &list_extension_files(&entry.directory),
+                read_manifest(&entry.directory).as_deref(),
+            ))
+        }
         _ => Ok(String::new()),
     }
+}
+
+fn resolve_verify_target(
+    workspace_root: &Path,
+    home: &Path,
+    target: &str,
+    scope: InstallScope,
+) -> Result<(std::path::PathBuf, InstallScope), String> {
+    let path = Path::new(target);
+    if path.is_dir() {
+        return Ok((path.to_path_buf(), scope));
+    }
+    bootstrap::locate_extension(workspace_root, home, target, Some(scope))
+        .map(|(directory, resolved_scope, _)| (directory, resolved_scope))
+        .ok_or_else(|| {
+            t!(NOT_INSTALLED, name = target, scope = scope.as_str()).to_string()
+        })
+}
+
+fn list_extension_files(directory: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    collect_extension_files(directory, directory, &mut files);
+    files.sort();
+    files
+}
+
+fn collect_extension_files(root: &Path, directory: &Path, files: &mut Vec<String>) {
+    if files.len() >= 200 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            collect_extension_files(root, &path, files);
+        } else if kind.is_file()
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            files.push(relative.to_string_lossy().into_owned());
+        }
+    }
+}
+
+fn read_manifest(directory: &Path) -> Option<String> {
+    std::fs::read_to_string(directory.join("extension.toml")).ok()
 }
 
 fn workspace_for_scope(cwd: &Path, scope: InstallScope) -> Result<std::path::PathBuf, String> {

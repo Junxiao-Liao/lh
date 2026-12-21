@@ -159,7 +159,16 @@ fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
         ),
         (
             &["ext", "--help"],
-            &["new", "copy", "sync", "diff", "revert", "Precedence"],
+            &[
+                "new",
+                "copy",
+                "sync",
+                "diff",
+                "revert",
+                "verify",
+                "inspect",
+                "Precedence",
+            ],
         ),
         (
             &["ext", "new", "-h"],
@@ -178,6 +187,14 @@ fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
             &["lh ext diff", "--local", "unified diff"],
         ),
         (&["ext", "revert", "--help"], &["lh ext revert", "--local"]),
+        (
+            &["ext", "verify", "-h"],
+            &["lh ext verify", "--local", "registrations"],
+        ),
+        (
+            &["ext", "inspect", "-h"],
+            &["lh ext inspect", "--local", "extension.toml"],
+        ),
     ];
     for (args, expected) in cases {
         let out = fixture.run_lh(args);
@@ -242,6 +259,68 @@ fn ext_new_scaffolds_user_and_project_extensions() {
             .join(".agents/extensions/project_tool/main.lua")
             .is_file()
     );
+}
+
+#[test]
+fn ext_verify_and_inspect_report_extension_details() {
+    let fixture = CliFixture::new("verify");
+    let sample = fixture.root.join("verify-ext");
+    write_local_extension(
+        &sample,
+        "verify-ext",
+        "0.2.0",
+        "register_tool(\"verify-ext\", \"demo\", {}, function() return \"ok\" end)\n",
+    );
+
+    let verify_path = fixture.run_lh(&["ext", "verify", "./verify-ext"]);
+    assert!(
+        verify_path.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&verify_path.stderr)
+    );
+    let verified = String::from_utf8_lossy(&verify_path.stdout);
+    assert!(verified.contains("verified verify-ext 0.2.0"));
+    assert!(verified.contains("verify-ext"));
+
+    let install = fixture.run_lh(&["install", "./verify-ext"]);
+    assert!(
+        install.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
+
+    let verify_name = fixture.run_lh(&["ext", "verify", "verify-ext"]);
+    assert!(
+        verify_name.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&verify_name.stderr)
+    );
+
+    let inspect = fixture.run_lh(&["ext", "inspect", "verify-ext"]);
+    assert!(
+        inspect.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&inspect.stderr)
+    );
+    let inspected = String::from_utf8_lossy(&inspect.stdout);
+    assert!(inspected.contains("verify-ext 0.2.0"));
+    assert!(inspected.contains("scope: user"));
+    assert!(inspected.contains("extension.toml"));
+    assert!(inspected.contains("main.lua"));
+    assert!(inspected.contains("source:"));
+
+    let missing = fixture.run_lh(&["ext", "inspect", "missing-ext"]);
+    assert!(!missing.status.success());
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("not installed"),
+        "stderr: {}",
+        String::from_utf8_lossy(&missing.stderr)
+    );
+
+    let broken = fixture.root.join("broken-ext");
+    write_local_extension(&broken, "broken-ext", "0.1.0", "error('broken'\n");
+    let bad_verify = fixture.run_lh(&["ext", "verify", "./broken-ext"]);
+    assert!(!bad_verify.status.success());
 }
 
 #[test]
