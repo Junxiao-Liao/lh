@@ -146,20 +146,6 @@ impl OnboardingFlow {
         }
     }
 
-    pub fn manual(has_connected_provider: bool, has_model: bool) -> Self {
-        let mut flow = Self::first_run(has_connected_provider, has_model);
-        flow.statuses = [StepStatus::Upcoming; 6];
-        if has_connected_provider {
-            flow.statuses[OnboardingStep::Provider.index()] = StepStatus::Done;
-        }
-        if has_model {
-            flow.statuses[OnboardingStep::Model.index()] = StepStatus::Done;
-        }
-        flow.current = OnboardingStep::Provider;
-        flow.statuses[OnboardingStep::Provider.index()] = StepStatus::Current;
-        flow
-    }
-
     pub fn status_of(&self, step: OnboardingStep) -> StepStatus {
         self.statuses[step.index()]
     }

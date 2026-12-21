@@ -707,7 +707,7 @@ fn bounded_mouse_selection_welcome_column_excludes_neighbor_card() {
     mouse_drag(&mut pty, model_x, model_y, 96, model_y + 2);
     let copied = take_copied_text(&mut pty);
     assert!(
-        copied.contains("/model") && copied.contains("/config") && copied.contains("/setup"),
+        copied.contains("/model") && copied.contains("/config") && copied.contains("/skills"),
         "welcome column copy includes left-column commands: {copied:?}"
     );
     assert!(
@@ -733,7 +733,7 @@ fn bounded_mouse_selection_welcome_column_excludes_neighbor_card() {
         "welcome right-column copy includes right-column commands: {copied:?}"
     );
     assert!(
-        !copied.contains("/config") && !copied.contains("/setup"),
+        !copied.contains("/config") && !copied.contains("/skills"),
         "welcome right-column copy excludes the neighboring left column: {copied:?}"
     );
 }
@@ -833,7 +833,7 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
     wait_for(&mut pty, "Setup Checklist");
     let output = dismiss_setup(&mut pty);
     assert!(
-        output.contains("▶") && (output.contains("/model") || output.contains("/setup")),
+        output.contains("▶") && output.contains("/model"),
         "workspace renders after dismissing setup: {output:?}"
     );
     assert!(
@@ -867,16 +867,14 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
 #[test]
 fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     let fixture = Fixture::new("setup-traversal");
-    fixture.configured_mock();
+    fixture.suppress_official_extensions();
+    fixture.install_no_auth_provider_with_model_count(1);
     let mut pty = fixture.spawn();
-    wait_for(&mut pty, "Quick Start");
-    pty.write("/setup\r").unwrap();
     let hub = wait_for(&mut pty, "Setup Checklist");
     assert!(
         hub.contains("mock (connected)"),
         "hub shows provider status: {hub:?}"
     );
-    assert!(hub.contains("mock/m1"), "hub shows model status: {hub:?}");
     assert!(
         hub.contains("Start chatting"),
         "hub shows start action: {hub:?}"
@@ -997,10 +995,9 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
 #[test]
 fn setup_extension_hub_creates_starter_lua_extension_from_form() {
     let fixture = Fixture::new("starter-form");
-    fixture.configured_mock();
+    fixture.suppress_official_extensions();
+    fixture.install_no_auth_provider_with_model_count(1);
     let mut pty = fixture.spawn();
-    wait_for(&mut pty, "ask anything");
-    pty.write("/setup\r").unwrap();
     wait_for(&mut pty, "Setup Checklist");
     for _ in 0..5 {
         pty.write("\x1b[B").unwrap();
@@ -2032,22 +2029,13 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
 
 #[test]
 fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
-    let fixture = Fixture::new("model-mouse-scroll");
-    fixture.configured_mock_with_model_count(30);
-    let mut pty = fixture.spawn();
-    let startup = wait_for_screen(
-        &mut pty,
-        |screen| screen.contains("Quick Start") || screen.contains("Setup Checklist"),
-        "workspace or setup",
-    );
-    if startup.contains("Setup Checklist") {
-        pty.write("\x1b").unwrap();
-        wait_for(&mut pty, "Quick Start");
-    }
-    pty.write("/setup\r").unwrap();
-    wait_for(&mut pty, "Setup Checklist");
-    pty.write("\x1b[B\r").unwrap();
-    let setup_model = wait_for(&mut pty, "showing 1-");
+    let setup_fixture = Fixture::new("model-mouse-scroll-setup");
+    setup_fixture.suppress_official_extensions();
+    setup_fixture.install_no_auth_provider_with_model_count(30);
+    let mut setup_pty = setup_fixture.spawn();
+    wait_for(&mut setup_pty, "Setup Checklist");
+    setup_pty.write("\x1b[B\r").unwrap();
+    let setup_model = wait_for(&mut setup_pty, "showing 1-");
     assert!(
         setup_model.contains("Choose your primary model"),
         "setup model page renders its catalog: {setup_model:?}"
@@ -2059,21 +2047,19 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
         "setup m1 initially holds the selection gutter: {setup_model:?}"
     );
     let (setup_m1_x, setup_m1_y) = text_position(&setup_model, "m1").unwrap();
-    mouse_wheel_down(&mut pty, setup_m1_x, setup_m1_y);
-    let setup_scrolled = wait_for(&mut pty, "showing 4-");
+    mouse_wheel_down(&mut setup_pty, setup_m1_x, setup_m1_y);
+    let setup_scrolled = wait_for(&mut setup_pty, "showing 4-");
     assert!(
         !line_containing(&setup_scrolled, "m4").is_some_and(|line| line.contains('▶')),
         "setup model wheel scroll does not move selection to m4: {setup_scrolled:?}"
     );
-    pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(120));
-    pty.write("\x1b").unwrap();
-    let setup_closed = wait_for(&mut pty, "Quick Start");
-    assert!(
-        !setup_closed.contains("Choose your primary model"),
-        "Esc leaves setup before the dock check: {setup_closed:?}"
-    );
+    drop(setup_pty);
+    drop(setup_fixture);
 
+    let fixture = Fixture::new("model-mouse-scroll");
+    fixture.configured_mock_with_model_count(30);
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
     pty.write("/model\r").unwrap();
     let initial = wait_for(&mut pty, "showing 1-");
     let initial_m1 =
