@@ -51,7 +51,9 @@ pub(super) async fn run_turn(
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<Option<CompletedTurn>, TurnLoopError> {
     engine.context_cache.invalidate_prefix();
-    engine.events.emit(SessionEvent::TurnStarted);
+    if engine.child_prompt.is_none() {
+        engine.events.emit(SessionEvent::TurnStarted);
+    }
     let mut user_entries: Vec<MessageEntry> =
         claimed.iter().map(|input| input.entry.clone()).collect();
     for entry in &user_entries {
