@@ -393,7 +393,7 @@ fn wait_for_session_snapshot(
     let mut last: String;
     loop {
         match try_snapshot_session(root, id) {
-            Ok(snapshot) if predicate(&snapshot) => return snapshot,
+            Ok(snapshot) if predicate(&snapshot) && consistent(&snapshot) => return snapshot,
             Ok(_) => last = "snapshot did not satisfy the predicate".to_owned(),
             Err(error) => last = error,
         }
@@ -402,6 +402,48 @@ fn wait_for_session_snapshot(
             "{description}: {last}"
         );
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn turn_boundaries(entries: &[lh_core::MessageEntry]) -> usize {
+    entries
+        .iter()
+        .filter(|entry| matches!(lh_core::decode_entry(entry), lh_core::EntryPayload::TurnBoundary))
+        .count()
+}
+
+fn consistent(snapshot: &SessionSnapshot) -> bool {
+    let ordinals: std::collections::BTreeSet<i64> =
+        snapshot.all.iter().map(|entry| entry.ordinal.0).collect();
+    snapshot
+        .active
+        .iter()
+        .all(|entry| ordinals.contains(&entry.ordinal.0))
+}
+
+fn write_command_once_input_settles(
+    pty: &mut Pty,
+    command: &str,
+    predicate: impl Fn(&str) -> bool,
+    description: &str,
+) -> String {
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    loop {
+        pty.write(&format!("{command}\r")).unwrap();
+        let attempt = std::time::Instant::now() + Duration::from_millis(1500);
+        loop {
+            let _ = pty.read_for(Duration::from_millis(60));
+            let screen = pty.screen_text();
+            if predicate(&screen) {
+                return screen;
+            }
+            if std::time::Instant::now() >= attempt {
+                break;
+            }
+        }
+        assert!(std::time::Instant::now() < deadline, "{description}");
+        pty.write(&"\x7f".repeat(40)).unwrap();
+        let _ = pty.read_for(Duration::from_millis(60));
     }
 }
 
@@ -2548,18 +2590,27 @@ fn fork_and_clone_copy_the_full_tree_and_preserve_the_source() {
     let source_before = wait_for_session_snapshot(
         &fixture.root,
         &source_id,
-        |snapshot| user_texts(&snapshot.all).len() == 3,
+        |snapshot| user_texts(&snapshot.all).len() == 3 && turn_boundaries(&snapshot.all) == 3,
         "source branch fixture",
     );
     std::fs::write(fixture.root.join("fork-watch.txt"), "before fork\n").unwrap();
     let before_ids = session_ids(&fixture.root);
 
-    pty.write("/fork\r").unwrap();
+    write_command_once_input_settles(
+        &mut pty,
+        "/fork",
+        |_screen| session_ids(&fixture.root) != before_ids,
+        "fork session database after typing /fork",
+    );
     let fork_id = wait_for_new_session_id(&fixture.root, &before_ids);
     let fork = wait_for_session_snapshot(
         &fixture.root,
         &fork_id,
-        |snapshot| user_texts(&snapshot.active).len() == 2,
+        |snapshot| {
+            user_texts(&snapshot.all).len() == 3
+                && user_texts(&snapshot.active).len() == 2
+                && snapshot.metadata.model == source_before.metadata.model
+        },
         "forked active branch copy",
     );
     assert_eq!(
@@ -2609,12 +2660,17 @@ fn fork_and_clone_copy_the_full_tree_and_preserve_the_source() {
     );
 
     let before_clone_ids = session_ids(&fixture.root);
-    pty.write("/clone\r").unwrap();
+    write_command_once_input_settles(
+        &mut pty,
+        "/clone",
+        |_screen| session_ids(&fixture.root) != before_clone_ids,
+        "clone session database after typing /clone",
+    );
     let clone_id = wait_for_new_session_id(&fixture.root, &before_clone_ids);
     let clone = wait_for_session_snapshot(
         &fixture.root,
         &clone_id,
-        |snapshot| user_texts(&snapshot.all).len() == 3,
+        |snapshot| user_texts(&snapshot.all).len() == 3 && user_texts(&snapshot.active).len() == 2,
         "clone full-tree copy",
     );
     assert_eq!(
@@ -2628,9 +2684,9 @@ fn fork_and_clone_copy_the_full_tree_and_preserve_the_source() {
         "/clone alias copies the same full tree as /fork"
     );
 
-    pty.write("/resume\r").unwrap();
-    let picker = wait_for_screen(
+    let picker = write_command_once_input_settles(
         &mut pty,
+        "/resume",
         |screen| visible(screen).contains("showing1-3of3"),
         "resume picker listing source and copies",
     );
@@ -2701,7 +2757,12 @@ fn fork_preserves_compaction_boundaries_and_plan_entries() {
         "manual compaction completes",
     );
     let before_ids = session_ids(&fixture.root);
-    pty.write("/fork\r").unwrap();
+    write_command_once_input_settles(
+        &mut pty,
+        "/fork",
+        |_screen| session_ids(&fixture.root) != before_ids,
+        "fork session database after typing /fork",
+    );
     let fork_id = wait_for_new_session_id(&fixture.root, &before_ids);
     let fork = wait_for_session_snapshot(
         &fixture.root,
@@ -2952,7 +3013,7 @@ fn clone_copies_the_full_tree_and_isolates_sessions_and_grants() {
     let source_before = wait_for_session_snapshot(
         &fixture.root,
         &source_id,
-        |snapshot| user_texts(&snapshot.all).len() == 3,
+        |snapshot| user_texts(&snapshot.all).len() == 3 && turn_boundaries(&snapshot.all) == 3,
         "source branching tree before clone",
     );
     record_session_grant(&fixture.root, &source_id);
@@ -3180,7 +3241,10 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
                     lh_core::decode_entry(entry),
                     lh_core::EntryPayload::AssistantMessage(text) if text.contains("CHILD_REPLY")
                 )
-            })
+            }) && snapshot
+                .all
+                .iter()
+                .any(|entry| matches!(lh_core::decode_entry(entry), lh_core::EntryPayload::TurnBoundary))
         },
         "child completes its reply",
     );
@@ -3233,7 +3297,12 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
     );
 
     let before_ids = session_ids(&fixture.root);
-    pty.write("/clone\r").unwrap();
+    write_command_once_input_settles(
+        &mut pty,
+        "/clone",
+        |_screen| session_ids(&fixture.root) != before_ids,
+        "clone session database after typing /clone",
+    );
     let clone_id = wait_for_new_session_id(&fixture.root, &before_ids);
     let clone = wait_for_session_snapshot(
         &fixture.root,
@@ -3257,7 +3326,21 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
         "copied session opens writable",
     );
 
-    submit_prompt(&mut pty, "CLONED_CHILD_PROMPT", "COMPLETION_REPLY");
+    write_command_once_input_settles(
+        &mut pty,
+        "CLONED_CHILD_PROMPT",
+        |_screen| {
+            try_snapshot_session(&fixture.root, &clone_id)
+                .map(|snapshot| user_texts(&snapshot.all).contains(&"CLONED_CHILD_PROMPT".to_owned()))
+                .unwrap_or(false)
+        },
+        "cloned child prompt reaching the session",
+    );
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("COMPLETION_REPLY") && !status_line(screen).contains("running"),
+        "prompt reply",
+    );
     let written = wait_for_session_snapshot(
         &fixture.root,
         &clone_id,
