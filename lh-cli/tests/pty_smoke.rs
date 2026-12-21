@@ -3455,6 +3455,48 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
 }
 
 #[test]
+fn table_cjk_mouse_copy_matches_visual_selection_exactly() {
+    let fixture = Fixture::new("table-cjk-copy");
+    let table_reply = concat!(
+        "| Cell | X |\n",
+        "| --- | --- |\n",
+        "| **pre** 词，解决\u{201c}节省代币 vs 验证输出\u{201d} tail | x |"
+    );
+    let server = MockChatServer::start(vec![table_reply]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(90, 24);
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("SHOW_TABLE\r").unwrap();
+    let screen = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains('解') && !status_line(screen).contains("running"),
+        "table with cjk content rendered",
+    );
+    let target = "解决\u{201c}节省代币 vs 验证输出\u{201d}";
+    let (start_x, end_x, row) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(line_row, line)| {
+            let chars: Vec<char> = line.chars().collect();
+            let start = chars.iter().position(|ch| *ch == '解')?;
+            let end = chars[start..]
+                .iter()
+                .position(|ch| *ch == '\u{201d}')
+                .map(|rel| start + rel)?;
+            Some((start + 1, end + 2, line_row + 1))
+        })
+        .unwrap_or_else(|| panic!("target start visible: {screen:?}"));
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(&mut pty, start_x, row, end_x, row);
+    let copied = take_copied_text(&mut pty);
+    assert_eq!(
+        copied, target,
+        "table cjk copy matches the visual selection exactly"
+    );
+}
+
+#[test]
 fn paragraph_combining_marks_do_not_shift_mouse_copy() {
     let fixture = Fixture::new("combining-copy");
     let server = MockChatServer::start(vec!["pre cafe\u{301} latte post"]);
