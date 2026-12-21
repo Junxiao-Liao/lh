@@ -111,12 +111,7 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
                     .fg(theme.text_muted)
                     .add_modifier(Modifier::BOLD),
             };
-            let heading_display = if level == 3 {
-                heading_text.to_uppercase()
-            } else {
-                heading_text.to_owned()
-            };
-            let wrapped = wrap_with_joins(&heading_display, width);
+            let wrapped = wrap_with_joins(heading_text, width);
             let mut heading_line_count = 0usize;
             for (pos, (segment, join)) in wrapped.into_iter().enumerate() {
                 let source = if pos == 0 {
@@ -124,9 +119,12 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
                 } else {
                     segment.clone()
                 };
-                out.push(render_inline_line(
-                    &segment, &source, "", style, 0, join, theme,
-                ));
+                let mut rendered =
+                    render_inline_line(&segment, &source, "", style, 0, join, theme);
+                if level == 3 {
+                    uppercase_rendered_line(&mut rendered);
+                }
+                out.push(rendered);
                 heading_line_count += 1;
             }
             if level == 1 && heading_line_count > 0 {
@@ -325,7 +323,7 @@ pub(super) fn render_inline_line(
     theme: &Theme,
 ) -> RenderedLine {
     let mut spans: Vec<Span<'static>> = Vec::new();
-    let mut col_map: Vec<usize> = Vec::new();
+    let mut col_map: Vec<(usize, usize)> = Vec::new();
     if !prefix.is_empty() {
         let prefix_style = if prefix == CONTENT_GUTTER {
             Style::default().fg(theme.text_faint)
@@ -333,7 +331,7 @@ pub(super) fn render_inline_line(
             Style::default().fg(theme.accent)
         };
         spans.push(Span::styled(prefix.to_owned(), prefix_style));
-        col_map.resize(gutter_cols, 0);
+        col_map.resize(gutter_cols, (0, 0));
     }
     let source_offset = full_source.len().saturating_sub(display_src.len());
     let mut pos = 0usize;
@@ -404,14 +402,29 @@ pub(super) fn render_inline_line(
                 style,
                 source_offset + pos + 1,
             );
-            let url_text = format!(" ({url})");
-            push_mapped_span(
-                &mut spans,
-                &mut col_map,
-                &url_text,
-                Style::default().fg(theme.text_faint),
-                source_offset + url_start.saturating_sub(1),
-            );
+            let url_source_start = source_offset + url_start;
+            let mut url_text = String::from(" (");
+            url_text.push_str(url);
+            url_text.push(')');
+            col_map.push((url_source_start, url_source_start));
+            col_map.push((url_source_start, url_source_start));
+            for (byte_rel, url_ch) in url.char_indices() {
+                let byte = url_source_start + byte_rel;
+                let byte_end = byte + url_ch.len_utf8();
+                let width = char_display_width(url_ch);
+                if width == 0 {
+                    if let Some(last) = col_map.last_mut() {
+                        last.1 = byte_end;
+                    }
+                    continue;
+                }
+                for _ in 0..width {
+                    col_map.push((byte, byte_end));
+                }
+            }
+            let url_end = url_source_start + url.len();
+            col_map.push((url_end, url_end));
+            spans.push(Span::styled(url_text, Style::default().fg(theme.text_faint)));
             pos += close_bracket + 3 + close_paren + 1;
             continue;
         }
@@ -430,6 +443,40 @@ pub(super) fn render_inline_line(
     )
 }
 
+fn uppercase_rendered_line(rendered: &mut RenderedLine) {
+    let mut new_map = Vec::with_capacity(rendered.col_to_source_range.len());
+    let mut cursor = 0usize;
+    let mut new_spans = Vec::with_capacity(rendered.line.spans.len());
+    for span in &rendered.line.spans {
+        let mut upper = String::new();
+        for ch in span.content.chars() {
+            let width = char_display_width(ch);
+            let range = if width == 0 {
+                (0, 0)
+            } else {
+                let value = rendered
+                    .col_to_source_range
+                    .get(cursor)
+                    .copied()
+                    .unwrap_or((0, 0));
+                cursor += width;
+                value
+            };
+            for up in ch.to_uppercase() {
+                if width > 0 {
+                    for _ in 0..char_display_width(up) {
+                        new_map.push(range);
+                    }
+                }
+                upper.push(up);
+            }
+        }
+        new_spans.push(Span::styled(upper, span.style));
+    }
+    rendered.line = Line::from(new_spans);
+    rendered.col_to_source_range = new_map;
+}
+
 fn find_next_special(text: &str, start: usize) -> usize {
     for (rel, ch) in text[start..].char_indices() {
         if matches!(ch, '`' | '*' | '[') {
@@ -441,7 +488,7 @@ fn find_next_special(text: &str, start: usize) -> usize {
 
 fn push_mapped_span(
     spans: &mut Vec<Span<'static>>,
-    col_map: &mut Vec<usize>,
+    col_map: &mut Vec<(usize, usize)>,
     content: &str,
     style: Style,
     source_start: usize,
@@ -451,9 +498,17 @@ fn push_mapped_span(
     }
     let expanded = content.replace('\t', "    ");
     for (byte_rel, ch) in content.char_indices() {
-        let w = char_display_width(ch).max(1);
-        for _ in 0..w {
-            col_map.push(source_start + byte_rel);
+        let byte = source_start + byte_rel;
+        let byte_end = byte + ch.len_utf8();
+        let width = char_display_width(ch);
+        if width == 0 {
+            if let Some(last) = col_map.last_mut() {
+                last.1 = byte_end;
+            }
+            continue;
+        }
+        for _ in 0..width {
+            col_map.push((byte, byte_end));
         }
     }
     spans.push(Span::styled(expanded, style));

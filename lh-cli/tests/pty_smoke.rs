@@ -3455,6 +3455,57 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
 }
 
 #[test]
+fn paragraph_combining_marks_do_not_shift_mouse_copy() {
+    let fixture = Fixture::new("combining-copy");
+    let server = MockChatServer::start(vec!["pre cafe\u{301} latte post"]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(80, 24);
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("SHOW_COMBINING\r").unwrap();
+    let screen = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("latte") && !status_line(screen).contains("running"),
+        "paragraph with combining mark rendered",
+    );
+    let target = "latte";
+    let (start_x, row) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(line_row, line)| {
+            line.find("latte")
+                .map(|byte| (UnicodeWidthStr::width(&line[..byte]) + 1, line_row + 1))
+        })
+        .unwrap_or_else(|| panic!("target visible: {screen:?}"));
+    let target_width = UnicodeWidthStr::width(target);
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(&mut pty, start_x, row, start_x + target_width, row);
+    let copied = take_copied_text(&mut pty);
+    assert_eq!(
+        copied, target,
+        "copy after a combining mark stays aligned to the visual selection"
+    );
+
+    let target_with_mark = "cafe\u{301}";
+    let (mark_x, mark_row) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(line_row, line)| {
+            line.find("cafe")
+                .map(|byte| (UnicodeWidthStr::width(&line[..byte]) + 1, line_row + 1))
+        })
+        .unwrap_or_else(|| panic!("combining word visible: {screen:?}"));
+    let mark_width = UnicodeWidthStr::width("cafe");
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(&mut pty, mark_x, mark_row, mark_x + mark_width, mark_row);
+    let copied = take_copied_text(&mut pty);
+    assert_eq!(
+        copied, target_with_mark,
+        "copying a word includes its trailing combining mark"
+    );
+}
+
+#[test]
 fn markdown_table_wraps_long_cells_without_ellipsis_truncation() {
     let fixture = Fixture::new("markdown-table-wrap");
     let table_reply = concat!(

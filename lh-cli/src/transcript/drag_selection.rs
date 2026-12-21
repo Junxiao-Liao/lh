@@ -123,12 +123,17 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize, theme: &Theme) -
         .add_modifier(Modifier::REVERSED);
     let mut out_spans = Vec::new();
     let mut col = 0usize;
+    let mut previous_inside = false;
     for span in &line.spans {
         let mut normal_buf = String::new();
         let mut selected_buf = String::new();
         for ch in span.content.chars() {
-            let cw = char_display_width(ch).max(1);
-            let inside = col + cw > from && col < to;
+            let cw = char_display_width(ch);
+            let inside = if cw == 0 {
+                previous_inside
+            } else {
+                col + cw > from && col < to
+            };
             if inside {
                 if !normal_buf.is_empty() {
                     out_spans.push(Span::styled(std::mem::take(&mut normal_buf), span.style));
@@ -143,6 +148,7 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize, theme: &Theme) -
                 }
                 normal_buf.push(ch);
             }
+            previous_inside = inside;
             col += cw;
         }
         if !normal_buf.is_empty() {
