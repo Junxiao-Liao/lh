@@ -213,11 +213,6 @@ impl FormDialog {
                     editor.redo();
                     FormOutcome::Consumed
                 }
-                Key::Ctrl('u') => {
-                    editor.clear_undoable();
-                    self.clear_error(index);
-                    FormOutcome::Consumed
-                }
                 _ => FormOutcome::Ignored,
             },
             Some(FormFieldState::Choice { selected }) => {

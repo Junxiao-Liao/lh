@@ -8,11 +8,11 @@ use rust_i18n::t;
 
 use super::{
     strings::{
-        ANSWER_PLACEHOLDER, ANSWER_TITLE, HINT_BACK, HINT_CANCEL, HINT_CHOOSE, HINT_CLEAR,
-        HINT_CONFIRM, HINT_DONE, HINT_EDIT_NOTE, HINT_NOTE, HINT_OPTIONS, HINT_OTHER, HINT_SCROLL,
-        HINT_SUBMIT, HINT_TABS, HINT_TOGGLE, NEXT_BUTTON, NOTE_PLACEHOLDER, NOTE_PREVIEW,
-        NOTE_TITLE, OPTIONS_TITLE, OTHER_FILLED, OTHER_LABEL, PANEL_TITLE, REVIEW_CANCEL,
-        REVIEW_SUBMIT, REVIEW_TITLE, REVIEW_UNANSWERED, REVIEW_UNANSWERED_WARNING, SELECT_MULTIPLE,
+        ANSWER_PLACEHOLDER, ANSWER_TITLE, HINT_BACK, HINT_CANCEL, HINT_CHOOSE, HINT_CONFIRM,
+        HINT_DONE, HINT_EDIT_NOTE, HINT_NOTE, HINT_OPTIONS, HINT_OTHER, HINT_SCROLL, HINT_SUBMIT,
+        HINT_TABS, HINT_TOGGLE, NEXT_BUTTON, NOTE_PLACEHOLDER, NOTE_PREVIEW, NOTE_TITLE,
+        OPTIONS_TITLE, OTHER_FILLED, OTHER_LABEL, PANEL_TITLE, REVIEW_CANCEL, REVIEW_SUBMIT,
+        REVIEW_TITLE, REVIEW_UNANSWERED, REVIEW_UNANSWERED_WARNING, SELECT_MULTIPLE,
         SELECTED_COUNT, SUBMIT_TAB, TITLE,
     },
     view::{QuestionEntryState, QuestionFocus, QuestionView},
@@ -86,7 +86,6 @@ pub fn action_hints(view: &QuestionView, scrollable: bool) -> Vec<(String, Strin
     match view.focus {
         QuestionFocus::Note => {
             hints.push(("enter".to_owned(), t!(HINT_DONE).to_string()));
-            hints.push(("ctrl+u".to_owned(), t!(HINT_CLEAR).to_string()));
             hints.push(("esc".to_owned(), t!(HINT_BACK).to_string()));
             if scrollable {
                 hints.push(("↑↓".to_owned(), t!(HINT_SCROLL).to_string()));

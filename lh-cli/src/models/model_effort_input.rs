@@ -17,9 +17,6 @@ pub fn handle_model_effort_key(
     key: Key,
     action: Option<Action>,
 ) -> ModelEffortKeyOutcome {
-    if key == Key::Ctrl('k') && picker.auto_mode_skip {
-        return ModelEffortKeyOutcome::SkipAutoMode;
-    }
     if key == Key::Esc {
         if picker.in_effort_stage() {
             picker.back_to_models();
@@ -77,11 +74,10 @@ fn handle_model_stage_key(
         Key::PageUp => picker.move_page_up(),
         Key::PageDown => picker.move_page_down(),
         Key::Backspace => picker.filter_backspace(),
-        Key::Ctrl('u') => {
-            picker.search_editor.clear();
-            picker.sync_filter();
-        }
         Key::Enter => {
+            if picker.is_skip_selected() {
+                return ModelEffortKeyOutcome::SkipAutoMode;
+            }
             if picker.advance_to_effort_for_commit() {
                 return ModelEffortKeyOutcome::Consumed;
             }
@@ -113,10 +109,6 @@ fn handle_effort_stage_key(
             }
         }
         Key::Backspace => picker.effort_backspace(),
-        Key::Ctrl('u') => {
-            picker.effort_editor.clear();
-            picker.sync_effort_from_editor();
-        }
         Key::Char(character) if character.is_ascii_digit() || character == '.' => {
             picker.effort_input(&character.to_string());
         }

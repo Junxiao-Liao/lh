@@ -112,7 +112,9 @@ pub fn render_model_effort_dock(
             key: "↑↓",
             label: "move",
         });
-        let enter_label = if picker.is_inherit_selected() {
+        let enter_label = if picker.is_skip_selected() {
+            "skip auto"
+        } else if picker.is_inherit_selected() {
             "inherit"
         } else if picker.highlighted_supports_reasoning() {
             "next: effort"
@@ -124,17 +126,10 @@ pub fn render_model_effort_dock(
             label: enter_label,
         });
     }
-    if picker.auto_mode_skip {
-        hints.push(KeyHint {
-            key: "ctrl+k",
-            label: "skip auto",
-        });
-    } else {
-        hints.push(KeyHint {
-            key: "ctrl+s",
-            label: "scope",
-        });
-    }
+    hints.push(KeyHint {
+        key: "ctrl+s",
+        label: "scope",
+    });
     hints.push(KeyHint {
         key: "esc",
         label: if picker.in_effort_stage() {

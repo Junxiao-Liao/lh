@@ -70,7 +70,6 @@ pub fn handle_question_key(
                 QuestionFocus::Options => {}
             },
             Key::Backspace => view.backspace(),
-            Key::Ctrl('u') => view.clear_input(),
             Key::Char(ch) => view.insert_text(&ch.to_string()),
             Key::Enter => return view.confirm(),
             _ => {}

@@ -51,7 +51,7 @@ pub(super) fn handle_config(
                 ModelEffortKeyOutcome::SkipAutoMode => {}
                 ModelEffortKeyOutcome::Consumed => {
                     surface.target_scope = picker.scope;
-                    if matches!(key, Key::Char(_) | Key::Backspace | Key::Ctrl('u')) {
+                    if matches!(key, Key::Char(_) | Key::Backspace) {
                         surface.model_list_scroll = None;
                         surface.editor_scroll = None;
                     }
@@ -321,7 +321,6 @@ pub(super) fn handle_login(
         Key::Up => flow.move_up(),
         Key::Down => flow.move_down(),
         Key::Backspace => flow.backspace(),
-        Key::Ctrl('u') => flow.clear_input(),
         Key::Char(character) => flow.input(&character.to_string()),
         Key::Enter => {
             let outcome = flow.confirm();

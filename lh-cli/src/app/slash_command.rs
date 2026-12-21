@@ -451,7 +451,7 @@ fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
         crate::models::ModelEffortStage::ChooseModel,
         PickerContinuation::EnterAutoMode,
     );
-    picker.auto_mode_skip = true;
+    picker.enable_auto_mode_skip();
     state.push_overlay(Overlay::ModelEffort(Box::new(picker)));
     vec![Effect::LoadModels {
         target,

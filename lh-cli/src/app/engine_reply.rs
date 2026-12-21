@@ -390,7 +390,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 focus,
                 target.continuation(),
             );
-            picker.auto_mode_skip = auto_mode_skip;
+            if auto_mode_skip {
+                picker.enable_auto_mode_skip();
+            }
             if !existing_filter.is_empty() {
                 picker.filter_input(&existing_filter);
             }

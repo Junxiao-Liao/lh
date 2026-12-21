@@ -278,7 +278,6 @@ fn hint_texts(editor: &PlanEditor) -> Vec<(&'static str, String)> {
     if editor.edit.is_some() {
         return vec![
             ("enter", tr(strings::HINT_SAVE)),
-            ("ctrl+u", tr(strings::HINT_CLEAR)),
             ("esc", tr(strings::HINT_CANCEL)),
         ];
     }

@@ -508,13 +508,6 @@ impl QuestionView {
         }
     }
 
-    pub fn clear_input(&mut self) {
-        if let Some(editor) = self.active_editor_mut() {
-            editor.clear();
-            self.validation_message = None;
-        }
-    }
-
     pub fn scroll_up(&mut self, step: usize) {
         self.scroll = self.scroll.saturating_sub(step);
         self.scroll_to_selection = false;
