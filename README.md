@@ -42,23 +42,22 @@ lh uninstall
 | `/config` | Browse grouped settings pages (model slots, global/per-model wire protocol overrides, project/global scope, extensions) |
 | `/setup` | Review the setup checklist and focused pages for Provider, Model & Effort, Permissions, Editing, Subagents, and Extensions |
 | `/new` | Start a new session |
-| `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id |
-| `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind, edit, or fork with `f` |
-| `/fork` | Copy the active conversation branch into a new independent session without touching workspace files |
-| `/clone` | Copy the full conversation tree into a new independent session without touching workspace files |
+| `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id; resumes replace the active session in place (single-session TUI, no tabs) |
+| `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |
+| `/fork`, `/clone` | Aliases: copy the full conversation tree (preserving the active leaf) into a new independent session without touching workspace files |
 | `/plan` | Edit the session plan checklist |
 | `/btw <question>` | Ask a side question without interrupting the turn |
 | `/compact [instructions]` | Compact conversation context at the next boundary |
 | `/context` | Show the next request's sections and free space |
 | `/copy` | Copy the last assistant message |
 | `/export` | Export the session transcript as a Markdown file in the workspace |
-| `/subtask` | Delegate a task to a built-in subagent |
+| `/subtask` | Delegate a task to a built-in subagent; inspect running or finished children in a read-only in-window view (`Esc` returns) |
 | `/dynamic-workflow` | Run a deterministic [Lua](https://www.lua.org/) dynamic workflow over child sessions |
 | `/deep-research` | Run or resume a standalone deep research run with retained evidence |
 | `/reload` | Reload extensions, providers, skills, and extension config keys live |
 | `/skills` | Browse project, user, and built-in skills and prefill an invocation with Enter |
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
-| `/help` | Show commands and keybindings |
+| `/help` | Show the read-only command and keybinding reference |
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
@@ -79,7 +78,7 @@ Configuration groups model slots and per-model protocol overrides under Models, 
 | `lh install <source\|official[:name]> [-l]` | Install an extension from git, a local directory, or built-in official extensions (`-l` for project scope) |
 | `lh list` | List installed and overridden user/project extensions |
 | `lh remove <name\|source> [-l]` | Remove an installed extension |
-| `lh ext <new\|copy\|sync\|diff\|revert>` | Create starter extensions, override, sync (`--official` for built-in pack), diff, or revert extensions |
+| `lh ext <new\|copy\|sync\|diff\|revert\|verify\|inspect>` | Create starter extensions, override, sync (`--official` for built-in pack), diff, revert, verify, or inspect extensions |
 | `lh help [command]` | Show detailed `-h`/`--help` documentation for any command |
 
 ## ACP system instructions
