@@ -259,7 +259,7 @@ pub fn draw_dock(
             let scrollable =
                 lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
             let hints = crate::approval::action_hints(scrollable);
-            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
             let bottom = action_bar.line.clone();
             let metrics = crate::ui::render_dock_with_pinned(
                 frame,
@@ -351,7 +351,7 @@ pub fn draw_dock(
                     label: "deny",
                 },
             ]);
-            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
             let bottom = action_bar.line.clone();
             let metrics = crate::ui::render_dock_with_pinned(
                 frame,
@@ -548,9 +548,8 @@ pub fn draw_screen(
                 probe
             };
             let hints = help::action_hints();
-            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
             let bottom = action_bar.line.clone();
-            let total = rendered.lines.len();
             let metrics = render_screen_with_metrics_drag_hits(
                 frame,
                 area,
@@ -568,24 +567,6 @@ pub fn draw_screen(
             );
             screen_metrics = Some(metrics);
             register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
-            let viewport = metrics.body_area.height as usize;
-            if viewport > 0 {
-                let clamped = (*scroll).min(total.saturating_sub(viewport));
-                let end = (clamped + viewport).min(total);
-                for (line_index, command) in rendered.command_rows {
-                    if line_index >= clamped && line_index < end {
-                        hit_map.push_target(
-                            ratatui::layout::Rect::new(
-                                metrics.body_area.x,
-                                metrics.body_area.y + (line_index - clamped) as u16,
-                                metrics.body_area.width,
-                                1,
-                            ),
-                            crate::ui::HitTarget::HelpCommand(command),
-                        );
-                    }
-                }
-            }
             OverlayRenderResult::default()
         }
         Overlay::SessionPicker(picker) => {
@@ -657,7 +638,7 @@ pub fn draw_screen(
                 probe
             };
             let hints = crate::context::action_hints();
-            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
             let bottom = action_bar.line.clone();
             let metrics = render_screen_with_metrics_drag_hits(
                 frame,
@@ -695,7 +676,7 @@ pub fn draw_screen(
                     label: "close",
                 },
             ];
-            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
+            let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
             let bottom = action_bar.line.clone();
             let metrics = render_screen_with_metrics_drag_hits(
                 frame,

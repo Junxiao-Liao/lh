@@ -117,18 +117,6 @@ pub fn handle_overlay_click(
     }
     let mut activate = is_double;
     match target {
-        HitTarget::HelpShortcut => {
-            state.push_overlay(Overlay::Help { scroll: 0 });
-            return Vec::new();
-        }
-        HitTarget::HelpCommand(command) => {
-            state.clear_overlays();
-            if let Some(session) = state.active_session_mut() {
-                session.composer.set_text(&format!("/{command} "));
-                session.menu = None;
-            }
-            return Vec::new();
-        }
         HitTarget::ApprovalChoice(index) => {
             let now = crate::engine::now_ms().0.max(0) as u64;
             if let Some(Overlay::Approval {

@@ -55,7 +55,7 @@ pub fn draw_login_screen(
             label: label.as_str(),
         })
         .collect();
-    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let title_key = if flow.logout {
         strings::LOGOUT_TITLE
     } else {

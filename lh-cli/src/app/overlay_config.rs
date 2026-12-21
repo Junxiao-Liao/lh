@@ -114,11 +114,6 @@ pub(super) fn handle_config(
 
     let split_layout = state.width >= 100;
     surface.normalize_layout(split_layout);
-    if matches!(key, Key::Char('?')) {
-        state.push_overlay(Overlay::Config(Box::new(surface)));
-        state.push_overlay(Overlay::Help { scroll: 0 });
-        return Vec::new();
-    }
     match key {
         Key::Left => {
             let outcome = surface.step_left();

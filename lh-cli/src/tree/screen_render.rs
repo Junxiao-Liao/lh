@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 use super::{
-    row_render::{build_preview_lines, render_tree_row, tree_key_lines},
+    row_render::{build_preview_lines, render_tree_row},
     state::TreeState,
     strings,
     types::{RewindAction, TreeFilterMode},
@@ -15,7 +15,7 @@ use super::{
 use crate::{
     theme::Theme,
     ui::viewport::{
-        LineWindow, ViewportHit, draw_line_window, draw_line_window_mapped, line_window_bounds,
+        ViewportHit, draw_line_window_mapped, line_window_bounds,
     },
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
@@ -41,14 +41,12 @@ pub fn draw_tree_screen(
 ) -> TreeOverlayRender {
     let width = area.width as usize;
     let query = state.search_editor.text();
-    let chips = (!state.show_keys).then(|| {
-        let filter_labels: Vec<String> = TreeFilterMode::ALL
-            .iter()
-            .map(|mode| tr(filter_key(*mode)))
-            .collect();
-        let filter_refs: Vec<&str> = filter_labels.iter().map(String::as_str).collect();
-        render_chip_group_with_hits("", &filter_refs, state.filter.index(), Some("tab"), theme)
-    });
+    let filter_labels: Vec<String> = TreeFilterMode::ALL
+        .iter()
+        .map(|mode| tr(filter_key(*mode)))
+        .collect();
+    let filter_refs: Vec<&str> = filter_labels.iter().map(String::as_str).collect();
+    let chips = render_chip_group_with_hits("", &filter_refs, state.filter.index(), Some("tab"), theme);
     let hint_pairs = tree_hint_pairs(state);
     let hints: Vec<KeyHint> = hint_pairs
         .iter()
@@ -57,16 +55,13 @@ pub fn draw_tree_screen(
             label: label.as_str(),
         })
         .collect();
-    let show_keys_hint = !state.search_active && !state.show_keys;
-    let action_bar = render_action_bar_with_hits(&hints, show_keys_hint, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let metrics = render_screen_with_metrics_hits(
         frame,
         area,
         ScreenFrame {
             breadcrumbs: &[&tr(strings::CRUMB)],
-            right_chips: chips
-                .as_ref()
-                .map_or_else(Vec::new, |chips| chips.spans.clone()),
+            right_chips: chips.spans.clone(),
             body: Vec::new(),
             callout: None,
             bottom_line: action_bar.line.clone(),
@@ -76,20 +71,11 @@ pub fn draw_tree_screen(
         hit_map,
     );
 
-    if let Some(chips) = &chips {
-        register_filter_hits(area, metrics.title_row_y, chips, width, theme, hit_map);
-    }
+    register_filter_hits(area, metrics.title_row_y, &chips, width, theme, hit_map);
     register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
 
     let body = metrics.body_area;
     if body.width == 0 || body.height == 0 {
-        return TreeOverlayRender {
-            input: None,
-            screen: metrics,
-        };
-    }
-    if state.show_keys {
-        draw_tree_keys(frame, body, state, theme, hit_map, dragging);
         return TreeOverlayRender {
             input: None,
             screen: metrics,
@@ -262,12 +248,6 @@ fn filter_key(mode: TreeFilterMode) -> &'static str {
 }
 
 fn tree_hint_pairs(state: &TreeState) -> Vec<(&'static str, String)> {
-    if state.show_keys {
-        return vec![
-            ("esc", tr(strings::HINT_BACK)),
-            ("?", tr(strings::HINT_CLOSE)),
-        ];
-    }
     if state.search_active {
         return vec![
             ("enter", tr(strings::HINT_APPLY)),
@@ -413,52 +393,5 @@ fn draw_tree_list(
             }
             Some((rendered.line, hits))
         },
-    );
-}
-
-fn draw_tree_keys(
-    frame: &mut Frame,
-    area: Rect,
-    state: &TreeState,
-    theme: &Theme,
-    hit_map: &mut HitMap,
-    dragging: bool,
-) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let inner = if area.height >= 3 && area.width >= 8 {
-        render_section_box(
-            frame,
-            area,
-            &PanelSpec {
-                title: Some(&tr(strings::KEYS_TITLE)),
-                badge: None,
-                focused: true,
-                tone: PanelTone::Default,
-                fill_bg: Some(theme.surface_raised),
-            },
-            false,
-            theme,
-        )
-        .0
-    } else {
-        area
-    };
-    hit_map.push_selection_region(inner);
-    if inner.width == 0 || inner.height == 0 {
-        return;
-    }
-    let window = LineWindow::new(tree_key_lines(inner.width as usize, theme));
-    draw_line_window(
-        frame,
-        inner,
-        &window,
-        state.keys_scroll_offset,
-        ScrollZone::OverlayList,
-        ScrollbarZone::OverlayList,
-        hit_map,
-        dragging,
-        theme,
     );
 }

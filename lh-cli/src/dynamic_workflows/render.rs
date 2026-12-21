@@ -49,7 +49,7 @@ pub fn draw_dynamic_workflow_screen(
             label: label.as_str(),
         })
         .collect();
-    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let (step, selected_name) = match &flow.stage {
         DynamicWorkflowStage::SelectDynamicWorkflow { .. } => (tr(strings::STEP_SELECT), None),
         DynamicWorkflowStage::EnterArguments { file, .. } => {

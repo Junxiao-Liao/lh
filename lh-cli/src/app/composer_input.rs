@@ -5,7 +5,7 @@ use super::{
     overlay_input,
     session_event::footer_count,
     slash_command::{cycle_mode, execute_command, execute_command_with_typed},
-    state::{AppState, Overlay, SessionState, ToastKind},
+    state::{AppState, SessionState, ToastKind},
 };
 use crate::{
     commands,
@@ -151,11 +151,6 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         return cycle_mode(state);
     }
 
-    if let Some(Action::ToggleHelp) = action {
-        state.push_overlay(Overlay::Help { scroll: 0 });
-        return Vec::new();
-    }
-
     if matches!(action, Some(Action::CursorDown))
         && let Some(session) = state.active_session()
         && session.menu.is_none()
@@ -182,15 +177,6 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
 
     if matches!(action, Some(Action::Cancel)) {
         return handle_escape(state);
-    }
-
-    if matches!(key, Key::Char('?'))
-        && state
-            .active_session()
-            .is_some_and(|session| session.composer.is_empty() && session.menu.is_none())
-    {
-        state.push_overlay(Overlay::Help { scroll: 0 });
-        return Vec::new();
     }
 
     if let Key::Char(character) = key {

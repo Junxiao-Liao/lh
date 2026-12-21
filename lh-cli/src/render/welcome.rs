@@ -25,7 +25,7 @@ const QUICK_COMMANDS: &[(&str, &str)] = &[
     ("/skills", "welcome.command_skills"),
     ("/tree", "welcome.command_tree"),
     ("/resume", "welcome.command_resume"),
-    ("?", "welcome.command_keys"),
+    ("/help", "welcome.command_help"),
 ];
 
 struct QuickRow {

@@ -189,7 +189,7 @@ pub fn draw_question_dock(
             label: label.as_str(),
         })
         .collect();
-    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let bottom = action_bar.line.clone();
 
     let metrics = render_dock_with_pinned(

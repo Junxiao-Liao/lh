@@ -19,8 +19,6 @@ pub struct TreeState {
     pub rows: Vec<FlatTreeRow>,
     pub selected: usize,
     pub scroll_offset: Option<usize>,
-    pub show_keys: bool,
-    pub keys_scroll_offset: Option<usize>,
 }
 
 impl TreeState {
@@ -47,8 +45,6 @@ impl TreeState {
             rows,
             selected,
             scroll_offset: None,
-            show_keys: false,
-            keys_scroll_offset: None,
         }
     }
 
@@ -157,21 +153,7 @@ impl TreeState {
     }
 
     pub fn set_scroll(&mut self, offset: usize) {
-        if self.show_keys {
-            self.keys_scroll_offset = Some(offset);
-        } else {
-            self.scroll_offset = Some(offset);
-        }
-    }
-
-    pub fn scroll_keys_up(&mut self, amount: usize) {
-        let current = self.keys_scroll_offset.unwrap_or(0);
-        self.keys_scroll_offset = Some(current.saturating_sub(amount));
-    }
-
-    pub fn scroll_keys_down(&mut self, amount: usize) {
-        let current = self.keys_scroll_offset.unwrap_or(0);
-        self.keys_scroll_offset = Some(current.saturating_add(amount));
+        self.scroll_offset = Some(offset);
     }
 
     fn rebuild_rows(&mut self) {

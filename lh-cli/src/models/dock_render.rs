@@ -144,7 +144,7 @@ pub fn render_model_effort_dock(
         },
     });
 
-    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let bottom_line = action_bar.line.clone();
     let metrics = render_dock_with_pinned(
         frame,

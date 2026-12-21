@@ -26,7 +26,6 @@ pub fn action_hints() -> Vec<KeyHint<'static>> {
 
 pub struct RenderedHelp {
     pub lines: Vec<Line<'static>>,
-    pub command_rows: Vec<(usize, String)>,
 }
 
 fn aligned_row(
@@ -76,7 +75,6 @@ pub fn render(keymap: &Keymap, width: usize, theme: &Theme) -> RenderedHelp {
         .unwrap_or(16)
         .min(30);
 
-    let mut command_rows = Vec::new();
     let mut command_lines = Vec::new();
     for command in registry {
         let label = command.display_label();
@@ -90,16 +88,9 @@ pub fn render(keymap: &Keymap, width: usize, theme: &Theme) -> RenderedHelp {
             false,
             theme,
         ));
-        command_rows.push((command_lines.len(), command.name.to_owned()));
     }
 
-    let mut lines = vec![
-        Line::from(Span::styled(
-            t!("help.status_note").to_string(),
-            Style::default().fg(theme.text_muted),
-        )),
-        Line::default(),
-    ];
+    let mut lines = Vec::new();
     lines.extend(box_lines(
         Some(t!("help.commands").as_ref()),
         None,
@@ -109,27 +100,13 @@ pub fn render(keymap: &Keymap, width: usize, theme: &Theme) -> RenderedHelp {
         PanelTone::Default,
         theme,
     ));
-    let mut rows = Vec::new();
-    rows.extend(
-        command_rows
-            .into_iter()
-            .map(|(line, command)| (line + 2, command)),
-    );
     lines.push(Line::default());
 
     let binding_rows: Vec<(String, &'static str, bool)> = Action::ALL
         .iter()
         .map(|action| {
             let bindings = keymap.bindings_for(*action);
-            if *action == Action::ToggleHelp {
-                let extra: Vec<String> = bindings.into_iter().filter(|b| b != "f1").collect();
-                let label = if extra.is_empty() {
-                    "? / /help".to_owned()
-                } else {
-                    format!("? / /help, {}", extra.join(", "))
-                };
-                (label, action.label(), false)
-            } else if bindings.is_empty() {
+            if bindings.is_empty() {
                 (t!("help.unbound").to_string(), action.label(), true)
             } else {
                 (bindings.join(", "), action.label(), false)
@@ -166,8 +143,5 @@ pub fn render(keymap: &Keymap, width: usize, theme: &Theme) -> RenderedHelp {
         theme,
     ));
 
-    RenderedHelp {
-        lines,
-        command_rows: rows,
-    }
+    RenderedHelp { lines }
 }

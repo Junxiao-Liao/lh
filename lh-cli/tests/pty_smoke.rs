@@ -1032,8 +1032,8 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
         "help shows skills command: {output:?}"
     );
     assert!(
-        output.contains("Clickanycommandtoprefillthecomposer"),
-        "help explains click-to-prefill at the top: {output:?}"
+        !output.contains("Clickanycommand"),
+        "help no longer offers click-to-prefill: {output:?}"
     );
     pty.write("\x1b[6~").unwrap();
     pty.write("\x1b[6~").unwrap();
@@ -1049,6 +1049,27 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     assert!(
         output.contains('z'),
         "composer accepts input after Esc: {output:?}"
+    );
+
+    pty.write("\x1bu").unwrap();
+    pty.write("?").unwrap();
+    pty.read_for(Duration::from_millis(250));
+    let after_question = pty.screen_text();
+    assert!(
+        !after_question.contains("keys & commands"),
+        "? no longer opens the help overlay: {after_question:?}"
+    );
+    assert!(
+        after_question.contains('?'),
+        "? is plain composer text now: {after_question:?}"
+    );
+    pty.write("\x1bu").unwrap();
+    pty.write("\x1bOP").unwrap();
+    pty.read_for(Duration::from_millis(250));
+    let after_f1 = pty.screen_text();
+    assert!(
+        !after_f1.contains("keys & commands"),
+        "F1 no longer opens the help overlay: {after_f1:?}"
     );
 }
 

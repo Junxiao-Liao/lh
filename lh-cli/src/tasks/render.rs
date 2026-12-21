@@ -271,7 +271,7 @@ pub fn footer_lines(
                 label: "return",
             },
         ];
-        let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+        let action_bar = render_action_bar_with_hits(&hints, width, theme);
         visible.push(action_bar.line.clone());
         return RenderedFooter {
             lines: visible,

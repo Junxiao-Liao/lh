@@ -29,10 +29,6 @@ pub(super) fn handle_mouse_click(
             Vec::new()
         }
         HitTarget::WelcomeCommand(command) => {
-            if command == "?" {
-                state.push_overlay(Overlay::Help { scroll: 0 });
-                return Vec::new();
-            }
             if command == "@file" {
                 if let Some(session) = state.active_session_mut() {
                     session.composer.insert_char('@');

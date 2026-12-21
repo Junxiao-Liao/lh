@@ -66,7 +66,7 @@ pub fn draw_config_screen(
             label: label.as_str(),
         })
         .collect();
-    let action_bar = render_action_bar_with_hits(&hints, true, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let base = render_screen_with_metrics_hits(
         frame,
         area,
@@ -196,17 +196,6 @@ fn register_action_hits(
                 1,
             ),
             HitTarget::ActionHint(*index),
-        );
-    }
-    if let Some((start, end)) = action_bar.help_range {
-        hit_map.push_target(
-            Rect::new(
-                area.x.saturating_add(start),
-                row,
-                end.saturating_sub(start),
-                1,
-            ),
-            HitTarget::HelpShortcut,
         );
     }
 }

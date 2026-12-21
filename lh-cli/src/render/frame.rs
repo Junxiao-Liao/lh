@@ -302,7 +302,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         } else if session.read_only {
             Some("read-only session")
         } else if session.transcript.is_empty() {
-            Some("ask anything   / commands   @ files   ? keys")
+            Some("ask anything   / commands   @ files   /help")
         } else {
             None
         };

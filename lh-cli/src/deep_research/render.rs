@@ -57,7 +57,7 @@ pub fn draw_deep_research_screen(
             label: label.as_str(),
         })
         .collect();
-    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let (step, selected_depth) = match &flow.stage {
         DeepResearchStage::SelectDepth { .. } => (tr(strings::STEP_DEPTH), None),
         DeepResearchStage::EnterQuestion { depth, .. } => {

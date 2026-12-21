@@ -138,10 +138,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             scroll,
         }) => handle_trust(state, name, summary, answer, selection, scroll, key),
         Some(Overlay::Help { mut scroll }) => {
-            if is_interrupt
-                || matches!(key, Key::Esc | Key::Enter | Key::Char('?'))
-                || matches!(action, Some(Action::ToggleHelp))
-            {
+            if is_interrupt || matches!(key, Key::Esc) {
                 return Vec::new();
             }
             match key {
@@ -323,21 +320,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             if is_interrupt {
                 return Vec::new();
             }
-            if tree.show_keys {
-                match key {
-                    Key::Esc | Key::Char('?') => {
-                        tree.show_keys = false;
-                        tree.keys_scroll_offset = None;
-                    }
-                    Key::Up => tree.scroll_keys_up(1),
-                    Key::Down => tree.scroll_keys_down(1),
-                    Key::PageUp => tree.scroll_keys_up(6),
-                    Key::PageDown => tree.scroll_keys_down(6),
-                    _ => {}
-                }
-                state.push_overlay(Overlay::Tree(tree));
-                return Vec::new();
-            }
             if tree.search_active {
                 match key {
                     Key::Esc => tree.clear_search(),
@@ -382,10 +364,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Tab => tree.cycle_filter_next(),
                 Key::BackTab => tree.cycle_filter_prev(),
                 Key::Char('/') => tree.start_search(),
-                Key::Char('?') => {
-                    tree.show_keys = true;
-                    tree.keys_scroll_offset = None;
-                }
                 Key::Enter => {
                     if let Some(node) = tree.selected_node() {
                         let session = state.active_id.clone();

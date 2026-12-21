@@ -46,7 +46,7 @@ pub fn draw_btw_screen(
             label: label.as_str(),
         })
         .collect();
-    let action_bar = render_action_bar_with_hits(&hints, false, area.width as usize, theme);
+    let action_bar = render_action_bar_with_hits(&hints, area.width as usize, theme);
     let title = tr(strings::TITLE);
     let metrics = render_screen_with_metrics_hits(
         frame,

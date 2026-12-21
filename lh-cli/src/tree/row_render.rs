@@ -21,34 +21,6 @@ pub(crate) struct RenderedTreeRow {
     pub chevron_end: usize,
 }
 
-pub(crate) fn tree_key_lines(width: usize, theme: &Theme) -> Vec<Line<'static>> {
-    let keys = [
-        tr(strings::KEYS_MOVE),
-        tr(strings::KEYS_FOLD),
-        tr(strings::KEYS_FILTER),
-        tr(strings::KEYS_SEARCH),
-        tr(strings::KEYS_REWIND),
-    ];
-    let content_width = width
-        .saturating_sub(display_width(glyphs::EMPTY_GUTTER))
-        .max(1);
-    let mut lines = Vec::new();
-    for text in keys {
-        for (part_index, segment) in wrap_line(&text, content_width).into_iter().enumerate() {
-            let gutter = if part_index == 0 {
-                glyphs::EMPTY_GUTTER
-            } else {
-                glyphs::CONTENT_GUTTER
-            };
-            lines.push(Line::from(vec![
-                Span::styled(gutter, Style::default().fg(theme.text_faint)),
-                Span::styled(segment, Style::default().fg(theme.text_muted)),
-            ]));
-        }
-    }
-    lines
-}
-
 pub(crate) fn build_preview_lines(
     state: &TreeState,
     width: usize,

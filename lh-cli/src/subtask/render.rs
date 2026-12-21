@@ -49,7 +49,7 @@ pub fn draw_subtask_screen(
             label: label.as_str(),
         })
         .collect();
-    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let (step, selected_agent) = match &flow.stage {
         SubtaskStage::SelectAgent { .. } => (tr(strings::STEP_SELECT), None),
         SubtaskStage::EnterTask { agent, .. } => (tr(strings::STEP_TASK), Some(agent.clone())),

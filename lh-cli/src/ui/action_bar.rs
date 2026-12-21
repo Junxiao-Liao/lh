@@ -16,21 +16,18 @@ pub struct KeyHint<'a> {
 pub struct RenderedActionBar {
     pub line: Line<'static>,
     pub hint_ranges: Vec<(u16, u16, usize)>,
-    pub help_range: Option<(u16, u16)>,
 }
 
 pub fn render_action_bar(
     hints: &[KeyHint<'_>],
-    show_keys_shortcut: bool,
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    render_action_bar_with_hits(hints, show_keys_shortcut, width, theme).line
+    render_action_bar_with_hits(hints, width, theme).line
 }
 
 pub fn render_action_bar_with_hits(
     hints: &[KeyHint<'_>],
-    show_keys_shortcut: bool,
     width: usize,
     theme: &Theme,
 ) -> RenderedActionBar {
@@ -38,20 +35,12 @@ pub fn render_action_bar_with_hits(
         return RenderedActionBar {
             line: Line::default(),
             hint_ranges: Vec::new(),
-            help_range: None,
         };
     }
     let key_style = Style::default()
         .fg(theme.accent)
         .add_modifier(Modifier::BOLD);
     let label_style = Style::default().fg(theme.text_muted);
-    let shortcut_label_style = Style::default().fg(theme.text_faint);
-
-    let shortcut_width = if show_keys_shortcut {
-        display_width("? keys")
-    } else {
-        0
-    };
 
     let mut spans = vec![Span::styled(EMPTY_GUTTER, Style::default())];
     let mut hint_ranges = Vec::new();
@@ -105,24 +94,12 @@ pub fn render_action_bar_with_hits(
     }
 
     if truncated && left_width + 2 <= right_limit {
-        spans.push(Span::styled(" …", shortcut_label_style));
-        left_width += 2;
-    }
-
-    let mut help_range = None;
-    if show_keys_shortcut && left_width + 2 + shortcut_width <= right_limit {
-        let gap = right_limit - left_width - shortcut_width;
-        spans.push(Span::raw(" ".repeat(gap)));
-        let start = right_limit - shortcut_width;
-        spans.push(Span::styled("?", key_style));
-        spans.push(Span::styled(" keys", shortcut_label_style));
-        help_range = Some((column16(start), column16(right_limit)));
+        spans.push(Span::styled(" …", Style::default().fg(theme.text_faint)));
     }
 
     RenderedActionBar {
         line: Line::from(spans),
         hint_ranges,
-        help_range,
     }
 }
 
@@ -227,16 +204,5 @@ pub fn register_action_bar_keys(
                 }
             }
         }
-    }
-    if let Some((start, end)) = action_bar.help_range {
-        hit_map.push_target(
-            Rect::new(
-                area.x.saturating_add(start),
-                row,
-                end.saturating_sub(start),
-                1,
-            ),
-            HitTarget::OverlayKey(Key::Char('?')),
-        );
     }
 }

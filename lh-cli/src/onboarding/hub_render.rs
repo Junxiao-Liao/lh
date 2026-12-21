@@ -101,7 +101,7 @@ pub fn draw_onboarding_screen(
         .iter()
         .map(|(key, label)| KeyHint { key, label })
         .collect::<Vec<_>>();
-    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let breadcrumbs: Vec<&str> = vec!["lh", "setup"];
     let base = render_screen_with_metrics_hits(
         frame,
@@ -464,7 +464,7 @@ fn draw_setup_hub(
         .iter()
         .map(|(key, label)| KeyHint { key, label })
         .collect::<Vec<_>>();
-    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let scope_text = match flow.scope {
         lh_core::WriteScope::Project => " scope: project ",
         lh_core::WriteScope::Global => " scope: global ",

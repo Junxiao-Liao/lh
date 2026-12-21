@@ -72,7 +72,7 @@ pub fn draw_skills_screen(
             label: label.as_str(),
         })
         .collect();
-    let action_bar = render_action_bar_with_hits(&hints, false, width, theme);
+    let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let skills_title = t!(strings::TITLE).to_string();
     let breadcrumbs_owned = ["lh".to_owned(), skills_title];
     let breadcrumbs: Vec<&str> = breadcrumbs_owned.iter().map(String::as_str).collect();
