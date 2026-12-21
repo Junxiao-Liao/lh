@@ -790,16 +790,5 @@ pub(super) fn handle_inline_editor_key(
     key: Key,
     action: Option<Action>,
 ) -> bool {
-    match (key, action) {
-        (Key::Left, _) | (_, Some(Action::CursorLeft)) => editor.move_left(),
-        (Key::Right, _) | (_, Some(Action::CursorRight)) => editor.move_right(),
-        (Key::Home, _) | (_, Some(Action::CursorHome)) => editor.move_home(),
-        (Key::End, _) | (_, Some(Action::CursorEnd)) => editor.move_end(),
-        (Key::Delete, _) | (_, Some(Action::DeleteForward)) => editor.delete_forward(),
-        (_, Some(Action::CursorWordLeft)) => editor.move_word_left(),
-        (_, Some(Action::CursorWordRight)) => editor.move_word_right(),
-        (_, Some(Action::DeleteWordBackward)) => editor.delete_word_backward(),
-        _ => return false,
-    }
-    true
+    crate::composer::apply_editing_key(editor, key, action)
 }

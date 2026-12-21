@@ -1,4 +1,25 @@
 use super::paste_chips::PasteChips;
+use crate::{keymap::Action, terminal::Key};
+
+pub fn apply_editing_key(editor: &mut Editor, key: Key, action: Option<Action>) -> bool {
+    match (key, action) {
+        (Key::Left, _) | (_, Some(Action::CursorLeft)) => editor.move_left(),
+        (Key::Right, _) | (_, Some(Action::CursorRight)) => editor.move_right(),
+        (Key::Home, _) | (_, Some(Action::CursorHome)) => editor.move_home(),
+        (Key::End, _) | (_, Some(Action::CursorEnd)) => editor.move_end(),
+        (Key::Delete, _) | (_, Some(Action::DeleteForward)) => editor.delete_forward(),
+        (_, Some(Action::CursorWordLeft)) => editor.move_word_left(),
+        (_, Some(Action::CursorWordRight)) => editor.move_word_right(),
+        (_, Some(Action::CursorBufferStart)) => editor.move_buffer_start(),
+        (_, Some(Action::CursorBufferEnd)) => editor.move_buffer_end(),
+        (_, Some(Action::DeleteWordBackward)) => editor.delete_word_backward(),
+        (_, Some(Action::DeleteWordForward)) => editor.delete_word_forward(),
+        (_, Some(Action::Undo)) => editor.undo(),
+        (_, Some(Action::Redo)) => editor.redo(),
+        _ => return false,
+    }
+    true
+}
 
 #[derive(Clone, Debug)]
 struct Snapshot {
@@ -215,6 +236,26 @@ impl Editor {
         self.cursor.1 = start;
     }
 
+    pub fn delete_word_forward(&mut self) {
+        let (line, offset) = self.cursor;
+        let characters: Vec<char> = self.lines[line].chars().collect();
+        if offset >= characters.len() {
+            if line + 1 < self.lines.len() {
+                self.snapshot();
+                let next = self.lines.remove(line + 1);
+                self.lines[line].push_str(&next);
+            }
+            return;
+        }
+        self.snapshot();
+        let end = word_boundary_right(&characters, offset);
+        let kept: String = characters[..offset]
+            .iter()
+            .chain(characters[end..].iter())
+            .collect();
+        self.lines[line] = kept;
+    }
+
     pub fn move_left(&mut self) {
         let (line, offset) = self.cursor;
         if offset > 0 {
@@ -273,6 +314,15 @@ impl Editor {
 
     pub fn move_end(&mut self) {
         self.cursor.1 = self.lines[self.cursor.0].chars().count();
+    }
+
+    pub fn move_buffer_start(&mut self) {
+        self.cursor = (0, 0);
+    }
+
+    pub fn move_buffer_end(&mut self) {
+        let last = self.lines.len().saturating_sub(1);
+        self.cursor = (last, self.lines[last].chars().count());
     }
 
     pub fn at_first_line(&self) -> bool {

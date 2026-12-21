@@ -41,7 +41,9 @@ fn decode_key(key: KeyEvent) -> Option<Key> {
     let shift = modifiers.contains(KeyModifiers::SHIFT);
     let decoded = match key.code {
         KeyCode::Char(character) => {
-            if ctrl {
+            if ctrl && shift {
+                Key::CtrlShift(character.to_ascii_lowercase())
+            } else if ctrl {
                 Key::Ctrl(character.to_ascii_lowercase())
             } else if alt {
                 Key::Alt(character)
@@ -68,7 +70,15 @@ fn decode_key(key: KeyEvent) -> Option<Key> {
                 Key::Backspace
             }
         }
-        KeyCode::Delete => Key::Delete,
+        KeyCode::Delete => {
+            if ctrl {
+                Key::CtrlDelete
+            } else if alt {
+                Key::AltDelete
+            } else {
+                Key::Delete
+            }
+        }
         KeyCode::Tab => {
             if shift {
                 Key::BackTab
@@ -77,8 +87,8 @@ fn decode_key(key: KeyEvent) -> Option<Key> {
             }
         }
         KeyCode::BackTab => Key::BackTab,
-        KeyCode::Up => navigation(ctrl, shift, Key::Up, Key::CtrlUp, Key::ShiftUp),
-        KeyCode::Down => navigation(ctrl, shift, Key::Down, Key::CtrlDown, Key::ShiftDown),
+        KeyCode::Up => Key::Up,
+        KeyCode::Down => Key::Down,
         KeyCode::Left => {
             if ctrl {
                 Key::CtrlLeft
@@ -97,34 +107,24 @@ fn decode_key(key: KeyEvent) -> Option<Key> {
                 Key::Right
             }
         }
-        KeyCode::Home => Key::Home,
-        KeyCode::End => Key::End,
-        KeyCode::PageUp => {
+        KeyCode::Home => {
             if ctrl {
-                Key::CtrlPageUp
+                Key::CtrlHome
             } else {
-                Key::PageUp
+                Key::Home
             }
         }
-        KeyCode::PageDown => {
+        KeyCode::End => {
             if ctrl {
-                Key::CtrlPageDown
+                Key::CtrlEnd
             } else {
-                Key::PageDown
+                Key::End
             }
         }
+        KeyCode::PageUp => Key::PageUp,
+        KeyCode::PageDown => Key::PageDown,
         KeyCode::F(number) => Key::Function(number),
         _ => return None,
     };
     Some(decoded)
-}
-
-fn navigation(ctrl: bool, shift: bool, plain: Key, ctrl_key: Key, shift_key: Key) -> Key {
-    if ctrl {
-        ctrl_key
-    } else if shift {
-        shift_key
-    } else {
-        plain
-    }
 }

@@ -168,6 +168,11 @@ impl FormDialog {
                     self.clear_error(index);
                     FormOutcome::Consumed
                 }
+                Key::CtrlDelete | Key::AltDelete => {
+                    editor.delete_word_forward();
+                    self.clear_error(index);
+                    FormOutcome::Consumed
+                }
                 Key::Left => {
                     editor.move_left();
                     FormOutcome::Consumed
@@ -176,12 +181,36 @@ impl FormDialog {
                     editor.move_right();
                     FormOutcome::Consumed
                 }
+                Key::CtrlLeft | Key::AltLeft => {
+                    editor.move_word_left();
+                    FormOutcome::Consumed
+                }
+                Key::CtrlRight | Key::AltRight => {
+                    editor.move_word_right();
+                    FormOutcome::Consumed
+                }
                 Key::Home => {
                     editor.move_home();
                     FormOutcome::Consumed
                 }
                 Key::End => {
                     editor.move_end();
+                    FormOutcome::Consumed
+                }
+                Key::CtrlHome => {
+                    editor.move_buffer_start();
+                    FormOutcome::Consumed
+                }
+                Key::CtrlEnd => {
+                    editor.move_buffer_end();
+                    FormOutcome::Consumed
+                }
+                Key::Ctrl('z') => {
+                    editor.undo();
+                    FormOutcome::Consumed
+                }
+                Key::Ctrl('y') | Key::CtrlShift('z') => {
+                    editor.redo();
                     FormOutcome::Consumed
                 }
                 Key::Ctrl('u') => {
