@@ -118,7 +118,10 @@ pub async fn open_read_only_session(
     sessions_directory: &Path,
     id: &SessionId,
 ) -> Result<ReadOnlySession, SessionError> {
-    let database = open_session(sessions_directory, id, TimestampMs(0)).await?;
+    let path = sessions_directory.join(format!("{}.db", id.as_str()));
+    let database = open_shared_session_database(&path, id)
+        .await
+        .map_err(SessionError::Database)?;
     Ok(ReadOnlySession::new(database))
 }
 
