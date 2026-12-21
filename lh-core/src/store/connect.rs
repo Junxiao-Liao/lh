@@ -258,7 +258,7 @@ fn transient_connect_error(error: &toasty::Error) -> bool {
         return true;
     }
     let message = error.to_string().to_ascii_lowercase();
-    ["lock", "busy", "snapshot"]
+    ["lock", "busy", "snapshot", "shared wal coordination"]
         .iter()
         .any(|part| message.contains(part))
 }
