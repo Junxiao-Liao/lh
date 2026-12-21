@@ -27,10 +27,6 @@ pub(super) fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
             state.height = height;
             Vec::new()
         }
-        Input::Focus(focused) => {
-            state.terminal_focused = focused;
-            Vec::new()
-        }
         Input::Paste(text) => {
             state.last_empty_esc_ms = None;
             state.last_ctrl_c_ms = None;

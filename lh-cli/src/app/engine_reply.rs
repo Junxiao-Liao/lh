@@ -18,7 +18,6 @@ use crate::{
     login::{LoginContinuation, ProviderChoice},
     models::{ModelPickerTarget, PickerContinuation},
     modes::{self, StudyPhase, strings as mode_strings},
-    notifications::{self, NoticeKind},
     selection::Selection,
     transcript::Block,
 };
@@ -65,11 +64,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 }
             }
             super::overlay_prompt::prune_closed_interactions(state);
-            let mut effects = notify(
-                state,
-                NoticeKind::TurnComplete,
-                t!("notifications.turn_complete").to_string(),
-            );
+            let mut effects = Vec::new();
             let ensure_session = session.clone();
             if let StudyPhase::Learning { session: studying } = &state.study
                 && studying == &session
@@ -117,11 +112,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                     opened_at_ms,
                 });
             }
-            notify(
-                state,
-                NoticeKind::ActionRequired,
-                t!("notifications.action_required").to_string(),
-            )
+            Vec::new()
         }
         EngineMessage::Question { prompt, answer } => {
             if answer.is_closed() {
@@ -138,11 +129,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                     opened_at_ms,
                 });
             }
-            notify(
-                state,
-                NoticeKind::ActionRequired,
-                t!("notifications.action_required").to_string(),
-            )
+            Vec::new()
         }
         EngineMessage::SessionsLoaded(listings) => {
             state.push_overlay(Overlay::SessionPicker(crate::sessions::SessionPicker::new(
@@ -339,11 +326,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 selection,
                 scroll: 0,
             });
-            notify(
-                state,
-                NoticeKind::ActionRequired,
-                t!("notifications.action_required").to_string(),
-            )
+            Vec::new()
         }
         EngineMessage::SessionOpened(_) => Vec::new(),
         EngineMessage::ExportFinished(result) => {
@@ -901,22 +884,6 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             }
             Vec::new()
         }
-    }
-}
-
-fn notify(state: &mut AppState, kind: NoticeKind, message: String) -> Vec<Effect> {
-    let now = crate::engine::now_ms().0.max(0) as u64;
-    let _ = kind;
-    if notifications::should_notify(
-        state.notifications_enabled,
-        state.terminal_focused,
-        state.last_notification_ms,
-        now,
-    ) {
-        state.last_notification_ms = Some(now);
-        vec![Effect::Notify { message }]
-    } else {
-        Vec::new()
     }
 }
 

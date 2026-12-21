@@ -15,12 +15,6 @@ pub(super) fn build_appearance_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem
             &tr(super::strings::DESC_THEME),
         ),
         section_header(&tr(super::strings::SECTION_TERMINAL)),
-        bool_item(
-            snapshot,
-            "notifications.enabled",
-            &tr(super::strings::LABEL_UNFOCUSED_ALERTS),
-            &tr(super::strings::DESC_NOTIFICATIONS),
-        ),
         text_item(
             snapshot,
             "keymap.overrides",

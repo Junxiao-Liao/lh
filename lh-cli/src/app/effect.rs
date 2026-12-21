@@ -164,9 +164,6 @@ pub enum Effect {
         args: String,
         typed: Option<String>,
     },
-    Notify {
-        message: String,
-    },
     Copy {
         text: String,
     },

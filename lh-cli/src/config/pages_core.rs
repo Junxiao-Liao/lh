@@ -271,18 +271,7 @@ fn hub_badge(page: ConfigPageId, snapshot: &ConfigSnapshot) -> String {
                 )
             }
         }
-        ConfigPageId::Appearance => {
-            let theme = value_of(snapshot, "theme");
-            let alerts = if value_of(snapshot, "notifications.enabled") == "true" {
-                tr(super::strings::STATE_ALERTS_ON)
-            } else {
-                tr(super::strings::STATE_ALERTS_OFF)
-            };
-            tr_replace(
-                super::strings::FORMAT_THEME_ALERTS,
-                &[("{theme}", &theme), ("{alerts}", &alerts)],
-            )
-        }
+        ConfigPageId::Appearance => value_of(snapshot, "theme"),
         ConfigPageId::DeepResearch => {
             let depth = value_of(snapshot, "deep_research.default_depth");
             let tools = (snapshot.search_tools.len() + snapshot.fetch_tools.len()).to_string();

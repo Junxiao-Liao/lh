@@ -9,9 +9,8 @@ pub fn decode(event: Event) -> Option<Input> {
         Event::Key(key) => decode_key(key).map(Input::Key),
         Event::Paste(text) => Some(Input::Paste(text)),
         Event::Resize(width, height) => Some(Input::Resize(width, height)),
-        Event::FocusGained => Some(Input::Focus(true)),
-        Event::FocusLost => Some(Input::Focus(false)),
         Event::Mouse(mouse) => decode_mouse(mouse).map(Input::Mouse),
+        Event::FocusGained | Event::FocusLost => None,
     }
 }
 

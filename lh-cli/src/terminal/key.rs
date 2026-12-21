@@ -58,5 +58,4 @@ pub enum Input {
     Paste(String),
     Mouse(MouseInput),
     Resize(u16, u16),
-    Focus(bool),
 }

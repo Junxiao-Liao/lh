@@ -21,7 +21,6 @@ use crate::{
     config::ScopePolicy,
     engine::{ChannelEventSink, SessionBridge, now_ms},
     keymap::{Keymap, KeymapOverridesKey},
-    notifications::NotificationsEnabledKey,
     paths,
     question::InteractiveAsker,
     theme::{ThemeKey, active_theme},
@@ -313,7 +312,6 @@ pub async fn initialize(
     let (theme, theme_diagnostic) =
         active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults().with_overrides(&KeymapOverridesKey::resolve(configuration));
-    let notifications_enabled = NotificationsEnabledKey::resolve(configuration);
 
     let auto_study_store = runtime.auto_study_store();
     let declarations: Vec<lh_core::ProviderDeclaration> =
@@ -385,8 +383,6 @@ pub async fn initialize(
         footer: crate::tasks::FooterState::new(),
         theme,
         keymap,
-        notifications_enabled,
-        terminal_focused: true,
         width,
         height,
         running: true,
@@ -395,7 +391,6 @@ pub async fn initialize(
         copy_mode: false,
         alt_screen,
         tick: 0,
-        last_notification_ms: None,
         last_empty_esc_ms: None,
         last_ctrl_c_ms: None,
         drag_selection: None,
@@ -442,7 +437,6 @@ fn frontend_config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<KeymapOverridesKey>(),
         KeyEntry::of::<ThemeKey>(),
-        KeyEntry::of::<NotificationsEnabledKey>(),
     ]
 }
 

@@ -10,7 +10,7 @@ use super::{
     },
     state::{AppState, EngineMessage, PendingSessionAction, SessionState, ToastKind},
 };
-use crate::{config, engine::now_ms, login, notifications, startup::Handles, terminal};
+use crate::{config, engine::now_ms, login, startup::Handles, terminal};
 
 pub async fn execute(
     effects: Vec<Effect>,
@@ -686,9 +686,6 @@ pub async fn execute_one(
             if let Some(bridge) = handles.bridges.get(&session) {
                 bridge.ensure_turn().await;
             }
-        }
-        Effect::Notify { message } => {
-            let _ = notifications::emit(&message);
         }
         Effect::Copy { text } => {
             let _ = terminal::copy_text(&text);

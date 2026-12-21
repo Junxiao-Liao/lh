@@ -16,7 +16,6 @@ const CORE_CONFIG_KEYS: &[&str] = &[
     "edit.apply_model",
     "edit.apply_effort",
     "theme",
-    "notifications.enabled",
     "keymap.overrides",
     "subagents.default_model",
     "subagents.default_effort",
@@ -98,7 +97,7 @@ fn key_options(name: &str, workspace_root: &Path) -> Option<Vec<String>> {
         ),
         "theme" => Some(theme::available_themes(workspace_root)),
         "approval.mode" => Some(approval_mode_options()),
-        "notifications.enabled" | "subagents.general.enabled" | "deep_research.parallel" => {
+        "subagents.general.enabled" | "deep_research.parallel" => {
             Some(vec!["true".to_owned(), "false".to_owned()])
         }
         "deep_research.default_depth" => Some(
