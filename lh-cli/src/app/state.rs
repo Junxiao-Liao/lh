@@ -13,7 +13,6 @@ use crate::{
     approval::ApprovalView,
     composer::{Editor, Menu},
     config::{ConfigSurface, ExtensionSummary},
-    diff::Diff,
     keymap::Keymap,
     login::LoginFlow,
     models::ModelEffortPicker,
@@ -142,10 +141,6 @@ pub enum Overlay {
     ExtensionSetup(Box<crate::extension_setup::ExtensionSetupFlow>),
     Onboarding(Box<crate::onboarding::OnboardingFlow>),
     Help {
-        scroll: usize,
-    },
-    Diff {
-        diff: Diff,
         scroll: usize,
     },
     Tree(Box<TreeState>),

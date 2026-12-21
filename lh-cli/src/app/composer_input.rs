@@ -12,7 +12,6 @@ use crate::{
     composer::{Menu, MenuKind, detect_trigger},
     keymap::Action,
     terminal::{Input, Key, MouseAction},
-    transcript::Block,
 };
 
 const DOUBLE_ESC_WINDOW_MS: u64 = 500;
@@ -151,28 +150,6 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
 
     if let Some(Action::ToggleHelp) = action {
         state.push_overlay(Overlay::Help { scroll: 0 });
-        return Vec::new();
-    }
-
-    if let Some(Action::ReviewDiff) = action {
-        let diff = state.active_session().and_then(|session| {
-            session
-                .transcript
-                .blocks()
-                .iter()
-                .rev()
-                .find_map(|block| match block {
-                    Block::Tool {
-                        output: Some(output),
-                        ..
-                    } if crate::diff::is_unified_diff(output) => Some(crate::diff::parse(output)),
-                    _ => None,
-                })
-        });
-        match diff {
-            Some(diff) => state.push_overlay(Overlay::Diff { diff, scroll: 0 }),
-            None => state.set_toast(t!("app.no_diff"), ToastKind::Info),
-        }
         return Vec::new();
     }
 

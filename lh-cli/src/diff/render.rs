@@ -7,26 +7,13 @@ use super::parse::{Diff, DiffLine, LineKind};
 use crate::{
     theme::Theme,
     ui::{
-        KeyHint, PanelTone, box_lines, display_width,
+        PanelTone, box_lines, display_width,
         glyphs::{
             BOX_BOTTOM_LEFT, BOX_BOTTOM_RIGHT, BOX_TOP_LEFT, BOX_TOP_RIGHT, BOX_VERTICAL, HAIRLINE,
         },
         spans_display_width, wrap_line, wrap_spans,
     },
 };
-
-pub fn action_hints() -> Vec<KeyHint<'static>> {
-    vec![
-        KeyHint {
-            key: "↑↓",
-            label: "scroll",
-        },
-        KeyHint {
-            key: "esc",
-            label: "close",
-        },
-    ]
-}
 
 pub fn render(diff: &Diff, width: usize, theme: &Theme) -> Vec<Line<'static>> {
     let width = width.max(1);

@@ -203,27 +203,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             state.push_overlay(Overlay::Skills(view));
             Vec::new()
         }
-        Some(Overlay::Diff { diff, mut scroll }) => {
-            if is_interrupt || matches!(key, Key::Esc) {
-                return Vec::new();
-            }
-            match (key, action) {
-                (Key::PageUp, _) | (_, Some(Action::PageUp)) => scroll = scroll.saturating_sub(10),
-                (Key::PageDown, _) | (_, Some(Action::PageDown)) => {
-                    scroll = scroll.saturating_add(10);
-                }
-                (Key::Home, _) => scroll = 0,
-                (Key::Up, _) | (_, Some(Action::ScrollUp)) | (_, Some(Action::CursorUp)) => {
-                    scroll = scroll.saturating_sub(1);
-                }
-                (Key::Down, _) | (_, Some(Action::ScrollDown)) | (_, Some(Action::CursorDown)) => {
-                    scroll = scroll.saturating_add(1);
-                }
-                _ => {}
-            }
-            state.push_overlay(Overlay::Diff { diff, scroll });
-            Vec::new()
-        }
         Some(Overlay::Context {
             report,
             totals,

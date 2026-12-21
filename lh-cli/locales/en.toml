@@ -358,7 +358,6 @@
 "app.exported" = "transcript exported to %{path}"
 "app.export_failed" = "could not export transcript: %{detail}"
 "app.plan_read_only" = "this session is read-only; the plan cannot be edited here"
-"app.no_diff" = "no tool result contains a diff to review"
 "app.no_running_command" = "no running command to background"
 "app.compacted" = "context compacted; the original records remain in the session store"
 "app.compaction_failed" = "compaction kept the prior context: %{message}"

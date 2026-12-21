@@ -18,7 +18,6 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
     let step = 3usize;
     match (state.active_overlay_mut(), action) {
         (Some(Overlay::Help { scroll }), MouseAction::ScrollUp)
-        | (Some(Overlay::Diff { scroll, .. }), MouseAction::ScrollUp)
         | (Some(Overlay::Context { scroll, .. }), MouseAction::ScrollUp)
         | (Some(Overlay::TaskOutput { scroll, .. }), MouseAction::ScrollUp)
         | (Some(Overlay::Approval { scroll, .. }), MouseAction::ScrollUp)
@@ -26,7 +25,6 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
             *scroll = scroll.saturating_sub(step);
         }
         (Some(Overlay::Help { scroll }), MouseAction::ScrollDown)
-        | (Some(Overlay::Diff { scroll, .. }), MouseAction::ScrollDown)
         | (Some(Overlay::Context { scroll, .. }), MouseAction::ScrollDown)
         | (Some(Overlay::TaskOutput { scroll, .. }), MouseAction::ScrollDown)
         | (Some(Overlay::Approval { scroll, .. }), MouseAction::ScrollDown)
@@ -57,7 +55,6 @@ pub fn clamp_overlay_primary_scroll(
 ) {
     match state.active_overlay_mut() {
         Some(Overlay::Help { scroll })
-        | Some(Overlay::Diff { scroll, .. })
         | Some(Overlay::Context { scroll, .. })
         | Some(Overlay::TaskOutput { scroll, .. })
         | Some(Overlay::Approval { scroll, .. })
@@ -73,7 +70,6 @@ pub fn clamp_overlay_primary_scroll(
 pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
     match state.active_overlay_mut() {
         Some(Overlay::Help { scroll })
-        | Some(Overlay::Diff { scroll, .. })
         | Some(Overlay::Context { scroll, .. })
         | Some(Overlay::TaskOutput { scroll, .. })
         | Some(Overlay::Approval { scroll, .. })

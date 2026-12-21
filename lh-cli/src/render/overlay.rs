@@ -678,41 +678,6 @@ pub fn draw_screen(
             register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
             OverlayRenderResult::default()
         }
-        Overlay::Diff { diff, scroll } => {
-            let probe = crate::diff::render(diff, inner_width, &state.theme);
-            let mut lines = if probe.len() > body_viewport && inner_width > 1 {
-                crate::diff::render(diff, inner_width - 1, &state.theme)
-            } else {
-                probe
-            };
-            if lines.is_empty() {
-                lines.push(Line::from(Span::styled(
-                    "no diff hunks to display",
-                    Style::default().fg(state.theme.text_muted),
-                )));
-            }
-            let hints = crate::diff::action_hints();
-            let action_bar = render_action_bar_with_hits(&hints, false, width, &state.theme);
-            let bottom = action_bar.line.clone();
-            let metrics = render_screen_with_metrics_drag_hits(
-                frame,
-                area,
-                ScreenFrame {
-                    breadcrumbs: &["diff", &t!("diff.file_count", count = diff.files.len())],
-                    right_chips: Vec::new(),
-                    body: lines,
-                    callout: None,
-                    bottom_line: bottom,
-                    scroll: *scroll,
-                },
-                &state.theme,
-                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
-                hit_map,
-            );
-            screen_metrics = Some(metrics);
-            register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
-            OverlayRenderResult::default()
-        }
         Overlay::TaskOutput { task, scroll } => {
             let probe = crate::tasks::output_lines(task, inner_width, &state.theme);
             let lines = if probe.len() > body_viewport && inner_width > 1 {
