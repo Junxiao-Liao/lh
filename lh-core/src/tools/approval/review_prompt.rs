@@ -1,10 +1,11 @@
-use rust_i18n::t;
-
 use super::{
     reviewer::{ReviewError, ReviewRequest},
-    strings::{REVIEWER_CONTEXT, REVIEWER_INSTRUCTION},
     verdict::Verdict,
 };
+use crate::prompts::{prompt_text, render_template};
+
+const REVIEWER_SYSTEM: &str = include_str!("../../../prompts/approval/reviewer_system.md");
+const REVIEWER_CONTEXT: &str = include_str!("../../../prompts/approval/reviewer_context.md");
 
 pub fn render_context(request: &ReviewRequest<'_>) -> String {
     let action = match request.action {
@@ -49,21 +50,23 @@ pub fn render_context(request: &ReviewRequest<'_>) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     let hosts = request.recent_hosts.join(", ");
-    t!(
-        REVIEWER_CONTEXT,
-        action = action.as_str(),
-        directory = request.working_directory.display().to_string(),
-        grants = grants.as_str(),
-        paths = paths.as_str(),
-        hosts = hosts.as_str()
+    let directory = request.working_directory.display().to_string();
+    render_template(
+        prompt_text(REVIEWER_CONTEXT),
+        &[
+            ("action", action.as_str()),
+            ("directory", directory.as_str()),
+            ("grants", grants.as_str()),
+            ("paths", paths.as_str()),
+            ("hosts", hosts.as_str()),
+        ],
     )
-    .to_string()
 }
 
 pub fn render(request: &ReviewRequest<'_>) -> String {
     format!(
         "{}\n\n{}",
-        t!(REVIEWER_INSTRUCTION),
+        prompt_text(REVIEWER_SYSTEM),
         render_context(request)
     )
 }

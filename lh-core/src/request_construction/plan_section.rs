@@ -1,10 +1,10 @@
-use rust_i18n::t;
-
-use super::strings::PLAN_SECTION;
+use crate::prompts::prompt_text;
 use crate::session_plan::PlanEntry;
 
+const PLAN_SECTION: &str = include_str!("../../prompts/sections/plan.md");
+
 pub fn render_plan_section(entries: &[PlanEntry]) -> String {
-    let mut section = t!(PLAN_SECTION).to_string();
+    let mut section = prompt_text(PLAN_SECTION).to_owned();
     for entry in entries {
         section.push_str(&format!(
             "\n- [{}] ({}) {}",

@@ -1,8 +1,8 @@
-use rust_i18n::t;
-
+use crate::prompts::{prompt_text, render_template};
 use crate::provider::{ModelMessage, ModelRequest};
 
-use super::strings::{EDIT_APPLY_SYSTEM, EDIT_APPLY_USER};
+const APPLY_SYSTEM: &str = include_str!("../../../prompts/edit/lazy_apply_system.md");
+const APPLY_USER: &str = include_str!("../../../prompts/edit/lazy_apply_user.md");
 
 pub fn request(
     model: &str,
@@ -13,15 +13,12 @@ pub fn request(
 ) -> ModelRequest {
     ModelRequest {
         model: model.to_owned(),
-        system: vec![t!(EDIT_APPLY_SYSTEM).to_string()],
+        system: vec![prompt_text(APPLY_SYSTEM).to_owned()],
         messages: vec![ModelMessage::User {
-            text: t!(
-                EDIT_APPLY_USER,
-                path = path,
-                original = original,
-                skeleton = skeleton
-            )
-            .to_string(),
+            text: render_template(
+                prompt_text(APPLY_USER),
+                &[("path", path), ("original", original), ("skeleton", skeleton)],
+            ),
         }],
         tools: Vec::new(),
         thinking,

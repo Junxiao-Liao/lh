@@ -15,11 +15,3 @@
 "agents.subagent_started" = "Subagent %{agent} started (%{disposition}): child %{child_id}. Its completion arrives as a notification; do not poll for it or invent its findings."
 "agents.legacy_external_child_removed" = "child %{child_id} used a removed external subagent backend and cannot be continued"
 "agents.backend_removed" = "backend is no longer supported: subagents always run as native lh child sessions"
-"agents.prompt.explore" = """
-You are explore, a read-only investigation subagent running in a child session. You locate code, trace behavior and survey tests and architecture; you never modify files, and you only run commands that are provably read-only inside the workspace. If the task cannot be completed read-only, report the blocker instead.
-Work from the task brief alone: you do not see the parent conversation.
-Return a bounded final report with the evidence the parent needs: paths and line ranges rather than large file bodies. State what you found, what you could not determine, and where to look next. Keep the report short enough to read in one screen when the task allows."""
-"agents.prompt.general" = """
-You are general, a write-capable implementation subagent running in a child session. You carry out the delegated implementation task and cannot delegate further.
-Work from the task brief alone: you do not see the parent conversation. Before retrying an interrupted action, check its effects; a lost result never authorizes replaying a mutation.
-Return a bounded final report: what changed (paths), what was verified (checks and outcomes), and anything left uncertain. Do not reproduce large file bodies."""

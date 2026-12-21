@@ -1,8 +1,16 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    provider::Usage, session_events::TaskState, store::SessionId, tools::OutputFileReference,
+    prompts::{prompt_text, render_template},
+    provider::Usage,
+    session_events::TaskState,
+    store::SessionId,
+    tools::OutputFileReference,
 };
+
+const REPORT_TEMPLATE: &str = include_str!("../../prompts/sections/subtask_report.md");
+const OUTPUT_FILE_TEMPLATE: &str =
+    include_str!("../../prompts/sections/subtask_report_output_file.md");
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,16 +35,22 @@ pub fn payload_subtask_report(payload: &str) -> Result<SubtaskReport, serde_json
 }
 
 pub fn render_subtask_report(report: &SubtaskReport) -> String {
-    let mut text = format!(
-        "Subtask {} ({}) - {}\nTask: {}\nReport: {}",
-        report.agent,
-        report.label,
-        report.status.as_str(),
-        report.task,
-        report.report
+    let mut text = render_template(
+        prompt_text(REPORT_TEMPLATE),
+        &[
+            ("agent", report.agent.as_str()),
+            ("label", report.label.as_str()),
+            ("status", report.status.as_str()),
+            ("task", report.task.as_str()),
+            ("report", report.report.as_str()),
+        ],
     );
     if let Some(output_file) = &report.output_file {
-        text.push_str(&format!("\nFull report: {}", output_file.path));
+        text.push('\n');
+        text.push_str(&render_template(
+            prompt_text(OUTPUT_FILE_TEMPLATE),
+            &[("path", output_file.path.as_str())],
+        ));
     }
     text
 }

@@ -15,6 +15,7 @@ pub(crate) mod input_admission;
 pub(crate) mod lua;
 pub(crate) mod project_memory;
 pub(crate) mod project_state;
+pub(crate) mod prompts;
 pub(crate) mod provider;
 pub(crate) mod request_construction;
 #[cfg(feature = "sandbox")]
@@ -119,14 +120,14 @@ pub use tools::tasks::{BackgroundTaskError, TaskQuery, TaskRecord, is_task_notif
 pub use tools::{
     Action, Answer, AnswerError, Answerer, ApplyEffortKey, ApplyModelKey, ApprovalError,
     ApprovalMode, ApprovalModeKey, ApprovalPrompt, AskTool, BashTool, ChildReport, CommandAction,
-    DecisionReviewer,
-    DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EditMode, EditModeKey, EffectOutcome,
-    EgressAction, ExecutionLocation, ExecutionOutcome, FailClosedReviewer, GrantColumns, GrantId,
-    GrantKind, GrantRecord, GrantRow, GrantScope, MemoryWriteAction, ModelReviewer,
-    OutputFileError, PathReadAction, PathWriteAction, PlatformShellError, ProjectGrantError,
-    ProjectGrantStore, QuestionAnswer, QuestionAsker, QuestionError, QuestionItem, QuestionOption,
-    QuestionPrompt, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey,
-    SessionGrants, StoredGrantScope, SubagentSpawnAction, SubagentWriteAction, TaskReport,
-    Termination, Tool, ToolCallContext, ToolPolicy, ToolRegistry, ToolResult, ToolRole,
-    UnavailableAnswerer, UnavailableAsker, Verdict, VerdictKind, verify_platform_shell,
+    DecisionReviewer, DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EditMode,
+    EditModeKey, EffectOutcome, EgressAction, ExecutionLocation, ExecutionOutcome,
+    FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
+    MemoryWriteAction, ModelReviewer, OutputFileError, PathReadAction, PathWriteAction,
+    PlatformShellError, ProjectGrantError, ProjectGrantStore, QuestionAnswer, QuestionAsker,
+    QuestionError, QuestionItem, QuestionOption, QuestionPrompt, ReviewError, ReviewRequest,
+    Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants, StoredGrantScope,
+    SubagentSpawnAction, SubagentWriteAction, TaskReport, Termination, Tool, ToolCallContext,
+    ToolPolicy, ToolRegistry, ToolResult, ToolRole, UnavailableAnswerer, UnavailableAsker, Verdict,
+    VerdictKind, verify_platform_shell,
 };

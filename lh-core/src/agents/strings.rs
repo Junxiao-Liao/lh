@@ -10,8 +10,6 @@ pub const INVALID_MODEL: &str = "agents.invalid_model";
 pub const INVALID_EFFORT: &str = "agents.invalid_effort";
 pub const INVALID_BOOLEAN: &str = "agents.invalid_boolean";
 
-pub const EXPLORE_PROMPT: &str = "agents.prompt.explore";
-pub const GENERAL_PROMPT: &str = "agents.prompt.general";
 pub const SPAWN_DISABLED: &str = "agents.spawn_disabled";
 pub const SPAWN_UNCONFIGURED: &str = "agents.spawn_unconfigured";
 pub const MODEL_UNAVAILABLE: &str = "agents.model_unavailable";
