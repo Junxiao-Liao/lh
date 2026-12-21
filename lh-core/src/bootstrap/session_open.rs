@@ -9,7 +9,7 @@ use crate::{
     project_state::sessions_directory,
     provider::CredentialStore,
     session::{
-        self, CopyScope, ReadOnlySession, SessionError, SessionOwnership, copy_open_session,
+        self, ReadOnlySession, SessionError, SessionOwnership, copy_open_session,
         initialize, turn_loop,
     },
     store::{SessionDatabase, SessionId, TimestampMs, connect},
@@ -50,30 +50,6 @@ pub async fn wait_session_ownership_released(workspace_root: &Path, id: &Session
 pub async fn fork_session(
     workspace_root: &Path,
     source_id: &SessionId,
-    leaf: Option<crate::entry_tree::EntryOrdinal>,
-    now: TimestampMs,
-) -> Result<SessionId, turn_loop::TurnLoopError> {
-    copy_session(
-        workspace_root,
-        source_id,
-        CopyScope::ActiveBranch { leaf },
-        now,
-    )
-    .await
-}
-
-pub async fn clone_session(
-    workspace_root: &Path,
-    source_id: &SessionId,
-    now: TimestampMs,
-) -> Result<SessionId, turn_loop::TurnLoopError> {
-    copy_session(workspace_root, source_id, CopyScope::FullTree, now).await
-}
-
-async fn copy_session(
-    workspace_root: &Path,
-    source_id: &SessionId,
-    scope: CopyScope,
     now: TimestampMs,
 ) -> Result<SessionId, turn_loop::TurnLoopError> {
     let target_id = SessionId::trusted(format!("s-{}-{}", now.0, uuid::Uuid::new_v4().simple()));
@@ -86,7 +62,7 @@ async fn copy_session(
         let target = open_session(&sessions_dir, &target_id, now)
             .await
             .map_err(turn_loop::TurnLoopError::Session)?;
-        copy_open_session(&source, &target, scope, now).await
+        copy_open_session(&source, &target, now).await
     }
     .await;
     if result.is_err() {

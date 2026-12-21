@@ -28,7 +28,6 @@ pub(crate) fn tree_key_lines(width: usize, theme: &Theme) -> Vec<Line<'static>> 
         tr(strings::KEYS_FILTER),
         tr(strings::KEYS_SEARCH),
         tr(strings::KEYS_REWIND),
-        tr(strings::KEYS_FORK),
     ];
     let content_width = width
         .saturating_sub(display_width(glyphs::EMPTY_GUTTER))

@@ -106,10 +106,6 @@ pub enum Effect {
     },
     ForkSession {
         session: String,
-        leaf: Option<lh_core::EntryOrdinal>,
-    },
-    CloneSession {
-        session: String,
     },
     Rewind {
         session: String,

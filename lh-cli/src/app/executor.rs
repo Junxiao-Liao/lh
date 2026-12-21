@@ -460,12 +460,12 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
         Effect::LoadTree { session } => {
             background::spawn_load_tree(handles, session);
         }
-        Effect::ForkSession { session, leaf } => {
+        Effect::ForkSession { session } => {
             let workspace_root = handles.workspace_root().to_path_buf();
             let copied =
                 lh_core::SessionId::new(session.clone()).map_err(|error| error.to_string());
             let result = match copied {
-                Ok(id) => lh_core::bootstrap::fork_session(&workspace_root, &id, leaf, now_ms())
+                Ok(id) => lh_core::bootstrap::fork_session(&workspace_root, &id, now_ms())
                     .await
                     .map_err(|error| error.to_string()),
                 Err(error) => Err(error),
@@ -474,29 +474,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                 Ok(id) => {
                     let id = id.as_str().to_owned();
                     state.set_toast(
-                        rust_i18n::t!("app.session_forked", id = id.as_str()),
-                        ToastKind::Success,
-                    );
-                    Box::pin(execute_one(Effect::OpenSession { id }, state, handles)).await;
-                }
-                Err(error) => state.set_toast(error, ToastKind::Error),
-            }
-        }
-        Effect::CloneSession { session } => {
-            let workspace_root = handles.workspace_root().to_path_buf();
-            let copied =
-                lh_core::SessionId::new(session.clone()).map_err(|error| error.to_string());
-            let result = match copied {
-                Ok(id) => lh_core::bootstrap::clone_session(&workspace_root, &id, now_ms())
-                    .await
-                    .map_err(|error| error.to_string()),
-                Err(error) => Err(error),
-            };
-            match result {
-                Ok(id) => {
-                    let id = id.as_str().to_owned();
-                    state.set_toast(
-                        rust_i18n::t!("app.session_cloned", id = id.as_str()),
+                        rust_i18n::t!("app.session_copied", id = id.as_str()),
                         ToastKind::Success,
                     );
                     Box::pin(execute_one(Effect::OpenSession { id }, state, handles)).await;

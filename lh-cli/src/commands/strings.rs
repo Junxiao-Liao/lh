@@ -9,7 +9,6 @@ pub(super) const NEW: &str = "command.new";
 pub(super) const RESUME: &str = "command.resume";
 pub(super) const TREE: &str = "command.tree";
 pub(super) const FORK: &str = "command.fork";
-pub(super) const CLONE: &str = "command.clone";
 pub(super) const PLAN: &str = "command.plan";
 pub(super) const BTW: &str = "command.btw";
 pub(super) const COMPACT: &str = "command.compact";

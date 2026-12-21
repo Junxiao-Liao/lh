@@ -288,7 +288,7 @@ impl AcpHost {
             None
         };
         let session_model = meta.model.filter(|model| !model.trim().is_empty());
-        let fork_id = bootstrap::fork_session(&workspace.root, &source_id, None, now_ms())
+        let fork_id = bootstrap::fork_session(&workspace.root, &source_id, now_ms())
             .await
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
         self.open_session_internal(

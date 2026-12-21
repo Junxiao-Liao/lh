@@ -28,6 +28,6 @@ pub use usage_store::RequestUsages;
 pub use usage_totals::{KindTotals, UsageTotals, usage_totals};
 
 pub(crate) use children::{ChildAssembly, ChildDatabaseOpener, ChildRegistry};
-pub(crate) use copy::{CopyScope, copy_open_session};
+pub(crate) use copy::copy_open_session;
 pub(crate) use orm::register;
 pub(crate) use store::initialize;

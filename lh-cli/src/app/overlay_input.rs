@@ -386,15 +386,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                     tree.show_keys = true;
                     tree.keys_scroll_offset = None;
                 }
-                Key::Char('f') => {
-                    if let Some(node) = tree.selected_node() {
-                        let session = state.active_id.clone();
-                        return vec![Effect::ForkSession {
-                            session,
-                            leaf: Some(node.ordinal),
-                        }];
-                    }
-                }
                 Key::Enter => {
                     if let Some(node) = tree.selected_node() {
                         let session = state.active_id.clone();

@@ -2511,7 +2511,7 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
 }
 
 #[test]
-fn fork_copies_only_the_active_branch_and_preserves_the_source() {
+fn fork_and_clone_copy_the_full_tree_and_preserve_the_source() {
     let fixture = Fixture::new("fork-active-branch");
     let server = MockChatServer::start(vec!["ALPHA_REPLY", "BETA_REPLY", "GAMMA_REPLY"]);
     fixture.configured_mock_server(&server.base_url());
@@ -2540,12 +2540,16 @@ fn fork_copies_only_the_active_branch_and_preserves_the_source() {
     assert_eq!(
         user_texts(&fork.active),
         vec!["FIRST_PROMPT".to_owned(), "GAMMA_PROMPT".to_owned()],
-        "fork copies only the active branch"
+        "fork preserves the active branch as the visible conversation"
     );
     assert_eq!(
         user_texts(&fork.all),
-        vec!["FIRST_PROMPT".to_owned(), "GAMMA_PROMPT".to_owned()],
-        "fork does not copy the inactive sibling branch"
+        vec![
+            "FIRST_PROMPT".to_owned(),
+            "SECOND_PROMPT".to_owned(),
+            "GAMMA_PROMPT".to_owned()
+        ],
+        "fork copies the full tree including the inactive sibling branch"
     );
     assert!(
         fork.metadata.parent.is_none(),
@@ -2579,15 +2583,35 @@ fn fork_copies_only_the_active_branch_and_preserves_the_source() {
         "fork does not rewind or modify workspace files"
     );
 
+    let before_clone_ids = session_ids(&fixture.root);
+    pty.write("/clone\r").unwrap();
+    let clone_id = wait_for_new_session_id(&fixture.root, &before_clone_ids);
+    let clone = wait_for_session_snapshot(
+        &fixture.root,
+        &clone_id,
+        |snapshot| user_texts(&snapshot.all).len() == 3,
+        "clone full-tree copy",
+    );
+    assert_eq!(
+        user_texts(&clone.active),
+        vec!["FIRST_PROMPT".to_owned(), "GAMMA_PROMPT".to_owned()],
+        "/clone alias copies the same active branch"
+    );
+    assert_eq!(
+        user_texts(&clone.all),
+        user_texts(&fork.all),
+        "/clone alias copies the same full tree as /fork"
+    );
+
     pty.write("/resume\r").unwrap();
     let picker = wait_for_screen(
         &mut pty,
-        |screen| visible(screen).contains("showing1-2of2"),
-        "resume picker listing source and fork",
+        |screen| visible(screen).contains("showing1-3of3"),
+        "resume picker listing source and copies",
     );
     assert!(
-        visible(&picker).contains("showing1-2of2"),
-        "source and fork are both listed in /resume: {picker:?}"
+        visible(&picker).contains("showing1-3of3"),
+        "source and both copies are listed in /resume: {picker:?}"
     );
     pty.write("\x1b[B\r").unwrap();
     wait_for_screen(
@@ -2674,8 +2698,8 @@ fn fork_preserves_compaction_boundaries_and_plan_entries() {
 
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("forked session"),
-        "forked session opens active before follow-up",
+        |screen| screen.contains("copied session"),
+        "copied session opens active before follow-up",
     );
     submit_prompt(&mut pty, "FOLLOWUP_AFTER_FORK", "FOLLOWUP_AFTER_FORK_REPLY");
     let requests = server.recorded_requests();
@@ -2692,50 +2716,6 @@ fn fork_preserves_compaction_boundaries_and_plan_entries() {
     assert!(
         !followup.contains("COMPACT_ONE_LONG_PROMPT"),
         "forked follow-up does not resurrect compacted entries: {followup:?}"
-    );
-}
-
-#[test]
-fn tree_f_forks_from_the_selected_entry() {
-    let fixture = Fixture::new("tree-entry-fork");
-    let server = MockChatServer::start(vec!["ALPHA_REPLY", "BETA_REPLY"]);
-    fixture.configured_mock_server(&server.base_url());
-    let mut pty = fixture.spawn_sized(100, 30);
-    wait_for(&mut pty, "Quick Start");
-    submit_prompt(&mut pty, "FIRST_PROMPT", "ALPHA_REPLY");
-    submit_prompt(&mut pty, "SECOND_PROMPT", "BETA_REPLY");
-    let source_id = only_session_id(&fixture.root);
-    let before_ids = session_ids(&fixture.root);
-
-    pty.write("/tree\r").unwrap();
-    wait_for_screen(
-        &mut pty,
-        |screen| screen.contains("Conversation Tree") && screen.contains("BETA_REPLY"),
-        "tree overlay before entry fork",
-    );
-    pty.write("\x1b[A\x1b[Af").unwrap();
-    let fork_id = wait_for_new_session_id(&fixture.root, &before_ids);
-    let fork = wait_for_session_snapshot(
-        &fixture.root,
-        &fork_id,
-        |snapshot| user_texts(&snapshot.active).len() == 1,
-        "selected-entry fork copy",
-    );
-    assert_eq!(
-        user_texts(&fork.active),
-        vec!["FIRST_PROMPT".to_owned()],
-        "tree f forks root-to-selected-entry rather than the active leaf"
-    );
-    let source = wait_for_session_snapshot(
-        &fixture.root,
-        &source_id,
-        |snapshot| user_texts(&snapshot.all).len() == 2,
-        "source after selected-entry fork",
-    );
-    assert_eq!(
-        user_texts(&source.active),
-        vec!["FIRST_PROMPT".to_owned(), "SECOND_PROMPT".to_owned()],
-        "selected-entry fork leaves the source active leaf unchanged"
     );
 }
 
@@ -2990,8 +2970,8 @@ fn clone_copies_the_full_tree_and_isolates_sessions_and_grants() {
 
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("cloned session"),
-        "cloned session opens active before follow-up",
+        |screen| screen.contains("copied session"),
+        "copied session opens active before follow-up",
     );
     submit_prompt(&mut pty, "CLONE_FOLLOWUP", "CLONE_FOLLOWUP_REPLY");
     let clone_after = wait_for_session_snapshot(
@@ -3076,7 +3056,7 @@ fn clone_empty_session_creates_a_writable_listed_copy() {
     pty.write("/clone\r").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("cloned session"),
+        |screen| screen.contains("copied session"),
         "empty clone confirmation",
     );
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
@@ -3110,7 +3090,7 @@ fn clone_empty_session_creates_a_writable_listed_copy() {
 
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("cloned session"),
+        |screen| screen.contains("copied session"),
         "cloned empty session opens active before prompt",
     );
     submit_prompt(&mut pty, "EMPTY_CLONE_PROMPT", "EMPTY_CLONE_REPLY");
@@ -3249,7 +3229,7 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
     wait_for_screen(
         &mut pty,
         |screen| !screen.contains("[read-only]"),
-        "cloned session opens writable",
+        "copied session opens writable",
     );
 
     submit_prompt(&mut pty, "CLONED_CHILD_PROMPT", "COMPLETION_REPLY");

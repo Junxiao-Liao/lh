@@ -96,14 +96,8 @@ pub fn registry() -> Vec<Command> {
         },
         Command {
             name: "fork",
-            aliases: &[],
+            aliases: &["clone"],
             description_key: strings::FORK,
-            args: ArgShape::None,
-        },
-        Command {
-            name: "clone",
-            aliases: &[],
-            description_key: strings::CLONE,
             args: ArgShape::None,
         },
         Command {

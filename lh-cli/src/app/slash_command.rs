@@ -90,18 +90,7 @@ pub(super) fn execute_command_with_typed(
                 return Vec::new();
             }
             let session = state.active_id.clone();
-            vec![Effect::ForkSession {
-                session,
-                leaf: None,
-            }]
-        }
-        "clone" => {
-            if state.switching_busy() {
-                state.set_toast(t!("app.session_copy_busy"), ToastKind::Warning);
-                return Vec::new();
-            }
-            let session = state.active_id.clone();
-            vec![Effect::CloneSession { session }]
+            vec![Effect::ForkSession { session }]
         }
         "plan" => {
             if state

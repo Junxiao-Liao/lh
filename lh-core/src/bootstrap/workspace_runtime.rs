@@ -146,18 +146,9 @@ impl WorkspaceRuntime {
     pub async fn fork_session(
         &self,
         source_id: &SessionId,
-        leaf: Option<crate::entry_tree::EntryOrdinal>,
         now: TimestampMs,
     ) -> Result<SessionId, TurnLoopError> {
-        super::session_open::fork_session(&self.workspace_root, source_id, leaf, now).await
-    }
-
-    pub async fn clone_session(
-        &self,
-        source_id: &SessionId,
-        now: TimestampMs,
-    ) -> Result<SessionId, TurnLoopError> {
-        super::session_open::clone_session(&self.workspace_root, source_id, now).await
+        super::session_open::fork_session(&self.workspace_root, source_id, now).await
     }
 
     pub fn home(&self) -> &Path {
