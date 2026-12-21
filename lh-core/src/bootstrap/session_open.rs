@@ -29,9 +29,20 @@ pub async fn open_session(
     now: TimestampMs,
 ) -> Result<SessionDatabase, SessionError> {
     let path = sessions_directory.join(format!("{}.db", id.as_str()));
-    let mut db = connect(&path, session_models())
-        .await
-        .map_err(SessionError::Database)?;
+    let mut attempts = 0u32;
+    let mut db = loop {
+        match connect(&path, session_models()).await {
+            Ok(db) => break db,
+            Err(error) => {
+                attempts += 1;
+                let teardown_in_flight = error.to_string().contains("shared WAL coordination");
+                if !teardown_in_flight || attempts >= 40 {
+                    return Err(SessionError::Database(error));
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        }
+    };
     initialize(&mut db, &path, id, now).await?;
     Ok(SessionDatabase::new(db, path, id.clone()))
 }
