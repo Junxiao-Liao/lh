@@ -388,7 +388,6 @@ pub async fn initialize(
         running: true,
         toast,
         brief_mode: true,
-        copy_mode: false,
         alt_screen,
         tick: 0,
         last_empty_esc_ms: None,

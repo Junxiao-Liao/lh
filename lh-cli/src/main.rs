@@ -189,7 +189,6 @@ fn run_tui(
             startup::initialize(engine_tx, explicit_extensions, alt_screen).await?;
 
         let mut raw = terminal::RawMode::enter(alt_screen).map_err(|error| error.to_string())?;
-        let mouse_flag = raw.mouse_capture_handle();
         let backend = CrosstermBackend::new(raw.stdout());
         let mut terminal = Terminal::new(backend).map_err(|error| error.to_string())?;
         spawn_input_reader(input_tx);
@@ -202,9 +201,6 @@ fn run_tui(
             engine_rx,
             resume,
             initial_prompt,
-            move |enabled| {
-                let _ = terminal::set_mouse_capture(&mouse_flag, enabled);
-            },
         )
         .await;
         terminal.show_cursor().map_err(|error| error.to_string())?;

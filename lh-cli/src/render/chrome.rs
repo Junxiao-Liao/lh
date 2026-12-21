@@ -17,7 +17,7 @@ use crate::{
     },
 };
 
-pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mut HitMap) {
+pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect) {
     if area.height == 0 || area.width == 0 {
         return;
     }
@@ -56,17 +56,6 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mu
     if read_only {
         badges.push(Span::styled(
             "[read-only]",
-            Style::default()
-                .fg(state.theme.warning)
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
-    if state.copy_mode {
-        if !badges.is_empty() {
-            badges.push(Span::raw("  "));
-        }
-        badges.push(Span::styled(
-            "[copy mode]",
             Style::default()
                 .fg(state.theme.warning)
                 .add_modifier(Modifier::BOLD),
@@ -112,18 +101,6 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mu
         let gap = width - left_width - right_width;
         spans.push(Span::raw(" ".repeat(gap)));
         spans.extend(right_spans);
-        if state.copy_mode {
-            let start = width.saturating_sub(display_width("[copy mode]")) as u16;
-            hit_map.push_target(
-                Rect::new(
-                    area.x.saturating_add(start),
-                    area.y,
-                    display_width("[copy mode]") as u16,
-                    1,
-                ),
-                HitTarget::HeaderCopyMode,
-            );
-        }
     }
 
     frame.render_widget(Paragraph::new(Line::from(spans)), area);

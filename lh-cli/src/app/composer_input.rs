@@ -3,7 +3,6 @@ use rust_i18n::t;
 use super::{
     effect::Effect,
     overlay_input,
-    pointer_dispatch::toggle_copy_mode,
     session_event::footer_count,
     slash_command::{cycle_mode, execute_command, execute_command_with_typed},
     state::{AppState, Overlay, SessionState, ToastKind},
@@ -117,10 +116,6 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
             }
             _ => state.footer.exit(),
         }
-    }
-
-    if let Some(Action::ToggleCopyMode) = action {
-        return toggle_copy_mode(state);
     }
 
     if let Some(Action::ToggleBrief) = action {

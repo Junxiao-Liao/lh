@@ -15,7 +15,6 @@ pub struct OverlayInputMetrics {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HitTarget {
-    HeaderCopyMode,
     Tab(usize),
     TabClose(usize),
     Composer,

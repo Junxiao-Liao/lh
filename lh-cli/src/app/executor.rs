@@ -12,23 +12,13 @@ use super::{
 };
 use crate::{config, engine::now_ms, login, startup::Handles, terminal};
 
-pub async fn execute(
-    effects: Vec<Effect>,
-    state: &mut AppState,
-    handles: &mut Handles,
-    on_mouse_capture: &mut impl FnMut(bool),
-) {
+pub async fn execute(effects: Vec<Effect>, state: &mut AppState, handles: &mut Handles) {
     for effect in effects {
-        execute_one(effect, state, handles, on_mouse_capture).await;
+        execute_one(effect, state, handles).await;
     }
 }
 
-pub async fn execute_one(
-    effect: Effect,
-    state: &mut AppState,
-    handles: &mut Handles,
-    on_mouse_capture: &mut impl FnMut(bool),
-) {
+pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles) {
     match effect {
         Effect::Submit { session, text } => {
             if !handles.bridges.contains_key(&session) {
@@ -504,13 +494,7 @@ pub async fn execute_one(
                         rust_i18n::t!("app.session_forked", id = id.as_str()),
                         ToastKind::Success,
                     );
-                    Box::pin(execute_one(
-                        Effect::OpenSession { id },
-                        state,
-                        handles,
-                        on_mouse_capture,
-                    ))
-                    .await;
+                    Box::pin(execute_one(Effect::OpenSession { id }, state, handles)).await;
                 }
                 Err(error) => state.set_toast(error, ToastKind::Error),
             }
@@ -532,13 +516,7 @@ pub async fn execute_one(
                         rust_i18n::t!("app.session_cloned", id = id.as_str()),
                         ToastKind::Success,
                     );
-                    Box::pin(execute_one(
-                        Effect::OpenSession { id },
-                        state,
-                        handles,
-                        on_mouse_capture,
-                    ))
-                    .await;
+                    Box::pin(execute_one(Effect::OpenSession { id }, state, handles)).await;
                 }
                 Err(error) => state.set_toast(error, ToastKind::Error),
             }
@@ -692,9 +670,6 @@ pub async fn execute_one(
         }
         Effect::ExportTranscript { session } => {
             spawn_export_transcript(state, handles, session);
-        }
-        Effect::SetMouseCapture(enabled) => {
-            on_mouse_capture(enabled);
         }
         Effect::Redraw => {}
         Effect::LoadAgents { direct_args } => {

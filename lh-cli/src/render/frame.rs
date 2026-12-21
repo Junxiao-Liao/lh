@@ -192,7 +192,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         metrics.hit_map.push_selection_region(tasks);
     }
 
-    chrome::draw_header(frame, state, regions.header, &mut metrics.hit_map);
+    chrome::draw_header(frame, state, regions.header);
     if let Some(rule) = regions.header_rule {
         chrome::draw_hairline(frame, rule, &state.theme, false);
     }

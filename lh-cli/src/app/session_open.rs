@@ -50,14 +50,12 @@ pub async fn apply_startup_resume(
             let listings = sessions::load(handles.workspace_root()).await;
             match listings.first() {
                 Some(listing) => {
-                    let mut noop = |_| {};
                     execute_one(
                         Effect::OpenSession {
                             id: listing.id.as_str().to_owned(),
                         },
                         state,
                         handles,
-                        &mut noop,
                     )
                     .await;
                 }
@@ -67,8 +65,7 @@ pub async fn apply_startup_resume(
             }
         }
         crate::cli::ResumeTarget::Session(id) => {
-            let mut noop = |_| {};
-            execute_one(Effect::OpenSession { id }, state, handles, &mut noop).await;
+            execute_one(Effect::OpenSession { id }, state, handles).await;
         }
     }
 }
@@ -106,7 +103,6 @@ pub async fn finish_session_open(
     after: PendingSessionAction,
     state: &mut AppState,
     handles: &mut Handles,
-    on_mouse_capture: &mut impl FnMut(bool),
 ) {
     match result {
         Ok(bridge) => {
@@ -145,7 +141,7 @@ pub async fn finish_session_open(
                 },
                 PendingSessionAction::Reloaded => return,
             };
-            Box::pin(execute_one(follow_up, state, handles, on_mouse_capture)).await;
+            Box::pin(execute_one(follow_up, state, handles)).await;
         }
         Err(error) => match after {
             PendingSessionAction::OpenHistory => {

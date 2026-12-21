@@ -37,7 +37,6 @@ pub async fn run<B: Backend>(
     mut engine_rx: mpsc::UnboundedReceiver<EngineMessage>,
     resume: Option<crate::cli::ResumeTarget>,
     initial_prompt: Option<String>,
-    mut on_mouse_capture: impl FnMut(bool),
 ) -> Result<(), String> {
     let has_resume = resume.is_some();
     if let Some(target) = resume {
@@ -53,7 +52,7 @@ pub async fn run<B: Backend>(
             session.composer.set_text(&prompt);
         }
         let effects = super::update::submit_composer(&mut state);
-        execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
+        execute(effects, &mut state, &mut handles).await;
     }
     if !has_resume && !has_prompt {
         let has_connected_provider = state.providers.iter().any(|provider| provider.configured);
@@ -64,7 +63,7 @@ pub async fn run<B: Backend>(
             let effects =
                 super::overlay_input::maybe_load_onboarding_step_models(&state, &mut flow);
             state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-            execute(effects, &mut state, &mut handles, &mut on_mouse_capture).await;
+            execute(effects, &mut state, &mut handles).await;
         }
     }
 
@@ -122,7 +121,6 @@ pub async fn run<B: Backend>(
             &mut handles,
             &last_metrics,
             &mut pointer,
-            &mut on_mouse_capture,
         )
         .await;
         needs_redraw |= first.needs_redraw;
@@ -152,8 +150,7 @@ pub async fn run<B: Backend>(
                 &mut handles,
                 &last_metrics,
                 &mut pointer,
-                &mut on_mouse_capture,
-            )
+                )
             .await;
             needs_redraw |= outcome.needs_redraw;
             layout_dirty |= outcome.layout_dirty;
@@ -176,7 +173,6 @@ async fn process_event<B: Backend>(
     handles: &mut Handles,
     last_metrics: &Option<RenderMetrics>,
     pointer: &mut PointerState,
-    on_mouse_capture: &mut impl FnMut(bool),
 ) -> EventOutcome {
     let mut outcome = EventOutcome::default();
 
@@ -221,7 +217,7 @@ async fn process_event<B: Backend>(
                         },
                     );
                     let force_clear = apply_redraw_effects(terminal, cache, &effects);
-                    execute(effects, state, handles, on_mouse_capture).await;
+                    execute(effects, state, handles).await;
                     outcome.layout_dirty = true;
                     outcome.stop_batch = force_clear;
                 }
@@ -237,7 +233,7 @@ async fn process_event<B: Backend>(
                 },
             );
             let force_clear = apply_redraw_effects(terminal, cache, &effects);
-            execute(effects, state, handles, on_mouse_capture).await;
+            execute(effects, state, handles).await;
             outcome.needs_redraw = true;
             outcome.layout_dirty = true;
             outcome.stop_batch = force_clear || !state.running;
@@ -265,7 +261,7 @@ async fn process_event<B: Backend>(
                 effects.push(effect);
             }
             let force_clear = apply_redraw_effects(terminal, cache, &effects);
-            execute(effects, state, handles, on_mouse_capture).await;
+            execute(effects, state, handles).await;
             outcome.stop_batch = force_clear;
         }
         outcome.needs_redraw = true;
@@ -275,7 +271,7 @@ async fn process_event<B: Backend>(
 
     if let Event::Engine(EngineMessage::SessionOpened(opened)) = event {
         let SessionOpened { id, result, after } = *opened;
-        finish_session_open(id, result, after, state, handles, on_mouse_capture).await;
+        finish_session_open(id, result, after, state, handles).await;
         outcome.needs_redraw = true;
         outcome.layout_dirty = true;
         outcome.stop_batch = !state.running;
@@ -284,7 +280,7 @@ async fn process_event<B: Backend>(
 
     let effects = update(state, event);
     let force_clear = apply_redraw_effects(terminal, cache, &effects);
-    execute(effects, state, handles, on_mouse_capture).await;
+    execute(effects, state, handles).await;
     outcome.needs_redraw = true;
     outcome.layout_dirty = true;
     outcome.stop_batch = force_clear || !state.running;

@@ -232,7 +232,6 @@ pub struct AppState {
     pub running: bool,
     pub toast: Option<Toast>,
     pub brief_mode: bool,
-    pub copy_mode: bool,
     pub alt_screen: bool,
     pub tick: u64,
     pub last_empty_esc_ms: Option<u64>,

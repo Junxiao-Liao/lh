@@ -1,10 +1,4 @@
-use std::{
-    io::{self, Stdout, Write},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::io::{self, Stdout, Write};
 
 use crossterm::{
     event::{
@@ -19,7 +13,6 @@ use crossterm::{
 pub struct RawMode {
     stdout: Stdout,
     alt_screen: bool,
-    mouse_capture: Arc<AtomicBool>,
     keyboard_enhanced: bool,
 }
 
@@ -51,13 +44,8 @@ impl RawMode {
         Ok(Self {
             stdout,
             alt_screen,
-            mouse_capture: Arc::new(AtomicBool::new(alt_screen)),
             keyboard_enhanced,
         })
-    }
-
-    pub fn mouse_capture_handle(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.mouse_capture)
     }
 
     pub fn stdout(&mut self) -> &mut Stdout {
@@ -65,28 +53,12 @@ impl RawMode {
     }
 }
 
-pub fn set_mouse_capture(flag: &AtomicBool, enabled: bool) -> io::Result<()> {
-    if flag.load(Ordering::Relaxed) == enabled {
-        return Ok(());
-    }
-    let mut stdout = io::stdout();
-    if enabled {
-        execute!(stdout, EnableMouseCapture)?;
-    } else {
-        execute!(stdout, DisableMouseCapture)?;
-    }
-    stdout.flush()?;
-    flag.store(enabled, Ordering::Relaxed);
-    super::crash_log::record_mouse_capture(enabled);
-    Ok(())
-}
-
 impl Drop for RawMode {
     fn drop(&mut self) {
         if self.keyboard_enhanced {
             let _ = execute!(self.stdout, PopKeyboardEnhancementFlags);
         }
-        if self.mouse_capture.load(Ordering::Relaxed) {
+        if self.alt_screen {
             let _ = execute!(self.stdout, DisableMouseCapture);
         }
         let _ = execute!(self.stdout, DisableFocusChange, DisableBracketedPaste);

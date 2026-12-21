@@ -162,11 +162,6 @@ pub(crate) fn record_terminal_closed() {
     guard.keyboard_enhanced = false;
 }
 
-pub(crate) fn record_mouse_capture(enabled: bool) {
-    let context = crash_context();
-    lock_context(&context).mouse_captured = enabled;
-}
-
 pub(crate) fn set_crash_session_directory(path: Option<PathBuf>) {
     let context = crash_context();
     lock_context(&context).session_directory = path;

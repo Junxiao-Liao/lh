@@ -4,27 +4,9 @@ use super::{
     overlay_input,
     session_event::footer_count,
     slash_command::{cycle_mode, execute_command},
-    state::{AppState, Overlay, ToastKind},
+    state::{AppState, Overlay},
 };
 use crate::ui::{HitTarget, ScrollZone};
-
-pub(super) fn toggle_copy_mode(state: &mut AppState) -> Vec<Effect> {
-    if !state.alt_screen {
-        return Vec::new();
-    }
-    state.copy_mode = !state.copy_mode;
-    if state.copy_mode {
-        state.drag_selection = None;
-        state.screen_selection = None;
-        state.set_toast(
-            "Copy Mode on (native terminal selection enabled; press Ctrl+S to exit)",
-            ToastKind::Info,
-        );
-        return vec![Effect::SetMouseCapture(false)];
-    }
-    state.set_toast("Copy Mode off", ToastKind::Info);
-    vec![Effect::SetMouseCapture(true)]
-}
 
 pub(super) fn handle_mouse_click(
     state: &mut AppState,
@@ -32,7 +14,6 @@ pub(super) fn handle_mouse_click(
     is_double: bool,
 ) -> Vec<Effect> {
     match target {
-        HitTarget::HeaderCopyMode => toggle_copy_mode(state),
         HitTarget::Tab(index) => {
             state.tabs.set_active(index);
             state.drag_selection = None;

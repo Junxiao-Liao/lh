@@ -36,7 +36,6 @@ pub enum Action {
     CycleMode,
     BackgroundTask,
     ToggleBrief,
-    ToggleCopyMode,
     Redraw,
 }
 
@@ -78,7 +77,6 @@ impl Action {
         Action::CycleMode,
         Action::BackgroundTask,
         Action::ToggleBrief,
-        Action::ToggleCopyMode,
         Action::Redraw,
     ];
 
@@ -120,7 +118,6 @@ impl Action {
             Action::CycleMode => "cycle_mode",
             Action::BackgroundTask => "background_task",
             Action::ToggleBrief => "toggle_brief",
-            Action::ToggleCopyMode => "toggle_copy_mode",
             Action::Redraw => "redraw",
         }
     }
@@ -163,7 +160,6 @@ impl Action {
             Action::CycleMode => "cycle permission mode",
             Action::BackgroundTask => "background running command",
             Action::ToggleBrief => "toggle full/brief output",
-            Action::ToggleCopyMode => "toggle terminal copy mode",
             Action::Redraw => "redraw screen",
         }
     }
