@@ -1,0 +1,171 @@
+"cli.usage" = """
+lh - a lightweight agent harness
+
+Usage:
+  lh [-e <path>]... [--no-alt-screen] [<prompt>]   Start the interactive TUI (optionally send an initial prompt)
+  lh resume [--last | <id>] [-e <path>]...         Resume a previous session in the TUI (picker by default)
+  lh login [<provider>]                            Sign in to a model provider in the terminal
+  lh exec [options] [<prompt>]                     Run one prompt headlessly without the TUI
+  lh acp [--login [<provider>]]                    Run the Agent Client Protocol server over stdio (or terminal login)
+  lh sandbox setup [--image <ref>]                 Install the microVM sandbox runtime and cache the guest image (bundled)
+  lh update [--version <tag>] [--check]            Update lh to the latest (or specified) release for this variant
+  lh uninstall [-y|--yes] [--remove-data]          Remove the lh binary (prompts whether to also remove user-space files)
+  lh install <source|official[:name]> [-l|--local] Install an extension from official pack, git, or a local directory
+  lh list                                          List installed and overridden user/project extensions
+  lh remove <name|source> [-l|--local]             Remove an installed extension
+  lh ext <subcommand> [options]                    Copy/override, sync, diff, or revert extensions
+  lh help [command]                                Show detailed help for any command
+
+Options:
+  -e, --ext, --extension <path>  Load an explicit development extension for this run (repeatable, not persisted)
+  --no-alt-screen                Render the TUI inline without entering the alternate screen
+  -V, --version                  Print the lh version and release variant
+  -h, --help                     Show this help message
+
+Extension authoring:
+  Official provider and web extensions auto-install on first run (`lh install official`). Ask lh inside the TUI to create or customize extensions and run `/reload` to activate changes live.
+
+Run `lh <command> --help` for detailed usage, options and examples."""
+"cli.sandbox_usage" = """
+lh sandbox - manage the Linux microVM sandbox runtime and cached guest image
+
+Usage:
+  lh sandbox setup [--image <ref>]   Install the microsandbox runtime and cache the guest image
+
+Options:
+  -h, --help  Show this help message
+
+Run `lh sandbox setup --help` for details."""
+"cli.sandbox_setup_usage" = """
+lh sandbox setup - install the microVM sandbox runtime and cache the guest image
+
+Usage:
+  lh sandbox setup [--image <ref>]
+
+Options:
+  --image <ref>  Guest OCI image reference to pull and cache (defaults to the built-in sandbox image)
+  -h, --help     Show this help message
+
+Behavior:
+  On bundled Linux builds, installs the microsandbox runtime into ~/.local/share/lh/cache/sandbox (retrying transient download errors) and pulls the guest image with live progress so the first sandboxed shell command does not stall on downloads. On slim builds, reports that the binary runs directly on the host."""
+"cli.update_usage" = """
+lh update - update lh in place for the installed release variant
+
+Usage:
+  lh update [--version <tag>] [--check]
+
+Options:
+  --version <tag>  Install a specific release tag (for example 0.0.1-rc1) instead of latest
+  --check          Check whether a newer release is available without downloading or replacing lh
+  -h, --help       Show this help message
+
+Behavior:
+  Downloads the release archive matching this binary's compiled variant (bundled or slim) and platform, verifies its SHA256 digest against SHA256SUMS.txt, replaces the executable atomically, refreshes unmodified official extensions, and on bundled Linux builds ensures the microVM sandbox runtime and default image are installed (even when already up to date, unless --check is passed). Sessions, credentials, configuration, custom or locally edited extensions and the sandbox cache are preserved; a failed download or checksum mismatch leaves the current binary untouched without switching variants."""
+"cli.uninstall_usage" = """
+lh uninstall - remove the installed lh binary (and optionally user-space files)
+
+Usage:
+  lh uninstall [-y|--yes] [--remove-data]
+
+Options:
+  -y, --yes       Skip interactive confirmation prompts (preserves user data unless --remove-data is also passed)
+  --remove-data   Also remove user-space files (~/.local/share/lh: config, credentials, extensions and sandbox cache)
+  -h, --help      Show this help message
+
+Behavior:
+  Removes the current lh executable. Interactively asks whether to also delete user-space files under ~/.local/share/lh/ (preserving them by default); project .agents/ directories are always left untouched."""
+"update.check_up_to_date" = "lh %{current} (%{variant}) is up to date"
+"update.check_available" = "update available for %{variant}: %{current} -> %{target}"
+"update.up_to_date" = "lh %{current} (%{variant}) is already up to date"
+"update.updated" = "updated lh (%{variant}) %{current} -> %{target}\nbinary: %{path}\npreserved user state: %{state}"
+"update.uninstalled" = "removed binary: %{binary}\npreserved user state: %{state} (sessions, credentials, config, extensions and sandbox cache)"
+"update.uninstalled_purged" = "removed binary: %{binary}\nremoved user state: %{state}"
+"update.error.unsupported_platform" = "self-update is not supported on platform %{detail}"
+"update.error.invalid_tag" = "invalid release tag %{tag}"
+"update.error.metadata" = "failed to fetch release metadata: %{detail}"
+"update.error.download" = "failed to download release asset: %{detail}"
+"update.error.checksum_missing" = "checksum entry for %{asset} was not found in SHA256SUMS.txt"
+"update.error.checksum_mismatch" = "checksum mismatch for %{asset}: expected %{expected}, got %{actual}"
+"update.error.archive" = "failed to extract release archive: %{detail}"
+"update.error.replace" = "failed to replace executable: %{detail}"
+"update.error.uninstall" = "failed to remove executable: %{detail}"
+"cli.help_usage" = """
+lh help - show detailed command help
+
+Usage:
+  lh help [command]
+  lh help ext [copy|sync|diff|revert]
+
+Options:
+  -h, --help  Show this help message
+
+Behavior:
+  With no command, shows the top-level usage. With a command, shows the same detailed documentation as `lh <command> --help`."""
+"cli.resume_usage" = """
+lh resume - resume a previous session in the interactive TUI
+
+Usage:
+  lh resume [--last | <id>] [-e <path>]... [--no-alt-screen]
+
+Options:
+  --last                         Resume the most recently updated session in this workspace
+  -e, --ext, --extension <path>  Load an explicit development extension for this TUI run (repeatable, not persisted)
+  --no-alt-screen                Render the TUI inline without entering the alternate screen
+  -h, --help                     Show this help message
+
+Behavior:
+  With no session argument, opens the TUI session picker. With <id>, opens that session directly; with --last, opens the most recently updated parent session in this workspace."""
+"cli.exec_usage" = """
+lh exec - run one prompt headlessly without the interactive TUI
+
+Usage:
+  lh exec [--json | --jsonl] [--session <id>] [--model <provider/model>] [-e <path>]... [--allow-mutations] [-q|--quiet] [<prompt>]
+
+Input:
+  Provide the prompt as a positional argument, on piped stdin, or both (piped stdin is appended as a <stdin> block).
+
+Options:
+  --json                         Print one final JSON summary object to stdout
+  --jsonl                        Stream newline-delimited JSON events followed by the final result
+  --session <id>                 Resume an existing parent session (rejects child session IDs)
+  --model <provider/model>       Override the configured model for this run
+  -e, --ext, --extension <path>  Load an explicit extension for this run (repeatable)
+  --allow-mutations              Permit workspace mutations for this run without persisting grants
+  -q, --quiet                    Suppress tool progress diagnostics on stderr
+  -h, --help                     Show this help message
+
+lh exec does not ask questions or pause for approval.
+
+Exit codes:
+  0  Completed successfully
+  1  Provider, runtime or tool failure
+  2  Invalid invocation or configuration
+  3  Approval required (the action was denied)
+  4  Interrupted or canceled"""
+"cli.acp_usage" = """
+lh acp - serve the Agent Client Protocol (v1 and v2) over stdio
+
+Usage:
+  lh acp [--login [<provider>]]
+
+Clients that advertise form elicitation can answer question batches in one form.
+
+Options:
+  --login [<provider>]  Run interactive terminal authentication for ACP clients
+  -h, --help            Show this help message"""
+"cli.login_usage" = """
+lh login - sign in to a model provider in the terminal
+
+Usage:
+  lh login [<provider>]
+
+Options:
+  -h, --help  Show this help message"""
+"cli.unknown_subcommand" = "unknown subcommand %{name}"
+"cli.exec.prompt_both" = "provide the prompt as an argument or on standard input, never both"
+"cli.exec.prompt_missing" = "a prompt argument or piped standard input is required"
+"cli.exec.missing_model" = "no model configured; configure a model before running lh exec"
+"cli.exec.invalid_model" = "configured model reference is invalid"
+"cli.exec.missing_credential" = "no credential is configured for provider %{provider}"
+"cli.exec.session_not_found" = "session %{id} does not exist"
+"cli.exec.child_session_rejected" = "child session %{id} cannot be targeted directly; specify a parent session"
