@@ -107,14 +107,6 @@ pub(super) fn build_edit_window(
                 Some(list_viewport),
             )
         }
-        Some(ConfigEdit::NewKey { editor }) => edit_input_window(
-            &tr(super::strings::TITLE_SET_RAW_KEY),
-            &t!(super::strings::NEW_KEY_PROMPT),
-            &tr(super::strings::LABEL_KEY),
-            editor,
-            width,
-            theme,
-        ),
         Some(ConfigEdit::NewModelProtocol { editor }) => edit_input_window(
             &tr(super::strings::TITLE_ADD_MODEL_PROTOCOL),
             &t!(super::strings::NEW_MODEL_PROTOCOL_PROMPT),

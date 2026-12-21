@@ -203,12 +203,6 @@ impl ConfigSurface {
                 self.edit = Some(ConfigEdit::ConfirmRevoke(entry));
                 ConfigOutcome::None
             }
-            ConfigItemAction::AddCustomKey => {
-                self.edit = Some(ConfigEdit::NewKey {
-                    editor: Editor::new(),
-                });
-                ConfigOutcome::None
-            }
         }
     }
 
@@ -247,8 +241,7 @@ impl ConfigSurface {
         self.editor_scroll = None;
         let cleaned = text.replace(['\r', '\n'], "");
         match &mut self.edit {
-            Some(ConfigEdit::NewKey { editor })
-            | Some(ConfigEdit::Value { editor, .. })
+            Some(ConfigEdit::Value { editor, .. })
             | Some(ConfigEdit::NewModelProtocol { editor }) => {
                 editor.insert(&cleaned);
             }
@@ -278,8 +271,7 @@ impl ConfigSurface {
     pub fn edit_backspace(&mut self) {
         self.editor_scroll = None;
         match &mut self.edit {
-            Some(ConfigEdit::NewKey { editor })
-            | Some(ConfigEdit::Value { editor, .. })
+            Some(ConfigEdit::Value { editor, .. })
             | Some(ConfigEdit::NewModelProtocol { editor }) => {
                 editor.backspace();
             }
@@ -310,8 +302,7 @@ impl ConfigSurface {
 
     pub fn active_editor(&self) -> Option<&Editor> {
         match &self.edit {
-            Some(ConfigEdit::NewKey { editor })
-            | Some(ConfigEdit::Value { editor, .. })
+            Some(ConfigEdit::Value { editor, .. })
             | Some(ConfigEdit::NewModelProtocol { editor }) => Some(editor),
             Some(ConfigEdit::Choice { filter_editor, .. })
             | Some(ConfigEdit::ModelProtocolChoice { filter_editor, .. }) => Some(filter_editor),
@@ -329,8 +320,7 @@ impl ConfigSurface {
 
     pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
         match &mut self.edit {
-            Some(ConfigEdit::NewKey { editor })
-            | Some(ConfigEdit::Value { editor, .. })
+            Some(ConfigEdit::Value { editor, .. })
             | Some(ConfigEdit::NewModelProtocol { editor }) => Some(editor),
             Some(ConfigEdit::Choice { filter_editor, .. })
             | Some(ConfigEdit::ModelProtocolChoice { filter_editor, .. }) => Some(filter_editor),
@@ -351,19 +341,6 @@ impl ConfigSurface {
             self.model_list_scroll = None;
         }
         match self.edit.take() {
-            Some(ConfigEdit::NewKey { editor }) => {
-                let key = editor.text().trim().to_owned();
-                if key.is_empty() {
-                    return ConfigOutcome::None;
-                }
-                let label = key.clone();
-                self.edit = Some(ConfigEdit::Value {
-                    key,
-                    label,
-                    editor: Editor::new(),
-                });
-                ConfigOutcome::None
-            }
             Some(ConfigEdit::NewModelProtocol { editor }) => {
                 let model_ref = editor.text().trim().to_owned();
                 if model_ref.is_empty() {

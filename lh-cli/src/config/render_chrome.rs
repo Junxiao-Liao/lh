@@ -635,7 +635,6 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                     ConfigItemAction::ConnectProvider
                     | ConfigItemAction::AddExtension
                     | ConfigItemAction::ReloadExtensions
-                    | ConfigItemAction::AddCustomKey
                     | ConfigItemAction::AddModelProtocolOverride => {
                         Some(tr(super::strings::ACTION_ADD))
                     }

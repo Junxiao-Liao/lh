@@ -206,19 +206,6 @@ pub(super) fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigIte
             ));
         }
     }
-    items.push(ConfigItem {
-        label: tr(super::strings::LABEL_ADD_CUSTOM_KEY),
-        value: String::new(),
-        source: None,
-        inherited: false,
-        prefix: None,
-        meta: None,
-        warning: false,
-        description: tr(super::strings::DESC_CUSTOM_KEY),
-        reset_key: None,
-        action: ConfigItemAction::AddCustomKey,
-        space_action: None,
-    });
     items
 }
 

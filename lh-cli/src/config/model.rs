@@ -25,9 +25,6 @@ pub enum ConfigPane {
 
 #[derive(Clone, Debug)]
 pub enum ConfigEdit {
-    NewKey {
-        editor: Editor,
-    },
     Value {
         key: String,
         label: String,
@@ -207,7 +204,6 @@ pub enum ConfigItemAction {
     AddExtension,
     ReloadExtensions,
     RevokeGrant(GrantEntry),
-    AddCustomKey,
     InfoOnly,
 }
 
