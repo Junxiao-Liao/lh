@@ -3570,6 +3570,7 @@ dependencies = [
  "nix 0.28.0",
  "portable-pty",
  "process-wrap",
+ "regex",
  "serde_json",
  "sha2 0.10.9",
  "sysinfo",

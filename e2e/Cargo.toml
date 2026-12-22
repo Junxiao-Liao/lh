@@ -18,6 +18,7 @@ vt100 = "0.18"
 [dev-dependencies]
 base64 = "0.23"
 flate2 = "1"
+regex = "1"
 sha2 = "0.10"
 tar = "0.4"
 toml = "1.2"
