@@ -4,7 +4,6 @@ use super::{
     extension_view::ConfigSnapshot,
     model::{ConfigEdit, ConfigItem, ConfigItemAction, ConfigPageId, ConfigPane, ConfigRoute},
     pages_core::{build_hub_items, build_page_items},
-    pages_workspace::build_extension_items,
 };
 use crate::{models::ModelEffortPicker, selection::Selection};
 
@@ -42,7 +41,6 @@ impl ConfigSurface {
         let (rail_index, pane) = match &route {
             ConfigRoute::Hub => (0, ConfigPane::Rail),
             ConfigRoute::Page(page) => (page_index(*page), ConfigPane::Body),
-            ConfigRoute::Extension(_) => (page_index(ConfigPageId::Extensions), ConfigPane::Body),
         };
         let mut surface = Self {
             route,
@@ -96,18 +94,6 @@ impl ConfigSurface {
         self.edit = Some(ConfigEdit::ModelEffort(Box::new(picker)));
     }
 
-    pub fn breadcrumb(&self) -> String {
-        match &self.route {
-            ConfigRoute::Hub => "Config".to_owned(),
-            ConfigRoute::Page(page) => match &self.edit {
-                Some(ConfigEdit::ModelEffort(picker)) => {
-                    format!("Config › {} › {}", page.title(), picker.slot.label())
-                }
-                _ => format!("Config › {}", page.title()),
-            },
-            ConfigRoute::Extension(name) => format!("Config › Extensions › {name}"),
-        }
-    }
 
     pub fn selected_item_index(&self) -> Option<usize> {
         self.selection
@@ -396,15 +382,6 @@ impl ConfigSurface {
         self.items = match &self.route {
             ConfigRoute::Hub => build_hub_items(&self.snapshot),
             ConfigRoute::Page(page) => build_page_items(*page, &self.snapshot),
-            ConfigRoute::Extension(name) => match self
-                .snapshot
-                .extensions
-                .iter()
-                .find(|ext| ext.name == *name)
-            {
-                Some(ext) => build_extension_items(ext, &self.snapshot),
-                None => Vec::new(),
-            },
         };
         self.selectable_items = self
             .items

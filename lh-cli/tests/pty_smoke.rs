@@ -242,6 +242,30 @@ end, "web_fetch")
         self.install_no_auth_provider_with_model_count_and_url(1, base_url);
         self.configure_mock_model();
     }
+
+    fn project_config_value_with_keys(&self, key: &str, extra_keys: &[&str]) -> Option<String> {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            lh_core::ensure_state_tree(&self.root).unwrap();
+            let project = lh_core::bootstrap::open_project_database(&self.root);
+            let user = lh_core::bootstrap::open_user_database(&self.home);
+            let entries: Vec<lh_core::KeyEntry> = extra_keys
+                .iter()
+                .map(|name| {
+                    lh_core::KeyEntry::dynamic(
+                        (*name).to_owned(),
+                        None,
+                        |_| true,
+                        |_| String::new(),
+                    )
+                })
+                .collect();
+            let writer = lh_core::bootstrap::open_configuration_writer(project, user, entries)
+                .await
+                .unwrap();
+            writer.configuration().resolved_text(key).map(str::to_owned)
+        })
+    }
 }
 
 impl Drop for Fixture {
@@ -3447,6 +3471,123 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
         after_submit.contains("FOLLOWUP_BOTTOM_MARKER"),
         "new reply is visible at bottom: {after_submit:?}"
     );
+}
+
+#[test]
+fn config_extensions_single_page_with_inline_keys_and_callout() {
+    let fixture = Fixture::new("config-extensions-flattened");
+    fixture.configured_mock();
+    let ext_src = fixture.root.parent().unwrap().join("mock-conf-ext");
+    std::fs::create_dir_all(&ext_src).unwrap();
+    std::fs::write(
+        ext_src.join("extension.toml"),
+        "name = \"mockconf\"
+version = \"0.2.0\"
+description = \"Mock extension with config keys\"
+entry = \"main.lua\"
+kinds = [\"tool\"]
+
+[[config]]
+name = \"flag\"
+type = \"bool\"
+default = \"false\"
+description = \"A boolean flag\"
+
+[[config]]
+name = \"endpoint\"
+type = \"string\"
+default = \"\"
+description = \"A string endpoint\"
+",
+    )
+    .unwrap();
+    std::fs::write(
+        ext_src.join("main.lua"),
+        r#"local schema = { type = "object" }
+register_tool("mock_only", "Mock only", schema, function(args)
+    return { scope = "web", exhaustive = false, results = {} }
+end, "web_search")
+"#,
+    )
+    .unwrap();
+    let install_out = Command::new(binary())
+        .args(["install", ext_src.to_str().unwrap()])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .output()
+        .unwrap();
+    assert!(
+        install_out.status.success(),
+        "install mockconf failed: {}",
+        String::from_utf8_lossy(&install_out.stderr)
+    );
+
+    let mut pty = fixture.spawn_sized(120, 35);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    for _ in 0..4 {
+        pty.write("\t").unwrap();
+    }
+    let page = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Providers") && screen.contains("mockconf"),
+        "extensions page with providers and tools sections",
+    );
+    assert!(
+        page.contains("provider (mock)"),
+        "provider summary row shows its role badge inline: {page:?}"
+    );
+    assert!(
+        page.contains("flag") && page.contains("endpoint"),
+        "extension config keys render inline on the same page: {page:?}"
+    );
+
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x > 24),
+        "right arrow to enter the extensions body",
+    );
+    pty.write("\x1b[B").unwrap();
+    let provider = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Provider: mock (chat-completions)"),
+        "provider summary row shows metadata in the callout",
+    );
+    assert!(
+        provider.contains("mockpty"),
+        "callout covers the focused provider extension: {provider:?}"
+    );
+
+    pty.write("\r").unwrap();
+    let after_enter = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Provider: mock (chat-completions)"),
+        "enter on a summary row keeps the same page",
+    );
+    let title_row = after_enter.lines().next().unwrap_or_default();
+    assert!(
+        !title_row.contains("mockpty") && title_row.contains("Extensions"),
+        "enter never pushes a dead-end extension sub-page: {title_row:?}"
+    );
+
+    for _ in 0..2 {
+        pty.write("\x1b[B").unwrap();
+    }
+    pty.write("\r").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let value = fixture.project_config_value_with_keys("ext.mockconf.flag", &["ext.mockconf.flag"]);
+        if value.as_deref() == Some("true") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "inline extension bool key toggles to true, got {value:?}"
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
 }
 
 #[test]

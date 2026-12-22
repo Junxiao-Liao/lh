@@ -17,7 +17,7 @@ pub(super) fn build_appearance_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem
     ]
 }
 
-pub(super) fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
+pub(super) fn build_extensions_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mut items = vec![action_item(
         &tr(super::strings::LABEL_ADD_EXTENSION),
         &tr(super::strings::DESC_ADD_EXTENSION),
@@ -48,128 +48,154 @@ pub(super) fn build_extensions_index(snapshot: &ConfigSnapshot) -> Vec<ConfigIte
         .filter(|ext| ext.provider_id.is_none() && ext.tools.is_empty())
         .collect();
 
-    if !providers.is_empty() {
-        items.push(section_header(&tr(super::strings::SECTION_PROVIDERS)));
-        for ext in providers {
-            items.push(extension_row(ext));
+    for (group, section) in [
+        (providers, super::strings::SECTION_PROVIDERS),
+        (tools, super::strings::SECTION_TOOLS),
+        (other, super::strings::SECTION_OTHER),
+    ] {
+        if group.is_empty() {
+            continue;
         }
-    }
-    if !tools.is_empty() {
-        items.push(section_header(&tr(super::strings::SECTION_TOOLS)));
-        for ext in tools {
-            items.push(extension_row(ext));
-        }
-    }
-    if !other.is_empty() {
-        items.push(section_header(&tr(super::strings::SECTION_OTHER)));
-        for ext in other {
-            items.push(extension_row(ext));
+        items.push(section_header(&tr(section)));
+        for ext in group {
+            items.push(extension_summary_row(ext));
+            for decl in &ext.config_keys {
+                let full_key = lh_core::extension_config_key_name(&ext.name, &decl.name);
+                let human_desc = decl
+                    .description
+                    .clone()
+                    .unwrap_or_else(|| format!("{} ({})", full_key, decl.value_type));
+                let mut item = if matches!(decl.value_type.as_str(), "bool" | "boolean") {
+                    bool_item(snapshot, &full_key, &decl.name, &human_desc)
+                } else {
+                    text_item(snapshot, &full_key, &decl.name, &human_desc)
+                };
+                item.prefix = Some("  ".to_owned());
+                items.push(item);
+            }
         }
     }
     items
 }
 
-pub fn build_extension_items(ext: &ExtensionSummary, snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
-    let mut items = vec![section_header(&tr(super::strings::SECTION_DETAILS))];
+fn extension_summary_row(ext: &ExtensionSummary) -> ConfigItem {
+    let missing_secrets = ext
+        .secrets
+        .iter()
+        .filter(|secret| !secret.configured)
+        .count();
+    let role = if let Some(provider_id) = &ext.provider_id {
+        tr_replace(
+            super::strings::FORMAT_ROLE_PROVIDER,
+            &[("{id}", provider_id)],
+        )
+    } else if ext.tools.len() == 1 {
+        tr_replace(
+            super::strings::FORMAT_ROLE_TOOL,
+            &[("{role}", &tool_role_suffix(&ext.tools[0]))],
+        )
+    } else if !ext.tools.is_empty() {
+        let count = ext.tools.len().to_string();
+        tr_replace(super::strings::FORMAT_ROLE_TOOLS, &[("{count}", &count)])
+    } else {
+        tr(super::strings::KIND_EXTENSION)
+    };
+    let mut value = tr_replace(
+        super::strings::FORMAT_VERSION_SOURCE,
+        &[("{version}", &ext.version), ("{source}", &ext.source_label)],
+    );
+    value.push_str(&format!(" · {role}"));
+    if missing_secrets > 0 {
+        value.push_str(&format!(
+            " · {} {}",
+            crate::ui::glyphs::WARN,
+            tr(super::strings::LABEL_MISSING_SECRET)
+        ));
+    }
+    ConfigItem {
+        label: ext.name.clone(),
+        value,
+        source: None,
+        inherited: false,
+        prefix: None,
+        meta: None,
+        warning: missing_secrets > 0,
+        description: extension_detail_text(ext),
+        reset_key: None,
+        action: ConfigItemAction::SelectOnly,
+        space_action: None,
+    }
+}
+
+fn tool_role_suffix(tool: &super::extension_view::ExtensionToolInfo) -> String {
+    match tool.role {
+        lh_core::ToolRole::WebSearch => " [web_search]".to_owned(),
+        lh_core::ToolRole::WebFetch => " [web_fetch]".to_owned(),
+        lh_core::ToolRole::General => String::new(),
+    }
+}
+
+fn extension_detail_text(ext: &ExtensionSummary) -> String {
     let desc = ext
         .description
         .clone()
         .unwrap_or_else(|| tr(super::strings::DEFAULT_EXTENSION_DESCRIPTION));
-    items.push(info_item(
-        &tr(super::strings::LABEL_OVERVIEW),
-        &tr_replace(
-            super::strings::FORMAT_VERSION_SOURCE,
-            &[("{version}", &ext.version), ("{source}", &ext.source_label)],
-        ),
-        &tr_replace(
-            super::strings::FORMAT_EXTENSION_LOCATION,
-            &[("{description}", &desc), ("{directory}", &ext.directory)],
-        ),
-    ));
-
+    let mut parts = vec![tr_replace(
+        super::strings::FORMAT_EXTENSION_LOCATION,
+        &[("{description}", &desc), ("{directory}", &ext.directory)],
+    )];
     if let Some(provider_id) = &ext.provider_id {
         let fmt = ext.provider_format.as_deref().unwrap_or("unknown");
-        let url = ext.provider_base_url.as_deref().unwrap_or("");
-        items.push(info_item(
-            &tr(super::strings::LABEL_PROVIDER),
-            &format!("{provider_id} ({fmt})"),
-            &tr_replace(super::strings::FORMAT_PROVIDER_BASE, &[("{url}", url)]),
+        parts.push(tr_replace(
+            super::strings::FORMAT_PROVIDER_DETAIL,
+            &[("{id}", provider_id), ("{format}", fmt)],
         ));
+        if let Some(url) = ext.provider_base_url.as_deref().filter(|url| !url.is_empty()) {
+            parts.push(tr_replace(
+                super::strings::FORMAT_PROVIDER_BASE,
+                &[("{url}", url)],
+            ));
+        }
     }
     if !ext.tools.is_empty() {
         let names = ext
             .tools
             .iter()
-            .map(|tool| {
-                let role = match tool.role {
-                    lh_core::ToolRole::WebSearch => " [web_search]",
-                    lh_core::ToolRole::WebFetch => " [web_fetch]",
-                    lh_core::ToolRole::General => "",
-                };
-                format!("{}{role}", tool.name)
-            })
+            .map(|tool| format!("{}{}", tool.name, tool_role_suffix(tool)))
             .collect::<Vec<_>>()
             .join(", ");
-        items.push(info_item(
-            &tr(super::strings::LABEL_REGISTERED_TOOLS),
-            &names,
-            &tr(super::strings::DESC_TOOLS_REGISTERED),
+        parts.push(tr_replace(
+            super::strings::FORMAT_TOOLS_DETAIL,
+            &[("{names}", &names)],
         ));
     }
-
     if !ext.secrets.is_empty() {
-        items.push(section_header(&tr(super::strings::SECTION_SECRETS)));
-        for secret in &ext.secrets {
-            let status = if secret.configured {
-                tr(super::strings::STATE_CONFIGURED)
-            } else {
-                tr(super::strings::STATE_MISSING)
-            };
-            let description = secret.description.clone().unwrap_or_else(|| {
+        let names = ext
+            .secrets
+            .iter()
+            .map(|secret| {
+                let state = if secret.configured {
+                    tr(super::strings::STATE_CONFIGURED)
+                } else {
+                    tr(super::strings::STATE_MISSING)
+                };
                 tr_replace(
-                    super::strings::DESC_EXTENSION_SECRET,
-                    &[("{env}", &secret.env_var)],
+                    super::strings::FORMAT_SECRET_STATE,
+                    &[
+                        ("{name}", &secret.name),
+                        ("{env}", &secret.env_var),
+                        ("{state}", &state),
+                    ],
                 )
-            });
-            let mut item = info_item(
-                &tr_replace(
-                    super::strings::LABEL_EXTENSION_SECRET,
-                    &[("{name}", &secret.name)],
-                ),
-                &format!("{} · {}", secret.env_var, status),
-                &description,
-            );
-            item.warning = !secret.configured;
-            items.push(item);
-        }
-    }
-
-    items.push(section_header(&tr(super::strings::SECTION_SETTINGS)));
-    let mut has_settings = false;
-    if !ext.config_keys.is_empty() {
-        has_settings = true;
-        for decl in &ext.config_keys {
-            let full_key = lh_core::extension_config_key_name(&ext.name, &decl.name);
-            let human_desc = decl
-                .description
-                .clone()
-                .unwrap_or_else(|| format!("{} ({})", full_key, decl.value_type));
-            if matches!(decl.value_type.as_str(), "bool" | "boolean") {
-                items.push(bool_item(snapshot, &full_key, &decl.name, &human_desc));
-            } else {
-                items.push(text_item(snapshot, &full_key, &decl.name, &human_desc));
-            }
-        }
-    }
-
-    if !has_settings {
-        items.push(info_item(
-            &tr(super::strings::LABEL_SETTINGS),
-            &tr(super::strings::STATE_NO_CONFIG_KEYS),
-            &tr(super::strings::DESC_NO_SETTINGS),
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        parts.push(tr_replace(
+            super::strings::FORMAT_SECRETS_DETAIL,
+            &[("{names}", &names)],
         ));
     }
-    items
+    parts.join(" ")
 }
 
 pub(super) fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
@@ -226,26 +252,3 @@ fn action_item(label: &str, description: &str, action: ConfigItemAction) -> Conf
     }
 }
 
-fn extension_row(ext: &ExtensionSummary) -> ConfigItem {
-    let value = ext.description.as_deref().unwrap_or("extension").to_owned();
-    ConfigItem {
-        label: ext.name.clone(),
-        value: value.clone(),
-        source: None,
-        inherited: false,
-        prefix: None,
-        meta: Some(ext.source_label.clone()),
-        warning: false,
-        description: if value.is_empty() {
-            tr_replace(
-                super::strings::DESC_OPEN_EXTENSION,
-                &[("{name}", &ext.name)],
-            )
-        } else {
-            value
-        },
-        reset_key: None,
-        action: ConfigItemAction::OpenExtension(ext.name.clone()),
-        space_action: None,
-    }
-}

@@ -235,13 +235,11 @@ pub(super) fn build_items_window(
             inherited: item.inherited,
             focused,
             muted_value,
+            warning: item.warning,
             prefix: item.prefix.as_deref(),
         };
         let mut line = render_kv_row(&row, label_width, content_width, theme);
         tint_toggle_value(&mut line, theme);
-        if item.warning {
-            tint_warning_meta(&mut line, theme);
-        }
         if item.is_selectable()
             && let Some(position) = selection_position
         {
@@ -306,10 +304,3 @@ fn tint_toggle_value(line: &mut Line<'static>, theme: &Theme) {
     }
 }
 
-fn tint_warning_meta(line: &mut Line<'static>, theme: &Theme) {
-    for span in &mut line.spans {
-        if span.content.contains("not found") || span.content.contains("yolo") {
-            span.style = span.style.fg(theme.warning);
-        }
-    }
-}

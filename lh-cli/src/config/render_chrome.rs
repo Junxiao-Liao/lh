@@ -152,12 +152,6 @@ fn breadcrumbs(surface: &ConfigSurface, is_split: bool) -> Vec<String> {
             ],
             None => vec!["lh".to_owned(), "config".to_owned(), page.title()],
         },
-        ConfigRoute::Extension(name) => vec![
-            "lh".to_owned(),
-            "config".to_owned(),
-            tr(super::strings::TITLE_EXTENSIONS),
-            name.clone(),
-        ],
     }
 }
 
@@ -490,9 +484,6 @@ fn body_title(surface: &ConfigSurface, is_split: bool) -> String {
         ConfigRoute::Hub if is_split => surface.active_rail_page().title(),
         ConfigRoute::Hub => tr(super::strings::TITLE_CONFIG),
         ConfigRoute::Page(page) => page.title(),
-        ConfigRoute::Extension(name) => {
-            tr_replace(super::strings::TITLE_EXTENSION_DETAIL, &[("{name}", name)])
-        }
     }
 }
 
@@ -620,9 +611,7 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                     ConfigItemAction::UseAllInstalled { .. } => {
                         Some(tr(super::strings::ACTION_RESET))
                     }
-                    ConfigItemAction::OpenPage(_) | ConfigItemAction::OpenExtension(_) => {
-                        Some(tr(super::strings::ACTION_OPEN))
-                    }
+                    ConfigItemAction::OpenPage(_) => Some(tr(super::strings::ACTION_OPEN)),
                     ConfigItemAction::RevokeGrant(_) => Some(tr(super::strings::ACTION_REVOKE)),
                     ConfigItemAction::AddExtension
                     | ConfigItemAction::AddModelProtocolOverride => {
@@ -633,7 +622,9 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                     | ConfigItemAction::PickModelProtocol { .. } => {
                         Some(tr(super::strings::ACTION_EDIT))
                     }
-                    ConfigItemAction::InfoOnly | ConfigItemAction::SectionHeader => None,
+                    ConfigItemAction::InfoOnly
+                    | ConfigItemAction::SectionHeader
+                    | ConfigItemAction::SelectOnly => None,
                 };
                 if let Some(label) = enter_label {
                     hints.push(("enter", label));
@@ -657,7 +648,7 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                 ConfigRoute::Page(_) if is_split && surface.pane == ConfigPane::Rail => {
                     tr(super::strings::ACTION_CLOSE)
                 }
-                ConfigRoute::Page(_) | ConfigRoute::Extension(_) => tr(super::strings::ACTION_BACK),
+                ConfigRoute::Page(_) => tr(super::strings::ACTION_BACK),
             };
             hints.push(("esc", esc_label));
             hints

@@ -172,14 +172,13 @@ impl ConfigPageId {
 pub enum ConfigRoute {
     Hub,
     Page(ConfigPageId),
-    Extension(String),
 }
 
 #[derive(Clone, Debug)]
 pub enum ConfigItemAction {
     SectionHeader,
     OpenPage(ConfigPageId),
-    OpenExtension(String),
+    SelectOnly,
     ToggleBool {
         key: String,
         current: bool,

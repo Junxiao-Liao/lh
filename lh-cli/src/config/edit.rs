@@ -2,7 +2,7 @@ use lh_core::{DeepResearchToolSelection, WireProtocol, WriteScope};
 
 use super::{
     key_catalog::wire_protocol_options,
-    model::{ConfigEdit, ConfigItemAction, ConfigOutcome, ConfigPageId, ConfigPane, ConfigRoute},
+    model::{ConfigEdit, ConfigItemAction, ConfigOutcome, ConfigPane, ConfigRoute},
     surface::{ConfigSurface, page_index},
 };
 use crate::{
@@ -65,17 +65,12 @@ impl ConfigSurface {
 
     fn execute_action(&mut self, action: ConfigItemAction) -> ConfigOutcome {
         match action {
-            ConfigItemAction::SectionHeader | ConfigItemAction::InfoOnly => ConfigOutcome::None,
+            ConfigItemAction::SectionHeader
+            | ConfigItemAction::InfoOnly
+            | ConfigItemAction::SelectOnly => ConfigOutcome::None,
             ConfigItemAction::OpenPage(page) => {
                 self.route = ConfigRoute::Page(page);
                 self.rail_index = page_index(page);
-                self.pane = ConfigPane::Body;
-                self.reset_scroll_offsets();
-                self.rebuild_items(0);
-                ConfigOutcome::None
-            }
-            ConfigItemAction::OpenExtension(name) => {
-                self.route = ConfigRoute::Extension(name);
                 self.pane = ConfigPane::Body;
                 self.reset_scroll_offsets();
                 self.rebuild_items(0);
@@ -468,13 +463,6 @@ impl ConfigSurface {
             return ConfigOutcome::None;
         }
         match &self.route {
-            ConfigRoute::Extension(_) => {
-                self.route = ConfigRoute::Page(ConfigPageId::Extensions);
-                self.pane = ConfigPane::Body;
-                self.reset_scroll_offsets();
-                self.rebuild_items(0);
-                ConfigOutcome::None
-            }
             ConfigRoute::Page(page) => {
                 if self.onboarding_entry_page == Some(*page) {
                     return ConfigOutcome::Close;
