@@ -3651,6 +3651,134 @@ end, "web_search")
     }
 }
 
+fn seed_model_protocol(fixture: &Fixture, model_ref: &str, protocol: lh_core::WireProtocol) {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        lh_core::ensure_state_tree(&fixture.root).unwrap();
+        let project = lh_core::bootstrap::open_project_database(&fixture.root);
+        let user = lh_core::bootstrap::open_user_database(&fixture.home);
+        let store = lh_core::bootstrap::open_model_protocol_store(&project, &user);
+        store
+            .set(
+                lh_core::WriteScope::Project,
+                model_ref,
+                protocol,
+                lh_core::TimestampMs(1),
+            )
+            .await
+            .unwrap();
+    });
+}
+
+fn read_model_protocol(fixture: &Fixture, model_ref: &str) -> Option<String> {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        lh_core::ensure_state_tree(&fixture.root).unwrap();
+        let project = lh_core::bootstrap::open_project_database(&fixture.root);
+        let user = lh_core::bootstrap::open_user_database(&fixture.home);
+        let store = lh_core::bootstrap::open_model_protocol_store(&project, &user);
+        store
+            .resolve(model_ref)
+            .await
+            .unwrap()
+            .map(|(protocol, _)| protocol.as_str().to_owned())
+    })
+}
+
+#[test]
+fn config_model_protocol_override_steps_and_picks_inline() {
+    let fixture = Fixture::new("config-model-protocol-inline");
+    fixture.configured_mock();
+    seed_model_protocol(&fixture, "mock/m1", lh_core::WireProtocol::ChatCompletions);
+    let mut pty = fixture.spawn_sized(120, 35);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "\u{25cf} active").is_some_and(|(x, _)| x > 24),
+        "enter the models body",
+    );
+    pty.write("\x1b[F").unwrap();
+    pty.write("\x1b[A").unwrap();
+    let row = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2039} chat-completions \u{25be} \u{203a}"),
+        "override row renders inline chevron cues",
+    );
+    assert!(
+        row.contains("mock/m1"),
+        "the seeded override row is visible: {row:?}"
+    );
+
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2039} responses \u{25be} \u{203a}"),
+        "right arrow steps the override inline",
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        if read_model_protocol(&fixture, "mock/m1").as_deref() == Some("responses") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "stepping writes responses to the protocol store, got {:?}",
+            read_model_protocol(&fixture, "mock/m1")
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    pty.write("\r").unwrap();
+    let dropdown = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2713} responses") && screen.contains("gemini"),
+        "enter opens the inline dropdown with every wire protocol",
+    );
+    assert!(
+        dropdown.contains("auto") && dropdown.contains("messages"),
+        "inline dropdown lists auto plus every explicit protocol: {dropdown:?}"
+    );
+    pty.write("\x1b[B\x1b[B\r").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        if read_model_protocol(&fixture, "mock/m1").as_deref() == Some("gemini") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "dropdown selection writes gemini to the protocol store, got {:?}",
+            read_model_protocol(&fixture, "mock/m1")
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    for _ in 0..4 {
+        pty.write("\x1b[D").unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        if read_model_protocol(&fixture, "mock/m1").is_none() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "stepping down to auto clears the override, got {:?}",
+            read_model_protocol(&fixture, "mock/m1")
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    pty.read_for(Duration::from_millis(300));
+    let settled = pty.screen_text();
+    assert!(
+        !settled.contains("\u{2039} gemini \u{25be}"),
+        "the cleared override row no longer shows a stepped value: {settled:?}"
+    );
+}
+
 #[test]
 fn config_split_rail_focus_preview_and_home_end_navigation() {
     let fixture = Fixture::new("config-split-rail-navigation");
