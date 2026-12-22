@@ -3789,7 +3789,7 @@ fn config_split_rail_focus_preview_and_home_end_navigation() {
     pty.write("/config\r").unwrap();
     let opened = wait_for(&mut pty, "Model + effort cascade");
     assert!(
-        opened.contains("Permission mode, saved grants, trust") == false,
+        !opened.contains("Permission mode, saved grants, trust"),
         "initial rail preview stays on the models page: {opened:?}"
     );
 
