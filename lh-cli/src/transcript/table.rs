@@ -7,11 +7,14 @@ use crate::{
     theme::Theme,
     ui::{
         glyphs::HAIRLINE,
-        text::{char_display_width, display_width, spans_display_width, wrap_spans},
+        text::{display_width, spans_display_width, wrap_spans},
     },
 };
 
-use super::{markdown::render_inline_line, rendered_line::RenderedLine};
+use super::{
+    markdown::render_inline_line,
+    rendered_line::{RenderedLine, extend_source_map},
+};
 
 pub(super) fn is_table_row(line: &str) -> bool {
     let trimmed = line.trim();
@@ -261,20 +264,7 @@ pub(super) fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<Re
                 let used = spans_display_width(cell_spans);
                 for cell_span in cell_spans {
                     let base = source.len();
-                    for (byte_rel, ch) in cell_span.content.char_indices() {
-                        let byte = base + byte_rel;
-                        let byte_end = byte + ch.len_utf8();
-                        let width = char_display_width(ch);
-                        if width == 0 {
-                            if let Some(last) = col_map.last_mut() {
-                                last.1 = byte_end;
-                            }
-                            continue;
-                        }
-                        for _ in 0..width {
-                            col_map.push((byte, byte_end));
-                        }
-                    }
+                    extend_source_map(&mut col_map, cell_span.content.as_ref(), base);
                     source.push_str(cell_span.content.as_ref());
                 }
                 spans.extend(cell_spans.iter().cloned());

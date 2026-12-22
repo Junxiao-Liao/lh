@@ -1,5 +1,7 @@
+use unicode_segmentation::UnicodeSegmentation;
+
 use super::rendered_line::RenderedLine;
-use crate::ui::text::char_display_width;
+use crate::ui::text::grapheme_display_width;
 
 pub fn trim_copied_edges(text: &str) -> String {
     text.trim().to_owned()
@@ -9,11 +11,7 @@ pub fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(usize, 
     if column < rendered.gutter_cols {
         return None;
     }
-    let text = visible_text(rendered);
-    if text.is_empty() {
-        return None;
-    }
-    let cells = visible_cells(&text);
+    let cells = visible_cells(rendered);
     let index = cells
         .iter()
         .position(|(start, end, _)| column >= *start && column < *end)
@@ -45,24 +43,19 @@ pub fn line_selection(rendered: &RenderedLine) -> Option<(usize, usize)> {
     (width > 0).then_some((0, width))
 }
 
-fn visible_text(rendered: &RenderedLine) -> String {
-    rendered
-        .line
-        .spans
-        .iter()
-        .map(|span| span.content.as_ref())
-        .collect()
-}
-
-fn visible_cells(text: &str) -> Vec<(usize, usize, char)> {
-    let mut column = 0usize;
+fn visible_cells(rendered: &RenderedLine) -> Vec<(usize, usize, char)> {
+    let mut column = 0;
     let mut cells = Vec::new();
-    for ch in text.chars() {
-        let width = char_display_width(ch);
-        if width > 0 {
-            cells.push((column, column + width, ch));
+    for span in &rendered.line.spans {
+        for grapheme in span.content.graphemes(true) {
+            let width = grapheme_display_width(grapheme);
+            if width > 0
+                && let Some(ch) = grapheme.chars().next()
+            {
+                cells.push((column, column + width, ch));
+            }
+            column += width;
         }
-        column += width;
     }
     cells
 }

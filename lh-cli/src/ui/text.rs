@@ -1,5 +1,6 @@
 use ratatui::{style::Style, text::Span};
-use unicode_width::UnicodeWidthChar;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::glyphs::ELLIPSIS;
 
@@ -11,8 +12,18 @@ pub fn char_display_width(character: char) -> usize {
     }
 }
 
+pub fn grapheme_display_width(grapheme: &str) -> usize {
+    if grapheme == "\t" {
+        4
+    } else if grapheme.contains(char::is_control) {
+        0
+    } else {
+        UnicodeWidthStr::width(grapheme)
+    }
+}
+
 pub fn display_width(text: &str) -> usize {
-    text.chars().map(char_display_width).sum()
+    text.graphemes(true).map(grapheme_display_width).sum()
 }
 
 pub fn spans_display_width(spans: &[Span<'_>]) -> usize {
@@ -34,62 +45,69 @@ pub fn wrap_spans(spans: &[Span<'static>], width: usize) -> Vec<Vec<Span<'static
     }
 
     let mut lines: Vec<Vec<Span<'static>>> = Vec::new();
-    let mut current: Vec<(char, Style)> = Vec::new();
+    let mut current: Vec<(&str, Style)> = Vec::new();
     let mut current_width = 0usize;
     let mut last_space: Option<usize> = None;
 
     for span in spans {
-        for raw_char in span.content.chars() {
-            if raw_char == '\n' {
-                lines.push(collect_styled_chars(&current));
+        for raw_grapheme in span.content.graphemes(true) {
+            if matches!(raw_grapheme, "\n" | "\r\n") {
+                lines.push(collect_styled_graphemes(&current));
                 current.clear();
                 current_width = 0;
                 last_space = None;
                 continue;
             }
-            let repeat_count = if raw_char == '\t' { 4 } else { 1 };
-            let character = if raw_char == '\t' { ' ' } else { raw_char };
-            let char_w = char_display_width(character);
+            let repeat_count = if raw_grapheme == "\t" { 4 } else { 1 };
+            let grapheme = if raw_grapheme == "\t" {
+                " "
+            } else {
+                raw_grapheme
+            };
+            let char_w = grapheme_display_width(grapheme);
             for _ in 0..repeat_count {
                 if current_width + char_w > width && !current.is_empty() {
                     if let Some(space) = last_space {
-                        lines.push(collect_styled_chars(&current[..space]));
+                        lines.push(collect_styled_graphemes(&current[..space]));
                         let remainder = current[space + 1..].to_vec();
                         current = remainder;
-                        current_width = current.iter().map(|(ch, _)| char_display_width(*ch)).sum();
-                        last_space = current.iter().rposition(|(ch, _)| *ch == ' ');
+                        current_width = current
+                            .iter()
+                            .map(|(grapheme, _)| grapheme_display_width(grapheme))
+                            .sum();
+                        last_space = current.iter().rposition(|(grapheme, _)| *grapheme == " ");
                         while current_width + char_w > width && !current.is_empty() {
-                            lines.push(collect_styled_chars(&current));
+                            lines.push(collect_styled_graphemes(&current));
                             current.clear();
                             current_width = 0;
                             last_space = None;
                         }
                     } else {
-                        lines.push(collect_styled_chars(&current));
+                        lines.push(collect_styled_graphemes(&current));
                         current.clear();
                         current_width = 0;
                         last_space = None;
                     }
                 }
-                if character == ' ' {
+                if grapheme == " " {
                     last_space = Some(current.len());
                 }
-                current.push((character, span.style));
+                current.push((grapheme, span.style));
                 current_width += char_w;
             }
         }
     }
-    lines.push(collect_styled_chars(&current));
+    lines.push(collect_styled_graphemes(&current));
     lines
 }
 
-fn collect_styled_chars(chars: &[(char, Style)]) -> Vec<Span<'static>> {
+fn collect_styled_graphemes(parts: &[(&str, Style)]) -> Vec<Span<'static>> {
     let mut spans = Vec::new();
     let mut active_style: Option<Style> = None;
     let mut buffer = String::new();
-    for &(ch, style) in chars {
+    for &(grapheme, style) in parts {
         if active_style == Some(style) {
-            buffer.push(ch);
+            buffer.push_str(grapheme);
         } else {
             if let Some(prev_style) = active_style
                 && !buffer.is_empty()
@@ -97,7 +115,7 @@ fn collect_styled_chars(chars: &[(char, Style)]) -> Vec<Span<'static>> {
                 spans.push(Span::styled(std::mem::take(&mut buffer), prev_style));
             }
             active_style = Some(style);
-            buffer.push(ch);
+            buffer.push_str(grapheme);
         }
     }
     if let Some(style) = active_style
@@ -121,12 +139,12 @@ pub fn truncate_ellipsis(text: &str, max_width: usize) -> String {
     let mut out = String::new();
     let mut used = 0usize;
     let limit = max_width - display_width(ELLIPSIS);
-    for ch in text.chars() {
-        let cw = char_display_width(ch);
+    for grapheme in text.graphemes(true) {
+        let cw = grapheme_display_width(grapheme);
         if used + cw > limit {
             break;
         }
-        out.push(ch);
+        out.push_str(grapheme);
         used += cw;
     }
     out.push_str(ELLIPSIS);
@@ -154,13 +172,13 @@ pub fn truncate_spans_ellipsis(spans: Vec<Span<'static>>, max_width: usize) -> V
     for span in spans {
         let mut text = String::new();
         let mut clipped = false;
-        for character in span.content.chars() {
-            let character_width = char_display_width(character);
+        for grapheme in span.content.graphemes(true) {
+            let character_width = grapheme_display_width(grapheme);
             if used + character_width > limit {
                 clipped = true;
                 break;
             }
-            text.push(character);
+            text.push_str(grapheme);
             used += character_width;
         }
         if !text.is_empty() {
@@ -191,15 +209,15 @@ pub fn wrap_with_joins(text: &str, width: usize) -> Vec<(String, Option<&'static
     let mut current_width = 0usize;
     let mut last_space: Option<usize> = None;
     let mut pending_join: Option<&'static str> = None;
-    for character in text.chars() {
-        if character == '\n' {
+    for grapheme in text.graphemes(true) {
+        if matches!(grapheme, "\n" | "\r\n") {
             lines.push((std::mem::take(&mut current), pending_join));
             current_width = 0;
             last_space = None;
             pending_join = None;
             continue;
         }
-        let char_w = char_display_width(character);
+        let char_w = grapheme_display_width(grapheme);
         if current_width + char_w > width && !current.is_empty() {
             if let Some(space) = last_space {
                 let remainder = current[space + 1..].to_owned();
@@ -222,10 +240,10 @@ pub fn wrap_with_joins(text: &str, width: usize) -> Vec<(String, Option<&'static
                 last_space = None;
             }
         }
-        if character == ' ' {
+        if grapheme == " " {
             last_space = Some(current.len());
         }
-        current.push(character);
+        current.push_str(grapheme);
         current_width += char_w;
     }
     lines.push((current, pending_join));

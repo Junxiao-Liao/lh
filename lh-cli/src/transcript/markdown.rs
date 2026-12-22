@@ -3,15 +3,20 @@ use ratatui::{
     text::{Line, Span},
 };
 
+use unicode_segmentation::UnicodeSegmentation;
+
 use crate::{
     theme::Theme,
-    ui::glyphs::{CONTENT_GUTTER, HAIRLINE},
+    ui::{
+        glyphs::{CONTENT_GUTTER, HAIRLINE},
+        text::grapheme_display_width,
+    },
 };
 
 pub use crate::ui::text::{char_display_width, display_width, wrap_line, wrap_with_joins};
 
 use super::{
-    rendered_line::RenderedLine,
+    rendered_line::{RenderedLine, extend_source_map},
     table::{is_table_row, is_table_start, render_table},
 };
 
@@ -403,24 +408,11 @@ pub(super) fn render_inline_line(
             );
             let url_source_start = source_offset + url_start;
             let mut url_text = String::from(" (");
-            url_text.push_str(url);
+            url_text.push_str(&url.replace('\t', "    "));
             url_text.push(')');
             col_map.push((url_source_start, url_source_start));
             col_map.push((url_source_start, url_source_start));
-            for (byte_rel, url_ch) in url.char_indices() {
-                let byte = url_source_start + byte_rel;
-                let byte_end = byte + url_ch.len_utf8();
-                let width = char_display_width(url_ch);
-                if width == 0 {
-                    if let Some(last) = col_map.last_mut() {
-                        last.1 = byte_end;
-                    }
-                    continue;
-                }
-                for _ in 0..width {
-                    col_map.push((byte, byte_end));
-                }
-            }
+            extend_source_map(&mut col_map, url, url_source_start);
             let url_end = url_source_start + url.len();
             col_map.push((url_end, url_end));
             spans.push(Span::styled(
@@ -451,27 +443,19 @@ fn uppercase_rendered_line(rendered: &mut RenderedLine) {
     let mut new_spans = Vec::with_capacity(rendered.line.spans.len());
     for span in &rendered.line.spans {
         let mut upper = String::new();
-        for ch in span.content.chars() {
-            let width = char_display_width(ch);
-            let range = if width == 0 {
-                (0, 0)
-            } else {
-                let value = rendered
+        for grapheme in span.content.graphemes(true) {
+            let width = grapheme_display_width(grapheme);
+            let uppercase = grapheme.to_uppercase();
+            if width > 0 {
+                let range = rendered
                     .col_to_source_range
                     .get(cursor)
                     .copied()
                     .unwrap_or((0, 0));
+                new_map.extend(std::iter::repeat_n(range, display_width(&uppercase)));
                 cursor += width;
-                value
-            };
-            for up in ch.to_uppercase() {
-                if width > 0 {
-                    for _ in 0..char_display_width(up) {
-                        new_map.push(range);
-                    }
-                }
-                upper.push(up);
             }
+            upper.push_str(&uppercase);
         }
         new_spans.push(Span::styled(upper, span.style));
     }
@@ -499,19 +483,6 @@ fn push_mapped_span(
         return;
     }
     let expanded = content.replace('\t', "    ");
-    for (byte_rel, ch) in content.char_indices() {
-        let byte = source_start + byte_rel;
-        let byte_end = byte + ch.len_utf8();
-        let width = char_display_width(ch);
-        if width == 0 {
-            if let Some(last) = col_map.last_mut() {
-                last.1 = byte_end;
-            }
-            continue;
-        }
-        for _ in 0..width {
-            col_map.push((byte, byte_end));
-        }
-    }
+    extend_source_map(col_map, content, source_start);
     spans.push(Span::styled(expanded, style));
 }

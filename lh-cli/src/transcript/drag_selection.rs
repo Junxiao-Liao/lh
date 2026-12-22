@@ -3,8 +3,10 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::{markdown::char_display_width, rendered_line::RenderedLine};
-use crate::theme::Theme;
+use unicode_segmentation::UnicodeSegmentation;
+
+use super::rendered_line::RenderedLine;
+use crate::{theme::Theme, ui::text::grapheme_display_width};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DragSelection {
@@ -127,8 +129,8 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize, theme: &Theme) -
     for span in &line.spans {
         let mut normal_buf = String::new();
         let mut selected_buf = String::new();
-        for ch in span.content.chars() {
-            let cw = char_display_width(ch);
+        for grapheme in span.content.graphemes(true) {
+            let cw = grapheme_display_width(grapheme);
             let inside = if cw == 0 {
                 previous_inside
             } else {
@@ -138,7 +140,7 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize, theme: &Theme) -
                 if !normal_buf.is_empty() {
                     out_spans.push(Span::styled(std::mem::take(&mut normal_buf), span.style));
                 }
-                selected_buf.push(ch);
+                selected_buf.push_str(grapheme);
             } else {
                 if !selected_buf.is_empty() {
                     out_spans.push(Span::styled(
@@ -146,7 +148,7 @@ fn highlight_line(line: &Line<'static>, from: usize, to: usize, theme: &Theme) -
                         selected_style,
                     ));
                 }
-                normal_buf.push(ch);
+                normal_buf.push_str(grapheme);
             }
             previous_inside = inside;
             col += cw;

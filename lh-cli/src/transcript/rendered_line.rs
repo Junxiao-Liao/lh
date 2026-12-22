@@ -1,6 +1,7 @@
 use ratatui::text::Line;
+use unicode_segmentation::UnicodeSegmentation;
 
-use crate::ui::text::char_display_width;
+use crate::ui::text::{grapheme_display_width, spans_display_width};
 
 #[derive(Clone, Debug)]
 pub struct RenderedLine {
@@ -55,12 +56,7 @@ impl RenderedLine {
     }
 
     pub fn visible_width(&self) -> usize {
-        self.line
-            .spans
-            .iter()
-            .flat_map(|span| span.content.chars())
-            .map(char_display_width)
-            .sum()
+        spans_display_width(&self.line.spans)
     }
 
     pub fn slice_source(&self, start_col: usize, end_col: usize) -> &str {
@@ -107,21 +103,25 @@ impl RenderedLine {
 }
 
 fn build_linear_map(source: &str, gutter_cols: usize) -> Vec<(usize, usize)> {
-    let mut map = vec![(0usize, 0usize); gutter_cols];
-    let mut last_content: Option<usize> = None;
-    for (byte_index, ch) in source.char_indices() {
-        let width = char_display_width(ch);
-        let byte_end = byte_index + ch.len_utf8();
-        if width == 0 {
-            if let Some(index) = last_content {
-                map[index].1 = byte_end;
-            }
-            continue;
-        }
-        for _ in 0..width {
-            map.push((byte_index, byte_end));
-        }
-        last_content = Some(map.len() - 1);
-    }
+    let mut map = vec![(0, 0); gutter_cols];
+    extend_source_map(&mut map, source, 0);
     map
+}
+
+pub(super) fn extend_source_map(map: &mut Vec<(usize, usize)>, text: &str, source_offset: usize) {
+    let mut last_width = 0;
+    for (offset, grapheme) in text.grapheme_indices(true) {
+        let start = source_offset + offset;
+        let end = start + grapheme.len();
+        let width = grapheme_display_width(grapheme);
+        if width == 0 {
+            let start_index = map.len() - last_width;
+            for (_, end_byte) in &mut map[start_index..] {
+                *end_byte = end;
+            }
+        } else {
+            map.extend(std::iter::repeat_n((start, end), width));
+            last_width = width;
+        }
+    }
 }

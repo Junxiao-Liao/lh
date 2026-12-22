@@ -582,16 +582,18 @@ fn markdown_zero_width_tab_link_and_gutter_selection_copy_exact_boundaries() {
         "- cafe\u{301} COMBINING_TARGET\n",
         "- `a\tb` TAB_TARGET\n",
         "- [label](https://example.com) LINK_TARGET\n",
+        "\n### straße HEADING_TARGET\n",
     );
     let (_fixture, _server, mut pty) =
         spawn_reply_session("markdown-copy-boundaries", reply, 120, 34);
-    wait_for(&mut pty, "LINK_TARGET");
+    wait_for(&mut pty, "HEADING_TARGET");
     for target in [
         "GUTTER_TARGET",
         "EMOJI_TARGET",
         "COMBINING_TARGET",
         "TAB_TARGET",
         "LINK_TARGET",
+        "HEADING_TARGET",
     ] {
         let copied = copy_visible_target(&mut pty, target);
         assert_eq!(
@@ -599,6 +601,8 @@ fn markdown_zero_width_tab_link_and_gutter_selection_copy_exact_boundaries() {
             "selection after markdown gutters, zero-width characters, tabs, and links copies exact boundaries"
         );
     }
+    assert_eq!(copy_visible_target(&mut pty, "a    b"), "a\tb");
+    assert_eq!(copy_visible_target(&mut pty, "STRASSE"), "straße");
 }
 
 #[test]
