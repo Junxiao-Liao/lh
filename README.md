@@ -10,6 +10,11 @@
 - **[ACP](https://agentclientprotocol.com/) server mode**: serve Agent Client Protocol (v1 and v2) over stdio via `lh acp` so editors and multi-harness clients can drive `lh`
 - **Built in [Rust](https://www.rust-lang.org/)**: [Ratatui](https://ratatui.rs/) TUI + [Turso](https://turso.tech/) embedded SQLite ([Toasty](https://github.com/tokio-rs/toasty)) with branching history (`/tree`), built-in subagents (`/subtask`), Lua dynamic workflows (`/dynamic-workflow`), and deep research (`/deep-research`)
 
+## Architecture conventions
+
+- User-facing UI, CLI, and error text lives in domain-split `locales/en/<domain>.en.toml` files behind per-module string-key constants rather than inline Rust copy.
+- Model-facing prompts and tool descriptions live in readable embedded files under `lh-core/prompts/` (`*.md` and `tools/*.toml`), keeping prompt prose reviewable and cache-stable.
+
 ## Install
 
 POSIX:
@@ -57,6 +62,8 @@ lh uninstall
 | `/skills` | Browse project, user, and built-in skills and prefill an invocation with Enter |
 | `/<skill-name> [args]` | Invoke a skill directly from the composer or over ACP, appending arguments to the expanded prompt (`Tab` prefills) |
 | `/help` | Show the read-only command and keybinding reference |
+
+There is no `/setup` command: an unconfigured interactive launch opens onboarding automatically, and later changes belong in `/config`, `/login`, `/model`, and `/effort`.
 
 In the composer, `@` searches hidden and gitignored workspace files as well as ordinary files, then inserts a literal `@path` citation without expanding file contents.
 
