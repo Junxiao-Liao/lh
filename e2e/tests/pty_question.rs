@@ -833,9 +833,9 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     pty.write("\t").unwrap();
     wait_for(&mut pty, "Your Answer");
     pty.write("Release notes\r").unwrap();
-    let three_selected = wait_for(&mut pty, "3 selected");
+    let three_selected = wait_for(&mut pty, "Other: Release notes");
     assert!(
-        three_selected.contains("Other: Release notes"),
+        three_selected.contains("3 selected"),
         "custom other item joins multi-select choices: {three_selected:?}"
     );
 
