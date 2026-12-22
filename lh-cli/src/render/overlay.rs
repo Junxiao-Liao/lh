@@ -93,6 +93,13 @@ fn render_numbered_choices(
     (lines, hits)
 }
 
+fn key_hints(pairs: &[(String, String)]) -> Vec<KeyHint<'_>> {
+    pairs
+        .iter()
+        .map(|(key, label)| KeyHint { key, label })
+        .collect()
+}
+
 fn register_scroll_metrics(
     hit_map: &mut HitMap,
     body_area: Rect,
@@ -142,7 +149,7 @@ fn trust_body(summary: &str, width: usize, theme: &Theme) -> Vec<Line<'static>> 
         .map(|line| Line::styled(line, Style::default().fg(theme.warning)))
         .collect();
     let mut lines = crate::ui::box_lines(
-        Some("Extension Summary"),
+        Some(t!("trust.summary_title").as_ref()),
         None,
         summary_lines,
         width,
@@ -152,7 +159,7 @@ fn trust_body(summary: &str, width: usize, theme: &Theme) -> Vec<Line<'static>> 
     );
     lines.push(Line::default());
     lines.extend(crate::ui::box_lines(
-        Some("Security Notice"),
+        Some(t!("trust.notice_title").as_ref()),
         None,
         notice_lines,
         width,
@@ -229,7 +236,7 @@ pub fn draw_dock(
             let in_grace = crate::ui::is_approval_in_grace(*opened_at_ms, now);
             let mut title_left = vec![
                 Span::styled(
-                    "approval",
+                    t!("approval.dock_title").to_string(),
                     Style::default()
                         .fg(state.theme.warning)
                         .add_modifier(Modifier::BOLD),
@@ -244,13 +251,17 @@ pub fn draw_dock(
             ];
             if !state.pending_approvals.is_empty() {
                 title_left.push(Span::styled(
-                    format!(" · 1 of {}", state.pending_approvals.len() + 1),
+                    t!(
+                        "approval.pending_of",
+                        count = state.pending_approvals.len() + 1
+                    )
+                    .to_string(),
                     Style::default().fg(state.theme.text_muted),
                 ));
             }
             if in_grace {
                 title_left.push(Span::styled(
-                    " · review…",
+                    t!("approval.review_suffix").to_string(),
                     Style::default().fg(state.theme.text_faint),
                 ));
             }
@@ -313,7 +324,7 @@ pub fn draw_dock(
         } => {
             let title_left = vec![
                 Span::styled(
-                    "trust",
+                    t!("trust.title").to_string(),
                     Style::default()
                         .fg(state.theme.warning)
                         .add_modifier(Modifier::BOLD),
@@ -330,29 +341,34 @@ pub fn draw_dock(
             let (pinned, hits) = trust_pinned(selection, width, &state.theme);
             let scrollable =
                 lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
+            let scroll_label = t!("trust.hint_scroll").to_string();
+            let choose_label = t!("trust.hint_choose").to_string();
+            let quick_label = t!("trust.hint_quick").to_string();
+            let confirm_label = t!("trust.hint_confirm").to_string();
+            let deny_label = t!("trust.hint_deny").to_string();
             let mut hints = Vec::new();
             if scrollable {
                 hints.push(KeyHint {
                     key: "pgup/pgdn",
-                    label: "scroll",
+                    label: &scroll_label,
                 });
             }
             hints.extend([
                 KeyHint {
                     key: "←→/↑↓",
-                    label: "choose",
+                    label: &choose_label,
                 },
                 KeyHint {
                     key: "1-2",
-                    label: "quick",
+                    label: &quick_label,
                 },
                 KeyHint {
                     key: "enter",
-                    label: "confirm",
+                    label: &confirm_label,
                 },
                 KeyHint {
                     key: "esc",
-                    label: "deny",
+                    label: &deny_label,
                 },
             ]);
             let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
@@ -551,14 +567,15 @@ pub fn draw_screen(
             } else {
                 probe
             };
-            let hints = help::action_hints();
+            let hint_pairs = help::action_hints();
+            let hints = key_hints(&hint_pairs);
             let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
             let bottom = action_bar.line.clone();
             let metrics = render_screen_with_metrics_drag_hits(
                 frame,
                 area,
                 ScreenFrame {
-                    breadcrumbs: &["keys & commands"],
+                    breadcrumbs: &[t!("help.breadcrumb").as_ref()],
                     right_chips: Vec::new(),
                     body: rendered.lines,
                     callout: None,
@@ -641,14 +658,15 @@ pub fn draw_screen(
             } else {
                 probe
             };
-            let hints = crate::context::action_hints();
+            let hint_pairs = crate::context::action_hints();
+            let hints = key_hints(&hint_pairs);
             let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
             let bottom = action_bar.line.clone();
             let metrics = render_screen_with_metrics_drag_hits(
                 frame,
                 area,
                 ScreenFrame {
-                    breadcrumbs: &["context"],
+                    breadcrumbs: &[t!("context.breadcrumb").as_ref()],
                     right_chips: Vec::new(),
                     body: lines,
                     callout: None,
@@ -670,14 +688,16 @@ pub fn draw_screen(
             } else {
                 probe
             };
+            let scroll_label = t!("tasks.hint_scroll").to_string();
+            let close_label = t!("tasks.hint_close").to_string();
             let hints = [
                 KeyHint {
                     key: "↑↓",
-                    label: "scroll",
+                    label: &scroll_label,
                 },
                 KeyHint {
                     key: "esc",
-                    label: "close",
+                    label: &close_label,
                 },
             ];
             let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
@@ -686,7 +706,10 @@ pub fn draw_screen(
                 frame,
                 area,
                 ScreenFrame {
-                    breadcrumbs: &["task", task.summary.task_id.as_str()],
+                    breadcrumbs: &[
+                        t!("tasks.breadcrumb").as_ref(),
+                        task.summary.task_id.as_str(),
+                    ],
                     right_chips: Vec::new(),
                     body: lines,
                     callout: None,

@@ -7,19 +7,13 @@ use rust_i18n::t;
 use crate::{
     commands,
     theme::Theme,
-    ui::{KeyHint, PanelTone, box_lines, truncate_ellipsis},
+    ui::{PanelTone, box_lines, truncate_ellipsis},
 };
 
-pub fn action_hints() -> Vec<KeyHint<'static>> {
+pub fn action_hints() -> Vec<(String, String)> {
     vec![
-        KeyHint {
-            key: "↑↓",
-            label: "scroll",
-        },
-        KeyHint {
-            key: "esc",
-            label: "close",
-        },
+        ("↑↓".to_owned(), t!("help.hint_scroll").to_string()),
+        ("esc".to_owned(), t!("help.hint_close").to_string()),
     ]
 }
 

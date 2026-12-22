@@ -221,11 +221,11 @@ pub fn footer_lines(
         format!(" {} ", t!(HEADER, count = len))
     };
     let cue = if !footer.focused && len > 0 && width >= 10 {
-        " ↓ tasks"
+        t!("tasks.cue").to_string()
     } else {
-        ""
+        String::new()
     };
-    let cue_width = UnicodeWidthStr::width(cue);
+    let cue_width = UnicodeWidthStr::width(cue.as_str());
     let title_width = UnicodeWidthStr::width(title.as_str());
     let title_budget = width.saturating_sub(cue_width + 2).max(1);
     let header_border = if footer.focused {
@@ -261,14 +261,16 @@ pub fn footer_lines(
         row.0 += 1;
     }
     if footer.focused {
+        let expand_label = t!("tasks.hint_expand").to_string();
+        let return_label = t!("tasks.hint_return").to_string();
         let hints = [
             KeyHint {
                 key: "enter",
-                label: "expand",
+                label: &expand_label,
             },
             KeyHint {
                 key: "esc",
-                label: "return",
+                label: &return_label,
             },
         ];
         let action_bar = render_action_bar_with_hits(&hints, width, theme);
@@ -339,7 +341,7 @@ pub fn output_lines(
     if let Some(exit_code) = summary.exit_code {
         details.push(Span::raw("  "));
         details.push(Span::styled(
-            format!("exit {exit_code}"),
+            t!("tasks.exit_code", code = exit_code).to_string(),
             Style::default().fg(theme.text_muted),
         ));
     }
