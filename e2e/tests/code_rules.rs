@@ -11,7 +11,7 @@ fn workspace_root() -> PathBuf {
 fn workspace_rust_files() -> Vec<PathBuf> {
     let root = workspace_root();
     let mut files = Vec::new();
-    for member in ["lh-core", "lh-cli"] {
+    for member in ["lh-core", "lh-cli", "e2e"] {
         collect_rust_files(&root.join(member), &mut files);
     }
     files.sort();
@@ -315,7 +315,7 @@ fn workspace_contains_no_unit_tests_or_non_e2e_targets() {
     let root = workspace_root();
     let mut violations = Vec::new();
 
-    for member in ["lh-core", "lh-cli"] {
+    for member in ["lh-core", "lh-cli", "e2e"] {
         let mut src_files = Vec::new();
         collect_rust_files(&root.join(member).join("src"), &mut src_files);
         src_files.sort();
@@ -330,46 +330,41 @@ fn workspace_contains_no_unit_tests_or_non_e2e_targets() {
         }
     }
 
-    let core_tests_dir = root.join("lh-core").join("tests");
-    if core_tests_dir.is_dir() {
-        for entry in fs::read_dir(&core_tests_dir).expect("readable lh-core/tests") {
-            let path = entry.expect("readable entry").path();
-            let is_allowed = path.is_file()
-                && path
-                    .file_name()
-                    .is_some_and(|name| name == "no_comments.rs");
-            if !is_allowed {
-                violations.push(format!(
-                    "{}: non-E2E test target forbidden in lh-core/tests",
-                    path.display()
-                ));
-            }
+    for member in ["lh-core", "lh-cli"] {
+        let tests_dir = root.join(member).join("tests");
+        if tests_dir.exists() {
+            violations.push(format!(
+                "{}: test targets must live under e2e/tests",
+                tests_dir.display()
+            ));
         }
     }
 
-    let cli_tests_dir = root.join("lh-cli").join("tests");
-    if cli_tests_dir.is_dir() {
-        for entry in fs::read_dir(&cli_tests_dir).expect("readable lh-cli/tests") {
-            let path = entry.expect("readable entry").path();
-            if path.is_dir() {
-                if path.file_name().is_some_and(|name| name == "common") {
-                    continue;
-                }
-                violations.push(format!(
-                    "{}: unexpected directory under lh-cli/tests",
-                    path.display()
-                ));
-                continue;
-            }
-            if path.extension().is_some_and(|ext| ext == "rs") {
-                let text = fs::read_to_string(&path).expect("readable E2E test file");
-                if !text.contains("CARGO_BIN_EXE_lh") {
-                    violations.push(format!(
-                        "{}: lh-cli/tests target must drive the compiled lh binary end-to-end (CARGO_BIN_EXE_lh)",
-                        path.display()
-                    ));
-                }
-            }
+    let e2e_tests_dir = root.join("e2e").join("tests");
+    for entry in fs::read_dir(&e2e_tests_dir).expect("readable e2e/tests") {
+        let path = entry.expect("readable entry").path();
+        if path.is_dir() || path.extension().is_none_or(|ext| ext != "rs") {
+            violations.push(format!(
+                "{}: unexpected non-Rust test entry under e2e/tests",
+                path.display()
+            ));
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("readable E2E test file");
+        if !text.contains("#[test]") && !text.contains("#[tokio::test]") {
+            violations.push(format!(
+                "{}: e2e/tests file contains no test target",
+                path.display()
+            ));
+        }
+        if path.file_name().is_none_or(|name| name != "code_rules.rs")
+            && !text.contains("lh_e2e::lh_bin()")
+            && !text.contains("binary()")
+        {
+            violations.push(format!(
+                "{}: E2E test target must drive the compiled lh binary",
+                path.display()
+            ));
         }
     }
 
@@ -451,7 +446,7 @@ fn find_in_body_cfg_attributes(text: &str) -> Vec<usize> {
 fn workspace_contains_no_in_body_cfg_attributes() {
     let root = workspace_root();
     let mut violations = Vec::new();
-    for member in ["lh-core", "lh-cli"] {
+    for member in ["lh-core", "lh-cli", "e2e"] {
         let mut src_files = Vec::new();
         collect_rust_files(&root.join(member).join("src"), &mut src_files);
         src_files.sort();

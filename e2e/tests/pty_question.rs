@@ -1,198 +1,21 @@
-#![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-mod common;
-
 use std::{
-    collections::VecDeque,
-    io::{Read, Write},
-    net::TcpListener,
     path::PathBuf,
     process::Command,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
-    thread,
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use common::pty::Pty;
+use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
+use lh_e2e::pty::Pty;
 use serde_json::{Value, json};
 use unicode_width::UnicodeWidthStr;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 fn binary() -> &'static str {
-    env!("CARGO_BIN_EXE_lh")
-}
-
-#[derive(Clone)]
-enum MockTurnReply {
-    Text(String),
-    ToolCall {
-        call_id: String,
-        name: String,
-        args: Value,
-    },
-}
-
-struct MockLlmServer {
-    port: u16,
-    shutdown: Arc<AtomicBool>,
-    requests: Arc<Mutex<Vec<Value>>>,
-    handle: Option<thread::JoinHandle<()>>,
-}
-
-impl MockLlmServer {
-    fn start(turns: Vec<MockTurnReply>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock llm");
-        let port = listener.local_addr().unwrap().port();
-        listener.set_nonblocking(true).unwrap();
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let queue = Arc::new(Mutex::new(VecDeque::from(turns)));
-        let flag = Arc::clone(&shutdown);
-        let req_log = Arc::clone(&requests);
-        let handle = thread::spawn(move || {
-            while !flag.load(Ordering::SeqCst) {
-                match listener.accept() {
-                    Ok((stream, _)) => {
-                        stream.set_nonblocking(false).unwrap();
-                        let queue = Arc::clone(&queue);
-                        let req_log = Arc::clone(&req_log);
-                        thread::spawn(move || serve_http(stream, &queue, &req_log));
-                    }
-                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(10));
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-        Self {
-            port,
-            shutdown,
-            requests,
-            handle: Some(handle),
-        }
-    }
-
-    fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    fn request_count(&self) -> usize {
-        self.requests.lock().unwrap().len()
-    }
-
-    fn recorded_requests(&self) -> Vec<Value> {
-        self.requests.lock().unwrap().clone()
-    }
-}
-
-impl Drop for MockLlmServer {
-    fn drop(&mut self) {
-        self.shutdown.store(true, Ordering::SeqCst);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-fn serve_http(
-    mut stream: std::net::TcpStream,
-    queue: &Mutex<VecDeque<MockTurnReply>>,
-    requests: &Mutex<Vec<Value>>,
-) {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 4096];
-    let mut content_length = 0usize;
-    let mut header_end = None;
-    loop {
-        match stream.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                buf.extend_from_slice(&chunk[..n]);
-                if header_end.is_none()
-                    && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
-                {
-                    header_end = Some(pos + 4);
-                    let headers = String::from_utf8_lossy(&buf[..pos]);
-                    for line in headers.lines() {
-                        if let Some((name, val)) = line.split_once(':')
-                            && name.eq_ignore_ascii_case("content-length")
-                        {
-                            content_length = val.trim().parse().unwrap_or(0);
-                        }
-                    }
-                }
-                if let Some(end) = header_end
-                    && buf.len() >= end + content_length
-                {
-                    break;
-                }
-            }
-            Err(_) => return,
-        }
-    }
-    let body_bytes = header_end
-        .map(|end| &buf[end..buf.len().min(end + content_length)])
-        .unwrap_or(&[]);
-    let body: Value = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
-    requests.lock().unwrap().push(body);
-
-    let reply = queue
-        .lock()
-        .unwrap()
-        .pop_front()
-        .unwrap_or_else(|| MockTurnReply::Text("fallback done".to_owned()));
-    match reply {
-        MockTurnReply::Text(text) => {
-            let event1 = json!({
-                "choices": [{ "delta": { "content": text }, "finish_reason": Value::Null }]
-            });
-            let event2 = json!({
-                "choices": [{ "delta": {}, "finish_reason": "stop" }],
-                "usage": { "prompt_tokens": 12, "completion_tokens": 5 }
-            });
-            let sse = format!("data: {event1}\n\ndata: {event2}\n\ndata: [DONE]\n\n");
-            write_http(&mut stream, "text/event-stream", &sse);
-        }
-        MockTurnReply::ToolCall {
-            call_id,
-            name,
-            args,
-        } => {
-            let event1 = json!({
-                "choices": [{
-                    "delta": {
-                        "tool_calls": [{
-                            "index": 0,
-                            "id": call_id,
-                            "function": {
-                                "name": name,
-                                "arguments": args.to_string(),
-                            }
-                        }]
-                    },
-                    "finish_reason": "tool_calls"
-                }],
-                "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
-            });
-            let sse = format!("data: {event1}\n\ndata: [DONE]\n\n");
-            write_http(&mut stream, "text/event-stream", &sse);
-        }
-    }
-}
-
-fn write_http(stream: &mut std::net::TcpStream, content_type: &str, body: &str) {
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(response.as_bytes());
-    let _ = stream.flush();
+    lh_e2e::lh_bin()
 }
 
 struct Fixture {
@@ -310,9 +133,12 @@ impl Drop for Fixture {
 }
 
 fn wait_for(pty: &mut Pty, needle: &str) -> String {
-    pty.read_until(needle, Duration::from_secs(6))
-        .unwrap_or_else(|error| panic!("{error}"));
-    let _ = pty.read_for(Duration::from_millis(80));
+    pty.wait_for_screen(
+        |screen| screen.contains(needle),
+        needle,
+        Duration::from_secs(6),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     pty.screen_text()
 }
 
@@ -352,7 +178,7 @@ fn tool_messages(request: &Value) -> Vec<(String, String)> {
 #[test]
 fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
     let fixture = Fixture::new("options");
-    let server = MockLlmServer::start(vec![
+    let server = MockLlmServer::start_texts(vec![
         MockTurnReply::ToolCall {
             call_id: "ask_opts_1".to_owned(),
             name: "ask".to_owned(),
@@ -379,7 +205,10 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
                         ]
             }),
         },
-        MockTurnReply::Text("Confirmed narrow scope.".to_owned()),
+        MockTurnReply::Text {
+            text: "Confirmed narrow scope.".to_owned(),
+            delay_ms: 0,
+        },
     ]);
     fixture.configure_server(&server.base_url());
 
@@ -430,7 +259,7 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
         "question dock closes after submitting answer: {final_screen:?}"
     );
 
-    let requests = server.recorded_requests();
+    let requests = server.recorded_json_requests();
     assert_eq!(
         requests.len(),
         2,
@@ -477,7 +306,7 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
 #[test]
 fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
     let fixture = Fixture::new("freeform");
-    let server = MockLlmServer::start(vec![
+    let server = MockLlmServer::start_texts(vec![
         MockTurnReply::ToolCall {
             call_id: "ask_custom_1".to_owned(),
             name: "ask".to_owned(),
@@ -509,7 +338,10 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
                         ]
             }),
         },
-        MockTurnReply::Text("All answers received.".to_owned()),
+        MockTurnReply::Text {
+            text: "All answers received.".to_owned(),
+            delay_ms: 0,
+        },
     ]);
     fixture.configure_server(&server.base_url());
 
@@ -557,7 +389,7 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
 
     wait_for(&mut pty, "All answers received.");
 
-    let requests = server.recorded_requests();
+    let requests = server.recorded_json_requests();
     assert_eq!(requests.len(), 3);
     let tools = tool_messages(&requests[2]);
     assert_eq!(tools.len(), 2);
@@ -578,7 +410,7 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
 #[test]
 fn tui_ask_supports_mouse_click_quick_digit_and_esc_cancel() {
     let fixture = Fixture::new("interactions");
-    let server = MockLlmServer::start(vec![
+    let server = MockLlmServer::start_texts(vec![
         MockTurnReply::ToolCall {
             call_id: "ask_click_1".to_owned(),
             name: "ask".to_owned(),
@@ -639,7 +471,10 @@ fn tui_ask_supports_mouse_click_quick_digit_and_esc_cancel() {
                         ]
             }),
         },
-        MockTurnReply::Text("Flow complete.".to_owned()),
+        MockTurnReply::Text {
+            text: "Flow complete.".to_owned(),
+            delay_ms: 0,
+        },
     ]);
     fixture.configure_server(&server.base_url());
 
@@ -669,7 +504,7 @@ fn tui_ask_supports_mouse_click_quick_digit_and_esc_cancel() {
 
     wait_for(&mut pty, "Flow complete.");
 
-    let requests = server.recorded_requests();
+    let requests = server.recorded_json_requests();
     assert_eq!(requests.len(), 4);
     let tools = tool_messages(&requests[3]);
     assert_eq!(tools.len(), 3);
@@ -701,7 +536,7 @@ fn tui_ask_supports_mouse_click_quick_digit_and_esc_cancel() {
 #[test]
 fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
     let fixture = Fixture::new("paste-interrupt");
-    let server = MockLlmServer::start(vec![
+    let server = MockLlmServer::start_texts(vec![
         MockTurnReply::ToolCall {
             call_id: "ask_paste_1".to_owned(),
             name: "ask".to_owned(),
@@ -733,7 +568,10 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
                         ]
             }),
         },
-        MockTurnReply::Text("Paste and interrupt handled.".to_owned()),
+        MockTurnReply::Text {
+            text: "Paste and interrupt handled.".to_owned(),
+            delay_ms: 0,
+        },
     ]);
     fixture.configure_server(&server.base_url());
 
@@ -748,7 +586,7 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
 
     wait_for(&mut pty, "Paste and interrupt handled.");
 
-    let requests = server.recorded_requests();
+    let requests = server.recorded_json_requests();
     assert_eq!(requests.len(), 3);
     let tools = tool_messages(&requests[2]);
     assert_eq!(tools.len(), 2);
@@ -769,7 +607,7 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
 #[test]
 fn tui_ask_single_select_supports_note_via_n_key() {
     let fixture = Fixture::new("single-note");
-    let server = MockLlmServer::start(vec![
+    let server = MockLlmServer::start_texts(vec![
         MockTurnReply::ToolCall {
             call_id: "ask_note_1".to_owned(),
             name: "ask".to_owned(),
@@ -790,7 +628,10 @@ fn tui_ask_single_select_supports_note_via_n_key() {
                         ]
             }),
         },
-        MockTurnReply::Text("Noted and refactoring.".to_owned()),
+        MockTurnReply::Text {
+            text: "Noted and refactoring.".to_owned(),
+            delay_ms: 0,
+        },
     ]);
     fixture.configure_server(&server.base_url());
 
@@ -831,7 +672,7 @@ fn tui_ask_single_select_supports_note_via_n_key() {
 
     wait_for(&mut pty, "Noted and refactoring.");
 
-    let requests = server.recorded_requests();
+    let requests = server.recorded_json_requests();
     assert_eq!(requests.len(), 2);
     let tools = tool_messages(&requests[1]);
     assert_eq!(tools.len(), 1);
@@ -848,7 +689,7 @@ fn tui_ask_single_select_supports_note_via_n_key() {
 #[test]
 fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     let fixture = Fixture::new("multi-select");
-    let server = MockLlmServer::start(vec![
+    let server = MockLlmServer::start_texts(vec![
         MockTurnReply::ToolCall {
             call_id: "ask_invalid_multi".to_owned(),
             name: "ask".to_owned(),
@@ -885,7 +726,10 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
                         ]
             }),
         },
-        MockTurnReply::Text("Checks scheduled.".to_owned()),
+        MockTurnReply::Text {
+            text: "Checks scheduled.".to_owned(),
+            delay_ms: 0,
+        },
     ]);
     fixture.configure_server(&server.base_url());
 
@@ -981,7 +825,7 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Checks scheduled.");
 
-    let requests = server.recorded_requests();
+    let requests = server.recorded_json_requests();
     assert_eq!(requests.len(), 3);
     let tools = tool_messages(&requests[2]);
     assert_eq!(tools.len(), 2);
@@ -1006,7 +850,7 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
 #[test]
 fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
     let fixture = Fixture::new("multi-question");
-    let server = MockLlmServer::start(vec![
+    let server = MockLlmServer::start_texts(vec![
         MockTurnReply::ToolCall {
             call_id: "ask_batch_1".to_owned(),
             name: "ask".to_owned(),
@@ -1042,7 +886,10 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
                         ]
             }),
         },
-        MockTurnReply::Text("Batch configuration saved.".to_owned()),
+        MockTurnReply::Text {
+            text: "Batch configuration saved.".to_owned(),
+            delay_ms: 0,
+        },
     ]);
     fixture.configure_server(&server.base_url());
 
@@ -1091,7 +938,7 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Batch configuration saved.");
 
-    let requests = server.recorded_requests();
+    let requests = server.recorded_json_requests();
     assert_eq!(requests.len(), 2);
     let tools = tool_messages(&requests[1]);
     assert_eq!(tools.len(), 1);

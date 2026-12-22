@@ -36,7 +36,7 @@ impl CliFixture {
     }
 
     fn run_lh(&self, args: &[&str]) -> std::process::Output {
-        Command::new(env!("CARGO_BIN_EXE_lh"))
+        Command::new(lh_e2e::lh_bin())
             .args(args)
             .current_dir(&self.root)
             .env("HOME", &self.home)

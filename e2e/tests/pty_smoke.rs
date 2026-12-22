@@ -1,11 +1,9 @@
-#![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-
-mod common;
 
 use std::{process::Command, time::Duration};
 
-use common::pty::{Pty, strip_ansi};
+use lh_e2e::mock_llm::{GatedStreamingChatServer, MockChatServer};
+use lh_e2e::pty::{Pty, strip_ansi};
 use unicode_width::UnicodeWidthStr;
 
 fn visible(text: &str) -> String {
@@ -16,7 +14,7 @@ fn visible(text: &str) -> String {
 }
 
 fn binary() -> &'static str {
-    env!("CARGO_BIN_EXE_lh")
+    lh_e2e::lh_bin()
 }
 
 struct Fixture {
@@ -253,9 +251,12 @@ impl Drop for Fixture {
 }
 
 fn wait_for(pty: &mut Pty, needle: &str) -> String {
-    pty.read_until(needle, Duration::from_secs(4))
-        .unwrap_or_else(|error| panic!("{error}"));
-    let _ = pty.read_for(Duration::from_millis(80));
+    pty.wait_for_screen(
+        |screen| screen.contains(needle),
+        needle,
+        Duration::from_secs(4),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     pty.screen_text()
 }
 
@@ -408,7 +409,12 @@ fn wait_for_session_snapshot(
 fn turn_boundaries(entries: &[lh_core::MessageEntry]) -> usize {
     entries
         .iter()
-        .filter(|entry| matches!(lh_core::decode_entry(entry), lh_core::EntryPayload::TurnBoundary))
+        .filter(|entry| {
+            matches!(
+                lh_core::decode_entry(entry),
+                lh_core::EntryPayload::TurnBoundary
+            )
+        })
         .count()
 }
 
@@ -867,16 +873,18 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
 #[test]
 fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
     let fixture = Fixture::new("setup-traversal");
-    fixture.configured_mock();
+    fixture.suppress_official_extensions();
+    fixture.install_no_auth_provider_with_model_count(1);
     let mut pty = fixture.spawn();
-    wait_for(&mut pty, "Quick Start");
-    pty.write("/setup\r").unwrap();
     let hub = wait_for(&mut pty, "Setup Checklist");
     assert!(
         hub.contains("mock (connected)"),
         "hub shows provider status: {hub:?}"
     );
-    assert!(hub.contains("mock/m1"), "hub shows model status: {hub:?}");
+    assert!(
+        !hub.contains("/setup"),
+        "automatic onboarding does not advertise a removed slash command: {hub:?}"
+    );
     assert!(
         hub.contains("Start chatting"),
         "hub shows start action: {hub:?}"
@@ -997,10 +1005,9 @@ fn setup_traverses_six_pages_with_seeded_no_auth_provider() {
 #[test]
 fn setup_extension_hub_creates_starter_lua_extension_from_form() {
     let fixture = Fixture::new("starter-form");
-    fixture.configured_mock();
+    fixture.suppress_official_extensions();
+    fixture.install_no_auth_provider_with_model_count(1);
     let mut pty = fixture.spawn();
-    wait_for(&mut pty, "ask anything");
-    pty.write("/setup\r").unwrap();
     wait_for(&mut pty, "Setup Checklist");
     for _ in 0..5 {
         pty.write("\x1b[B").unwrap();
@@ -2032,22 +2039,13 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
 
 #[test]
 fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
-    let fixture = Fixture::new("model-mouse-scroll");
-    fixture.configured_mock_with_model_count(30);
-    let mut pty = fixture.spawn();
-    let startup = wait_for_screen(
-        &mut pty,
-        |screen| screen.contains("Quick Start") || screen.contains("Setup Checklist"),
-        "workspace or setup",
-    );
-    if startup.contains("Setup Checklist") {
-        pty.write("\x1b").unwrap();
-        wait_for(&mut pty, "Quick Start");
-    }
-    pty.write("/setup\r").unwrap();
-    wait_for(&mut pty, "Setup Checklist");
-    pty.write("\x1b[B\r").unwrap();
-    let setup_model = wait_for(&mut pty, "showing 1-");
+    let setup_fixture = Fixture::new("model-mouse-scroll-setup");
+    setup_fixture.suppress_official_extensions();
+    setup_fixture.install_no_auth_provider_with_model_count(30);
+    let mut setup_pty = setup_fixture.spawn();
+    wait_for(&mut setup_pty, "Setup Checklist");
+    setup_pty.write("\x1b[B\r").unwrap();
+    let setup_model = wait_for(&mut setup_pty, "showing 1-");
     assert!(
         setup_model.contains("Choose your primary model"),
         "setup model page renders its catalog: {setup_model:?}"
@@ -2059,21 +2057,18 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
         "setup m1 initially holds the selection gutter: {setup_model:?}"
     );
     let (setup_m1_x, setup_m1_y) = text_position(&setup_model, "m1").unwrap();
-    mouse_wheel_down(&mut pty, setup_m1_x, setup_m1_y);
-    let setup_scrolled = wait_for(&mut pty, "showing 4-");
+    mouse_wheel_down(&mut setup_pty, setup_m1_x, setup_m1_y);
+    let setup_scrolled = wait_for(&mut setup_pty, "showing 4-");
     assert!(
         !line_containing(&setup_scrolled, "m4").is_some_and(|line| line.contains('▶')),
         "setup model wheel scroll does not move selection to m4: {setup_scrolled:?}"
     );
-    pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(120));
-    pty.write("\x1b").unwrap();
-    let setup_closed = wait_for(&mut pty, "Quick Start");
-    assert!(
-        !setup_closed.contains("Choose your primary model"),
-        "Esc leaves setup before the dock check: {setup_closed:?}"
-    );
+    setup_pty.kill();
 
+    let fixture = Fixture::new("model-mouse-scroll");
+    fixture.configured_mock_with_model_count(30);
+    let mut pty = fixture.spawn();
+    wait_for(&mut pty, "Quick Start");
     pty.write("/model\r").unwrap();
     let initial = wait_for(&mut pty, "showing 1-");
     let initial_m1 =
@@ -2202,240 +2197,6 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
         status_line(&committed).contains("m29"),
         "final status line shows the clicked model: {committed:?}"
     );
-}
-
-enum MockChatReply {
-    Text(String),
-    ToolCall {
-        call_id: String,
-        name: String,
-        args: serde_json::Value,
-    },
-}
-
-struct MockChatServer {
-    port: u16,
-    shutdown: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    recorded: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
-    handle: Option<std::thread::JoinHandle<()>>,
-}
-
-impl MockChatServer {
-    fn start(replies: Vec<&str>) -> Self {
-        Self::start_replies(
-            replies
-                .into_iter()
-                .map(|reply| MockChatReply::Text(reply.to_owned()))
-                .collect(),
-        )
-    }
-
-    fn start_tool_then_text(
-        call_id: &str,
-        name: &str,
-        args: serde_json::Value,
-        text: &str,
-    ) -> Self {
-        Self::start_replies(vec![
-            MockChatReply::ToolCall {
-                call_id: call_id.to_owned(),
-                name: name.to_owned(),
-                args,
-            },
-            MockChatReply::Text(text.to_owned()),
-        ])
-    }
-
-    fn start_replies(replies: Vec<MockChatReply>) -> Self {
-        use std::{
-            collections::VecDeque,
-            io::{Read, Write},
-            net::TcpListener,
-            sync::{
-                Arc, Mutex,
-                atomic::{AtomicBool, Ordering},
-            },
-        };
-
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock chat server");
-        let port = listener.local_addr().unwrap().port();
-        listener.set_nonblocking(true).unwrap();
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let queue = Arc::new(Mutex::new(replies.into_iter().collect::<VecDeque<_>>()));
-        let recorded = Arc::new(Mutex::new(Vec::new()));
-        let recorded_requests = Arc::clone(&recorded);
-        let flag = Arc::clone(&shutdown);
-        let handle = std::thread::spawn(move || {
-            while !flag.load(Ordering::SeqCst) {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        stream.set_nonblocking(false).unwrap();
-                        let queue = Arc::clone(&queue);
-                        let recorded_requests = Arc::clone(&recorded_requests);
-                        std::thread::spawn(move || {
-                            let mut buf = Vec::new();
-                            let mut chunk = [0u8; 4096];
-                            let mut content_length = 0usize;
-                            let mut header_end = None;
-                            loop {
-                                match stream.read(&mut chunk) {
-                                    Ok(0) => break,
-                                    Ok(n) => {
-                                        buf.extend_from_slice(&chunk[..n]);
-                                        if header_end.is_none()
-                                            && let Some(pos) =
-                                                buf.windows(4).position(|w| w == b"\r\n\r\n")
-                                        {
-                                            header_end = Some(pos + 4);
-                                            let headers = String::from_utf8_lossy(&buf[..pos]);
-                                            for line in headers.lines() {
-                                                if let Some((name, val)) = line.split_once(':')
-                                                    && name.eq_ignore_ascii_case("content-length")
-                                                {
-                                                    content_length =
-                                                        val.trim().parse().unwrap_or(0);
-                                                }
-                                            }
-                                        }
-                                        if let Some(end) = header_end
-                                            && buf.len() >= end + content_length
-                                        {
-                                            break;
-                                        }
-                                    }
-                                    Err(_) => return,
-                                }
-                            }
-                            let mut request_body = String::new();
-                            if let Some(end) = header_end {
-                                request_body = String::from_utf8_lossy(
-                                    &buf[end..buf.len().min(end + content_length)],
-                                )
-                                .to_string();
-                                recorded_requests.lock().unwrap().push(request_body.clone());
-                            }
-                            let reply = queue.lock().unwrap().pop_front().unwrap_or_else(|| {
-                                MockChatReply::Text("FALLBACK_REPLY".to_owned())
-                            });
-                            let streaming = request_body.contains("\"stream\":true");
-                            let (content_type, response_body) = match reply {
-                                MockChatReply::Text(text) if streaming => {
-                                    let delta = serde_json::json!({
-                                        "choices": [{ "delta": { "content": text }, "finish_reason": serde_json::Value::Null }]
-                                    });
-                                    let done = serde_json::json!({
-                                        "choices": [{ "delta": {}, "finish_reason": "stop" }],
-                                        "usage": { "prompt_tokens": 120, "completion_tokens": 15 }
-                                    });
-                                    (
-                                        "text/event-stream",
-                                        format!("data: {delta}
-
-data: {done}
-
-data: [DONE]
-
-"),
-                                    )
-                                }
-                                MockChatReply::Text(text) => (
-                                    "application/json",
-                                    serde_json::json!({
-                                        "choices": [{
-                                            "message": { "content": text },
-                                            "finish_reason": "stop"
-                                        }],
-                                        "usage": {
-                                            "prompt_tokens": 120,
-                                            "completion_tokens": 15
-                                        }
-                                    })
-                                    .to_string(),
-                                ),
-                                MockChatReply::ToolCall { call_id, name, args } if streaming => {
-                                    let delta = serde_json::json!({
-                                        "choices": [{
-                                            "delta": {
-                                                "tool_calls": [{
-                                                    "index": 0,
-                                                    "id": call_id,
-                                                    "function": { "name": name, "arguments": args.to_string() }
-                                                }]
-                                            },
-                                            "finish_reason": "tool_calls"
-                                        }],
-                                        "usage": { "prompt_tokens": 120, "completion_tokens": 15 }
-                                    });
-                                    (
-                                        "text/event-stream",
-                                        format!("data: {delta}
-
-data: [DONE]
-
-"),
-                                    )
-                                }
-                                MockChatReply::ToolCall { call_id, name, args } => (
-                                    "application/json",
-                                    serde_json::json!({
-                                        "choices": [{
-                                            "message": {
-                                                "tool_calls": [{
-                                                    "id": call_id,
-                                                    "type": "function",
-                                                    "function": { "name": name, "arguments": args.to_string() }
-                                                }]
-                                            },
-                                            "finish_reason": "tool_calls"
-                                        }],
-                                        "usage": {
-                                            "prompt_tokens": 120,
-                                            "completion_tokens": 15
-                                        }
-                                    })
-                                    .to_string(),
-                                ),
-                            };
-                            let response = format!(
-                                "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
-                                response_body.len()
-                            );
-                            let _ = stream.write_all(response.as_bytes());
-                            let _ = stream.flush();
-                        });
-                    }
-                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-        Self {
-            port,
-            shutdown,
-            recorded,
-            handle: Some(handle),
-        }
-    }
-
-    fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    fn recorded_requests(&self) -> Vec<String> {
-        self.recorded.lock().unwrap().clone()
-    }
-}
-
-impl Drop for MockChatServer {
-    fn drop(&mut self) {
-        self.shutdown
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
 }
 
 #[test]
@@ -2805,154 +2566,6 @@ fn fork_preserves_compaction_boundaries_and_plan_entries() {
     );
 }
 
-struct GatedStreamingChatServer {
-    port: u16,
-    shutdown: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    handle: Option<std::thread::JoinHandle<()>>,
-}
-
-impl GatedStreamingChatServer {
-    fn start(
-        first_chunk: String,
-        second_chunk: String,
-        follow_up_reply: String,
-    ) -> (Self, std::sync::mpsc::Sender<()>) {
-        Self::start_inner(first_chunk, second_chunk, follow_up_reply)
-    }
-
-    fn start_inner(
-        first_chunk: String,
-        second_chunk: String,
-        follow_up_reply: String,
-    ) -> (Self, std::sync::mpsc::Sender<()>) {
-        use std::{
-            io::{Read, Write},
-            net::TcpListener,
-            sync::{
-                Arc, Mutex,
-                atomic::{AtomicBool, AtomicUsize, Ordering},
-                mpsc,
-            },
-        };
-
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind gated mock chat server");
-        let port = listener.local_addr().unwrap().port();
-        listener.set_nonblocking(true).unwrap();
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&shutdown);
-        let turn = Arc::new(AtomicUsize::new(0));
-        let (release_tx, release_rx) = mpsc::channel::<()>();
-        let release_rx = Arc::new(Mutex::new(Some(release_rx)));
-
-        let handle = std::thread::spawn(move || {
-            while !flag.load(Ordering::SeqCst) {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        stream.set_nonblocking(false).unwrap();
-                        let turn_index = turn.fetch_add(1, Ordering::SeqCst);
-                        let first_chunk = first_chunk.clone();
-                        let second_chunk = second_chunk.clone();
-                        let follow_up_reply = follow_up_reply.clone();
-                        let release_rx = Arc::clone(&release_rx);
-                        std::thread::spawn(move || {
-                            let mut buf = Vec::new();
-                            let mut chunk = [0u8; 4096];
-                            let mut content_length = 0usize;
-                            let mut header_end = None;
-                            loop {
-                                match stream.read(&mut chunk) {
-                                    Ok(0) => break,
-                                    Ok(n) => {
-                                        buf.extend_from_slice(&chunk[..n]);
-                                        if header_end.is_none()
-                                            && let Some(pos) =
-                                                buf.windows(4).position(|w| w == b"\r\n\r\n")
-                                        {
-                                            header_end = Some(pos + 4);
-                                            let headers = String::from_utf8_lossy(&buf[..pos]);
-                                            for line in headers.lines() {
-                                                if let Some((name, val)) = line.split_once(':')
-                                                    && name.eq_ignore_ascii_case("content-length")
-                                                {
-                                                    content_length =
-                                                        val.trim().parse().unwrap_or(0);
-                                                }
-                                            }
-                                        }
-                                        if let Some(end) = header_end
-                                            && buf.len() >= end + content_length
-                                        {
-                                            break;
-                                        }
-                                    }
-                                    Err(_) => return,
-                                }
-                            }
-                            let headers = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
-                            if stream.write_all(headers.as_bytes()).is_err() {
-                                return;
-                            }
-                            let write_chunk = |stream: &mut std::net::TcpStream, body: &str| {
-                                let frame = format!("{:x}\r\n{body}\r\n", body.len());
-                                let _ = stream.write_all(frame.as_bytes());
-                                let _ = stream.flush();
-                            };
-                            let gated = turn_index == 0;
-                            if gated {
-                                let payload_one = serde_json::json!({
-                                    "choices": [{
-                                        "delta": { "content": first_chunk },
-                                        "finish_reason": null
-                                    }]
-                                });
-                                write_chunk(&mut stream, &format!("data: {payload_one}\n\n"));
-                                if let Some(rx) = release_rx.lock().unwrap().take() {
-                                    let _ = rx.recv_timeout(Duration::from_secs(5));
-                                }
-                                let payload_two = serde_json::json!({
-                                    "choices": [{
-                                        "delta": { "content": second_chunk },
-                                        "finish_reason": null
-                                    }]
-                                });
-                                write_chunk(&mut stream, &format!("data: {payload_two}\n\n"));
-                            } else {
-                                let payload = serde_json::json!({
-                                    "choices": [{
-                                        "delta": { "content": follow_up_reply },
-                                        "finish_reason": null
-                                    }]
-                                });
-                                write_chunk(&mut stream, &format!("data: {payload}\n\n"));
-                            }
-                            let finish = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":40}}\n\ndata: [DONE]\n\n";
-                            write_chunk(&mut stream, finish);
-                            let _ = stream.write_all(b"0\r\n\r\n");
-                            let _ = stream.flush();
-                        });
-                    }
-                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-        (
-            Self {
-                port,
-                shutdown,
-                handle: Some(handle),
-            },
-            release_tx,
-        )
-    }
-
-    fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-}
-
 #[test]
 fn fork_warns_while_a_turn_is_running() {
     let fixture = Fixture::new("fork-busy");
@@ -3241,10 +2854,12 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
                     lh_core::decode_entry(entry),
                     lh_core::EntryPayload::AssistantMessage(text) if text.contains("CHILD_REPLY")
                 )
-            }) && snapshot
-                .all
-                .iter()
-                .any(|entry| matches!(lh_core::decode_entry(entry), lh_core::EntryPayload::TurnBoundary))
+            }) && snapshot.all.iter().any(|entry| {
+                matches!(
+                    lh_core::decode_entry(entry),
+                    lh_core::EntryPayload::TurnBoundary
+                )
+            })
         },
         "child completes its reply",
     );
@@ -3273,7 +2888,9 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
     wait_for_screen(
         &mut pty,
         |screen| {
-            screen.contains("[read-only]") && screen.contains("esc back") && screen.contains("CHILD_REPLY")
+            screen.contains("[read-only]")
+                && screen.contains("esc back")
+                && screen.contains("CHILD_REPLY")
         },
         "completed child opens read-only in place with return breadcrumb",
     );
@@ -3331,7 +2948,9 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
         "CLONED_CHILD_PROMPT",
         |_screen| {
             try_snapshot_session(&fixture.root, &clone_id)
-                .map(|snapshot| user_texts(&snapshot.all).contains(&"CLONED_CHILD_PROMPT".to_owned()))
+                .map(|snapshot| {
+                    user_texts(&snapshot.all).contains(&"CLONED_CHILD_PROMPT".to_owned())
+                })
                 .unwrap_or(false)
         },
         "cloned child prompt reaching the session",
@@ -3352,16 +2971,6 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
         "cloned read-only child session is writable"
     );
     let _ = parent_id;
-}
-
-impl Drop for GatedStreamingChatServer {
-    fn drop(&mut self) {
-        self.shutdown
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
 }
 
 #[test]
@@ -3561,19 +3170,30 @@ fn running_foreground_bash_shows_ctrl_b_hint_and_backgrounding_clears_it() {
         "ctrl+b hint missing from status or running tool row: {hinted:?}"
     );
 
-    std::thread::sleep(Duration::from_millis(250));
-    pty.write("\x02").unwrap();
-    wait_for_screen(
-        &mut pty,
-        |screen| {
-            screen.contains("SLEEP_BACKGROUNDED_DONE")
-                && screen
-                    .lines()
-                    .any(|line| line.contains("yolo · m1") && !line.contains("running"))
-                && !screen.contains("ctrl+b bg")
-        },
-        "ctrl+b backgrounds the command and clears the hint",
-    );
+    let backgrounded = |screen: &str| {
+        screen.contains("SLEEP_BACKGROUNDED_DONE")
+            && screen
+                .lines()
+                .any(|line| line.contains("yolo · m1") && !line.contains("running"))
+            && !screen.contains("ctrl+b bg")
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        pty.write("\x02").unwrap();
+        let _ = pty.wait_for_screen(
+            |screen| backgrounded(screen) || screen.contains("no running command to background"),
+            "ctrl+b backgrounding attempt",
+            Duration::from_millis(300),
+        );
+        if backgrounded(&pty.screen_text()) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "ctrl+b never reached a registered foreground command: {:?}",
+            pty.screen_text()
+        );
+    }
 }
 
 fn mouse_move(pty: &mut Pty, x: usize, y: usize) {
@@ -3582,7 +3202,7 @@ fn mouse_move(pty: &mut Pty, x: usize, y: usize) {
 
 #[test]
 fn hover_highlight_tracks_content_span_and_skips_composer() {
-    use common::pty::CellBg;
+    use lh_e2e::pty::CellBg;
 
     let fixture = Fixture::new("hover-highlight");
     let server = MockChatServer::start_tool_then_text(
@@ -3682,10 +3302,3 @@ fn hover_highlight_tracks_content_span_and_skips_composer() {
         "tool row highlight must clear after moving to composer: columns {still_highlighted:?}"
     );
 }
-
-
-
-
-
-
-

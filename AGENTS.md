@@ -23,7 +23,7 @@
 ## Testing and verification
 
 - Do not write unit tests (`#[cfg(test)]`, `#[test]` under `src/`, or non-E2E test targets).
-- Keep only core-feature binary E2E tests under `lh-cli/tests/` (driving `CARGO_BIN_EXE_lh`).
+- Keep only core-feature binary E2E tests under `e2e/tests/`; build `lh` first and drive the resolved binary through the shared `lh-e2e` harness.
 
 ## Architecture and style
 

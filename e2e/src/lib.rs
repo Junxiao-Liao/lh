@@ -75,6 +75,22 @@ pub fn lh_version() -> String {
     workspace_version()
 }
 
+pub fn shell_create_file_command(path: &str) -> String {
+    if cfg!(windows) {
+        format!("New-Item -ItemType File -Path '{path}' -Force | Out-Null")
+    } else {
+        format!("touch {path}")
+    }
+}
+
+pub fn shell_remove_file_command(path: &str) -> String {
+    if cfg!(windows) {
+        format!("Remove-Item -Path '{path}' -Force")
+    } else {
+        format!("rm -f {path}")
+    }
+}
+
 pub fn unique_temp_path(prefix: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

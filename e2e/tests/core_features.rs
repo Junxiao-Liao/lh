@@ -1,286 +1,18 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::{
-    collections::VecDeque,
     fs,
-    io::{Read, Write},
-    net::TcpListener,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
-    thread,
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use lh_e2e::acp_client::AcpClient;
+use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-#[derive(Clone)]
-enum MockTurnReply {
-    Hold,
-    Text {
-        text: String,
-    },
-    ToolCall {
-        call_id: String,
-        name: String,
-        args: Value,
-    },
-}
-
-struct MockLlmServer {
-    port: u16,
-    shutdown: Arc<AtomicBool>,
-    requests: Arc<Mutex<Vec<String>>>,
-    paths: Arc<Mutex<Vec<String>>>,
-    handle: Option<thread::JoinHandle<()>>,
-}
-
-impl MockLlmServer {
-    fn start(turns: Vec<MockTurnReply>, review_reply: &str) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock llm");
-        let port = listener.local_addr().unwrap().port();
-        listener.set_nonblocking(true).unwrap();
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let paths = Arc::new(Mutex::new(Vec::new()));
-        let queue = Arc::new(Mutex::new(VecDeque::from(turns)));
-        let review_text = Arc::new(review_reply.to_owned());
-        let flag = Arc::clone(&shutdown);
-        let captured = Arc::clone(&requests);
-        let captured_paths = Arc::clone(&paths);
-        let handle = thread::spawn(move || {
-            while !flag.load(Ordering::SeqCst) {
-                match listener.accept() {
-                    Ok((stream, _)) => {
-                        stream.set_nonblocking(false).unwrap();
-                        let queue = Arc::clone(&queue);
-                        let review_text = Arc::clone(&review_text);
-                        let captured = Arc::clone(&captured);
-                        let captured_paths = Arc::clone(&captured_paths);
-                        let worker_flag = Arc::clone(&flag);
-                        thread::spawn(move || {
-                            serve_http(
-                                stream,
-                                &queue,
-                                &review_text,
-                                &captured,
-                                &captured_paths,
-                                worker_flag,
-                            )
-                        });
-                    }
-                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(10));
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-        Self {
-            port,
-            shutdown,
-            requests,
-            paths,
-            handle: Some(handle),
-        }
-    }
-
-    fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    fn captured_requests(&self) -> Vec<String> {
-        self.requests.lock().unwrap().clone()
-    }
-
-    fn captured_paths(&self) -> Vec<String> {
-        self.paths.lock().unwrap().clone()
-    }
-}
-
-impl Drop for MockLlmServer {
-    fn drop(&mut self) {
-        self.shutdown.store(true, Ordering::SeqCst);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-fn serve_http(
-    mut stream: std::net::TcpStream,
-    queue: &Mutex<VecDeque<MockTurnReply>>,
-    review_text: &str,
-    captured: &Mutex<Vec<String>>,
-    captured_paths: &Mutex<Vec<String>>,
-    shutdown: Arc<AtomicBool>,
-) {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 4096];
-    let mut content_length = 0usize;
-    let mut header_end = None;
-    let mut request_target = String::new();
-    let mut request_method = String::new();
-    loop {
-        match stream.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                buf.extend_from_slice(&chunk[..n]);
-                if header_end.is_none()
-                    && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
-                {
-                    header_end = Some(pos + 4);
-                    let headers = String::from_utf8_lossy(&buf[..pos]);
-                    let request_line = headers.lines().next().unwrap_or("");
-                    let mut request_parts = request_line.split_whitespace();
-                    request_method = request_parts.next().unwrap_or("").to_owned();
-                    let target = request_parts.next().unwrap_or("").to_owned();
-                    request_target = target.clone();
-                    captured_paths.lock().unwrap().push(target);
-                    for line in headers.lines() {
-                        if let Some((name, val)) = line.split_once(':')
-                            && name.eq_ignore_ascii_case("content-length")
-                        {
-                            content_length = val.trim().parse().unwrap_or(0);
-                        }
-                    }
-                }
-                if let Some(end) = header_end
-                    && buf.len() >= end + content_length
-                {
-                    break;
-                }
-            }
-            Err(_) => return,
-        }
-    }
-    let body_bytes = header_end
-        .map(|end| &buf[end..buf.len().min(end + content_length)])
-        .unwrap_or(&[]);
-    let body: Value = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
-    if request_method == "GET" && request_target.ends_with("/models") {
-        let payload = json!({
-            "data": [{
-                "id": "m4",
-                "name": "Mock responses catalog model",
-                "context_length": 32768,
-                "endpoints": ["/api/v1/chat/completions", "/api/v1/responses"],
-                "architecture": { "input_modalities": ["text"] }
-            }]
-        })
-        .to_string();
-        write_http(&mut stream, "application/json", &payload);
-        return;
-    }
-    let body_str = body.to_string();
-    if body_str.contains("command approval reviewer") {
-        let payload = json!({
-            "choices": [{
-                "message": { "content": review_text },
-                "finish_reason": "stop"
-            }]
-        })
-        .to_string();
-        write_http(&mut stream, "application/json", &payload);
-        return;
-    }
-
-    captured.lock().unwrap().push(body_str);
-    let reply = queue
-        .lock()
-        .unwrap()
-        .pop_front()
-        .unwrap_or(MockTurnReply::Text {
-            text: "fallback done".to_owned(),
-        });
-    let is_responses = request_target.ends_with("/responses");
-    match reply {
-        MockTurnReply::Hold => {
-            while !shutdown.load(Ordering::SeqCst) {
-                thread::sleep(Duration::from_millis(20));
-            }
-        }
-        MockTurnReply::Text { text } if is_responses => {
-            let event1 = json!({
-                "type": "response.output_text.delta",
-                "delta": text
-            });
-            let event2 = json!({
-                "type": "response.output_item.done",
-                "item": {
-                    "type": "message",
-                    "content": [{ "type": "output_text", "text": text }]
-                }
-            });
-            let event3 = json!({
-                "type": "response.completed",
-                "response": {
-                    "usage": { "input_tokens": 12, "output_tokens": 5 }
-                }
-            });
-            let sse = format!(
-                "data: {event1}
-
-data: {event2}
-
-data: {event3}
-
-"
-            );
-            write_http(&mut stream, "text/event-stream", &sse);
-        }
-        MockTurnReply::Text { text } => {
-            let event1 = json!({
-                "choices": [{ "delta": { "content": text }, "finish_reason": Value::Null }]
-            });
-            let event2 = json!({
-                "choices": [{ "delta": {}, "finish_reason": "stop" }],
-                "usage": { "prompt_tokens": 12, "completion_tokens": 5 }
-            });
-            let sse = format!("data: {event1}\n\ndata: {event2}\n\ndata: [DONE]\n\n");
-            write_http(&mut stream, "text/event-stream", &sse);
-        }
-        MockTurnReply::ToolCall {
-            call_id,
-            name,
-            args,
-        } => {
-            let event1 = json!({
-                "choices": [{
-                    "delta": {
-                        "tool_calls": [{
-                            "index": 0,
-                            "id": call_id,
-                            "function": {
-                                "name": name,
-                                "arguments": args.to_string(),
-                            }
-                        }]
-                    },
-                    "finish_reason": "tool_calls"
-                }],
-                "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
-            });
-            let sse = format!("data: {event1}\n\ndata: [DONE]\n\n");
-            write_http(&mut stream, "text/event-stream", &sse);
-        }
-    }
-}
-
-fn write_http(stream: &mut std::net::TcpStream, content_type: &str, body: &str) {
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(response.as_bytes());
-    let _ = stream.flush();
-}
 
 struct CoreFixture {
     base: PathBuf,
@@ -318,7 +50,7 @@ impl CoreFixture {
         )
         .unwrap();
         fs::write(ext_src.join("main.lua"), lua_body).unwrap();
-        let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+        let install_out = Command::new(lh_e2e::lh_bin())
             .args(["install", ext_src.to_str().unwrap()])
             .current_dir(&self.root)
             .env("HOME", &self.home)
@@ -342,7 +74,7 @@ impl CoreFixture {
         )
         .unwrap();
         fs::write(ext_src.join("main.lua"), "return {}\n").unwrap();
-        let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+        let install_out = Command::new(lh_e2e::lh_bin())
             .args(["install", ext_src.to_str().unwrap()])
             .current_dir(&self.root)
             .env("HOME", &self.home)
@@ -366,7 +98,7 @@ impl CoreFixture {
         )
         .unwrap();
         fs::write(ext_src.join("main.lua"), "return {}\n").unwrap();
-        let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+        let install_out = Command::new(lh_e2e::lh_bin())
             .args(["install", ext_src.to_str().unwrap()])
             .current_dir(&self.root)
             .env("HOME", &self.home)
@@ -390,7 +122,7 @@ impl CoreFixture {
         )
         .unwrap();
         fs::write(ext_src.join("main.lua"), "return {}\n").unwrap();
-        let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+        let install_out = Command::new(lh_e2e::lh_bin())
             .args(["install", ext_src.to_str().unwrap()])
             .current_dir(&self.root)
             .env("HOME", &self.home)
@@ -466,164 +198,6 @@ impl CoreFixture {
 impl Drop for CoreFixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.base);
-    }
-}
-
-struct AcpClient {
-    child: tokio::process::Child,
-    stdin: tokio::process::ChildStdin,
-    lines: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
-    next_id: u64,
-    notifications: Vec<Value>,
-}
-
-impl AcpClient {
-    async fn spawn(fixture: &CoreFixture) -> Self {
-        let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_lh"))
-            .arg("acp")
-            .current_dir(&fixture.root)
-            .env("HOME", &fixture.home)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let stdin = child.stdin.take().unwrap();
-        let stdout = child.stdout.take().unwrap();
-        let lines = BufReader::new(stdout).lines();
-        Self {
-            child,
-            stdin,
-            lines,
-            next_id: 0,
-            notifications: Vec::new(),
-        }
-    }
-
-    async fn send_raw(&mut self, msg: &Value) {
-        let line = serde_json::to_string(msg).unwrap();
-        self.stdin.write_all(line.as_bytes()).await.unwrap();
-        self.stdin.write_all(b"\n").await.unwrap();
-        self.stdin.flush().await.unwrap();
-    }
-
-    async fn call<F>(&mut self, method: &str, params: Value, mut on_server_req: F) -> Value
-    where
-        F: FnMut(&str, &Value) -> Value,
-    {
-        self.next_id += 1;
-        let id = self.next_id;
-        self.send_raw(&json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }))
-        .await;
-        loop {
-            let line = tokio::time::timeout(Duration::from_secs(15), self.lines.next_line())
-                .await
-                .expect("timed out waiting for ACP output")
-                .unwrap()
-                .expect("unexpected EOF on ACP stdout");
-            let msg: Value = serde_json::from_str(&line).unwrap();
-            if msg.get("id").and_then(Value::as_u64) == Some(id) && msg.get("method").is_none() {
-                return msg;
-            }
-            if let Some(req_method) = msg.get("method").and_then(Value::as_str)
-                && let Some(req_id) = msg.get("id")
-            {
-                let result = on_server_req(req_method, &msg["params"]);
-                self.send_raw(&json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": result,
-                }))
-                .await;
-            } else if msg.get("method").is_some() {
-                self.notifications.push(msg);
-            }
-        }
-    }
-
-    async fn begin_call(&mut self, method: &str, params: Value) -> u64 {
-        self.next_id += 1;
-        let id = self.next_id;
-        self.send_raw(&json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "method": method,
-            "params": params,
-        }))
-        .await;
-        id
-    }
-
-    async fn notify(&mut self, method: &str, params: Value) {
-        self.send_raw(&json!({
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params,
-        }))
-        .await;
-    }
-
-    async fn wait_response<F>(&mut self, id: u64, window: Duration, mut on_server_req: F) -> Value
-    where
-        F: FnMut(&str, &Value) -> Value,
-    {
-        let deadline = tokio::time::Instant::now() + window;
-        loop {
-            let remaining = deadline
-                .checked_duration_since(tokio::time::Instant::now())
-                .expect("timed out waiting for ACP response");
-            let line = tokio::time::timeout(remaining, self.lines.next_line())
-                .await
-                .expect("timed out waiting for ACP output")
-                .unwrap()
-                .expect("unexpected EOF on ACP stdout");
-            let msg: Value = serde_json::from_str(&line).unwrap();
-            if msg.get("id").and_then(Value::as_u64) == Some(id) && msg.get("method").is_none() {
-                return msg;
-            }
-            if let Some(req_method) = msg.get("method").and_then(Value::as_str)
-                && let Some(req_id) = msg.get("id")
-            {
-                let result = on_server_req(req_method, &msg["params"]);
-                self.send_raw(&json!({
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": result,
-                }))
-                .await;
-            } else if msg.get("method").is_some() {
-                self.notifications.push(msg);
-            }
-        }
-    }
-
-    async fn collect_notifications(&mut self, window: Duration) {
-        let deadline = tokio::time::Instant::now() + window;
-        while let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) {
-            let line = match tokio::time::timeout(remaining, self.lines.next_line()).await {
-                Ok(Ok(Some(line))) => line,
-                Ok(Ok(None)) | Err(_) => break,
-                Ok(Err(_)) => break,
-            };
-            let Ok(msg) = serde_json::from_str::<Value>(&line) else {
-                continue;
-            };
-            if msg.get("method").is_some() && msg.get("id").is_some() {
-                self.send_raw(&json!({
-                    "jsonrpc": "2.0",
-                    "id": msg["id"].clone(),
-                    "result": {},
-                }))
-                .await;
-            } else if msg.get("method").is_some() {
-                self.notifications.push(msg);
-            }
-        }
     }
 }
 
@@ -777,18 +351,9 @@ fn assert_parent_system_contract(request: &Value) {
 }
 
 async fn wait_for_mock_requests(server: &MockLlmServer, count: usize) {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        if server.captured_requests().len() >= count {
-            return;
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "timed out waiting for {count} mock provider requests: {:?}",
-            server.captured_requests()
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    server
+        .wait_for_requests_async(count, Duration::from_secs(5))
+        .await;
 }
 
 async fn query_strings(db_path: &std::path::Path, sql: &str) -> Vec<String> {
@@ -960,6 +525,7 @@ async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
             },
             MockTurnReply::Text {
                 text: "followup turn completed".to_owned(),
+                delay_ms: 0,
             },
         ],
         "ALLOW",
@@ -982,7 +548,7 @@ async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
         .await
         .unwrap();
 
-    let mut client = AcpClient::spawn(&fixture).await;
+    let mut client = AcpClient::spawn(&fixture.root, &fixture.home).await;
     let init = client
         .call(
             "initialize",
@@ -1069,7 +635,7 @@ async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
     )
     .await;
     acp_close(&mut client, &session_id).await;
-    drop(client.stdin);
+    client.close_stdin();
     let status = tokio::time::timeout(Duration::from_secs(10), client.child.wait())
         .await
         .expect("ACP did not exit after EOF")
@@ -1119,6 +685,7 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
             },
             MockTurnReply::Text {
                 text: "migration complete".to_owned(),
+                delay_ms: 0,
             },
             MockTurnReply::ToolCall {
                 call_id: "migration-read-2".to_owned(),
@@ -1131,6 +698,7 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
             },
             MockTurnReply::Text {
                 text: "migration complete".to_owned(),
+                delay_ms: 0,
             },
         ],
         "ALLOW",
@@ -1138,7 +706,7 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
     fixture.install_mock_provider_with_api_key(&server.base_url());
     fixture.configure_model_async("mock/m1").await;
 
-    let mut seed = tokio::process::Command::new(env!("CARGO_BIN_EXE_lh"))
+    let mut seed = tokio::process::Command::new(lh_e2e::lh_bin())
         .args([
             "exec",
             "--json",
@@ -1372,7 +940,7 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
     .unwrap();
 
     for _ in 0..2 {
-        let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_lh"))
+        let output = tokio::process::Command::new(lh_e2e::lh_bin())
             .args([
                 "exec",
                 "--json",
@@ -1727,7 +1295,7 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
         ],
     )
     .await;
-    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_lh"))
+    let output = tokio::process::Command::new(lh_e2e::lh_bin())
         .args([
             "exec",
             "--json",
@@ -1782,7 +1350,7 @@ async fn exec_future_schema_version_is_refused() {
     fixture.configure_model_async("mock/m1").await;
     let project_db_path = fixture.root.join(".agents/config.db");
     execute_statements(&project_db_path, &["PRAGMA user_version = 3"]).await;
-    let output = tokio::process::Command::new(env!("CARGO_BIN_EXE_lh"))
+    let output = tokio::process::Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "must refuse future schema"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
@@ -1911,9 +1479,11 @@ fn exec_core_tools_edit_bash_skill_subagent_extension_and_debug_log() {
             },
             MockTurnReply::Text {
                 text: "Child found after line.".to_owned(),
+                delay_ms: 0,
             },
             MockTurnReply::Text {
                 text: "All core exec tools succeeded.".to_owned(),
+                delay_ms: 0,
             },
         ],
         "ALLOW",
@@ -1936,7 +1506,7 @@ register_tool(
     fixture.install_mock_provider_with_tool(&server.base_url(), lua);
     fixture.configure_model("mock/m1");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let output = Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "--allow-mutations", "Run core tools"])
         .current_dir(&nested)
         .env("HOME", &fixture.home)
@@ -2076,6 +1646,7 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
             },
             MockTurnReply::Text {
                 text: "dynamic workflow child ok.".to_owned(),
+                delay_ms: 0,
             },
             MockTurnReply::ToolCall {
                 call_id: "general1".to_owned(),
@@ -2084,9 +1655,11 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
             },
             MockTurnReply::Text {
                 text: "Default general child completed.".to_owned(),
+                delay_ms: 0,
             },
             MockTurnReply::Text {
                 text: "Memory and dynamic_workflow completed.".to_owned(),
+                delay_ms: 0,
             },
         ],
         "ALLOW",
@@ -2094,7 +1667,7 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
     fixture.install_mock_provider_with_tool(&server.base_url(), "");
     fixture.configure_model_async("mock/m1").await;
 
-    let mut client = AcpClient::spawn(&fixture).await;
+    let mut client = AcpClient::spawn(&fixture.root, &fixture.home).await;
     let init = client
         .call(
             "initialize",
@@ -2187,6 +1760,7 @@ fn exec_subagent_schema_omits_disabled_general_agent() {
     let server = MockLlmServer::start(
         vec![MockTurnReply::Text {
             text: "schema inspected".to_owned(),
+            delay_ms: 0,
         }],
         "ALLOW",
     );
@@ -2195,7 +1769,7 @@ fn exec_subagent_schema_omits_disabled_general_agent() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(fixture.configure_key_async("subagents.general.enabled", "false"));
 
-    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let output = Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "Inspect schema"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
@@ -2219,7 +1793,7 @@ fn exec_subagent_schema_omits_disabled_general_agent() {
 async fn acp_system_prompt_capabilities_and_validation_v1_v2() {
     let fixture = CoreFixture::new("acp-system-prompt-validation");
     for version in [1, 2] {
-        let mut client = AcpClient::spawn(&fixture).await;
+        let mut client = AcpClient::spawn(&fixture.root, &fixture.home).await;
         let init = acp_initialize(&mut client, version).await;
         assert!(
             init.get("error").is_none(),
@@ -2276,13 +1850,14 @@ async fn acp_system_prompt_append_resume_load_replace_and_fork_v1() {
     let server = MockLlmServer::start(
         vec![MockTurnReply::Text {
             text: "system prompt fixture reply".to_owned(),
+            delay_ms: 0,
         }],
         "ALLOW",
     );
     fixture.install_mock_provider_with_tool(&server.base_url(), "");
     fixture.configure_model_async("mock/m1").await;
 
-    let mut client = AcpClient::spawn(&fixture).await;
+    let mut client = AcpClient::spawn(&fixture.root, &fixture.home).await;
     let init = acp_initialize(&mut client, 1).await;
     assert!(init.get("error").is_none(), "initialize failed: {init}");
     let created = client
@@ -2483,13 +2058,14 @@ async fn acp_system_prompt_resume_inherits_sections_v2() {
     let server = MockLlmServer::start(
         vec![MockTurnReply::Text {
             text: "v2 system prompt fixture reply".to_owned(),
+            delay_ms: 0,
         }],
         "ALLOW",
     );
     fixture.install_mock_provider_with_tool(&server.base_url(), "");
     fixture.configure_model_async("mock/m1").await;
 
-    let mut client = AcpClient::spawn(&fixture).await;
+    let mut client = AcpClient::spawn(&fixture.root, &fixture.home).await;
     let init = acp_initialize(&mut client, 2).await;
     assert!(init.get("error").is_none(), "initialize failed: {init}");
     let created = client
@@ -2514,7 +2090,6 @@ async fn acp_system_prompt_resume_inherits_sections_v2() {
         "initial v2 prompt failed: {response}"
     );
     wait_for_mock_requests(&server, 1).await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
     acp_close(&mut client, &session_id).await;
     let resumed = client
         .call(
@@ -2568,13 +2143,14 @@ async fn acp_direct_skill_invocation_expands_into_user_prompt() {
     let server = MockLlmServer::start(
         vec![MockTurnReply::Text {
             text: "ACP direct skill finished.".to_owned(),
+            delay_ms: 0,
         }],
         "ALLOW",
     );
     fixture.install_mock_provider_with_tool(&server.base_url(), "");
     fixture.configure_model_async("mock/m1").await;
 
-    let mut client = AcpClient::spawn(&fixture).await;
+    let mut client = AcpClient::spawn(&fixture.root, &fixture.home).await;
     let init = client
         .call(
             "initialize",
@@ -2676,12 +2252,15 @@ fn exec_per_model_format_override_dispatches_to_responses_endpoint() {
         vec![
             MockTurnReply::Text {
                 text: "default format done".to_owned(),
+                delay_ms: 0,
             },
             MockTurnReply::Text {
                 text: "responses format done".to_owned(),
+                delay_ms: 0,
             },
             MockTurnReply::Text {
                 text: "rule format done".to_owned(),
+                delay_ms: 0,
             },
         ],
         "allow",
@@ -2689,7 +2268,7 @@ fn exec_per_model_format_override_dispatches_to_responses_endpoint() {
     fixture.install_mock_provider_with_format_override(&server.base_url());
 
     fixture.configure_model("mock/m1");
-    let default_output = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let default_output = Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "Use the default format"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
@@ -2703,7 +2282,7 @@ fn exec_per_model_format_override_dispatches_to_responses_endpoint() {
     );
 
     fixture.configure_model("mock/m2");
-    let responses_output = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let responses_output = Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "Use the responses format"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
@@ -2720,7 +2299,7 @@ fn exec_per_model_format_override_dispatches_to_responses_endpoint() {
     assert_eq!(parsed["final_text"], "responses format done");
 
     fixture.configure_model("mock/m3");
-    let rule_output = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let rule_output = Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "Use the rule format"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
@@ -2757,13 +2336,14 @@ fn exec_catalog_endpoint_detection_routes_model_to_responses() {
     let server = MockLlmServer::start(
         vec![MockTurnReply::Text {
             text: "catalog responses done".to_owned(),
+            delay_ms: 0,
         }],
         "allow",
     );
     fixture.install_mock_provider_with_catalog_detection(&server.base_url());
     fixture.configure_model("mock/m4");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let output = Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "Use the catalog detected format"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
@@ -2796,12 +2376,15 @@ fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
         vec![
             MockTurnReply::Text {
                 text: "global protocol responses".to_owned(),
+                delay_ms: 0,
             },
             MockTurnReply::Text {
                 text: "global per-model chat".to_owned(),
+                delay_ms: 0,
             },
             MockTurnReply::Text {
                 text: "project per-model responses".to_owned(),
+                delay_ms: 0,
             },
         ],
         "allow",
@@ -2827,7 +2410,7 @@ fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
             .unwrap();
     });
 
-    let global_cfg_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let global_cfg_out = Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "Use global protocol key"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
@@ -2857,7 +2440,7 @@ fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
             .unwrap();
     });
 
-    let global_model_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let global_model_out = Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "Use global per-model override"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
@@ -2887,7 +2470,7 @@ fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
             .unwrap();
     });
 
-    let project_model_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let project_model_out = Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "Use project per-model override"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)

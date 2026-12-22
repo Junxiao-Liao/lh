@@ -3,15 +3,10 @@
 use std::{
     collections::HashMap,
     fs,
-    io::{Read, Write},
-    net::TcpListener,
+    io::Write,
     path::{Path, PathBuf},
     process::Command,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
-    thread,
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -80,73 +75,6 @@ impl Drop for UpdateFixture {
     }
 }
 
-struct StubReleaseServer {
-    base_url: String,
-    stop: Arc<AtomicBool>,
-    handle: Option<thread::JoinHandle<()>>,
-}
-
-impl StubReleaseServer {
-    fn start(routes: HashMap<String, (u16, Vec<u8>)>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop_flag = Arc::clone(&stop);
-        let handle = thread::spawn(move || {
-            while !stop_flag.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        let _ = stream.set_nonblocking(false);
-                        let mut request_buf = [0u8; 4096];
-                        let n = stream.read(&mut request_buf).unwrap_or(0);
-                        let request = String::from_utf8_lossy(&request_buf[..n]);
-                        let path = request
-                            .lines()
-                            .next()
-                            .and_then(|line| line.split_whitespace().nth(1))
-                            .unwrap_or("/");
-                        let (status, body) = routes
-                            .get(path)
-                            .cloned()
-                            .unwrap_or_else(|| (404, b"not found".to_vec()));
-                        let reason = match status {
-                            200 => "OK",
-                            404 => "Not Found",
-                            _ => "Error",
-                        };
-                        let header = format!(
-                            "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                            body.len()
-                        );
-                        let _ = stream.write_all(header.as_bytes());
-                        let _ = stream.write_all(&body);
-                        let _ = stream.flush();
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(std::time::Duration::from_millis(10));
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-        Self {
-            base_url: format!("http://{addr}"),
-            stop,
-            handle: Some(handle),
-        }
-    }
-}
-
-impl Drop for StubReleaseServer {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
 fn current_variant() -> &'static str {
     if cfg!(feature = "bundled") {
         "bundled"
@@ -210,14 +138,11 @@ fn target_binary_name() -> &'static str {
 #[test]
 fn version_flag_reports_semver_and_variant() {
     for flag in ["--version", "-V"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_lh"))
-            .arg(flag)
-            .output()
-            .unwrap();
+        let out = Command::new(lh_e2e::lh_bin()).arg(flag).output().unwrap();
         assert!(out.status.success());
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
-            stdout.contains(env!("CARGO_PKG_VERSION")) && stdout.contains(current_variant()),
+            stdout.contains(&lh_e2e::lh_version()) && stdout.contains(current_variant()),
             "unexpected version output for {flag}: {stdout}"
         );
     }
@@ -273,12 +198,12 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
         (200, format!("{good_sha}  {asset}\n").into_bytes()),
     );
 
-    let server = StubReleaseServer::start(routes);
-    let api_url = format!("{}/api", server.base_url);
-    let dl_url = format!("{}/dl", server.base_url);
+    let server = lh_e2e::mock_llm::StaticReleaseServer::start(routes);
+    let api_url = format!("{}/api", server.base_url());
+    let dl_url = format!("{}/dl", server.base_url());
 
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_lh"))
+        Command::new(lh_e2e::lh_bin())
             .args(args)
             .env("HOME", &fixture.home)
             .env("LH_RELEASE_API_URL", &api_url)
@@ -400,9 +325,9 @@ fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
     );
     routes.insert(format!("/dl/0.0.1-bad/{asset}"), (200, v2_archive));
 
-    let server = StubReleaseServer::start(routes);
-    let api_url = format!("{}/api", server.base_url);
-    let dl_url = format!("{}/dl", server.base_url);
+    let server = lh_e2e::mock_llm::StaticReleaseServer::start(routes);
+    let api_url = format!("{}/api", server.base_url());
+    let dl_url = format!("{}/dl", server.base_url());
     let minimal_path = "/usr/bin:/bin";
 
     let run_installer = |args: &[&str]| {
@@ -612,7 +537,7 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
     );
     fs::write(openai_dir.join("extension.toml"), edited_openai).unwrap();
 
-    let current_ver = env!("CARGO_PKG_VERSION");
+    let current_ver = lh_e2e::lh_version();
     let mut routes_a = HashMap::new();
     routes_a.insert(
         "/api".to_owned(),
@@ -624,13 +549,13 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
             .into_bytes(),
         ),
     );
-    let server_a = StubReleaseServer::start(routes_a);
-    let api_url_a = format!("{}/api", server_a.base_url);
-    let dl_url_a = format!("{}/dl", server_a.base_url);
+    let server_a = lh_e2e::mock_llm::StaticReleaseServer::start(routes_a);
+    let api_url_a = format!("{}/api", server_a.base_url());
+    let dl_url_a = format!("{}/dl", server_a.base_url());
     let target_bin_a = fixture_a.bin_dir.join(target_binary_name());
     fs::write(&target_bin_a, b"current-lh-binary").unwrap();
 
-    let check = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let check = Command::new(lh_e2e::lh_bin())
         .args(["update", "--check"])
         .env("HOME", &fixture_a.home)
         .env("LH_RELEASE_API_URL", &api_url_a)
@@ -649,7 +574,7 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
         "1\nlegacy-tools\n"
     );
 
-    let current_update = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let current_update = Command::new(lh_e2e::lh_bin())
         .args(["update"])
         .env("HOME", &fixture_a.home)
         .env("LH_RELEASE_API_URL", &api_url_a)
@@ -696,7 +621,7 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
 
     let target_bin_b = fixture_b.bin_dir.join(target_binary_name());
     fs::write(&target_bin_b, b"original-lh-binary").unwrap();
-    let real_bin_bytes = fs::read(env!("CARGO_BIN_EXE_lh")).unwrap();
+    let real_bin_bytes = fs::read(lh_e2e::lh_bin()).unwrap();
     let asset = current_asset_name();
     let archive = build_archive(&real_bin_bytes, &fixture_b.base);
     let sha = sha256_hex(&archive);
@@ -715,11 +640,11 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
         (200, format!("{sha}  {asset}\n").into_bytes()),
     );
     routes_b.insert(format!("/dl/9.9.9/{asset}"), (200, archive));
-    let server_b = StubReleaseServer::start(routes_b);
-    let api_url_b = format!("{}/api", server_b.base_url);
-    let dl_url_b = format!("{}/dl", server_b.base_url);
+    let server_b = lh_e2e::mock_llm::StaticReleaseServer::start(routes_b);
+    let api_url_b = format!("{}/api", server_b.base_url());
+    let dl_url_b = format!("{}/dl", server_b.base_url());
 
-    let upgrade = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let upgrade = Command::new(lh_e2e::lh_bin())
         .args(["update"])
         .env("HOME", &fixture_b.home)
         .env("LH_RELEASE_API_URL", &api_url_b)

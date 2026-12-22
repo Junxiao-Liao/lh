@@ -84,3 +84,14 @@ Configuration groups model slots and per-model protocol overrides under Models, 
 ## ACP system instructions
 
 ACP clients may send `systemPrompt` in `append` mode when creating, loading, resuming, or forking a session. `lh` accepts text blocks, prepends them to its own system context, keeps them for that running ACP host when later lifecycle requests omit the field, and replaces them when a request supplies a new prompt. They are runtime client instructions rather than project files or session database content, so a new ACP host or client should send them again. `lh` does not accept MCP server configuration; protocol v1 initialization explicitly advertises `mcpCapabilities.stdio` as `false`.
+
+## Development verification
+
+Build the binary into the same Cargo profile used by the end-to-end tests, then run the self-contained `lh-e2e` suite with cargo-nextest:
+
+```sh
+cargo build --locked --profile ci -p lh-cli --no-default-features --features slim
+cargo nextest run --locked --cargo-profile ci -p lh-e2e --no-default-features --features slim
+```
+
+The suite resolves `lh` through `LH_BIN` first and otherwise probes the test executable's target-profile directory.
