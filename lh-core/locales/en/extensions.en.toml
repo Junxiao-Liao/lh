@@ -44,6 +44,7 @@
 "extensions.effect_unavailable" = "primitive %{name} is not available in this context"
 "extensions.effect_denied" = "extension effect denied: %{reason}"
 "extensions.effect_failed" = "extension effect %{name} failed: %{detail}"
+"extensions.tool_invalid_json" = "invalid JSON arguments for %{tool}: %{error}"
 "extensions.runtime_disabled" = "extension is disabled for this session"
 "extensions.runtime_budget" = "extension handler exceeded the instruction budget"
 "extensions.runtime_cancelled" = "extension handler was cancelled"
