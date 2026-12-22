@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     collections::VecDeque,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -65,8 +66,19 @@ pub enum HttpError {
 impl std::fmt::Display for HttpError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Transport(detail) => write!(formatter, "http transport failed: {detail}"),
-            Self::Cancelled => write!(formatter, "http request cancelled"),
+            Self::Transport(detail) => write!(
+                formatter,
+                "{}",
+                t!(
+                    crate::provider::strings::HTTP_TRANSPORT_FAILED,
+                    detail = detail.as_str()
+                )
+            ),
+            Self::Cancelled => write!(
+                formatter,
+                "{}",
+                t!(crate::provider::strings::HTTP_REQUEST_CANCELLED)
+            ),
         }
     }
 }

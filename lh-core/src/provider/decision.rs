@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use crate::provider::{ProviderError, formats::classify_status, http::HttpRequest};
@@ -64,16 +65,24 @@ pub(crate) fn parse_response(
 ) -> Result<DecisionResponse, ProviderError> {
     let value: Value = serde_json::from_str(body)
         .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
-    let answer = value
-        .pointer("/answers/0")
-        .ok_or_else(|| ProviderError::invalid_request(provider, "decision has no answer"))?;
+    let answer = value.pointer("/answers/0").ok_or_else(|| {
+        ProviderError::invalid_request(
+            provider,
+            t!(crate::provider::strings::DECISION_NO_ANSWER).as_ref(),
+        )
+    })?;
     match answer.get("type").and_then(Value::as_str) {
         Some("refusal") => Ok(DecisionResponse::Refusal),
         Some("choice") => {
             let choice = answer
                 .get("choice")
                 .and_then(Value::as_str)
-                .ok_or_else(|| ProviderError::invalid_request(provider, "decision has no choice"))?
+                .ok_or_else(|| {
+                    ProviderError::invalid_request(
+                        provider,
+                        t!(crate::provider::strings::DECISION_NO_CHOICE).as_ref(),
+                    )
+                })?
                 .to_owned();
             let probabilities = answer
                 .get("probabilities")
@@ -102,7 +111,7 @@ pub(crate) fn parse_response(
         }
         _ => Err(ProviderError::invalid_request(
             provider,
-            "decision answer is not a choice",
+            t!(crate::provider::strings::DECISION_NOT_CHOICE).as_ref(),
         )),
     }
 }

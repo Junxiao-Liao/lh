@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use super::{
@@ -58,12 +59,18 @@ impl WireFormat for ChatCompletions {
     fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError> {
         let value: Value = serde_json::from_str(body)
             .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
-        let choice = value
-            .pointer("/choices/0")
-            .ok_or_else(|| ProviderError::invalid_request(provider, "response has no choice"))?;
-        let message = choice
-            .get("message")
-            .ok_or_else(|| ProviderError::invalid_request(provider, "response has no choice"))?;
+        let choice = value.pointer("/choices/0").ok_or_else(|| {
+            ProviderError::invalid_request(
+                provider,
+                t!(crate::provider::strings::RESPONSE_NO_CHOICE).as_ref(),
+            )
+        })?;
+        let message = choice.get("message").ok_or_else(|| {
+            ProviderError::invalid_request(
+                provider,
+                t!(crate::provider::strings::RESPONSE_NO_CHOICE).as_ref(),
+            )
+        })?;
         let text = message
             .get("content")
             .and_then(Value::as_str)
@@ -273,7 +280,7 @@ impl ChatCompletions {
                 Some(ThinkingStyle::Budget) => {
                     return Err(ProviderError::invalid_request(
                         self.name(),
-                        "chat-completions does not express a thinking token budget",
+                        t!(crate::provider::strings::CHAT_COMPLETIONS_NO_BUDGET).as_ref(),
                     ));
                 }
                 _ => body["reasoning_effort"] = json!(level),

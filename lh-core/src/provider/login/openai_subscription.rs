@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -110,21 +111,30 @@ impl OpenAiLogin {
             .map_err(login)?
             .map_err(login)?;
         if let Some(error) = callback.error {
-            return Err(login(format!("authorization denied: {error}")));
+            return Err(login(
+                t!(
+                    crate::provider::strings::AUTH_DENIED,
+                    error = error.as_str()
+                )
+                .to_string(),
+            ));
         }
         if callback.state != attempt.state {
-            return Err(login("callback state does not match the attempt"));
+            return Err(login(
+                t!(crate::provider::strings::CALLBACK_STATE_MISMATCH).to_string(),
+            ));
         }
         let client_id = if attempt.is_new_registration {
-            callback
-                .client_id
-                .clone()
-                .ok_or_else(|| login("registration returned no issued client id"))?
+            callback.client_id.clone().ok_or_else(|| {
+                login(t!(crate::provider::strings::REGISTRATION_NO_CLIENT_ID).to_string())
+            })?
         } else {
             if let Some(issued) = &callback.client_id
                 && issued != &attempt.client_id
             {
-                return Err(login("callback client id does not match the registration"));
+                return Err(login(
+                    t!(crate::provider::strings::CALLBACK_CLIENT_ID_MISMATCH).to_string(),
+                ));
             }
             attempt.client_id.clone()
         };
@@ -138,10 +148,14 @@ impl OpenAiLogin {
         );
         let (status, body) = self.post_form(&self.endpoints.token, &form).await?;
         if status >= 400 {
-            return Err(login(format!(
-                "code exchange failed ({status}): {}",
-                oauth_error(&body)
-            )));
+            return Err(login(
+                t!(
+                    crate::provider::strings::CODE_EXCHANGE_FAILED,
+                    status = status.to_string(),
+                    detail = oauth_error(&body)
+                )
+                .to_string(),
+            ));
         }
         let tokens = parse_tokens(&body, &client_id, now)?;
 
@@ -157,7 +171,9 @@ impl OpenAiLogin {
         )
         .map_err(login)?;
         if !tokens.scopes.iter().any(|scope| scope == PLAN_SCOPE) {
-            return Err(login("ChatGPT plan usage was not granted"));
+            return Err(login(
+                t!(crate::provider::strings::PLAN_USAGE_NOT_GRANTED).to_string(),
+            ));
         }
 
         self.store
@@ -192,12 +208,21 @@ impl OpenAiLogin {
             if is_permanent_refresh_error(&code) {
                 return Err(ProviderError::refresh_failed(
                     provider_id,
-                    format!("refresh token is no longer usable ({code}); sign in again"),
+                    t!(
+                        crate::provider::strings::REFRESH_TOKEN_UNUSABLE,
+                        code = code.as_str()
+                    )
+                    .to_string(),
                 ));
             }
             return Err(ProviderError::refresh_failed(
                 provider_id,
-                format!("refresh failed ({status}): {code}"),
+                t!(
+                    crate::provider::strings::REFRESH_FAILED_STATUS,
+                    status = status.to_string(),
+                    code = code.as_str()
+                )
+                .to_string(),
             ));
         }
         let refreshed = parse_tokens(&body, &tokens.client_id, now)
@@ -237,22 +262,27 @@ impl OpenAiLogin {
             .await
             .map_err(login)?;
         if response.status >= 400 {
-            return Err(login(format!(
-                "openid discovery returned {}",
-                response.status
-            )));
+            return Err(login(
+                t!(
+                    crate::provider::strings::DISCOVERY_FAILED,
+                    status = response.status.to_string()
+                )
+                .to_string(),
+            ));
         }
         let value: Value = serde_json::from_str(&response.body).map_err(login)?;
         Ok(WellKnown {
             jwks_uri: value
                 .get("jwks_uri")
                 .and_then(Value::as_str)
-                .ok_or_else(|| login("discovery has no jwks_uri"))?
+                .ok_or_else(|| login(t!(crate::provider::strings::DISCOVERY_NO_JWKS).to_string()))?
                 .to_owned(),
             revocation_endpoint: value
                 .get("revocation_endpoint")
                 .and_then(Value::as_str)
-                .ok_or_else(|| login("discovery has no revocation_endpoint"))?
+                .ok_or_else(|| {
+                    login(t!(crate::provider::strings::DISCOVERY_NO_REVOCATION).to_string())
+                })?
                 .to_owned(),
         })
     }
@@ -294,7 +324,15 @@ fn parse_tokens(
         value
             .get(name)
             .and_then(Value::as_str)
-            .ok_or_else(|| login(format!("token response has no {name}")))
+            .ok_or_else(|| {
+                login(
+                    t!(
+                        crate::provider::strings::TOKEN_RESPONSE_MISSING,
+                        name = name
+                    )
+                    .to_string(),
+                )
+            })
             .map(str::to_owned)
     };
     let expires_in = value

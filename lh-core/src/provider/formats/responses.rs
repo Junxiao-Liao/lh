@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Value, json};
@@ -86,7 +87,7 @@ impl WireFormat for Responses {
                 Some(ThinkingStyle::Budget) => {
                     return Err(ProviderError::invalid_request(
                         self.name(),
-                        "responses does not express a thinking token budget",
+                        t!(crate::provider::strings::RESPONSES_NO_BUDGET).as_ref(),
                     ));
                 }
                 _ => {
@@ -112,7 +113,11 @@ impl WireFormat for Responses {
     fn parse_response(&self, provider: &str, _body: &str) -> Result<ModelResponse, ProviderError> {
         Err(ProviderError::invalid_request(
             provider,
-            "responses is streamed",
+            t!(
+                crate::provider::strings::FORMAT_IS_STREAMED,
+                format = self.name()
+            )
+            .as_ref(),
         ))
     }
 
@@ -506,7 +511,10 @@ impl StreamDecoder for ResponsesStreamDecoder {
                 let detail = data
                     .pointer("/response/error/message")
                     .and_then(Value::as_str)
-                    .unwrap_or("response failed");
+                    .map_or_else(
+                        || t!(crate::provider::strings::RESPONSE_FAILED).to_string(),
+                        str::to_owned,
+                    );
                 return Err(ProviderError::outage(&self.provider, detail));
             }
             Some("error") => {
@@ -515,7 +523,10 @@ impl StreamDecoder for ResponsesStreamDecoder {
                     .and_then(Value::as_str)
                     .or_else(|| data.get("message").and_then(Value::as_str))
                     .or_else(|| data.get("error").and_then(Value::as_str))
-                    .unwrap_or("stream error");
+                    .map_or_else(
+                        || t!(crate::provider::strings::STREAM_ERROR).to_string(),
+                        str::to_owned,
+                    );
                 return Err(ProviderError::outage(&self.provider, detail));
             }
             _ => {}
@@ -805,7 +816,7 @@ fn item_json(message: &ModelMessage, capabilities: &ModelCapabilities) -> Vec<Va
                 ];
             }
             let mut content = vec![
-                json!({ "type": "input_text", "text": format!("Image from tool result {call_id}:") }),
+                json!({ "type": "input_text", "text": t!(crate::provider::strings::IMAGE_FROM_TOOL_RESULT, call_id = call_id.as_str()).to_string() }),
             ];
             for image in images {
                 content.push(

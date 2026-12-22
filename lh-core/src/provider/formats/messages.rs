@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use serde_json::{Value, json};
 
 use super::format::{StreamDecoder, WireFormat, join_base, selected_level};
@@ -41,7 +42,11 @@ impl WireFormat for Messages {
                     let budget: u64 = level.parse().map_err(|_| {
                         ProviderError::invalid_request(
                             self.name(),
-                            format!("thinking budget {level} is not a token count"),
+                            t!(
+                                crate::provider::strings::THINKING_BUDGET_NOT_COUNT,
+                                level = level
+                            )
+                            .to_string(),
                         )
                     })?;
                     max_tokens = max_tokens.max(budget + 4096);
@@ -105,7 +110,11 @@ impl WireFormat for Messages {
     fn parse_response(&self, provider: &str, _body: &str) -> Result<ModelResponse, ProviderError> {
         Err(ProviderError::invalid_request(
             provider,
-            "messages is streamed",
+            t!(
+                crate::provider::strings::FORMAT_IS_STREAMED,
+                format = self.name()
+            )
+            .as_ref(),
         ))
     }
 
@@ -257,7 +266,10 @@ impl StreamDecoder for MessagesStreamDecoder {
                 let detail = data
                     .pointer("/error/message")
                     .and_then(Value::as_str)
-                    .unwrap_or("stream error");
+                    .map_or_else(
+                        || t!(crate::provider::strings::STREAM_ERROR).to_string(),
+                        str::to_owned,
+                    );
                 return Err(ProviderError::outage(&self.provider, detail));
             }
             _ => {}

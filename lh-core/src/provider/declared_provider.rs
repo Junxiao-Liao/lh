@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
@@ -39,18 +40,26 @@ impl DeclaredProvider {
         login_flows: LoginRegistry,
     ) -> Result<Self, ProviderError> {
         if formats::resolve(&declaration.format).is_none() {
-            return Err(ProviderError::resolution(format!(
-                "provider {} names unknown format {}",
-                declaration.id, declaration.format
-            )));
+            return Err(ProviderError::resolution(
+                t!(
+                    crate::provider::strings::UNKNOWN_FORMAT,
+                    provider = declaration.id.as_str(),
+                    format = declaration.format.as_str()
+                )
+                .to_string(),
+            ));
         }
         let login_flow = match &declaration.auth {
             AuthEntry::Login { flow } => {
                 let resolved = login_flows.resolve(flow).ok_or_else(|| {
-                    ProviderError::resolution(format!(
-                        "provider {} names unknown login flow {flow}",
-                        declaration.id
-                    ))
+                    ProviderError::resolution(
+                        t!(
+                            crate::provider::strings::UNKNOWN_LOGIN_FLOW,
+                            provider = declaration.id.as_str(),
+                            flow = flow.as_str()
+                        )
+                        .to_string(),
+                    )
                 })?;
                 Some(resolved)
             }
@@ -95,7 +104,7 @@ impl DeclaredProvider {
         resolve_credential(&self.declaration.auth, stored, env).ok_or_else(|| {
             ProviderError::authentication(
                 provider,
-                "no credential is configured; set an API key or sign in",
+                t!(crate::provider::strings::NO_CREDENTIAL).as_ref(),
             )
         })
     }
@@ -110,7 +119,7 @@ impl DeclaredProvider {
                 let flow = self.login_flow.as_ref().ok_or_else(|| {
                     ProviderError::refresh_failed(
                         &self.declaration.id,
-                        "no login flow is registered for this provider",
+                        t!(crate::provider::strings::NO_LOGIN_FLOW).as_ref(),
                     )
                 })?;
                 let refreshed = flow.refresh(&self.declaration.id, &tokens, now).await?;
@@ -224,10 +233,14 @@ impl DeclaredProvider {
             global_protocol,
         );
         let format: Box<dyn WireFormat> = formats::resolve(format_name).ok_or_else(|| {
-            ProviderError::resolution(format!(
-                "provider {} names unknown format {format_name}",
-                self.declaration.id
-            ))
+            ProviderError::resolution(
+                t!(
+                    crate::provider::strings::UNKNOWN_FORMAT,
+                    provider = self.declaration.id.as_str(),
+                    format = format_name
+                )
+                .to_string(),
+            )
         })?;
         let headers = auth_headers_for_format(&self.declaration, credential, format_name);
         let endpoint = self.declaration.base_url.trim_end_matches('/');

@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use serde_json::Value;
 
 use super::{
@@ -13,14 +14,19 @@ pub struct ShapeReader;
 #[async_trait::async_trait]
 impl CatalogReader for ShapeReader {
     async fn read(&self, body: &str) -> Result<CatalogRead, String> {
-        let value: Value = serde_json::from_str(body)
-            .map_err(|error| format!("catalog body is not JSON: {error}"))?;
+        let value: Value = serde_json::from_str(body).map_err(|error| {
+            t!(
+                crate::provider::strings::CATALOG_NOT_JSON,
+                error = error.to_string()
+            )
+            .to_string()
+        })?;
         if let Some(array) = value.get("data").and_then(Value::as_array) {
             Ok(read_entries(array, "id", "name"))
         } else if let Some(array) = value.get("models").and_then(Value::as_array) {
             Ok(read_entries(array, "slug", "display_name"))
         } else {
-            Err("unrecognized catalog shape: expected a data[] or models[] list".to_owned())
+            Err(t!(crate::provider::strings::CATALOG_SHAPE).to_string())
         }
     }
 }
@@ -29,13 +35,25 @@ fn read_entries(array: &[Value], id_field: &str, name_field: &str) -> CatalogRea
     let mut read = CatalogRead::default();
     for (index, item) in array.iter().enumerate() {
         let Some(id) = item.get(id_field).and_then(Value::as_str) else {
-            read.skipped
-                .push(format!("entry {index} has no {id_field}"));
+            read.skipped.push(
+                t!(
+                    crate::provider::strings::CATALOG_ENTRY_NO_ID,
+                    index = index.to_string(),
+                    field = id_field
+                )
+                .to_string(),
+            );
             continue;
         };
         if id.is_empty() {
-            read.skipped
-                .push(format!("entry {index} has an empty {id_field}"));
+            read.skipped.push(
+                t!(
+                    crate::provider::strings::CATALOG_ENTRY_EMPTY_ID,
+                    index = index.to_string(),
+                    field = id_field
+                )
+                .to_string(),
+            );
             continue;
         }
         let (thinking_levels, thinking_style) = infer_thinking(id, Some(item));
