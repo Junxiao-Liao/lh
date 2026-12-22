@@ -46,7 +46,11 @@ pub fn format_progress_bar(
         }
         None => ansi_wrap(
             "36",
-            &format!("downloaded {}...", format_bytes(downloaded)),
+            rust_i18n::t!(
+                crate::strings::DOWNLOAD_PROGRESS,
+                size = format_bytes(downloaded)
+            )
+            .as_ref(),
             styled,
         ),
     }

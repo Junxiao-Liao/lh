@@ -9,8 +9,14 @@ use rust_i18n::t;
 use crate::cli_ui;
 
 use super::strings::{
-    COPIED_FORK, COPIED_OVERRIDE, CREATED, DIFF_EMPTY, INSTALLED, NONE, PROJECT_HEADING, REMOVED,
-    REVERTED, SYNC_EMPTY, USER_HEADING,
+    BADGE_INVALID_MANIFEST, BADGE_OVERRIDE, BADGE_SHADOWED, BADGE_TRUSTED, BADGE_UNTRUSTED,
+    COPIED_FORK, COPIED_OVERRIDE, CREATED, DIFF_EMPTY, INSPECT_DIRECTORY_LINE,
+    INSPECT_FILES_HEADING, INSPECT_MANIFEST_HEADING, INSPECT_SCOPE_LINE, INSTALLED,
+    LIST_EMPTY_HINT, NONE, PATH_LINE, PROJECT_HEADING, REMOVED, REVERTED, SOURCE_LINE, SYNC_EMPTY,
+    SYNC_OVERRIDE_KEPT, SYNC_STATUS_CURRENT, SYNC_STATUS_UPDATED, SYNC_SUMMARY, USER_HEADING,
+    VERIFIED_HEADER, VERIFY_LABEL_CATALOG_READERS, VERIFY_LABEL_COMMANDS, VERIFY_LABEL_CONFIG_KEYS,
+    VERIFY_LABEL_HOOKS, VERIFY_LABEL_KINDS, VERIFY_LABEL_PRIMITIVES, VERIFY_LABEL_SECRETS,
+    VERIFY_LABEL_TOOLS, VERIFY_PROVIDER_LINE,
 };
 
 fn stdout_styled() -> bool {
@@ -90,9 +96,9 @@ fn format_synced_with_style(entries: &[SyncEntry], scope: InstallScope, styled: 
         .iter()
         .map(|entry| {
             let status = if entry.changed {
-                "updated"
+                t!(SYNC_STATUS_UPDATED).to_string()
             } else {
-                "up to date"
+                t!(SYNC_STATUS_CURRENT).to_string()
             };
             let commit_detail = match (&entry.previous_commit, &entry.current_commit) {
                 (Some(prev), Some(curr)) if prev != curr => {
@@ -102,21 +108,22 @@ fn format_synced_with_style(entries: &[SyncEntry], scope: InstallScope, styled: 
                 _ => String::new(),
             };
             let padded_name = format!("{:<width$}", entry.name, width = max_name_width);
-            let summary = format!(
-                "{padded_name} ({}): {status}{commit_detail} from {}",
-                entry.scope.as_str(),
-                entry.source_spec
-            );
+            let summary = t!(
+                SYNC_SUMMARY,
+                name = padded_name.as_str(),
+                scope = entry.scope.as_str(),
+                status = status.as_str(),
+                commit = commit_detail.as_str(),
+                source = entry.source_spec.as_str()
+            )
+            .to_string();
             let mut line = if entry.changed {
                 cli_ui::format_ok(&summary, styled)
             } else {
                 cli_ui::format_note(&summary, styled)
             };
             if entry.has_override {
-                let warning = cli_ui::format_warn(
-                    "local override kept; run `lh ext diff` to inspect upstream changes",
-                    styled,
-                );
+                let warning = cli_ui::format_warn(t!(SYNC_OVERRIDE_KEPT).as_ref(), styled);
                 line.push_str("\n  ");
                 line.push_str(&warning);
             }
@@ -146,10 +153,7 @@ pub fn format_listed(extensions: &[ListedExtension]) -> String {
 fn format_listed_with_style(extensions: &[ListedExtension], styled: bool) -> String {
     if extensions.is_empty() {
         let empty = t!(NONE).to_string();
-        let hint = cli_ui::format_note(
-            "Run 'lh install official' to install official providers and web tools.",
-            styled,
-        );
+        let hint = cli_ui::format_note(t!(LIST_EMPTY_HINT).as_ref(), styled);
         return format!("{empty}\n{hint}");
     }
     let user: Vec<&ListedExtension> = extensions
@@ -224,9 +228,9 @@ fn push_entry(
                 },
                 InstallSourceKind::Local => record.source_spec.clone(),
             };
-            format!("source: {provenance}")
+            t!(SOURCE_LINE, source = provenance.as_str()).to_string()
         }
-        None => format!("path: {}", entry.directory.display()),
+        None => t!(PATH_LINE, path = entry.directory.display().to_string()).to_string(),
     };
     lines.push(format!("    {}", cli_ui::format_muted(&meta_line, styled)));
 }
@@ -234,27 +238,31 @@ fn push_entry(
 fn collect_badges(entry: &ListedExtension, styled: bool) -> Vec<String> {
     let mut badges = Vec::new();
     if entry.is_override {
-        badges.push(cli_ui::format_tone("36", "[override]", styled));
+        badges.push(cli_ui::format_tone(
+            "36",
+            t!(BADGE_OVERRIDE).as_ref(),
+            styled,
+        ));
     }
     if let Some(winner) = &entry.shadowed_by {
         badges.push(cli_ui::format_tone(
             "33",
-            &format!("[shadowed by {winner}]"),
+            t!(BADGE_SHADOWED, winner = winner.as_str()).as_ref(),
             styled,
         ));
     }
     if let Some(trusted) = entry.trusted {
         let (code, text) = if trusted {
-            ("32", "[trusted]")
+            ("32", t!(BADGE_TRUSTED))
         } else {
-            ("33", "[untrusted]")
+            ("33", t!(BADGE_UNTRUSTED))
         };
-        badges.push(cli_ui::format_tone(code, text, styled));
+        badges.push(cli_ui::format_tone(code, text.as_ref(), styled));
     }
     if let Some(error) = &entry.manifest_error {
         badges.push(cli_ui::format_tone(
             "31",
-            &format!("(invalid manifest: {error})"),
+            t!(BADGE_INVALID_MANIFEST, error = error.as_str()).as_ref(),
             styled,
         ));
     }
@@ -264,25 +272,49 @@ fn collect_badges(entry: &ListedExtension, styled: bool) -> Vec<String> {
 pub fn format_verified(report: &VerifyReport) -> String {
     let styled = stdout_styled();
     let mut lines = vec![cli_ui::format_ok(
-        &format!(
-            "verified {} {} ({})",
-            report.name,
-            report.version,
-            report.directory.display()
-        ),
+        t!(
+            VERIFIED_HEADER,
+            name = report.name.as_str(),
+            version = report.version.as_str(),
+            path = report.directory.display().to_string()
+        )
+        .as_ref(),
         styled,
     )];
-    push_named_list(&mut lines, "primitives", &report.primitives);
-    push_named_list(&mut lines, "kinds", &report.kinds);
-    push_named_list(&mut lines, "tools", &report.tools);
-    push_named_list(&mut lines, "commands", &report.commands);
-    push_named_list(&mut lines, "hooks", &report.hooks);
-    push_named_list(&mut lines, "catalog readers", &report.catalog_readers);
+    push_named_list(
+        &mut lines,
+        t!(VERIFY_LABEL_PRIMITIVES).as_ref(),
+        &report.primitives,
+    );
+    push_named_list(&mut lines, t!(VERIFY_LABEL_KINDS).as_ref(), &report.kinds);
+    push_named_list(&mut lines, t!(VERIFY_LABEL_TOOLS).as_ref(), &report.tools);
+    push_named_list(
+        &mut lines,
+        t!(VERIFY_LABEL_COMMANDS).as_ref(),
+        &report.commands,
+    );
+    push_named_list(&mut lines, t!(VERIFY_LABEL_HOOKS).as_ref(), &report.hooks);
+    push_named_list(
+        &mut lines,
+        t!(VERIFY_LABEL_CATALOG_READERS).as_ref(),
+        &report.catalog_readers,
+    );
     if let Some(provider) = &report.provider_id {
-        lines.push(format!("  provider: {provider}"));
+        lines.push(format!(
+            "  {}",
+            t!(VERIFY_PROVIDER_LINE, provider = provider.as_str())
+        ));
     }
-    push_named_list(&mut lines, "config keys", &report.config_keys);
-    push_named_list(&mut lines, "secrets", &report.secrets);
+    push_named_list(
+        &mut lines,
+        t!(VERIFY_LABEL_CONFIG_KEYS).as_ref(),
+        &report.config_keys,
+    );
+    push_named_list(
+        &mut lines,
+        t!(VERIFY_LABEL_SECRETS).as_ref(),
+        &report.secrets,
+    );
     lines.join("\n")
 }
 
@@ -311,8 +343,17 @@ pub fn format_inspected(
         header.push_str(&badges.join(" "));
     }
     lines.push(header);
-    lines.push(format!("  scope: {}", entry.scope.as_str()));
-    lines.push(format!("  directory: {}", entry.directory.display()));
+    lines.push(format!(
+        "  {}",
+        t!(INSPECT_SCOPE_LINE, scope = entry.scope.as_str())
+    ));
+    lines.push(format!(
+        "  {}",
+        t!(
+            INSPECT_DIRECTORY_LINE,
+            directory = entry.directory.display().to_string()
+        )
+    ));
     if let Some(record) = &entry.provenance {
         let provenance = match record.source_kind {
             InstallSourceKind::Git => match &record.git_commit {
@@ -321,16 +362,19 @@ pub fn format_inspected(
             },
             InstallSourceKind::Local => record.source_spec.clone(),
         };
-        lines.push(format!("  source: {provenance}"));
+        lines.push(format!(
+            "  {}",
+            t!(SOURCE_LINE, source = provenance.as_str())
+        ));
     }
     if !files.is_empty() {
-        lines.push("  files:".to_owned());
+        lines.push(format!("  {}", t!(INSPECT_FILES_HEADING)));
         for file in files {
             lines.push(format!("    {file}"));
         }
     }
     if let Some(manifest) = manifest {
-        lines.push("  extension.toml:".to_owned());
+        lines.push(format!("  {}", t!(INSPECT_MANIFEST_HEADING)));
         for line in manifest.lines() {
             lines.push(format!("    {line}"));
         }

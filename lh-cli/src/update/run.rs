@@ -6,6 +6,8 @@ use std::{
 
 use lh_core::user_data_directory;
 
+use rust_i18n::t;
+
 use crate::cli_ui;
 
 use super::{
@@ -19,6 +21,10 @@ use super::{
     replace::{
         directory_size_bytes, remove_executable, remove_user_data_directory,
         replace_executable_from_staged, resolve_target_executable,
+    },
+    strings::{
+        CHECKING_LATEST, CHECKING_TAG, DOWNLOADING, DOWNLOADING_WITH_SIZE, ERR_NO_PARENT,
+        EXTENSION_REFRESH_SKIPPED, STAGE_REFRESH, STAGE_REPLACE, STAGE_VERIFY,
     },
     types::{
         UninstallOptions, UninstallOutcome, UpdateError, UpdateOptions, UpdateOutcome,
@@ -54,8 +60,8 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         None => None,
     };
     let check_label = match requested_tag.as_deref() {
-        Some(tag) => format!("Checking release {tag}"),
-        None => "Checking latest release".to_owned(),
+        Some(tag) => t!(CHECKING_TAG, tag = tag).to_string(),
+        None => t!(CHECKING_LATEST).to_string(),
     };
     let total_stages = if options.check_only {
         1
@@ -111,7 +117,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
                     }
                 }
                 Err(error) => {
-                    let note = format!("official extension refresh skipped: {error}");
+                    let note = t!(EXTENSION_REFRESH_SKIPPED, error = error.as_str()).to_string();
                     output.push('\n');
                     output.push_str(&cli_ui::format_warn(&note, stdout_styled));
                 }
@@ -136,10 +142,9 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
     let expected_sha256 = find_expected_checksum(&checksums_text, &asset)?;
 
     let parent = binary_path.parent().ok_or_else(|| {
-        UpdateError::Replace(format!(
-            "cannot determine parent directory for {}",
-            binary_path.display()
-        ))
+        UpdateError::Replace(
+            t!(ERR_NO_PARENT, path = binary_path.display().to_string()).to_string(),
+        )
     })?;
     std::fs::create_dir_all(parent).map_err(|error| UpdateError::Replace(error.to_string()))?;
     let archive_path = parent.join(format!(".lh.archive.{}.tmp", std::process::id()));
@@ -156,12 +161,19 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
                 if !announced {
                     announced = true;
                     let label = match total {
-                        Some(bytes) => format!(
-                            "Downloading lh {target_tag} ({}, {})",
-                            variant.as_str(),
-                            cli_ui::format_bytes(bytes)
-                        ),
-                        None => format!("Downloading lh {target_tag} ({})", variant.as_str()),
+                        Some(bytes) => t!(
+                            DOWNLOADING_WITH_SIZE,
+                            tag = target_tag.as_str(),
+                            variant = variant.as_str(),
+                            size = cli_ui::format_bytes(bytes)
+                        )
+                        .to_string(),
+                        None => t!(
+                            DOWNLOADING,
+                            tag = target_tag.as_str(),
+                            variant = variant.as_str()
+                        )
+                        .to_string(),
                     };
                     eprintln!(
                         "{}",
@@ -201,7 +213,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
 
     eprintln!(
         "{}",
-        cli_ui::format_stage(3, total_stages, "Verifying SHA-256 checksum", stderr_styled)
+        cli_ui::format_stage(3, total_stages, t!(STAGE_VERIFY).as_ref(), stderr_styled)
     );
     if actual_sha256 != expected_sha256.to_ascii_lowercase() {
         let _ = std::fs::remove_file(&archive_path);
@@ -214,7 +226,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
 
     eprintln!(
         "{}",
-        cli_ui::format_stage(4, total_stages, "Replacing binary", stderr_styled)
+        cli_ui::format_stage(4, total_stages, t!(STAGE_REPLACE).as_ref(), stderr_styled)
     );
     let extract_result = extract_binary_to_file(
         &archive_path,
@@ -231,12 +243,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
 
     eprintln!(
         "{}",
-        cli_ui::format_stage(
-            5,
-            total_stages,
-            "Refreshing official extensions",
-            stderr_styled
-        )
+        cli_ui::format_stage(5, total_stages, t!(STAGE_REFRESH).as_ref(), stderr_styled)
     );
     let outcome = UpdateOutcome {
         current_tag,

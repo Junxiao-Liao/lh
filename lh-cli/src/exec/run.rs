@@ -100,7 +100,11 @@ pub async fn run(options: ExecOptions) -> i32 {
                 .as_ref()
                 .map(|a| format!("{}: {}", a.action_kind, a.resource))
                 .unwrap_or_default();
-            let msg = format!("approval_required: {approval_desc}");
+            let msg = rust_i18n::t!(
+                crate::strings::EXEC_APPROVAL_REQUIRED,
+                detail = approval_desc.as_str()
+            )
+            .to_string();
             (
                 ExecStatus::ApprovalRequired,
                 Some(msg.clone()),
@@ -124,7 +128,7 @@ pub async fn run(options: ExecOptions) -> i32 {
             )
         }
         Ok(_) if any_tool_failed && final_text.is_empty() => {
-            let msg = "tool execution failed".to_owned();
+            let msg = rust_i18n::t!(crate::strings::EXEC_TOOL_EXECUTION_FAILED).to_string();
             (
                 ExecStatus::Failed,
                 Some(msg.clone()),

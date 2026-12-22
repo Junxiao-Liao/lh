@@ -4,7 +4,15 @@ use std::{
     path::Path,
 };
 
-use super::{plan::ArchiveFormat, types::UpdateError};
+use rust_i18n::t;
+
+use super::{
+    plan::ArchiveFormat,
+    strings::{
+        ERR_ARCHIVE_EMPTY, ERR_ARCHIVE_MISSING_BINARY, ERR_ARCHIVE_NOT_FILE, ERR_ARCHIVE_TOO_LARGE,
+    },
+    types::UpdateError,
+};
 
 const MAX_BINARY_BYTES: u64 = 512 * 1024 * 1024;
 
@@ -42,16 +50,16 @@ fn extract_tar_gz_to_file(
             .unwrap_or("");
         if normalized == binary_name {
             if !entry.header().entry_type().is_file() {
-                return Err(UpdateError::Archive(format!(
-                    "archive entry {binary_name} is not a regular file"
-                )));
+                return Err(UpdateError::Archive(
+                    t!(ERR_ARCHIVE_NOT_FILE, name = binary_name).to_string(),
+                ));
             }
             return copy_bounded(&mut entry, binary_name, dest_path);
         }
     }
-    Err(UpdateError::Archive(format!(
-        "archive did not contain {binary_name}"
-    )))
+    Err(UpdateError::Archive(
+        t!(ERR_ARCHIVE_MISSING_BINARY, name = binary_name).to_string(),
+    ))
 }
 
 fn extract_zip_to_file(
@@ -69,16 +77,16 @@ fn extract_zip_to_file(
         let normalized = entry.name().trim_start_matches("./");
         if normalized == binary_name {
             if !entry.is_file() || entry.is_symlink() {
-                return Err(UpdateError::Archive(format!(
-                    "archive entry {binary_name} is not a regular file"
-                )));
+                return Err(UpdateError::Archive(
+                    t!(ERR_ARCHIVE_NOT_FILE, name = binary_name).to_string(),
+                ));
             }
             return copy_bounded(&mut entry, binary_name, dest_path);
         }
     }
-    Err(UpdateError::Archive(format!(
-        "archive did not contain {binary_name}"
-    )))
+    Err(UpdateError::Archive(
+        t!(ERR_ARCHIVE_MISSING_BINARY, name = binary_name).to_string(),
+    ))
 }
 
 fn copy_bounded<R: Read>(
@@ -100,9 +108,14 @@ fn copy_bounded<R: Read>(
         }
         total = total.saturating_add(read as u64);
         if total > MAX_BINARY_BYTES {
-            return Err(UpdateError::Archive(format!(
-                "archive entry {binary_name} exceeded limit of {MAX_BINARY_BYTES} bytes"
-            )));
+            return Err(UpdateError::Archive(
+                t!(
+                    ERR_ARCHIVE_TOO_LARGE,
+                    name = binary_name,
+                    limit = MAX_BINARY_BYTES.to_string()
+                )
+                .to_string(),
+            ));
         }
         writer
             .write_all(&buffer[..read])
@@ -112,9 +125,9 @@ fn copy_bounded<R: Read>(
         .flush()
         .map_err(|error| UpdateError::Archive(error.to_string()))?;
     if total == 0 {
-        return Err(UpdateError::Archive(format!(
-            "archive entry {binary_name} is empty"
-        )));
+        return Err(UpdateError::Archive(
+            t!(ERR_ARCHIVE_EMPTY, name = binary_name).to_string(),
+        ));
     }
     Ok(())
 }

@@ -3,8 +3,14 @@ use std::{io::Write, path::Path, time::Duration};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use rust_i18n::t;
+
 use super::{
     plan::parse_rfc3339_timestamp,
+    strings::{
+        ERR_INVALID_UTF8, ERR_MISSING_TAG_NAME, ERR_NO_RELEASES, ERR_READ_FAILED,
+        ERR_RESPONSE_TOO_LARGE,
+    },
     types::{ReleaseMetadata, UpdateError},
 };
 
@@ -60,7 +66,7 @@ impl UpdateHttpClient {
             .into_iter()
             .filter(|release| !release.draft && !release.tag_name.trim().is_empty())
             .max_by_key(release_timestamp)
-            .ok_or_else(|| UpdateError::Metadata(format!("{url}: no published releases found")))?;
+            .ok_or_else(|| UpdateError::Metadata(t!(ERR_NO_RELEASES, url = url).to_string()))?;
         Ok(ReleaseMetadata {
             tag_name: latest.tag_name.trim().to_owned(),
         })
@@ -83,9 +89,9 @@ impl UpdateHttpClient {
             .map_err(|error| UpdateError::Metadata(format!("{url}: {error}")))?;
         let tag_name = parsed.tag_name.trim().to_owned();
         if tag_name.is_empty() {
-            return Err(UpdateError::Metadata(format!(
-                "{url}: release metadata missing tag_name"
-            )));
+            return Err(UpdateError::Metadata(
+                t!(ERR_MISSING_TAG_NAME, url = url).to_string(),
+            ));
         }
         Ok(ReleaseMetadata { tag_name })
     }
@@ -124,16 +130,21 @@ impl UpdateHttpClient {
         let mut hasher = Sha256::new();
         let mut downloaded: u64 = 0;
 
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| UpdateError::Download(format!("{url}: read failed: {error}")))?
-        {
+        while let Some(chunk) = response.chunk().await.map_err(|error| {
+            UpdateError::Download(
+                t!(ERR_READ_FAILED, url = url, error = error.to_string()).to_string(),
+            )
+        })? {
             downloaded = downloaded.saturating_add(chunk.len() as u64);
             if downloaded > MAX_ARCHIVE_BYTES {
-                return Err(UpdateError::Download(format!(
-                    "{url}: response exceeded limit of {MAX_ARCHIVE_BYTES} bytes"
-                )));
+                return Err(UpdateError::Download(
+                    t!(
+                        ERR_RESPONSE_TOO_LARGE,
+                        url = url,
+                        limit = MAX_ARCHIVE_BYTES.to_string()
+                    )
+                    .to_string(),
+                ));
             }
             file.write_all(&chunk).map_err(|error| {
                 UpdateError::Download(format!("{}: {error}", dest_path.display()))
@@ -175,19 +186,21 @@ impl UpdateHttpClient {
             .map(|len| len.min(max_bytes))
             .unwrap_or(0);
         let mut bytes = Vec::with_capacity(cap);
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|error| format!("{url}: read failed: {error}"))?
-        {
+        while let Some(chunk) = response.chunk().await.map_err(|error| {
+            t!(ERR_READ_FAILED, url = url, error = error.to_string()).to_string()
+        })? {
             if bytes.len().saturating_add(chunk.len()) > max_bytes {
-                return Err(format!(
-                    "{url}: response exceeded limit of {max_bytes} bytes"
-                ));
+                return Err(t!(
+                    ERR_RESPONSE_TOO_LARGE,
+                    url = url,
+                    limit = max_bytes.to_string()
+                )
+                .to_string());
             }
             bytes.extend_from_slice(&chunk);
         }
-        String::from_utf8(bytes).map_err(|error| format!("{url}: invalid UTF-8 response: {error}"))
+        String::from_utf8(bytes)
+            .map_err(|error| t!(ERR_INVALID_UTF8, url = url, error = error.to_string()).to_string())
     }
 }
 
