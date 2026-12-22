@@ -31,6 +31,11 @@ enum MockTurnReply {
         name: String,
         args: Value,
     },
+    ToolCallRaw {
+        call_id: String,
+        name: String,
+        raw_args: String,
+    },
 }
 
 struct MockLlmServer {
@@ -251,26 +256,42 @@ data: {event3}
             name,
             args,
         } => {
-            let event1 = json!({
-                "choices": [{
-                    "delta": {
-                        "tool_calls": [{
-                            "index": 0,
-                            "id": call_id,
-                            "function": {
-                                "name": name,
-                                "arguments": args.to_string(),
-                            }
-                        }]
-                    },
-                    "finish_reason": "tool_calls"
-                }],
-                "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
-            });
-            let sse = format!("data: {event1}\n\ndata: [DONE]\n\n");
-            write_http(&mut stream, "text/event-stream", &sse);
+            write_tool_call_reply(&mut stream, &call_id, &name, &args.to_string());
+        }
+        MockTurnReply::ToolCallRaw {
+            call_id,
+            name,
+            raw_args,
+        } => {
+            write_tool_call_reply(&mut stream, &call_id, &name, &raw_args);
         }
     }
+}
+
+fn write_tool_call_reply(
+    stream: &mut std::net::TcpStream,
+    call_id: &str,
+    name: &str,
+    arguments: &str,
+) {
+    let event1 = json!({
+        "choices": [{
+            "delta": {
+                "tool_calls": [{
+                    "index": 0,
+                    "id": call_id,
+                    "function": {
+                        "name": name,
+                        "arguments": arguments,
+                    }
+                }]
+            },
+            "finish_reason": "tool_calls"
+        }],
+        "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
+    });
+    let sse = format!("data: {event1}\n\ndata: [DONE]\n\n");
+    write_http(stream, "text/event-stream", &sse);
 }
 
 fn write_http(stream: &mut std::net::TcpStream, content_type: &str, body: &str) {
@@ -2919,5 +2940,537 @@ fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
     assert!(
         paths[2].ends_with("/responses"),
         "project model_protocol=responses overrides global model_protocol: {paths:?}"
+    );
+}
+
+#[test]
+fn exec_read_reports_exact_path_kinds_and_empty_offset() {
+    let fixture = CoreFixture::new("read-path-kinds");
+    fs::create_dir_all(fixture.root.join("subdir")).unwrap();
+    fs::write(fixture.root.join("empty.txt"), "").unwrap();
+
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "rk1".to_owned(),
+                name: "read".to_owned(),
+                args: json!({ "path": "subdir" }),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "rk2".to_owned(),
+                name: "read".to_owned(),
+                args: json!({ "path": "missing-file.txt" }),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "rk3".to_owned(),
+                name: "read".to_owned(),
+                args: json!({ "path": "empty.txt", "offset": 5 }),
+            },
+            MockTurnReply::Text {
+                text: "read path kinds done".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "return {}\n");
+    fixture.configure_model("mock/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "--allow-mutations", "Check read errors"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let all_requests = server.captured_requests().join("\n");
+    assert!(
+        all_requests.contains(
+            "subdir is a directory, not a file; use bash (e.g. ls) to inspect directories"
+        ),
+        "directory rejection reaches the model: {all_requests}"
+    );
+    assert!(
+        all_requests.contains("missing-file.txt does not exist"),
+        "missing file rejection reaches the model: {all_requests}"
+    );
+    assert!(
+        all_requests.contains("empty.txt is empty (0 lines); requested offset 5 is past EOF"),
+        "empty file offset rejection reaches the model: {all_requests}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn exec_read_reports_broken_symlink() {
+    let fixture = CoreFixture::new("read-broken-symlink");
+    std::os::unix::fs::symlink("missing-target.txt", fixture.root.join("broken-link")).unwrap();
+
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "bs1".to_owned(),
+                name: "read".to_owned(),
+                args: json!({ "path": "broken-link" }),
+            },
+            MockTurnReply::Text {
+                text: "broken symlink done".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "return {}\n");
+    fixture.configure_model("mock/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "--allow-mutations", "Check symlink error"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let all_requests = server.captured_requests().join("\n");
+    assert!(
+        all_requests
+            .contains("broken-link is a broken symlink (target missing-target.txt does not exist)"),
+        "broken symlink rejection reaches the model: {all_requests}"
+    );
+}
+
+#[test]
+fn exec_bash_rejects_unknown_keys_without_running() {
+    let fixture = CoreFixture::new("bash-unknown-keys");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "bk1".to_owned(),
+                name: "bash".to_owned(),
+                args: json!({ "command": "touch cwd-marker.txt", "cwd": "sub" }),
+            },
+            MockTurnReply::Text {
+                text: "bash unknown keys done".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "return {}\n");
+    fixture.configure_model("mock/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args([
+            "exec",
+            "--json",
+            "--allow-mutations",
+            "Check bash strict keys",
+        ])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let all_requests = server.captured_requests().join("\n");
+    assert!(
+        all_requests.contains(
+            "unknown argument(s) for bash: cwd; valid arguments are: action, command, cursor, description, disposition, task_id, timeout (to run in a subdirectory, cd inside command)"
+        ),
+        "unknown-key rejection reaches the model: {all_requests}"
+    );
+    assert!(
+        !fixture.root.join("cwd-marker.txt").exists(),
+        "rejected command must never execute"
+    );
+}
+
+#[test]
+fn exec_write_rejects_directory_target() {
+    let fixture = CoreFixture::new("write-directory");
+    fs::create_dir_all(fixture.root.join("subdir")).unwrap();
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "wd1".to_owned(),
+                name: "write".to_owned(),
+                args: json!({ "path": "subdir", "content": "never written" }),
+            },
+            MockTurnReply::Text {
+                text: "write directory done".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "return {}\n");
+    fixture.configure_model("mock/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args([
+            "exec",
+            "--json",
+            "--allow-mutations",
+            "Check write directory error",
+        ])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let all_requests = server.captured_requests().join("\n");
+    assert!(
+        all_requests.contains("subdir is a directory, not a file"),
+        "write directory rejection reaches the model: {all_requests}"
+    );
+}
+
+#[test]
+fn exec_edit_reports_directory_and_empty_old_text() {
+    let fixture = CoreFixture::new("edit-directory-empty");
+    fs::create_dir_all(fixture.root.join("subdir")).unwrap();
+
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "ed1".to_owned(),
+                name: "edit".to_owned(),
+                args: json!({
+                    "files": [{
+                        "path": "subdir",
+                        "edits": [{ "old_text": "anything", "new_text": "other" }]
+                    }]
+                }),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "ed2".to_owned(),
+                name: "edit".to_owned(),
+                args: json!({
+                    "files": [{
+                        "path": "note.txt",
+                        "edits": [{ "old_text": "", "new_text": "replacement" }]
+                    }]
+                }),
+            },
+            MockTurnReply::Text {
+                text: "edit errors done".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "return {}\n");
+    fixture.configure_model("mock/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args(["exec", "--json", "--allow-mutations", "Check edit errors"])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let all_requests = server.captured_requests().join("\n");
+    assert!(
+        all_requests.contains("subdir is a directory, not a file"),
+        "edit directory rejection reaches the model: {all_requests}"
+    );
+    assert!(
+        all_requests.contains(
+            "old_text must be a non-empty string (use write to create or overwrite a file)"
+        ),
+        "empty old_text rejection reaches the model: {all_requests}"
+    );
+}
+
+#[test]
+fn exec_edit_mismatch_returns_nearby_lines_not_file_head() {
+    let fixture = CoreFixture::new("edit-mismatch-window");
+    let mut lines: Vec<String> = (1..=100).map(|n| format!("line {n:03}")).collect();
+    lines[59] = "unique-marker-needle".to_owned();
+    fs::write(fixture.root.join("long.txt"), lines.join("\n") + "\n").unwrap();
+
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "mw1".to_owned(),
+                name: "edit".to_owned(),
+                args: json!({
+                    "files": [{
+                        "path": "long.txt",
+                        "edits": [{
+                            "old_text": "unique-marker-needle\nwrong second line",
+                            "new_text": "replacement"
+                        }]
+                    }]
+                }),
+            },
+            MockTurnReply::Text {
+                text: "mismatch window done".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "return {}\n");
+    fixture.configure_model("mock/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args([
+            "exec",
+            "--json",
+            "--allow-mutations",
+            "Check edit mismatch window",
+        ])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let all_requests = server.captured_requests().join("\n");
+    assert!(
+        all_requests.contains("Lines 40-79 of 100:"),
+        "mismatch window centers on the closest match: {all_requests}"
+    );
+    assert!(
+        all_requests.contains("unique-marker-needle"),
+        "the anchor line appears in the window: {all_requests}"
+    );
+    assert!(
+        !all_requests.contains("No close match was found"),
+        "anchored windows do not use the fallback label: {all_requests}"
+    );
+}
+
+#[test]
+fn exec_edit_reports_stale_deleted_revision() {
+    let fixture = CoreFixture::new("edit-stale-deleted");
+    fs::write(fixture.root.join("victim.txt"), "first\nsecond\n").unwrap();
+    {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(fixture.configure_key_async("edit.mode", "patch"));
+    }
+
+    let diff = "--- a/victim.txt\n\
++++ /dev/null\n\
+--- a/victim.txt\n\
++++ b/victim.txt\n\
+@@ -1,2 +1,2 @@\n\
+-first\n\
+-second\n\
++firstx\n\
++secondx\n";
+
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "sd1".to_owned(),
+                name: "edit".to_owned(),
+                args: json!({ "diff": diff }),
+            },
+            MockTurnReply::Text {
+                text: "stale deleted done".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "return {}\n");
+    fixture.configure_model("mock/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args([
+            "exec",
+            "--json",
+            "--allow-mutations",
+            "Check stale deleted edit",
+        ])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let all_requests = server.captured_requests().join("\n");
+    assert!(
+        all_requests.contains("victim.txt was deleted since it was last read (expected revision"),
+        "stale-deleted message reaches the model: {all_requests}"
+    );
+    assert!(
+        all_requests.contains("use write if you intend to recreate it"),
+        "recreate guidance reaches the model: {all_requests}"
+    );
+    assert!(
+        !all_requests.contains("is now )"),
+        "no empty actual revision is rendered: {all_requests}"
+    );
+}
+
+#[test]
+fn exec_delegation_tools_reject_unknown_keys() {
+    let fixture = CoreFixture::new("delegation-unknown-keys");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCall {
+                call_id: "dk1".to_owned(),
+                name: "subagent".to_owned(),
+                args: json!({ "task": "inspect", "bogus": 1 }),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "dk2".to_owned(),
+                name: "deep_research".to_owned(),
+                args: json!({ "action": "list", "bogus": 1 }),
+            },
+            MockTurnReply::ToolCall {
+                call_id: "dk3".to_owned(),
+                name: "dynamic_workflow".to_owned(),
+                args: json!({ "script": "return {}", "bogus": 1 }),
+            },
+            MockTurnReply::Text {
+                text: "delegation keys done".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    fixture.install_mock_provider_with_tool(&server.base_url(), "return {}\n");
+    fixture.configure_model("mock/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args([
+            "exec",
+            "--json",
+            "--allow-mutations",
+            "Check delegation strict keys",
+        ])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let all_requests = server.captured_requests().join("\n");
+    assert!(
+        all_requests.contains(
+            "unknown argument(s) for subagent: bogus; valid arguments are: agent, background, child_id, description, model, task"
+        ),
+        "subagent unknown-key rejection reaches the model: {all_requests}"
+    );
+    assert!(
+        all_requests.contains(
+            "unknown argument(s) for deep_research: bogus; valid arguments are: action, context, depth, fetch_tools, parallel, passage_id, question, resume, run_id, search_tools, token_budget"
+        ),
+        "deep_research unknown-key rejection reaches the model: {all_requests}"
+    );
+    assert!(
+        all_requests.contains(
+            "unknown argument(s) for dynamic_workflow: bogus; valid arguments are: arguments, budget_tokens, name, resume, script"
+        ),
+        "dynamic_workflow unknown-key rejection reaches the model: {all_requests}"
+    );
+    assert!(
+        all_requests.contains(": rejected"),
+        "validation failures render as rejections: {all_requests}"
+    );
+}
+
+#[test]
+fn exec_malformed_json_arguments_rejected_without_effects() {
+    let fixture = CoreFixture::new("malformed-json-args");
+    let server = MockLlmServer::start(
+        vec![
+            MockTurnReply::ToolCallRaw {
+                call_id: "mj1".to_owned(),
+                name: "echo_tag".to_owned(),
+                raw_args: "{\"tag\": ".to_owned(),
+            },
+            MockTurnReply::Text {
+                text: "malformed json done".to_owned(),
+            },
+        ],
+        "ALLOW",
+    );
+    let lua = r#"
+register_tool(
+    "echo_tag",
+    "Echo tag for e2e test",
+    {
+        type = "object",
+        properties = { tag = { type = "string" } },
+        required = { "tag" }
+    },
+    function(args)
+        return "lua-tag:" .. tostring(args.tag or "")
+    end
+)
+"#;
+    fixture.install_mock_provider_with_tool(&server.base_url(), lua);
+    fixture.configure_model("mock/m1");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_lh"))
+        .args([
+            "exec",
+            "--json",
+            "--allow-mutations",
+            "Check malformed json",
+        ])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "exec failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let all_requests = server.captured_requests().join("\n");
+    assert!(
+        all_requests.contains("arguments are missing or malformed JSON"),
+        "malformed rejection reaches the model: {all_requests}"
+    );
+    assert!(
+        !all_requests.contains("lua-tag:"),
+        "the extension tool never executes with malformed arguments: {all_requests}"
+    );
+    assert!(
+        !all_requests.contains("changes may have applied"),
+        "no side effects are reported for malformed arguments: {all_requests}"
     );
 }
