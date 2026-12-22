@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use tokio::sync::mpsc;
 
 use super::{
@@ -100,7 +101,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             let model = handles
                 .default_model
                 .clone()
-                .unwrap_or_else(|| "no model".to_owned());
+                .unwrap_or_else(|| rust_i18n::t!("app.no_model").to_string());
             state
                 .sessions
                 .insert(id.clone(), SessionState::new(&id, &model));
@@ -123,11 +124,12 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
         }
         Effect::WriteConfigMany { entries, scope } => {
             let workspace_root = handles.workspace_root().to_path_buf();
-            let mut result = Ok(format!(
-                "saved {} setting(s) ({})",
-                entries.len(),
-                scope.as_str()
-            ));
+            let mut result = Ok(t!(
+                "config.saved_many",
+                count = entries.len(),
+                scope = scope.as_str()
+            )
+            .to_string());
             for (key, value) in entries {
                 if let Err(error) = write_config_key(
                     handles.writer_mut(),
@@ -192,11 +194,12 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(result));
         }
         Effect::ResetConfigMany { keys, scope } => {
-            let mut result = Ok(format!(
-                "removed {} key(s) ({})",
-                keys.len(),
-                scope.as_str()
-            ));
+            let mut result = Ok(t!(
+                "config.removed_many",
+                count = keys.len(),
+                scope = scope.as_str()
+            )
+            .to_string());
             for key in keys {
                 if let Err(error) = handles.writer_mut().reset(&key, scope).await {
                     result = Err(error.to_string());
@@ -218,11 +221,13 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                     .set(scope, &model_ref, protocol, now_ms())
                     .await
                     .map(|_| {
-                        format!(
-                            "protocol for {model_ref} set to {} ({})",
-                            protocol.as_str(),
-                            scope.as_str()
+                        t!(
+                            "config.protocol_set",
+                            model = model_ref.clone(),
+                            protocol = protocol.as_str(),
+                            scope = scope.as_str()
                         )
+                        .to_string()
                     })
                     .map_err(|error| error.to_string());
                 let _ = tx.send(EngineMessage::ConfigWritten(result));
@@ -236,10 +241,12 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                     .clear(scope, &model_ref)
                     .await
                     .map(|_| {
-                        format!(
-                            "protocol override cleared for {model_ref} ({})",
-                            scope.as_str()
+                        t!(
+                            "config.protocol_cleared",
+                            model = model_ref.clone(),
+                            scope = scope.as_str()
                         )
+                        .to_string()
                     })
                     .map_err(|error| error.to_string());
                 let _ = tx.send(EngineMessage::ConfigWritten(result));
@@ -508,7 +515,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                         }
                         Err(error) => Err(error.to_string()),
                     },
-                    None => Err("no active session".to_owned()),
+                    None => Err(t!("app.no_active_session").to_string()),
                 };
                 let _ = tx.send(EngineMessage::Rewound {
                     session,
@@ -532,7 +539,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                         .set_plan(entries, now_ms())
                         .await
                         .map_err(|error| error.to_string()),
-                    None => Err("no active session".to_owned()),
+                    None => Err(t!("app.no_active_session").to_string()),
                 };
                 let _ = tx.send(EngineMessage::PlanWritten(result));
             });

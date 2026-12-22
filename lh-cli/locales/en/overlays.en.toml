@@ -125,6 +125,8 @@
 "login.warning_title" = "Check input"
 "login.note_title" = "Note"
 "login.hint_choose" = "choose"
+"login.custom_provider_saved" = "Saved custom provider '%{provider}' to %{path}"
+"login.custom_provider_extension_saved" = "Saved custom provider extension '%{provider}' to %{path} (reloading providers...)"
 "login.hint_select" = "select"
 "login.hint_remove" = "remove"
 "login.hint_close" = "close"

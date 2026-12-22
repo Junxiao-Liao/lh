@@ -248,7 +248,9 @@ pub fn draw_onboarding_screen(
                 (list.lines, cursor, 2u16)
             }
         } else {
-            let current = if status.active_model.is_empty() || status.active_model == "no model" {
+            let current = if status.active_model.is_empty()
+                || status.active_model == rust_i18n::t!("app.no_model").as_ref()
+            {
                 rust_i18n::t!(super::strings::UNSET).to_string()
             } else {
                 status.active_model.to_owned()
@@ -262,7 +264,7 @@ pub fn draw_onboarding_screen(
                         inherited: false,
                         focused: content_focused,
                         muted_value: status.active_model.is_empty()
-                            || status.active_model == "no model",
+                            || status.active_model == rust_i18n::t!("app.no_model").as_ref(),
                         warning: false,
                         prefix: None,
                     },
@@ -498,7 +500,8 @@ fn draw_setup_hub(
     }
 
     let has_provider = !status.connected_providers.is_empty();
-    let has_model = !status.active_model.is_empty() && status.active_model != "no model";
+    let has_model = !status.active_model.is_empty()
+        && status.active_model != rust_i18n::t!("app.no_model").as_ref();
     let mut y = body.y;
     if flow.confirm_quit {
         let text = format!(

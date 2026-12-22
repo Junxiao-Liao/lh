@@ -338,7 +338,7 @@ pub async fn initialize(
     let session_id = format!("s-{}", now_ms().0);
     let model_label = default_model
         .clone()
-        .unwrap_or_else(|| "no model".to_owned());
+        .unwrap_or_else(|| rust_i18n::t!("app.no_model").to_string());
     let mut sessions = HashMap::new();
     let mut initial_session = SessionState::new(&session_id, &model_label);
     initial_session.ctx_window = initial_ctx_window;

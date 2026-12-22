@@ -443,10 +443,11 @@ pub fn draw_screen(
                 .collect();
             let available_providers: Vec<&str> =
                 state.providers.iter().map(|p| p.id.as_str()).collect();
+            let no_model = t!("app.no_model").to_string();
             let active_model = state
                 .active_session()
                 .map(|s| s.model.as_str())
-                .unwrap_or("no model");
+                .unwrap_or(no_model.as_str());
             let status = OnboardingStatus {
                 connected_providers,
                 available_providers,

@@ -38,11 +38,12 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
     }
     let theme = &state.theme;
     let width = area.width as usize;
+    let no_model = rust_i18n::t!("app.no_model").to_string();
     let model = state
         .active_session()
         .map(|session| session.model.as_str())
-        .unwrap_or("no model");
-    let has_model = model != "no model" && !model.is_empty();
+        .unwrap_or(no_model.as_str());
+    let has_model = model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty();
     let has_providers = !state.providers.is_empty();
 
     let mut lines: Vec<Line<'static>> = vec![

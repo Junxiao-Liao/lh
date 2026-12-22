@@ -195,7 +195,7 @@ pub async fn open_loaded_session(id: String, state: &mut AppState, handles: &Han
     let model = handles
         .default_model
         .clone()
-        .unwrap_or_else(|| "no model".to_owned());
+        .unwrap_or_else(|| rust_i18n::t!("app.no_model").to_string());
     let session_state = state
         .sessions
         .entry(id.clone())
@@ -288,7 +288,7 @@ async fn export_transcript_inner(
     let (blocks, model) = match runner {
         Some(runner) => {
             let blocks = background::load_history_blocks(&runner).await;
-            let model = model_hint.unwrap_or_else(|| "no model".to_owned());
+            let model = model_hint.unwrap_or_else(|| rust_i18n::t!("app.no_model").to_string());
             (blocks, model)
         }
         None => {
@@ -337,9 +337,11 @@ pub async fn open_read_only_inner(
             .history_page(None, std::num::NonZeroU16::MIN)
             .await
             .is_ok_and(|page| !page.is_empty());
-    let model = metadata
-        .model
-        .unwrap_or_else(|| default_model.unwrap_or("no model").to_owned());
+    let model = metadata.model.unwrap_or_else(|| {
+        default_model
+            .unwrap_or(rust_i18n::t!("app.no_model").as_ref())
+            .to_owned()
+    });
     Ok((
         background::LoadedBranch {
             blocks: background::entries_to_blocks(&entries),

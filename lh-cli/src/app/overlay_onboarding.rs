@@ -83,7 +83,7 @@ pub(super) fn handle_onboarding(
     let has_provider = state.providers.iter().any(|p| p.configured);
     let has_model = state
         .active_session()
-        .is_some_and(|s| !s.model.is_empty() && s.model != "no model");
+        .is_some_and(|s| !s.model.is_empty() && s.model != rust_i18n::t!("app.no_model").as_ref());
 
     if flow.confirm_quit {
         if matches!(key, Key::Enter) {
@@ -336,7 +336,7 @@ pub(crate) fn maybe_load_onboarding_step_models(
     let active_model = state
         .active_session()
         .map(|s| s.model.clone())
-        .filter(|m| !m.is_empty() && m != "no model");
+        .filter(|m| !m.is_empty() && m != rust_i18n::t!("app.no_model").as_ref());
     let provider_names: Vec<String> = state.providers.iter().map(|p| p.id.clone()).collect();
     flow.set_model_picker(ModelEffortPicker::loading(
         ModelSlot::Primary,

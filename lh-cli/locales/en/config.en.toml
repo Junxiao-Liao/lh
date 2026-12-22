@@ -149,3 +149,7 @@
 "config.callout_sandbox" = " Sandbox: {details}."
 "config.label_filter" = "filter"
 "config.label_value" = "value"
+"config.saved_many" = "saved %{count} setting(s) (%{scope})"
+"config.removed_many" = "removed %{count} key(s) (%{scope})"
+"config.protocol_set" = "protocol for %{model} set to %{protocol} (%{scope})"
+"config.protocol_cleared" = "protocol override cleared for %{model} (%{scope})"
