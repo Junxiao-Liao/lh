@@ -1,244 +1,18 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::{
-    collections::VecDeque,
     fs,
-    io::{Read, Write},
-    net::TcpListener,
+    io::Write,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
-    },
-    thread,
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::Value;
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-#[derive(Clone)]
-enum MockTurnReply {
-    Text {
-        text: String,
-        delay_ms: u64,
-    },
-    ToolCall {
-        call_id: String,
-        name: String,
-        args: Value,
-    },
-    Raw {
-        content_type: &'static str,
-        payload: String,
-    },
-}
-
-struct MockLlmServer {
-    port: u16,
-    shutdown: Arc<AtomicBool>,
-    #[cfg_attr(not(unix), allow(dead_code))]
-    request_seen: Arc<AtomicBool>,
-    requests: Arc<Mutex<Vec<String>>>,
-    handle: Option<thread::JoinHandle<()>>,
-}
-
-impl MockLlmServer {
-    fn start(turns: Vec<MockTurnReply>, review_reply: &str) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock llm");
-        let port = listener.local_addr().unwrap().port();
-        listener.set_nonblocking(true).unwrap();
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let request_seen = Arc::new(AtomicBool::new(false));
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let queue = Arc::new(Mutex::new(VecDeque::from(turns)));
-        let review_text = Arc::new(review_reply.to_owned());
-        let flag = Arc::clone(&shutdown);
-        let seen = Arc::clone(&request_seen);
-        let req_log = Arc::clone(&requests);
-        let handle = thread::spawn(move || {
-            while !flag.load(Ordering::SeqCst) {
-                match listener.accept() {
-                    Ok((stream, _)) => {
-                        stream.set_nonblocking(false).unwrap();
-                        let queue = Arc::clone(&queue);
-                        let review_text = Arc::clone(&review_text);
-                        let seen = Arc::clone(&seen);
-                        let req_log = Arc::clone(&req_log);
-                        thread::spawn(move || {
-                            serve_http(stream, &queue, &review_text, &seen, &req_log)
-                        });
-                    }
-                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(10));
-                    }
-                    Err(_) => break,
-                }
-            }
-        });
-        Self {
-            port,
-            shutdown,
-            request_seen,
-            requests,
-            handle: Some(handle),
-        }
-    }
-
-    fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{}", self.port)
-    }
-
-    fn recorded_requests(&self) -> Vec<String> {
-        self.requests.lock().unwrap().clone()
-    }
-
-    #[cfg_attr(not(unix), allow(dead_code))]
-    fn wait_for_request(&self, timeout: Duration) {
-        let deadline = std::time::Instant::now() + timeout;
-        while !self.request_seen.load(Ordering::SeqCst) {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "timed out waiting for mock LLM request"
-            );
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
-}
-
-impl Drop for MockLlmServer {
-    fn drop(&mut self) {
-        self.shutdown.store(true, Ordering::SeqCst);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-}
-
-fn serve_http(
-    mut stream: std::net::TcpStream,
-    queue: &Mutex<VecDeque<MockTurnReply>>,
-    review_text: &str,
-    request_seen: &AtomicBool,
-    requests: &Mutex<Vec<String>>,
-) {
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 4096];
-    let mut content_length = 0usize;
-    let mut header_end = None;
-    loop {
-        match stream.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                buf.extend_from_slice(&chunk[..n]);
-                if header_end.is_none()
-                    && let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n")
-                {
-                    header_end = Some(pos + 4);
-                    let headers = String::from_utf8_lossy(&buf[..pos]);
-                    for line in headers.lines() {
-                        if let Some((name, val)) = line.split_once(':')
-                            && name.eq_ignore_ascii_case("content-length")
-                        {
-                            content_length = val.trim().parse().unwrap_or(0);
-                        }
-                    }
-                }
-                if let Some(end) = header_end
-                    && buf.len() >= end + content_length
-                {
-                    break;
-                }
-            }
-            Err(_) => return,
-        }
-    }
-    let body_bytes = header_end
-        .map(|end| &buf[end..buf.len().min(end + content_length)])
-        .unwrap_or(&[]);
-    let body: Value = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
-    let body_str = body.to_string();
-    requests.lock().unwrap().push(body_str.clone());
-    let is_reviewer = body_str.contains("command approval reviewer");
-    if is_reviewer {
-        let payload = serde_json::json!({
-            "choices": [{
-                "message": { "content": review_text },
-                "finish_reason": "stop"
-            }]
-        })
-        .to_string();
-        write_http(&mut stream, "application/json", &payload);
-        return;
-    }
-
-    let reply = queue
-        .lock()
-        .unwrap()
-        .pop_front()
-        .unwrap_or(MockTurnReply::Text {
-            text: "fallback done".to_owned(),
-            delay_ms: 0,
-        });
-    match reply {
-        MockTurnReply::Text { text, delay_ms } => {
-            request_seen.store(true, Ordering::SeqCst);
-            if delay_ms > 0 {
-                thread::sleep(Duration::from_millis(delay_ms));
-            }
-            let event1 = serde_json::json!({
-                "choices": [{ "delta": { "content": text }, "finish_reason": Value::Null }]
-            });
-            let event2 = serde_json::json!({
-                "choices": [{ "delta": {}, "finish_reason": "stop" }],
-                "usage": { "prompt_tokens": 12, "completion_tokens": 5 }
-            });
-            let sse = format!("data: {event1}\n\ndata: {event2}\n\ndata: [DONE]\n\n");
-            write_http(&mut stream, "text/event-stream", &sse);
-        }
-        MockTurnReply::Raw {
-            content_type,
-            payload,
-        } => {
-            write_http(&mut stream, content_type, &payload);
-        }
-        MockTurnReply::ToolCall {
-            call_id,
-            name,
-            args,
-        } => {
-            let event1 = serde_json::json!({
-                "choices": [{
-                    "delta": {
-                        "tool_calls": [{
-                            "index": 0,
-                            "id": call_id,
-                            "function": {
-                                "name": name,
-                                "arguments": args.to_string(),
-                            }
-                        }]
-                    },
-                    "finish_reason": "tool_calls"
-                }],
-                "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
-            });
-            let sse = format!("data: {event1}\n\ndata: [DONE]\n\n");
-            write_http(&mut stream, "text/event-stream", &sse);
-        }
-    }
-}
-
-fn write_http(stream: &mut std::net::TcpStream, content_type: &str, body: &str) {
-    let response = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(response.as_bytes());
-    let _ = stream.flush();
-}
 
 struct ExecFixture {
     base: PathBuf,
@@ -280,12 +54,12 @@ impl ExecFixture {
         )
         .unwrap();
         fs::write(ext_src.join("main.lua"), "").unwrap();
-        let _ = Command::new(env!("CARGO_BIN_EXE_lh"))
+        let _ = Command::new(lh_e2e::lh_bin())
             .args(["remove", "mockprov"])
             .current_dir(&self.root)
             .env("HOME", &self.home)
             .output();
-        let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+        let install_out = Command::new(lh_e2e::lh_bin())
             .args(["install", ext_src.to_str().unwrap()])
             .current_dir(&self.root)
             .env("HOME", &self.home)
@@ -330,7 +104,7 @@ impl ExecFixture {
         stdin_data: Option<&str>,
         envs: &[(&str, &str)],
     ) -> std::process::Output {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lh"));
+        let mut cmd = Command::new(lh_e2e::lh_bin());
         cmd.arg("exec")
             .args(args)
             .current_dir(&self.root)
@@ -708,7 +482,7 @@ fn exec_interrupt_and_secret_redaction_work_cleanly() {
     );
     fixture.configure_model("mock/m1");
 
-    let child = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let child = Command::new(lh_e2e::lh_bin())
         .args(["exec", "--json", "Wait and interrupt"])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)
@@ -720,7 +494,6 @@ fn exec_interrupt_and_secret_redaction_work_cleanly() {
         .unwrap();
 
     server.wait_for_request(Duration::from_secs(10));
-    thread::sleep(Duration::from_millis(50));
     nix::sys::signal::kill(
         nix::unistd::Pid::from_raw(child.id() as i32),
         nix::sys::signal::Signal::SIGINT,
@@ -1600,7 +1373,7 @@ fn exec_responses_streams_persists_replays_reasoning_and_logs_protocol() {
     )
     .unwrap();
     fs::write(ext_src.join("main.lua"), "").unwrap();
-    let install_out = Command::new(env!("CARGO_BIN_EXE_lh"))
+    let install_out = Command::new(lh_e2e::lh_bin())
         .args(["install", ext_src.to_str().unwrap()])
         .current_dir(&fixture.root)
         .env("HOME", &fixture.home)

@@ -37,10 +37,6 @@ default = ["slim"]
 bundled = ["lh-core/sandbox"]
 slim = []
 
-[dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "process"] }
-turso = "0.7"
-
 [target.'cfg(unix)'.dev-dependencies]
 nix = { version = "0.31", default-features = false, features = ["fs", "poll", "signal", "term"] }
 

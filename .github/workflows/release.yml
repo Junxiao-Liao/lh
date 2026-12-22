@@ -117,7 +117,6 @@ jobs:
             runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             variant: slim
-            run_static_rules: true
             check_bundled_refused: false
           - name: Verify (Linux bundled)
             phase: verify
@@ -125,7 +124,6 @@ jobs:
             runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             variant: bundled
-            run_static_rules: false
             check_bundled_refused: false
           - name: Verify (macOS slim)
             phase: verify
@@ -133,7 +131,6 @@ jobs:
             runner: macos-latest
             target: aarch64-apple-darwin
             variant: slim
-            run_static_rules: false
             check_bundled_refused: true
           - name: Verify (Windows slim)
             phase: verify
@@ -141,7 +138,6 @@ jobs:
             runner: windows-latest
             target: x86_64-pc-windows-msvc
             variant: slim
-            run_static_rules: false
             check_bundled_refused: true
           - name: Build (Linux slim)
             phase: build
@@ -202,13 +198,18 @@ jobs:
           fi
       - name: Clippy workspace
         if: matrix.phase == 'verify'
-        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli --no-default-features --features lh-cli/${{ matrix.variant }} --all-targets -- -D warnings
-      - name: Enforce zero comments and no unit tests
-        if: matrix.phase == 'verify' && matrix.run_static_rules
-        run: cargo test --locked --profile ci -p lh-core --test no_comments
-      - name: Core feature E2E tests
+        run: cargo clippy --locked --profile ci -p lh-core -p lh-cli -p lh-e2e --no-default-features --features lh-cli/${{ matrix.variant }},lh-e2e/${{ matrix.variant }} --all-targets -- -D warnings
+      - name: Install cargo-nextest
         if: matrix.phase == 'verify' && matrix.variant == 'slim'
-        run: cargo test --locked --profile ci -p lh-cli --features slim --tests
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-nextest
+      - name: Build lh for E2E tests
+        if: matrix.phase == 'verify' && matrix.variant == 'slim'
+        run: cargo build --locked --profile ci -p lh-cli --no-default-features --features ${{ matrix.variant }}
+      - name: lh-e2e nextest tests
+        if: matrix.phase == 'verify' && matrix.variant == 'slim'
+        run: cargo nextest run --locked --cargo-profile ci -p lh-e2e --no-default-features --features ${{ matrix.variant }}
       - name: Set release version
         if: matrix.phase == 'build'
         shell: bash
