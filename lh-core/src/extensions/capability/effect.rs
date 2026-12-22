@@ -53,6 +53,7 @@ pub struct EffectDispatcher<'a> {
     config_keys: Vec<ConfigKeyDecl>,
     secrets: Vec<SecretDecl>,
     context: Option<EffectContext<'a>>,
+    side_effect_ran: bool,
 }
 
 impl<'a> EffectDispatcher<'a> {
@@ -63,7 +64,12 @@ impl<'a> EffectDispatcher<'a> {
             config_keys: Vec::new(),
             secrets: Vec::new(),
             context,
+            side_effect_ran: false,
         }
+    }
+
+    pub fn side_effect_ran(&self) -> bool {
+        self.side_effect_ran
     }
 
     pub fn with_metadata(
@@ -109,7 +115,7 @@ impl EffectHandler for EffectDispatcher<'_> {
             .as_ref()
             .ok_or_else(|| t!(EFFECT_UNAVAILABLE, name = primitive).to_string())?;
         let items = arguments.as_array().map(Vec::as_slice).unwrap_or(&[]);
-        match parsed {
+        let result = match parsed {
             Primitive::Exec => self.exec(context, items).await,
             Primitive::ReadFile => self.read_file(context, items).await,
             Primitive::WriteFile => self.write_file(context, items).await,
@@ -125,7 +131,16 @@ impl EffectHandler for EffectDispatcher<'_> {
                 )
                 .await
             }
+        };
+        if result.is_ok()
+            && matches!(
+                parsed,
+                Primitive::Exec | Primitive::WriteFile | Primitive::Fetch
+            )
+        {
+            self.side_effect_ran = true;
         }
+        result
     }
 }
 

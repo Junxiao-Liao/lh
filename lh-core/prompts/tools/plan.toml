@@ -1,0 +1,10 @@
+description = """
+Maintain the session plan checklist. Each call replaces the whole list; keep at most one
+entry in_progress. Completed entries track direction, not verified evidence.
+"""
+
+[params]
+entries = "The full replacement checklist."
+"entries.content" = "One actionable step."
+"entries.priority" = "high, medium or low; defaults to medium."
+"entries.status" = "pending, in_progress or completed."

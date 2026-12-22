@@ -1,8 +1,8 @@
-use rust_i18n::t;
-
-use super::strings::MEMORY_SECTION;
 use crate::project_memory::MemoryIndex;
+use crate::prompts::prompt_text;
+
+const MEMORY_SECTION: &str = include_str!("../../prompts/sections/memory.md");
 
 pub fn render_memory_section(index: &MemoryIndex) -> String {
-    format!("{}\n{}", t!(MEMORY_SECTION), index.text)
+    format!("{}\n{}", prompt_text(MEMORY_SECTION), index.text)
 }

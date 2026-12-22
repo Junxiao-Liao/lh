@@ -6,6 +6,8 @@ pub(super) const BINARY_TARGET: &str = "tools.files.binary_target";
 pub(super) const WHOLE_FILE_UNREAD: &str = "tools.files.whole_file_unread";
 pub(super) const WRITE_FAILED: &str = "tools.files.write_failed";
 pub(super) const PATH_FAILED: &str = "tools.files.path_failed";
+pub(super) const IS_DIRECTORY: &str = "tools.files.is_directory";
+pub(super) const SPECIAL_FILE: &str = "tools.files.special_file";
 
 pub(super) const BASH_ARGUMENTS_OBJECT: &str = "tools.bash.arguments_object";
 pub(super) const BASH_COMMAND_STRING: &str = "tools.bash.command_string";
@@ -15,6 +17,7 @@ pub(super) const BASH_ACTION_VALUE: &str = "tools.bash.action_value";
 pub(super) const BASH_DESCRIPTION_STRING: &str = "tools.bash.description_string";
 pub(super) const BASH_TASK_ID_STRING: &str = "tools.bash.task_id_string";
 pub(super) const BASH_CURSOR_NUMBER: &str = "tools.bash.cursor_number";
+pub(super) const BASH_UNKNOWN_KEYS: &str = "tools.bash.unknown_keys";
 pub(super) const TASK_FAILED: &str = "tools.bash.task_failed";
 pub(super) const BASH_TASK_STARTED: &str = "tasks.started";
 pub(super) const BASH_MONITOR_STARTED: &str = "tasks.monitor_started";

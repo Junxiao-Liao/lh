@@ -2,9 +2,15 @@ use rust_i18n::t;
 
 use super::{
     reviewer::{ReviewError, ReviewRequest},
-    strings::{REVIEWER_CONTEXT, REVIEWER_INSTRUCTION},
     verdict::Verdict,
 };
+use crate::prompts::{prompt_text, render_template};
+
+const REVIEWER_NO_VERDICT: &str = "approval.reviewer_no_verdict";
+const REVIEWER_BAD_VERDICT: &str = "approval.reviewer_bad_verdict";
+
+const REVIEWER_SYSTEM: &str = include_str!("../../../prompts/approval/reviewer_system.md");
+const REVIEWER_CONTEXT: &str = include_str!("../../../prompts/approval/reviewer_context.md");
 
 pub fn render_context(request: &ReviewRequest<'_>) -> String {
     let action = match request.action {
@@ -49,21 +55,23 @@ pub fn render_context(request: &ReviewRequest<'_>) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     let hosts = request.recent_hosts.join(", ");
-    t!(
-        REVIEWER_CONTEXT,
-        action = action.as_str(),
-        directory = request.working_directory.display().to_string(),
-        grants = grants.as_str(),
-        paths = paths.as_str(),
-        hosts = hosts.as_str()
+    let directory = request.working_directory.display().to_string();
+    render_template(
+        prompt_text(REVIEWER_CONTEXT),
+        &[
+            ("action", action.as_str()),
+            ("directory", directory.as_str()),
+            ("grants", grants.as_str()),
+            ("paths", paths.as_str()),
+            ("hosts", hosts.as_str()),
+        ],
     )
-    .to_string()
 }
 
 pub fn render(request: &ReviewRequest<'_>) -> String {
     format!(
         "{}\n\n{}",
-        t!(REVIEWER_INSTRUCTION),
+        prompt_text(REVIEWER_SYSTEM),
         render_context(request)
     )
 }
@@ -75,7 +83,7 @@ pub fn parse(output: &str) -> Result<Verdict, ReviewError> {
         .filter(|line| !line.is_empty());
     let first = lines
         .next()
-        .ok_or_else(|| ReviewError::new("the reviewer returned no verdict"))?;
+        .ok_or_else(|| ReviewError::new(t!(REVIEWER_NO_VERDICT).to_string()))?;
     let word = first
         .split_whitespace()
         .next()
@@ -85,8 +93,8 @@ pub fn parse(output: &str) -> Result<Verdict, ReviewError> {
     match word.as_str() {
         "ALLOW" => Ok(Verdict::allow(reason)),
         "REVIEW" => Ok(Verdict::ask(reason)),
-        _ => Err(ReviewError::new(format!(
-            "the reviewer returned an unrecognized verdict: {first}"
-        ))),
+        _ => Err(ReviewError::new(
+            t!(REVIEWER_BAD_VERDICT, first = first).to_string(),
+        )),
     }
 }

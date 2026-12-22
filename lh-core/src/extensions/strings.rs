@@ -17,6 +17,7 @@ pub const TRUST_REVOKE: &str = "extensions.trust_revoke";
 pub const DISCOVERY_READ: &str = "extensions.discovery_read";
 pub const LOAD_FAILED: &str = "extensions.load_failed";
 pub const REGISTRATION_UNDECLARED: &str = "extensions.registration_undeclared";
+pub const TOOL_INVALID_JSON: &str = "extensions.tool_invalid_json";
 
 pub const INSTALL_INVALID_NAME: &str = "extensions.install.invalid_name";
 pub const INSTALL_INVALID_SOURCE: &str = "extensions.install.invalid_source";

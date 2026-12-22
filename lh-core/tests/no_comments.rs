@@ -471,3 +471,127 @@ fn workspace_contains_no_in_body_cfg_attributes() {
         violations.join("\n")
     );
 }
+
+fn crate_source_text(root: &Path, member: &str) -> String {
+    let mut files = Vec::new();
+    collect_rust_files(&root.join(member).join("src"), &mut files);
+    files.sort();
+    let mut text = String::new();
+    for path in files {
+        text.push_str(&fs::read_to_string(&path).expect("readable source file"));
+        text.push('\n');
+    }
+    text
+}
+
+fn locale_keys(locale_dir: &Path) -> Vec<String> {
+    let mut keys = Vec::new();
+    for entry in fs::read_dir(locale_dir).expect("readable locale directory") {
+        let path = entry.expect("readable entry").path();
+        let name = path
+            .file_name()
+            .expect("file name")
+            .to_string_lossy()
+            .into_owned();
+        if !name.ends_with(".en.toml") {
+            panic!("locale file {name} must be named <domain>.en.toml");
+        }
+        let content = fs::read_to_string(&path).expect("readable locale file");
+        for line in content.lines() {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with('"') {
+                continue;
+            }
+            if let Some(end) = trimmed[1..].find("\" =") {
+                keys.push(trimmed[1..1 + end].to_owned());
+            } else if let Some(end) = trimmed[1..].find("\"=") {
+                keys.push(trimmed[1..1 + end].to_owned());
+            }
+        }
+    }
+    keys.sort();
+    keys
+}
+
+#[test]
+fn every_locale_key_is_referenced_in_source() {
+    let root = workspace_root();
+    let mut orphans = Vec::new();
+    for member in ["lh-core", "lh-cli"] {
+        let crate_dir = root.join(member);
+        let source = crate_source_text(&root, member);
+        for key in locale_keys(&crate_dir.join("locales/en")) {
+            let quoted = format!("\"{key}\"");
+            if !source.contains(&quoted) {
+                orphans.push(format!("{member}: {key}"));
+            }
+        }
+    }
+    assert!(
+        orphans.is_empty(),
+        "orphaned locale keys never referenced in source:\n{}",
+        orphans.join("\n")
+    );
+}
+
+#[test]
+fn tool_definition_files_cover_registered_tools() {
+    let root = workspace_root();
+    let tools_dir = root.join("lh-core/prompts/tools");
+    let mut files = Vec::new();
+    for entry in fs::read_dir(&tools_dir).expect("readable prompts/tools directory") {
+        let path = entry.expect("readable entry").path();
+        if path.extension().is_some_and(|ext| ext == "toml") {
+            files.push(
+                path.file_stem()
+                    .expect("file stem")
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+        }
+    }
+    files.sort();
+    let expected: Vec<String> = [
+        "ask",
+        "bash",
+        "deep_research",
+        "dynamic_workflow",
+        "edit",
+        "memory",
+        "plan",
+        "read",
+        "skill",
+        "subagent",
+        "write",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    assert_eq!(files, expected, "prompts/tools coverage drifted");
+
+    for stem in &files {
+        let content = fs::read_to_string(tools_dir.join(format!("{stem}.toml"))).expect("toml");
+        let parsed: toml::Value = toml::from_str(&content).expect("valid tool definition TOML");
+        let table = parsed.as_table().expect("top-level table");
+        let has_description = table
+            .get("description")
+            .and_then(toml::Value::as_str)
+            .is_some_and(|text| !text.trim().is_empty());
+        let mode_descriptions = table
+            .get("modes")
+            .and_then(toml::Value::as_table)
+            .map(|modes| {
+                modes.values().all(|mode| {
+                    mode.as_table()
+                        .and_then(|mode| mode.get("description"))
+                        .and_then(toml::Value::as_str)
+                        .is_some_and(|text| !text.trim().is_empty())
+                })
+            })
+            .unwrap_or(false);
+        assert!(
+            has_description || mode_descriptions,
+            "{stem}.toml must carry a non-empty tool or per-mode description"
+        );
+    }
+}

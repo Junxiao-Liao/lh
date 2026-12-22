@@ -1,0 +1,11 @@
+description = """
+Read a single workspace file as text or image: a bounded line range of its body with the
+served range, revision and continuation recorded. offset is a 1-indexed line, limit a line
+count. Images are served to vision models; binary files return a record. Does not read
+directories; use bash (for example ls or rg) to list or search directories.
+"""
+
+[params]
+path = "Workspace-relative or absolute path of the file to read."
+offset = "1-based line number to start reading from; defaults to line 1."
+limit = "Maximum number of lines to return; the harness still applies its byte and line caps."

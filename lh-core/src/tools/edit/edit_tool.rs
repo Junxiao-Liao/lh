@@ -9,7 +9,12 @@ use crate::{
     session_debug_log::SessionDebugLog,
     tools::{
         Action, Decision, ExecutionLocation, PathWriteAction, Tool, ToolCallContext,
-        edit::{edit_arguments, edit_result, hashline::EditSnapshots, mode::EditModeKey, schema},
+        edit::{
+            edit_arguments, edit_result,
+            hashline::EditSnapshots,
+            mode::{EditMode, EditModeKey},
+            schema,
+        },
         files::{FileAccess, FullReads, PathWriteLocks, ReadFailure},
         results::ToolResult,
     },
@@ -72,12 +77,22 @@ impl EditTool {
         let arguments = match edit_arguments::parse_arguments(mode, &call.arguments) {
             Ok(arguments) => arguments,
             Err(error) => {
-                return edit_result::rejected(call, call.arguments.clone(), error.message());
+                return edit_result::rejected(
+                    call,
+                    operation_label(mode, &call.arguments),
+                    error.message(),
+                );
             }
         };
         let targets = match self.targets(arguments) {
             Ok(targets) => targets,
-            Err(message) => return edit_result::rejected(call, mode.as_str().to_owned(), message),
+            Err(message) => {
+                return edit_result::rejected(
+                    call,
+                    operation_label(mode, &call.arguments),
+                    message,
+                );
+            }
         };
         let operation = targets
             .iter()
@@ -118,6 +133,52 @@ impl EditTool {
             }
             Err(failure) => Err(failure.message()),
         }
+    }
+}
+
+fn operation_label(mode: EditMode, arguments: &str) -> String {
+    let paths = extract_paths(mode, arguments);
+    if paths.is_empty() {
+        mode.as_str().to_owned()
+    } else {
+        format!("{}: {}", mode.as_str(), paths.join(", "))
+    }
+}
+
+fn extract_paths(mode: EditMode, arguments: &str) -> Vec<String> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(arguments) else {
+        return Vec::new();
+    };
+    match mode {
+        EditMode::Exact | EditMode::SearchReplace | EditMode::Lazy => value
+            .get("files")
+            .and_then(serde_json::Value::as_array)
+            .map(|files| {
+                files
+                    .iter()
+                    .filter_map(|file| file.get("path").and_then(|path| path.as_str()))
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
+        EditMode::Patch => value
+            .get("diff")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|diff| super::patch::parse(diff).ok())
+            .map(|files| files.into_iter().map(|file| file.path).collect())
+            .unwrap_or_default(),
+        EditMode::Hashline => value
+            .get("input")
+            .and_then(serde_json::Value::as_str)
+            .and_then(|input| super::hashline::parse(input).ok())
+            .map(|patch| {
+                patch
+                    .sections
+                    .into_iter()
+                    .map(|section| section.path)
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
 }
 

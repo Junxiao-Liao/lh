@@ -1,13 +1,14 @@
-use rust_i18n::t;
+use crate::prompts::prompt_text;
 
-use super::strings::{EXPLORE_PROMPT, GENERAL_PROMPT};
+const EXPLORE_PROMPT: &str = include_str!("../../prompts/agents/explore.md");
+const GENERAL_PROMPT: &str = include_str!("../../prompts/agents/general.md");
 
 pub fn explore_prompt() -> String {
-    t!(EXPLORE_PROMPT).to_string()
+    prompt_text(EXPLORE_PROMPT).to_owned()
 }
 
 pub fn general_prompt() -> String {
-    t!(GENERAL_PROMPT).to_string()
+    prompt_text(GENERAL_PROMPT).to_owned()
 }
 
 pub fn prompt_for(agent: &str) -> Option<String> {

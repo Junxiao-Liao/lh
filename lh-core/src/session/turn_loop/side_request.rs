@@ -1,11 +1,11 @@
 use std::sync::{Arc, Mutex};
 
-use rust_i18n::t;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     entry_tree::EntryOrdinal,
+    prompts::{prompt_text, render_template},
     provider::{ModelMessage, ModelStreamEvent, Provider, ProviderErrorKind, Usage},
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::RequestKind,
@@ -16,8 +16,9 @@ use super::{
     engine::SessionEngine,
     error::TurnLoopError,
     request_assembly::{assemble_request, assemble_request_from_entries},
-    strings::SIDE_QUESTION,
 };
+
+const SIDE_QUESTION: &str = include_str!("../../../prompts/sections/side_question.md");
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SideAnswer {
@@ -59,7 +60,7 @@ pub async fn run(
     };
     request.tools = Vec::new();
     request.messages.push(ModelMessage::User {
-        text: t!(SIDE_QUESTION, question = question).to_string(),
+        text: render_template(prompt_text(SIDE_QUESTION), &[("question", question)]),
     });
     let model = request.model.clone();
     let last_usage: Arc<Mutex<Option<Usage>>> = Arc::new(Mutex::new(None));

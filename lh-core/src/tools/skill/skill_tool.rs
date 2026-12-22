@@ -11,6 +11,9 @@ use crate::{
 };
 
 const INVALID_ARGUMENTS: &str = "skills.invalid_arguments";
+const ARG_EXPECTED_OBJECT: &str = "skills.arg_expected_object";
+const ARG_UNKNOWN_KEY: &str = "skills.arg_unknown_key";
+const ARG_NAME_NONNULL: &str = "skills.arg_name_nonempty";
 const NOT_FOUND: &str = "skills.not_found";
 const EMPTY: &str = "skills.empty";
 
@@ -41,16 +44,17 @@ impl Tool for SkillTool {
     }
 
     fn description(&self) -> &str {
-        "Load a skill's full instructions on demand by name, or list available built-in, user and project skills."
+        crate::prompts::skill_tool_definition().description()
     }
 
     fn input_schema(&self) -> serde_json::Value {
+        let definition = crate::prompts::skill_tool_definition();
         serde_json::json!({
             "type": "object",
             "properties": {
                 "name": {
                     "type": "string",
-                    "description": "Skill name to load. Omit to list all available skills."
+                    "description": definition.param("name")
                 }
             },
             "additionalProperties": false
@@ -70,7 +74,7 @@ impl Tool for SkillTool {
         let Some(object) = parsed.as_object() else {
             return rejected(
                 call,
-                t!(INVALID_ARGUMENTS, detail = "expected a JSON object").to_string(),
+                t!(INVALID_ARGUMENTS, detail = t!(ARG_EXPECTED_OBJECT).as_ref()).to_string(),
             );
         };
         for key in object.keys() {
@@ -79,7 +83,7 @@ impl Tool for SkillTool {
                     call,
                     t!(
                         INVALID_ARGUMENTS,
-                        detail = format!("unknown argument key {key}")
+                        detail = t!(ARG_UNKNOWN_KEY, key = key.as_str()).as_ref()
                     )
                     .to_string(),
                 );
@@ -93,11 +97,7 @@ impl Tool for SkillTool {
             Some(_) => {
                 return rejected(
                     call,
-                    t!(
-                        INVALID_ARGUMENTS,
-                        detail = "name must be a non-empty string"
-                    )
-                    .to_string(),
+                    t!(INVALID_ARGUMENTS, detail = t!(ARG_NAME_NONNULL).as_ref()).to_string(),
                 );
             }
         };

@@ -1,0 +1,208 @@
+"ext.usage" = """
+lh ext - copy/override, sync, diff, revert, verify, and inspect extensions
+
+Usage:
+  lh ext new   <name> [--local]
+  lh ext copy <name> [-l|--local] [--as <new-name>]  Copy an extension to edit without breaking upstream sync
+  lh ext sync [name] [-l|--local] | --official       Re-fetch git/local extensions or refresh built-in official extensions
+  lh ext diff <name> [-l|--local]                    Show unified diff between an editable override and upstream
+  lh ext revert <name> [-l|--local]                  Remove an editable override and fall back to upstream
+  lh ext verify <name|path> [-l|--local]             Validate an extension and list its registrations
+  lh ext inspect <name> [-l|--local]                 Show scope, provenance, files, and extension.toml
+  lh ext help [subcommand]                           Show detailed help for an ext subcommand
+
+Precedence (highest wins per extension name):
+  1. Explicit paths (-e <path>)
+  2. Project overrides (.agents/extensions-overrides/<name>/)
+  3. Project installed (.agents/extensions/<name>/)
+  4. User overrides (~/.local/share/lh/extensions-overrides/<name>/)
+  5. User installed (~/.local/share/lh/extensions/<name>/)
+
+Creating new extensions:
+  Ask lh in the TUI to create an extension (lh uses its built-in extension-authoring skill and self-verifies it), then run `/reload`.
+
+Run `lh ext <subcommand> --help` for detailed usage and examples."""
+"ext.install_usage" = """
+lh install - install an extension from the official pack, git, or a local directory
+
+Usage:
+  lh install <source> [-l|--local]
+
+Arguments:
+  <source>  `official` (or `official:<name>` for openrouter/openai/anthropic/gemini/web_fetch/web_search), a git shorthand (`git:host/user/repo[@ref]`), explicit git URL (`https://`, `ssh://`, `git://`, `git@`, `file://`, optional `@ref`), or local directory path.
+
+Options:
+  -l, --local  Install into project scope (.agents/extensions/) instead of user scope (~/.local/share/lh/extensions/). Project extensions require one-time interactive trust and cannot declare [provider].
+  -h, --help   Show this help message
+
+Behavior:
+  Copies a self-contained snapshot with `.git` stripped and symlinks refused, validates `extension.toml` as data without executing any Lua code, and records provenance so `lh ext sync` can update it later.
+
+Examples:
+  lh install official
+  lh install official:web_search
+  lh install git:github.com/acme/tavily-ext@v1.0.0
+  lh install ./my-local-extension -l"""
+"ext.list_usage" = """
+lh list - list installed and overridden user and project extensions
+
+Usage:
+  lh list
+
+Options:
+  -h, --help  Show this help message
+
+Output:
+  Groups extensions by user and project scope, showing version, `[override]` / `[shadowed by ...]` precedence tags, project `[trusted]` / `[untrusted]` state, recorded install source or directory path, and any manifest errors."""
+"ext.remove_usage" = """
+lh remove - remove an installed extension
+
+Usage:
+  lh remove <name|source> [-l|--local]
+
+Arguments:
+  <name|source>  Installed extension name, original source spec, or git repository URL.
+
+Options:
+  -l, --local  Remove from project scope (.agents/extensions/) and revoke its project trust entry. Defaults to user scope (~/.local/share/lh/extensions/).
+  -h, --help   Show this help message
+
+Note:
+  To remove an editable override created with `lh ext copy`, use `lh ext revert <name>`."""
+"ext.new_usage" = """
+Create a starter Lua extension.
+
+Usage:
+  lh ext new <name> [options]
+
+Options:
+  -l, --local   Create in the current project (.agents/extensions/) instead of user scope
+
+The scaffold includes extension.toml and main.lua for a tool extension. Edit those files,
+then run /reload in the TUI or restart lh. Use `lh install <path>` for existing extensions.
+
+Examples:
+  lh ext new my_tool
+  lh ext new project_tool --local
+"""
+"ext.copy_usage" = """
+lh ext copy - copy an extension into an editable override or new-name fork
+
+Usage:
+  lh ext copy <name> [-l|--local] [--as <new-name>]
+
+Arguments:
+  <name>  Name of an existing extension to copy.
+
+Options:
+  -l, --local        Place the copy in project scope (.agents/extensions-overrides/ or .agents/extensions/ with --as). Can copy from either project or user scope.
+  --as <new-name>    Fork into a separate extension with a new name (rewrites `name` in extension.toml) instead of creating a same-name override.
+  -h, --help         Show this help message
+
+Behavior:
+  By default, creates a same-name editable copy in `extensions-overrides/<name>/` that shadows the original while leaving `extensions/<name>/` untouched so `lh ext sync` keeps working cleanly.
+
+Examples:
+  lh ext copy tavily
+  lh ext copy tavily -l
+  lh ext copy tavily --as tavily-custom"""
+"ext.sync_usage" = """
+lh ext sync - re-sync installed extension(s) from their recorded upstream source
+
+Usage:
+  lh ext sync [name] [-l|--local]
+  lh ext sync --official
+
+Arguments:
+  [name]  Optional extension name or recorded source to sync. Omit to sync all provenance-tracked extensions in the chosen scope.
+
+Options:
+  -l, --local  Sync project-scoped extensions (.agents/extensions/) instead of user-scoped extensions (~/.local/share/lh/extensions/).
+  --official   Reconcile built-in official extensions in ~/.local/share/lh/extensions/ (preserves user removals and locally modified copies).
+  -h, --help   Show this help message
+
+Behavior:
+  Re-fetches each extension from its recorded git/local source into `extensions/<name>/`, validates `extension.toml` without executing Lua, and updates recorded provenance. With `--official`, installs newly added official extensions and updates unmodified official copies while leaving removed or locally edited copies untouched. Editable overrides in `extensions-overrides/<name>/` are never overwritten; use `lh ext diff <name>` to compare."""
+"ext.diff_usage" = """
+lh ext diff - show unified diff between an editable override and its upstream original
+
+Usage:
+  lh ext diff <name> [-l|--local]
+
+Arguments:
+  <name>  Name of the overridden extension.
+
+Options:
+  -l, --local  Compare the project override (.agents/extensions-overrides/<name>/) against its base extension instead of user scope.
+  -h, --help   Show this help message
+
+Examples:
+  lh ext diff tavily
+  lh ext diff tavily -l"""
+"ext.revert_usage" = """
+lh ext revert - remove an editable override and fall back to the upstream copy
+
+Usage:
+  lh ext revert <name> [-l|--local]
+
+Arguments:
+  <name>  Name of the overridden extension whose local override should be removed.
+
+Options:
+  -l, --local  Remove the project override (.agents/extensions-overrides/<name>/) and revoke its trust record instead of user scope.
+  -h, --help   Show this help message"""
+"ext.verify_usage" = """
+lh ext verify - validate an extension directory and list its registrations
+
+Usage:
+  lh ext verify <name|path> [-l|--local]
+
+Arguments:
+  <name|path>  Installed extension name (resolved through the normal precedence layers) or a direct extension directory path.
+
+Options:
+  -l, --local  Resolve the name in project scope (.agents/extensions/) and validate project-scope rules (no [provider] declaration).
+  -h, --help   Show this help message
+
+Behavior:
+  Validates extension.toml as data without installing, loads the entry script to enumerate declared tools, commands, hooks, catalog readers, provider, config keys, and secrets, and exits non-zero on any validation error.
+
+Examples:
+  lh ext verify web_search
+  lh ext verify ./my-extension
+  lh ext verify my_tool -l"""
+"ext.inspect_usage" = """
+lh ext inspect - show an installed extension's scope, provenance, files, and manifest
+
+Usage:
+  lh ext inspect <name> [-l|--local]
+
+Arguments:
+  <name>  Installed extension name.
+
+Options:
+  -l, --local  Inspect the project-scoped extension (.agents/extensions/ or override) instead of user scope.
+  -h, --help   Show this help message
+
+Output:
+  Shows resolved scope, override/shadowed/trust badges, directory path, recorded install source and commit, the recursive file list, and the raw extension.toml contents.
+
+Examples:
+  lh ext inspect web_search
+  lh ext inspect my_tool -l"""
+"ext.not_installed" = "extension %{name} is not installed in %{scope} scope"
+"ext.created" = "created starter extension %{name} (%{scope}) at %{path}"
+"ext.installed" = "installed %{name} (%{scope}) from %{source}"
+"ext.removed" = "removed %{name} (%{scope})"
+"ext.copied_override" = "created editable override %{name} (%{scope}) at %{path}"
+"ext.copied_fork" = "forked %{source} as %{name} (%{scope}) at %{path}"
+"ext.sync_empty" = "no installed extensions with recorded provenance to sync in %{scope} scope"
+"ext.diff_empty" = "no differences between override and upstream"
+"ext.reverted" = "reverted override for %{name} (%{scope})"
+"ext.none" = "no extensions installed"
+"ext.user_heading" = "User extensions:"
+"ext.project_heading" = "Project extensions:"
+"ext.missing_value" = "missing value for %{item}"
+"ext.unknown_option" = "unknown option %{option}"
+"ext.unexpected_arg" = "unexpected argument %{arg}"
+"ext.unknown_subcommand" = "unknown ext subcommand %{name}"

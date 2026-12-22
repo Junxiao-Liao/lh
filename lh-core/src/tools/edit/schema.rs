@@ -9,56 +9,34 @@ static PATCH_SCHEMA: OnceLock<serde_json::Value> = OnceLock::new();
 static LAZY_SCHEMA: OnceLock<serde_json::Value> = OnceLock::new();
 
 pub(super) fn description(mode: EditMode) -> &'static str {
-    match mode {
-        EditMode::Exact => {
-            "Edit files by exact replacement: files[].edits[] with old_text and new_text. \
-             old_text must match the current content exactly once, including whitespace; \
-             add context to disambiguate. Read a file before editing it."
-        }
-        EditMode::Hashline => {
-            "Edit files by hashline patch: input is *** Begin Patch / [path#TAG] sections / \
-             *** End Patch with PUT N.=M: (replace), PUT <N: / PUT >N: / PUT >$: (insert), \
-             CUT N.=M (delete) and + payload lines. The TAG and line numbers come from the \
-             read output; only displayed lines can be anchored."
-        }
-        EditMode::SearchReplace => {
-            "Edit files with SEARCH/REPLACE blocks: files[].blocks contains <<<<<<< SEARCH / \
-             ======= / >>>>>>> REPLACE sections whose SEARCH content matches the current \
-             file exactly once."
-        }
-        EditMode::Patch => {
-            "Edit files with a unified diff: diff contains ---/+++ file headers and @@ hunks \
-             with context, - and + lines. Context is sought fuzzily, so line numbers may be \
-             approximate, but ambiguous context is refused."
-        }
-        EditMode::Lazy => {
-            "Edit files by lazy skeleton: files[].skeleton is the new file with unchanged \
-             regions elided as '... existing code ...' lines; the harness merges it into \
-             the whole file. Read the whole file first."
-        }
-    }
+    crate::prompts::edit_tool_definition()
+        .mode(mode.as_str())
+        .description()
 }
 
 pub(super) fn input_schema(mode: EditMode) -> serde_json::Value {
     match mode {
         EditMode::Exact => EXACT_SCHEMA
             .get_or_init(|| {
+                let definition = crate::prompts::edit_tool_definition().mode("exact");
                 serde_json::json!({
                     "type": "object",
                     "properties": {
                         "files": {
                             "type": "array",
+                            "description": definition.param("files"),
                             "items": {
                                 "type": "object",
                                 "properties": {
-                                    "path": { "type": "string" },
+                                    "path": { "type": "string", "description": definition.param("files.path") },
                                     "edits": {
                                         "type": "array",
+                                        "description": definition.param("files.edits"),
                                         "items": {
                                             "type": "object",
                                             "properties": {
-                                                "old_text": { "type": "string" },
-                                                "new_text": { "type": "string" }
+                                                "old_text": { "type": "string", "description": definition.param("files.edits.old_text") },
+                                                "new_text": { "type": "string", "description": definition.param("files.edits.new_text") }
                                             },
                                             "required": ["old_text", "new_text"],
                                             "additionalProperties": false
@@ -77,9 +55,10 @@ pub(super) fn input_schema(mode: EditMode) -> serde_json::Value {
             .clone(),
         EditMode::Hashline => HASHLINE_SCHEMA
             .get_or_init(|| {
+                let definition = crate::prompts::edit_tool_definition().mode("hashline");
                 serde_json::json!({
                     "type": "object",
-                    "properties": { "input": { "type": "string" } },
+                    "properties": { "input": { "type": "string", "description": definition.param("input") } },
                     "required": ["input"],
                     "additionalProperties": false
                 })
@@ -87,16 +66,18 @@ pub(super) fn input_schema(mode: EditMode) -> serde_json::Value {
             .clone(),
         EditMode::SearchReplace => SEARCH_REPLACE_SCHEMA
             .get_or_init(|| {
+                let definition = crate::prompts::edit_tool_definition().mode("search_replace");
                 serde_json::json!({
                     "type": "object",
                     "properties": {
                         "files": {
                             "type": "array",
+                            "description": definition.param("files"),
                             "items": {
                                 "type": "object",
                                 "properties": {
-                                    "path": { "type": "string" },
-                                    "blocks": { "type": "string" }
+                                    "path": { "type": "string", "description": definition.param("files.path") },
+                                    "blocks": { "type": "string", "description": definition.param("files.blocks") }
                                 },
                                 "required": ["path", "blocks"],
                                 "additionalProperties": false
@@ -110,9 +91,10 @@ pub(super) fn input_schema(mode: EditMode) -> serde_json::Value {
             .clone(),
         EditMode::Patch => PATCH_SCHEMA
             .get_or_init(|| {
+                let definition = crate::prompts::edit_tool_definition().mode("patch");
                 serde_json::json!({
                     "type": "object",
-                    "properties": { "diff": { "type": "string" } },
+                    "properties": { "diff": { "type": "string", "description": definition.param("diff") } },
                     "required": ["diff"],
                     "additionalProperties": false
                 })
@@ -120,16 +102,18 @@ pub(super) fn input_schema(mode: EditMode) -> serde_json::Value {
             .clone(),
         EditMode::Lazy => LAZY_SCHEMA
             .get_or_init(|| {
+                let definition = crate::prompts::edit_tool_definition().mode("lazy");
                 serde_json::json!({
                     "type": "object",
                     "properties": {
                         "files": {
                             "type": "array",
+                            "description": definition.param("files"),
                             "items": {
                                 "type": "object",
                                 "properties": {
-                                    "path": { "type": "string" },
-                                    "skeleton": { "type": "string" }
+                                    "path": { "type": "string", "description": definition.param("files.path") },
+                                    "skeleton": { "type": "string", "description": definition.param("files.skeleton") }
                                 },
                                 "required": ["path", "skeleton"],
                                 "additionalProperties": false

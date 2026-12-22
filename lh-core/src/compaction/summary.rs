@@ -1,7 +1,11 @@
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 
-use super::strings::{SUMMARY_INSTRUCTION, SUMMARY_MESSAGE, SUMMARY_USER_INSTRUCTIONS};
+use super::strings::SUMMARY_MESSAGE;
+use crate::prompts::{prompt_text, render_template};
+
+const SUMMARY_SYSTEM: &str = include_str!("../../prompts/compaction/summary_system.md");
+const SUMMARY_USER: &str = include_str!("../../prompts/compaction/summary_user.md");
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompactionSummaryPayload {
@@ -24,10 +28,13 @@ pub fn render_summary_message(payload: &CompactionSummaryPayload) -> String {
 }
 
 pub fn summary_instruction(user_instructions: Option<&str>) -> String {
-    let mut instruction = t!(SUMMARY_INSTRUCTION).to_string();
+    let mut instruction = prompt_text(SUMMARY_SYSTEM).to_owned();
     if let Some(user) = user_instructions.filter(|text| !text.is_empty()) {
         instruction.push_str("\n\n");
-        instruction.push_str(&t!(SUMMARY_USER_INSTRUCTIONS, instructions = user));
+        instruction.push_str(&render_template(
+            prompt_text(SUMMARY_USER),
+            &[("instructions", user)],
+        ));
     }
     instruction
 }

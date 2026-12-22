@@ -28,21 +28,23 @@ impl Tool for PlanTool {
     }
 
     fn description(&self) -> &str {
-        "Maintain the session plan checklist. Each call replaces the whole list; keep at most one entry in_progress. Completed entries track direction, not verified evidence."
+        crate::prompts::plan_tool_definition().description()
     }
 
     fn input_schema(&self) -> serde_json::Value {
+        let definition = crate::prompts::plan_tool_definition();
         serde_json::json!({
             "type": "object",
             "properties": {
                 "entries": {
                     "type": "array",
+                    "description": definition.param("entries"),
                     "items": {
                         "type": "object",
                         "properties": {
-                            "content": { "type": "string" },
-                            "priority": { "type": "string", "enum": ["high", "medium", "low"] },
-                            "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] }
+                            "content": { "type": "string", "description": definition.param("entries.content") },
+                            "priority": { "type": "string", "enum": ["high", "medium", "low"], "description": definition.param("entries.priority") },
+                            "status": { "type": "string", "enum": ["pending", "in_progress", "completed"], "description": definition.param("entries.status") }
                         },
                         "required": ["content", "status"],
                         "additionalProperties": false

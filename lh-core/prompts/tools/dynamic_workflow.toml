@@ -1,0 +1,13 @@
+description = """
+Run a scripted workflow that orchestrates child sessions. Primitives: agent{prompt, agent,
+label, phase, model, schema}, parallel(thunks), pipeline(items, stages), phase(name),
+log(line), budget(). Scripts are pure functions of args and child reports. Use resume with
+a run id after interruption.
+"""
+
+[params]
+script = "Workflow script (Lua 5.4 syntax) using the primitives above; required unless resuming."
+name = "Short descriptive name for this workflow run."
+arguments = "The args table the script receives."
+budget_tokens = "Optional run-wide token budget the script reads through budget()."
+resume = "A stored run id to resume instead of running a new script."
