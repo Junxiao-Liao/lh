@@ -1,0 +1,32 @@
+[modes.writable]
+description = """
+Maintain durable memory for this project. Actions: remember, update, forget, search, read.
+Record why knowledge matters, not procedures, code structure or task progress; never store
+secrets, personal data or cross-project preferences. Verify changeable facts and update
+duplicates instead of appending. Load full entries with read.
+"""
+
+[modes.writable.params]
+action = "remember creates, update revises, forget removes, search returns index lines, read loads one body."
+title = "Concise durable entry title."
+type = "fact: non-derivable project state; decision: chosen approach and reason; preference: project working preference; reference: external system pointer."
+hook = "One-line retrieval cue shown in the memory index."
+body = "Entry body explaining what matters and why."
+source = "Durable evidence: user statement, file path and line, dated observation, or external reference."
+path = "Exact memory entry path for update, forget, or read."
+query = "Text to search in memory entries."
+offset = "Line offset for continuing a long entry body."
+limit = "Maximum body lines to read."
+
+[modes.read_only]
+description = """
+Read durable memory for this project. Actions: search, read. Search returns index lines;
+read loads one full entry.
+"""
+
+[modes.read_only.params]
+action = "search returns index lines, read loads one body."
+path = "Exact memory entry path for read."
+query = "Text to search in memory entries."
+offset = "Line offset for continuing a long entry body."
+limit = "Maximum body lines to read."

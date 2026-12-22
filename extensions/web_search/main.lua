@@ -325,12 +325,15 @@ end
 local function resolve_limit(requested)
     local configured = tonumber(get_config("default_limit")) or 5
     local value = tonumber(requested) or configured
+    local clamped_from = nil
     if value < 1 then
+        clamped_from = math.floor(value)
         value = 1
     elseif value > 20 then
+        clamped_from = math.floor(value)
         value = 20
     end
-    return math.floor(value)
+    return math.floor(value), clamped_from
 end
 
 local schema = {
@@ -368,7 +371,7 @@ register_tool(
             effective_query = query .. " " .. scope
         end
 
-        local limit = resolve_limit(args.limit)
+        local limit, limit_clamped_from = resolve_limit(args.limit)
         local searxng = get_config("searxng_url")
         local results, warning
         if type(searxng) == "string" and not searxng:match("^%s*$") then
@@ -384,6 +387,12 @@ register_tool(
         }
         if warning then
             output.warning = warning
+        end
+        if limit_clamped_from then
+            output.note = "limit clamped from "
+                .. tostring(limit_clamped_from)
+                .. " to "
+                .. tostring(limit)
         end
         return output
     end,

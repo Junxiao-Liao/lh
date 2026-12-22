@@ -4,7 +4,6 @@ use rust_i18n::t;
 use super::{
     composer_input::queue_user_prompt_for_session,
     effect::Effect,
-    overlay_input,
     state::{AppState, ConfigOpenTarget, Overlay, ToastKind},
 };
 use crate::{
@@ -41,16 +40,6 @@ pub(super) fn execute_command_with_typed(
         "help" => {
             state.push_overlay(Overlay::Help { scroll: 0 });
             Vec::new()
-        }
-        "setup" => {
-            let has_connected = state.providers.iter().any(|p| p.configured);
-            let has_model = state
-                .active_session()
-                .is_some_and(|s| !s.model.is_empty() && s.model != "no model");
-            let mut flow = crate::onboarding::OnboardingFlow::manual(has_connected, has_model);
-            let effects = overlay_input::maybe_load_onboarding_step_models(state, &mut flow);
-            state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-            effects
         }
         "config" => vec![Effect::LoadConfig(Some(ConfigOpenTarget {
             route: ConfigRoute::Hub,
@@ -451,7 +440,7 @@ fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
         crate::models::ModelEffortStage::ChooseModel,
         PickerContinuation::EnterAutoMode,
     );
-    picker.auto_mode_skip = true;
+    picker.enable_auto_mode_skip();
     state.push_overlay(Overlay::ModelEffort(Box::new(picker)));
     vec![Effect::LoadModels {
         target,

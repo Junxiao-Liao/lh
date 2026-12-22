@@ -1,15 +1,12 @@
 use super::{
     error::ConfigurationError,
-    registration::{KeyEntry, KeyFamily},
+    registration::{InvalidMessage, KeyEntry, KeyFamily, Validation, opaque_extension_entry},
     resolution,
     snapshot::Configuration,
     store::ConfigurationStore,
     types::WriteScope,
 };
 use crate::store::{LazyDatabase, TimestampMs};
-
-type Validation = fn(&str) -> bool;
-type InvalidMessage = fn(&str) -> String;
 
 pub struct ConfigurationWriter {
     project: ConfigurationStore,
@@ -95,6 +92,9 @@ impl ConfigurationWriter {
                 return Ok((field.validates, field.invalid_message));
             }
         }
+        if let Some((validates, invalid_message)) = opaque_extension_entry(key) {
+            return Ok((validates, invalid_message));
+        }
         Err(ConfigurationError::UnknownKey {
             key: key.to_owned(),
         })
@@ -147,7 +147,8 @@ fn validate(
                     .iter()
                     .find_map(|family| family.match_key(key))
                     .map(|(_, field)| (field.validates, field.invalid_message))
-            });
+            })
+            .or_else(|| opaque_extension_entry(key));
         match field {
             None => {
                 return Err(ConfigurationError::UnknownStoredKey {

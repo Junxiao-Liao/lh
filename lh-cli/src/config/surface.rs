@@ -4,7 +4,6 @@ use super::{
     extension_view::ConfigSnapshot,
     model::{ConfigEdit, ConfigItem, ConfigItemAction, ConfigPageId, ConfigPane, ConfigRoute},
     pages_core::{build_hub_items, build_page_items},
-    pages_workspace::build_extension_items,
 };
 use crate::{models::ModelEffortPicker, selection::Selection};
 
@@ -42,7 +41,6 @@ impl ConfigSurface {
         let (rail_index, pane) = match &route {
             ConfigRoute::Hub => (0, ConfigPane::Rail),
             ConfigRoute::Page(page) => (page_index(*page), ConfigPane::Body),
-            ConfigRoute::Extension(_) => (page_index(ConfigPageId::Extensions), ConfigPane::Body),
         };
         let mut surface = Self {
             route,
@@ -94,19 +92,6 @@ impl ConfigSurface {
         self.model_list_scroll = None;
         self.editor_scroll = None;
         self.edit = Some(ConfigEdit::ModelEffort(Box::new(picker)));
-    }
-
-    pub fn breadcrumb(&self) -> String {
-        match &self.route {
-            ConfigRoute::Hub => "Config".to_owned(),
-            ConfigRoute::Page(page) => match &self.edit {
-                Some(ConfigEdit::ModelEffort(picker)) => {
-                    format!("Config › {} › {}", page.title(), picker.slot.label())
-                }
-                _ => format!("Config › {}", page.title()),
-            },
-            ConfigRoute::Extension(name) => format!("Config › Extensions › {name}"),
-        }
     }
 
     pub fn selected_item_index(&self) -> Option<usize> {
@@ -241,6 +226,47 @@ impl ConfigSurface {
         }
     }
 
+    pub fn move_home(&mut self) {
+        if self.edit.is_some() {
+            return;
+        }
+        if self.pane == ConfigPane::Rail {
+            self.rail_index = 0;
+            self.rail_scroll = None;
+            if !matches!(self.route, ConfigRoute::Hub) {
+                self.route = ConfigRoute::Page(self.active_rail_page());
+                self.reset_scroll_offsets();
+                self.rebuild_items(0);
+            } else {
+                self.sync_hub_selection_to_rail();
+            }
+        } else {
+            self.selection.select_position(0);
+            self.body_scroll = None;
+        }
+    }
+
+    pub fn move_end(&mut self) {
+        if self.edit.is_some() {
+            return;
+        }
+        if self.pane == ConfigPane::Rail {
+            self.rail_index = ConfigPageId::ALL.len().saturating_sub(1);
+            self.rail_scroll = None;
+            if !matches!(self.route, ConfigRoute::Hub) {
+                self.route = ConfigRoute::Page(self.active_rail_page());
+                self.reset_scroll_offsets();
+                self.rebuild_items(0);
+            } else {
+                self.sync_hub_selection_to_rail();
+            }
+        } else {
+            let last = self.selection.len().saturating_sub(1);
+            self.selection.select_position(last);
+            self.body_scroll = None;
+        }
+    }
+
     pub fn step_left(&mut self) -> super::model::ConfigOutcome {
         match &mut self.edit {
             Some(ConfigEdit::ModelEffort(picker)) => {
@@ -355,15 +381,6 @@ impl ConfigSurface {
         self.items = match &self.route {
             ConfigRoute::Hub => build_hub_items(&self.snapshot),
             ConfigRoute::Page(page) => build_page_items(*page, &self.snapshot),
-            ConfigRoute::Extension(name) => match self
-                .snapshot
-                .extensions
-                .iter()
-                .find(|ext| ext.name == *name)
-            {
-                Some(ext) => build_extension_items(ext, &self.snapshot),
-                None => Vec::new(),
-            },
         };
         self.selectable_items = self
             .items

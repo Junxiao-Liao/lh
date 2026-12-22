@@ -91,7 +91,20 @@ impl Tool for ExtensionTool {
     }
 
     async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
-        let arguments = serde_json::from_str(&call.arguments).unwrap_or(Json::Null);
+        let arguments: Json = match serde_json::from_str(&call.arguments) {
+            Ok(arguments) => arguments,
+            Err(error) => {
+                return rejected_result(
+                    call,
+                    &self.registration.name,
+                    &rust_i18n::t!(
+                        crate::extensions::strings::TOOL_INVALID_JSON,
+                        tool = self.registration.name.as_str(),
+                        error = error.to_string()
+                    ),
+                );
+            }
+        };
         let payload = json!({
             "tool-name": self.registration.name,
             "arguments": arguments,
@@ -132,7 +145,12 @@ impl Tool for ExtensionTool {
                 )
                 .await
             }
-            Err(error) => failed_result(call, &self.registration.name, &error.to_string()),
+            Err(error) => failed_result(
+                call,
+                &self.registration.name,
+                &error.to_string(),
+                dispatcher.side_effect_ran(),
+            ),
         }
     }
 }
@@ -205,14 +223,41 @@ async fn result_from_value(
     }
 }
 
-fn failed_result(call: &ToolCall, name: &str, message: &str) -> ToolResult {
+fn rejected_result(call: &ToolCall, name: &str, message: &str) -> ToolResult {
+    ToolResult {
+        execution_location: ExecutionLocation::Host,
+        call_id: call.call_id.clone(),
+        tool_name: name.to_owned(),
+        operation: call.arguments.clone(),
+        execution_outcome: ExecutionOutcome::Rejected,
+        effect_outcome: EffectOutcome::None,
+        termination: None,
+        exit_code: None,
+        bounded_output: Some(message.to_owned()),
+        omission: None,
+        output_file: None,
+        output_unavailable: false,
+        served: None,
+        files: None,
+        edit_mode: None,
+        image: None,
+        task: None,
+        child: None,
+    }
+}
+
+fn failed_result(call: &ToolCall, name: &str, message: &str, side_effect_ran: bool) -> ToolResult {
     ToolResult {
         execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: name.to_owned(),
         operation: call.arguments.clone(),
         execution_outcome: ExecutionOutcome::Failed,
-        effect_outcome: EffectOutcome::Possible,
+        effect_outcome: if side_effect_ran {
+            EffectOutcome::Possible
+        } else {
+            EffectOutcome::None
+        },
         termination: None,
         exit_code: None,
         bounded_output: Some(message.to_owned()),

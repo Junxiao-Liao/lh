@@ -15,14 +15,15 @@ use crate::{
             EditMode, EditModeKey,
             hashline::{self, EditSnapshots},
         },
-        files::{self, FileAccess, FileKind, FullReads},
+        files::{self, FileAccess, FileKind, FileStat, FullReads},
         read::{
             image,
             range::{self, RangeError},
             read_arguments, read_result,
             strings::{
-                READ_BINARY_RECORD, READ_EMPTY_FILE, READ_IMAGE_FAILED, READ_IMAGE_RECORD,
-                READ_NOT_A_FILE, READ_OFFSET_BEYOND_EOF,
+                READ_BINARY_RECORD, READ_BROKEN_SYMLINK, READ_DIRECTORY, READ_EMPTY_FILE,
+                READ_EMPTY_FILE_PAST_OFFSET, READ_IMAGE_FAILED, READ_IMAGE_RECORD, READ_NOT_FOUND,
+                READ_OFFSET_BEYOND_EOF, READ_PERMISSION_DENIED, READ_SPECIAL_FILE,
             },
         },
         results::{DEFAULT_OUTPUT_LIMITS, ImageRecord, OutputFileId, ServedFile, ToolResult},
@@ -65,18 +66,17 @@ impl Tool for ReadTool {
     }
 
     fn description(&self) -> &str {
-        "Read a workspace file: a bounded line range of its body with the served range, \
-         revision and continuation recorded. offset is a 1-indexed line, limit a line count. \
-         Images are served to vision models; binary files return a record."
+        crate::prompts::read_tool_definition().description()
     }
 
     fn input_schema(&self) -> serde_json::Value {
+        let definition = crate::prompts::read_tool_definition();
         serde_json::json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string" },
-                "offset": { "type": "number" },
-                "limit": { "type": "number" }
+                "path": { "type": "string", "description": definition.param("path") },
+                "offset": { "type": "integer", "description": definition.param("offset") },
+                "limit": { "type": "integer", "description": definition.param("limit") }
             },
             "required": ["path"],
             "additionalProperties": false
@@ -171,20 +171,56 @@ impl ReadTool {
 
     async fn load(&self, call: &ToolCall, resolved: &Path) -> Result<Vec<u8>, Box<ToolResult>> {
         let display = self.display(resolved);
-        let loaded = async {
-            let is_file = self.file_access.is_file(resolved).await?;
-            if !is_file {
-                return Err(t!(READ_NOT_A_FILE, path = resolved.display().to_string()).to_string());
+        let stat = match self.file_access.stat(resolved).await {
+            Ok(stat) => stat,
+            Err(message) => {
+                return Err(Box::new(read_result::failed(call, display, message)));
             }
-            self.file_access
-                .read_bytes(resolved)
-                .await
-                .map_err(|failure| failure.message())
+        };
+        let rejection = match &stat {
+            FileStat::RegularFile => None,
+            FileStat::Directory => Some(t!(READ_DIRECTORY, path = display.as_str()).to_string()),
+            FileStat::NotFound => Some(t!(READ_NOT_FOUND, path = display.as_str()).to_string()),
+            FileStat::BrokenSymlink { target } => Some(
+                t!(
+                    READ_BROKEN_SYMLINK,
+                    path = display.as_str(),
+                    target = target.display().to_string()
+                )
+                .to_string(),
+            ),
+            FileStat::SpecialFile { kind } => Some(
+                t!(
+                    READ_SPECIAL_FILE,
+                    path = display.as_str(),
+                    kind = kind.as_str()
+                )
+                .to_string(),
+            ),
+            FileStat::PermissionDenied => {
+                return Err(Box::new(read_result::failed(
+                    call,
+                    display.clone(),
+                    t!(READ_PERMISSION_DENIED, path = display.as_str()).to_string(),
+                )));
+            }
+        };
+        if let Some(message) = rejection {
+            return Err(Box::new(read_result::rejected(call, display, message)));
         }
-        .await;
-        match loaded {
+        match self.file_access.read_bytes(resolved).await {
             Ok(bytes) => Ok(bytes),
-            Err(message) => Err(Box::new(read_result::failed(call, display, message))),
+            Err(failure) => {
+                let message = match &failure {
+                    files::ReadFailure::Io(source)
+                        if source.kind() == std::io::ErrorKind::PermissionDenied =>
+                    {
+                        t!(READ_PERMISSION_DENIED, path = display.as_str()).to_string()
+                    }
+                    _ => failure.message(),
+                };
+                Err(Box::new(read_result::failed(call, display, message)))
+            }
         }
     }
 
@@ -267,6 +303,14 @@ impl ReadTool {
             );
         };
         if file_text.text.is_empty() {
+            let offset = arguments.offset.unwrap_or(1);
+            if offset > 1 {
+                return read_result::rejected(
+                    call,
+                    display.to_owned(),
+                    t!(READ_EMPTY_FILE_PAST_OFFSET, path = display, offset = offset).to_string(),
+                );
+            }
             self.full_reads.record(resolved, revision);
             return read_result::record(
                 call,

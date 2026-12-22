@@ -18,9 +18,9 @@ use crate::{
             search_replace,
             strings::{EDIT_APPLY_EMPTY, EDIT_APPLY_FAILED, EDIT_MISSING_FILE, HASHLINE_PARSE},
         },
-        files::{self, FileText},
+        files::{self, FileStat, FileText},
         results::ToolResult,
-        strings::{BINARY_TARGET, PATH_FAILED, WHOLE_FILE_UNREAD},
+        strings::{BINARY_TARGET, IS_DIRECTORY, PATH_FAILED, SPECIAL_FILE, WHOLE_FILE_UNREAD},
     },
 };
 
@@ -111,6 +111,29 @@ impl EditTool {
         target: Target,
         now: TimestampMs,
     ) -> Result<Prepared, Box<ToolResult>> {
+        if let Ok(stat) = self.file_access.stat(&target.resolved).await {
+            let rejection = match &stat {
+                FileStat::Directory => {
+                    Some(t!(IS_DIRECTORY, path = target.display.as_str()).to_string())
+                }
+                FileStat::SpecialFile { kind } => Some(
+                    t!(
+                        SPECIAL_FILE,
+                        path = target.display.as_str(),
+                        kind = kind.as_str()
+                    )
+                    .to_string(),
+                ),
+                _ => None,
+            };
+            if let Some(message) = rejection {
+                return Err(Box::new(edit_result::rejected(
+                    call,
+                    target.display.clone(),
+                    message,
+                )));
+            }
+        }
         let bytes = match self.read_existing(&target.resolved).await {
             Ok(bytes) => bytes,
             Err(message) => {

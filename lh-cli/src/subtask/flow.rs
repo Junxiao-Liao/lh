@@ -119,13 +119,6 @@ impl SubtaskFlow {
         }
     }
 
-    pub fn clear_input(&mut self) {
-        if let Some(editor) = self.active_editor_mut() {
-            editor.clear();
-        }
-        self.sync_filter();
-    }
-
     pub fn active_editor_mut(&mut self) -> Option<&mut Editor> {
         match &mut self.stage {
             SubtaskStage::SelectAgent { filter_editor, .. } => Some(filter_editor),

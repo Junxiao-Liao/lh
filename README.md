@@ -40,7 +40,6 @@ lh uninstall
 | `/model` | Search and select the session model |
 | `/effort`, `/thinking` | Adjust reasoning effort on a 0–1 slider bar |
 | `/config` | Browse grouped settings pages (model slots, global/per-model wire protocol overrides, project/global scope, extensions) |
-| `/setup` | Review the setup checklist and focused pages for Provider, Model & Effort, Permissions, Editing, Subagents, and Extensions |
 | `/new` | Start a new session |
 | `/resume [id]`, `/session [id]` | Open the session picker, or open a session by id; resumes replace the active session in place (single-session TUI, no tabs) |
 | `/tree` (`Esc Esc`) | Inspect conversation branches and agent steps to rewind or edit without touching workspace files |

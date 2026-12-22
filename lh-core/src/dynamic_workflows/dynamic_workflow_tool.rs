@@ -19,7 +19,10 @@ use crate::{
 use super::{
     engine::{self, DynamicWorkflowRun},
     script::DynamicWorkflowOrigin,
-    strings::{BACKEND_REMOVED, INVALID_ARGUMENTS},
+    strings::{
+        ARG_ARGUMENTS_OBJECT, ARG_BUDGET_TOKENS, ARG_RESUME_ID, ARG_SCRIPT_NONNULL,
+        ARG_SCRIPT_OR_RESUME, ARG_UNKNOWN_KEYS, BACKEND_REMOVED, INVALID_ARGUMENTS,
+    },
     trust,
 };
 
@@ -60,14 +63,41 @@ struct Arguments {
     resume: Option<String>,
 }
 
+const ALLOWED_KEYS: [&str; 5] = ["arguments", "budget_tokens", "name", "resume", "script"];
+
+fn reject_unknown_keys(value: &Json) -> Result<(), String> {
+    let Some(object) = value.as_object() else {
+        return Ok(());
+    };
+    let mut unknown: Vec<String> = object
+        .keys()
+        .filter(|key| !ALLOWED_KEYS.contains(&key.as_str()))
+        .cloned()
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    unknown.sort();
+    Err(t!(
+        ARG_UNKNOWN_KEYS,
+        keys = unknown.join(", ").as_str(),
+        allowed = ALLOWED_KEYS.join(", ").as_str()
+    )
+    .to_string())
+}
+
 fn parse_arguments(text: &str) -> Result<Arguments, String> {
     let value: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    if value.get("backend").is_some_and(|value| !value.is_null()) {
+        return Err(t!(BACKEND_REMOVED).to_string());
+    }
+    reject_unknown_keys(&value)?;
     let script = match value.get("script").filter(|value| !value.is_null()) {
         Some(value) => Some(
             value
                 .as_str()
                 .filter(|script| !script.is_empty())
-                .ok_or_else(|| "script must be a non-empty string".to_owned())?
+                .ok_or_else(|| t!(ARG_SCRIPT_NONNULL).to_string())?
                 .to_owned(),
         ),
         None => None,
@@ -77,20 +107,17 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
             value
                 .as_str()
                 .filter(|resume| !resume.is_empty())
-                .ok_or_else(|| "resume must be a run id".to_owned())?
+                .ok_or_else(|| t!(ARG_RESUME_ID).to_string())?
                 .to_owned(),
         ),
         None => None,
     };
     if script.is_none() && resume.is_none() {
-        return Err("either script or resume is required".to_owned());
-    }
-    if value.get("backend").is_some_and(|value| !value.is_null()) {
-        return Err(t!(BACKEND_REMOVED).to_string());
+        return Err(t!(ARG_SCRIPT_OR_RESUME).to_string());
     }
     let arguments = match value.get("arguments").filter(|value| !value.is_null()) {
         Some(value) if value.is_object() => value.clone(),
-        Some(_) => return Err("arguments must be an object".to_owned()),
+        Some(_) => return Err(t!(ARG_ARGUMENTS_OBJECT).to_string()),
         None => Json::Null,
     };
     let budget_tokens = match value.get("budget_tokens").filter(|value| !value.is_null()) {
@@ -98,7 +125,7 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
             value
                 .as_u64()
                 .filter(|budget| *budget > 0)
-                .ok_or_else(|| "budget_tokens must be a positive integer".to_owned())?,
+                .ok_or_else(|| t!(ARG_BUDGET_TOKENS).to_string())?,
         ),
         None => None,
     };
@@ -122,34 +149,35 @@ impl Tool for DynamicWorkflowTool {
     }
 
     fn description(&self) -> &str {
-        "Run a scripted workflow that orchestrates child sessions. Primitives: agent{prompt, agent, label, phase, model, schema}, parallel(thunks), pipeline(items, stages), phase(name), log(line), budget(). Scripts are pure functions of args and child reports. Use resume with a run id after interruption."
+        crate::prompts::dynamic_workflow_tool_definition().description()
     }
 
     fn input_schema(&self) -> Json {
+        let definition = crate::prompts::dynamic_workflow_tool_definition();
         json!({
             "type": "object",
             "properties": {
                 "script": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Workflow script (Lua 5.4 syntax) using the primitives above; required unless resuming."
+                    "description": definition.param("script")
                 },
                 "name": {
                     "type": "string",
-                    "description": "Short descriptive name for this workflow run."
+                    "description": definition.param("name")
                 },
                 "arguments": {
                     "type": "object",
-                    "description": "The args table the script receives."
+                    "description": definition.param("arguments")
                 },
                 "budget_tokens": {
                     "type": "integer",
-                    "description": "Optional run-wide token budget the script reads through budget()."
+                    "description": definition.param("budget_tokens")
                 },
                 "resume": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "A stored run id to resume instead of running a new script."
+                    "description": definition.param("resume")
                 }
             },
             "additionalProperties": false,
@@ -166,7 +194,7 @@ impl Tool for DynamicWorkflowTool {
             Err(detail) => {
                 return self.base(
                     call,
-                    ExecutionOutcome::Failed,
+                    ExecutionOutcome::Rejected,
                     t!(INVALID_ARGUMENTS, detail = detail.as_str()).to_string(),
                 );
             }

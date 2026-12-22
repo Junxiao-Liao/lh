@@ -34,6 +34,11 @@ pub enum MockTurnReply {
         name: String,
         args: Value,
     },
+    ToolCallRaw {
+        call_id: String,
+        name: String,
+        raw_args: String,
+    },
     Raw {
         content_type: &'static str,
         payload: String,
@@ -310,30 +315,12 @@ async fn mock_llm_handler(
             call_id,
             name,
             args,
-        } => {
-            if target.ends_with("/responses") {
-                responses_tool_reply(call_id, name, args)
-            } else if body_json.get("stream").and_then(Value::as_bool) != Some(true) {
-                json_response(
-                    StatusCode::OK,
-                    json!({
-                        "choices": [{
-                            "message": {
-                                "tool_calls": [{
-                                    "id": call_id,
-                                    "type": "function",
-                                    "function": { "name": name, "arguments": args.to_string() }
-                                }]
-                            },
-                            "finish_reason": "tool_calls"
-                        }],
-                        "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
-                    }),
-                )
-            } else {
-                chat_tool_reply(call_id, name, args)
-            }
-        }
+        } => tool_reply(&target, &body_json, call_id, name, args.to_string()),
+        MockTurnReply::ToolCallRaw {
+            call_id,
+            name,
+            raw_args,
+        } => tool_reply(&target, &body_json, call_id, name, raw_args),
         MockTurnReply::Raw {
             content_type,
             payload,
@@ -364,7 +351,38 @@ fn chat_text_reply(text: String) -> Response {
     text_response(StatusCode::OK, "text/event-stream", &sse)
 }
 
-fn chat_tool_reply(call_id: String, name: String, args: Value) -> Response {
+fn tool_reply(
+    target: &str,
+    body_json: &Value,
+    call_id: String,
+    name: String,
+    arguments: String,
+) -> Response {
+    if target.ends_with("/responses") {
+        responses_tool_reply(call_id, name, arguments)
+    } else if body_json.get("stream").and_then(Value::as_bool) != Some(true) {
+        json_response(
+            StatusCode::OK,
+            json!({
+                "choices": [{
+                    "message": {
+                        "tool_calls": [{
+                            "id": call_id,
+                            "type": "function",
+                            "function": { "name": name, "arguments": arguments }
+                        }]
+                    },
+                    "finish_reason": "tool_calls"
+                }],
+                "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
+            }),
+        )
+    } else {
+        chat_tool_reply(call_id, name, arguments)
+    }
+}
+
+fn chat_tool_reply(call_id: String, name: String, arguments: String) -> Response {
     let event = json!({
         "choices": [{
             "delta": {
@@ -373,7 +391,7 @@ fn chat_tool_reply(call_id: String, name: String, args: Value) -> Response {
                     "id": call_id,
                     "function": {
                         "name": name,
-                        "arguments": args.to_string(),
+                        "arguments": arguments,
                     }
                 }]
             },
@@ -407,14 +425,14 @@ fn responses_text_reply(text: String) -> Response {
     text_response(StatusCode::OK, "text/event-stream", &sse)
 }
 
-fn responses_tool_reply(call_id: String, name: String, args: Value) -> Response {
+fn responses_tool_reply(call_id: String, name: String, arguments: String) -> Response {
     let event1 = json!({
         "type": "response.output_item.done",
         "item": {
             "type": "function_call",
             "call_id": call_id,
             "name": name,
-            "arguments": args.to_string()
+            "arguments": arguments
         }
     });
     let event2 = json!({

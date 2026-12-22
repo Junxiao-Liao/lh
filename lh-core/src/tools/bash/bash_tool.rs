@@ -75,26 +75,23 @@ impl Tool for BashTool {
     }
 
     fn description(&self) -> &str {
-        "Run a shell command in the workspace and return its bounded output. \
-         disposition foreground (default) blocks until exit; background returns a task ID \
-         immediately and notifies on completion; monitor is a long-lived watcher shown by \
-         description and exempt from stall notices. Use background for work needed later \
-         (builds, tests) and monitor for watchers (dev servers, log tails). Read a task with \
-         action query, task_id and an optional byte cursor; do not poll in a loop."
+        crate::prompts::bash_tool_definition().description()
     }
 
     fn input_schema(&self) -> serde_json::Value {
+        let definition = crate::prompts::bash_tool_definition();
         serde_json::json!({
             "type": "object",
             "properties": {
-                "command": { "type": "string", "minLength": 1, "description": "Shell command to run when action is run or omitted." },
-                "timeout": { "type": "number" },
-                "disposition": { "type": "string", "enum": ["foreground", "background", "monitor"] },
-                "description": { "type": "string" },
-                "action": { "type": "string", "enum": ["run", "query"], "description": "Run a command (default) or query an existing task." },
-                "task_id": { "type": "string", "minLength": 1, "description": "Task ID required for action query." },
-                "cursor": { "type": "number" }
+                "command": { "type": "string", "minLength": 1, "description": definition.param("command") },
+                "timeout": { "type": "integer", "description": definition.param("timeout") },
+                "disposition": { "type": "string", "enum": ["foreground", "background", "monitor"], "description": definition.param("disposition") },
+                "description": { "type": "string", "description": definition.param("description") },
+                "action": { "type": "string", "enum": ["run", "query"], "description": definition.param("action") },
+                "task_id": { "type": "string", "minLength": 1, "description": definition.param("task_id") },
+                "cursor": { "type": "integer", "description": definition.param("cursor") }
             },
+            "additionalProperties": false,
             "anyOf": [
                 { "type": "object", "required": ["command"] },
                 {

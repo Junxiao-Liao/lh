@@ -17,6 +17,7 @@ pub struct KvRow<'a> {
     pub inherited: bool,
     pub focused: bool,
     pub muted_value: bool,
+    pub warning: bool,
     pub prefix: Option<&'a str>,
 }
 
@@ -143,7 +144,9 @@ pub fn render_kv_row(
         if value_budget > 0 {
             let value_text = truncate_ellipsis(&full_value, value_budget);
             let value_cols = display_width(&value_text);
-            let value_style = if row.inherited || row.muted_value {
+            let value_style = if row.warning {
+                Style::default().fg(theme.warning)
+            } else if row.inherited || row.muted_value {
                 Style::default().fg(theme.text_faint)
             } else {
                 Style::default().fg(theme.text)
@@ -158,7 +161,11 @@ pub fn render_kv_row(
         spans.push(Span::raw(" ".repeat(gap)));
         spans.push(Span::styled(
             row.meta.to_owned(),
-            Style::default().fg(theme.text_faint),
+            Style::default().fg(if row.warning {
+                theme.warning
+            } else {
+                theme.text_faint
+            }),
         ));
     }
 

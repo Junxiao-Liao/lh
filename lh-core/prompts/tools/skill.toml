@@ -1,0 +1,7 @@
+description = """
+Load a skill's full instructions on demand by name, or list available built-in, user and
+project skills.
+"""
+
+[params]
+name = "Skill name to load. Omit to list all available skills."

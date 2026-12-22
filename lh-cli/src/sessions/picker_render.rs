@@ -54,7 +54,6 @@ pub fn draw_session_picker_screen(
     if !picker.selection.is_empty() {
         hint_pairs.push(("enter", tr(strings::HINT_OPEN)));
     }
-    hint_pairs.push(("ctrl+u", tr(strings::HINT_CLEAR)));
     hint_pairs.push(("esc", tr(strings::HINT_CLOSE)));
     let hints: Vec<KeyHint> = hint_pairs
         .iter()

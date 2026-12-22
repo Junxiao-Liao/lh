@@ -31,6 +31,5 @@ pub(super) const HINT_OPTIONS: &str = "question.hint_options";
 pub(super) const HINT_CONFIRM: &str = "question.hint_confirm";
 pub(super) const HINT_SUBMIT: &str = "question.hint_submit";
 pub(super) const HINT_DONE: &str = "question.hint_done";
-pub(super) const HINT_CLEAR: &str = "question.hint_clear";
 pub(super) const HINT_BACK: &str = "question.hint_back";
 pub(super) const HINT_CANCEL: &str = "question.hint_cancel";

@@ -12,7 +12,7 @@ use crate::{
             edit_tool::EditTool,
             mode::EditMode,
             prepare::{Payload, Prepared},
-            strings::EDIT_STALE,
+            strings::{EDIT_STALE, EDIT_STALE_DELETED},
         },
         files,
         results::{
@@ -47,12 +47,23 @@ impl EditTool {
                 (_, None) => true,
             };
             if stale {
-                notices.push_str(&t!(
-                    EDIT_STALE,
-                    path = file.target.display.as_str(),
-                    expected = file.revision.as_str(),
-                    actual = current_revision.unwrap_or_default().as_str()
-                ));
+                match current_revision {
+                    Some(actual) => {
+                        notices.push_str(&t!(
+                            EDIT_STALE,
+                            path = file.target.display.as_str(),
+                            expected = file.revision.as_str(),
+                            actual = actual.as_str()
+                        ));
+                    }
+                    None => {
+                        notices.push_str(&t!(
+                            EDIT_STALE_DELETED,
+                            path = file.target.display.as_str(),
+                            expected = file.revision.as_str()
+                        ));
+                    }
+                }
                 notices.push('\n');
                 writes.push(FileWrite {
                     path: file.target.display.clone(),

@@ -56,6 +56,29 @@ pub(crate) fn resolve(
             }
         }
     }
+    let mut orphaned = BTreeSet::new();
+    for (key, _) in project.iter().chain(global.iter()) {
+        if key.starts_with("ext.") && !resolved.contains_key(key.as_str()) {
+            orphaned.insert(key.as_str());
+        }
+    }
+    for name in orphaned {
+        let value = find(project, name)
+            .map(|value| (value, Some(WriteScope::Project)))
+            .or_else(|| find(global, name).map(|value| (value, Some(WriteScope::Global))));
+        if let Some((text, source)) = value {
+            resolved.insert(
+                name.to_owned(),
+                Resolved {
+                    text: text.to_owned(),
+                    source,
+                    shadowed_global: (source == Some(WriteScope::Project))
+                        .then(|| find(global, name).map(str::to_owned))
+                        .flatten(),
+                },
+            );
+        }
+    }
     Configuration::new(resolved)
 }
 

@@ -1,6 +1,9 @@
 use rust_i18n::t;
 
-use super::strings::{EDIT_DUPLICATE, EDIT_NO_CHANGE, EDIT_NOT_FOUND, EDIT_OVERLAP};
+use super::strings::{
+    EDIT_DUPLICATE, EDIT_NO_CHANGE, EDIT_NOT_FOUND, EDIT_OVERLAP, EDIT_SPAN_RANGE,
+    EDIT_SPAN_RANGE_FALLBACK,
+};
 use crate::tools::files::lines;
 
 const SPAN_LINE_CAP: usize = 40;
@@ -14,7 +17,7 @@ pub struct Replacement {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExactError {
-    NotFound { index: usize, span: String },
+    NotFound { index: usize, span: FreshSpan },
     Duplicate { index: usize, count: usize },
     Overlap { first: usize, second: usize },
     NoChange,
@@ -28,7 +31,8 @@ impl ExactError {
                 EDIT_NOT_FOUND,
                 index = index + 1,
                 path = path,
-                span = span.as_str()
+                label = span_label(span).as_str(),
+                span = span.body.as_str()
             ),
             Self::Duplicate { index, count } => {
                 t!(
@@ -75,7 +79,7 @@ pub fn resolve(
             0 => {
                 return Err(ExactError::NotFound {
                     index,
-                    span: fresh_span(text),
+                    span: fresh_span(text, first_non_empty_line(&old), None),
                 });
             }
             1 => {
@@ -108,16 +112,101 @@ pub fn resolve(
     Ok(result)
 }
 
-pub fn fresh_span(text: &str) -> String {
-    let mut span = String::new();
-    for line in lines(text).into_iter().take(SPAN_LINE_CAP) {
-        if span.len() + line.len() + 1 > SPAN_BYTE_CAP {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FreshSpan {
+    pub start: u64,
+    pub end: u64,
+    pub total: u64,
+    pub body: String,
+    pub anchored: bool,
+}
+
+pub fn span_label(span: &FreshSpan) -> String {
+    if span.anchored {
+        t!(
+            EDIT_SPAN_RANGE,
+            start = span.start,
+            end = span.end,
+            total = span.total
+        )
+        .to_string()
+    } else {
+        t!(
+            EDIT_SPAN_RANGE_FALLBACK,
+            start = span.start,
+            end = span.end,
+            total = span.total
+        )
+        .to_string()
+    }
+}
+
+pub fn fresh_span(text: &str, needle: Option<&str>, line_hint: Option<usize>) -> FreshSpan {
+    let all = lines(text);
+    let total = all.len();
+    if total == 0 {
+        return FreshSpan {
+            start: 1,
+            end: 0,
+            total: 0,
+            body: String::new(),
+            anchored: false,
+        };
+    }
+    let anchor = needle
+        .and_then(|needle| best_line_match(&all, needle))
+        .or_else(|| line_hint.filter(|hint| *hint >= 1 && *hint <= total));
+    let width = SPAN_LINE_CAP.min(total);
+    let (start, end) = match anchor {
+        Some(center) => {
+            let center = center.min(total);
+            let mut start = center.saturating_sub(width / 2).max(1);
+            let end = (start + width - 1).min(total);
+            start = end.saturating_sub(width - 1).max(1).min(start);
+            (start, end)
+        }
+        None => (1, width),
+    };
+    let mut body = String::new();
+    let mut included = 0usize;
+    for line in all.iter().take(end).skip(start.saturating_sub(1)) {
+        if body.len() + line.len() + 1 > SPAN_BYTE_CAP {
             break;
         }
-        span.push_str(line);
-        span.push('\n');
+        body.push_str(line);
+        body.push('\n');
+        included += 1;
     }
-    span
+    let end = start + included.saturating_sub(1);
+    FreshSpan {
+        start: start as u64,
+        end: end as u64,
+        total: total as u64,
+        body,
+        anchored: anchor.is_some(),
+    }
+}
+
+pub fn first_non_empty_line(text: &str) -> Option<&str> {
+    text.lines().find(|line| !line.trim().is_empty())
+}
+
+fn best_line_match(all: &[&str], needle: &str) -> Option<usize> {
+    let trimmed = needle.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    for pass in 0..3 {
+        let found = all.iter().position(|line| match pass {
+            0 => *line == needle,
+            1 => line.trim() == trimmed,
+            _ => line.contains(trimmed),
+        });
+        if let Some(position) = found {
+            return Some(position + 1);
+        }
+    }
+    None
 }
 
 fn normalize_target(text: &str) -> String {

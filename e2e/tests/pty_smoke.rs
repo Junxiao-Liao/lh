@@ -240,6 +240,30 @@ end, "web_fetch")
         self.install_no_auth_provider_with_model_count_and_url(1, base_url);
         self.configure_mock_model();
     }
+
+    fn project_config_value_with_keys(&self, key: &str, extra_keys: &[&str]) -> Option<String> {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            lh_core::ensure_state_tree(&self.root).unwrap();
+            let project = lh_core::bootstrap::open_project_database(&self.root);
+            let user = lh_core::bootstrap::open_user_database(&self.home);
+            let entries: Vec<lh_core::KeyEntry> = extra_keys
+                .iter()
+                .map(|name| {
+                    lh_core::KeyEntry::dynamic(
+                        (*name).to_owned(),
+                        None,
+                        |_| true,
+                        |_| String::new(),
+                    )
+                })
+                .collect();
+            let writer = lh_core::bootstrap::open_configuration_writer(project, user, entries)
+                .await
+                .unwrap();
+            writer.configuration().resolved_text(key).map(str::to_owned)
+        })
+    }
 }
 
 impl Drop for Fixture {
@@ -640,14 +664,14 @@ fn bounded_mouse_selection_config_split_copies_only_rail() {
     let (models_y, models_line) = screen
         .lines()
         .enumerate()
-        .find_map(|(row, line)| line.contains("│▶ Models").then_some((row + 1, line)))
+        .find_map(|(row, line)| line.contains("▶ Models").then_some((row + 1, line)))
         .unwrap();
     let models_byte = models_line.find("Models").unwrap();
     let models_x = UnicodeWidthStr::width(&models_line[..models_byte]) + 1;
     let editing_y = screen
         .lines()
         .enumerate()
-        .find_map(|(row, line)| line.contains("│  Editing").then_some(row + 1))
+        .find_map(|(row, line)| line.contains("  Editing").then_some(row + 1))
         .unwrap();
     assert!(
         models_x < 24,
@@ -709,7 +733,7 @@ fn bounded_mouse_selection_welcome_column_excludes_neighbor_card() {
     mouse_drag(&mut pty, model_x, model_y, 96, model_y + 2);
     let copied = take_copied_text(&mut pty);
     assert!(
-        copied.contains("/model") && copied.contains("/config") && copied.contains("/setup"),
+        copied.contains("/model") && copied.contains("/config") && copied.contains("/skills"),
         "welcome column copy includes left-column commands: {copied:?}"
     );
     assert!(
@@ -735,7 +759,7 @@ fn bounded_mouse_selection_welcome_column_excludes_neighbor_card() {
         "welcome right-column copy includes right-column commands: {copied:?}"
     );
     assert!(
-        !copied.contains("/config") && !copied.contains("/setup"),
+        !copied.contains("/config") && !copied.contains("/skills"),
         "welcome right-column copy excludes the neighboring left column: {copied:?}"
     );
 }
@@ -859,7 +883,7 @@ fn the_tui_starts_in_raw_mode_and_renders_the_shell() {
     wait_for(&mut pty, "Setup Checklist");
     let output = dismiss_setup(&mut pty);
     assert!(
-        output.contains("▶") && (output.contains("/model") || output.contains("/setup")),
+        output.contains("▶") && output.contains("/model"),
         "workspace renders after dismissing setup: {output:?}"
     );
     assert!(
@@ -1568,6 +1592,12 @@ fn config_choice_rows_step_inline_and_open_inline_dropdown() {
     );
 
     pty.write("\x1b[C").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x > 24),
+        "right arrow to move focus into the config body",
+    );
+    pty.write("\x1b[C").unwrap();
     let stepped = wait_for_screen(
         &mut pty,
         |screen| screen.contains("\u{2039} deep \u{25be} \u{203a}"),
@@ -1676,7 +1706,7 @@ fn config_deep_research_tool_selection_writes_none_and_reset_restores_default() 
         );
     }
 
-    pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
+    pty.write("\x1b[B\x1b[B\x1b[B\x1b[B\r").unwrap();
     wait_for_project_config_value(&fixture, "deep_research.search_tools", Some("none"));
     let disabled = wait_for(&mut pty, "Disabled (0 tools)");
     assert!(
@@ -1710,7 +1740,7 @@ fn config_deep_research_use_all_overrides_shadowed_global_custom() {
     wait_for(&mut pty, "Model + effort cascade");
     pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
     wait_for(&mut pty, "Parallel scouts");
-    pty.write("\x1b[B\x1b[B\r").unwrap();
+    pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
     wait_for_project_config_value(&fixture, "deep_research.search_tools", Some("*"));
     let restored = wait_for(&mut pty, "All installed");
     assert!(
@@ -1758,23 +1788,12 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
     );
     let (initial_active_x, _) = text_position(&initial, "● active").unwrap();
     assert!(
-        initial_active_x > 24,
-        "wide config opens directly in the models body pane: {initial:?}"
-    );
-
-    pty.write("\x1b[D").unwrap();
-    let rail_focus = wait_for_screen(
-        &mut pty,
-        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x < 24),
-        "left arrow to focus the config rail",
+        initial_active_x < 24,
+        "wide config opens focused on the config rail: {initial:?}"
     );
     assert!(
-        rail_focus.contains("Model & Effort Cascade"),
-        "Left moves to the rail without changing sections: {rail_focus:?}"
-    );
-    assert!(
-        rail_focus.contains("enter open"),
-        "rail focus advertises opening the body instead of editing a body row: {rail_focus:?}"
+        initial.contains("enter open"),
+        "rail focus advertises opening the body instead of editing a body row: {initial:?}"
     );
 
     pty.write("\t").unwrap();
@@ -2104,7 +2123,8 @@ fn model_list_mouse_scroll_keeps_selection_until_row_is_clicked() {
         !line_containing(&setup_scrolled, "m4").is_some_and(|line| line.contains('▶')),
         "setup model wheel scroll does not move selection to m4: {setup_scrolled:?}"
     );
-    setup_pty.kill();
+    drop(setup_pty);
+    drop(setup_fixture);
 
     let fixture = Fixture::new("model-mouse-scroll");
     fixture.configured_mock_with_model_count(30);
@@ -3085,6 +3105,441 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
     assert!(
         after_submit.contains("FOLLOWUP_BOTTOM_MARKER"),
         "new reply is visible at bottom: {after_submit:?}"
+    );
+}
+
+#[test]
+fn config_diagnostics_orphaned_extension_keys_appear_only_when_present() {
+    let fixture = Fixture::new("config-diagnostics-orphaned");
+    fixture.configured_mock();
+    fixture.configure_project_value("ext.ghost.flag", "true");
+    let mut pty = fixture.spawn_sized(120, 35);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    pty.write("\x1b[F").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Orphaned Extension Settings") && screen.contains("ext.ghost.flag"),
+        "orphaned extension section appears with the stored key",
+    );
+
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "\u{25cf} active").is_some_and(|(x, _)| x > 24),
+        "enter the diagnostics body",
+    );
+    pty.write("\x1b[F").unwrap();
+    let selected = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("not declared by any loaded extension"),
+        "selecting the orphaned row explains it in the callout",
+    );
+    assert!(
+        selected.contains("ext.ghost.flag"),
+        "orphaned key row is focusable: {selected:?}"
+    );
+
+    pty.write("\x12").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let value = fixture.project_config_value("ext.ghost.flag");
+        if value.is_none() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "ctrl+r clears the orphaned extension key, got {value:?}"
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let cleaned = wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("Debug Log")
+                && !screen.contains("Orphaned Extension Settings")
+                && !screen.contains("Custom Keys")
+        },
+        "orphaned section disappears once the last key is cleared",
+    );
+    assert!(
+        cleaned.contains("Max bytes"),
+        "debug log settings remain after the orphaned section hides: {cleaned:?}"
+    );
+}
+
+#[test]
+fn config_extensions_single_page_with_inline_keys_and_callout() {
+    let fixture = Fixture::new("config-extensions-flattened");
+    fixture.configured_mock();
+    let ext_src = fixture.root.parent().unwrap().join("mock-conf-ext");
+    std::fs::create_dir_all(&ext_src).unwrap();
+    std::fs::write(
+        ext_src.join("extension.toml"),
+        "name = \"mockconf\"
+version = \"0.2.0\"
+description = \"Mock extension with config keys\"
+entry = \"main.lua\"
+kinds = [\"tool\"]
+
+[[config]]
+name = \"flag\"
+type = \"bool\"
+default = \"false\"
+description = \"A boolean flag\"
+
+[[config]]
+name = \"endpoint\"
+type = \"string\"
+default = \"\"
+description = \"A string endpoint\"
+",
+    )
+    .unwrap();
+    std::fs::write(
+        ext_src.join("main.lua"),
+        r#"local schema = { type = "object" }
+register_tool("mock_only", "Mock only", schema, function(args)
+    return { scope = "web", exhaustive = false, results = {} }
+end, "web_search")
+"#,
+    )
+    .unwrap();
+    let install_out = Command::new(binary())
+        .args(["install", ext_src.to_str().unwrap()])
+        .current_dir(&fixture.root)
+        .env("HOME", &fixture.home)
+        .output()
+        .unwrap();
+    assert!(
+        install_out.status.success(),
+        "install mockconf failed: {}",
+        String::from_utf8_lossy(&install_out.stderr)
+    );
+
+    let mut pty = fixture.spawn_sized(120, 35);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    for _ in 0..4 {
+        pty.write("\t").unwrap();
+    }
+    let page = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Providers") && screen.contains("mockconf"),
+        "extensions page with providers and tools sections",
+    );
+    assert!(
+        page.contains("provider (mock)"),
+        "provider summary row shows its role badge inline: {page:?}"
+    );
+    assert!(
+        page.contains("flag") && page.contains("endpoint"),
+        "extension config keys render inline on the same page: {page:?}"
+    );
+
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x > 24),
+        "right arrow to enter the extensions body",
+    );
+    pty.write("\x1b[B").unwrap();
+    let provider = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Provider: mock (chat-completions)"),
+        "provider summary row shows metadata in the callout",
+    );
+    assert!(
+        provider.contains("mockpty"),
+        "callout covers the focused provider extension: {provider:?}"
+    );
+
+    pty.write("\r").unwrap();
+    let after_enter = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Provider: mock (chat-completions)"),
+        "enter on a summary row keeps the same page",
+    );
+    let title_row = after_enter.lines().next().unwrap_or_default();
+    assert!(
+        !title_row.contains("mockpty") && title_row.contains("Extensions"),
+        "enter never pushes a dead-end extension sub-page: {title_row:?}"
+    );
+
+    for _ in 0..2 {
+        pty.write("\x1b[B").unwrap();
+    }
+    pty.write("\r").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let value = fixture.project_config_value_with_keys("ext.mockconf.flag", &["ext.mockconf.flag"]);
+        if value.as_deref() == Some("true") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "inline extension bool key toggles to true, got {value:?}"
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+fn seed_model_protocol(fixture: &Fixture, model_ref: &str, protocol: lh_core::WireProtocol) {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        lh_core::ensure_state_tree(&fixture.root).unwrap();
+        let project = lh_core::bootstrap::open_project_database(&fixture.root);
+        let user = lh_core::bootstrap::open_user_database(&fixture.home);
+        let store = lh_core::bootstrap::open_model_protocol_store(&project, &user);
+        store
+            .set(
+                lh_core::WriteScope::Project,
+                model_ref,
+                protocol,
+                lh_core::TimestampMs(1),
+            )
+            .await
+            .unwrap();
+    });
+}
+
+fn read_model_protocol(fixture: &Fixture, model_ref: &str) -> Option<String> {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        lh_core::ensure_state_tree(&fixture.root).unwrap();
+        let project = lh_core::bootstrap::open_project_database(&fixture.root);
+        let user = lh_core::bootstrap::open_user_database(&fixture.home);
+        let store = lh_core::bootstrap::open_model_protocol_store(&project, &user);
+        store
+            .resolve(model_ref)
+            .await
+            .unwrap()
+            .map(|(protocol, _)| protocol.as_str().to_owned())
+    })
+}
+
+#[test]
+fn config_model_protocol_override_steps_and_picks_inline() {
+    let fixture = Fixture::new("config-model-protocol-inline");
+    fixture.configured_mock();
+    seed_model_protocol(&fixture, "mock/m1", lh_core::WireProtocol::ChatCompletions);
+    let mut pty = fixture.spawn_sized(120, 35);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "\u{25cf} active").is_some_and(|(x, _)| x > 24),
+        "enter the models body",
+    );
+    pty.write("\x1b[F").unwrap();
+    pty.write("\x1b[A").unwrap();
+    let row = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2039} chat-completions \u{25be} \u{203a}"),
+        "override row renders inline chevron cues",
+    );
+    assert!(
+        row.contains("mock/m1"),
+        "the seeded override row is visible: {row:?}"
+    );
+
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2039} responses \u{25be} \u{203a}"),
+        "right arrow steps the override inline",
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        if read_model_protocol(&fixture, "mock/m1").as_deref() == Some("responses") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "stepping writes responses to the protocol store, got {:?}",
+            read_model_protocol(&fixture, "mock/m1")
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    pty.write("\r").unwrap();
+    let dropdown = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2713} responses") && screen.contains("gemini"),
+        "enter opens the inline dropdown with every wire protocol",
+    );
+    assert!(
+        dropdown.contains("auto") && dropdown.contains("messages"),
+        "inline dropdown lists auto plus every explicit protocol: {dropdown:?}"
+    );
+    pty.write("\x1b[B\x1b[B\r").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        if read_model_protocol(&fixture, "mock/m1").as_deref() == Some("gemini") {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "dropdown selection writes gemini to the protocol store, got {:?}",
+            read_model_protocol(&fixture, "mock/m1")
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    for _ in 0..4 {
+        pty.write("\x1b[D").unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        if read_model_protocol(&fixture, "mock/m1").is_none() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "stepping down to auto clears the override, got {:?}",
+            read_model_protocol(&fixture, "mock/m1")
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    pty.read_for(Duration::from_millis(300));
+    let settled = pty.screen_text();
+    assert!(
+        !settled.contains("\u{2039} gemini \u{25be}"),
+        "the cleared override row no longer shows a stepped value: {settled:?}"
+    );
+}
+
+#[test]
+fn config_split_rail_focus_preview_and_home_end_navigation() {
+    let fixture = Fixture::new("config-split-rail-navigation");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn_sized(120, 35);
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("/config\r").unwrap();
+    let opened = wait_for(&mut pty, "Model + effort cascade");
+    assert!(
+        !opened.contains("Permission mode, saved grants, trust"),
+        "initial rail preview stays on the models page: {opened:?}"
+    );
+
+    pty.write("\x1b[B").unwrap();
+    wait_for(&mut pty, "Permission mode, saved grants, trust");
+
+    pty.write("\x1b[C").unwrap();
+    wait_for(&mut pty, "manual asks every mutation");
+
+    pty.write("\x1b[D").unwrap();
+    wait_for(&mut pty, "Permission mode, saved grants, trust");
+
+    pty.write("\x1b[F").unwrap();
+    wait_for(&mut pty, "Session debug log rotation");
+    pty.write("\x1b[H").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+
+    pty.write("\x1b[C").unwrap();
+    wait_for(&mut pty, "This is your primary model.");
+    pty.write("\x1b[F").unwrap();
+    wait_for(&mut pty, "Override the wire protocol for a specific provider/model reference");
+    pty.write("\x1b[H").unwrap();
+    wait_for(&mut pty, "This is your primary model.");
+}
+
+#[test]
+fn table_cjk_mouse_copy_matches_visual_selection_exactly() {
+    let fixture = Fixture::new("table-cjk-copy");
+    let table_reply = concat!(
+        "| Cell | X |\n",
+        "| --- | --- |\n",
+        "| **pre** 词，解决\u{201c}节省代币 vs 验证输出\u{201d} tail | x |"
+    );
+    let server = MockChatServer::start(vec![table_reply]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(90, 24);
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("SHOW_TABLE\r").unwrap();
+    let screen = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains('解') && !status_line(screen).contains("running"),
+        "table with cjk content rendered",
+    );
+    let target = "解决\u{201c}节省代币 vs 验证输出\u{201d}";
+    let (start_x, end_x, row) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(line_row, line)| {
+            let chars: Vec<char> = line.chars().collect();
+            let start = chars.iter().position(|ch| *ch == '解')?;
+            let end = chars[start..]
+                .iter()
+                .position(|ch| *ch == '\u{201d}')
+                .map(|rel| start + rel)?;
+            Some((start + 1, end + 2, line_row + 1))
+        })
+        .unwrap_or_else(|| panic!("target start visible: {screen:?}"));
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(&mut pty, start_x, row, end_x, row);
+    let copied = take_copied_text(&mut pty);
+    assert_eq!(
+        copied, target,
+        "table cjk copy matches the visual selection exactly"
+    );
+}
+
+#[test]
+fn paragraph_combining_marks_do_not_shift_mouse_copy() {
+    let fixture = Fixture::new("combining-copy");
+    let server = MockChatServer::start(vec!["pre cafe\u{301} latte post"]);
+    fixture.configured_mock_server(&server.base_url());
+    let mut pty = fixture.spawn_sized(80, 24);
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("SHOW_COMBINING\r").unwrap();
+    let screen = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("latte") && !status_line(screen).contains("running"),
+        "paragraph with combining mark rendered",
+    );
+    let target = "latte";
+    let (start_x, row) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(line_row, line)| {
+            line.find("latte")
+                .map(|byte| (UnicodeWidthStr::width(&line[..byte]) + 1, line_row + 1))
+        })
+        .unwrap_or_else(|| panic!("target visible: {screen:?}"));
+    let target_width = UnicodeWidthStr::width(target);
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(&mut pty, start_x, row, start_x + target_width, row);
+    let copied = take_copied_text(&mut pty);
+    assert_eq!(
+        copied, target,
+        "copy after a combining mark stays aligned to the visual selection"
+    );
+
+    let target_with_mark = "cafe\u{301}";
+    let (mark_x, mark_row) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(line_row, line)| {
+            line.find("cafe")
+                .map(|byte| (UnicodeWidthStr::width(&line[..byte]) + 1, line_row + 1))
+        })
+        .unwrap_or_else(|| panic!("combining word visible: {screen:?}"));
+    let mark_width = UnicodeWidthStr::width("cafe");
+    let _ = pty.take_osc52_payloads();
+    mouse_drag(&mut pty, mark_x, mark_row, mark_x + mark_width, mark_row);
+    let copied = take_copied_text(&mut pty);
+    assert_eq!(
+        copied, target_with_mark,
+        "copying a word includes its trailing combining mark"
     );
 }
 

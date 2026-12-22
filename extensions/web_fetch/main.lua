@@ -114,12 +114,15 @@ end
 local function resolve_max_bytes(requested)
     local configured = tonumber(get_config("max_bytes")) or 262144
     local value = tonumber(requested) or configured
+    local clamped_from = nil
     if value < 1024 then
+        clamped_from = math.floor(value)
         value = 1024
     elseif value > 1048576 then
+        clamped_from = math.floor(value)
         value = 1048576
     end
-    return math.floor(value)
+    return math.floor(value), clamped_from
 end
 
 local schema = {
@@ -152,13 +155,14 @@ register_tool(
             user_agent = "lh-web-fetch/0.1 (+https://github.com/Junxiao-Liao/lh)"
         end
 
+        local effective_max_bytes, max_bytes_clamped_from = resolve_max_bytes(args.max_bytes)
         local response = fetch(url, {
             method = "GET",
             headers = {
                 ["User-Agent"] = user_agent,
                 ["Accept"] = "text/html, text/markdown, text/plain, application/json;q=0.9, */*;q=0.5",
             },
-            max_bytes = resolve_max_bytes(args.max_bytes),
+            max_bytes = effective_max_bytes,
         })
 
         local content_type = tostring(response.content_type or "application/octet-stream")
@@ -180,6 +184,12 @@ register_tool(
         }
         if title then
             result.title = title
+        end
+        if max_bytes_clamped_from then
+            result.note = "max_bytes clamped from "
+                .. tostring(max_bytes_clamped_from)
+                .. " to "
+                .. tostring(effective_max_bytes)
         end
         return result
     end,

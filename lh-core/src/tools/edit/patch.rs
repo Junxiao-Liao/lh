@@ -1,7 +1,7 @@
 use rust_i18n::t;
 
 use super::{
-    exact::fresh_span,
+    exact::{FreshSpan, fresh_span, span_label},
     strings::{EDIT_DIFF_AMBIGUOUS, EDIT_DIFF_CONTEXT, EDIT_DIFF_PARSE, EDIT_NO_CHANGE},
 };
 use crate::tools::files::lines;
@@ -24,7 +24,7 @@ pub struct Hunk {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PatchError {
     Parse { line: usize, detail: String },
-    ContextNotFound { index: usize, span: String },
+    ContextNotFound { index: usize, span: FreshSpan },
     Ambiguous { index: usize, count: usize },
     NoChange,
 }
@@ -39,7 +39,8 @@ impl PatchError {
                 EDIT_DIFF_CONTEXT,
                 index = index + 1,
                 path = path,
-                span = span.as_str()
+                label = span_label(span).as_str(),
+                span = span.body.as_str()
             ),
             Self::Ambiguous { index, count } => {
                 t!(
@@ -160,7 +161,13 @@ pub fn apply(text: &str, hunks: &[Hunk]) -> Result<String, PatchError> {
         let found =
             seek(&current, &hunk.old_lines, hint).ok_or_else(|| PatchError::ContextNotFound {
                 index,
-                span: fresh_span(text),
+                span: fresh_span(
+                    text,
+                    hunk.old_lines
+                        .iter()
+                        .find_map(|line| (!line.trim().is_empty()).then_some(line.as_str())),
+                    Some(hint + 1),
+                ),
             })?;
         let (position, count) = found;
         if count > 1 {

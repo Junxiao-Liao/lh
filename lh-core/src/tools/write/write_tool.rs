@@ -14,9 +14,11 @@ use crate::{
             committed as file_write_committed, failed as file_write_failed,
             hashline::EditSnapshots, rejected as file_write_rejected,
         },
-        files::{self, FileAccess, FullReads, PathWriteLocks, ReadFailure},
+        files::{self, FileAccess, FileStat, FullReads, PathWriteLocks, ReadFailure},
         results::{DEFAULT_OUTPUT_LIMITS, FileWrite, OutputFileId, ToolResult, bound_head},
-        strings::{BINARY_TARGET, PATH_FAILED, WHOLE_FILE_UNREAD, WRITE_FAILED},
+        strings::{
+            BINARY_TARGET, IS_DIRECTORY, PATH_FAILED, SPECIAL_FILE, WHOLE_FILE_UNREAD, WRITE_FAILED,
+        },
         write::{strings::WRITE_STALE, write_arguments},
     },
 };
@@ -57,16 +59,16 @@ impl Tool for WriteTool {
     }
 
     fn description(&self) -> &str {
-        "Create a file or replace it whole with content. Replacing an existing file requires \
-         having read the whole file at its current revision; use edit for targeted changes."
+        crate::prompts::write_tool_definition().description()
     }
 
     fn input_schema(&self) -> serde_json::Value {
+        let definition = crate::prompts::write_tool_definition();
         serde_json::json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string" },
-                "content": { "type": "string" }
+                "path": { "type": "string", "description": definition.param("path") },
+                "content": { "type": "string", "description": definition.param("content") }
             },
             "required": ["path", "content"],
             "additionalProperties": false
@@ -120,6 +122,23 @@ impl WriteTool {
         };
         if let Decision::Denied { reason } = decision {
             return file_write_rejected(call, display, reason);
+        }
+        match self.file_access.stat(&resolved).await {
+            Ok(FileStat::Directory) => {
+                return file_write_rejected(
+                    call,
+                    display.clone(),
+                    t!(IS_DIRECTORY, path = display.as_str()).to_string(),
+                );
+            }
+            Ok(FileStat::SpecialFile { kind }) => {
+                return file_write_rejected(
+                    call,
+                    display.clone(),
+                    t!(SPECIAL_FILE, path = display.as_str(), kind = kind.as_str()).to_string(),
+                );
+            }
+            _ => {}
         }
         let existing = match self.load(&resolved).await {
             Ok(existing) => existing,

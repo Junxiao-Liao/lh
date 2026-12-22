@@ -146,6 +146,7 @@ pub fn draw_extension_setup_screen(
                 inherited: false,
                 focused,
                 muted_value: false,
+                warning: false,
                 prefix: None,
             },
             30,

@@ -1,4 +1,8 @@
 use agent_client_protocol::Error;
+use rust_i18n::t;
+
+const SYSTEM_PROMPT_TEXT: &str = "cli.acp.system_prompt_text";
+const SYSTEM_PROMPT_MODE: &str = "cli.acp.system_prompt_mode";
 
 pub fn validate_sections<T>(
     content: Vec<T>,
@@ -13,7 +17,7 @@ pub fn validate_sections<T>(
                 }
             }
             None => {
-                return Err(Error::invalid_params().data("systemPrompt requires text blocks"));
+                return Err(Error::invalid_params().data(t!(SYSTEM_PROMPT_TEXT).to_string()));
             }
         }
     }
@@ -21,5 +25,5 @@ pub fn validate_sections<T>(
 }
 
 pub fn unsupported_mode_error() -> Error {
-    Error::invalid_params().data("only systemPrompt mode append is supported")
+    Error::invalid_params().data(t!(SYSTEM_PROMPT_MODE).to_string())
 }

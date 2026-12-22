@@ -66,6 +66,7 @@ impl ModelEffortPicker {
         let has_inherit_row = slot != ModelSlot::Primary;
         let items = build_selection_items(
             slot,
+            false,
             has_inherit_row,
             inherited_summary.as_deref(),
             &[],
@@ -132,6 +133,7 @@ impl ModelEffortPicker {
         self.models = models;
         let items = build_selection_items(
             self.slot,
+            self.auto_mode_skip,
             self.has_inherit_row,
             self.inherited_summary.as_deref(),
             &self.models,
@@ -154,24 +156,53 @@ impl ModelEffortPicker {
         self.list_scroll = None;
     }
 
+    pub fn is_skip_selected(&self) -> bool {
+        self.auto_mode_skip && self.selection.selected_index() == Some(0)
+    }
+
     pub fn is_inherit_selected(&self) -> bool {
-        self.has_inherit_row && self.selection.selected_index() == Some(0)
+        self.has_inherit_row && self.selection.selected_index() == Some(self.leading_skip_rows())
+    }
+
+    fn leading_skip_rows(&self) -> usize {
+        usize::from(self.auto_mode_skip)
+    }
+
+    fn leading_rows(&self) -> usize {
+        usize::from(self.auto_mode_skip) + usize::from(self.has_inherit_row)
+    }
+
+    pub fn enable_auto_mode_skip(&mut self) {
+        if self.auto_mode_skip {
+            return;
+        }
+        self.auto_mode_skip = true;
+        let items = build_selection_items(
+            self.slot,
+            self.auto_mode_skip,
+            self.has_inherit_row,
+            self.inherited_summary.as_deref(),
+            &self.models,
+            self.active_model.as_deref(),
+        );
+        let filter = self.search_editor.text();
+        let mut selection = Selection::new(items);
+        if !filter.trim().is_empty() {
+            selection.set_filter(&filter);
+        }
+        self.selection = selection;
+        self.list_scroll = None;
     }
 
     pub fn highlighted_model(&self) -> Option<(&str, &ModelEntry)> {
         let idx = self.selection.selected_index()?;
-        if self.has_inherit_row {
-            if idx == 0 {
-                return None;
-            }
-            self.models
-                .get(idx - 1)
-                .map(|(provider, entry)| (provider.as_str(), entry))
-        } else {
-            self.models
-                .get(idx)
-                .map(|(provider, entry)| (provider.as_str(), entry))
+        let leading = self.leading_rows();
+        if idx < leading {
+            return None;
         }
+        self.models
+            .get(idx - leading)
+            .map(|(provider, entry)| (provider.as_str(), entry))
     }
 
     pub fn highlighted_reference(&self) -> Option<String> {
@@ -290,6 +321,7 @@ impl ModelEffortPicker {
 
     pub fn advance_to_effort_for_commit(&mut self) -> bool {
         if self.is_inherit_selected()
+            || self.is_skip_selected()
             || self.stage != ModelEffortStage::ChooseModel
             || !self.highlighted_supports_reasoning()
         {
@@ -444,12 +476,17 @@ impl ModelEffortPicker {
 
 fn build_selection_items(
     slot: ModelSlot,
+    skip_row: bool,
     has_inherit_row: bool,
     inherited_summary: Option<&str>,
     models: &[(String, ModelEntry)],
     active_model: Option<&str>,
 ) -> Vec<String> {
-    let mut items = Vec::with_capacity(models.len() + usize::from(has_inherit_row));
+    let mut items =
+        Vec::with_capacity(models.len() + usize::from(has_inherit_row) + usize::from(skip_row));
+    if skip_row {
+        items.push("skip auto mode".to_owned());
+    }
     if has_inherit_row {
         let parent_name = slot
             .parent()

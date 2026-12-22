@@ -21,7 +21,12 @@ use super::{
     listing::list_deep_research_runs,
     passage_io::read_retained_passage,
     runner::{self, DeepResearchRunRequest, DeepResearchUsageRecorder},
-    strings::INVALID_ARGUMENTS,
+    strings::{
+        ARG_DEPTH_INVALID, ARG_DEPTH_TYPE, ARG_PARALLEL_BOOL, ARG_PASSAGE_ID_REQUIRED,
+        ARG_QUESTION_NONNULL, ARG_QUESTION_OR_RESUME, ARG_RESUME_NONEMPTY, ARG_RUN_ID_REQUIRED,
+        ARG_TOKEN_BUDGET, ARG_TOOL_LIST, ARG_TOOL_LIST_ENTRIES, ARG_UNKNOWN_ACTION,
+        ARG_UNKNOWN_KEYS, INVALID_ARGUMENTS,
+    },
     types::{DeepResearchLaunch, PassageId},
 };
 
@@ -105,13 +110,13 @@ fn parse_string_list(value: &Json, field: &str) -> Result<Option<Vec<String>>, S
         Some(entry) => {
             let array = entry
                 .as_array()
-                .ok_or_else(|| format!("{field} must be an array of tool names"))?;
+                .ok_or_else(|| t!(ARG_TOOL_LIST, field = field).to_string())?;
             let mut names = Vec::with_capacity(array.len());
             for item in array {
                 let text = item
                     .as_str()
                     .filter(|name| !name.trim().is_empty())
-                    .ok_or_else(|| format!("{field} entries must be non-empty strings"))?;
+                    .ok_or_else(|| t!(ARG_TOOL_LIST_ENTRIES, field = field).to_string())?;
                 names.push(text.trim().to_owned());
             }
             Ok(Some(names))
@@ -119,8 +124,44 @@ fn parse_string_list(value: &Json, field: &str) -> Result<Option<Vec<String>>, S
     }
 }
 
+const ALLOWED_KEYS: [&str; 11] = [
+    "action",
+    "context",
+    "depth",
+    "fetch_tools",
+    "parallel",
+    "passage_id",
+    "question",
+    "resume",
+    "run_id",
+    "search_tools",
+    "token_budget",
+];
+
+fn reject_unknown_keys(value: &Json) -> Result<(), String> {
+    let Some(object) = value.as_object() else {
+        return Ok(());
+    };
+    let mut unknown: Vec<String> = object
+        .keys()
+        .filter(|key| !ALLOWED_KEYS.contains(&key.as_str()))
+        .cloned()
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    unknown.sort();
+    Err(t!(
+        ARG_UNKNOWN_KEYS,
+        keys = unknown.join(", ").as_str(),
+        allowed = ALLOWED_KEYS.join(", ").as_str()
+    )
+    .to_string())
+}
+
 fn parse_arguments(text: &str, parent_session_id: &SessionId) -> Result<ParsedAction, String> {
     let value: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    reject_unknown_keys(&value)?;
     let action = value.get("action").and_then(Json::as_str).unwrap_or("run");
     match action {
         "list" => Ok(ParsedAction::List),
@@ -128,22 +169,22 @@ fn parse_arguments(text: &str, parent_session_id: &SessionId) -> Result<ParsedAc
             let run_id_raw = value
                 .get("run_id")
                 .and_then(Json::as_str)
-                .ok_or_else(|| "run_id is required for read_passage".to_owned())?;
+                .ok_or_else(|| t!(ARG_RUN_ID_REQUIRED).to_string())?;
             let passage_id_raw = value
                 .get("passage_id")
                 .and_then(Json::as_str)
-                .ok_or_else(|| "passage_id is required for read_passage".to_owned())?;
+                .ok_or_else(|| t!(ARG_PASSAGE_ID_REQUIRED).to_string())?;
             let run_id = DeepResearchRunId::new(run_id_raw).map_err(|error| error.to_string())?;
             let passage_id = PassageId::new(passage_id_raw).map_err(|error| error.to_string())?;
             Ok(ParsedAction::ReadPassage { run_id, passage_id })
         }
-        "run" | "start" | "resume" => {
+        "run" | "resume" => {
             let resume = match value.get("resume").filter(|entry| !entry.is_null()) {
                 Some(entry) => {
                     let raw = entry
                         .as_str()
                         .filter(|id| !id.is_empty())
-                        .ok_or_else(|| "resume must be a non-empty run id".to_owned())?;
+                        .ok_or_else(|| t!(ARG_RESUME_NONEMPTY).to_string())?;
                     Some(DeepResearchRunId::new(raw).map_err(|error| error.to_string())?)
                 }
                 None => None,
@@ -154,22 +195,23 @@ fn parse_arguments(text: &str, parent_session_id: &SessionId) -> Result<ParsedAc
                         .as_str()
                         .map(str::trim)
                         .filter(|q| !q.is_empty())
-                        .ok_or_else(|| "question must be a non-empty string".to_owned())?
+                        .ok_or_else(|| t!(ARG_QUESTION_NONNULL).to_string())?
                         .to_owned(),
                 ),
                 None => None,
             };
             if resume.is_none() && question.is_none() {
-                return Err("either question or resume is required".to_owned());
+                return Err(t!(ARG_QUESTION_OR_RESUME).to_string());
             }
             let depth = match value.get("depth").filter(|entry| !entry.is_null()) {
                 Some(entry) => {
-                    let raw = entry.as_str().ok_or_else(|| {
-                        "depth must be quick, standard, deep, or very_deep".to_owned()
-                    })?;
-                    Some(DeepResearchDepth::parse(raw).ok_or_else(|| {
-                        format!("invalid depth {raw}: expected quick, standard, deep, or very_deep")
-                    })?)
+                    let raw = entry
+                        .as_str()
+                        .ok_or_else(|| t!(ARG_DEPTH_TYPE).to_string())?;
+                    Some(
+                        DeepResearchDepth::parse(raw)
+                            .ok_or_else(|| t!(ARG_DEPTH_INVALID, value = raw).to_string())?,
+                    )
                 }
                 None => None,
             };
@@ -183,7 +225,7 @@ fn parse_arguments(text: &str, parent_session_id: &SessionId) -> Result<ParsedAc
                 Some(entry) => Some(
                     entry
                         .as_bool()
-                        .ok_or_else(|| "parallel must be a boolean".to_owned())?,
+                        .ok_or_else(|| t!(ARG_PARALLEL_BOOL).to_string())?,
                 ),
                 None => None,
             };
@@ -192,7 +234,7 @@ fn parse_arguments(text: &str, parent_session_id: &SessionId) -> Result<ParsedAc
                     entry
                         .as_u64()
                         .filter(|budget| *budget > 0)
-                        .ok_or_else(|| "token_budget must be a positive integer".to_owned())?,
+                        .ok_or_else(|| t!(ARG_TOKEN_BUDGET).to_string())?,
                 ),
                 None => None,
             };
@@ -210,9 +252,7 @@ fn parse_arguments(text: &str, parent_session_id: &SessionId) -> Result<ParsedAc
                 fetch_tools,
             }))
         }
-        other => Err(format!(
-            "unknown action {other}: expected run, resume, read_passage, or list"
-        )),
+        other => Err(t!(ARG_UNKNOWN_ACTION, action = other).to_string()),
     }
 }
 
@@ -223,62 +263,63 @@ impl Tool for DeepResearchTool {
     }
 
     fn description(&self) -> &str {
-        "Run, resume, list, or inspect saved evidence from a deep research run. Gathers evidence across web search/fetch and workspace reads, stores cited passages, and verifies claims against retained passages."
+        crate::prompts::deep_research_tool_definition().description()
     }
 
     fn input_schema(&self) -> Json {
+        let definition = crate::prompts::deep_research_tool_definition();
         json!({
             "type": "object",
             "properties": {
                 "action": {
                     "type": "string",
                     "enum": ["run", "resume", "read_passage", "list"],
-                    "description": "Run (default), resume by run ID, list runs, or read a retained passage by run ID and passage ID."
+                    "description": definition.param("action")
                 },
                 "question": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Deep research question to investigate (required when starting a new run)."
+                    "description": definition.param("question")
                 },
                 "depth": {
                     "type": "string",
                     "enum": ["quick", "standard", "deep", "very_deep"],
-                    "description": "Selectable depth preset controlling rounds, scouts and token budget."
+                    "description": definition.param("depth")
                 },
                 "context": {
                     "type": "string",
-                    "description": "Optional context passed from the current session into the standalone run."
+                    "description": definition.param("context")
                 },
                 "resume": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Standalone deep research run_id to resume without duplicate work or charges."
+                    "description": definition.param("resume")
                 },
                 "parallel": {
                     "type": "boolean",
-                    "description": "Override whether parallel read-only scouts run concurrently."
+                    "description": definition.param("parallel")
                 },
                 "token_budget": {
                     "type": "integer",
-                    "description": "Optional explicit run-wide token budget override."
+                    "description": definition.param("token_budget")
                 },
                 "search_tools": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "Optional ordered list of tool names to restrict search to."
+                    "description": definition.param("search_tools")
                 },
                 "fetch_tools": {
                     "type": "array",
                     "items": { "type": "string" },
-                    "description": "Optional ordered list of tool names to restrict fetch to."
+                    "description": definition.param("fetch_tools")
                 },
                 "run_id": {
                     "type": "string",
-                    "description": "Run id for read_passage."
+                    "description": definition.param("run_id")
                 },
                 "passage_id": {
                     "type": "string",
-                    "description": "Passage id (p-<8-32 lowercase hex>) to inspect from a run's saved evidence."
+                    "description": definition.param("passage_id")
                 }
             },
             "additionalProperties": false,
@@ -305,7 +346,7 @@ impl Tool for DeepResearchTool {
             Err(detail) => {
                 return self.base(
                     call,
-                    ExecutionOutcome::Failed,
+                    ExecutionOutcome::Rejected,
                     t!(INVALID_ARGUMENTS, detail = detail.as_str()).to_string(),
                 );
             }

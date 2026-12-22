@@ -1,3 +1,4 @@
+use crate::prompts::{render_template, section};
 use crate::provider::{ModelMessage, ModelRequest, ResponseFormat};
 
 use super::{
@@ -6,6 +7,51 @@ use super::{
     citation_types::{ClaimVerification, StructuredReport},
     types::{DepthProfile, GapRecord, PassageRecord, RetainedPassage},
 };
+
+const PLAN_FILE: &str = include_str!("../../prompts/deep_research/plan.md");
+const GATHER_FILE: &str = include_str!("../../prompts/deep_research/gather.md");
+const REFLECT_FILE: &str = include_str!("../../prompts/deep_research/reflect.md");
+const SYNTHESIZE_FILE: &str = include_str!("../../prompts/deep_research/synthesize.md");
+const JUDGE_FILE: &str = include_str!("../../prompts/deep_research/judge.md");
+const REPAIR_FILE: &str = include_str!("../../prompts/deep_research/repair.md");
+
+fn json_request(model: &str, thinking: f64, system: &str, user: String) -> ModelRequest {
+    ModelRequest {
+        model: model.to_owned(),
+        system: vec![system.to_owned()],
+        messages: vec![ModelMessage::User { text: user }],
+        tools: Vec::new(),
+        thinking,
+        response_format: Some(ResponseFormat::JsonObject),
+        ..Default::default()
+    }
+}
+
+fn parent_context_block(file: &str, context_brief: Option<&str>) -> String {
+    match context_brief {
+        Some(text) => format!(
+            "\n{}\n",
+            render_template(section(file, "ParentContext"), &[("context", text)])
+        ),
+        None => String::new(),
+    }
+}
+
+fn budget_warning(file: &str, reached: bool) -> String {
+    if reached {
+        format!("\n{}", section(file, "BudgetWarning"))
+    } else {
+        String::new()
+    }
+}
+
+fn tool_list(tools: &[String]) -> String {
+    if tools.is_empty() {
+        "none".to_owned()
+    } else {
+        tools.join(", ")
+    }
+}
 
 pub fn build_plan_request(
     model: &str,
@@ -16,38 +62,23 @@ pub fn build_plan_request(
     search_tools: &[String],
     fetch_tools: &[String],
 ) -> ModelRequest {
-    let system = "You are a deep research planner. Reply with one valid JSON object only, no prose outside JSON. \
-Schema: {\"outline\": [\"section heading\"], \"gaps\": [{\"id\": \"g1\", \"description\": \"...\", \"priority\": 1}]}. \
-Keep gaps concrete, orthogonal, and sized to the requested depth."
-        .to_owned();
-    let context_block = context_brief
-        .map(|text| format!("\nParent context:\n{text}\n"))
-        .unwrap_or_default();
-    let user = format!(
-        "Question: {question}{context_block}\nDepth: {} ({})\nMax rounds: {}\nConfigured search tools: {}\nConfigured fetch tools: {}\nWorkspace read tool: available",
-        profile.depth.as_str(),
-        profile.output_shape,
-        profile.max_rounds,
-        if search_tools.is_empty() {
-            "none".to_owned()
-        } else {
-            search_tools.join(", ")
-        },
-        if fetch_tools.is_empty() {
-            "none".to_owned()
-        } else {
-            fetch_tools.join(", ")
-        },
+    let context_block = parent_context_block(PLAN_FILE, context_brief);
+    let max_rounds = profile.max_rounds.to_string();
+    let search = tool_list(search_tools);
+    let fetch = tool_list(fetch_tools);
+    let user = render_template(
+        section(PLAN_FILE, "User"),
+        &[
+            ("question", question),
+            ("context_block", context_block.as_str()),
+            ("depth", profile.depth.as_str()),
+            ("output_shape", profile.output_shape),
+            ("max_rounds", max_rounds.as_str()),
+            ("search_tools", search.as_str()),
+            ("fetch_tools", fetch.as_str()),
+        ],
     );
-    ModelRequest {
-        model: model.to_owned(),
-        system: vec![system],
-        messages: vec![ModelMessage::User { text: user }],
-        tools: Vec::new(),
-        thinking,
-        response_format: Some(ResponseFormat::JsonObject),
-        ..Default::default()
-    }
+    json_request(model, thinking, section(PLAN_FILE, "System"), user)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -64,19 +95,8 @@ pub fn build_gather_request(
     budget: BudgetSnapshot,
     max_fetches: usize,
 ) -> ModelRequest {
-    let system = "You are a read-only deep research scout. Propose concrete search, fetch, or workspace read actions to gather primary evidence for the assigned gap. \
-Reply with one valid JSON object only. \
-Schema: {\"searches\": [{\"query\": \"...\", \"scope\": null, \"limit\": 5}], \"fetches\": [\"https://...\"], \"reads\": [{\"path\": \"relative/path\", \"offset\": null, \"limit\": null}]}. \
-Never repeat URLs already listed in known_sources. Only emit searches if search tools are available; only emit fetches if fetch tools are available."
-        .to_owned();
-    let warn_note = if budget.soft_warn_reached() {
-        "\nBudget warning: exploration budget is nearly exhausted; select only the highest-value action."
-    } else {
-        ""
-    };
-    let context_block = context_brief
-        .map(|text| format!("\nParent context:\n{text}\n"))
-        .unwrap_or_default();
+    let context_block = parent_context_block(GATHER_FILE, context_brief);
+    let warn_note = budget_warning(GATHER_FILE, budget.soft_warn_reached());
     let existing_list: Vec<String> = existing_passages
         .iter()
         .take(20)
@@ -88,40 +108,31 @@ Never repeat URLs already listed in known_sources. Only emit searches if search 
             )
         })
         .collect();
-    let user = format!(
-        "Question: {question}{context_block}\nAssigned gap [{}]: {}\nAvailable search tools: {}\nAvailable fetch tools: {}\nMax fetches this round: {max_fetches}\nKnown sources (do not refetch): {}\nRetained passages so far:\n{}{warn_note}",
-        gap.gap_id,
-        gap.description,
-        if search_tools.is_empty() {
-            "none".to_owned()
-        } else {
-            search_tools.join(", ")
-        },
-        if fetch_tools.is_empty() {
-            "none".to_owned()
-        } else {
-            fetch_tools.join(", ")
-        },
-        if known_sources.is_empty() {
-            "none".to_owned()
-        } else {
-            known_sources.join(", ")
-        },
-        if existing_list.is_empty() {
-            "none".to_owned()
-        } else {
-            existing_list.join("\n")
-        },
+    let search = tool_list(search_tools);
+    let fetch = tool_list(fetch_tools);
+    let known = tool_list(known_sources);
+    let existing = if existing_list.is_empty() {
+        "none".to_owned()
+    } else {
+        existing_list.join("\n")
+    };
+    let max_fetches = max_fetches.to_string();
+    let user = render_template(
+        section(GATHER_FILE, "User"),
+        &[
+            ("question", question),
+            ("context_block", context_block.as_str()),
+            ("gap_id", gap.gap_id.as_str()),
+            ("gap_description", gap.description.as_str()),
+            ("search_tools", search.as_str()),
+            ("fetch_tools", fetch.as_str()),
+            ("max_fetches", max_fetches.as_str()),
+            ("known_sources", known.as_str()),
+            ("existing_passages", existing.as_str()),
+            ("budget_warning", warn_note.as_str()),
+        ],
     );
-    ModelRequest {
-        model: model.to_owned(),
-        system: vec![system],
-        messages: vec![ModelMessage::User { text: user }],
-        tools: Vec::new(),
-        thinking,
-        response_format: Some(ResponseFormat::JsonObject),
-        ..Default::default()
-    }
+    json_request(model, thinking, section(GATHER_FILE, "System"), user)
 }
 
 pub fn build_reflect_request(
@@ -133,11 +144,6 @@ pub fn build_reflect_request(
     passages: &[RetainedPassage],
     budget: BudgetSnapshot,
 ) -> ModelRequest {
-    let system = "You are a deep research reflector. Review the open gaps and retained passages. \
-Reply with one valid JSON object only. \
-Schema: {\"answered_gap_ids\": [\"g1\"], \"unanswerable\": false, \"reason\": \"...\", \"new_gaps\": [{\"id\": \"g3\", \"description\": \"...\", \"priority\": 2}], \"gap_notes\": {\"g1\": \"brief note referencing passage IDs\"}}. \
-Cap new_gaps to at most 2 genuinely necessary follow-ups. Set unanswerable=true only if evidence shows the question cannot be answered with available sources."
-        .to_owned();
     let gap_lines: Vec<String> = gaps
         .iter()
         .map(|gap| {
@@ -162,30 +168,27 @@ Cap new_gaps to at most 2 genuinely necessary follow-ups. Set unanswerable=true 
             )
         })
         .collect();
-    let warn_note = if budget.soft_warn_reached() {
-        "\nBudget warning: exploration budget is above 85%; avoid adding new gaps unless critical."
+    let warn_note = budget_warning(REFLECT_FILE, budget.soft_warn_reached());
+    let round = round.to_string();
+    let remaining = budget.exploration_remaining().to_string();
+    let gap_text = gap_lines.join("\n");
+    let passage_text = if passage_lines.is_empty() {
+        "none".to_owned()
     } else {
-        ""
+        passage_lines.join("\n")
     };
-    let user = format!(
-        "Question: {question}\nCompleted round: {round}\nExploration tokens remaining: {}\nGaps:\n{}\nRetained passages:\n{}{warn_note}",
-        budget.exploration_remaining(),
-        gap_lines.join("\n"),
-        if passage_lines.is_empty() {
-            "none".to_owned()
-        } else {
-            passage_lines.join("\n")
-        },
+    let user = render_template(
+        section(REFLECT_FILE, "User"),
+        &[
+            ("question", question),
+            ("round", round.as_str()),
+            ("exploration_remaining", remaining.as_str()),
+            ("gaps", gap_text.as_str()),
+            ("passages", passage_text.as_str()),
+            ("budget_warning", warn_note.as_str()),
+        ],
     );
-    ModelRequest {
-        model: model.to_owned(),
-        system: vec![system],
-        messages: vec![ModelMessage::User { text: user }],
-        tools: Vec::new(),
-        thinking,
-        response_format: Some(ResponseFormat::JsonObject),
-        ..Default::default()
-    }
+    json_request(model, thinking, section(REFLECT_FILE, "System"), user)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -199,14 +202,7 @@ pub fn build_synthesize_request(
     passages: &[RetainedPassage],
     stop_reason: &str,
 ) -> ModelRequest {
-    let system = "You are a deep research synthesizer. Write a structured report grounded strictly in the provided retained passages. \
-Every claim MUST cite one or more passage IDs from the provided list; never invent passage IDs or facts not supported by the cited passage. \
-Reply with one valid JSON object only. \
-Schema: {\"summary\": \"...\", \"sections\": [{\"heading\": \"...\", \"claims\": [{\"text\": \"...\", \"citations\": [{\"passage_id\": \"p-12345678\", \"quote\": \"optional verbatim excerpt\"}]}]}], \"limitations\": [\"...\"]}."
-        .to_owned();
-    let context_block = context_brief
-        .map(|text| format!("\nParent context:\n{text}\n"))
-        .unwrap_or_default();
+    let context_block = parent_context_block(SYNTHESIZE_FILE, context_brief);
     let passage_blocks: Vec<String> = passages
         .iter()
         .map(|passage| {
@@ -218,30 +214,29 @@ Schema: {\"summary\": \"...\", \"sections\": [{\"heading\": \"...\", \"claims\":
             )
         })
         .collect();
-    let user = format!(
-        "Question: {question}{context_block}\nDepth: {} ({})\nExploration stop reason: {stop_reason}\nOutline: {}\nRetained passages:\n{}",
-        profile.depth.as_str(),
-        profile.output_shape,
-        if outline.is_empty() {
-            "none".to_owned()
-        } else {
-            outline.join(" | ")
-        },
-        if passage_blocks.is_empty() {
-            "none".to_owned()
-        } else {
-            passage_blocks.join("\n\n")
-        },
+    let outline_text = if outline.is_empty() {
+        "none".to_owned()
+    } else {
+        outline.join(" | ")
+    };
+    let passage_text = if passage_blocks.is_empty() {
+        "none".to_owned()
+    } else {
+        passage_blocks.join("\n\n")
+    };
+    let user = render_template(
+        section(SYNTHESIZE_FILE, "User"),
+        &[
+            ("question", question),
+            ("context_block", context_block.as_str()),
+            ("depth", profile.depth.as_str()),
+            ("output_shape", profile.output_shape),
+            ("stop_reason", stop_reason),
+            ("outline", outline_text.as_str()),
+            ("passages", passage_text.as_str()),
+        ],
     );
-    ModelRequest {
-        model: model.to_owned(),
-        system: vec![system],
-        messages: vec![ModelMessage::User { text: user }],
-        tools: Vec::new(),
-        thinking,
-        response_format: Some(ResponseFormat::JsonObject),
-        ..Default::default()
-    }
+    json_request(model, thinking, section(SYNTHESIZE_FILE, "System"), user)
 }
 
 pub fn build_judge_request(
@@ -249,11 +244,6 @@ pub fn build_judge_request(
     thinking: f64,
     checks: &[PendingAttributionCheck],
 ) -> ModelRequest {
-    let system = "You are a strict citation attribution judge. For each claim, decide whether the provided cited passage text(s) actually support the claim. \
-Note that attribution checks passage entailment only, not independent factual truth. \
-Reply with one valid JSON object only. \
-Schema: {\"verdicts\": [{\"claim_index\": 0, \"verdict\": \"supported\" | \"unsupported_attribution\", \"rationale\": \"short reason\"}]}."
-        .to_owned();
     let mut blocks = Vec::new();
     for check in checks {
         let mut passage_block = String::new();
@@ -267,17 +257,11 @@ Schema: {\"verdicts\": [{\"claim_index\": 0, \"verdict\": \"supported\" | \"unsu
             claim = check.claim_text,
         ));
     }
-    ModelRequest {
-        model: model.to_owned(),
-        system: vec![system],
-        messages: vec![ModelMessage::User {
-            text: blocks.join("\n"),
-        }],
-        tools: Vec::new(),
-        thinking,
-        response_format: Some(ResponseFormat::JsonObject),
-        ..Default::default()
-    }
+    let user = render_template(
+        section(JUDGE_FILE, "User"),
+        &[("claims", blocks.join("\n").as_str())],
+    );
+    json_request(model, thinking, section(JUDGE_FILE, "System"), user)
 }
 
 pub fn build_repair_request(
@@ -288,10 +272,6 @@ pub fn build_repair_request(
     rejected: &[&ClaimVerification],
     passages: &[RetainedPassage],
 ) -> ModelRequest {
-    let system = "You are repairing citation attribution issues in a structured deep research report. \
-Fix every rejected claim by citing a genuinely supporting retained passage ID, qualifying the claim to match the passage, or removing the unsupported claim. \
-Never invent passage IDs. Reply with one valid JSON object matching the exact same report schema."
-        .to_owned();
     let rejected_lines: Vec<String> = rejected
         .iter()
         .map(|claim| {
@@ -316,18 +296,16 @@ Never invent passage IDs. Reply with one valid JSON object matching the exact sa
         })
         .collect();
     let previous_json = serde_json::to_string(previous_report).unwrap_or_default();
-    let user = format!(
-        "Question: {question}\nRejected claims:\n{}\nPrevious report JSON:\n{previous_json}\nRetained passages:\n{}",
-        rejected_lines.join("\n"),
-        passage_blocks.join("\n\n"),
+    let rejected_text = rejected_lines.join("\n");
+    let passage_text = passage_blocks.join("\n\n");
+    let user = render_template(
+        section(REPAIR_FILE, "User"),
+        &[
+            ("question", question),
+            ("rejected_claims", rejected_text.as_str()),
+            ("previous_report", previous_json.as_str()),
+            ("passages", passage_text.as_str()),
+        ],
     );
-    ModelRequest {
-        model: model.to_owned(),
-        system: vec![system],
-        messages: vec![ModelMessage::User { text: user }],
-        tools: Vec::new(),
-        thinking,
-        response_format: Some(ResponseFormat::JsonObject),
-        ..Default::default()
-    }
+    json_request(model, thinking, section(REPAIR_FILE, "System"), user)
 }

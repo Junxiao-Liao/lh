@@ -71,12 +71,6 @@ pub fn registry() -> Vec<Command> {
             args: ArgShape::None,
         },
         Command {
-            name: "setup",
-            aliases: &[],
-            description_key: strings::SETUP,
-            args: ArgShape::None,
-        },
-        Command {
             name: "new",
             aliases: &[],
             description_key: strings::NEW,
