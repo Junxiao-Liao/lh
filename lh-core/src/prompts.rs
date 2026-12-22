@@ -136,6 +136,24 @@ pub fn skill_tool_definition() -> &'static ToolDefinition {
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/skill.toml")))
 }
 
+pub fn subagent_tool_definition() -> &'static ToolDefinition {
+    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
+    DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/subagent.toml")))
+}
+
+pub fn deep_research_tool_definition() -> &'static ToolDefinition {
+    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
+    DEFINITION
+        .get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/deep_research.toml")))
+}
+
+pub fn dynamic_workflow_tool_definition() -> &'static ToolDefinition {
+    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
+    DEFINITION.get_or_init(|| {
+        ToolDefinition::parse(include_str!("../prompts/tools/dynamic_workflow.toml"))
+    })
+}
+
 pub fn render_template(template: &str, values: &[(&str, &str)]) -> String {
     if let Some(key) = unresolved_placeholder(template, values) {
         panic!("embedded prompt template placeholder {{{{{key}}}}} has no value");
@@ -151,7 +169,8 @@ fn unresolved_placeholder(template: &str, values: &[(&str, &str)]) -> Option<Str
     let bytes = template.as_bytes();
     let mut index = 0;
     while index + 1 < bytes.len() {
-        if bytes[index] == b'{' && bytes[index + 1] == b'{'
+        if bytes[index] == b'{'
+            && bytes[index + 1] == b'{'
             && let Some(close) = template[index + 2..].find("}}")
         {
             let key = &template[index + 2..index + 2 + close];

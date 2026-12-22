@@ -17,7 +17,9 @@ use crate::{
 use super::{
     BUILTIN_BACKEND, ChildSpawnRequest, ChildSpawner, SpawnApprover, resolve_agent,
     strings::{
-        BACKEND_REMOVED, INVALID_ARGUMENTS, LEGACY_EXTERNAL_CHILD_REMOVED, SUBAGENT_STARTED,
+        ARG_AGENT_NONNULL, ARG_BACKGROUND_BOOL, ARG_CHILD_ID, ARG_MODEL_REFERENCE,
+        ARG_TASK_REQUIRED, ARG_UNKNOWN_KEYS, BACKEND_REMOVED, INVALID_ARGUMENTS,
+        LEGACY_EXTERNAL_CHILD_REMOVED, SUBAGENT_STARTED,
     },
 };
 
@@ -53,17 +55,48 @@ struct Arguments {
     child_id: Option<SessionId>,
 }
 
+const ALLOWED_KEYS: [&str; 6] = [
+    "agent",
+    "background",
+    "child_id",
+    "description",
+    "model",
+    "task",
+];
+
+fn reject_unknown_keys(value: &Json) -> Result<(), String> {
+    let Some(object) = value.as_object() else {
+        return Ok(());
+    };
+    let mut unknown: Vec<String> = object
+        .keys()
+        .filter(|key| !ALLOWED_KEYS.contains(&key.as_str()))
+        .cloned()
+        .collect();
+    if unknown.is_empty() {
+        return Ok(());
+    }
+    unknown.sort();
+    Err(t!(
+        ARG_UNKNOWN_KEYS,
+        keys = unknown.join(", ").as_str(),
+        allowed = ALLOWED_KEYS.join(", ").as_str()
+    )
+    .to_string())
+}
+
 fn parse_arguments(text: &str) -> Result<Arguments, String> {
     let value: Json = serde_json::from_str(text).map_err(|error| error.to_string())?;
     if value.get("backend").is_some_and(|value| !value.is_null()) {
         return Err(t!(BACKEND_REMOVED).to_string());
     }
+    reject_unknown_keys(&value)?;
     let agent = match value.get("agent").filter(|value| !value.is_null()) {
         Some(value) => Some(
             value
                 .as_str()
                 .filter(|agent| !agent.is_empty())
-                .ok_or_else(|| "agent must be a non-empty string".to_owned())?
+                .ok_or_else(|| t!(ARG_AGENT_NONNULL).to_string())?
                 .to_owned(),
         ),
         None => None,
@@ -71,7 +104,7 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
     let task = value["task"]
         .as_str()
         .filter(|task| !task.is_empty())
-        .ok_or_else(|| "task is required".to_owned())?
+        .ok_or_else(|| t!(ARG_TASK_REQUIRED).to_string())?
         .to_owned();
     let label = value["description"]
         .as_str()
@@ -83,14 +116,14 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
             value
                 .as_str()
                 .and_then(ModelReference::parse)
-                .ok_or_else(|| "model must be a provider/model reference".to_owned())?,
+                .ok_or_else(|| t!(ARG_MODEL_REFERENCE).to_string())?,
         ),
         None => None,
     };
     let background = match value.get("background").filter(|value| !value.is_null()) {
         Some(value) => value
             .as_bool()
-            .ok_or_else(|| "background must be a boolean".to_owned())?,
+            .ok_or_else(|| t!(ARG_BACKGROUND_BOOL).to_string())?,
         None => false,
     };
     let child_id = match value.get("child_id").filter(|value| !value.is_null()) {
@@ -98,7 +131,7 @@ fn parse_arguments(text: &str) -> Result<Arguments, String> {
             value
                 .as_str()
                 .and_then(|id| SessionId::new(id).ok())
-                .ok_or_else(|| "child_id must be a session id".to_owned())?,
+                .ok_or_else(|| t!(ARG_CHILD_ID).to_string())?,
         ),
         None => None,
     };
@@ -119,10 +152,11 @@ impl Tool for SubagentTool {
     }
 
     fn description(&self) -> &str {
-        "Delegate a self-contained brief (goal, paths, constraints, expected output). Children do not see parent history. Foreground calls run in order; wait for the report before assigning dependent work."
+        crate::prompts::subagent_tool_definition().description()
     }
 
     fn input_schema(&self) -> Json {
+        let definition = crate::prompts::subagent_tool_definition();
         let configuration = self.configuration.get();
         let agents = super::catalog::catalog_entries(&configuration)
             .into_iter()
@@ -140,27 +174,27 @@ impl Tool for SubagentTool {
                 "agent": {
                     "type": "string",
                     "enum": names,
-                    "description": format!("Required for a new child. {choices}")
+                    "description": format!("{} {choices}", definition.param("agent"))
                 },
                 "task": {
                     "type": "string",
-                    "description": "The full brief for the child; it sees none of this conversation."
+                    "description": definition.param("task")
                 },
                 "description": {
                     "type": "string",
-                    "description": "Short label identifying this subagent run."
+                    "description": definition.param("description")
                 },
                 "model": {
                     "type": "string",
-                    "description": "Optional provider/model override."
+                    "description": definition.param("model")
                 },
                 "background": {
                     "type": "boolean",
-                    "description": "Run concurrently and report by notification instead of blocking this call."
+                    "description": definition.param("background")
                 },
                 "child_id": {
                     "type": "string",
-                    "description": "Continue an idle child of this session by its session id."
+                    "description": definition.param("child_id")
                 }
             },
             "required": ["task"],
@@ -172,7 +206,7 @@ impl Tool for SubagentTool {
         let arguments = match parse_arguments(&call.arguments) {
             Ok(arguments) => arguments,
             Err(detail) => {
-                return self.failed(
+                return self.rejected(
                     call,
                     t!(INVALID_ARGUMENTS, detail = detail.as_str()).to_string(),
                 );
@@ -201,7 +235,7 @@ impl Tool for SubagentTool {
         };
         let agent = match resolve_agent(requested_agent, None) {
             Ok(agent) => agent,
-            Err(reason) => return self.failed(call, reason),
+            Err(reason) => return self.rejected(call, reason),
         };
         let approver = SpawnApprover {
             approver: context.approval,
@@ -312,12 +346,6 @@ impl SubagentTool {
 
     fn rejected(&self, call: &ToolCall, reason: String) -> ToolResult {
         let mut result = self.base(call, ExecutionOutcome::Rejected, reason);
-        result.effect_outcome = EffectOutcome::None;
-        result
-    }
-
-    fn failed(&self, call: &ToolCall, reason: String) -> ToolResult {
-        let mut result = self.base(call, ExecutionOutcome::Failed, reason);
         result.effect_outcome = EffectOutcome::None;
         result
     }

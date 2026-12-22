@@ -33,3 +33,17 @@ pub const MODEL_RESPONSE_INVALID: &str = "deep_research.model_response_invalid";
 pub const CONTRACT_MISMATCH: &str = "deep_research.contract_mismatch";
 pub const INTERRUPTED: &str = "deep_research.interrupted";
 pub const MODEL_RESOLUTION_FAILED: &str = "deep_research.model_resolution_failed";
+
+pub const ARG_RUN_ID_REQUIRED: &str = "deep_research.arg_run_id_required";
+pub const ARG_PASSAGE_ID_REQUIRED: &str = "deep_research.arg_passage_id_required";
+pub const ARG_RESUME_NONEMPTY: &str = "deep_research.arg_resume_nonempty";
+pub const ARG_QUESTION_NONNULL: &str = "deep_research.arg_question_nonempty";
+pub const ARG_QUESTION_OR_RESUME: &str = "deep_research.arg_question_or_resume";
+pub const ARG_DEPTH_TYPE: &str = "deep_research.arg_depth_type";
+pub const ARG_DEPTH_INVALID: &str = "deep_research.arg_depth_invalid";
+pub const ARG_PARALLEL_BOOL: &str = "deep_research.arg_parallel_bool";
+pub const ARG_TOKEN_BUDGET: &str = "deep_research.arg_token_budget";
+pub const ARG_TOOL_LIST: &str = "deep_research.arg_tool_list";
+pub const ARG_TOOL_LIST_ENTRIES: &str = "deep_research.arg_tool_list_entries";
+pub const ARG_UNKNOWN_ACTION: &str = "deep_research.arg_unknown_action";
+pub const ARG_UNKNOWN_KEYS: &str = "deep_research.arg_unknown_keys";

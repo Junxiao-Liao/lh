@@ -15,6 +15,14 @@ pub const SPAWN_UNCONFIGURED: &str = "agents.spawn_unconfigured";
 pub const MODEL_UNAVAILABLE: &str = "agents.model_unavailable";
 
 pub const INVALID_ARGUMENTS: &str = "agents.invalid_arguments";
+pub const ARG_AGENT_NONNULL: &str = "agents.arg_agent_nonempty";
+pub const ARG_TASK_REQUIRED: &str = "agents.arg_task_required";
+pub const ARG_MODEL_REFERENCE: &str = "agents.arg_model_reference";
+pub const ARG_BACKGROUND_BOOL: &str = "agents.arg_background_bool";
+pub const ARG_CHILD_ID: &str = "agents.arg_child_id";
+pub const ARG_UNKNOWN_KEYS: &str = "agents.arg_unknown_keys";
+pub const ARG_AGENT_REQUIRED: &str = "agents.arg_agent_required";
+pub const ARG_UNKNOWN_AGENT: &str = "agents.arg_unknown_agent";
 pub const SUBAGENT_STARTED: &str = "agents.subagent_started";
 pub const LEGACY_EXTERNAL_CHILD_REMOVED: &str = "agents.legacy_external_child_removed";
 pub const BACKEND_REMOVED: &str = "agents.backend_removed";
