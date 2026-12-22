@@ -137,9 +137,7 @@ impl ConfigSurface {
                     scope: self.target_scope,
                 }
             }
-            ConfigItemAction::UseAllInstalled { key } => {
-                self.use_all_installed_outcome(&key)
-            }
+            ConfigItemAction::UseAllInstalled { key } => self.use_all_installed_outcome(&key),
             ConfigItemAction::AddExtension => ConfigOutcome::OpenExtensionSetup,
             ConfigItemAction::RevokeGrant(entry) => {
                 self.edit = Some(ConfigEdit::ConfirmRevoke(entry));
@@ -154,9 +152,7 @@ impl ConfigSurface {
         let inherited_custom = row
             .and_then(|row| row.shadowed_global.as_deref())
             .and_then(DeepResearchToolSelection::parse)
-            .is_some_and(|selection| {
-                matches!(selection, DeepResearchToolSelection::Selected(_))
-            });
+            .is_some_and(|selection| matches!(selection, DeepResearchToolSelection::Selected(_)));
         if source == Some(self.target_scope) && !inherited_custom {
             ConfigOutcome::Reset {
                 key: key.to_owned(),
@@ -277,9 +273,7 @@ impl ConfigSurface {
             }
             ConfigItemAction::PickModelProtocol { model_ref, current } => {
                 let options = wire_protocol_options();
-                let position = options
-                    .iter()
-                    .position(|option| option == current.as_str());
+                let position = options.iter().position(|option| option == current.as_str());
                 let next = match (position, forward) {
                     (Some(pos), true) => (pos + 1).min(options.len() - 1),
                     (Some(pos), false) => pos.saturating_sub(1),

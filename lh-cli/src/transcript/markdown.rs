@@ -119,8 +119,7 @@ pub fn render_markdown(text: &str, width: usize, theme: &Theme) -> Vec<RenderedL
                 } else {
                     segment.clone()
                 };
-                let mut rendered =
-                    render_inline_line(&segment, &source, "", style, 0, join, theme);
+                let mut rendered = render_inline_line(&segment, &source, "", style, 0, join, theme);
                 if level == 3 {
                     uppercase_rendered_line(&mut rendered);
                 }
@@ -424,7 +423,10 @@ pub(super) fn render_inline_line(
             }
             let url_end = url_source_start + url.len();
             col_map.push((url_end, url_end));
-            spans.push(Span::styled(url_text, Style::default().fg(theme.text_faint)));
+            spans.push(Span::styled(
+                url_text,
+                Style::default().fg(theme.text_faint),
+            ));
             pos += close_bracket + 3 + close_paren + 1;
             continue;
         }

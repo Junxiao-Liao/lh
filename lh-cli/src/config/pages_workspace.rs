@@ -150,7 +150,11 @@ fn extension_detail_text(ext: &ExtensionSummary) -> String {
             super::strings::FORMAT_PROVIDER_DETAIL,
             &[("{id}", provider_id), ("{format}", fmt)],
         ));
-        if let Some(url) = ext.provider_base_url.as_deref().filter(|url| !url.is_empty()) {
+        if let Some(url) = ext
+            .provider_base_url
+            .as_deref()
+            .filter(|url| !url.is_empty())
+        {
             parts.push(tr_replace(
                 super::strings::FORMAT_PROVIDER_BASE,
                 &[("{url}", url)],
@@ -217,10 +221,14 @@ pub(super) fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigIte
     let orphaned: Vec<&super::model::KeyRow> = snapshot
         .keys
         .iter()
-        .filter(|row| row.name.starts_with("ext.") && !is_declared_extension_key(snapshot, &row.name))
+        .filter(|row| {
+            row.name.starts_with("ext.") && !is_declared_extension_key(snapshot, &row.name)
+        })
         .collect();
     if !orphaned.is_empty() {
-        items.push(section_header(&tr(super::strings::SECTION_ORPHANED_EXTENSION)));
+        items.push(section_header(&tr(
+            super::strings::SECTION_ORPHANED_EXTENSION,
+        )));
         for row in orphaned {
             items.push(text_item(
                 snapshot,
@@ -256,4 +264,3 @@ fn action_item(label: &str, description: &str, action: ConfigItemAction) -> Conf
         space_action: None,
     }
 }
-

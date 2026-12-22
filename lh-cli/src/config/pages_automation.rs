@@ -80,11 +80,7 @@ fn add_tool_section(
         ));
         return;
     }
-    let mut behavior_row = info_item(
-        &tr(super::strings::LABEL_BEHAVIOR),
-        behavior,
-        behavior,
-    );
+    let mut behavior_row = info_item(&tr(super::strings::LABEL_BEHAVIOR), behavior, behavior);
     behavior_row.action = ConfigItemAction::SelectOnly;
     items.push(behavior_row);
 
