@@ -432,7 +432,12 @@ fn wait_for_session_snapshot(
 fn turn_boundaries(entries: &[lh_core::MessageEntry]) -> usize {
     entries
         .iter()
-        .filter(|entry| matches!(lh_core::decode_entry(entry), lh_core::EntryPayload::TurnBoundary))
+        .filter(|entry| {
+            matches!(
+                lh_core::decode_entry(entry),
+                lh_core::EntryPayload::TurnBoundary
+            )
+        })
         .count()
 }
 
@@ -3246,10 +3251,12 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
                     lh_core::decode_entry(entry),
                     lh_core::EntryPayload::AssistantMessage(text) if text.contains("CHILD_REPLY")
                 )
-            }) && snapshot
-                .all
-                .iter()
-                .any(|entry| matches!(lh_core::decode_entry(entry), lh_core::EntryPayload::TurnBoundary))
+            }) && snapshot.all.iter().any(|entry| {
+                matches!(
+                    lh_core::decode_entry(entry),
+                    lh_core::EntryPayload::TurnBoundary
+                )
+            })
         },
         "child completes its reply",
     );
@@ -3278,7 +3285,9 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
     wait_for_screen(
         &mut pty,
         |screen| {
-            screen.contains("[read-only]") && screen.contains("esc back") && screen.contains("CHILD_REPLY")
+            screen.contains("[read-only]")
+                && screen.contains("esc back")
+                && screen.contains("CHILD_REPLY")
         },
         "completed child opens read-only in place with return breadcrumb",
     );
@@ -3336,7 +3345,9 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
         "CLONED_CHILD_PROMPT",
         |_screen| {
             try_snapshot_session(&fixture.root, &clone_id)
-                .map(|snapshot| user_texts(&snapshot.all).contains(&"CLONED_CHILD_PROMPT".to_owned()))
+                .map(|snapshot| {
+                    user_texts(&snapshot.all).contains(&"CLONED_CHILD_PROMPT".to_owned())
+                })
                 .unwrap_or(false)
         },
         "cloned child prompt reaching the session",
@@ -3485,7 +3496,9 @@ fn config_diagnostics_orphaned_extension_keys_appear_only_when_present() {
     pty.write("\x1b[F").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("Orphaned Extension Settings") && screen.contains("ext.ghost.flag"),
+        |screen| {
+            screen.contains("Orphaned Extension Settings") && screen.contains("ext.ghost.flag")
+        },
         "orphaned extension section appears with the stored key",
     );
 
@@ -3639,7 +3652,8 @@ end, "web_search")
     pty.write("\r").unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
     loop {
-        let value = fixture.project_config_value_with_keys("ext.mockconf.flag", &["ext.mockconf.flag"]);
+        let value =
+            fixture.project_config_value_with_keys("ext.mockconf.flag", &["ext.mockconf.flag"]);
         if value.as_deref() == Some("true") {
             break;
         }
@@ -3810,7 +3824,10 @@ fn config_split_rail_focus_preview_and_home_end_navigation() {
     pty.write("\x1b[C").unwrap();
     wait_for(&mut pty, "This is your primary model.");
     pty.write("\x1b[F").unwrap();
-    wait_for(&mut pty, "Override the wire protocol for a specific provider/model reference");
+    wait_for(
+        &mut pty,
+        "Override the wire protocol for a specific provider/model reference",
+    );
     pty.write("\x1b[H").unwrap();
     wait_for(&mut pty, "This is your primary model.");
 }
@@ -4122,10 +4139,3 @@ fn hover_highlight_tracks_content_span_and_skips_composer() {
         "tool row highlight must clear after moving to composer: columns {still_highlighted:?}"
     );
 }
-
-
-
-
-
-
-

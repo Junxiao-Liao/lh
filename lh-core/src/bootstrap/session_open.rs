@@ -10,10 +10,12 @@ use crate::{
     project_state::sessions_directory,
     provider::CredentialStore,
     session::{
-        self, ReadOnlySession, SessionError, SessionOwnership, copy_open_session,
-        initialize, turn_loop,
+        self, ReadOnlySession, SessionError, SessionOwnership, copy_open_session, initialize,
+        turn_loop,
     },
-    store::{DatabaseError, SessionDatabase, SessionDatabaseShared, SessionId, TimestampMs, connect},
+    store::{
+        DatabaseError, SessionDatabase, SessionDatabaseShared, SessionId, TimestampMs, connect,
+    },
     tools::{ToolPolicy, approval},
 };
 
@@ -39,8 +41,8 @@ pub async fn open_shared_session_database(
     Ok(SessionDatabase::new(shared, path.to_path_buf(), id.clone()))
 }
 
-fn shared_session_databases() -> &'static tokio::sync::Mutex<HashMap<PathBuf, Weak<SessionDatabaseShared>>>
-{
+fn shared_session_databases()
+-> &'static tokio::sync::Mutex<HashMap<PathBuf, Weak<SessionDatabaseShared>>> {
     static REGISTRY: OnceLock<tokio::sync::Mutex<HashMap<PathBuf, Weak<SessionDatabaseShared>>>> =
         OnceLock::new();
     REGISTRY.get_or_init(|| tokio::sync::Mutex::new(HashMap::new()))
@@ -215,31 +217,30 @@ async fn open_runner_with_policy(
         .await
         .map_err(turn_loop::TurnLoopError::Session)?;
     let interrupt = Arc::new(AtomicBool::new(false));
-    let (extensions, owns_extensions, extension_credentials) =
-        match &capabilities.extensions {
-            Some(request) => {
-                let loaded = extensions::load(
-                    workspace_root,
-                    &request.home,
-                    &request.explicit_paths,
-                    project.database.clone(),
-                    request.trust.as_ref(),
-                    Arc::clone(&interrupt),
-                    now,
-                )
-                .await;
-                let credentials = open_credential_store(open_auth_database(&request.home));
-                (Arc::new(loaded), true, Some(credentials))
-            }
-            None => (
-                Arc::new(extensions::LoadedExtensions {
-                    extensions: Vec::new(),
-                    errors: Vec::new(),
-                }),
-                false,
-                None,
-            ),
-        };
+    let (extensions, owns_extensions, extension_credentials) = match &capabilities.extensions {
+        Some(request) => {
+            let loaded = extensions::load(
+                workspace_root,
+                &request.home,
+                &request.explicit_paths,
+                project.database.clone(),
+                request.trust.as_ref(),
+                Arc::clone(&interrupt),
+                now,
+            )
+            .await;
+            let credentials = open_credential_store(open_auth_database(&request.home));
+            (Arc::new(loaded), true, Some(credentials))
+        }
+        None => (
+            Arc::new(extensions::LoadedExtensions {
+                extensions: Vec::new(),
+                errors: Vec::new(),
+            }),
+            false,
+            None,
+        ),
+    };
     assemble_and_reconcile(
         workspace_root,
         &sessions_dir,
