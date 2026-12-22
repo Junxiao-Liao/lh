@@ -52,7 +52,14 @@ impl fmt::Display for BackgroundTaskError {
             Self::InvalidDisposition { value } => {
                 write!(f, "{}", t!(INVALID_DISPOSITION, value = value.as_str()))
             }
-            Self::PayloadEncode { source } => write!(f, "task notification payload: {source}"),
+            Self::PayloadEncode { source } => write!(
+                f,
+                "{}",
+                t!(
+                    crate::tools::strings::TASK_NOTIFICATION_PAYLOAD,
+                    source = source.to_string()
+                )
+            ),
         }
     }
 }

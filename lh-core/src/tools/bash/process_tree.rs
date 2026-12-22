@@ -5,6 +5,9 @@ use std::{
 
 use process_wrap::std::{ChildWrapper, CommandWrap};
 
+#[cfg(windows)]
+use rust_i18n::t;
+
 use super::{bash_execution::RawExit, platform_shell::PlatformShellError};
 
 #[cfg(not(windows))]
@@ -38,7 +41,11 @@ pub fn verify_platform_shell() -> Result<(), PlatformShellError> {
         Ok(output) if !output.status.success() => {
             let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
             let detail = if stderr.is_empty() {
-                format!("exit status {}", output.status)
+                t!(
+                    super::super::strings::EXIT_STATUS,
+                    status = output.status.to_string()
+                )
+                .to_string()
             } else {
                 stderr
             };

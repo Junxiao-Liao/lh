@@ -4,7 +4,9 @@ use rust_i18n::t;
 
 use super::super::strings::PWSH_MISSING_GUIDANCE;
 #[cfg(windows)]
-use super::super::strings::{PWSH_PROBE_FAILED, PWSH_UNSUPPORTED_VERSION};
+use super::super::strings::{
+    PWSH_PROBE_FAILED, PWSH_UNEXPECTED_VERSION_OUTPUT, PWSH_UNSUPPORTED_VERSION,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlatformShell {
@@ -118,7 +120,7 @@ pub fn evaluate_pwsh_probe(probe: PwshProbeResult) -> Result<(), PlatformShellEr
         PwshProbeResult::Unreadable { output } => Err(PlatformShellError {
             message: t!(
                 PWSH_PROBE_FAILED,
-                detail = format!("unexpected version output: {output}")
+                detail = t!(PWSH_UNEXPECTED_VERSION_OUTPUT, output = output.as_str()).to_string()
             )
             .to_string(),
         }),

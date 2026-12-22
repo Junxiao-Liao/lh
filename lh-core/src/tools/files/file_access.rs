@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::path::{Path, PathBuf};
 
 use crate::project_state::write_atomic;
@@ -23,13 +24,13 @@ pub enum SpecialFileKind {
 }
 
 impl SpecialFileKind {
-    pub fn as_str(&self) -> &'static str {
+    pub fn as_str(&self) -> std::borrow::Cow<'static, str> {
         match self {
-            Self::Fifo => "named pipe",
-            Self::Socket => "socket",
-            Self::CharacterDevice => "character device",
-            Self::BlockDevice => "block device",
-            Self::Other => "special file",
+            Self::Fifo => t!(super::super::strings::KIND_NAMED_PIPE),
+            Self::Socket => t!(super::super::strings::KIND_SOCKET),
+            Self::CharacterDevice => t!(super::super::strings::KIND_CHARACTER_DEVICE),
+            Self::BlockDevice => t!(super::super::strings::KIND_BLOCK_DEVICE),
+            Self::Other => t!(super::super::strings::KIND_SPECIAL_FILE),
         }
     }
 }
