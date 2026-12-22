@@ -3429,28 +3429,30 @@ fn config_model_protocol_override_steps_and_picks_inline() {
         std::thread::sleep(Duration::from_millis(30));
     }
 
-    for _ in 0..4 {
-        pty.write("\x1b[D").unwrap();
-        std::thread::sleep(Duration::from_millis(60));
-    }
-    let deadline = std::time::Instant::now() + Duration::from_secs(4);
-    loop {
-        if read_model_protocol(&fixture, "mock/m1").is_none() {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "stepping down to auto clears the override, got {:?}",
-            read_model_protocol(&fixture, "mock/m1")
-        );
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    pty.read_for(Duration::from_millis(300));
-    let settled = pty.screen_text();
-    assert!(
-        !settled.contains("\u{2039} gemini \u{25be}"),
-        "the cleared override row no longer shows a stepped value: {settled:?}"
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("\u{2039} gemini \u{25be} \u{203a}"),
+        "dropdown choice refreshes the gemini override row",
     );
+    for protocol in ["messages", "responses", "chat-completions"] {
+        pty.write("\x1b[D").unwrap();
+        let row = format!("\u{2039} {protocol} \u{25be} \u{203a}");
+        wait_for_screen(
+            &mut pty,
+            |screen| screen.contains(&row),
+            &format!("left steps the override to {protocol}"),
+        );
+    }
+    pty.write("\x1b[D").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("+ Add model protocol override")
+                && !screen.contains("\u{2039} chat-completions \u{25be} \u{203a}")
+        },
+        "auto removes the per-model override row",
+    );
+    assert_eq!(read_model_protocol(&fixture, "mock/m1"), None);
 }
 
 #[test]
