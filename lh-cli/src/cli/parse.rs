@@ -502,19 +502,21 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
             }
         }
         "verify" => {
-            match parse_scoped_single_arg(&args[1..], HelpTopic::ExtVerify, "ext verify <name|path>")?
-            {
+            match parse_scoped_single_arg(
+                &args[1..],
+                HelpTopic::ExtVerify,
+                "ext verify <name|path>",
+            )? {
                 ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
-                ScopedArg::Value { value, scope } => {
-                    Ok(CliCommand::ExtVerify {
-                        target: value,
-                        scope,
-                    })
-                }
+                ScopedArg::Value { value, scope } => Ok(CliCommand::ExtVerify {
+                    target: value,
+                    scope,
+                }),
             }
         }
         "inspect" => {
-            match parse_scoped_single_arg(&args[1..], HelpTopic::ExtInspect, "ext inspect <name>")? {
+            match parse_scoped_single_arg(&args[1..], HelpTopic::ExtInspect, "ext inspect <name>")?
+            {
                 ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
                 ScopedArg::Value { value, scope } => {
                     Ok(CliCommand::ExtInspect { name: value, scope })

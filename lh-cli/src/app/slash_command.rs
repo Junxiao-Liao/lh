@@ -451,10 +451,7 @@ fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
 }
 
 pub(crate) fn write_mode(state: &mut AppState, mode: ApprovalMode) -> Effect {
-    state.set_toast(
-        t!("modes.switched", mode = mode.as_str()),
-        ToastKind::Info,
-    );
+    state.set_toast(t!("modes.switched", mode = mode.as_str()), ToastKind::Info);
     Effect::WriteSetting {
         key: "approval.mode".to_owned(),
         value: mode.as_str().to_owned(),

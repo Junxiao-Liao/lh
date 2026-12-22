@@ -3156,7 +3156,9 @@ fn config_diagnostics_orphaned_extension_keys_appear_only_when_present() {
     pty.write("\x1b[F").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| screen.contains("Orphaned Extension Settings") && screen.contains("ext.ghost.flag"),
+        |screen| {
+            screen.contains("Orphaned Extension Settings") && screen.contains("ext.ghost.flag")
+        },
         "orphaned extension section appears with the stored key",
     );
 
@@ -3310,7 +3312,8 @@ end, "web_search")
     pty.write("\r").unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
     loop {
-        let value = fixture.project_config_value_with_keys("ext.mockconf.flag", &["ext.mockconf.flag"]);
+        let value =
+            fixture.project_config_value_with_keys("ext.mockconf.flag", &["ext.mockconf.flag"]);
         if value.as_deref() == Some("true") {
             break;
         }
@@ -3481,7 +3484,10 @@ fn config_split_rail_focus_preview_and_home_end_navigation() {
     pty.write("\x1b[C").unwrap();
     wait_for(&mut pty, "This is your primary model.");
     pty.write("\x1b[F").unwrap();
-    wait_for(&mut pty, "Override the wire protocol for a specific provider/model reference");
+    wait_for(
+        &mut pty,
+        "Override the wire protocol for a specific provider/model reference",
+    );
     pty.write("\x1b[H").unwrap();
     wait_for(&mut pty, "This is your primary model.");
 }

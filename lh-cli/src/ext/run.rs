@@ -182,9 +182,7 @@ fn resolve_verify_target(
     }
     bootstrap::locate_extension(workspace_root, home, target, Some(scope))
         .map(|(directory, resolved_scope, _)| (directory, resolved_scope))
-        .ok_or_else(|| {
-            t!(NOT_INSTALLED, name = target, scope = scope.as_str()).to_string()
-        })
+        .ok_or_else(|| t!(NOT_INSTALLED, name = target, scope = scope.as_str()).to_string())
 }
 
 fn list_extension_files(directory: &Path) -> Vec<String> {

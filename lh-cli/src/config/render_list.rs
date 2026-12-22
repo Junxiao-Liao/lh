@@ -256,7 +256,11 @@ pub(super) fn build_items_window(
         {
             for (option_index, option) in choice.options.iter().enumerate() {
                 let highlighted = option_index == choice.position;
-                let marker = if option == &choice.current { "\u{2713}" } else { " " };
+                let marker = if option == &choice.current {
+                    "\u{2713}"
+                } else {
+                    " "
+                };
                 let gutter = if highlighted { "\u{25b8}" } else { " " };
                 let style = if highlighted {
                     Style::default()
@@ -268,7 +272,10 @@ pub(super) fn build_items_window(
                 let indent = " ".repeat(label_width);
                 let line_index = section_lines.len();
                 section_lines.push(Line::from(vec![
-                    Span::raw(format!("{}{indent}{gutter} {marker} ", glyphs::EMPTY_GUTTER)),
+                    Span::raw(format!(
+                        "{}{indent}{gutter} {marker} ",
+                        glyphs::EMPTY_GUTTER
+                    )),
                     Span::styled(option.clone(), style),
                 ]));
                 acc.extra_hits
@@ -307,4 +314,3 @@ fn tint_toggle_value(line: &mut Line<'static>, theme: &Theme) {
         }
     }
 }
-
