@@ -1442,7 +1442,7 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
     pty.write("\x1b").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("type to filter"),
+        |screen| !screen.contains("step 1 of 2"),
         "Esc closes the model picker",
     );
     pty.write("ok").unwrap();
@@ -2049,7 +2049,15 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
     pty.write("/model\r").unwrap();
-    wait_for(&mut pty, "type to filter");
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen
+                .lines()
+                .any(|line| line.contains("m1") && line.contains("reasoning"))
+        },
+        "model picker rows loaded",
+    );
     pty.write("\r").unwrap();
     let effort = wait_for(&mut pty, "step 2 of 2");
     assert!(
@@ -2074,7 +2082,15 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
     pty.write("/model\r").unwrap();
-    wait_for(&mut pty, "type to filter");
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen
+                .lines()
+                .any(|line| line.contains("m1") && line.contains("reasoning"))
+        },
+        "model picker rows loaded",
+    );
     pty.write("\r").unwrap();
     wait_for(&mut pty, "step 2 of 2");
     pty.write("\x1b[C\r").unwrap();
@@ -3038,14 +3054,34 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
     let (scroll_x, scroll_y) = text_position(&streaming, "STREAM_HEAD_30")
         .unwrap_or_else(|| panic!("STREAM_HEAD_30 visible: {streaming:?}"));
 
-    for _ in 0..8 {
+    for _ in 0..12 {
         mouse_wheel_up(&mut pty, scroll_x, scroll_y);
     }
-    let pinned = wait_for_screen(
-        &mut pty,
-        |screen| screen.contains("STREAM_HEAD_05") && screen.contains("Jump to bottom"),
-        "scrolled up to STREAM_HEAD_05 with Jump to bottom button visible",
-    );
+    let stability = std::cell::RefCell::new((None::<usize>, 0usize));
+    pty.wait_for_condition(
+        |pty| {
+            let screen = pty.screen_text();
+            let row = screen
+                .lines()
+                .enumerate()
+                .find_map(|(index, line)| line.contains("STREAM_HEAD_05").then_some(index));
+            let jump_visible = screen.contains("Jump to bottom");
+            let running = status_line(&screen).contains("running");
+            let mut state = stability.borrow_mut();
+            match (state.0, row) {
+                (Some(previous), Some(current)) if previous == current => state.1 += 1,
+                _ => {
+                    state.0 = row;
+                    state.1 = 0;
+                }
+            }
+            state.1 >= 4 && row.is_some() && jump_visible && running
+        },
+        "scroll position stable at the transcript top while streaming",
+        Duration::from_secs(8),
+    )
+    .unwrap();
+    let pinned = pty.screen_text();
     let pinned_row = text_position(&pinned, "STREAM_HEAD_05")
         .unwrap_or_else(|| panic!("STREAM_HEAD_05 position: {pinned:?}"))
         .1;
@@ -3476,19 +3512,15 @@ fn table_cjk_mouse_copy_matches_visual_selection_exactly() {
         "table with cjk content rendered",
     );
     let target = "解决\u{201c}节省代币 vs 验证输出\u{201d}";
-    let (start_x, end_x, row) = screen
+    let (start_x, row) = screen
         .lines()
         .enumerate()
         .find_map(|(line_row, line)| {
-            let chars: Vec<char> = line.chars().collect();
-            let start = chars.iter().position(|ch| *ch == '解')?;
-            let end = chars[start..]
-                .iter()
-                .position(|ch| *ch == '\u{201d}')
-                .map(|rel| start + rel)?;
-            Some((start + 1, end + 2, line_row + 1))
+            line.find('解')
+                .map(|byte| (UnicodeWidthStr::width(&line[..byte]) + 1, line_row + 1))
         })
         .unwrap_or_else(|| panic!("target start visible: {screen:?}"));
+    let end_x = start_x + UnicodeWidthStr::width(target);
     let _ = pty.take_osc52_payloads();
     mouse_drag(&mut pty, start_x, row, end_x, row);
     let copied = take_copied_text(&mut pty);
