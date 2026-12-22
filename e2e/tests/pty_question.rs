@@ -672,9 +672,7 @@ fn tui_ask_single_select_supports_note_via_n_key() {
     let mut pty = fixture.spawn_with_prompt("Review refactor plan", 100, 32);
     let initial = wait_for_screen(
         &mut pty,
-        |text| {
-            text.contains("How should we proceed with the refactor?") && text.contains("n note")
-        },
+        |text| text.contains("How should we proceed with the refactor?") && text.contains("n note"),
         "single-select question dock renders action bar",
     );
     assert!(
@@ -935,7 +933,9 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
     let q1 = wait_for_screen(
         &mut pty,
         |text| {
-            text.contains("Which auth method?") && text.contains("□ Auth") && text.contains("□ Checks")
+            text.contains("Which auth method?")
+                && text.contains("□ Auth")
+                && text.contains("□ Checks")
         },
         "multi-question dock renders tab bar",
     );
