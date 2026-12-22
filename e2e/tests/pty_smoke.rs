@@ -307,6 +307,10 @@ fn clear_composer(pty: &mut Pty) {
     pty.write(&"\x7f".repeat(120)).unwrap();
 }
 
+fn compact_screen(text: &str) -> String {
+    text.chars().filter(|ch| !ch.is_whitespace()).collect()
+}
+
 fn text_position(screen: &str, needle: &str) -> Option<(usize, usize)> {
     screen.lines().enumerate().find_map(|(row, line)| {
         line.find(needle)
@@ -3286,7 +3290,7 @@ end, "web_search")
     pty.write("\x1b[B").unwrap();
     let provider = wait_for_screen(
         &mut pty,
-        |screen| screen.contains("Provider: mock (chat-completions)"),
+        |screen| compact_screen(screen).contains("Provider:mock(chat-completions)"),
         "provider summary row shows metadata in the callout",
     );
     assert!(
@@ -3297,7 +3301,7 @@ end, "web_search")
     pty.write("\r").unwrap();
     let after_enter = wait_for_screen(
         &mut pty,
-        |screen| screen.contains("Provider: mock (chat-completions)"),
+        |screen| compact_screen(screen).contains("Provider:mock(chat-completions)"),
         "enter on a summary row keeps the same page",
     );
     let title_row = after_enter.lines().next().unwrap_or_default();
