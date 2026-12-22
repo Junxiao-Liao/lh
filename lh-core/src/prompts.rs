@@ -111,6 +111,11 @@ pub fn write_tool_definition() -> &'static ToolDefinition {
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/write.toml")))
 }
 
+pub fn edit_tool_definition() -> &'static ToolDefinition {
+    static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
+    DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/edit.toml")))
+}
+
 pub fn plan_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/plan.toml")))

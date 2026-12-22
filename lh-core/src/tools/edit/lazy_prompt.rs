@@ -17,7 +17,11 @@ pub fn request(
         messages: vec![ModelMessage::User {
             text: render_template(
                 prompt_text(APPLY_USER),
-                &[("path", path), ("original", original), ("skeleton", skeleton)],
+                &[
+                    ("path", path),
+                    ("original", original),
+                    ("skeleton", skeleton),
+                ],
             ),
         }],
         tools: Vec::new(),
