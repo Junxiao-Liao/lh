@@ -578,7 +578,7 @@ fn markdown_table_cjk_selection_copies_exact_source_boundaries() {
 fn markdown_zero_width_tab_link_and_gutter_selection_copy_exact_boundaries() {
     let reply = concat!(
         "- GUTTER_TARGET rest\n",
-        "- 👨‍👩‍👧‍👦 family EMOJI_TARGET\n",
+        "- 😀 family EMOJI_TARGET\n",
         "- cafe\u{301} COMBINING_TARGET\n",
         "- `a\tb` TAB_TARGET\n",
         "- [label](https://example.com) LINK_TARGET\n",

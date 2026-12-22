@@ -3470,19 +3470,15 @@ fn table_cjk_mouse_copy_matches_visual_selection_exactly() {
         "table with cjk content rendered",
     );
     let target = "解决\u{201c}节省代币 vs 验证输出\u{201d}";
-    let (start_x, end_x, row) = screen
+    let (start_x, row) = screen
         .lines()
         .enumerate()
         .find_map(|(line_row, line)| {
-            let chars: Vec<char> = line.chars().collect();
-            let start = chars.iter().position(|ch| *ch == '解')?;
-            let end = chars[start..]
-                .iter()
-                .position(|ch| *ch == '\u{201d}')
-                .map(|rel| start + rel)?;
-            Some((start + 1, end + 2, line_row + 1))
+            line.find('解')
+                .map(|byte| (UnicodeWidthStr::width(&line[..byte]) + 1, line_row + 1))
         })
         .unwrap_or_else(|| panic!("target start visible: {screen:?}"));
+    let end_x = start_x + UnicodeWidthStr::width(target);
     let _ = pty.take_osc52_payloads();
     mouse_drag(&mut pty, start_x, row, end_x, row);
     let copied = take_copied_text(&mut pty);
