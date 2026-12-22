@@ -1130,7 +1130,7 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     );
     pty.write("\x1b[6~").unwrap();
     pty.write("\x1b[6~").unwrap();
-    let scrolled = wait_for_visible(&mut pty, "shortcuts");
+    let scrolled = wait_for_visible(&mut pty, "cycle approval mode");
     assert!(
         scrolled.contains("cycleapprovalmode"),
         "help lists the curated approval-mode row: {scrolled:?}"

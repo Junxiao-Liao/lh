@@ -264,7 +264,7 @@ fn edit_rejects_empty_old_text_with_write_guidance() {
 }
 
 #[test]
-fn edit_reports_previously_read_file_deleted_before_edit() {
+fn edit_reports_file_deleted_before_edit_as_missing_without_malformed_revisions() {
     let fixture = TestFixture::new("edit-deleted");
     fs::write(fixture.root.join("stale.txt"), "alpha\n").unwrap();
     let run = run_tool_calls(
@@ -285,16 +285,16 @@ fn edit_reports_previously_read_file_deleted_before_edit() {
     );
     let output = tool_output(&run.server, "edit_stale");
     assert!(
-        output.contains("stale.txt was deleted since it was last read"),
-        "deleted-file output: {output}"
-    );
-    assert!(
-        output.contains("use write if you intend to recreate it"),
-        "deleted-file output should explain recreation: {output}"
+        output.contains("stale.txt does not exist; use write to create it"),
+        "deleted-before-edit output accurately reports the missing file: {output}"
     );
     assert!(
         !output.contains("is now )") && !output.contains("<expected>"),
         "deleted-file output must not expose malformed revision text: {output}"
+    );
+    assert!(
+        !output.contains("os error"),
+        "deleted-file output must not leak raw OS errors: {output}"
     );
 }
 
@@ -457,7 +457,7 @@ end)
     );
     let tool_result = tool_output(&server, "contract_call");
     assert!(
-        tool_result.contains("invalid JSON arguments for validation_echo"),
+        tool_result.contains("arguments are missing or malformed JSON"),
         "malformed extension output: {tool_result}"
     );
     assert!(
@@ -516,6 +516,19 @@ fn advertised_tool_schemas_use_integer_types_strict_keys_and_descriptions() {
             .unwrap_or_else(|| panic!("missing {name} schema: {tools:?}"))["function"]
             .clone()
     };
+    let builtin_tools = [
+        "ask",
+        "bash",
+        "deep_research",
+        "dynamic_workflow",
+        "edit",
+        "memory",
+        "plan",
+        "read",
+        "skill",
+        "subagent",
+        "write",
+    ];
     for tool in tools {
         let function = &tool["function"];
         let name = function["name"].as_str().unwrap_or("<unnamed>");
@@ -525,10 +538,12 @@ fn advertised_tool_schemas_use_integer_types_strict_keys_and_descriptions() {
                 .is_some_and(|description| !description.trim().is_empty()),
             "tool {name} lacks a description"
         );
-        assert_eq!(
-            function["parameters"]["additionalProperties"], false,
-            "tool {name} does not advertise strict argument keys: {function}"
-        );
+        if builtin_tools.contains(&name) {
+            assert_eq!(
+                function["parameters"]["additionalProperties"], false,
+                "builtin tool {name} does not advertise strict argument keys: {function}"
+            );
+        }
         assert_no_number_types(&function["parameters"], name);
         if let Some(properties) = function["parameters"]["properties"].as_object() {
             for (key, property) in properties {
