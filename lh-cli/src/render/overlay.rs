@@ -258,7 +258,11 @@ pub fn draw_dock(
             let (pinned, hits) = crate::approval::render_pinned_choices(view, width, &state.theme);
             let scrollable =
                 lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
-            let hints = crate::approval::action_hints(scrollable);
+            let hint_pairs = crate::approval::action_hints(scrollable);
+            let hints: Vec<KeyHint> = hint_pairs
+                .iter()
+                .map(|(key, label)| KeyHint { key, label })
+                .collect();
             let action_bar = render_action_bar_with_hits(&hints, width, &state.theme);
             let bottom = action_bar.line.clone();
             let metrics = crate::ui::render_dock_with_pinned(

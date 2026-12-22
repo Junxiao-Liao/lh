@@ -3,37 +3,30 @@ use ratatui::{
     text::{Line, Span},
 };
 
-use super::view::ApprovalView;
+use rust_i18n::t;
+
+use super::{
+    strings::{CWD, HINT_CHOOSE, HINT_CONFIRM, HINT_DENY, HINT_SCROLL},
+    view::ApprovalView,
+};
 
 type ChoiceHit = (usize, u16, u16, usize);
 type ChoiceRender = (Vec<Line<'static>>, Vec<ChoiceHit>);
 use crate::{
     theme::Theme,
     transcript::{display_width, wrap_line},
-    ui::{KeyHint, PanelTone, box_lines},
+    ui::{PanelTone, box_lines},
 };
 
-pub fn action_hints(scrollable: bool) -> Vec<KeyHint<'static>> {
+pub fn action_hints(scrollable: bool) -> Vec<(String, String)> {
     let mut hints = Vec::new();
     if scrollable {
-        hints.push(KeyHint {
-            key: "↑↓",
-            label: "scroll",
-        });
+        hints.push(("↑↓".to_owned(), t!(HINT_SCROLL).to_string()));
     }
     hints.extend([
-        KeyHint {
-            key: "←→/1-N",
-            label: "choose",
-        },
-        KeyHint {
-            key: "enter",
-            label: "confirm",
-        },
-        KeyHint {
-            key: "esc",
-            label: "deny",
-        },
+        ("←→/1-N".to_owned(), t!(HINT_CHOOSE).to_string()),
+        ("enter".to_owned(), t!(HINT_CONFIRM).to_string()),
+        ("esc".to_owned(), t!(HINT_DENY).to_string()),
     ]);
     hints
 }
@@ -56,7 +49,7 @@ pub fn render_scrollable_panels(
         )));
     }
     if let Some(directory) = &view.working_directory {
-        for wrapped in wrap_line(&format!("cwd: {directory}"), inner) {
+        for wrapped in wrap_line(&t!(CWD, directory = directory.clone()).to_string(), inner) {
             action_lines.push(Line::from(Span::styled(
                 wrapped,
                 Style::default().fg(theme.text_muted),
@@ -64,7 +57,7 @@ pub fn render_scrollable_panels(
         }
     }
     lines.extend(box_lines(
-        Some(view.action_panel_title),
+        Some(view.action_panel_title.as_str()),
         None,
         action_lines,
         width,
@@ -81,7 +74,7 @@ pub fn render_scrollable_panels(
             .map(|wrapped| Line::from(Span::styled(wrapped, Style::default().fg(theme.text))))
             .collect();
         lines.extend(box_lines(
-            view.review_panel_title,
+            view.review_panel_title.as_deref(),
             None,
             body_lines,
             width,
@@ -101,7 +94,7 @@ pub fn render_scrollable_panels(
         .map(|wrapped| Line::from(Span::styled(wrapped, Style::default().fg(theme.text_muted))))
         .collect();
     lines.extend(box_lines(
-        Some(&view.location_line),
+        Some(view.location_line.as_str()),
         None,
         reason_lines,
         width,

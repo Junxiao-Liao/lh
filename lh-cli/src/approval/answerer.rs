@@ -1,7 +1,10 @@
 use lh_core::{
     Action, Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope,
 };
+use rust_i18n::t;
 use tokio::sync::{mpsc, oneshot};
+
+use super::strings::{CANCELLED, SURFACE_UNAVAILABLE};
 
 use crate::app::state::EngineMessage;
 
@@ -47,9 +50,9 @@ impl Answerer for InteractiveAnswerer {
                 request,
                 answer: answer_tx,
             })
-            .map_err(|_| AnswerError::new("the approval surface is unavailable"))?;
+            .map_err(|_| AnswerError::new(t!(SURFACE_UNAVAILABLE).as_ref()))?;
         answer_rx
             .await
-            .map_err(|_| AnswerError::new("the approval was cancelled"))
+            .map_err(|_| AnswerError::new(t!(CANCELLED).as_ref()))
     }
 }
