@@ -79,4 +79,3 @@
 "onboarding.on" = "on"
 "onboarding.off" = "off"
 "onboarding.step_compact" = "Step %{number} of %{total}"
-"onboarding.setup_title" = "lh > setup"

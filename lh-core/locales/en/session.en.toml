@@ -28,7 +28,6 @@
 "turn_loop.context_not_open" = "live context %{sequence} is not open: unknown or already completed"
 "turn_loop.operation.start_live_context" = "start %{reason} live context at entry %{entry}"
 "turn_loop.operation.complete_live_context" = "complete live context %{sequence}"
-"turn_loop.operation.read_live_context" = "read live context %{sequence}"
 "turn_loop.operation.read_open_live_context" = "read open live context"
 "debug_log.invalid_max_bytes" = "invalid debug_log.max_bytes %{value}: expected a positive whole number"
 "debug_log.invalid_max_files" = "invalid debug_log.max_files %{value}: expected a non-negative whole number"

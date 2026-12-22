@@ -21,8 +21,6 @@
 "input_admission.unknown_entry" = "transcript entry %{ordinal} does not exist"
 "input_admission.input_not_pending" = "admitted input %{sequence} is not pending: unknown or already delivered"
 "input_admission.operation.admit_input" = "admit input"
-"input_admission.operation.deliver_input" = "deliver admitted input %{sequence} to entry %{entry}"
-"input_admission.operation.read_input" = "read admitted input %{sequence}"
 "input_admission.operation.page_pending_inputs" = "page pending inputs after %{after}"
 "input_admission.operation.claim_pending_inputs" = "claim pending inputs"
 "configuration.unknown_key" = "unknown configuration key %{key}"
