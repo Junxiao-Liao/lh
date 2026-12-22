@@ -1442,7 +1442,7 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
     pty.write("\x1b").unwrap();
     wait_for_screen(
         &mut pty,
-        |screen| !screen.contains("type to filter"),
+        |screen| !screen.contains("step 1 of 2"),
         "Esc closes the model picker",
     );
     pty.write("ok").unwrap();
@@ -3038,14 +3038,34 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
     let (scroll_x, scroll_y) = text_position(&streaming, "STREAM_HEAD_30")
         .unwrap_or_else(|| panic!("STREAM_HEAD_30 visible: {streaming:?}"));
 
-    for _ in 0..8 {
+    for _ in 0..12 {
         mouse_wheel_up(&mut pty, scroll_x, scroll_y);
     }
-    let pinned = wait_for_screen(
-        &mut pty,
-        |screen| screen.contains("STREAM_HEAD_05") && screen.contains("Jump to bottom"),
-        "scrolled up to STREAM_HEAD_05 with Jump to bottom button visible",
-    );
+    let stability = std::cell::RefCell::new((None::<usize>, 0usize));
+    pty.wait_for_condition(
+        |pty| {
+            let screen = pty.screen_text();
+            let row = screen
+                .lines()
+                .enumerate()
+                .find_map(|(index, line)| line.contains("STREAM_HEAD_05").then_some(index));
+            let jump_visible = screen.contains("Jump to bottom");
+            let running = status_line(&screen).contains("running");
+            let mut state = stability.borrow_mut();
+            match (state.0, row) {
+                (Some(previous), Some(current)) if previous == current => state.1 += 1,
+                _ => {
+                    state.0 = row;
+                    state.1 = 0;
+                }
+            }
+            state.1 >= 4 && row.is_some() && jump_visible && running
+        },
+        "scroll position stable at the transcript top while streaming",
+        Duration::from_secs(8),
+    )
+    .unwrap();
+    let pinned = pty.screen_text();
     let pinned_row = text_position(&pinned, "STREAM_HEAD_05")
         .unwrap_or_else(|| panic!("STREAM_HEAD_05 position: {pinned:?}"))
         .1;
