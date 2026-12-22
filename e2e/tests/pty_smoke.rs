@@ -2049,7 +2049,15 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
     pty.write("/model\r").unwrap();
-    wait_for(&mut pty, "type to filter");
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen
+                .lines()
+                .any(|line| line.contains("m1") && line.contains("reasoning"))
+        },
+        "model picker rows loaded",
+    );
     pty.write("\r").unwrap();
     let effort = wait_for(&mut pty, "step 2 of 2");
     assert!(
@@ -2074,7 +2082,15 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
     pty.write("/model\r").unwrap();
-    wait_for(&mut pty, "type to filter");
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen
+                .lines()
+                .any(|line| line.contains("m1") && line.contains("reasoning"))
+        },
+        "model picker rows loaded",
+    );
     pty.write("\r").unwrap();
     wait_for(&mut pty, "step 2 of 2");
     pty.write("\x1b[C\r").unwrap();
