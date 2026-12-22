@@ -172,6 +172,11 @@ fn build_editing_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             ),
             None => tr(super::strings::STATE_UNSET),
         };
+        let reset_key = if resolved.inherited {
+            None
+        } else {
+            Some(ModelSlot::EditApply.model_key().to_owned())
+        };
         items.push(ConfigItem {
             label: tr(super::strings::LABEL_EDIT_APPLY),
             value,
@@ -181,7 +186,7 @@ fn build_editing_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             meta: None,
             warning: false,
             description: ModelSlot::EditApply.description().to_owned(),
-            reset_key: None,
+            reset_key,
             action: ConfigItemAction::PickModelSlot(ModelSlot::EditApply),
             space_action: None,
         });

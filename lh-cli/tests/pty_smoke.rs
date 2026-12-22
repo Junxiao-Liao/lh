@@ -1649,7 +1649,7 @@ fn config_deep_research_tool_selection_writes_none_and_reset_restores_default() 
         );
     }
 
-    pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
+    pty.write("\x1b[B\x1b[B\x1b[B\x1b[B\r").unwrap();
     wait_for_project_config_value(&fixture, "deep_research.search_tools", Some("none"));
     let disabled = wait_for(&mut pty, "Disabled (0 tools)");
     assert!(
@@ -1683,7 +1683,7 @@ fn config_deep_research_use_all_overrides_shadowed_global_custom() {
     wait_for(&mut pty, "Model + effort cascade");
     pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
     wait_for(&mut pty, "Parallel scouts");
-    pty.write("\x1b[B\x1b[B\r").unwrap();
+    pty.write("\x1b[B\x1b[B\x1b[B\r").unwrap();
     wait_for_project_config_value(&fixture, "deep_research.search_tools", Some("*"));
     let restored = wait_for(&mut pty, "All installed");
     assert!(

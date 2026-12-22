@@ -221,7 +221,11 @@ pub(super) fn build_items_window(
         let muted_value = matches!(item.value.as_str(), "(unset)" | "none" | "none found")
             || item.value == crate::ui::tr(super::strings::STATE_NONE_INSTALLED)
             || item.value.ends_with("off");
-        let is_choice = matches!(item.action, super::model::ConfigItemAction::PickChoice { .. });
+        let is_choice = matches!(
+            item.action,
+            super::model::ConfigItemAction::PickChoice { .. }
+                | super::model::ConfigItemAction::PickModelProtocol { .. }
+        );
         let decorated_value;
         let row = KvRow {
             label: &item.label,

@@ -80,11 +80,13 @@ fn add_tool_section(
         ));
         return;
     }
-    items.push(info_item(
+    let mut behavior_row = info_item(
         &tr(super::strings::LABEL_BEHAVIOR),
         behavior,
         behavior,
-    ));
+    );
+    behavior_row.action = ConfigItemAction::SelectOnly;
+    items.push(behavior_row);
 
     let selection = DeepResearchToolSelection::parse(&value_of(snapshot, key)).unwrap_or_default();
     let source = source_of(snapshot, key);
@@ -153,7 +155,7 @@ fn add_tool_section(
             meta: source.map(|scope| scope.as_str().to_owned()),
             warning: false,
             description: toggle_description.to_owned(),
-            reset_key: Some(key.to_owned()),
+            reset_key: None,
             action: ConfigItemAction::ToggleToolInList {
                 key: key.to_owned(),
                 tool_name: tool.clone(),

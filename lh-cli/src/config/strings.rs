@@ -63,7 +63,6 @@ pub(super) const TITLE_CONFIG: &str = "config.title_config";
 pub(super) const PROMPT_CONFIRM_REVOKE: &str = "config.prompt_confirm_revoke";
 pub(super) const PROMPT_FILTER: &str = "config.prompt_filter";
 pub(super) const PROMPT_VALUE: &str = "config.prompt_value";
-pub(super) const PROMPT_KEY: &str = "config.prompt_key";
 pub(super) const ACTION_ADD: &str = "config.action_add";
 pub(super) const ACTION_BACK: &str = "config.action_back";
 pub(super) const ACTION_CANCEL: &str = "config.action_cancel";
@@ -142,4 +141,3 @@ pub(super) const FORMAT_SECRETS_DETAIL: &str = "config.format_secrets_detail";
 pub(super) const SECTION_ORPHANED_EXTENSION: &str = "config.section_orphaned_extension";
 pub(super) const DESC_ORPHANED_EXTENSION: &str = "config.desc_orphaned_extension";
 pub(super) const MESSAGE_EXPECTED_NUMBER: &str = "config.message_expected_number";
-

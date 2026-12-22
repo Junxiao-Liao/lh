@@ -90,16 +90,7 @@ impl ConfigSurface {
                 scope: self.target_scope,
             },
             ConfigItemAction::PickModelProtocol { model_ref, current } => {
-                let options = wire_protocol_options();
-                let mut selection = Selection::new(options.clone());
-                if let Some(pos) = options.iter().position(|opt| opt == current.as_str()) {
-                    selection.select_position(pos);
-                }
-                self.edit = Some(ConfigEdit::ModelProtocolChoice {
-                    model_ref,
-                    selection,
-                    filter_editor: Editor::new(),
-                });
+                self.open_inline_model_protocol_choice(model_ref, current);
                 ConfigOutcome::None
             }
             ConfigItemAction::AddModelProtocolOverride => {
@@ -147,36 +138,40 @@ impl ConfigSurface {
                 }
             }
             ConfigItemAction::UseAllInstalled { key } => {
-                let row = self.snapshot.keys.iter().find(|row| row.name == key);
-                let source = row.and_then(|row| row.source);
-                let inherited_custom = row
-                    .and_then(|row| row.shadowed_global.as_deref())
-                    .and_then(DeepResearchToolSelection::parse)
-                    .is_some_and(|selection| {
-                        matches!(selection, DeepResearchToolSelection::Selected(_))
-                    });
-                if source == Some(self.target_scope) && !inherited_custom {
-                    ConfigOutcome::Reset {
-                        key,
-                        scope: self.target_scope,
-                    }
-                } else if self.target_scope == WriteScope::Project
-                    && (source == Some(WriteScope::Global) || inherited_custom)
-                {
-                    ConfigOutcome::Write {
-                        key,
-                        value: "*".to_owned(),
-                        scope: self.target_scope,
-                    }
-                } else {
-                    ConfigOutcome::None
-                }
+                self.use_all_installed_outcome(&key)
             }
             ConfigItemAction::AddExtension => ConfigOutcome::OpenExtensionSetup,
             ConfigItemAction::RevokeGrant(entry) => {
                 self.edit = Some(ConfigEdit::ConfirmRevoke(entry));
                 ConfigOutcome::None
             }
+        }
+    }
+
+    pub(super) fn use_all_installed_outcome(&self, key: &str) -> ConfigOutcome {
+        let row = self.snapshot.keys.iter().find(|row| row.name == key);
+        let source = row.and_then(|row| row.source);
+        let inherited_custom = row
+            .and_then(|row| row.shadowed_global.as_deref())
+            .and_then(DeepResearchToolSelection::parse)
+            .is_some_and(|selection| {
+                matches!(selection, DeepResearchToolSelection::Selected(_))
+            });
+        if source == Some(self.target_scope) && !inherited_custom {
+            ConfigOutcome::Reset {
+                key: key.to_owned(),
+                scope: self.target_scope,
+            }
+        } else if self.target_scope == WriteScope::Project
+            && (source == Some(WriteScope::Global) || inherited_custom)
+        {
+            ConfigOutcome::Write {
+                key: key.to_owned(),
+                value: "*".to_owned(),
+                scope: self.target_scope,
+            }
+        } else {
+            ConfigOutcome::None
         }
     }
 
@@ -187,10 +182,24 @@ impl ConfigSurface {
             .position(|option| option == &current)
             .unwrap_or(0);
         self.inline_choice = Some(super::model::InlineChoice {
-            key,
+            target: super::model::InlineChoiceTarget::Key(key),
             options,
             position,
             current,
+        });
+    }
+
+    pub fn open_inline_model_protocol_choice(&mut self, model_ref: String, current: WireProtocol) {
+        let options = wire_protocol_options();
+        let position = options
+            .iter()
+            .position(|option| option == current.as_str())
+            .unwrap_or(0);
+        self.inline_choice = Some(super::model::InlineChoice {
+            target: super::model::InlineChoiceTarget::ModelProtocol(model_ref),
+            options,
+            position,
+            current: current.as_str().to_owned(),
         });
     }
 
@@ -216,37 +225,86 @@ impl ConfigSurface {
         let Some(value) = choice.selected_value().map(str::to_owned) else {
             return ConfigOutcome::None;
         };
-        ConfigOutcome::Write {
-            key: choice.key,
-            value,
-            scope: self.target_scope,
+        match choice.target {
+            super::model::InlineChoiceTarget::Key(key) => ConfigOutcome::Write {
+                key,
+                value,
+                scope: self.target_scope,
+            },
+            super::model::InlineChoiceTarget::ModelProtocol(model_ref) => {
+                if value == WireProtocol::Auto.as_str() {
+                    ConfigOutcome::ClearModelProtocol {
+                        model_ref,
+                        scope: self.target_scope,
+                    }
+                } else {
+                    let Some(protocol) = WireProtocol::parse(&value) else {
+                        return ConfigOutcome::None;
+                    };
+                    ConfigOutcome::SetModelProtocol {
+                        model_ref,
+                        protocol,
+                        scope: self.target_scope,
+                    }
+                }
+            }
         }
     }
 
     pub fn step_choice_value(&mut self, forward: bool) -> Option<ConfigOutcome> {
         let item = self.selected_item()?.clone();
-        let ConfigItemAction::PickChoice { key, options } = item.action else {
-            return None;
-        };
-        if options.is_empty() {
-            return None;
+        match item.action {
+            ConfigItemAction::PickChoice { key, options } => {
+                if options.is_empty() {
+                    return None;
+                }
+                let current = self.key_value(&key);
+                let position = options.iter().position(|option| option == &current);
+                let next = match (position, forward) {
+                    (Some(pos), true) => (pos + 1).min(options.len() - 1),
+                    (Some(pos), false) => pos.saturating_sub(1),
+                    (None, true) => 0,
+                    (None, false) => return None,
+                };
+                if position == Some(next) {
+                    return None;
+                }
+                Some(ConfigOutcome::Write {
+                    key,
+                    value: options[next].clone(),
+                    scope: self.target_scope,
+                })
+            }
+            ConfigItemAction::PickModelProtocol { model_ref, current } => {
+                let options = wire_protocol_options();
+                let position = options
+                    .iter()
+                    .position(|option| option == current.as_str());
+                let next = match (position, forward) {
+                    (Some(pos), true) => (pos + 1).min(options.len() - 1),
+                    (Some(pos), false) => pos.saturating_sub(1),
+                    (None, true) => 0,
+                    (None, false) => return None,
+                };
+                if position == Some(next) {
+                    return None;
+                }
+                let value = options[next].clone();
+                if value == WireProtocol::Auto.as_str() {
+                    Some(ConfigOutcome::ClearModelProtocol {
+                        model_ref,
+                        scope: self.target_scope,
+                    })
+                } else {
+                    Some(ConfigOutcome::SetModelProtocol {
+                        model_ref,
+                        protocol: WireProtocol::parse(&value)?,
+                        scope: self.target_scope,
+                    })
+                }
+            }
+            _ => None,
         }
-        let current = self.key_value(&key);
-        let position = options.iter().position(|option| option == &current);
-        let next = match (position, forward) {
-            (Some(pos), true) => (pos + 1).min(options.len() - 1),
-            (Some(pos), false) => pos.saturating_sub(1),
-            (None, true) => 0,
-            (None, false) => return None,
-        };
-        if position == Some(next) {
-            return None;
-        }
-        Some(ConfigOutcome::Write {
-            key,
-            value: options[next].clone(),
-            scope: self.target_scope,
-        })
     }
 
     pub fn reset_selected(&mut self) -> ConfigOutcome {

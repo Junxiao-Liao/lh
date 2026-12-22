@@ -94,7 +94,6 @@ impl ConfigSurface {
         self.edit = Some(ConfigEdit::ModelEffort(Box::new(picker)));
     }
 
-
     pub fn selected_item_index(&self) -> Option<usize> {
         self.selection
             .selected_index()

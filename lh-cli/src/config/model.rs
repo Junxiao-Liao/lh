@@ -83,10 +83,16 @@ pub enum ConfigOutcome {
 
 #[derive(Clone, Debug)]
 pub struct InlineChoice {
-    pub key: String,
+    pub target: InlineChoiceTarget,
     pub options: Vec<String>,
     pub position: usize,
     pub current: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum InlineChoiceTarget {
+    Key(String),
+    ModelProtocol(String),
 }
 
 impl InlineChoice {

@@ -1,7 +1,7 @@
 use ratatui::{Frame, layout::Rect, widgets::Paragraph};
 
 use super::{
-    model::{ConfigEdit, ConfigItemAction, ConfigPageId, ConfigPane, ConfigRoute},
+    model::{ConfigEdit, ConfigItemAction, ConfigOutcome, ConfigPageId, ConfigPane, ConfigRoute},
     pages_core::build_page_items,
     render_edit::{ModelListViewport, build_edit_window},
     render_list::{build_items_window, build_rail_window},
@@ -532,6 +532,10 @@ fn build_callout(
     }
     let mut body = selected.description.clone();
     if surface.route == ConfigRoute::Page(ConfigPageId::Approvals)
+        && matches!(
+            &selected.action,
+            ConfigItemAction::PickChoice { key, .. } if key == "approval.mode"
+        )
         && let Some(range) = &surface.snapshot.sandbox_range
         && !range.is_empty()
     {
@@ -608,8 +612,15 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                     | ConfigItemAction::ToggleToolInList { .. } => {
                         Some(tr(super::strings::ACTION_TOGGLE))
                     }
-                    ConfigItemAction::UseAllInstalled { .. } => {
-                        Some(tr(super::strings::ACTION_RESET))
+                    ConfigItemAction::UseAllInstalled { key } => {
+                        if matches!(
+                            surface.use_all_installed_outcome(key),
+                            ConfigOutcome::None
+                        ) {
+                            None
+                        } else {
+                            Some(tr(super::strings::ACTION_RESET))
+                        }
                     }
                     ConfigItemAction::OpenPage(_) => Some(tr(super::strings::ACTION_OPEN)),
                     ConfigItemAction::RevokeGrant(_) => Some(tr(super::strings::ACTION_REVOKE)),
