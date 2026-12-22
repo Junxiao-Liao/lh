@@ -6,6 +6,7 @@ mod model_effort;
 mod model_effort_input;
 mod panel_render;
 mod picker;
+pub(crate) mod strings;
 
 pub use cascade::{ModelSlot, ResolvedSlot, resolve_slot, short_model_name};
 pub use catalog::{LoadedModelCatalog, load_all_models, load_models};

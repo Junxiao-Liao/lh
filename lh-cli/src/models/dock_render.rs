@@ -4,10 +4,16 @@ use ratatui::{
     style::{Modifier, Style},
     text::Span,
 };
+use rust_i18n::t;
 
 use super::{
     model_effort::ModelEffortPicker,
     panel_render::{render_effort_panel, render_model_list_panel},
+    strings::{
+        HINT_BACK_TO_MODELS, HINT_CANCEL, HINT_CHOOSE, HINT_INHERIT, HINT_MOVE, HINT_NEXT_EFFORT,
+        HINT_SAVE, HINT_SCOPE, HINT_SELECT, HINT_SKIP_AUTO, SCOPE, SCOPE_GLOBAL, SCOPE_PROJECT,
+        STEP_EFFORT, STEP_MODEL, TITLE,
+    },
 };
 use crate::{
     theme::Theme,
@@ -47,13 +53,13 @@ pub fn render_model_effort_dock(
     let panel_width = width.saturating_sub(1).max(1);
     let slot_name = picker.slot.label().to_ascii_lowercase();
     let step_name = if picker.in_effort_stage() {
-        "step 2 of 2 · choose effort"
+        t!(STEP_EFFORT).to_string()
     } else {
-        "step 1 of 2 · choose model"
+        t!(STEP_MODEL).to_string()
     };
     let title_left = vec![
         Span::styled(
-            "model",
+            t!(TITLE).to_string(),
             Style::default()
                 .fg(theme.text_strong)
                 .add_modifier(Modifier::BOLD),
@@ -67,9 +73,12 @@ pub fn render_model_effort_dock(
         lh_core::WriteScope::Project => 0,
         lh_core::WriteScope::Global => 1,
     };
+    let scope_label = t!(SCOPE).to_string();
+    let scope_project = t!(SCOPE_PROJECT).to_string();
+    let scope_global = t!(SCOPE_GLOBAL).to_string();
     let chips = render_chip_group_with_hits(
-        "scope",
-        &["[project]", "[global]"],
+        &scope_label,
+        &[scope_project.as_str(), scope_global.as_str()],
         scope_idx,
         Some("ctrl+s"),
         theme,
@@ -97,29 +106,39 @@ pub fn render_model_effort_dock(
         lines
     };
 
+    let choose_label = t!(HINT_CHOOSE).to_string();
+    let save_label = t!(HINT_SAVE).to_string();
+    let move_label = t!(HINT_MOVE).to_string();
+    let skip_auto_label = t!(HINT_SKIP_AUTO).to_string();
+    let inherit_label = t!(HINT_INHERIT).to_string();
+    let next_effort_label = t!(HINT_NEXT_EFFORT).to_string();
+    let select_label = t!(HINT_SELECT).to_string();
+    let scope_hint_label = t!(HINT_SCOPE).to_string();
+    let back_to_models_label = t!(HINT_BACK_TO_MODELS).to_string();
+    let cancel_label = t!(HINT_CANCEL).to_string();
     let mut hints = Vec::new();
     if picker.in_effort_stage() {
         hints.push(KeyHint {
             key: "←→",
-            label: "choose",
+            label: &choose_label,
         });
         hints.push(KeyHint {
             key: "enter",
-            label: "save",
+            label: &save_label,
         });
     } else {
         hints.push(KeyHint {
             key: "↑↓",
-            label: "move",
+            label: &move_label,
         });
         let enter_label = if picker.is_skip_selected() {
-            "skip auto"
+            &skip_auto_label
         } else if picker.is_inherit_selected() {
-            "inherit"
+            &inherit_label
         } else if picker.highlighted_supports_reasoning() {
-            "next: effort"
+            &next_effort_label
         } else {
-            "select"
+            &select_label
         };
         hints.push(KeyHint {
             key: "enter",
@@ -128,14 +147,14 @@ pub fn render_model_effort_dock(
     }
     hints.push(KeyHint {
         key: "ctrl+s",
-        label: "scope",
+        label: &scope_hint_label,
     });
     hints.push(KeyHint {
         key: "esc",
         label: if picker.in_effort_stage() {
-            "back to models"
+            &back_to_models_label
         } else {
-            "cancel"
+            &cancel_label
         },
     });
 

@@ -228,7 +228,7 @@ fn finish_config(
                         crate::models::short_model_name(&m),
                         crate::models::effort_label(p.effort)
                     ),
-                    None => "(unset)".to_owned(),
+                    None => rust_i18n::t!(crate::models::strings::UNSET).to_string(),
                 }
             });
             let provider_names: Vec<String> =

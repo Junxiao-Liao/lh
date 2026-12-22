@@ -144,12 +144,7 @@ fn breadcrumbs(surface: &ConfigSurface, is_split: bool) -> Vec<String> {
         }
         ConfigRoute::Hub => vec!["lh".to_owned(), "config".to_owned()],
         ConfigRoute::Page(page) => match slot_label {
-            Some(slot) => vec![
-                "lh".to_owned(),
-                "config".to_owned(),
-                page.title(),
-                slot.to_owned(),
-            ],
+            Some(slot) => vec!["lh".to_owned(), "config".to_owned(), page.title(), slot],
             None => vec!["lh".to_owned(), "config".to_owned(), page.title()],
         },
     }
