@@ -145,6 +145,8 @@
 "btw.hint_scroll" = "scroll"
 "btw.hint_close" = "close"
 "btw.pending" = "thinking..."
+"btw.streaming" = "streaming"
+"btw.done" = "done"
 "btw.cancelled" = "cancelled; usage spent so far is recorded"
 "btw.failed" = "side question failed: %{detail}"
 "btw.empty_question" = "usage: /btw <question>"
