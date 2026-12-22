@@ -111,7 +111,7 @@ pub(super) fn build_edit_window(
             &tr(super::strings::TITLE_ADD_MODEL_PROTOCOL),
             &t!(super::strings::NEW_MODEL_PROTOCOL_PROMPT),
             &tr(super::strings::LABEL_MODEL_REF),
-            &tr(super::strings::PROMPT_MODEL_REF),
+            FieldKind::ModelRef,
             editor,
             width,
             theme,
@@ -132,7 +132,7 @@ pub(super) fn build_edit_window(
             label,
             key,
             &tr(super::strings::LABEL_VALUE),
-            &tr(super::strings::PROMPT_VALUE),
+            FieldKind::Value,
             editor,
             width,
             theme,
@@ -161,7 +161,7 @@ fn edit_input_window(
     title: &str,
     prompt: &str,
     input_label: &str,
-    placeholder: &str,
+    input_kind: FieldKind,
     editor: &Editor,
     width: usize,
     theme: &Theme,
@@ -177,7 +177,7 @@ fn edit_input_window(
     let input_line = content.len();
     content.push(render_edit_field(
         input_label,
-        placeholder,
+        input_kind,
         editor,
         true,
         content_width,
@@ -192,7 +192,7 @@ fn edit_input_window(
         PanelTone::Default,
         theme,
     );
-    let base_prefix = 2 + input_label.len() + 2;
+    let base_prefix = 2 + crate::ui::display_width(input_label) + 2;
     let cursor = ViewportCursor {
         line: 1 + input_line,
         prefix_cols: base_prefix,
@@ -218,16 +218,14 @@ fn choice_window(
     theme: &Theme,
 ) -> (LineWindow, Option<ModelListViewport>) {
     let content_width = width.saturating_sub(4).max(1);
-    let filter_label = tr(super::strings::LABEL_FILTER);
-    let filter_prefix_cols = 2 + filter_label.len() + 2;
     let mut content = vec![
         Line::from(Span::styled(
             key.to_owned(),
             Style::default().fg(theme.text_faint),
         )),
         render_edit_field(
-            &filter_label,
-            &tr(super::strings::PROMPT_FILTER),
+            &tr(super::strings::LABEL_FILTER),
+            FieldKind::Filter,
             filter_editor,
             true,
             content_width,
@@ -302,7 +300,7 @@ fn choice_window(
         .collect();
     let cursor = ViewportCursor {
         line: 1 + input_content_line,
-        prefix_cols: filter_prefix_cols,
+        prefix_cols: 2 + crate::ui::display_width(&tr(super::strings::LABEL_FILTER)) + 2,
         input_width: content_width,
     };
     (
@@ -347,9 +345,26 @@ fn confirm_window(
     )
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum FieldKind {
+    Value,
+    Filter,
+    ModelRef,
+}
+
+impl FieldKind {
+    fn placeholder(self) -> String {
+        match self {
+            Self::Value => tr(super::strings::PROMPT_VALUE),
+            Self::Filter => tr(super::strings::PROMPT_FILTER),
+            Self::ModelRef => tr(super::strings::PROMPT_MODEL_REF),
+        }
+    }
+}
+
 fn render_edit_field(
     label: &str,
-    placeholder: &str,
+    kind: FieldKind,
     editor: &Editor,
     focused: bool,
     width: usize,
@@ -376,9 +391,10 @@ fn render_edit_field(
                     .add_modifier(Modifier::REVERSED),
             ));
         }
+        let placeholder = kind.placeholder();
         if !placeholder.is_empty() {
             spans.push(Span::styled(
-                placeholder.to_owned(),
+                placeholder,
                 Style::default().fg(theme.text_faint),
             ));
         }
@@ -388,7 +404,7 @@ fn render_edit_field(
     let text = editor.text();
     let chars: Vec<char> = text.chars().collect();
     let cursor = editor.cursor().1.min(chars.len());
-    let prefix_cols = 2 + label.len() + 2;
+    let prefix_cols = 2 + crate::ui::display_width(label) + 2;
     let max_body = width.saturating_sub(prefix_cols + 2).max(10);
     let view_start = cursor.saturating_sub(max_body.saturating_sub(1));
     let view_end = (view_start + max_body).min(chars.len());

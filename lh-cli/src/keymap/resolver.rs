@@ -17,9 +17,15 @@ impl Keymap {
     }
 
     pub fn resolve(&self, key: Key) -> Option<Action> {
+        if let Key::CtrlShift(character) = key {
+            return self
+                .bindings
+                .get(&Key::CtrlShift(character))
+                .or_else(|| self.bindings.get(&Key::Ctrl(character)))
+                .copied();
+        }
         self.bindings.get(&key).copied()
     }
-
 }
 
 const DEFAULT_BINDINGS: &[(Key, Action)] = &[
@@ -34,14 +40,21 @@ const DEFAULT_BINDINGS: &[(Key, Action)] = &[
     (Key::Right, Action::CursorRight),
     (Key::CtrlLeft, Action::CursorWordLeft),
     (Key::CtrlRight, Action::CursorWordRight),
+    (Key::AltLeft, Action::CursorWordLeft),
+    (Key::AltRight, Action::CursorWordRight),
     (Key::Home, Action::CursorHome),
     (Key::End, Action::CursorEnd),
+    (Key::CtrlHome, Action::CursorBufferStart),
+    (Key::CtrlEnd, Action::CursorBufferEnd),
     (Key::Backspace, Action::DeleteBackward),
     (Key::Delete, Action::DeleteForward),
     (Key::CtrlBackspace, Action::DeleteWordBackward),
     (Key::AltBackspace, Action::DeleteWordBackward),
+    (Key::CtrlDelete, Action::DeleteWordForward),
+    (Key::AltDelete, Action::DeleteWordForward),
     (Key::Ctrl('z'), Action::Undo),
     (Key::Ctrl('y'), Action::Redo),
+    (Key::CtrlShift('z'), Action::Redo),
     (Key::PageUp, Action::PageUp),
     (Key::PageDown, Action::PageDown),
     (Key::Tab, Action::Complete),

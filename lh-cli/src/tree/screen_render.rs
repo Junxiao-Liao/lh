@@ -251,7 +251,6 @@ fn tree_hint_pairs(state: &TreeState) -> Vec<(&'static str, String)> {
     if state.search_active {
         return vec![
             ("enter", tr(strings::HINT_APPLY)),
-            ("ctrl+u", tr(strings::HINT_CLEAR)),
             ("esc", tr(strings::HINT_CLEAR)),
         ];
     }

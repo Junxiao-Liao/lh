@@ -8,7 +8,6 @@ pub(super) const EMPTY_FILTER: &str = "sessions.empty_filter";
 pub(super) const SHOWING: &str = "sessions.showing";
 pub(super) const HINT_OPEN: &str = "sessions.hint_open";
 pub(super) const HINT_CLOSE: &str = "sessions.hint_close";
-pub(super) const HINT_CLEAR: &str = "sessions.hint_clear";
 pub(super) const ROW_METADATA: &str = "sessions.row_metadata";
 pub(super) const OPEN_BADGE: &str = "sessions.open_badge";
 pub(super) const AGE_NOW: &str = "sessions.age_now";

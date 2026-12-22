@@ -4,7 +4,7 @@ use super::{
     extension_view::ConfigSnapshot,
     model::{ConfigItem, ConfigItemAction, ConfigPageGroup, ConfigPageId, KeyRow},
     pages_automation::build_deep_research_page,
-    pages_workspace::{build_appearance_page, build_diagnostics_page, build_extensions_index},
+    pages_workspace::{build_appearance_page, build_diagnostics_page, build_extensions_page},
 };
 use crate::{
     models::{ModelSlot, format_effort, resolve_slot, short_model_name},
@@ -44,7 +44,7 @@ pub fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) -> Vec<Co
         ConfigPageId::Approvals => build_approvals_page(snapshot),
         ConfigPageId::Editing => build_editing_page(snapshot),
         ConfigPageId::DeepResearch => build_deep_research_page(snapshot),
-        ConfigPageId::Extensions => build_extensions_index(snapshot),
+        ConfigPageId::Extensions => build_extensions_page(snapshot),
         ConfigPageId::Appearance => build_appearance_page(snapshot),
         ConfigPageId::Diagnostics => build_diagnostics_page(snapshot),
     }
@@ -172,6 +172,11 @@ fn build_editing_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             ),
             None => tr(super::strings::STATE_UNSET),
         };
+        let reset_key = if resolved.inherited {
+            None
+        } else {
+            Some(ModelSlot::EditApply.model_key().to_owned())
+        };
         items.push(ConfigItem {
             label: tr(super::strings::LABEL_EDIT_APPLY),
             value,
@@ -181,7 +186,7 @@ fn build_editing_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             meta: None,
             warning: false,
             description: ModelSlot::EditApply.description().to_owned(),
-            reset_key: None,
+            reset_key,
             action: ConfigItemAction::PickModelSlot(ModelSlot::EditApply),
             space_action: None,
         });

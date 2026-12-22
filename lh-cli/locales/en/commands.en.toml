@@ -4,7 +4,6 @@
 "command.effort" = "set reasoning effort / thinking level"
 "command.config" = "read and edit configuration and grants"
 "command.skills" = "browse and invoke project, user, and built-in skills"
-"command.setup" = "open full-page guided setup"
 "command.new" = "start a new session"
 "command.resume" = "open a previous session (or /resume <id>)"
 "command.tree" = "rewind the conversation to an earlier message (or Esc Esc)"

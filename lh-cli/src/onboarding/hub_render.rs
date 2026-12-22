@@ -263,6 +263,7 @@ pub fn draw_onboarding_screen(
                         focused: content_focused,
                         muted_value: status.active_model.is_empty()
                             || status.active_model == "no model",
+                        warning: false,
                         prefix: None,
                     },
                     18,
@@ -673,6 +674,7 @@ fn draw_setup_hub(
                 inherited: false,
                 focused: flow.content_index == index,
                 muted_value: index < 2 && value.contains("not "),
+                warning: false,
                 prefix: None,
             },
             27,
@@ -708,6 +710,7 @@ fn draw_setup_hub(
                 inherited: false,
                 focused: flow.content_index == start_index,
                 muted_value: locked,
+                warning: false,
                 prefix: None,
             },
             27,

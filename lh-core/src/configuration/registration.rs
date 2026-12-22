@@ -45,6 +45,17 @@ impl KeyEntry {
     }
 }
 
+pub(crate) type Validation = fn(&str) -> bool;
+pub(crate) type InvalidMessage = fn(&str) -> String;
+
+pub(crate) fn opaque_extension_entry(key: &str) -> Option<(Validation, InvalidMessage)> {
+    if key.starts_with("ext.") {
+        Some((|_| true, |_| String::new()))
+    } else {
+        None
+    }
+}
+
 pub struct KeyFamily {
     pub(crate) prefix: &'static str,
     pub(crate) fields: &'static [FamilyField],

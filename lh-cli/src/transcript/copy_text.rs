@@ -1,6 +1,5 @@
-use unicode_width::UnicodeWidthChar;
-
 use super::rendered_line::RenderedLine;
+use crate::ui::text::char_display_width;
 
 pub fn trim_copied_edges(text: &str) -> String {
     text.trim().to_owned()
@@ -59,8 +58,10 @@ fn visible_cells(text: &str) -> Vec<(usize, usize, char)> {
     let mut column = 0usize;
     let mut cells = Vec::new();
     for ch in text.chars() {
-        let width = UnicodeWidthChar::width(ch).unwrap_or(0).max(1);
-        cells.push((column, column + width, ch));
+        let width = char_display_width(ch);
+        if width > 0 {
+            cells.push((column, column + width, ch));
+        }
         column += width;
     }
     cells

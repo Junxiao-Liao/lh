@@ -7,7 +7,7 @@ use crate::{
     theme::Theme,
     ui::{
         glyphs::HAIRLINE,
-        text::{spans_display_width, wrap_spans},
+        text::{char_display_width, display_width, spans_display_width, wrap_spans},
     },
 };
 
@@ -240,25 +240,65 @@ pub(super) fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<Re
         let row_height = cells.iter().map(Vec::len).max().unwrap_or(1);
         for sub_line in 0..row_height {
             let mut spans = Vec::new();
+            let mut source = String::new();
+            let mut col_map = Vec::new();
+            let sep_width = display_width(left_sep);
+            for _ in 0..sep_width {
+                col_map.push((0, 0));
+            }
+            spans.push(Span::styled(left_sep, border_style));
             for (col, &w) in col_widths.iter().enumerate() {
-                spans.push(Span::styled(
-                    if col == 0 { left_sep } else { mid_sep },
-                    border_style,
-                ));
+                if col > 0 {
+                    let sep = mid_sep;
+                    let tab_byte = source.len();
+                    for _ in 0..display_width(sep) {
+                        col_map.push((tab_byte, tab_byte));
+                    }
+                    spans.push(Span::styled(sep, border_style));
+                    source.push('\t');
+                }
                 let cell_spans = cells[col].get(sub_line).map(Vec::as_slice).unwrap_or(&[]);
                 let used = spans_display_width(cell_spans);
+                for cell_span in cell_spans {
+                    let base = source.len();
+                    for (byte_rel, ch) in cell_span.content.char_indices() {
+                        let byte = base + byte_rel;
+                        let byte_end = byte + ch.len_utf8();
+                        let width = char_display_width(ch);
+                        if width == 0 {
+                            if let Some(last) = col_map.last_mut() {
+                                last.1 = byte_end;
+                            }
+                            continue;
+                        }
+                        for _ in 0..width {
+                            col_map.push((byte, byte_end));
+                        }
+                    }
+                    source.push_str(cell_span.content.as_ref());
+                }
                 spans.extend(cell_spans.iter().cloned());
                 if used < w {
+                    let pad_byte = source.len();
+                    for _ in 0..(w - used) {
+                        col_map.push((pad_byte, pad_byte));
+                    }
                     spans.push(Span::raw(" ".repeat(w - used)));
                 }
             }
+            let end_byte = source.len();
+            for _ in 0..display_width(right_sep) {
+                col_map.push((end_byte, end_byte));
+            }
             spans.push(Span::styled(right_sep, border_style));
-            let (source, join) = if sub_line == 0 {
-                ((*raw).to_owned(), None)
-            } else {
-                (String::new(), Some(""))
-            };
-            out.push(RenderedLine::plain(Line::from(spans), source, 0, join));
+            let join = if sub_line == 0 { None } else { Some("") };
+            out.push(RenderedLine::mapped(
+                Line::from(spans),
+                source,
+                0,
+                join,
+                col_map,
+            ));
         }
     }
 

@@ -53,7 +53,6 @@
 "welcome.ask_anything" = "Ask anything, or start with"
 "welcome.command_model" = "switch model"
 "welcome.command_config" = "settings"
-"welcome.command_setup" = "guided setup"
 "welcome.command_skills" = "browse skills"
 "welcome.command_tree" = "rewind or branch"
 "welcome.command_resume" = "earlier sessions"

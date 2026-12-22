@@ -233,13 +233,6 @@ impl LoginFlow {
         }
     }
 
-    pub fn clear_input(&mut self) {
-        if let Some(editor) = self.active_editor_mut() {
-            editor.clear();
-        }
-        self.sync_filter();
-    }
-
     pub fn set_scroll(&mut self, offset: usize) {
         self.scroll_offset = Some(offset);
     }

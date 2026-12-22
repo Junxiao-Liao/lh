@@ -21,7 +21,6 @@ use crate::{
 const QUICK_COMMANDS: &[(&str, &str)] = &[
     ("/model", "welcome.command_model"),
     ("/config", "welcome.command_config"),
-    ("/setup", "welcome.command_setup"),
     ("/skills", "welcome.command_skills"),
     ("/tree", "welcome.command_tree"),
     ("/resume", "welcome.command_resume"),
@@ -138,7 +137,7 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
             &Callout {
                 tone: CalloutTone::Warning,
                 title: Some("No provider configured"),
-                body: "Run /setup or /connect to configure a provider, or `lh install official` to install official extensions.",
+                body: "Run /connect to configure a provider, or `lh install official` to install official extensions.",
             },
             width,
             theme,
@@ -161,7 +160,7 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
             &Callout {
                 tone: CalloutTone::Info,
                 title: Some("No model selected"),
-                body: "Run /connect to sign in, /model to choose a model, or /setup for guided setup.",
+                body: "Run /connect to sign in or /model to choose a model.",
             },
             width,
             theme,

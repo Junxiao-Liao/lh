@@ -117,7 +117,7 @@ impl<'a> SectionAccumulator<'a> {
         section_hits: &mut Vec<(usize, usize)>,
         section_focus: &mut Option<usize>,
     ) {
-        if section_lines.is_empty() && title.is_none() {
+        if section_lines.is_empty() {
             return;
         }
         if !self.lines.is_empty() {
@@ -221,7 +221,11 @@ pub(super) fn build_items_window(
         let muted_value = matches!(item.value.as_str(), "(unset)" | "none" | "none found")
             || item.value == crate::ui::tr(super::strings::STATE_NONE_INSTALLED)
             || item.value.ends_with("off");
-        let is_choice = matches!(item.action, super::model::ConfigItemAction::PickChoice { .. });
+        let is_choice = matches!(
+            item.action,
+            super::model::ConfigItemAction::PickChoice { .. }
+                | super::model::ConfigItemAction::PickModelProtocol { .. }
+        );
         let decorated_value;
         let row = KvRow {
             label: &item.label,
@@ -235,13 +239,11 @@ pub(super) fn build_items_window(
             inherited: item.inherited,
             focused,
             muted_value,
+            warning: item.warning,
             prefix: item.prefix.as_deref(),
         };
         let mut line = render_kv_row(&row, label_width, content_width, theme);
         tint_toggle_value(&mut line, theme);
-        if item.warning {
-            tint_warning_meta(&mut line, theme);
-        }
         if item.is_selectable()
             && let Some(position) = selection_position
         {
@@ -306,10 +308,3 @@ fn tint_toggle_value(line: &mut Line<'static>, theme: &Theme) {
     }
 }
 
-fn tint_warning_meta(line: &mut Line<'static>, theme: &Theme) {
-    for span in &mut line.spans {
-        if span.content.contains("not found") || span.content.contains("yolo") {
-            span.style = span.style.fg(theme.warning);
-        }
-    }
-}

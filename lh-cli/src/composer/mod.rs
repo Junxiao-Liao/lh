@@ -8,7 +8,7 @@ mod render;
 pub(crate) mod strings;
 
 pub use completion::{InlineTrigger, Menu, MenuKind, detect_trigger};
-pub use editor::Editor;
+pub use editor::{Editor, apply_editing_key};
 pub use file_completion::complete_files;
 pub use hit_test::{composer_cursor_at, inline_cursor_at};
 pub use menu_render::draw_menu;

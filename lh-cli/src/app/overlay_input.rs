@@ -258,11 +258,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
             if is_interrupt || matches!(key, Key::Esc) {
                 return Vec::new();
             }
-            if matches!(key, Key::Ctrl('u')) {
-                picker.set_filter("");
-                state.push_overlay(Overlay::SessionPicker(picker));
-                return Vec::new();
-            }
             if handle_inline_editor_key(&mut picker.search_editor, key, action) {
                 picker.sync_filter();
                 state.push_overlay(Overlay::SessionPicker(picker));
@@ -328,10 +323,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                     Key::Down => tree.move_down(),
                     Key::Backspace => {
                         tree.search_editor.backspace();
-                        tree.sync_search();
-                    }
-                    Key::Ctrl('u') => {
-                        tree.search_editor.clear();
                         tree.sync_search();
                     }
                     Key::Char(ch) => {
@@ -416,7 +407,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::PageUp => flow.move_page_up(),
                 Key::PageDown => flow.move_page_down(),
                 Key::Backspace => flow.backspace(),
-                Key::Ctrl('u') => flow.clear_input(),
                 Key::Char(character) => flow.input(&character.to_string()),
                 Key::Enter => {
                     return match flow.confirm() {
@@ -466,7 +456,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::PageUp => flow.move_page_up(),
                 Key::PageDown => flow.move_page_down(),
                 Key::Backspace => flow.backspace(),
-                Key::Ctrl('u') => flow.clear_input(),
                 Key::Char(character) => flow.input(&character.to_string()),
                 Key::Enter => {
                     return match flow.confirm() {
@@ -519,7 +508,6 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                 Key::Up => flow.move_up(),
                 Key::Down => flow.move_down(),
                 Key::Backspace => flow.backspace(),
-                Key::Ctrl('u') => flow.clear_input(),
                 Key::Char(character) => flow.input(&character.to_string()),
                 Key::Enter => {
                     return match flow.confirm() {
@@ -680,13 +668,6 @@ fn handle_plan(
             let outcome = editor.confirm_edit();
             return finish_plan(state, editor, outcome);
         }
-        if matches!(key, Key::Ctrl('u')) {
-            if let Some(inline) = editor.active_editor_mut() {
-                inline.clear();
-            }
-            state.push_overlay(Overlay::Plan(Box::new(editor)));
-            return Vec::new();
-        }
         if let Some(inline) = editor.active_editor_mut()
             && handle_inline_editor_key(inline, key, action)
         {
@@ -790,16 +771,5 @@ pub(super) fn handle_inline_editor_key(
     key: Key,
     action: Option<Action>,
 ) -> bool {
-    match (key, action) {
-        (Key::Left, _) | (_, Some(Action::CursorLeft)) => editor.move_left(),
-        (Key::Right, _) | (_, Some(Action::CursorRight)) => editor.move_right(),
-        (Key::Home, _) | (_, Some(Action::CursorHome)) => editor.move_home(),
-        (Key::End, _) | (_, Some(Action::CursorEnd)) => editor.move_end(),
-        (Key::Delete, _) | (_, Some(Action::DeleteForward)) => editor.delete_forward(),
-        (_, Some(Action::CursorWordLeft)) => editor.move_word_left(),
-        (_, Some(Action::CursorWordRight)) => editor.move_word_right(),
-        (_, Some(Action::DeleteWordBackward)) => editor.delete_word_backward(),
-        _ => return false,
-    }
-    true
+    crate::composer::apply_editing_key(editor, key, action)
 }
