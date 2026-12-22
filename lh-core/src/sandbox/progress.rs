@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -29,9 +30,14 @@ impl ProgressTracker {
     pub(super) fn format_event(&mut self, event: CreationProgress) -> Option<String> {
         let (message, force) = match event {
             CreationProgress::Pull(pull) => match pull {
-                PullProgress::Resolving { reference } => {
-                    (format!("pulling sandbox image {reference}..."), true)
-                }
+                PullProgress::Resolving { reference } => (
+                    t!(
+                        crate::sandbox::strings::PROGRESS_PULLING_IMAGE,
+                        reference = reference
+                    )
+                    .to_string(),
+                    true,
+                ),
                 PullProgress::Resolved {
                     reference,
                     layer_count,
@@ -44,9 +50,13 @@ impl ProgressTracker {
                         .map(|bytes| format!(", {}", format_bytes(bytes)))
                         .unwrap_or_default();
                     (
-                        format!(
-                            "pulling sandbox image {reference} ({layer_count} layers{size})..."
-                        ),
+                        t!(
+                            crate::sandbox::strings::PROGRESS_PULLING_IMAGE_LAYERS,
+                            reference = reference,
+                            layer_count = layer_count.to_string(),
+                            size = size.as_str()
+                        )
+                        .to_string(),
                         true,
                     )
                 }
@@ -61,13 +71,19 @@ impl ProgressTracker {
                         Some(total) if total > 0 => {
                             let pct = ((downloaded.min(total) as f64 / total as f64) * 100.0)
                                 .round() as u64;
-                            format!(
-                                "downloading sandbox image: {} / {} ({pct}%)",
-                                format_bytes(downloaded.min(total)),
-                                format_bytes(total)
+                            t!(
+                                crate::sandbox::strings::PROGRESS_DOWNLOADING_DETAIL,
+                                downloaded = format_bytes(downloaded.min(total)),
+                                total = format_bytes(total),
+                                pct = pct.to_string()
                             )
+                            .to_string()
                         }
-                        _ => format!("downloading sandbox image: {}", format_bytes(downloaded)),
+                        _ => t!(
+                            crate::sandbox::strings::PROGRESS_DOWNLOADING,
+                            downloaded = format_bytes(downloaded)
+                        )
+                        .to_string(),
                     };
                     (label, false)
                 }
@@ -83,10 +99,12 @@ impl ProgressTracker {
                 PullProgress::LayerMaterializeStarted { layer_index, .. } => {
                     let count = self.layer_count.max(layer_index + 1);
                     (
-                        format!(
-                            "extracting sandbox image layer {}/{count}...",
-                            layer_index + 1
-                        ),
+                        t!(
+                            crate::sandbox::strings::PROGRESS_EXTRACTING_LAYER,
+                            index = (layer_index + 1).to_string(),
+                            count = count.to_string()
+                        )
+                        .to_string(),
                         false,
                     )
                 }
@@ -95,15 +113,20 @@ impl ProgressTracker {
                 | PullProgress::LayerMaterializeComplete { .. } => return None,
                 PullProgress::StitchMergingTrees { .. }
                 | PullProgress::StitchWritingFsmeta
-                | PullProgress::StitchWritingVmdk => {
-                    ("assembling sandbox image filesystem...".to_owned(), true)
-                }
-                PullProgress::StitchComplete | PullProgress::Complete { .. } => {
-                    ("booting sandbox microVM...".to_owned(), true)
-                }
+                | PullProgress::StitchWritingVmdk => (
+                    t!(crate::sandbox::strings::PROGRESS_ASSEMBLING).to_string(),
+                    true,
+                ),
+                PullProgress::StitchComplete | PullProgress::Complete { .. } => (
+                    t!(crate::sandbox::strings::PROGRESS_BOOTING).to_string(),
+                    true,
+                ),
             },
             CreationProgress::Startup(startup) => match startup.phase {
-                StartupPhase::Activating => ("booting sandbox microVM...".to_owned(), true),
+                StartupPhase::Activating => (
+                    t!(crate::sandbox::strings::PROGRESS_BOOTING).to_string(),
+                    true,
+                ),
                 _ => return None,
             },
         };
