@@ -241,6 +241,47 @@ impl ConfigSurface {
         }
     }
 
+    pub fn move_home(&mut self) {
+        if self.edit.is_some() {
+            return;
+        }
+        if self.pane == ConfigPane::Rail {
+            self.rail_index = 0;
+            self.rail_scroll = None;
+            if !matches!(self.route, ConfigRoute::Hub) {
+                self.route = ConfigRoute::Page(self.active_rail_page());
+                self.reset_scroll_offsets();
+                self.rebuild_items(0);
+            } else {
+                self.sync_hub_selection_to_rail();
+            }
+        } else {
+            self.selection.select_position(0);
+            self.body_scroll = None;
+        }
+    }
+
+    pub fn move_end(&mut self) {
+        if self.edit.is_some() {
+            return;
+        }
+        if self.pane == ConfigPane::Rail {
+            self.rail_index = ConfigPageId::ALL.len().saturating_sub(1);
+            self.rail_scroll = None;
+            if !matches!(self.route, ConfigRoute::Hub) {
+                self.route = ConfigRoute::Page(self.active_rail_page());
+                self.reset_scroll_offsets();
+                self.rebuild_items(0);
+            } else {
+                self.sync_hub_selection_to_rail();
+            }
+        } else {
+            let last = self.selection.len().saturating_sub(1);
+            self.selection.select_position(last);
+            self.body_scroll = None;
+        }
+    }
+
     pub fn step_left(&mut self) -> super::model::ConfigOutcome {
         match &mut self.edit {
             Some(ConfigEdit::ModelEffort(picker)) => {

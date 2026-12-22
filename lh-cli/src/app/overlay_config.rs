@@ -148,6 +148,8 @@ pub(super) fn handle_config(
         Key::Down => surface.move_down(),
         Key::PageUp => surface.move_page_up(),
         Key::PageDown => surface.move_page_down(),
+        Key::Home => surface.move_home(),
+        Key::End => surface.move_end(),
         Key::Enter => {
             let outcome = surface.activate_selected();
             return finish_config(state, surface, outcome);

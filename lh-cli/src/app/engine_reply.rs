@@ -452,7 +452,8 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         }
         EngineMessage::ConfigLoaded { snapshot, target } => {
             if let Some(target) = target {
-                let route = if state.width >= 100 && matches!(target.route, ConfigRoute::Hub) {
+                let focus_rail = state.width >= 100 && matches!(target.route, ConfigRoute::Hub);
+                let route = if focus_rail {
                     ConfigRoute::Page(ConfigPageId::Models)
                 } else {
                     target.route
@@ -463,6 +464,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                     route,
                     target.onboarding_entry_page,
                 );
+                if focus_rail {
+                    surface.pane = crate::config::ConfigPane::Rail;
+                }
                 if let Some(message) = target.status_message {
                     surface.message = Some(message);
                     surface.message_is_error = false;

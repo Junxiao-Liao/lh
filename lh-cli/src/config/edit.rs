@@ -242,10 +242,10 @@ impl ConfigSurface {
             (Some(pos), true) => (pos + 1).min(options.len() - 1),
             (Some(pos), false) => pos.saturating_sub(1),
             (None, true) => 0,
-            (None, false) => options.len() - 1,
+            (None, false) => return None,
         };
         if position == Some(next) {
-            return Some(ConfigOutcome::None);
+            return None;
         }
         Some(ConfigOutcome::Write {
             key,

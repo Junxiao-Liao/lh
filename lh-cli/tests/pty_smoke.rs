@@ -638,14 +638,14 @@ fn bounded_mouse_selection_config_split_copies_only_rail() {
     let (models_y, models_line) = screen
         .lines()
         .enumerate()
-        .find_map(|(row, line)| line.contains("│▶ Models").then_some((row + 1, line)))
+        .find_map(|(row, line)| line.contains("▶ Models").then_some((row + 1, line)))
         .unwrap();
     let models_byte = models_line.find("Models").unwrap();
     let models_x = UnicodeWidthStr::width(&models_line[..models_byte]) + 1;
     let editing_y = screen
         .lines()
         .enumerate()
-        .find_map(|(row, line)| line.contains("│  Editing").then_some(row + 1))
+        .find_map(|(row, line)| line.contains("  Editing").then_some(row + 1))
         .unwrap();
     assert!(
         models_x < 24,
@@ -1525,6 +1525,12 @@ fn config_choice_rows_step_inline_and_open_inline_dropdown() {
     );
 
     pty.write("\x1b[C").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x > 24),
+        "right arrow to move focus into the config body",
+    );
+    pty.write("\x1b[C").unwrap();
     let stepped = wait_for_screen(
         &mut pty,
         |screen| screen.contains("\u{2039} deep \u{25be} \u{203a}"),
@@ -1697,23 +1703,12 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
     );
     let (initial_active_x, _) = text_position(&initial, "● active").unwrap();
     assert!(
-        initial_active_x > 24,
-        "wide config opens directly in the models body pane: {initial:?}"
-    );
-
-    pty.write("\x1b[D").unwrap();
-    let rail_focus = wait_for_screen(
-        &mut pty,
-        |screen| text_position(screen, "● active").is_some_and(|(x, _)| x < 24),
-        "left arrow to focus the config rail",
+        initial_active_x < 24,
+        "wide config opens focused on the config rail: {initial:?}"
     );
     assert!(
-        rail_focus.contains("Model & Effort Cascade"),
-        "Left moves to the rail without changing sections: {rail_focus:?}"
-    );
-    assert!(
-        rail_focus.contains("enter open"),
-        "rail focus advertises opening the body instead of editing a body row: {rail_focus:?}"
+        initial.contains("enter open"),
+        "rail focus advertises opening the body instead of editing a body row: {initial:?}"
     );
 
     pty.write("\t").unwrap();
@@ -3452,6 +3447,42 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
         after_submit.contains("FOLLOWUP_BOTTOM_MARKER"),
         "new reply is visible at bottom: {after_submit:?}"
     );
+}
+
+#[test]
+fn config_split_rail_focus_preview_and_home_end_navigation() {
+    let fixture = Fixture::new("config-split-rail-navigation");
+    fixture.configured_mock();
+    let mut pty = fixture.spawn_sized(120, 35);
+    wait_for(&mut pty, "Quick Start");
+
+    pty.write("/config\r").unwrap();
+    let opened = wait_for(&mut pty, "Model + effort cascade");
+    assert!(
+        opened.contains("Permission mode, saved grants, trust") == false,
+        "initial rail preview stays on the models page: {opened:?}"
+    );
+
+    pty.write("\x1b[B").unwrap();
+    wait_for(&mut pty, "Permission mode, saved grants, trust");
+
+    pty.write("\x1b[C").unwrap();
+    wait_for(&mut pty, "manual asks every mutation");
+
+    pty.write("\x1b[D").unwrap();
+    wait_for(&mut pty, "Permission mode, saved grants, trust");
+
+    pty.write("\x1b[F").unwrap();
+    wait_for(&mut pty, "Session debug log rotation");
+    pty.write("\x1b[H").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+
+    pty.write("\x1b[C").unwrap();
+    wait_for(&mut pty, "This is your primary model.");
+    pty.write("\x1b[F").unwrap();
+    wait_for(&mut pty, "Override the wire protocol for a specific provider/model reference");
+    pty.write("\x1b[H").unwrap();
+    wait_for(&mut pty, "This is your primary model.");
 }
 
 #[test]
