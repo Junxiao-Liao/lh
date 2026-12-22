@@ -71,8 +71,9 @@ pub fn render_panel(frame: &mut Frame, area: Rect, spec: &PanelSpec<'_>, theme: 
             Style::default().fg(color).add_modifier(Modifier::BOLD),
         )));
     }
+    let default_active_badge = super::tr(super::strings::ACTIVE_BADGE);
     let active_badge = if spec.focused && spec.badge.is_none() {
-        Some("● active")
+        Some(default_active_badge.as_str())
     } else {
         spec.badge
     };
@@ -262,8 +263,9 @@ pub fn box_lines(
     let title_text = title
         .filter(|title| !title.is_empty())
         .map(|title| format!(" {title} "));
+    let default_active_badge = super::tr(super::strings::ACTIVE_BADGE);
     let active_badge = if focused && badge.is_none() {
-        Some("● active")
+        Some(default_active_badge.as_str())
     } else {
         badge
     };

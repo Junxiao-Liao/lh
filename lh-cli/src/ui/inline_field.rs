@@ -128,7 +128,13 @@ pub fn render_input_line(
     }
     if masked {
         spans.push(Span::styled(
-            format!("  ({} chars)", display_chars.len()),
+            format!(
+                "  {}",
+                super::tr_replace(
+                    super::strings::CHARS_COUNT,
+                    &[("%{count}", display_chars.len().to_string().as_str())],
+                )
+            ),
             Style::default().fg(theme.text_faint),
         ));
     }

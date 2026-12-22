@@ -1,3 +1,4 @@
+use super::{i18n::tr, strings::CANCEL};
 use crate::composer::Editor;
 
 pub type FormValidator = fn(&FormValues) -> Vec<FormFieldError>;
@@ -130,7 +131,7 @@ impl FormSpec {
             title: title.to_owned(),
             intro: None,
             submit_label: submit_label.to_owned(),
-            cancel_label: "Cancel".to_owned(),
+            cancel_label: tr(CANCEL),
             fields,
             validator: no_extra_validation,
         }
