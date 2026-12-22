@@ -1,9 +1,12 @@
 use super::summary::decode_summary;
 use crate::agents::payload_subtask_report;
+use crate::prompts::prompt_text;
 use crate::{
     entry_tree::{EntryKind, MessageEntry, entry_text},
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
 };
+
+const TRUNCATED_OUTPUT: &str = include_str!("../../prompts/compaction/truncated_output.md");
 
 pub const RESULT_CHAR_LIMIT: usize = 2000;
 
@@ -11,9 +14,7 @@ fn truncate(text: &str) -> String {
     let mut chars = text.chars();
     let head: String = chars.by_ref().take(RESULT_CHAR_LIMIT).collect();
     if chars.next().is_some() {
-        format!(
-            "{head}\n[... output truncated for the summary call; the record keeps the full text]"
-        )
+        format!("{head}\n{}", prompt_text(TRUNCATED_OUTPUT))
     } else {
         head
     }

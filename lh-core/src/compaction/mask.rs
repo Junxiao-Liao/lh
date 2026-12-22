@@ -1,12 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rust_i18n::t;
-
-use super::strings::{MASKED_OUTPUT, MASKED_OUTPUT_FILE};
+use crate::prompts::{prompt_text, render_template};
 use crate::{
     entry_tree::{EntryKind, MessageEntry},
     tools::results::{ToolResult, payload_tool_result, render_tool_result},
 };
+
+const MASKED_OUTPUT: &str = include_str!("../../prompts/compaction/masked_output.md");
+const MASKED_OUTPUT_FILE: &str = include_str!("../../prompts/compaction/masked_output_file.md");
 
 pub const KEEP_BOUNDARIES: usize = 2;
 pub const MASK_MIN_CHARS: usize = 2000;
@@ -67,8 +68,11 @@ pub fn masked_text(result: &ToolResult) -> String {
 
 fn format_masked(header: &str, result: &ToolResult) -> String {
     let note = match &result.output_file {
-        Some(file) => t!(MASKED_OUTPUT_FILE, path = file.path.as_str()).to_string(),
-        None => t!(MASKED_OUTPUT).to_string(),
+        Some(file) => render_template(
+            prompt_text(MASKED_OUTPUT_FILE),
+            &[("path", file.path.as_str())],
+        ),
+        None => prompt_text(MASKED_OUTPUT).to_owned(),
     };
     format!("{header}\n\n{note}")
 }

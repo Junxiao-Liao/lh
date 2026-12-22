@@ -2607,7 +2607,7 @@ fn fork_preserves_compaction_boundaries_and_plan_entries() {
     assert_eq!(requests.len(), 4, "recorded requests: {requests:?}");
     let followup = &requests[3];
     assert!(
-        followup.contains("COMPACTED_SUMMARY"),
+        followup.contains("Earlier conversation compacted. Summary of the covered records (the original records remain in the session store):\\n\\nCOMPACTED_SUMMARY"),
         "forked follow-up uses the copied compaction summary: {followup:?}"
     );
     assert!(
