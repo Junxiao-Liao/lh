@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, OnceLock},
@@ -27,10 +28,13 @@ impl CompiledSchema {
                 });
             }
         }
-        let validator = Arc::new(
-            jsonschema::validator_for(schema)
-                .map_err(|error| format!("invalid output schema: {error}"))?,
-        );
+        let validator = Arc::new(jsonschema::validator_for(schema).map_err(|error| {
+            t!(
+                super::strings::INVALID_OUTPUT_SCHEMA,
+                error = error.to_string()
+            )
+            .to_string()
+        })?);
         if let Some(key) = cache_key {
             let mut guard = cache
                 .lock()
@@ -58,10 +62,11 @@ impl CompiledSchema {
 }
 
 pub fn parse_object(report: &str) -> Result<Json, String> {
-    let value: Json = serde_json::from_str(report.trim())
-        .map_err(|error| format!("the report is not JSON: {error}"))?;
+    let value: Json = serde_json::from_str(report.trim()).map_err(|error| {
+        t!(super::strings::REPORT_NOT_JSON, error = error.to_string()).to_string()
+    })?;
     if !value.is_object() {
-        return Err("the report must be a JSON object".to_owned());
+        return Err(t!(super::strings::REPORT_NOT_OBJECT).to_string());
     }
     Ok(value)
 }

@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::path::{Path, PathBuf};
 
 use crate::configuration::{Configuration, ConfigurationKey};
@@ -136,42 +137,73 @@ impl AccessRange {
 
     pub fn summary(&self) -> String {
         if self.open_network {
-            return format!("ws+{}p net:open", self.host_paths.len());
+            return t!(
+                crate::sandbox::strings::SETTINGS_COMPACT_OPEN,
+                paths = self.host_paths.len().to_string()
+            )
+            .to_string();
         }
-        format!("ws+{}p net+{}h", self.host_paths.len(), self.egress.len())
+        t!(
+            crate::sandbox::strings::SETTINGS_COMPACT,
+            paths = self.host_paths.len().to_string(),
+            hosts = self.egress.len().to_string()
+        )
+        .to_string()
     }
 
     pub fn full_lines(&self) -> Vec<String> {
         let mut lines = vec![
-            format!("workspace: {} (read-write)", self.workspace.display()),
-            format!(
-                "harness state: .agents/ ({})",
-                if self.harness_writable {
-                    "writable"
+            t!(
+                crate::sandbox::strings::SETTINGS_WORKSPACE,
+                path = self.workspace.display().to_string()
+            )
+            .to_string(),
+            t!(
+                crate::sandbox::strings::SETTINGS_HARNESS,
+                state = if self.harness_writable {
+                    t!(crate::sandbox::strings::SETTINGS_WRITABLE).to_string()
                 } else {
-                    "read-only"
+                    t!(crate::sandbox::strings::SETTINGS_READ_ONLY).to_string()
                 }
-            ),
+            )
+            .to_string(),
         ];
         if self.host_paths.is_empty() {
-            lines.push("host paths: none".to_owned());
+            lines.push(t!(crate::sandbox::strings::SETTINGS_HOST_PATHS_NONE).to_string());
         } else {
             for path in &self.host_paths {
-                lines.push(format!("host path: {} (read-only)", path.display()));
+                lines.push(
+                    t!(
+                        crate::sandbox::strings::SETTINGS_HOST_PATH,
+                        path = path.display().to_string()
+                    )
+                    .to_string(),
+                );
             }
         }
         if self.open_network {
-            lines.push("network: open (yolo)".to_owned());
+            lines.push(t!(crate::sandbox::strings::SETTINGS_NETWORK_OPEN).to_string());
         } else if self.egress.is_empty() {
-            lines.push("network: deny all".to_owned());
+            lines.push(t!(crate::sandbox::strings::SETTINGS_NETWORK_DENY).to_string());
         } else {
-            lines.push(format!("network: {}", self.egress.join(", ")));
+            lines.push(
+                t!(
+                    crate::sandbox::strings::SETTINGS_NETWORK_HOSTS,
+                    hosts = self.egress.join(", ")
+                )
+                .to_string(),
+            );
         }
-        lines.push("credentials: none in guest".to_owned());
-        lines.push(format!(
-            "limits: {} cpus, {} MiB memory, {} MiB disk",
-            self.cpus, self.memory_mb, self.disk_mb
-        ));
+        lines.push(t!(crate::sandbox::strings::SETTINGS_CREDENTIALS).to_string());
+        lines.push(
+            t!(
+                crate::sandbox::strings::SETTINGS_LIMITS,
+                cpus = self.cpus.to_string(),
+                memory = self.memory_mb.to_string(),
+                disk = self.disk_mb.to_string()
+            )
+            .to_string(),
+        );
         lines
     }
 }

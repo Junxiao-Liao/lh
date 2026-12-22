@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{error::Error, fmt};
 
 use super::{
@@ -52,6 +53,8 @@ pub struct UnavailableAnswerer;
 #[async_trait::async_trait]
 impl Answerer for UnavailableAnswerer {
     async fn decide(&self, _prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
-        Err(AnswerError::new("no user answer is available"))
+        Err(AnswerError::new(
+            t!(super::strings::NO_USER_ANSWER).as_ref(),
+        ))
     }
 }

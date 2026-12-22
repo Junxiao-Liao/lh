@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::fmt;
 
 #[derive(Debug)]
@@ -11,9 +12,9 @@ pub enum LuaError {
 impl fmt::Display for LuaError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Budget => write!(formatter, "the script exceeded its instruction budget"),
-            Self::Cancelled => write!(formatter, "the script was cancelled"),
-            Self::Memory => write!(formatter, "the script exceeded its memory limit"),
+            Self::Budget => write!(formatter, "{}", t!(super::strings::ERROR_BUDGET)),
+            Self::Cancelled => write!(formatter, "{}", t!(super::strings::ERROR_CANCELLED)),
+            Self::Memory => write!(formatter, "{}", t!(super::strings::ERROR_MEMORY)),
             Self::Runtime(message) => write!(formatter, "{message}"),
         }
     }

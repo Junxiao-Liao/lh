@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -197,14 +198,15 @@ async fn execute_run_stages(
     );
     stage.events.emit(SessionEvent::DeepResearchCompleted {
         deep_research: summary,
-        notification: format!(
-            "Deep research {} completed ({}, {}/{} tokens, {} passages).",
-            run_record.run_id.as_str(),
-            stop_reason.as_str(),
-            final_budget.tokens_spent,
-            run_record.token_budget,
-            passage_records.len()
-        ),
+        notification: t!(
+            crate::deep_research::strings::NOTIFICATION_COMPLETED,
+            run_id = run_record.run_id.as_str(),
+            reason = stop_reason.as_str(),
+            spent = final_budget.tokens_spent.to_string(),
+            budget = run_record.token_budget.to_string(),
+            passages = passage_records.len().to_string()
+        )
+        .to_string(),
     });
 
     Ok(DeepResearchOutcome {

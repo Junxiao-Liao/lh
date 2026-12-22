@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{path::Path, time::Duration};
 
 use microsandbox::{Image, Sandbox};
@@ -55,9 +56,14 @@ pub async fn setup_sandbox(
             return Err(SandboxError::Interrupted);
         }
         if attempt > 1 {
-            on_progress(&format!(
-                "retrying sandbox image pull ({attempt}/{IMAGE_PULL_ATTEMPTS})..."
-            ));
+            on_progress(
+                t!(
+                    crate::sandbox::strings::PROGRESS_RETRYING_IMAGE_PULL,
+                    attempt = attempt.to_string(),
+                    total = IMAGE_PULL_ATTEMPTS.to_string()
+                )
+                .as_ref(),
+            );
         }
         let builder = Sandbox::builder("lh-setup-warmup")
             .image(image)
@@ -100,6 +106,6 @@ pub async fn setup_sandbox(
     }
 
     Err(SandboxError::BootFailed {
-        detail: "sandbox image pull failed".to_owned(),
+        detail: t!(crate::sandbox::strings::IMAGE_PULL_FAILED).to_string(),
     })
 }

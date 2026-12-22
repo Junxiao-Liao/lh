@@ -1,0 +1,9 @@
+pub(super) const BUDGET_EXCEEDED: &str = "lua.budget_exceeded";
+pub(super) const ERROR_BUDGET: &str = "lua.error_budget";
+pub(super) const ERROR_CANCELLED: &str = "lua.error_cancelled";
+pub(super) const ERROR_MEMORY: &str = "lua.error_memory";
+pub(super) const UNSUPPORTED_NUMBER: &str = "lua.unsupported_number";
+pub(super) const STRING_NOT_UTF8: &str = "lua.string_not_utf8";
+pub(super) const TABLE_KEY_NOT_UTF8: &str = "lua.table_key_not_utf8";
+pub(super) const TABLE_SHAPE: &str = "lua.table_shape";
+pub(super) const VALUE_NOT_TRANSPORTABLE: &str = "lua.value_not_transportable";

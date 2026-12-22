@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::sync::Arc;
 
 use crate::{
@@ -112,14 +113,15 @@ pub(super) async fn finish_interrupted(
     );
     events.emit(SessionEvent::DeepResearchCompleted {
         deep_research: summary,
-        notification: format!(
-            "Deep research {} interrupted ({}/{} tokens, {} passages retained). Resume with run_id {}.",
-            run_record.run_id.as_str(),
-            budget.tokens_spent,
-            run_record.token_budget,
-            passages.len(),
-            run_record.run_id.as_str()
-        ),
+        notification: t!(
+            crate::deep_research::strings::NOTIFICATION_INTERRUPTED,
+            run_id = run_record.run_id.as_str(),
+            spent = budget.tokens_spent.to_string(),
+            budget = run_record.token_budget.to_string(),
+            passages = passages.len().to_string(),
+            resume_id = run_record.run_id.as_str()
+        )
+        .to_string(),
     });
     Ok(DeepResearchOutcome {
         run_id: run_record.run_id.clone(),

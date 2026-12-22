@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::fs::{File, OpenOptions};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -46,7 +47,7 @@ pub(crate) async fn acquire_access_lock(
                     Ok(true) => Ok(file),
                     Ok(false) => Err(std::io::Error::new(
                         std::io::ErrorKind::WouldBlock,
-                        "database access lock is held by another process",
+                        t!(crate::store::strings::LOCK_HELD).as_ref(),
                     )),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Err(error),
                     Err(error) => {
@@ -67,7 +68,7 @@ pub(crate) async fn acquire_access_lock(
                 if Instant::now() + delay > deadline {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::TimedOut,
-                        "timed out waiting for database access lock",
+                        t!(crate::store::strings::LOCK_TIMEOUT).as_ref(),
                     ));
                 }
                 tokio::time::sleep(jittered_delay(delay, policy.lock_poll_max)).await;

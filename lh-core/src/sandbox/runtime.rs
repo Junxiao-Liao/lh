@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{path::Path, time::Duration};
 
 use microsandbox::{
@@ -64,11 +65,16 @@ async fn install_runtime_with_retries(
             return Err(SandboxError::Interrupted);
         }
         if attempt == 1 {
-            on_progress("downloading sandbox runtime...");
+            on_progress(t!(crate::sandbox::strings::PROGRESS_DOWNLOADING_RUNTIME).as_ref());
         } else {
-            on_progress(&format!(
-                "retrying sandbox runtime download ({attempt}/{RUNTIME_INSTALL_ATTEMPTS})..."
-            ));
+            on_progress(
+                t!(
+                    crate::sandbox::strings::PROGRESS_RETRYING_RUNTIME,
+                    attempt = attempt.to_string(),
+                    total = RUNTIME_INSTALL_ATTEMPTS.to_string()
+                )
+                .as_ref(),
+            );
         }
         let result = tokio::select! {
             biased;
@@ -94,7 +100,7 @@ async fn install_runtime_with_retries(
         }
     }
     Err(SandboxError::RuntimeUnavailable {
-        detail: "runtime installation failed".to_owned(),
+        detail: t!(crate::sandbox::strings::RUNTIME_INSTALL_FAILED).to_string(),
     })
 }
 

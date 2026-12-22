@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{error::Error, fmt};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,7 +82,7 @@ impl QuestionAsker for UnavailableAsker {
 
     async fn ask(&self, _prompt: &QuestionPrompt) -> Result<QuestionAnswer, QuestionError> {
         Err(QuestionError::unavailable(
-            "no question surface is available",
+            t!(crate::tools::strings::ASK_NO_QUESTION_SURFACE).as_ref(),
         ))
     }
 }

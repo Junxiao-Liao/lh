@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
@@ -44,7 +45,9 @@ impl CallbackServer {
                 Ok(pair) => break pair,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                     if Instant::now() >= deadline {
-                        return Err("login callback timed out".to_owned());
+                        return Err(
+                            t!(crate::provider::strings::LOGIN_CALLBACK_TIMEOUT).to_string()
+                        );
                     }
                     thread::sleep(Duration::from_millis(50));
                 }
@@ -63,14 +66,14 @@ impl CallbackServer {
         let path = request_line
             .split_whitespace()
             .nth(1)
-            .ok_or_else(|| "malformed callback request".to_owned())?;
+            .ok_or_else(|| t!(crate::provider::strings::LOGIN_CALLBACK_MALFORMED).to_string())?;
         let query = path.split_once('?').map(|(_, query)| query).unwrap_or("");
         let params: std::collections::HashMap<String, String> =
             form_urlencoded::parse(query.as_bytes())
                 .into_owned()
                 .collect();
 
-        let body = "lh login complete. You can close this window.";
+        let body = t!(crate::provider::strings::LOGIN_COMPLETE_PAGE).to_string();
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()

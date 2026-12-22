@@ -245,3 +245,7 @@ Options:
 "update.uninstall_prompt_binary" = "Remove binary %{path}? [y/N] "
 "update.uninstall_cancelled" = "uninstall canceled; binary unchanged"
 "update.uninstall_prompt_data" = "Also remove user data in %{path} (%{size})? [y/N] "
+"cli.usage_install" = "install <source>"
+"cli.usage_remove" = "remove <name-or-source>"
+"update.download_error" = "%{target}: %{error}"
+"update.download_http_status" = "%{url}: HTTP %{status}"

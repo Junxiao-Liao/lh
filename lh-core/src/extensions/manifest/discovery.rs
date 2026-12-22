@@ -32,13 +32,17 @@ impl SourceKind {
         matches!(self, Self::UserOverride | Self::ProjectOverride)
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
+        use crate::extensions::strings::{
+            LAYER_EXPLICIT, LAYER_PROJECT, LAYER_PROJECT_OVERRIDE, LAYER_USER, LAYER_USER_OVERRIDE,
+        };
+        use rust_i18n::t;
         match self {
-            Self::User => "user",
-            Self::UserOverride => "user override",
-            Self::Project => "project",
-            Self::ProjectOverride => "project override",
-            Self::Explicit => "explicit",
+            Self::User => t!(LAYER_USER).to_string(),
+            Self::UserOverride => t!(LAYER_USER_OVERRIDE).to_string(),
+            Self::Project => t!(LAYER_PROJECT).to_string(),
+            Self::ProjectOverride => t!(LAYER_PROJECT_OVERRIDE).to_string(),
+            Self::Explicit => t!(LAYER_EXPLICIT).to_string(),
         }
     }
 }

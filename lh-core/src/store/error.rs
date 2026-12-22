@@ -36,7 +36,7 @@ impl DatabaseError {
             path: path.to_path_buf(),
             source: std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
-                format!("timed out waiting for database generation during {operation}"),
+                t!(super::strings::LEASE_TIMEOUT, operation = operation).to_string(),
             ),
         }
     }

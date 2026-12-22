@@ -56,19 +56,27 @@ async fn insert(
 ) -> toasty::Result<ApprovalDecision> {
     let row = toasty::create!(ApprovalDecisionRow {
         call_entry: decision.call_entry,
-        action_kind: ActionKindRow::parse_runtime(&decision.action_kind)
-            .ok_or_else(|| unknown("action kind", &decision.action_kind))?,
+        action_kind: ActionKindRow::parse_runtime(&decision.action_kind).ok_or_else(|| unknown(
+            t!(super::super::strings::FIELD_ACTION_KIND).as_ref(),
+            &decision.action_kind
+        ))?,
         resource: decision.resource.as_str(),
-        verdict: VerdictRow::parse(&decision.verdict)
-            .ok_or_else(|| unknown("verdict", &decision.verdict))?,
+        verdict: VerdictRow::parse(&decision.verdict).ok_or_else(|| unknown(
+            t!(super::super::strings::FIELD_VERDICT).as_ref(),
+            &decision.verdict
+        ))?,
         reason: decision.reason.clone(),
-        outcome: OutcomeRow::parse(&decision.outcome)
-            .ok_or_else(|| unknown("outcome", &decision.outcome))?,
+        outcome: OutcomeRow::parse(&decision.outcome).ok_or_else(|| unknown(
+            t!(super::super::strings::FIELD_OUTCOME).as_ref(),
+            &decision.outcome
+        ))?,
         grant_scope: decision
             .grant_scope
             .as_deref()
             .map(|scope| {
-                GrantScopeRow::parse(scope).ok_or_else(|| unknown("grant scope", scope))
+                GrantScopeRow::parse(scope).ok_or_else(|| {
+                    unknown(t!(super::super::strings::FIELD_GRANT_SCOPE).as_ref(), scope)
+                })
             })
             .transpose()?,
         created_at_ms: now,
@@ -79,7 +87,13 @@ async fn insert(
 }
 
 fn unknown(field: &str, value: &str) -> toasty::Error {
-    toasty::Error::from_args(format_args!("unknown approval {field} {value:?}"))
+    let message = t!(
+        super::super::strings::UNKNOWN_STORED_VALUE,
+        field = field,
+        value = format!("{value:?}")
+    )
+    .to_string();
+    toasty::Error::from_args(format_args!("{message}"))
 }
 
 impl From<ApprovalDecisionRow> for ApprovalDecision {

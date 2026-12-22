@@ -5,6 +5,7 @@ use std::{
 };
 
 use super::types::InstallError;
+use rust_i18n::t;
 
 pub fn diff_directories(base: &Path, override_dir: &Path) -> Result<String, InstallError> {
     let mut base_files = BTreeMap::new();
@@ -47,7 +48,7 @@ fn collect_files(
     output: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<(), InstallError> {
     let entries = fs::read_dir(current).map_err(|error| InstallError::Io {
-        operation: "read extension directory for diff",
+        operation: t!(crate::extensions::strings::INSTALL_OP_READ_DIFF_DIRECTORY),
         path: current.to_path_buf(),
         detail: error.to_string(),
     })?;
@@ -63,7 +64,7 @@ fn collect_files(
             continue;
         }
         let metadata = fs::symlink_metadata(&path).map_err(|error| InstallError::Io {
-            operation: "inspect extension file for diff",
+            operation: t!(crate::extensions::strings::INSTALL_OP_INSPECT_DIFF_FILE),
             path: path.clone(),
             detail: error.to_string(),
         })?;
@@ -79,7 +80,7 @@ fn collect_files(
                 .to_string_lossy()
                 .replace('\\', "/");
             let bytes = fs::read(&path).map_err(|error| InstallError::Io {
-                operation: "read extension file for diff",
+                operation: t!(crate::extensions::strings::INSTALL_OP_READ_DIFF_FILE),
                 path,
                 detail: error.to_string(),
             })?;
@@ -98,7 +99,8 @@ fn render_file_diff(relative: &str, left: Option<&[u8]>, right: Option<&[u8]>) -
         (None, Some(Ok(b))) => ("", b),
         _ => {
             return format!(
-                "--- upstream/{relative}\n+++ override/{relative}\nBinary files differ\n"
+                "--- upstream/{relative}\n+++ override/{relative}\n{}\n",
+                t!(crate::extensions::strings::INSTALL_DIFF_BINARY)
             );
         }
     };

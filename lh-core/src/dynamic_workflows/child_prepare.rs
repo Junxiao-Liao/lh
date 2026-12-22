@@ -57,7 +57,7 @@ pub(super) async fn prepare_child(
                 .as_str()
                 .filter(|agent| !agent.is_empty())
                 .ok_or_else(|| DynamicWorkflowsError::Script {
-                    detail: "agent must be a non-empty string".to_owned(),
+                    detail: t!(super::strings::CHILD_AGENT_NONEMPTY).to_string(),
                 })
         })
         .transpose()?;
@@ -65,7 +65,7 @@ pub(super) async fn prepare_child(
         .as_str()
         .filter(|prompt| !prompt.is_empty())
         .ok_or_else(|| DynamicWorkflowsError::Script {
-            detail: "agent requires a non-empty prompt".to_owned(),
+            detail: t!(super::strings::CHILD_PROMPT_REQUIRED).to_string(),
         })?;
     let label = options["label"]
         .as_str()
@@ -76,7 +76,7 @@ pub(super) async fn prepare_child(
         match options.get("model").filter(|value| !value.is_null()) {
             Some(value) => Some(value.as_str().and_then(ModelReference::parse).ok_or_else(
                 || DynamicWorkflowsError::Script {
-                    detail: "model must be a provider/model reference".to_owned(),
+                    detail: t!(super::strings::CHILD_MODEL_REFERENCE).to_string(),
                 },
             )?),
             None => None,

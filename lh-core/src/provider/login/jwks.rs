@@ -1,4 +1,5 @@
 use jsonwebtoken::{DecodingKey, Validation, jwk::JwkSet};
+use rust_i18n::t;
 
 use super::id_token::IdClaims;
 use crate::provider::{
@@ -18,7 +19,11 @@ pub async fn fetch(http: &HttpClient, uri: &str) -> Result<Jwks, ProviderError> 
     if response.status >= 400 {
         return Err(ProviderError::login(
             "openai",
-            format!("jwks fetch returned {}", response.status),
+            t!(
+                crate::provider::strings::JWKS_FETCH_FAILED,
+                status = response.status.to_string()
+            )
+            .to_string(),
         ));
     }
     let set: JwkSet = serde_json::from_str(&response.body)
@@ -31,11 +36,14 @@ impl Jwks {
         let header = jsonwebtoken::decode_header(token).map_err(|error| error.to_string())?;
         let kid = header
             .kid
-            .ok_or_else(|| "id token has no key id".to_owned())?;
-        let jwk = self
-            .set
-            .find(&kid)
-            .ok_or_else(|| format!("no JWKS key matches {kid}"))?;
+            .ok_or_else(|| t!(crate::provider::strings::ID_TOKEN_NO_KEY_ID).to_string())?;
+        let jwk = self.set.find(&kid).ok_or_else(|| {
+            t!(
+                crate::provider::strings::JWKS_NO_MATCHING_KEY,
+                kid = kid.as_str()
+            )
+            .to_string()
+        })?;
         let key = DecodingKey::from_jwk(jwk).map_err(|error| error.to_string())?;
         let mut validation = Validation::new(header.alg);
         validation.validate_exp = false;

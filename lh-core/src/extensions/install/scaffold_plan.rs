@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::path::Path;
 
 use super::{
@@ -46,9 +47,13 @@ pub fn plan_starter_scaffold(
     let name = validate_extension_name(spec.name.trim())?;
     let kind = spec.kind.trim();
     if !matches!(kind, "tool" | "command" | "hook") {
-        return Err(InstallError::InvalidSource(format!(
-            "starter extension kind must be tool, command, or hook, got {kind}"
-        )));
+        return Err(InstallError::InvalidSource(
+            t!(
+                crate::extensions::strings::SCAFFOLD_INVALID_KIND,
+                kind = kind
+            )
+            .to_string(),
+        ));
     }
     let version = empty_default(spec.version.trim(), "0.1.0");
     let description = empty_default(spec.description.trim(), "Custom lh extension");
@@ -62,9 +67,13 @@ pub fn plan_starter_scaffold(
             value,
             "exec" | "fetch" | "read-file" | "write-file" | "log" | "time"
         ) {
-            return Err(InstallError::InvalidSource(format!(
-                "unknown extension primitive {value}"
-            )));
+            return Err(InstallError::InvalidSource(
+                t!(
+                    crate::extensions::strings::SCAFFOLD_UNKNOWN_PRIMITIVE,
+                    value = value
+                )
+                .to_string(),
+            ));
         }
         if !primitives.iter().any(|existing| existing == value) {
             primitives.push(value.to_owned());

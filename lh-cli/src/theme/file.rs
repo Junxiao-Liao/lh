@@ -4,16 +4,21 @@ use ratatui::style::Color;
 use rust_i18n::t;
 
 use super::{
-    strings::{INVALID_COLOR, INVALID_FILE, MISSING_TOKEN},
+    strings::{EXPECTED_TABLE, INVALID_COLOR, INVALID_FILE, MISSING_TOKEN},
     tokens::{TOKEN_NAMES, Theme},
 };
 
 pub fn parse_theme(name: &str, text: &str) -> Result<Theme, String> {
     let value: toml::Value = toml::from_str(text)
         .map_err(|error| t!(INVALID_FILE, name = name, detail = error.to_string()).to_string())?;
-    let table = value
-        .as_table()
-        .ok_or_else(|| t!(INVALID_FILE, name = name, detail = "expected a table").to_string())?;
+    let table = value.as_table().ok_or_else(|| {
+        t!(
+            INVALID_FILE,
+            name = name,
+            detail = t!(EXPECTED_TABLE).as_ref()
+        )
+        .to_string()
+    })?;
     let mut colors = Vec::new();
     for token in TOKEN_NAMES {
         let color_text = table

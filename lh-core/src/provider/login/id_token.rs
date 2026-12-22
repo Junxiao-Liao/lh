@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -34,19 +35,24 @@ pub fn validate_claims(
     now_seconds: i64,
 ) -> Result<(), String> {
     if claims.iss != issuer {
-        return Err(format!("id token issuer {} is not {issuer}", claims.iss));
+        return Err(t!(
+            crate::provider::strings::ID_TOKEN_ISSUER,
+            actual = claims.iss.as_str(),
+            expected = issuer
+        )
+        .to_string());
     }
     if !claims.aud.contains(audience) {
-        return Err("id token audience does not match the issued client".to_owned());
+        return Err(t!(crate::provider::strings::ID_TOKEN_AUDIENCE).to_string());
     }
     if claims.exp <= now_seconds {
-        return Err("id token is expired".to_owned());
+        return Err(t!(crate::provider::strings::ID_TOKEN_EXPIRED).to_string());
     }
     if claims.nonce.as_deref() != Some(nonce) {
-        return Err("id token nonce does not match the attempt".to_owned());
+        return Err(t!(crate::provider::strings::ID_TOKEN_NONCE).to_string());
     }
     if claims.sub.is_empty() {
-        return Err("id token has no subject".to_owned());
+        return Err(t!(crate::provider::strings::ID_TOKEN_NO_SUBJECT).to_string());
     }
     Ok(())
 }

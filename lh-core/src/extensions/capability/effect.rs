@@ -150,16 +150,18 @@ impl EffectDispatcher<'_> {
             .as_array()
             .and_then(|items| items.first())
             .and_then(Json::as_str)
-            .ok_or_else(|| "get_config requires a key name string".to_owned())?;
+            .ok_or_else(|| t!(crate::extensions::strings::EFFECT_GET_CONFIG_TYPE).to_string())?;
         let decl = self
             .config_keys
             .iter()
             .find(|decl| decl.name == key_name)
             .ok_or_else(|| {
-                format!(
-                    "extension {} requested undeclared config key {key_name}",
-                    self.extension_name
+                t!(
+                    crate::extensions::strings::EFFECT_UNDECLARED_CONFIG_KEY,
+                    name = self.extension_name.as_str(),
+                    key = key_name
                 )
+                .to_string()
             })?;
         let full_name = extension_config_key_name(&self.extension_name, &decl.name);
         let value_text = self
@@ -178,7 +180,7 @@ impl EffectDispatcher<'_> {
         let command = items
             .first()
             .and_then(Json::as_str)
-            .ok_or_else(|| "exec needs a command string".to_owned())?;
+            .ok_or_else(|| t!(crate::extensions::strings::EFFECT_EXEC_TYPE).to_string())?;
         let action = Action::Command(CommandAction {
             command: command.to_owned(),
             working_directory: context.workspace_root.clone(),
@@ -256,7 +258,7 @@ impl EffectDispatcher<'_> {
         let content = items
             .get(1)
             .and_then(Json::as_str)
-            .ok_or_else(|| "write-file needs content".to_owned())?;
+            .ok_or_else(|| t!(crate::extensions::strings::EFFECT_WRITE_FILE_CONTENT).to_string())?;
         let action = Action::PathWrite(PathWriteAction {
             path: path.clone(),
             location: ExecutionLocation::Host,
@@ -279,7 +281,7 @@ fn log(items: &[Json]) -> Result<Json, String> {
     let message = items
         .first()
         .and_then(Json::as_str)
-        .ok_or_else(|| "log needs a message".to_owned())?;
+        .ok_or_else(|| t!(crate::extensions::strings::EFFECT_LOG_MESSAGE).to_string())?;
     eprintln!("[extension] {message}");
     Ok(Json::Bool(true))
 }
@@ -288,7 +290,7 @@ fn resolve_path(workspace_root: &Path, items: &[Json]) -> Result<PathBuf, String
     let path = items
         .first()
         .and_then(Json::as_str)
-        .ok_or_else(|| "a file path string is required".to_owned())?;
+        .ok_or_else(|| t!(crate::extensions::strings::EFFECT_PATH_REQUIRED).to_string())?;
     let path = PathBuf::from(path);
     Ok(if path.is_absolute() {
         path

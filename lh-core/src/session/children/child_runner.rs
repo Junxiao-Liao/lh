@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{num::NonZeroU16, path::PathBuf, sync::Arc};
 
 use crate::{
@@ -107,7 +108,11 @@ pub async fn run(
         Ok(ownership) => ownership,
         Err(lock_file) => {
             return failed(
-                format!("child session is open elsewhere: {}", lock_file.display()),
+                t!(
+                    crate::session::strings::CHILD_OPEN_ELSEWHERE,
+                    path = lock_file.display().to_string()
+                )
+                .to_string(),
                 Some(database),
             );
         }
@@ -128,7 +133,14 @@ pub async fn run(
         return failed(error.to_string(), Some(database));
     }
     let Some(agent) = crate::agents::builtin(&request.agent) else {
-        return failed(format!("unknown agent {}", request.agent), Some(database));
+        return failed(
+            t!(
+                crate::session::strings::UNKNOWN_AGENT,
+                agent = request.agent.as_str()
+            )
+            .to_string(),
+            Some(database),
+        );
     };
     let config = assembly.configuration.get();
     let thinking = request
@@ -197,7 +209,12 @@ pub async fn run(
             if report.is_empty() {
                 error.to_string()
             } else {
-                format!("{report}\n[child failed: {error}]")
+                t!(
+                    crate::session::strings::CHILD_REPORT_FAILED,
+                    report = report.as_str(),
+                    error = error.to_string()
+                )
+                .to_string()
             },
         ),
     };

@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -36,14 +37,14 @@ pub async fn install_extension(
     let create_root = target_root.clone();
     tokio::task::spawn_blocking(move || {
         fs::create_dir_all(&create_root).map_err(|error| InstallError::Io {
-            operation: "create extensions directory",
+            operation: t!(crate::extensions::strings::INSTALL_OP_CREATE_EXTENSIONS_DIRECTORY),
             path: create_root,
             detail: error.to_string(),
         })
     })
     .await
     .map_err(|error| InstallError::Io {
-        operation: "create extensions directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_CREATE_EXTENSIONS_DIRECTORY),
         path: target_root.clone(),
         detail: error.to_string(),
     })??;
@@ -63,7 +64,7 @@ pub async fn install_extension(
             return Err(InstallError::AlreadyInstalled { name, scope });
         }
         fs::rename(&validate_staging, &target_directory).map_err(|error| InstallError::Io {
-            operation: "install extension directory",
+            operation: t!(crate::extensions::strings::INSTALL_OP_INSTALL_EXTENSION_DIRECTORY),
             path: target_directory.clone(),
             detail: error.to_string(),
         })?;
@@ -71,7 +72,7 @@ pub async fn install_extension(
     })
     .await
     .map_err(|error| InstallError::Io {
-        operation: "install extension directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_INSTALL_EXTENSION_DIRECTORY),
         path: target_root,
         detail: error.to_string(),
     })??;
@@ -117,7 +118,7 @@ pub async fn remove_extension(
             let exists = tokio::task::spawn_blocking(move || candidate.exists())
                 .await
                 .map_err(|error| InstallError::Io {
-                    operation: "check extension directory",
+                    operation: t!(crate::extensions::strings::INSTALL_OP_CHECK_EXTENSION_DIRECTORY),
                     path: target_root.clone(),
                     detail: error.to_string(),
                 })?;
@@ -135,7 +136,7 @@ pub async fn remove_extension(
     tokio::task::spawn_blocking(move || {
         if remove_dir.exists() {
             fs::remove_dir_all(&remove_dir).map_err(|error| InstallError::Io {
-                operation: "remove extension directory",
+                operation: t!(crate::extensions::strings::INSTALL_OP_REMOVE_EXTENSION_DIRECTORY),
                 path: remove_dir,
                 detail: error.to_string(),
             })?;
@@ -144,7 +145,7 @@ pub async fn remove_extension(
     })
     .await
     .map_err(|error| InstallError::Io {
-        operation: "remove extension directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_REMOVE_EXTENSION_DIRECTORY),
         path: directory,
         detail: error.to_string(),
     })??;
@@ -173,7 +174,7 @@ pub fn copy_extension(
         scope_directory(workspace_root, home, scope)
     };
     fs::create_dir_all(&target_root).map_err(|error| InstallError::Io {
-        operation: "create target extensions directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_CREATE_TARGET_EXTENSIONS_DIRECTORY),
         path: target_root.clone(),
         detail: error.to_string(),
     })?;
@@ -208,7 +209,7 @@ pub fn copy_extension(
     }
 
     fs::rename(&staging_path, &target_directory).map_err(|error| InstallError::Io {
-        operation: "create copied extension directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_CREATE_COPIED_EXTENSION_DIRECTORY),
         path: target_directory.clone(),
         detail: error.to_string(),
     })?;

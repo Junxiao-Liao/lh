@@ -158,7 +158,12 @@ impl QuestionEntryState {
     pub fn formatted_single_question_reply(&self) -> Option<String> {
         let base = self.formatted_base_answer()?;
         Some(match self.trimmed_note() {
-            Some(note) => format!("{base}\nNote: {note}"),
+            Some(note) => t!(
+                super::strings::REPLY_WITH_NOTE,
+                base = base.as_str(),
+                note = note.as_str()
+            )
+            .to_string(),
             None => base,
         })
     }
@@ -630,7 +635,7 @@ impl QuestionView {
                     }
                 }
                 if let Some(note) = entry.trimmed_note() {
-                    block.push_str(&format!("\nNote: {note}"));
+                    block.push_str(t!(super::strings::NOTE_SUFFIX, note = note.as_str()).as_ref());
                 }
                 block
             })

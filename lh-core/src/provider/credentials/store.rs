@@ -35,8 +35,12 @@ impl std::fmt::Display for CredentialError {
             Self::Permissions { path, source } => {
                 write!(
                     formatter,
-                    "restrict {} to owner-only: {source}",
-                    path.display()
+                    "{}",
+                    t!(
+                        crate::provider::strings::RESTRICT_OWNER_ONLY,
+                        path = path.display().to_string(),
+                        source = source.to_string()
+                    )
                 )
             }
         }

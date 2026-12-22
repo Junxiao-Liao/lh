@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::collections::HashMap;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -58,9 +59,12 @@ impl WireFormat for Gemini {
     fn parse_response(&self, provider: &str, body: &str) -> Result<ModelResponse, ProviderError> {
         let value: Value = serde_json::from_str(body)
             .map_err(|error| ProviderError::invalid_request(provider, error.to_string()))?;
-        let candidate = value
-            .pointer("/candidates/0")
-            .ok_or_else(|| ProviderError::invalid_request(provider, "response has no candidate"))?;
+        let candidate = value.pointer("/candidates/0").ok_or_else(|| {
+            ProviderError::invalid_request(
+                provider,
+                t!(crate::provider::strings::RESPONSE_NO_CANDIDATE).as_ref(),
+            )
+        })?;
         let mut text_parts = Vec::new();
         let mut tool_calls = Vec::new();
         let mut reasoning = Vec::new();
@@ -217,7 +221,11 @@ impl Gemini {
                     let budget: u64 = level.parse().map_err(|_| {
                         ProviderError::invalid_request(
                             self.name(),
-                            format!("thinking budget {level} is not a token count"),
+                            t!(
+                                crate::provider::strings::THINKING_BUDGET_NOT_COUNT,
+                                level = level
+                            )
+                            .to_string(),
                         )
                     })?;
                     json!({ "thinkingBudget": budget, "includeThoughts": true })

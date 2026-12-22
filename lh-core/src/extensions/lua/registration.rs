@@ -129,8 +129,15 @@ pub fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(), LuaE
         let collector = Arc::clone(&collector);
         move |lua, (name, handler): (String, Function)| {
             collector.check_kind(Kind::Hook)?;
-            let hook = HookKind::parse(&name)
-                .ok_or_else(|| mlua::Error::RuntimeError(format!("unknown hook {name}")))?;
+            let hook = HookKind::parse(&name).ok_or_else(|| {
+                mlua::Error::RuntimeError(
+                    t!(
+                        crate::extensions::strings::UNKNOWN_HOOK,
+                        name = name.as_str()
+                    )
+                    .to_string(),
+                )
+            })?;
             let key = Arc::new(lua.create_registry_value(handler)?);
             collector
                 .handlers
@@ -179,16 +186,16 @@ fn parse_tool_role(options: Option<Value>) -> mlua::Result<ToolRole> {
         serde_json::Value::Object(map) => map.get("role").and_then(serde_json::Value::as_str),
         _ => {
             return Err(mlua::Error::RuntimeError(
-                "register_tool options must be a role string or table with a role field".to_owned(),
+                t!(crate::extensions::strings::REGISTER_TOOL_ROLE_TYPE).to_string(),
             ));
         }
     };
     match role_str {
         None => Ok(ToolRole::General),
         Some(text) => ToolRole::parse(text).ok_or_else(|| {
-            mlua::Error::RuntimeError(format!(
-                "unknown tool role {text}: expected general, web_search or web_fetch"
-            ))
+            mlua::Error::RuntimeError(
+                t!(crate::extensions::strings::UNKNOWN_TOOL_ROLE, role = text).to_string(),
+            )
         }),
     }
 }

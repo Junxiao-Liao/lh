@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     collections::VecDeque,
     sync::{Arc, atomic::Ordering},
@@ -124,7 +125,7 @@ async fn drive_threads_inner(
             let (status, yielded) = {
                 let thread = tasks[task_id].thread.as_ref().ok_or_else(|| {
                     DynamicWorkflowsError::Script {
-                        detail: "scheduled thread missing".to_owned(),
+                        detail: t!(super::strings::SCHEDULER_THREAD_MISSING).to_string(),
                     }
                 })?;
                 let yielded: Value =
@@ -170,7 +171,7 @@ async fn drive_threads_inner(
                         yielded
                             .as_table()
                             .ok_or_else(|| DynamicWorkflowsError::Script {
-                                detail: "a yielded request must be a table".to_owned(),
+                                detail: t!(super::strings::SCHEDULER_REQUEST_NOT_TABLE).to_string(),
                             })?;
                     let kind: String =
                         request
@@ -294,14 +295,19 @@ async fn drive_threads_inner(
                         }
                         other => {
                             return Err(DynamicWorkflowsError::Script {
-                                detail: format!("unknown orchestration request {other}"),
+                                detail: t!(super::strings::SCHEDULER_UNKNOWN_REQUEST, kind = other)
+                                    .to_string(),
                             });
                         }
                     }
                 }
                 other => {
                     return Err(DynamicWorkflowsError::Script {
-                        detail: format!("script thread in unexpected state {other:?}"),
+                        detail: t!(
+                            super::strings::SCHEDULER_UNEXPECTED_STATE,
+                            state = format!("{other:?}")
+                        )
+                        .to_string(),
                     });
                 }
             }
@@ -336,12 +342,12 @@ async fn drive_threads_inner(
                     }
                     Some(Err(error)) => {
                         return Err(DynamicWorkflowsError::Script {
-                            detail: format!("a child task failed: {error}"),
+                            detail: t!(super::strings::SCHEDULER_CHILD_FAILED, error = error.to_string()).to_string(),
                         });
                     }
                     None => {
                         return Err(DynamicWorkflowsError::Script {
-                            detail: "a child task was lost".to_owned(),
+                            detail: t!(super::strings::SCHEDULER_CHILD_LOST).to_string(),
                         });
                     }
                 }

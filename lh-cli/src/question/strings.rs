@@ -36,3 +36,5 @@ pub(super) const REVIEW_SUFFIX: &str = "question.review_suffix";
 pub(super) const NOTE_DISPLAY: &str = "question.note_display";
 pub(super) const TAB_FALLBACK: &str = "question.tab_fallback";
 pub(super) const SURFACE_UNAVAILABLE: &str = "question.surface_unavailable";
+pub(super) const REPLY_WITH_NOTE: &str = "question.reply_with_note";
+pub(crate) const NOTE_SUFFIX: &str = "question.note_suffix";

@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::sync::Arc;
 
 use serde_json::{Value as Json, json};
@@ -40,20 +41,28 @@ struct ReaderEffects;
 #[async_trait::async_trait]
 impl EffectHandler for ReaderEffects {
     async fn handle(&mut self, primitive: &str, _arguments: &Json) -> Result<Json, String> {
-        Err(format!(
-            "a catalog reader may not call primitive {primitive}"
-        ))
+        Err(t!(
+            crate::extensions::strings::CATALOG_READER_PRIMITIVE_FORBIDDEN,
+            primitive = primitive
+        )
+        .to_string())
     }
 }
 
 fn parse_entries(value: &Json) -> Result<CatalogRead, String> {
     let items = value
         .as_array()
-        .ok_or_else(|| "a catalog reader must return a list of entries".to_owned())?;
+        .ok_or_else(|| t!(crate::extensions::strings::CATALOG_READER_RETURN_TYPE).to_string())?;
     let mut read = CatalogRead::default();
     for (index, item) in items.iter().enumerate() {
         let Some(id) = item["id"].as_str() else {
-            read.skipped.push(format!("entry {index} has no id"));
+            read.skipped.push(
+                t!(
+                    crate::extensions::strings::CATALOG_ENTRY_NO_ID,
+                    index = index.to_string()
+                )
+                .to_string(),
+            );
             continue;
         };
         let thinking_levels = item["thinking_levels"]

@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::time::Duration;
 
 use microsandbox::Sandbox;
@@ -129,11 +130,13 @@ async fn run(
         Ok(())
     } else {
         Err(SandboxError::BootFailed {
-            detail: format!(
-                "{program} exited {}: {}",
-                output.status().code,
-                output.stderr().unwrap_or_default()
-            ),
+            detail: t!(
+                crate::sandbox::strings::PROGRAM_EXITED,
+                program = program,
+                status = output.status().code,
+                stderr = output.stderr().unwrap_or_default()
+            )
+            .to_string(),
         })
     }
 }

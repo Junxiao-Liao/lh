@@ -639,7 +639,7 @@ pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
                 .and_then(serde_json::Value::as_array)
                 .map(Vec::len);
             match count {
-                Some(n) => format!("plan ({n} items)"),
+                Some(n) => format!("plan {}", rust_i18n::t!(PLAN_ITEMS, count = n.to_string())),
                 None => "plan".to_owned(),
             }
         }
@@ -654,7 +654,10 @@ pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
                     .and_then(|item| str_field(item, &["question"]))
                     .unwrap_or("");
                 if items.len() > 1 {
-                    format!("ask ({} questions)", items.len())
+                    format!(
+                        "ask {}",
+                        rust_i18n::t!(ASK_QUESTIONS, count = items.len().to_string())
+                    )
                 } else if first.is_empty() {
                     "ask".to_owned()
                 } else {

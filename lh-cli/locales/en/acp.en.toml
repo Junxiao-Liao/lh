@@ -91,3 +91,5 @@
 "acp.error_unknown_config_option" = "unknown config option `%{option}`"
 "acp.error_prompt_content_block" = "unsupported prompt content block"
 "acp.error_unknown_auth_method" = "unknown auth method `%{method}`"
+"acp.question_answer_multi" = "Q: %{question}\nA:\n%{answer}"
+"acp.question_answer" = "Q: %{question}\nA: %{answer}"

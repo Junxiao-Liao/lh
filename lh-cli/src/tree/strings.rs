@@ -37,3 +37,5 @@ pub(super) const TAG_RESULT: &str = "tree.tag_result";
 pub(super) const TAG_SUBTASK: &str = "tree.tag_subtask";
 pub(super) const TAG_COMPACTION: &str = "tree.tag_compaction";
 pub(super) const TAG_TURN: &str = "tree.tag_turn";
+pub(super) const COMPACTED_ENTRIES: &str = "tree.compacted_entries";
+pub(super) const COMPACTED: &str = "tree.compacted";

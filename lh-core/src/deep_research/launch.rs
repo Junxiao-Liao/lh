@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::sync::Arc;
 
 use crate::{
@@ -98,7 +99,7 @@ pub(super) async fn bootstrap_run(
                 .filter(|text| !text.is_empty())
                 .ok_or_else(|| DeepResearchError::ModelResponse {
                     stage: "launch".to_owned(),
-                    detail: "question must not be empty".to_owned(),
+                    detail: t!(crate::deep_research::strings::LAUNCH_QUESTION_EMPTY).to_string(),
                 })?
                 .to_owned();
             let depth = request

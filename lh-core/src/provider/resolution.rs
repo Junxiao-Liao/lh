@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::collections::HashMap;
 
 use super::formats;
@@ -18,10 +19,14 @@ impl ProviderSet {
             if formats::resolve(&declaration.format).is_none()
                 && declaration.format != DECISIONS_FORMAT
             {
-                errors.push(ProviderError::resolution(format!(
-                    "provider {} names unknown format {}",
-                    declaration.id, declaration.format
-                )));
+                errors.push(ProviderError::resolution(
+                    t!(
+                        crate::provider::strings::UNKNOWN_FORMAT,
+                        provider = declaration.id.as_str(),
+                        format = declaration.format.as_str()
+                    )
+                    .to_string(),
+                ));
                 continue;
             }
             declarations.insert(declaration.id.clone(), declaration);
@@ -41,13 +46,20 @@ impl ProviderSet {
         &self,
         reference: &ModelReference,
     ) -> Result<(&ProviderDeclaration, String), ProviderError> {
-        let (provider_id, model_id) = reference
-            .as_str()
-            .split_once('/')
-            .ok_or_else(|| ProviderError::resolution("expected provider/model"))?;
-        let declaration = self
-            .get(provider_id)
-            .ok_or_else(|| ProviderError::resolution(format!("unknown provider {provider_id}")))?;
+        let (provider_id, model_id) = reference.as_str().split_once('/').ok_or_else(|| {
+            ProviderError::resolution(
+                t!(crate::provider::strings::EXPECTED_PROVIDER_MODEL).as_ref(),
+            )
+        })?;
+        let declaration = self.get(provider_id).ok_or_else(|| {
+            ProviderError::resolution(
+                t!(
+                    crate::provider::strings::UNKNOWN_PROVIDER,
+                    provider = provider_id
+                )
+                .to_string(),
+            )
+        })?;
         Ok((declaration, model_id.to_owned()))
     }
 }

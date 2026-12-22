@@ -166,3 +166,4 @@
 "config.grant_no_session" = "no active session for session grants"
 "config.provider_format_unknown" = "unknown"
 "theme.not_readable" = "theme %{name} is not built in and %{path} cannot be read: %{error}"
+"theme.expected_table" = "expected a table"

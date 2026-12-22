@@ -1,3 +1,5 @@
+use rust_i18n::t;
+
 pub(super) struct ParsedSkill {
     pub(super) name: String,
     pub(super) description: String,
@@ -69,10 +71,11 @@ fn parse_frontmatter(raw: &str) -> Result<FrontmatterFields, String> {
             continue;
         }
         let Some((key, value)) = trimmed.split_once(':') else {
-            return Err(format!(
-                "invalid skill frontmatter at line {}: expected key: value",
-                index + 1
-            ));
+            return Err(t!(
+                super::strings::INVALID_FRONTMATTER,
+                line = (index + 1).to_string()
+            )
+            .to_string());
         };
         let key = key.trim();
         let value = value.trim();

@@ -7,6 +7,7 @@ use crate::{
     },
     store::TimestampMs,
 };
+use rust_i18n::t;
 
 #[derive(Clone)]
 pub struct CatalogFetcher {
@@ -47,7 +48,14 @@ impl CatalogFetcher {
             .as_deref()
             .unwrap_or(CORE_READER_NAME);
         let reader = self.readers.resolve(reader_name).ok_or_else(|| {
-            ProviderError::catalog(&provider, format!("unknown catalog reader {reader_name}"))
+            ProviderError::catalog(
+                &provider,
+                t!(
+                    crate::provider::strings::UNKNOWN_CATALOG_READER,
+                    reader = reader_name
+                )
+                .to_string(),
+            )
         })?;
 
         let mut request = HttpRequest::get(url.clone());
@@ -97,7 +105,11 @@ impl CatalogFetcher {
             Some(entries) => Ok(entries),
             None => Err(ProviderError::catalog(
                 provider,
-                format!("catalog unreachable and no cache is available: {detail}"),
+                t!(
+                    crate::provider::strings::CATALOG_UNREACHABLE,
+                    detail = detail
+                )
+                .to_string(),
             )),
         }
     }

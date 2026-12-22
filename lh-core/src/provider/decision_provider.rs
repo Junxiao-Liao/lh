@@ -5,6 +5,7 @@ use crate::provider::{
     declared_provider::auth_headers,
     http::HttpClient,
 };
+use rust_i18n::t;
 
 pub struct DecisionProvider {
     declaration: ProviderDeclaration,
@@ -45,7 +46,10 @@ impl DecisionModel for DecisionProvider {
             .and_then(|name| std::env::var(name).ok());
         let credential =
             resolve_credential(&self.declaration.auth, stored, env).ok_or_else(|| {
-                ProviderError::authentication(provider, "no credential is configured")
+                ProviderError::authentication(
+                    provider,
+                    t!(crate::provider::strings::NO_CREDENTIAL_CONFIGURED).as_ref(),
+                )
             })?;
 
         let mut http_request = decision::build_request(&self.declaration.base_url, request);

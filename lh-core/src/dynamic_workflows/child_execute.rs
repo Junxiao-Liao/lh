@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::sync::Arc;
 
 use serde_json::Value as Json;
@@ -67,7 +68,7 @@ pub(super) async fn execute_child(
     let Some(mut result) = completion.wait().await else {
         return ChildOutcome::Failure {
             status: TaskState::Unknown,
-            report: "the child completion was lost".to_owned(),
+            report: t!(super::strings::CHILD_COMPLETION_LOST).to_string(),
         };
     };
     if let Some(schema) = &prepared.schema
@@ -76,7 +77,12 @@ pub(super) async fn execute_child(
         match CompiledSchema::compile(schema) {
             Err(error) => {
                 result.status = TaskState::Failed;
-                result.report = format!("{}\n[{error}]", result.report);
+                result.report = t!(
+                    super::strings::SCHEMA_COMPILE_SUFFIX,
+                    output = result.report.as_str(),
+                    error = error.to_string()
+                )
+                .to_string();
             }
             Ok(compiled) => {
                 let mut attempts = 0;
@@ -92,10 +98,13 @@ pub(super) async fn execute_child(
                             attempts += 1;
                             if attempts > SCHEMA_RETRIES {
                                 result.status = TaskState::Failed;
-                                result.report = format!(
-                                    "{}\n[schema validation failed after {SCHEMA_RETRIES} retries: {error}]",
-                                    result.report
-                                );
+                                result.report = t!(
+                                    super::strings::SCHEMA_VALIDATION_FAILED,
+                                    output = result.report.as_str(),
+                                    retries = SCHEMA_RETRIES.to_string(),
+                                    error = error.to_string()
+                                )
+                                .to_string();
                                 break;
                             }
                             let detail = error.to_string();

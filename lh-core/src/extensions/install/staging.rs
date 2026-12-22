@@ -14,6 +14,7 @@ use crate::{
 };
 
 use super::types::{GitSource, InstallError, InstallScope, InstallSource, InstallSourceKind};
+use rust_i18n::t;
 
 static NEXT_STAGING_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -173,7 +174,7 @@ pub(super) fn rewrite_manifest_name(directory: &Path, new_name: &str) -> Result<
         })?
     };
     fs::write(&manifest_path, updated).map_err(|error| InstallError::Io {
-        operation: "update copied extension manifest name",
+        operation: t!(crate::extensions::strings::INSTALL_OP_UPDATE_MANIFEST_NAME),
         path: manifest_path,
         detail: error.to_string(),
     })
@@ -184,18 +185,18 @@ pub(super) fn copy_directory_snapshot(
     destination: &Path,
 ) -> Result<(), InstallError> {
     fs::create_dir_all(destination).map_err(|error| InstallError::Io {
-        operation: "create staging directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_CREATE_STAGING_DIRECTORY),
         path: destination.to_path_buf(),
         detail: error.to_string(),
     })?;
     let entries = fs::read_dir(source).map_err(|error| InstallError::Io {
-        operation: "read extension source directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_READ_SOURCE_DIRECTORY),
         path: source.to_path_buf(),
         detail: error.to_string(),
     })?;
     for entry in entries {
         let entry = entry.map_err(|error| InstallError::Io {
-            operation: "read extension source entry",
+            operation: t!(crate::extensions::strings::INSTALL_OP_READ_SOURCE_ENTRY),
             path: source.to_path_buf(),
             detail: error.to_string(),
         })?;
@@ -205,7 +206,7 @@ pub(super) fn copy_directory_snapshot(
         }
         let source_path = entry.path();
         let metadata = fs::symlink_metadata(&source_path).map_err(|error| InstallError::Io {
-            operation: "inspect extension source entry",
+            operation: t!(crate::extensions::strings::INSTALL_OP_INSPECT_SOURCE_ENTRY),
             path: source_path.clone(),
             detail: error.to_string(),
         })?;
@@ -217,7 +218,7 @@ pub(super) fn copy_directory_snapshot(
             copy_directory_snapshot(&source_path, &destination_path)?;
         } else if metadata.is_file() {
             fs::copy(&source_path, &destination_path).map_err(|error| InstallError::Io {
-                operation: "copy extension file",
+                operation: t!(crate::extensions::strings::INSTALL_OP_COPY_EXTENSION_FILE),
                 path: destination_path,
                 detail: error.to_string(),
             })?;
@@ -254,7 +255,7 @@ pub(super) async fn stage_source(
             })
             .await
             .map_err(|error| InstallError::Io {
-                operation: "stage local extension source",
+                operation: t!(crate::extensions::strings::INSTALL_OP_STAGE_LOCAL_SOURCE),
                 path: err_path,
                 detail: error.to_string(),
             })??;
@@ -362,7 +363,7 @@ fn clone_git_snapshot(git: &GitSource, destination: &Path) -> Result<String, Ins
     let git_dir = destination.join(".git");
     if git_dir.exists() {
         fs::remove_dir_all(&git_dir).map_err(|error| InstallError::Io {
-            operation: "remove cloned git metadata",
+            operation: t!(crate::extensions::strings::INSTALL_OP_REMOVE_GIT_METADATA),
             path: git_dir,
             detail: error.to_string(),
         })?;
