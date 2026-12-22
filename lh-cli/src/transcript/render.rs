@@ -24,6 +24,10 @@ use super::{
     markdown::render_markdown,
     model::Transcript,
     rendered_line::RenderedLine,
+    strings::{
+        COMPACTED_DIVIDER, IN_SYSTEM_PROMPT_TAG, NOT_SENT_TAG, SENT_TAG, THINKING_HEADER,
+        THOUGHT_SUMMARY,
+    },
     tool_summary::render_tool,
 };
 
@@ -496,24 +500,20 @@ fn render_block(
             let mut lines = Vec::new();
             match visibility {
                 SystemVisibility::CompactionDivider => {
-                    let divider = format!(
-                        "{h}{h}{h} compacted · above summarized {h}{h}{h}",
-                        h = HAIRLINE
-                    );
+                    let divider_text = rust_i18n::t!(COMPACTED_DIVIDER).to_string();
+                    let divider = format!("{h}{h}{h} {divider_text} {h}{h}{h}", h = HAIRLINE);
                     if display_width(&divider) <= width {
                         let spans = vec![
                             Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
                             Span::styled(
-                                " compacted · above summarized ",
+                                format!(" {divider_text} "),
                                 Style::default().fg(theme.text_muted),
                             ),
                             Span::styled(HAIRLINE.repeat(3), Style::default().fg(theme.border)),
                         ];
                         lines.push(RenderedLine::plain(Line::from(spans), divider, 0, None));
                     } else {
-                        for (segment, join) in
-                            wrap_with_joins("compacted · above summarized", width)
-                        {
+                        for (segment, join) in wrap_with_joins(&divider_text, width) {
                             lines.push(RenderedLine::plain(
                                 Line::from(Span::styled(
                                     segment.clone(),
@@ -543,8 +543,12 @@ fn render_block(
                 }
                 SystemVisibility::LocalNotSent | SystemVisibility::SentToModel => {
                     let (tag, tag_color) = match visibility {
-                        SystemVisibility::LocalNotSent => ("[not sent to model]", theme.text_faint),
-                        SystemVisibility::SentToModel => ("[sent to model]", theme.accent),
+                        SystemVisibility::LocalNotSent => {
+                            (rust_i18n::t!(NOT_SENT_TAG).to_string(), theme.text_faint)
+                        }
+                        SystemVisibility::SentToModel => {
+                            (rust_i18n::t!(SENT_TAG).to_string(), theme.accent)
+                        }
                         SystemVisibility::CompactionDivider => unreachable!(),
                     };
                     lines.push(RenderedLine::plain(
@@ -622,7 +626,10 @@ fn render_thinking(
 ) -> Vec<RenderedLine> {
     let line_count = thinking.lines().count();
     if brief_mode {
-        let summary = format!("{COLLAPSED}thought ({line_count} lines · ctrl+o full)");
+        let summary = format!(
+            "{COLLAPSED}{}",
+            rust_i18n::t!(THOUGHT_SUMMARY, count = line_count.to_string())
+        );
         return vec![RenderedLine::plain(
             Line::from(Span::styled(
                 truncate_ellipsis(&summary, width),
@@ -635,7 +642,7 @@ fn render_thinking(
             None,
         )];
     }
-    let header = format!("{EXPANDED}thinking");
+    let header = format!("{EXPANDED}{}", rust_i18n::t!(THINKING_HEADER));
     let mut lines = vec![RenderedLine::plain(
         Line::from(Span::styled(
             header,
@@ -666,7 +673,11 @@ fn render_thinking(
 fn render_plan(entries: &[lh_core::PlanEntry], width: usize, theme: &Theme) -> Vec<RenderedLine> {
     let box_width = width.max(12);
     let inner_width = box_width.saturating_sub(4).max(1);
-    let header_text = format!("{} [in system prompt]", crate::plans::header(entries));
+    let header_text = format!(
+        "{} {}",
+        crate::plans::header(entries),
+        rust_i18n::t!(IN_SYSTEM_PROMPT_TAG)
+    );
     let mut content = Vec::new();
     for (segment, join) in wrap_with_joins(&header_text, inner_width) {
         content.push((

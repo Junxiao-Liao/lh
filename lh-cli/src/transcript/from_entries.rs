@@ -121,10 +121,13 @@ fn flush_pending_thinking(pending_thinking: &mut Option<String>, blocks: &mut Ve
 fn append_child_facts(text: String, result: &ToolResult) -> String {
     match &result.child {
         Some(child) => format!(
-            "{text}\n[subagent {} {}: child {}]",
-            child.agent,
-            child.status.as_str(),
-            child.child_id.as_str()
+            "{text}\n{}",
+            rust_i18n::t!(
+                super::strings::SUBAGENT_CHILD,
+                agent = child.agent.as_str(),
+                status = child.status.as_str(),
+                id = child.child_id.as_str()
+            )
         ),
         None => text,
     }
