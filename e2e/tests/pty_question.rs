@@ -364,7 +364,7 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
         "custom option shown: {prompt_screen:?}"
     );
 
-    pty.write("\t").unwrap();
+    pty.write("\x1b[F\r").unwrap();
     let editing = wait_for(&mut pty, "Your Answer");
     assert!(
         editing.contains("type your answer..."),
@@ -388,7 +388,7 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
     assert!(back_to_opts.contains("Canary"));
     assert_eq!(server.request_count(), 1);
 
-    pty.write("\t").unwrap();
+    pty.write("\x1b[F\r").unwrap();
     wait_for(&mut pty, "Your Answer");
     pty.write("custom staging rollout\r").unwrap();
 
@@ -777,9 +777,7 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
         "multi-select question visible",
     );
     assert!(
-        multi.contains("space/enter toggle")
-            && multi.contains("n note")
-            && multi.contains("tab other"),
+        multi.contains("space/enter toggle") && multi.contains("n note"),
         "multi-select action bar hints render: {multi:?}"
     );
 
@@ -828,7 +826,7 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
         "mouse click toggles third option without submitting: {two_selected:?}"
     );
 
-    pty.write("\t").unwrap();
+    pty.write("\x1b[B\r").unwrap();
     wait_for(&mut pty, "Your Answer");
     pty.write("Release notes\r").unwrap();
     let three_selected = wait_for(&mut pty, "Other: Release notes");
@@ -944,9 +942,22 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
         "multi-question tab bar renders: {q1:?}"
     );
 
+    pty.write("\t").unwrap();
+    wait_for(&mut pty, "Which checks to enable?");
+    pty.write("\x1b[Z").unwrap();
+    wait_for(&mut pty, "Which auth method?");
+    pty.write("\x1b[C").unwrap();
+
     pty.write("n").unwrap();
     wait_for(&mut pty, "Note (optional)");
-    pty.write("prefer PKCE\r").unwrap();
+    pty.write("\tprefer PKCE").unwrap();
+    let editing = wait_for_screen(
+        &mut pty,
+        |text| text.contains("Note (optional)") && text.contains("prefer PKCE"),
+        "Tab keeps the note editor active",
+    );
+    assert!(editing.contains("Which auth method?"));
+    pty.write("\r").unwrap();
     wait_for(&mut pty, "Note: prefer PKCE (n to edit)");
 
     pty.write("\r").unwrap();

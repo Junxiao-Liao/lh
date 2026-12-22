@@ -272,6 +272,20 @@ impl QuestionView {
         }
     }
 
+    pub fn focus_boundary(&mut self, last: bool) {
+        self.validation_message = None;
+        if self.is_in_review() {
+            self.review_selected = usize::from(last);
+        } else if let Some(entry) = self.current_entry_mut() {
+            entry.cursor = if last {
+                entry.row_count().saturating_sub(1)
+            } else {
+                0
+            };
+        }
+        self.scroll_to_selection = true;
+    }
+
     pub fn move_up(&mut self) {
         self.validation_message = None;
         if self.is_in_review() {
@@ -426,28 +440,6 @@ impl QuestionView {
         }
         self.focus = QuestionFocus::CustomAnswer;
         self.validation_message = None;
-    }
-
-    pub fn toggle_custom_answer(&mut self) {
-        if self.is_in_review() {
-            return;
-        }
-        let can_custom = self
-            .current_entry()
-            .is_some_and(|entry| entry.item.allow_freeform && entry.has_options());
-        if !can_custom {
-            if !self.hide_submit_tab() {
-                self.next_tab();
-            }
-            return;
-        }
-        match self.focus {
-            QuestionFocus::CustomAnswer => {
-                self.focus = QuestionFocus::Options;
-                self.validation_message = None;
-            }
-            QuestionFocus::Options | QuestionFocus::Note => self.enter_custom_answer(),
-        }
     }
 
     pub fn open_note(&mut self) {

@@ -9,11 +9,11 @@ use rust_i18n::t;
 use super::{
     strings::{
         ANSWER_PLACEHOLDER, ANSWER_TITLE, HINT_BACK, HINT_CANCEL, HINT_CHOOSE, HINT_CONFIRM,
-        HINT_DONE, HINT_EDIT_NOTE, HINT_NOTE, HINT_OPTIONS, HINT_OTHER, HINT_SCROLL, HINT_SUBMIT,
-        HINT_TABS, HINT_TOGGLE, NEXT_BUTTON, NOTE_DISPLAY, NOTE_PLACEHOLDER, NOTE_PREVIEW,
-        NOTE_TITLE, OPTIONS_TITLE, OTHER_FILLED, OTHER_LABEL, PANEL_TITLE, QUEUE_POSITION,
-        REVIEW_CANCEL, REVIEW_SUBMIT, REVIEW_SUFFIX, REVIEW_TITLE, REVIEW_UNANSWERED,
-        REVIEW_UNANSWERED_WARNING, SELECT_MULTIPLE, SELECTED_COUNT, SUBMIT_TAB, TITLE,
+        HINT_DONE, HINT_EDIT_NOTE, HINT_NOTE, HINT_SCROLL, HINT_SUBMIT, HINT_TABS, HINT_TOGGLE,
+        NEXT_BUTTON, NOTE_DISPLAY, NOTE_PLACEHOLDER, NOTE_PREVIEW, NOTE_TITLE, OPTIONS_TITLE,
+        OTHER_FILLED, OTHER_LABEL, PANEL_TITLE, QUEUE_POSITION, REVIEW_CANCEL, REVIEW_SUBMIT,
+        REVIEW_SUFFIX, REVIEW_TITLE, REVIEW_UNANSWERED, REVIEW_UNANSWERED_WARNING, SELECT_MULTIPLE,
+        SELECTED_COUNT, SUBMIT_TAB, TITLE,
     },
     view::{QuestionEntryState, QuestionFocus, QuestionView},
 };
@@ -72,7 +72,7 @@ pub fn action_hints(view: &QuestionView, scrollable: bool) -> Vec<(String, Strin
     let mut hints = Vec::new();
     if view.is_in_review() {
         hints.push(("↑↓".to_owned(), t!(HINT_CHOOSE).to_string()));
-        hints.push(("←→".to_owned(), t!(HINT_TABS).to_string()));
+        hints.push(("tab".to_owned(), t!(HINT_TABS).to_string()));
         hints.push(("enter".to_owned(), t!(HINT_CONFIRM).to_string()));
         hints.push(("esc".to_owned(), t!(HINT_CANCEL).to_string()));
         if scrollable {
@@ -88,7 +88,7 @@ pub fn action_hints(view: &QuestionView, scrollable: bool) -> Vec<(String, Strin
             hints.push(("enter".to_owned(), t!(HINT_DONE).to_string()));
             hints.push(("esc".to_owned(), t!(HINT_BACK).to_string()));
             if scrollable {
-                hints.push(("↑↓".to_owned(), t!(HINT_SCROLL).to_string()));
+                hints.push(("pgup/pgdn".to_owned(), t!(HINT_SCROLL).to_string()));
             }
         }
         QuestionFocus::CustomAnswer => {
@@ -99,13 +99,12 @@ pub fn action_hints(view: &QuestionView, scrollable: bool) -> Vec<(String, Strin
             };
             hints.push(("enter".to_owned(), enter_label));
             if entry.has_options() {
-                hints.push(("tab".to_owned(), t!(HINT_OPTIONS).to_string()));
                 hints.push(("esc".to_owned(), t!(HINT_BACK).to_string()));
             } else {
                 hints.push(("esc".to_owned(), t!(HINT_CANCEL).to_string()));
             }
             if scrollable {
-                hints.push(("↑↓".to_owned(), t!(HINT_SCROLL).to_string()));
+                hints.push(("pgup/pgdn".to_owned(), t!(HINT_SCROLL).to_string()));
             }
         }
         QuestionFocus::Options => {
@@ -129,13 +128,11 @@ pub fn action_hints(view: &QuestionView, scrollable: bool) -> Vec<(String, Strin
                 t!(HINT_NOTE).to_string()
             };
             hints.push(("n".to_owned(), note_label));
-            if entry.item.allow_freeform && entry.has_options() {
-                hints.push(("tab".to_owned(), t!(HINT_OTHER).to_string()));
-            }
             if !entry.item.allow_multiple {
                 hints.push(("enter".to_owned(), t!(HINT_CONFIRM).to_string()));
-            } else if !view.hide_submit_tab() {
-                hints.push(("←→".to_owned(), t!(HINT_TABS).to_string()));
+            }
+            if !view.hide_submit_tab() {
+                hints.push(("tab".to_owned(), t!(HINT_TABS).to_string()));
             }
             hints.push(("esc".to_owned(), t!(HINT_CANCEL).to_string()));
             if scrollable {

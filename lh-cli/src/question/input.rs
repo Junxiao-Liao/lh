@@ -60,15 +60,16 @@ pub fn handle_question_key(
             return QuestionInputOutcome::Pending;
         }
         match key {
-            Key::Up => view.scroll_up(1),
-            Key::Down => view.scroll_down(1),
+            Key::Up
+                if view
+                    .current_entry()
+                    .is_some_and(|entry| entry.has_options()) =>
+            {
+                view.close_note();
+                view.scroll_to_selection = true;
+            }
             Key::PageUp => view.scroll_up(6),
             Key::PageDown => view.scroll_down(6),
-            Key::Tab => match view.focus {
-                QuestionFocus::CustomAnswer => view.toggle_custom_answer(),
-                QuestionFocus::Note => view.close_note(),
-                QuestionFocus::Options => {}
-            },
             Key::Backspace => view.backspace(),
             Key::Char(ch) => view.insert_text(&ch.to_string()),
             Key::Enter => return view.confirm(),
@@ -83,9 +84,12 @@ pub fn handle_question_key(
 
     if view.is_in_review() {
         match key {
-            Key::Left | Key::BackTab => view.prev_tab(),
+            Key::Tab => view.next_tab(),
+            Key::BackTab => view.prev_tab(),
             Key::Up => view.move_up(),
             Key::Down => view.move_down(),
+            Key::Home => view.focus_boundary(false),
+            Key::End => view.focus_boundary(true),
             Key::PageUp => view.scroll_up(6),
             Key::PageDown => view.scroll_down(6),
             Key::Enter => return view.confirm(),
@@ -97,14 +101,14 @@ pub fn handle_question_key(
 
     let has_tabs = !view.hide_submit_tab();
     match key {
-        Key::Left if has_tabs => view.prev_tab(),
-        Key::Right if has_tabs => view.next_tab(),
+        Key::Tab if has_tabs => view.next_tab(),
         Key::BackTab if has_tabs => view.prev_tab(),
-        Key::Up | Key::Left => view.move_up(),
-        Key::Down | Key::Right => view.move_down(),
+        Key::Up => view.move_up(),
+        Key::Down => view.move_down(),
+        Key::Home => view.focus_boundary(false),
+        Key::End => view.focus_boundary(true),
         Key::PageUp => view.scroll_up(6),
         Key::PageDown => view.scroll_down(6),
-        Key::Tab => view.toggle_custom_answer(),
         Key::Char('n') | Key::Char('N') => view.open_note(),
         Key::Char(' ') => view.toggle_current_choice(),
         Key::Enter => return view.confirm(),
