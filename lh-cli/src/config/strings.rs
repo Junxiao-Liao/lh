@@ -71,7 +71,6 @@ pub(super) const TITLE_EXTENSIONS: &str = "config.title_extensions";
 pub(super) const PROMPT_CONFIRM_REVOKE: &str = "config.prompt_confirm_revoke";
 pub(super) const PROMPT_FILTER: &str = "config.prompt_filter";
 pub(super) const PROMPT_VALUE: &str = "config.prompt_value";
-pub(super) const PROMPT_KEY: &str = "config.prompt_key";
 pub(super) const ACTION_ADD: &str = "config.action_add";
 pub(super) const ACTION_BACK: &str = "config.action_back";
 pub(super) const ACTION_CANCEL: &str = "config.action_cancel";

@@ -169,3 +169,5 @@ Options:
 "cli.exec.missing_credential" = "no credential is configured for provider %{provider}"
 "cli.exec.session_not_found" = "session %{id} does not exist"
 "cli.exec.child_session_rejected" = "child session %{id} cannot be targeted directly; specify a parent session"
+"cli.acp.system_prompt_text" = "systemPrompt requires text blocks"
+"cli.acp.system_prompt_mode" = "only systemPrompt mode append is supported"

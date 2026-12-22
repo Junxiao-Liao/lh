@@ -10,6 +10,8 @@
 "approval.reviewer_broken" = "the approval reviewer model failed after retries; the action was not run"
 "approval.invalid_reviewer_model" = "invalid reviewer model %{value}: expected provider/model"
 "approval.invalid_reviewer_effort" = "invalid reviewer effort %{value}: expected a number from 0 to 1"
+"approval.reviewer_no_verdict" = "the reviewer returned no verdict"
+"approval.reviewer_bad_verdict" = "the reviewer returned an unrecognized verdict: %{first}"
 "approval.operation.list_grants" = "list session grants"
 "approval.operation.record_grant" = "record %{kind} grant"
 "approval.operation.revoke_grant" = "revoke grant %{id}"

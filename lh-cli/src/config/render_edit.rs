@@ -111,6 +111,7 @@ pub(super) fn build_edit_window(
             &tr(super::strings::TITLE_ADD_MODEL_PROTOCOL),
             &t!(super::strings::NEW_MODEL_PROTOCOL_PROMPT),
             &tr(super::strings::LABEL_MODEL_REF),
+            &tr(super::strings::PROMPT_MODEL_REF),
             editor,
             width,
             theme,
@@ -131,6 +132,7 @@ pub(super) fn build_edit_window(
             label,
             key,
             &tr(super::strings::LABEL_VALUE),
+            &tr(super::strings::PROMPT_VALUE),
             editor,
             width,
             theme,
@@ -159,6 +161,7 @@ fn edit_input_window(
     title: &str,
     prompt: &str,
     input_label: &str,
+    placeholder: &str,
     editor: &Editor,
     width: usize,
     theme: &Theme,
@@ -174,6 +177,7 @@ fn edit_input_window(
     let input_line = content.len();
     content.push(render_edit_field(
         input_label,
+        placeholder,
         editor,
         true,
         content_width,
@@ -214,13 +218,16 @@ fn choice_window(
     theme: &Theme,
 ) -> (LineWindow, Option<ModelListViewport>) {
     let content_width = width.saturating_sub(4).max(1);
+    let filter_label = tr(super::strings::LABEL_FILTER);
+    let filter_prefix_cols = 2 + filter_label.len() + 2;
     let mut content = vec![
         Line::from(Span::styled(
             key.to_owned(),
             Style::default().fg(theme.text_faint),
         )),
         render_edit_field(
-            &tr(super::strings::LABEL_FILTER),
+            &filter_label,
+            &tr(super::strings::PROMPT_FILTER),
             filter_editor,
             true,
             content_width,
@@ -295,7 +302,7 @@ fn choice_window(
         .collect();
     let cursor = ViewportCursor {
         line: 1 + input_content_line,
-        prefix_cols: 2 + "filter".len() + 2,
+        prefix_cols: filter_prefix_cols,
         input_width: content_width,
     };
     (
@@ -342,6 +349,7 @@ fn confirm_window(
 
 fn render_edit_field(
     label: &str,
+    placeholder: &str,
     editor: &Editor,
     focused: bool,
     width: usize,
@@ -368,16 +376,9 @@ fn render_edit_field(
                     .add_modifier(Modifier::REVERSED),
             ));
         }
-        let placeholder = match label {
-            "filter" => tr(super::strings::PROMPT_FILTER),
-            "key" => tr(super::strings::PROMPT_KEY),
-            "value" => tr(super::strings::PROMPT_VALUE),
-            "model" => tr(super::strings::PROMPT_MODEL_REF),
-            _ => String::new(),
-        };
         if !placeholder.is_empty() {
             spans.push(Span::styled(
-                placeholder,
+                placeholder.to_owned(),
                 Style::default().fg(theme.text_faint),
             ));
         }
