@@ -134,11 +134,14 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
     if !has_providers {
         lines.push(Line::default());
         let callout_y = lines.len();
+        let no_provider_title =
+            rust_i18n::t!(crate::strings::WELCOME_NO_PROVIDER_TITLE).to_string();
+        let no_provider_body = rust_i18n::t!(crate::strings::WELCOME_NO_PROVIDER_BODY).to_string();
         let callout_lines = render_callout(
             &Callout {
                 tone: CalloutTone::Warning,
-                title: Some("No provider configured"),
-                body: "Run /connect to configure a provider, or `lh install official` to install official extensions.",
+                title: Some(no_provider_title.as_str()),
+                body: no_provider_body.as_str(),
             },
             width,
             theme,
@@ -157,11 +160,13 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
     } else if !has_model {
         lines.push(Line::default());
         let callout_y = lines.len();
+        let no_model_title = rust_i18n::t!(crate::strings::WELCOME_NO_MODEL_TITLE).to_string();
+        let no_model_body = rust_i18n::t!(crate::strings::WELCOME_NO_MODEL_BODY).to_string();
         let callout_lines = render_callout(
             &Callout {
                 tone: CalloutTone::Info,
-                title: Some("No model selected"),
-                body: "Run /connect to sign in or /model to choose a model.",
+                title: Some(no_model_title.as_str()),
+                body: no_model_body.as_str(),
             },
             width,
             theme,

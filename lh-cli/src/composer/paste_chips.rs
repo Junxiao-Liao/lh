@@ -21,13 +21,19 @@ impl PasteChips {
         self.next_id += 1;
         let line_count = text.lines().count();
         let token = if line_count > 1 {
-            format!("[Pasted #{} · {} lines]", self.next_id, line_count)
-        } else {
-            format!(
-                "[Pasted #{} · {} chars]",
-                self.next_id,
-                text.chars().count()
+            rust_i18n::t!(
+                crate::strings::PASTED_LINES,
+                id = self.next_id.to_string(),
+                count = line_count.to_string()
             )
+            .to_string()
+        } else {
+            rust_i18n::t!(
+                crate::strings::PASTED_CHARS,
+                id = self.next_id.to_string(),
+                count = text.chars().count().to_string()
+            )
+            .to_string()
         };
         self.entries.push((token.clone(), text.to_owned()));
         token
