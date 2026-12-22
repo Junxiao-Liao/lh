@@ -328,7 +328,7 @@ pub fn spawn_load_context(handles: &Handles, session: String) {
                 (report, totals)
             }
             None => (
-                Err("no active session yet; send a message first".to_owned()),
+                Err(rust_i18n::t!("app.no_active_session_yet_send").to_string()),
                 None,
             ),
         };
@@ -355,7 +355,7 @@ pub fn spawn_request_compaction(handles: &Handles, session: String, instructions
                     .await
                     .map_err(|error| error.to_string())
             }
-            None => Err("no active session yet".to_owned()),
+            None => Err(rust_i18n::t!("app.no_active_session_yet").to_string()),
         };
         let _ = tx.send(EngineMessage::CompactionRequested { session, result });
     });
@@ -380,7 +380,7 @@ pub fn spawn_load_task_output(handles: &Handles, session: String, task_id: lh_co
                     output: query.output,
                 })
                 .map_err(|error| error.to_string()),
-            None => Err("no active session".to_owned()),
+            None => Err(rust_i18n::t!("app.no_active_session").to_string()),
         };
         let _ = tx.send(EngineMessage::TaskOutputLoaded { session, output });
     });

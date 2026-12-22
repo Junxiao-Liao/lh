@@ -10,10 +10,10 @@ use super::{
     strings::{
         ANSWER_PLACEHOLDER, ANSWER_TITLE, HINT_BACK, HINT_CANCEL, HINT_CHOOSE, HINT_CONFIRM,
         HINT_DONE, HINT_EDIT_NOTE, HINT_NOTE, HINT_OPTIONS, HINT_OTHER, HINT_SCROLL, HINT_SUBMIT,
-        HINT_TABS, HINT_TOGGLE, NEXT_BUTTON, NOTE_PLACEHOLDER, NOTE_PREVIEW, NOTE_TITLE,
-        OPTIONS_TITLE, OTHER_FILLED, OTHER_LABEL, PANEL_TITLE, REVIEW_CANCEL, REVIEW_SUBMIT,
-        REVIEW_TITLE, REVIEW_UNANSWERED, REVIEW_UNANSWERED_WARNING, SELECT_MULTIPLE,
-        SELECTED_COUNT, SUBMIT_TAB, TITLE,
+        HINT_TABS, HINT_TOGGLE, NEXT_BUTTON, NOTE_DISPLAY, NOTE_PLACEHOLDER, NOTE_PREVIEW,
+        NOTE_TITLE, OPTIONS_TITLE, OTHER_FILLED, OTHER_LABEL, PANEL_TITLE, QUEUE_POSITION,
+        REVIEW_CANCEL, REVIEW_SUBMIT, REVIEW_SUFFIX, REVIEW_TITLE, REVIEW_UNANSWERED,
+        REVIEW_UNANSWERED_WARNING, SELECT_MULTIPLE, SELECTED_COUNT, SUBMIT_TAB, TITLE,
     },
     view::{QuestionEntryState, QuestionFocus, QuestionView},
 };
@@ -344,13 +344,13 @@ fn build_title_left(
     }
     if pending_count > 0 {
         title_left.push(Span::styled(
-            format!(" · queue 1 of {}", pending_count + 1),
+            t!(QUEUE_POSITION, total = (pending_count + 1).to_string()).to_string(),
             Style::default().fg(theme.text_muted),
         ));
     }
     if in_grace && !view.is_editing_text() && (view.hide_submit_tab() || view.is_in_review()) {
         title_left.push(Span::styled(
-            " · review…",
+            t!(REVIEW_SUFFIX).to_string(),
             Style::default().fg(theme.text_faint),
         ));
     }
@@ -552,7 +552,10 @@ fn render_review_body(view: &QuestionView, width: usize, theme: &Theme) -> Vec<L
             }
         }
         if let Some(note) = entry.trimmed_note() {
-            for segment in wrap_line(&format!("Note: {note}"), inner.saturating_sub(4).max(1)) {
+            for segment in wrap_line(
+                t!(NOTE_DISPLAY, note = note.as_str()).as_ref(),
+                inner.saturating_sub(4).max(1),
+            ) {
                 summary_lines.push(Line::from(Span::styled(
                     format!("    {segment}"),
                     Style::default().fg(theme.accent_secondary),

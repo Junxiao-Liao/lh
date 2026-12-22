@@ -135,7 +135,9 @@ pub(super) fn execute_command_with_typed(
             let active_model = state
                 .active_session()
                 .map(|session| session.model.clone())
-                .filter(|model| model != "no model" && !model.is_empty());
+                .filter(|model| {
+                    model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty()
+                });
             let provider_names: Vec<String> =
                 state.providers.iter().map(|p| p.id.clone()).collect();
             let target = ModelPickerTarget::SessionModel {
@@ -166,7 +168,9 @@ pub(super) fn execute_command_with_typed(
                 let active_model = state
                     .active_session()
                     .map(|session| session.model.clone())
-                    .filter(|model| model != "no model" && !model.is_empty());
+                    .filter(|model| {
+                        model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty()
+                    });
                 let provider_names: Vec<String> =
                     state.providers.iter().map(|p| p.id.clone()).collect();
                 let target = ModelPickerTarget::SessionModel {
@@ -235,7 +239,7 @@ pub(super) fn execute_command_with_typed(
                 Some(text) => {
                     let lines = text.lines().count().max(1);
                     state.set_toast(
-                        format!("copied last reply ({lines} lines)"),
+                        t!("app.copied_reply", lines = lines).to_string(),
                         ToastKind::Success,
                     );
                     vec![Effect::Copy { text }]
@@ -276,7 +280,15 @@ pub(super) fn execute_command_with_typed(
                 Vec::new()
             }
             crate::deep_research::DirectDeepResearchArgs::MissingResumeId => {
-                state.set_toast("usage: /deep-research resume <run-id>", ToastKind::Warning);
+                state.set_toast(
+                    t!(
+                        "command.usage",
+                        name = "deep-research",
+                        args = "resume <run-id>"
+                    )
+                    .to_string(),
+                    ToastKind::Warning,
+                );
                 Vec::new()
             }
             crate::deep_research::DirectDeepResearchArgs::Resume(raw_id) => {
@@ -420,7 +432,7 @@ fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
     let active_model = state
         .active_session()
         .map(|session| session.model.clone())
-        .filter(|model| model != "no model" && !model.is_empty());
+        .filter(|model| model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty());
     let inherited_summary = active_model.as_ref().map(|m| {
         format!(
             "{} · {}",

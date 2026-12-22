@@ -8,19 +8,13 @@ use rust_i18n::t;
 use super::strings;
 use crate::{
     theme::Theme,
-    ui::{KeyHint, PanelTone, box_lines, glyphs::SKIP, truncate_ellipsis},
+    ui::{PanelTone, box_lines, glyphs::SKIP, truncate_ellipsis},
 };
 
-pub fn action_hints() -> Vec<KeyHint<'static>> {
+pub fn action_hints() -> Vec<(String, String)> {
     vec![
-        KeyHint {
-            key: "↑↓",
-            label: "scroll",
-        },
-        KeyHint {
-            key: "esc",
-            label: "close",
-        },
+        ("↑↓".to_owned(), t!("context.hint_scroll").to_string()),
+        ("esc".to_owned(), t!("context.hint_close").to_string()),
     ]
 }
 
@@ -41,15 +35,24 @@ pub fn render_with_totals(
         .iter()
         .map(|section| section_label(section.kind))
         .collect();
-    let usage_labels = ["requests", "input", "output", "cache hit"];
+    let usage_labels = [
+        t!("context.usage_requests"),
+        t!("context.usage_input"),
+        t!("context.usage_output"),
+        t!("context.usage_cache"),
+    ];
     let label_width = section_labels
         .iter()
         .map(|label| label.len())
         .chain(usage_labels.iter().map(|label| label.len()))
         .chain(
-            ["baseline", "estimated", "window"]
-                .iter()
-                .map(|label| label.len()),
+            [
+                t!("context.label_baseline"),
+                t!("context.label_estimated"),
+                t!("context.label_window"),
+            ]
+            .iter()
+            .map(|label| label.len()),
         )
         .max()
         .unwrap_or(14)
@@ -64,7 +67,11 @@ pub fn render_with_totals(
     let mut absent = Vec::new();
     for (section, label) in report.sections.iter().zip(section_labels.iter()) {
         if section.present {
-            let value = format!("~{} tok", format_tokens(section.estimated_tokens));
+            let value = t!(
+                "context.tokens_compact",
+                tokens = format_tokens(section.estimated_tokens)
+            )
+            .to_string();
             breakdown.push(measure_row(
                 label,
                 &value,

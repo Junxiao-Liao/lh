@@ -6,7 +6,9 @@ use crate::cli_ui;
 
 use super::{
     strings::{
-        CHECK_AVAILABLE, CHECK_UP_TO_DATE, UNINSTALLED, UNINSTALLED_PURGED, UP_TO_DATE, UPDATED,
+        CHECK_AVAILABLE, CHECK_UP_TO_DATE, DATA_NOT_PRESENT, UNINSTALL_DATA_KEPT,
+        UNINSTALL_PATH_HINT, UNINSTALL_REMOVE_BINARY, UNINSTALL_REMOVE_DATA_HINT, UNINSTALLED,
+        UNINSTALLED_PURGED, UP_TO_DATE, UPDATED,
     },
     types::{ReleaseVariant, UninstallOutcome, UpdateError, UpdateOutcome},
 };
@@ -371,15 +373,24 @@ pub fn format_uninstall_plan(
             user_data_dir.display(),
             cli_ui::format_bytes(bytes)
         ),
-        None => format!("{} (not present)", user_data_dir.display()),
+        None => t!(DATA_NOT_PRESENT, path = user_data_dir.display().to_string()).to_string(),
     };
     let bar = cli_ui::format_tone("36", "│ ", styled);
     let lines = [
         heading,
-        format!("  remove binary   {}", binary_path.display()),
+        format!(
+            "  {}",
+            t!(
+                UNINSTALL_REMOVE_BINARY,
+                path = binary_path.display().to_string()
+            )
+        ),
         String::new(),
-        format!("  {bar}User data ({data_status}) and project .agents/ directories are kept."),
-        format!("  {bar}Pass --remove-data to also delete config and sessions."),
+        format!(
+            "  {bar}{}",
+            t!(UNINSTALL_DATA_KEPT, status = data_status.as_str())
+        ),
+        format!("  {bar}{}", t!(UNINSTALL_REMOVE_DATA_HINT)),
     ];
     lines.join("\n")
 }
@@ -402,10 +413,7 @@ pub fn format_uninstall_outcome(outcome: &UninstallOutcome, styled: bool) -> Str
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
     {
-        let reminder = format!(
-            "If you added {} to PATH in your shell profile, you can remove the \"# >>> lh path >>>\" block.",
-            bin_dir.display()
-        );
+        let reminder = t!(UNINSTALL_PATH_HINT, path = bin_dir.display().to_string()).to_string();
         out.push('\n');
         out.push_str(&cli_ui::format_note(&reminder, styled));
     }

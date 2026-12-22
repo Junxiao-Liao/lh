@@ -1,3 +1,4 @@
+use super::{i18n::tr_replace, strings::FORM_REQUIRED_ERROR};
 use crate::{composer::Editor, terminal::Key};
 
 use super::form_spec::{
@@ -269,7 +270,7 @@ impl FormDialog {
             if missing {
                 self.errors.push(FormFieldError {
                     field_id: field.id.clone(),
-                    message: format!("{} is required", field.label),
+                    message: tr_replace(FORM_REQUIRED_ERROR, &[("%{label}", &field.label)]),
                 });
             }
         }

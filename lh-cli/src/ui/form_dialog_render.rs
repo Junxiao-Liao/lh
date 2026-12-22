@@ -10,6 +10,8 @@ use super::{
     FormControl, FormDialog, FormFieldState, FormFocus, HitMap, HitTarget, PanelSpec, PanelTone,
     glyphs::{CHECK_DONE, CHECK_TODO, EMPTY_GUTTER, FOCUS_GUTTER},
     render_input_line, render_panel, render_segmented_with_hits,
+    strings::{CHARS_COUNT, FORM_DEFAULT, FORM_FIX_TO_CONTINUE, FORM_OPTIONAL},
+    tr, tr_replace,
 };
 use crate::{theme::Theme, transcript::display_width};
 
@@ -48,11 +50,19 @@ pub fn render_form_dialog(
     hit_map.push_selection_region(inner);
 
     let width = inner.width as usize;
+    let optional_marker = tr(FORM_OPTIONAL);
     let label_width = form
         .spec()
         .fields
         .iter()
-        .map(|field| display_width(&field.label) + if field.required { 2 } else { 11 })
+        .map(|field| {
+            display_width(&field.label)
+                + if field.required {
+                    2
+                } else {
+                    display_width(&optional_marker)
+                }
+        })
         .max()
         .unwrap_or(12)
         .min(28);
@@ -91,7 +101,11 @@ pub fn render_form_dialog(
             },
         ));
         let mut column = display_width(gutter);
-        let requirement = if field.required { " *" } else { " (optional)" };
+        let requirement = if field.required {
+            " *"
+        } else {
+            optional_marker.as_str()
+        };
         let label = format!("{}{}", field.label, requirement);
         let visible_label = if display_width(&label) > label_width {
             let mut clipped = label
@@ -135,7 +149,7 @@ pub fn render_form_dialog(
                     .placeholder
                     .as_deref()
                     .or(field.default.as_deref())
-                    .map(|value| format!("default: {value}"));
+                    .map(|value| tr_replace(FORM_DEFAULT, &[("%{value}", value)]));
                 let remaining = width.saturating_sub(control_start + 1).max(8);
                 if focused {
                     let input = render_input_line(
@@ -162,9 +176,12 @@ pub fn render_form_dialog(
                     } else if *masked {
                         (
                             format!(
-                                "{}  ({} chars)",
+                                "{}  {}",
                                 "•".repeat(text.chars().count()),
-                                text.chars().count()
+                                tr_replace(
+                                    CHARS_COUNT,
+                                    &[("%{count}", text.chars().count().to_string().as_str())],
+                                )
                             ),
                             Style::default().fg(theme.text),
                         )
@@ -243,7 +260,7 @@ pub fn render_form_dialog(
             rows.push(Line::from(vec![
                 Span::raw(" ".repeat(control_start)),
                 Span::styled(
-                    format!("{} — fix this field to continue", error.message),
+                    tr_replace(FORM_FIX_TO_CONTINUE, &[("%{error}", &error.message)]),
                     Style::default().fg(theme.error),
                 ),
             ]));

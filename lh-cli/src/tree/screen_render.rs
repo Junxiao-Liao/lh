@@ -166,11 +166,14 @@ pub fn draw_tree_screen(
     }
 
     let unavailable_reason = state.selected_node().and_then(|node| match &node.rewind {
-        RewindAction::Unavailable(reason) => Some(*reason),
+        RewindAction::Unavailable(reason) => Some(tr(reason)),
         _ => None,
     });
     if let Some(reason) = unavailable_reason {
-        let message = tr_replace(strings::UNAVAILABLE_BANNER, &[("{reason}", reason)]);
+        let message = tr_replace(
+            strings::UNAVAILABLE_BANNER,
+            &[("{reason}", reason.as_str())],
+        );
         frame.render_widget(
             Paragraph::new(Line::from(vec![
                 Span::styled(glyphs::WARN, Style::default().fg(theme.warning)),

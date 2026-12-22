@@ -140,17 +140,25 @@ fn breadcrumbs(surface: &ConfigSurface, is_split: bool) -> Vec<String> {
     };
     match &surface.route {
         ConfigRoute::Hub if is_split => {
-            vec!["lh".to_owned(), "config".to_owned(), active_page.title()]
+            vec![
+                "lh".to_owned(),
+                tr(super::strings::BREADCRUMB_CONFIG),
+                active_page.title(),
+            ]
         }
-        ConfigRoute::Hub => vec!["lh".to_owned(), "config".to_owned()],
+        ConfigRoute::Hub => vec!["lh".to_owned(), tr(super::strings::BREADCRUMB_CONFIG)],
         ConfigRoute::Page(page) => match slot_label {
             Some(slot) => vec![
                 "lh".to_owned(),
-                "config".to_owned(),
+                tr(super::strings::BREADCRUMB_CONFIG),
                 page.title(),
-                slot.to_owned(),
+                slot,
             ],
-            None => vec!["lh".to_owned(), "config".to_owned(), page.title()],
+            None => vec![
+                "lh".to_owned(),
+                tr(super::strings::BREADCRUMB_CONFIG),
+                page.title(),
+            ],
         },
     }
 }

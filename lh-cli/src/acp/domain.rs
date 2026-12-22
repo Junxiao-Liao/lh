@@ -81,7 +81,7 @@ pub enum ConfigOptionCategoryIr {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfigOptionIr {
     pub id: &'static str,
-    pub name: &'static str,
+    pub name: String,
     pub category: ConfigOptionCategoryIr,
     pub current_value: String,
     pub options: ConfigChoicesIr,

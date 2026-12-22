@@ -191,7 +191,7 @@ fn parse_exec(
             "--json" => {
                 if saw_jsonl {
                     return Err(CliParseError::ConflictingOptions(
-                        "--json and --jsonl cannot be used together".to_owned(),
+                        rust_i18n::t!("cli.conflict_json_modes").to_string(),
                     ));
                 }
                 saw_json = true;
@@ -201,7 +201,7 @@ fn parse_exec(
             "--jsonl" => {
                 if saw_json {
                     return Err(CliParseError::ConflictingOptions(
-                        "--json and --jsonl cannot be used together".to_owned(),
+                        rust_i18n::t!("cli.conflict_json_modes").to_string(),
                     ));
                 }
                 saw_jsonl = true;
@@ -481,20 +481,32 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
             Some("inspect") => Ok(CliCommand::Help(HelpTopic::ExtInspect)),
             Some(other) => Err(CliParseError::UnknownExtSubcommand(other.to_owned())),
         },
-        "new" => match parse_scoped_single_arg(&args[1..], HelpTopic::ExtNew, "ext new <name>")? {
+        "new" => match parse_scoped_single_arg(
+            &args[1..],
+            HelpTopic::ExtNew,
+            rust_i18n::t!("cli.usage_ext_new").as_ref(),
+        )? {
             ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
             ScopedArg::Value { value, scope } => Ok(CliCommand::ExtNew { name: value, scope }),
         },
         "copy" => parse_ext_copy(&args[1..]),
         "sync" => parse_ext_sync(&args[1..]),
         "diff" => {
-            match parse_scoped_single_arg(&args[1..], HelpTopic::ExtDiff, "ext diff <name>")? {
+            match parse_scoped_single_arg(
+                &args[1..],
+                HelpTopic::ExtDiff,
+                rust_i18n::t!("cli.usage_ext_diff").as_ref(),
+            )? {
                 ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
                 ScopedArg::Value { value, scope } => Ok(CliCommand::ExtDiff { name: value, scope }),
             }
         }
         "revert" => {
-            match parse_scoped_single_arg(&args[1..], HelpTopic::ExtRevert, "ext revert <name>")? {
+            match parse_scoped_single_arg(
+                &args[1..],
+                HelpTopic::ExtRevert,
+                rust_i18n::t!("cli.usage_ext_revert").as_ref(),
+            )? {
                 ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
                 ScopedArg::Value { value, scope } => {
                     Ok(CliCommand::ExtRevert { name: value, scope })
@@ -505,7 +517,7 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
             match parse_scoped_single_arg(
                 &args[1..],
                 HelpTopic::ExtVerify,
-                "ext verify <name|path>",
+                rust_i18n::t!("cli.usage_ext_verify").as_ref(),
             )? {
                 ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
                 ScopedArg::Value { value, scope } => Ok(CliCommand::ExtVerify {
@@ -515,8 +527,11 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
             }
         }
         "inspect" => {
-            match parse_scoped_single_arg(&args[1..], HelpTopic::ExtInspect, "ext inspect <name>")?
-            {
+            match parse_scoped_single_arg(
+                &args[1..],
+                HelpTopic::ExtInspect,
+                rust_i18n::t!("cli.usage_ext_inspect").as_ref(),
+            )? {
                 ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
                 ScopedArg::Value { value, scope } => {
                     Ok(CliCommand::ExtInspect { name: value, scope })
@@ -561,7 +576,9 @@ fn parse_ext_copy(args: &[String]) -> Result<CliCommand, CliParseError> {
         }
     }
     let Some(name) = name else {
-        return Err(CliParseError::MissingValue("ext copy <name>".to_owned()));
+        return Err(CliParseError::MissingValue(
+            rust_i18n::t!("cli.usage_ext_copy").to_string(),
+        ));
     };
     Ok(CliCommand::ExtCopy {
         name,
@@ -596,7 +613,7 @@ fn parse_ext_sync(args: &[String]) -> Result<CliCommand, CliParseError> {
     }
     if official && (has_local_flag || name.is_some()) {
         return Err(CliParseError::ConflictingOptions(
-            "--official cannot be combined with --local or an extension name".to_owned(),
+            rust_i18n::t!("cli.conflict_official_scope").to_string(),
         ));
     }
     Ok(CliCommand::ExtSync {

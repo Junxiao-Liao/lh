@@ -59,9 +59,12 @@ pub fn v1_auth_methods(
         return Vec::new();
     }
     vec![v1::schema::AuthMethod::Terminal(
-        v1::schema::AuthMethodTerminal::new(AUTH_METHOD_TERMINAL_LOGIN, "Sign in with lh")
-            .description("Launch `lh acp --login` to sign in to a model provider")
-            .args(vec!["--login".to_owned()]),
+        v1::schema::AuthMethodTerminal::new(
+            AUTH_METHOD_TERMINAL_LOGIN,
+            rust_i18n::t!(super::strings::AUTH_SIGN_IN).as_ref(),
+        )
+        .description(rust_i18n::t!(super::strings::AUTH_SIGN_IN_DESCRIPTION).as_ref())
+        .args(vec!["--login".to_owned()]),
     )]
 }
 
@@ -76,9 +79,12 @@ pub fn v2_auth_methods(
         return Vec::new();
     }
     vec![v2::schema::AuthMethod::Terminal(
-        v2::schema::AuthMethodTerminal::new(AUTH_METHOD_TERMINAL_LOGIN, "Sign in with lh")
-            .description("Launch `lh acp --login` to sign in to a model provider")
-            .args(vec!["--login".to_owned()]),
+        v2::schema::AuthMethodTerminal::new(
+            AUTH_METHOD_TERMINAL_LOGIN,
+            rust_i18n::t!(super::strings::AUTH_SIGN_IN).as_ref(),
+        )
+        .description(rust_i18n::t!(super::strings::AUTH_SIGN_IN_DESCRIPTION).as_ref())
+        .args(vec!["--login".to_owned()]),
     )]
 }
 

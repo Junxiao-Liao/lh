@@ -3,7 +3,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::types::UpdateError;
+use rust_i18n::t;
+
+use super::{
+    strings::{ERR_BINARY_MISSING, ERR_NO_PARENT, ERR_REMOVE_DATA_FAILED},
+    types::UpdateError,
+};
 
 pub fn resolve_target_executable() -> Result<PathBuf, UpdateError> {
     if let Some(override_path) = std::env::var_os("LH_UPDATE_TARGET_BIN")
@@ -16,10 +21,7 @@ pub fn resolve_target_executable() -> Result<PathBuf, UpdateError> {
 
 pub fn replace_executable_from_staged(target: &Path, staged: &Path) -> Result<(), UpdateError> {
     let parent = target.parent().ok_or_else(|| {
-        UpdateError::Replace(format!(
-            "cannot determine parent directory for {}",
-            target.display()
-        ))
+        UpdateError::Replace(t!(ERR_NO_PARENT, path = target.display().to_string()).to_string())
     })?;
     fs::create_dir_all(parent).map_err(|error| UpdateError::Replace(error.to_string()))?;
     if let Err(error) = set_executable_permissions(staged) {
@@ -37,10 +39,9 @@ pub fn replace_executable_from_staged(target: &Path, staged: &Path) -> Result<()
 
 pub fn remove_executable(target: &Path) -> Result<(), UpdateError> {
     if !target.exists() {
-        return Err(UpdateError::Uninstall(format!(
-            "binary does not exist at {}",
-            target.display()
-        )));
+        return Err(UpdateError::Uninstall(
+            t!(ERR_BINARY_MISSING, path = target.display().to_string()).to_string(),
+        ));
     }
     if is_current_executable(target) {
         return self_replace::self_delete()
@@ -64,10 +65,14 @@ pub fn remove_user_data_directory(directory: &Path) -> Result<bool, UpdateError>
         return Ok(false);
     }
     fs::remove_dir_all(directory).map_err(|error| {
-        UpdateError::Uninstall(format!(
-            "failed to remove user data directory {}: {error}",
-            directory.display()
-        ))
+        UpdateError::Uninstall(
+            t!(
+                ERR_REMOVE_DATA_FAILED,
+                path = directory.display().to_string(),
+                error = error.to_string()
+            )
+            .to_string(),
+        )
     })?;
     Ok(true)
 }
@@ -131,10 +136,7 @@ fn swap_into_place(staged: &Path, target: &Path) -> Result<(), UpdateError> {
 #[cfg(windows)]
 fn swap_into_place(staged: &Path, target: &Path) -> Result<(), UpdateError> {
     let parent = target.parent().ok_or_else(|| {
-        UpdateError::Replace(format!(
-            "cannot determine parent directory for {}",
-            target.display()
-        ))
+        UpdateError::Replace(t!(ERR_NO_PARENT, path = target.display().to_string()).to_string())
     })?;
     let backup = parent.join(format!(".lh.old.{}", std::process::id()));
     let _ = fs::remove_file(&backup);

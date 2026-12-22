@@ -124,7 +124,7 @@ impl Handles {
         let model = self
             .default_model
             .clone()
-            .ok_or_else(|| "no model configured; use /login then /model".to_owned())?;
+            .ok_or_else(|| rust_i18n::t!("app.no_model_configured").to_string())?;
         let capabilities = self.capabilities(&session_id, &model)?;
         Ok(PendingSessionOpen {
             workspace_root: self.workspace_root().to_path_buf(),
@@ -206,8 +206,8 @@ impl Handles {
         id: &SessionId,
         model: &str,
     ) -> Result<lh_core::SessionCapabilities, String> {
-        let reference =
-            ModelReference::parse(model).ok_or_else(|| format!("invalid model {model}"))?;
+        let reference = ModelReference::parse(model)
+            .ok_or_else(|| rust_i18n::t!("app.invalid_model", model = model).to_string())?;
         let factory = self.runtime.provider_factory();
         let resolved = factory
             .resolve(&reference)
@@ -338,7 +338,7 @@ pub async fn initialize(
     let session_id = format!("s-{}", now_ms().0);
     let model_label = default_model
         .clone()
-        .unwrap_or_else(|| "no model".to_owned());
+        .unwrap_or_else(|| rust_i18n::t!("app.no_model").to_string());
     let mut sessions = HashMap::new();
     let mut initial_session = SessionState::new(&session_id, &model_label);
     initial_session.ctx_window = initial_ctx_window;
@@ -347,10 +347,11 @@ pub async fn initialize(
     let skipped_toast = official_sync
         .filter(|report| !report.skipped_modified.is_empty())
         .map(|report| {
-            format!(
-                "skipped updating modified official extensions: {} (move edits to extensions-overrides/)",
-                report.skipped_modified.join(", ")
+            rust_i18n::t!(
+                "app.official_extensions_skipped",
+                names = report.skipped_modified.join(", ")
             )
+            .to_string()
         });
     let toast = theme_diagnostic
         .or(skipped_toast)

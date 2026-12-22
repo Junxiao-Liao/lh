@@ -591,7 +591,11 @@ fn apply_model_effort_commit(
     let mut effects = Vec::new();
     match commit {
         ModelEffortCommit::Inherit { slot } => {
-            let msg = format!("{} now inherits parent model & effort", slot.label());
+            let msg = rust_i18n::t!(
+                crate::models::strings::INHERIT_RESTORED,
+                slot = slot.label()
+            )
+            .to_string();
             state.set_toast(msg.clone(), ToastKind::Success);
             effects.push(Effect::ResetSettingMany {
                 keys: vec![slot.model_key().to_owned(), slot.effort_key().to_owned()],
@@ -611,11 +615,14 @@ fn apply_model_effort_commit(
             effort_label,
         } => {
             let effort_val = format_effort(effort);
-            let msg = format!(
-                "{}: {model} ({effort_label}) [{}]",
-                slot.label(),
-                scope.as_str()
-            );
+            let msg = rust_i18n::t!(
+                crate::models::strings::SLOT_SET,
+                slot = slot.label(),
+                model = model,
+                effort = effort_label,
+                scope = scope.as_str()
+            )
+            .to_string();
             state.set_toast(msg.clone(), ToastKind::Success);
             if slot == ModelSlot::Primary {
                 let session = state.active_id.clone();

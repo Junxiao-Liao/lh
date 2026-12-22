@@ -302,9 +302,9 @@ fn build_provider_selection(providers: &[ProviderChoice], logout: bool) -> Selec
         .iter()
         .map(|choice| {
             let badge = if choice.configured {
-                " [configured]"
+                format!(" [{}]", rust_i18n::t!(super::strings::CONFIGURED))
             } else {
-                ""
+                String::new()
             };
             format!("{} ({}){badge}", choice.id, choice.method)
         })

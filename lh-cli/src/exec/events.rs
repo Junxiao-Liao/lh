@@ -89,7 +89,14 @@ impl EventSink for HeadlessEventSink {
                 operation,
                 ..
             } => {
-                self.emit_diagnostic(&format!("tool started: {tool_name} ({call_id})"));
+                self.emit_diagnostic(
+                    rust_i18n::t!(
+                        crate::strings::EXEC_TOOL_STARTED,
+                        tool = tool_name.as_str(),
+                        call = call_id.as_str()
+                    )
+                    .as_ref(),
+                );
                 self.emit_jsonl(&ExecJsonlEvent::Tool {
                     phase: "started",
                     call_id,
@@ -111,10 +118,15 @@ impl EventSink for HeadlessEventSink {
                 duration_ms,
                 ..
             } => {
-                self.emit_diagnostic(&format!(
-                    "tool finished: {tool_name} ({call_id}) -> {}",
-                    tool_outcome_name(outcome)
-                ));
+                self.emit_diagnostic(
+                    rust_i18n::t!(
+                        crate::strings::EXEC_TOOL_FINISHED,
+                        tool = tool_name.as_str(),
+                        call = call_id.as_str(),
+                        outcome = tool_outcome_name(outcome)
+                    )
+                    .as_ref(),
+                );
                 self.emit_jsonl(&ExecJsonlEvent::Tool {
                     phase: "completed",
                     call_id,

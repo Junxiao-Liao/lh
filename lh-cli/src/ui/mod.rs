@@ -17,6 +17,7 @@ mod segmented;
 mod selection_render;
 mod split;
 mod status_banner;
+pub(crate) mod strings;
 pub mod text;
 pub mod viewport;
 

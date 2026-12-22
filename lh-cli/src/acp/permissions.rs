@@ -88,17 +88,21 @@ enum OptionKind {
     AllowAlways,
 }
 
-fn scope_descriptor(scope: GrantScope) -> (&'static str, &'static str, OptionKind) {
+fn scope_descriptor(scope: GrantScope) -> (&'static str, String, OptionKind) {
     match scope {
-        GrantScope::Once => (OPTION_ALLOW_ONCE, "Allow once", OptionKind::AllowOnce),
+        GrantScope::Once => (
+            OPTION_ALLOW_ONCE,
+            rust_i18n::t!(super::strings::PERMISSION_ALLOW_ONCE).to_string(),
+            OptionKind::AllowOnce,
+        ),
         GrantScope::Session => (
             OPTION_ALLOW_SESSION,
-            "Allow for this session",
+            rust_i18n::t!(super::strings::PERMISSION_ALLOW_SESSION).to_string(),
             OptionKind::AllowAlways,
         ),
         GrantScope::Project => (
             OPTION_ALLOW_PROJECT,
-            "Allow for this project",
+            rust_i18n::t!(super::strings::PERMISSION_ALLOW_PROJECT).to_string(),
             OptionKind::AllowAlways,
         ),
     }
@@ -119,7 +123,9 @@ impl AcpAnswerer {
 impl Answerer for AcpAnswerer {
     async fn decide(&self, prompt: &ApprovalPrompt<'_>) -> Result<Answer, AnswerError> {
         if self.closed.load(Ordering::Relaxed) {
-            return Err(AnswerError::new("acp connection closed"));
+            return Err(AnswerError::new(
+                rust_i18n::t!(super::strings::ERROR_CONNECTION_CLOSED).as_ref(),
+            ));
         }
         let (answer_tx, answer_rx) = oneshot::channel();
         let command = match prompt.action {
@@ -163,7 +169,11 @@ impl Answerer for AcpAnswerer {
             _ => (super::domain::ToolKindIr::Other, Vec::new()),
         };
         let request = OwnedPermissionRequest {
-            title: format!("Approve {}", prompt.action.kind()),
+            title: rust_i18n::t!(
+                super::strings::PERMISSION_APPROVE,
+                kind = prompt.action.kind()
+            )
+            .to_string(),
             description,
             scopes: prompt.scopes.to_vec(),
             command,
@@ -172,11 +182,13 @@ impl Answerer for AcpAnswerer {
             locations,
             responder: Arc::new(Mutex::new(Some(answer_tx))),
         };
-        self.tx
-            .send(request)
-            .map_err(|_| AnswerError::new("acp permission handler closed"))?;
-        answer_rx
-            .await
-            .map_err(|_| AnswerError::new("acp permission request dropped"))?
+        self.tx.send(request).map_err(|_| {
+            AnswerError::new(
+                rust_i18n::t!(super::strings::ERROR_PERMISSION_HANDLER_CLOSED).as_ref(),
+            )
+        })?;
+        answer_rx.await.map_err(|_| {
+            AnswerError::new(rust_i18n::t!(super::strings::ERROR_PERMISSION_DROPPED).as_ref())
+        })?
     }
 }

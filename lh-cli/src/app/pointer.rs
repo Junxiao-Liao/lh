@@ -280,7 +280,7 @@ fn copy_selection_effect(state: &mut AppState, text: String) -> Effect {
     let lines = text.lines().count().max(1);
     let chars = text.chars().count();
     state.set_toast(
-        format!("copied selection ({lines} lines, {chars} chars)"),
+        rust_i18n::t!("app.copied_selection", lines = lines, chars = chars).to_string(),
         ToastKind::Success,
     );
     Effect::Copy { text }

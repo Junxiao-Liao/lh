@@ -5,7 +5,15 @@ use lh_core::InstallScope;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use rust_i18n::t;
+
 use crate::cli_ui;
+
+use super::strings::{
+    ERROR_NO_PARENT, ERROR_NOT_DIRECTORY, ERROR_SYMLINK, ERROR_UNSUPPORTED_FILE_TYPE,
+    OFFICIAL_INSTALLED_MANY, OFFICIAL_INSTALLED_ONE, OFFICIAL_SKIPPED_MODIFIED, OFFICIAL_UNKNOWN,
+    OFFICIAL_UP_TO_DATE, OFFICIAL_UPDATED_MANY,
+};
 
 use super::official_catalog::{
     LEGACY_SEEDED_EXTENSIONS, OFFICIAL_EXTENSIONS, OfficialExtension, is_legacy_hash,
@@ -185,30 +193,36 @@ pub fn format_official_sync_summary(
 ) -> Option<String> {
     if report.is_empty() {
         return show_up_to_date
-            .then(|| cli_ui::format_ok("official extensions are up to date", styled));
+            .then(|| cli_ui::format_ok(t!(OFFICIAL_UP_TO_DATE).as_ref(), styled));
     }
     let mut lines = Vec::new();
     if !report.installed.is_empty() {
         lines.push(cli_ui::format_ok(
-            &format!(
-                "installed official extensions: {}",
-                report.installed.join(", ")
-            ),
+            t!(
+                OFFICIAL_INSTALLED_MANY,
+                names = report.installed.join(", ").as_str()
+            )
+            .as_ref(),
             styled,
         ));
     }
     if !report.updated.is_empty() {
         lines.push(cli_ui::format_ok(
-            &format!("updated official extensions: {}", report.updated.join(", ")),
+            t!(
+                OFFICIAL_UPDATED_MANY,
+                names = report.updated.join(", ").as_str()
+            )
+            .as_ref(),
             styled,
         ));
     }
     if !report.skipped_modified.is_empty() {
         lines.push(cli_ui::format_warn(
-            &format!(
-                "skipped locally modified official extensions: {} (move custom edits to extensions-overrides/ or run 'lh install official:<name>')",
-                report.skipped_modified.join(", ")
-            ),
+            t!(
+                OFFICIAL_SKIPPED_MODIFIED,
+                names = report.skipped_modified.join(", ").as_str()
+            )
+            .as_ref(),
             styled,
         ));
     }
@@ -249,10 +263,12 @@ pub fn install_official(
         Some(wanted) => {
             let Some(found) = OFFICIAL_EXTENSIONS.iter().find(|ext| ext.name == wanted) else {
                 let available: Vec<&str> = OFFICIAL_EXTENSIONS.iter().map(|ext| ext.name).collect();
-                return Err(format!(
-                    "unknown official extension '{wanted}' (available: {})",
-                    available.join(", ")
-                ));
+                return Err(t!(
+                    OFFICIAL_UNKNOWN,
+                    name = wanted,
+                    available = available.join(", ").as_str()
+                )
+                .to_string());
             };
             vec![found]
         }
@@ -262,11 +278,12 @@ pub fn install_official(
     for extension in &selected {
         let dir = target_root.join(extension.name);
         replace_extension_directory(&dir, extension)?;
-        let line = format!(
-            "installed official extension {} -> {}",
-            extension.name,
-            dir.display()
-        );
+        let line = t!(
+            OFFICIAL_INSTALLED_ONE,
+            name = extension.name,
+            path = dir.display().to_string()
+        )
+        .to_string();
         lines.push(cli_ui::format_ok(&line, styled));
     }
     if scope == InstallScope::User {
@@ -320,10 +337,7 @@ fn official_content_hash(extension: &OfficialExtension) -> String {
 fn directory_content_hash(dir: &Path) -> Result<String, String> {
     let root_meta = fs::symlink_metadata(dir).map_err(|error| error.to_string())?;
     if root_meta.file_type().is_symlink() || !root_meta.is_dir() {
-        return Err(format!(
-            "extension path is not a regular directory: {}",
-            dir.display()
-        ));
+        return Err(t!(ERROR_NOT_DIRECTORY, path = dir.display().to_string()).to_string());
     }
     let mut files = Vec::new();
     collect_directory_files(dir, dir, &mut files)?;
@@ -345,10 +359,7 @@ fn collect_directory_files(
         let path = entry.path();
         let meta = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
         if meta.file_type().is_symlink() {
-            return Err(format!(
-                "symlink not allowed in extension directory: {}",
-                path.display()
-            ));
+            return Err(t!(ERROR_SYMLINK, path = path.display().to_string()).to_string());
         }
         if meta.is_dir() {
             collect_directory_files(root, &path, files)?;
@@ -362,10 +373,11 @@ fn collect_directory_files(
             let bytes = fs::read(&path).map_err(|error| error.to_string())?;
             files.push((rel_posix, bytes));
         } else {
-            return Err(format!(
-                "unsupported file type in extension directory: {}",
-                path.display()
-            ));
+            return Err(t!(
+                ERROR_UNSUPPORTED_FILE_TYPE,
+                path = path.display().to_string()
+            )
+            .to_string());
         }
     }
     Ok(())
@@ -473,7 +485,7 @@ fn remove_path_any(path: &Path) {
 fn replace_extension_directory(target: &Path, extension: &OfficialExtension) -> Result<(), String> {
     let parent = target
         .parent()
-        .ok_or_else(|| format!("cannot determine parent directory for {}", target.display()))?;
+        .ok_or_else(|| t!(ERROR_NO_PARENT, path = target.display().to_string()).to_string())?;
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     let pid = std::process::id();
     let staging = parent.join(format!(".staging-official-{}-{pid}", extension.name));

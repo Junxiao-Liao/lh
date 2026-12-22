@@ -195,7 +195,7 @@ fn starter_dialog() -> FormDialog {
             &rust_i18n::t!(strings::FIELD_DESCRIPTION),
             false,
         )
-        .with_placeholder("Custom lh extension"),
+        .with_placeholder(&rust_i18n::t!(strings::PLACEHOLDER_DESCRIPTION)),
         FormFieldSpec::multi_toggle(
             "primitives",
             &rust_i18n::t!(strings::FIELD_PRIMITIVES),
@@ -238,7 +238,7 @@ fn install_dialog() -> FormDialog {
     ];
     let fields = vec![
         FormFieldSpec::text("source", &rust_i18n::t!(strings::FIELD_SOURCE), true)
-            .with_placeholder("git:https://github.com/user/repo or ./local-dir"),
+            .with_placeholder(&rust_i18n::t!(strings::PLACEHOLDER_SOURCE)),
         FormFieldSpec::choice_with_labels(
             "scope",
             &rust_i18n::t!(strings::FIELD_SCOPE),

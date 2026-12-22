@@ -32,7 +32,7 @@ use super::{
     },
     permissions::{AcpAnswerer, AnswerReplySender, OwnedPermissionRequest},
     projection::DomainEventSink,
-    v1 as acp_v1, v2 as acp_v2,
+    strings, v1 as acp_v1, v2 as acp_v2,
 };
 
 pub async fn run() -> i32 {
@@ -46,7 +46,10 @@ pub async fn run() -> i32 {
     match result {
         Ok(()) => 0,
         Err(error) => {
-            eprintln!("lh acp error: {error}");
+            eprintln!(
+                "{}",
+                rust_i18n::t!(strings::RUN_ERROR, error = error.to_string())
+            );
             1
         }
     }
@@ -127,7 +130,11 @@ impl Provider for UnconfiguredProvider {
 }
 
 fn session_not_found_error(id: &str) -> Error {
-    Error::new(-32002, "Resource not found").data(serde_json::json!({ "sessionId": id }))
+    Error::new(
+        -32002,
+        rust_i18n::t!(strings::ERROR_RESOURCE_NOT_FOUND).as_ref(),
+    )
+    .data(serde_json::json!({ "sessionId": id }))
 }
 
 impl AcpHost {
@@ -143,12 +150,14 @@ impl AcpHost {
 
     pub async fn workspace_for(&self, cwd: &Path) -> Result<Arc<WorkspaceContext>> {
         if !cwd.is_absolute() {
-            return Err(Error::invalid_params().data("cwd must be an absolute path"));
+            return Err(Error::invalid_params()
+                .data(rust_i18n::t!(strings::ERROR_CWD_ABSOLUTE).to_string()));
         }
         let root = lh_core::resolve_workspace_root(cwd)
             .map_err(|error| Error::invalid_params().data(error.to_string()))?;
         if !root.is_dir() {
-            return Err(Error::invalid_params().data("workspace directory does not exist"));
+            return Err(Error::invalid_params()
+                .data(rust_i18n::t!(strings::ERROR_WORKSPACE_MISSING).to_string()));
         }
         lh_core::ensure_state_tree(&root)
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
@@ -167,7 +176,8 @@ impl AcpHost {
         let dir = match cwd {
             Some(path) => {
                 if !path.is_absolute() {
-                    return Err(Error::invalid_params().data("cwd must be an absolute path"));
+                    return Err(Error::invalid_params()
+                        .data(rust_i18n::t!(strings::ERROR_CWD_ABSOLUTE).to_string()));
                 }
                 lh_core::resolve_workspace_root(path)
                     .map_err(|error| Error::invalid_params().data(error.to_string()))?
@@ -218,9 +228,9 @@ impl AcpHost {
         {
             let guard = self.state.lock().await;
             if guard.sessions.contains_key(raw_id) {
-                return Err(
-                    Error::invalid_params().data(format!("session `{raw_id}` is already attached"))
-                );
+                return Err(Error::invalid_params().data(
+                    rust_i18n::t!(strings::ERROR_SESSION_ALREADY_ATTACHED, id = raw_id).to_string(),
+                ));
             }
         }
         let workspace = self.workspace_for(cwd).await?;
@@ -236,9 +246,8 @@ impl AcpHost {
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
         drop(ro);
         if meta.parent.is_some() {
-            return Err(Error::invalid_params().data(format!(
-                "child session `{raw_id}` cannot be attached directly"
-            )));
+            return Err(Error::invalid_params()
+                .data(rust_i18n::t!(strings::ERROR_CHILD_ATTACH, id = raw_id).to_string()));
         }
         let session_model = meta.model.filter(|model| !model.trim().is_empty());
         self.open_session_internal(
@@ -274,9 +283,8 @@ impl AcpHost {
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
         drop(ro);
         if meta.parent.is_some() {
-            return Err(Error::invalid_params().data(format!(
-                "child session `{raw_id}` cannot be forked directly"
-            )));
+            return Err(Error::invalid_params()
+                .data(rust_i18n::t!(strings::ERROR_CHILD_FORK, id = raw_id).to_string()));
         }
         let inherited = if system_sections.is_none() {
             let guard = self.state.lock().await;
@@ -354,8 +362,13 @@ impl AcpHost {
                 .await
                 .map(|runner| runner.with_extra_system_sections(effective_sections.clone()))
                 .map_err(|error| match error {
-                    TurnLoopError::Busy { .. } => Error::invalid_params()
-                        .data(format!("session `{}` is already open", session_id.as_str())),
+                    TurnLoopError::Busy { .. } => Error::invalid_params().data(
+                        rust_i18n::t!(
+                            strings::ERROR_SESSION_ALREADY_OPEN,
+                            id = session_id.as_str()
+                        )
+                        .to_string(),
+                    ),
                     other => Error::internal_error().data(other.to_string()),
                 })?;
             (runner, reviewer, reviewer_follows_main)
@@ -387,7 +400,8 @@ impl AcpHost {
 
         let mut guard = self.state.lock().await;
         if guard.sessions.contains_key(&session.id) {
-            return Err(Error::invalid_params().data("session is already attached"));
+            return Err(Error::invalid_params()
+                .data(rust_i18n::t!(strings::ERROR_SESSION_ATTACHED).to_string()));
         }
         guard
             .sessions
@@ -521,7 +535,9 @@ impl AcpSession {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take()
             {
-                let _ = tx.send(Err(lh_core::AnswerError::new("cancelled")));
+                let _ = tx.send(Err(lh_core::AnswerError::new(
+                    rust_i18n::t!(strings::ERROR_CANCELLED).as_ref(),
+                )));
             }
         }
         let questions = std::mem::take(
@@ -536,7 +552,9 @@ impl AcpSession {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take()
             {
-                let _ = tx.send(Err(QuestionError::new("cancelled")));
+                let _ = tx.send(Err(QuestionError::new(
+                    rust_i18n::t!(strings::ERROR_CANCELLED).as_ref(),
+                )));
             }
         }
     }
@@ -632,7 +650,8 @@ impl AcpSession {
 
     pub async fn steer_prompt_text(&self, prompt: &str) -> Result<bool> {
         if prompt.trim().is_empty() {
-            return Err(Error::invalid_params().data("prompt must not be empty"));
+            return Err(Error::invalid_params()
+                .data(rust_i18n::t!(strings::ERROR_PROMPT_EMPTY).to_string()));
         }
         if !self.foreground_active() {
             return Ok(false);
@@ -732,9 +751,8 @@ impl AcpSession {
 
     pub async fn set_mode_id(&self, mode_id: &str) -> Result<ApprovalMode> {
         let Some(mode) = parse_mode_id(mode_id, cfg!(feature = "bundled")) else {
-            return Err(
-                Error::invalid_params().data(format!("unknown permission mode `{mode_id}`"))
-            );
+            return Err(Error::invalid_params()
+                .data(rust_i18n::t!(strings::ERROR_UNKNOWN_MODE, mode = mode_id).to_string()));
         };
         {
             let mut runtime = self.workspace.runtime.write().await;
@@ -756,7 +774,8 @@ impl AcpSession {
 
     pub async fn set_model_id(&self, model_id: &str) -> Result<()> {
         let Some(reference) = ModelReference::parse(model_id) else {
-            return Err(Error::invalid_params().data(format!("invalid model `{model_id}`")));
+            return Err(Error::invalid_params()
+                .data(rust_i18n::t!(strings::ERROR_INVALID_MODEL, model = model_id).to_string()));
         };
         let (declaration, factory, credentials) = {
             let runtime = self.workspace.runtime.read().await;
@@ -771,10 +790,13 @@ impl AcpSession {
             )
         };
         if !credential_present(&declaration, &credentials).await {
-            return Err(Error::invalid_params().data(format!(
-                "provider `{}` has no credential configured",
-                declaration.id
-            )));
+            return Err(Error::invalid_params().data(
+                rust_i18n::t!(
+                    strings::ERROR_PROVIDER_NO_CREDENTIAL,
+                    provider = declaration.id.as_str()
+                )
+                .to_string(),
+            ));
         }
         let resolved = factory
             .resolve(&reference)
@@ -800,13 +822,18 @@ impl AcpSession {
         let levels = thinking_levels_for_model(&current_model, &providers, &catalog).await;
         let Some(thinking) = parse_thought_level_id(level_id, &levels) else {
             let supported = if levels.is_empty() {
-                "off or 0..1".to_owned()
+                rust_i18n::t!(strings::THOUGHT_LEVELS_OFF_ONLY).to_string()
             } else {
-                format!("off, {}, or 0..1", levels.join(", "))
+                rust_i18n::t!(strings::THOUGHT_LEVELS_LIST, levels = levels.join(", ")).to_string()
             };
-            return Err(Error::invalid_params().data(format!(
-                "invalid thought level `{level_id}` (expected {supported})"
-            )));
+            return Err(Error::invalid_params().data(
+                rust_i18n::t!(
+                    strings::ERROR_INVALID_THOUGHT_LEVEL,
+                    level = level_id,
+                    supported = supported.as_str()
+                )
+                .to_string(),
+            ));
         };
         {
             let mut runtime = self.workspace.runtime.write().await;
@@ -842,13 +869,20 @@ impl AcpSession {
         let provider_count = runtime.providers().declarations().count();
         let error_count = runtime.extensions().errors.len() + runtime.provider_errors().len();
         if error_count == 0 {
-            Ok(format!(
-                "reloaded {ext_count} extensions and {provider_count} providers"
-            ))
+            Ok(rust_i18n::t!(
+                strings::RELOADED,
+                extensions = ext_count.to_string(),
+                providers = provider_count.to_string()
+            )
+            .to_string())
         } else {
-            Ok(format!(
-                "reloaded {ext_count} extensions and {provider_count} providers ({error_count} warnings)"
-            ))
+            Ok(rust_i18n::t!(
+                strings::RELOADED_WARNINGS,
+                extensions = ext_count.to_string(),
+                providers = provider_count.to_string(),
+                warnings = error_count.to_string()
+            )
+            .to_string())
         }
     }
 
@@ -857,7 +891,7 @@ impl AcpSession {
         let config = runtime.shared_configuration().get();
         let model = self.runner.model();
         let model_display = if model.is_empty() {
-            "(unset)".to_owned()
+            rust_i18n::t!(strings::CONFIG_UNSET).to_string()
         } else {
             model.clone()
         };
@@ -874,13 +908,20 @@ impl AcpSession {
             .collect();
         provider_ids.sort();
         let providers = if provider_ids.is_empty() {
-            "(none)".to_owned()
+            rust_i18n::t!(strings::CONFIG_NONE).to_string()
         } else {
             provider_ids.join(", ")
         };
-        format!(
-            "model: {model_display}\neffort: {effort}\nprotocol: {protocol}\npermission mode: {mode}\nedit mode: {edit_mode}\nproviders: {providers}"
+        rust_i18n::t!(
+            strings::CONFIG_SUMMARY,
+            model = model_display.as_str(),
+            effort = effort.as_str(),
+            protocol = protocol,
+            mode = mode,
+            edit_mode = edit_mode,
+            providers = providers.as_str()
         )
+        .to_string()
     }
 
     pub async fn active_entries(&self) -> Result<Vec<MessageEntry>> {
@@ -926,7 +967,8 @@ impl AcpSession {
 
     pub async fn run_prompt_text(&self, prompt: &str) -> Result<PromptRunOutcome> {
         if prompt.trim().is_empty() {
-            return Err(Error::invalid_params().data("prompt must not be empty"));
+            return Err(Error::invalid_params()
+                .data(rust_i18n::t!(strings::ERROR_PROMPT_EMPTY).to_string()));
         }
         if prompt.trim_start().starts_with('/') {
             return match try_execute_slash(prompt, self, now_ms()).await {
@@ -991,7 +1033,7 @@ fn resolve_runtime_providers(
     let Some(reference) = default_model.and_then(ModelReference::parse) else {
         return ResolvedRuntimeProviders {
             provider: Arc::new(UnconfiguredProvider {
-                reason: "no model configured; sign in with lh login or set model".to_owned(),
+                reason: rust_i18n::t!(strings::ERROR_NO_MODEL).to_string(),
             }),
             model: String::new(),
             apply_provider: None,

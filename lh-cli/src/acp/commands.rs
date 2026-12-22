@@ -44,16 +44,16 @@ pub fn available_commands(catalog: &lh_core::SkillCatalog) -> Vec<CommandDescrip
         if name == "session" {
             items.push(CommandDescriptor {
                 name: "session".to_owned(),
-                description: "show current session metadata".to_owned(),
+                description: t!(super::strings::COMMAND_SESSION_DESCRIPTION).to_string(),
                 input_hint: None,
             });
             continue;
         }
         if let Some(command) = registered.iter().find(|cmd| cmd.name == name) {
             let input_hint = match name {
-                "export" => Some("optional output path".to_owned()),
-                "tree" => Some("optional entry ordinal (e.g. #4)".to_owned()),
-                _ => command_input_hint(command.args).map(str::to_owned),
+                "export" => Some(t!(super::strings::HINT_EXPORT_ARGS).to_string()),
+                "tree" => Some(t!(super::strings::HINT_TREE_ARGS).to_string()),
+                _ => command_input_hint(command.args),
             };
             items.push(CommandDescriptor {
                 name: command.name.to_owned(),
@@ -133,12 +133,19 @@ async fn execute_command(
     match name {
         "session" => match runner.metadata().await {
             Ok(meta) => SlashDisposition::Handled {
-                output: format!(
-                    "session {} (title: {}, model: {})",
-                    meta.id.as_str(),
-                    meta.title.as_deref().unwrap_or("(untitled)"),
-                    meta.model.as_deref().unwrap_or("(default)"),
-                ),
+                output: t!(
+                    super::strings::SESSION_INFO,
+                    id = meta.id.as_str(),
+                    title = meta
+                        .title
+                        .as_deref()
+                        .unwrap_or(t!(super::strings::UNTITLED).as_ref()),
+                    model = meta
+                        .model
+                        .as_deref()
+                        .unwrap_or(t!(super::strings::DEFAULT_MODEL).as_ref())
+                )
+                .to_string(),
             },
             Err(error) => SlashDisposition::Failed {
                 message: error.to_string(),
@@ -146,7 +153,7 @@ async fn execute_command(
         },
         "plan" => match runner.plan().await {
             Ok(entries) if entries.is_empty() => SlashDisposition::Handled {
-                output: "session plan is empty".to_owned(),
+                output: t!(super::strings::PLAN_EMPTY).to_string(),
             },
             Ok(entries) => {
                 let lines: Vec<String> = entries
@@ -171,15 +178,16 @@ async fn execute_command(
         },
         "context" => match runner.context_report().await {
             Ok(report) => SlashDisposition::Handled {
-                output: format!(
-                    "context sections: {}, estimated total tokens: {}, window: {}",
-                    report.sections.len(),
-                    report.total_estimated,
-                    report
+                output: t!(
+                    super::strings::CONTEXT_INFO,
+                    sections = report.sections.len().to_string(),
+                    tokens = report.total_estimated.to_string(),
+                    window = report
                         .window
                         .map(|w| w.to_string())
-                        .unwrap_or_else(|| "unknown".to_owned()),
-                ),
+                        .unwrap_or_else(|| t!(super::strings::UNKNOWN).to_string())
+                )
+                .to_string(),
             },
             Err(error) => SlashDisposition::Failed {
                 message: error.to_string(),
@@ -231,7 +239,7 @@ async fn execute_command(
                             .collect();
                         SlashDisposition::Handled {
                             output: if lines.is_empty() {
-                                "empty transcript".to_owned()
+                                t!(super::strings::TREE_EMPTY).to_string()
                             } else {
                                 lines.join("\n")
                             },
@@ -250,7 +258,11 @@ async fn execute_command(
                     .await
                 {
                     Ok(()) => SlashDisposition::Handled {
-                        output: format!("active leaf moved to entry #{ordinal}"),
+                        output: t!(
+                            super::strings::TREE_LEAF_MOVED,
+                            ordinal = ordinal.to_string()
+                        )
+                        .to_string(),
                     },
                     Err(error) => SlashDisposition::Failed {
                         message: error.to_string(),
@@ -308,13 +320,22 @@ async fn execute_command(
             };
             match runner.request_subtask(request, now).await {
                 Ok(SubtaskOutcome::Pending) => SlashDisposition::Handled {
-                    output: "subtask parked for next boundary".to_owned(),
+                    output: t!(super::strings::SUBTASK_PARKED).to_string(),
                 },
                 Ok(SubtaskOutcome::Recorded(report)) => SlashDisposition::Handled {
-                    output: format!("subtask {} completed: {}", report.agent, report.report),
+                    output: t!(
+                        super::strings::SUBTASK_COMPLETED,
+                        agent = report.agent.as_str(),
+                        report = report.report.as_str()
+                    )
+                    .to_string(),
                 },
                 Ok(SubtaskOutcome::Detached(child)) => SlashDisposition::Handled {
-                    output: format!("subtask detached: {}", child.child_id.as_str()),
+                    output: t!(
+                        super::strings::SUBTASK_DETACHED,
+                        child = child.child_id.as_str()
+                    )
+                    .to_string(),
                 },
                 Ok(SubtaskOutcome::Refused(reason)) => SlashDisposition::Failed { message: reason },
                 Err(error) => SlashDisposition::Failed {
@@ -332,7 +353,7 @@ async fn execute_command(
             let catalog = session.skill_catalog().await;
             if catalog.summaries.is_empty() {
                 SlashDisposition::Handled {
-                    output: "no skills discovered".to_owned(),
+                    output: t!(super::strings::NO_SKILLS).to_string(),
                 }
             } else {
                 let lines: Vec<String> = catalog
@@ -360,27 +381,22 @@ async fn execute_command(
             }
         }
         "model" => SlashDisposition::Failed {
-            message:
-                "use the ACP Model selector (session/set_config_option model) to change models"
-                    .to_owned(),
+            message: t!(super::strings::USE_MODEL_SELECTOR).to_string(),
         },
         "effort" | "thinking" => SlashDisposition::Failed {
-            message:
-                "use the ACP Reasoning effort selector (session/set_config_option thought_level)"
-                    .to_owned(),
+            message: t!(super::strings::USE_EFFORT_SELECTOR).to_string(),
         },
         "login" | "connect" => SlashDisposition::Failed {
-            message: "run `lh login` in a terminal or use ACP terminal authentication".to_owned(),
+            message: t!(super::strings::USE_TERMINAL_LOGIN).to_string(),
         },
         "logout" => SlashDisposition::Failed {
-            message: "use ACP auth/logout or run `lh login` in a terminal".to_owned(),
+            message: t!(super::strings::USE_LOGOUT).to_string(),
         },
         "new" | "resume" => SlashDisposition::Failed {
-            message: "use your ACP client's session controls to create or resume sessions"
-                .to_owned(),
+            message: t!(super::strings::USE_CLIENT_SESSION_CONTROLS).to_string(),
         },
         other => SlashDisposition::Failed {
-            message: format!("/{other} is only available in the interactive TUI"),
+            message: t!(super::strings::TUI_ONLY, name = other).to_string(),
         },
     }
 }
@@ -407,37 +423,54 @@ async fn export_session_markdown(session: &AcpSession, raw_path: &str) -> SlashD
             session.cwd.join(candidate)
         }
     };
-    let mut markdown = format!("# Session {}\n\n", session.id);
+    let mut markdown = format!(
+        "{}\n\n",
+        t!(super::strings::EXPORT_TITLE, id = session.id.as_str())
+    );
     for entry in &entries {
         match decode_entry(entry) {
             EntryPayload::UserMessage(text) => {
                 let display = crate::skills::display_text(&text);
-                markdown.push_str("## User\n\n");
+                markdown.push_str(t!(super::strings::EXPORT_USER_HEADING).as_ref());
+                markdown.push_str("\n\n");
                 markdown.push_str(&display);
                 markdown.push_str("\n\n");
             }
             EntryPayload::AssistantMessage(text) => {
-                markdown.push_str("## Assistant\n\n");
+                markdown.push_str(t!(super::strings::EXPORT_ASSISTANT_HEADING).as_ref());
+                markdown.push_str("\n\n");
                 markdown.push_str(&text);
                 markdown.push_str("\n\n");
             }
             EntryPayload::ToolCall(call) => {
                 markdown.push_str(&format!(
-                    "### Tool Call: `{}`\n\n```json\n{}\n```\n\n",
-                    call.tool_name, call.arguments
+                    "{}\n\n```json\n{}\n```\n\n",
+                    t!(
+                        super::strings::EXPORT_TOOL_CALL_HEADING,
+                        tool = call.tool_name.as_str()
+                    ),
+                    call.arguments
                 ));
             }
             EntryPayload::ToolResult(result) => {
                 let body = result.bounded_output.as_deref().unwrap_or("");
                 markdown.push_str(&format!(
-                    "### Tool Result: `{}` ({:?})\n\n{}\n\n",
-                    result.tool_name, result.execution_outcome, body
+                    "{}\n\n{}\n\n",
+                    t!(
+                        super::strings::EXPORT_TOOL_RESULT_HEADING,
+                        tool = result.tool_name.as_str(),
+                        status = format!("{:?}", result.execution_outcome)
+                    ),
+                    body
                 ));
             }
             EntryPayload::SubtaskReport(report) => {
                 markdown.push_str(&format!(
-                    "### Subtask: `{}`\n\n{}\n\n",
-                    report.agent,
+                    "{}\n\n{}\n\n",
+                    t!(
+                        super::strings::EXPORT_SUBTASK_HEADING,
+                        agent = report.agent.as_str()
+                    ),
                     lh_core::render_subtask_report(&report)
                 ));
             }
@@ -454,34 +487,42 @@ async fn export_session_markdown(session: &AcpSession, raw_path: &str) -> SlashD
     .await
     {
         Ok(Ok(())) => SlashDisposition::Handled {
-            output: format!("exported transcript to {}", target.display()),
+            output: t!(
+                super::strings::EXPORTED,
+                path = target.display().to_string()
+            )
+            .to_string(),
         },
         Ok(Err(error)) => SlashDisposition::Failed {
-            message: format!("failed to export transcript: {error}"),
+            message: t!(super::strings::EXPORT_FAILED, error = error.to_string()).to_string(),
         },
         Err(error) => SlashDisposition::Failed {
-            message: format!("failed to export transcript: {error}"),
+            message: t!(super::strings::EXPORT_FAILED, error = error.to_string()).to_string(),
         },
     }
 }
 
 fn format_compaction_outcome(outcome: lh_core::CompactionOutcome) -> String {
     match outcome {
-        lh_core::CompactionOutcome::Pending => "compaction scheduled for the next turn".to_owned(),
+        lh_core::CompactionOutcome::Pending => t!(super::strings::COMPACTION_PENDING).to_string(),
         lh_core::CompactionOutcome::NothingToCompact => {
-            "nothing to compact: recent conversation already fits the context budget".to_owned()
+            t!(super::strings::COMPACTION_NOOP).to_string()
         }
-        lh_core::CompactionOutcome::Compacted { .. } => "context compacted".to_owned(),
-        lh_core::CompactionOutcome::Failed { reason } => format!("compaction failed: {reason}"),
+        lh_core::CompactionOutcome::Compacted { .. } => {
+            t!(super::strings::COMPACTION_DONE).to_string()
+        }
+        lh_core::CompactionOutcome::Failed { reason } => {
+            t!(super::strings::COMPACTION_FAILED, reason = reason.as_str()).to_string()
+        }
     }
 }
 
-fn command_input_hint(shape: ArgShape) -> Option<&'static str> {
+fn command_input_hint(shape: ArgShape) -> Option<String> {
     match shape {
         ArgShape::None => None,
-        ArgShape::Text => Some("arguments"),
-        ArgShape::Selection => Some("selection"),
-        ArgShape::ChoiceThenText => Some("choice and arguments"),
+        ArgShape::Text => Some(t!(super::strings::HINT_ARGUMENTS).to_string()),
+        ArgShape::Selection => Some(t!(super::strings::HINT_SELECTION).to_string()),
+        ArgShape::ChoiceThenText => Some(t!(super::strings::HINT_CHOICE_ARGUMENTS).to_string()),
     }
 }
 

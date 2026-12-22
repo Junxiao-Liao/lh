@@ -1,7 +1,9 @@
 use lh_core::{QuestionAnswer, QuestionItem, QuestionPrompt};
 use rust_i18n::t;
 
-use super::strings::{EMPTY_ANSWER, EMPTY_MULTI_SELECTION, REVIEW_EMPTY_ERROR, REVIEW_UNANSWERED};
+use super::strings::{
+    EMPTY_ANSWER, EMPTY_MULTI_SELECTION, REVIEW_EMPTY_ERROR, REVIEW_UNANSWERED, TAB_FALLBACK,
+};
 use crate::composer::Editor;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +167,7 @@ impl QuestionEntryState {
         self.item
             .header
             .clone()
-            .unwrap_or_else(|| format!("Q{}", index + 1))
+            .unwrap_or_else(|| t!(TAB_FALLBACK, index = (index + 1).to_string()).to_string())
     }
 }
 

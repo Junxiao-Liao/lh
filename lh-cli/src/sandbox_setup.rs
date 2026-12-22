@@ -12,11 +12,8 @@ use crate::cli_ui;
 #[cfg(feature = "bundled")]
 pub fn run_sandbox_setup(image: Option<&str>, home: &Path) -> Result<String, String> {
     let resolved_image = match image {
-        Some(raw) => lh_core::SandboxImageKey::parse(raw).ok_or_else(|| {
-            format!(
-                "invalid sandbox image {raw}: expected a non-empty image reference without whitespace"
-            )
-        })?,
+        Some(raw) => lh_core::SandboxImageKey::parse(raw)
+            .ok_or_else(|| rust_i18n::t!("cli.sandbox_invalid_image", image = raw).to_string())?,
         None => lh_core::DEFAULT_SANDBOX_IMAGE.to_owned(),
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -39,7 +36,7 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Str
         eprintln!(
             "{}",
             cli_ui::format_warn(
-                "/dev/kvm is not accessible; runtime and image can be prepared, but running sandboxed commands requires /dev/kvm",
+                rust_i18n::t!("cli.sandbox_kvm_inaccessible").as_ref(),
                 stderr_styled
             )
         );
@@ -50,7 +47,7 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Str
         cli_ui::format_stage(
             1,
             2,
-            "Ensuring microVM sandbox runtime and default image",
+            rust_i18n::t!("cli.sandbox_ensuring").as_ref(),
             stderr_styled
         )
     );
@@ -72,31 +69,36 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Str
 
     eprintln!(
         "{}",
-        cli_ui::format_stage(2, 2, "Sandbox ready", stderr_styled)
+        cli_ui::format_stage(
+            2,
+            2,
+            rust_i18n::t!("cli.sandbox_stage_ready").as_ref(),
+            stderr_styled,
+        )
     );
 
     let runtime_status = if report.runtime_installed_now {
-        "installed"
+        rust_i18n::t!("cli.sandbox_installed").to_string()
     } else {
-        "already installed"
+        rust_i18n::t!("cli.sandbox_already_installed").to_string()
     };
     let image_status = if report.image_pulled_now {
-        "pulled"
+        rust_i18n::t!("cli.sandbox_pulled").to_string()
     } else {
-        "already cached"
+        rust_i18n::t!("cli.sandbox_already_cached").to_string()
     };
-    let summary = format!(
-        "sandbox ready (runtime: {runtime_status}, image: {} [{image_status}], cache: {})",
-        report.image,
-        cache_dir.display()
-    );
+    let summary = rust_i18n::t!(
+        "cli.sandbox_ready_summary",
+        runtime = runtime_status.as_str(),
+        image = report.image.as_str(),
+        image_status = image_status.as_str(),
+        cache = cache_dir.display().to_string()
+    )
+    .to_string();
     Ok(cli_ui::format_ok(&summary, stdout_styled))
 }
 
 #[cfg(not(feature = "bundled"))]
 pub fn run_sandbox_setup(_image: Option<&str>, _home: &Path) -> Result<String, String> {
-    Ok(
-        "this lh binary was built with the slim variant (host execution without microVM sandbox)"
-            .to_owned(),
-    )
+    Ok(rust_i18n::t!("cli.sandbox_slim_variant").to_string())
 }

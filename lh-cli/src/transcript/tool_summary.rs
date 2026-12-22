@@ -7,7 +7,10 @@ use super::{
     block::ToolStatus,
     markdown::{display_width, wrap_with_joins},
     rendered_line::RenderedLine,
-    strings::{BACKGROUND, FULL_OUTPUT, RUNNING, RUNNING_BG_HINT},
+    strings::{
+        ASK_QUESTIONS, BACKGROUND, DETAIL_DURATION_FULL, DETAIL_LINES_FULL, DETAIL_RUNNING_FULL,
+        FULL_OUTPUT, MASKED_TAG, PLAN_ITEMS, RUNNING, RUNNING_BG_HINT,
+    },
 };
 use crate::{
     diff,
@@ -50,9 +53,9 @@ pub fn render_tool(
     let duration = format_duration(duration_ms);
     let line_count = output.map(|text| text.lines().count()).unwrap_or(0);
     let masked_tag = if masked {
-        " [masked from model · full output saved]"
+        rust_i18n::t!(MASKED_TAG).to_string()
     } else {
-        ""
+        String::new()
     };
     let fold = if brief_mode {
         glyphs::COLLAPSED
@@ -95,15 +98,22 @@ pub fn render_tool(
     let detail = if brief_mode {
         match status {
             ToolStatus::Running | ToolStatus::Background if !args_fit_header => {
-                format!("{base_detail} (ctrl+o full)")
+                rust_i18n::t!(DETAIL_RUNNING_FULL, detail = base_detail.as_str()).to_string()
             }
             ToolStatus::Running | ToolStatus::Background => base_detail,
-            _ if line_count > 0 => {
-                format!("{duration} · {line_count} lines (ctrl+o full){masked_tag}")
-            }
-            _ if !args_fit_header => {
-                format!("{duration} (ctrl+o full){masked_tag}")
-            }
+            _ if line_count > 0 => rust_i18n::t!(
+                DETAIL_LINES_FULL,
+                duration = duration.as_str(),
+                count = line_count.to_string(),
+                masked = masked_tag.as_str()
+            )
+            .to_string(),
+            _ if !args_fit_header => rust_i18n::t!(
+                DETAIL_DURATION_FULL,
+                duration = duration.as_str(),
+                masked = masked_tag.as_str()
+            )
+            .to_string(),
             _ => base_detail,
         }
     } else {
@@ -454,7 +464,9 @@ fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolArguments {
             let text = object
                 .get("entries")
                 .and_then(serde_json::Value::as_array)
-                .map(|entries| format!("({} items)", entries.len()))
+                .map(|entries| {
+                    rust_i18n::t!(PLAN_ITEMS, count = entries.len().to_string()).to_string()
+                })
                 .unwrap_or_default();
             ToolArguments {
                 brief_single_line: text.clone(),
@@ -482,7 +494,11 @@ fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolArguments {
                         .collect::<Vec<_>>()
                         .join("\n");
                     ToolArguments {
-                        brief_single_line: format!("({} questions)", items.len()),
+                        brief_single_line: rust_i18n::t!(
+                            ASK_QUESTIONS,
+                            count = items.len().to_string()
+                        )
+                        .to_string(),
                         full_text,
                         always_expandable: !questions.is_empty(),
                     }

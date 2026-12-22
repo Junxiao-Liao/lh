@@ -5,7 +5,15 @@ use std::{
 
 use lh_core::{FailClosedTrust, ProviderDeclaration, bootstrap};
 
+use rust_i18n::t;
+
 use crate::{engine::now_ms, ext::ensure_auto_installed, paths};
+
+use super::strings::{
+    CLI_API_KEY_EMPTY, CLI_API_KEY_PROMPT, CLI_AVAILABLE_HEADING, CLI_CANCELLED, CLI_ERROR,
+    CLI_NO_PROVIDERS, CLI_NO_STDIN, CLI_OPEN_URL, CLI_SAVED, CLI_SELECT_PROMPT, CLI_SIGNED_IN,
+    CLI_UNKNOWN_PROVIDER, CLI_UNKNOWN_PROVIDER_AVAILABLE,
+};
 
 use super::store::{begin_subscription, complete_subscription, saved_tokens, store_api_key};
 
@@ -17,7 +25,7 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
     let cwd = match std::env::current_dir() {
         Ok(dir) => dir,
         Err(error) => {
-            eprintln!("lh login: {error}");
+            eprintln!("{}", t!(CLI_ERROR, error = error.to_string()));
             return 1;
         }
     };
@@ -35,7 +43,7 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
     {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("lh login: {error}");
+            eprintln!("{}", t!(CLI_ERROR, error = error.to_string()));
             return 1;
         }
     };
@@ -48,7 +56,7 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
         .collect();
     providers.sort_by(|left, right| left.id.cmp(&right.id));
     if providers.is_empty() {
-        eprintln!("lh login: no authenticating providers are installed");
+        eprintln!("{}", t!(CLI_ERROR, error = t!(CLI_NO_PROVIDERS).as_ref()));
         runtime.close_extensions().await;
         return 1;
     }
@@ -56,7 +64,7 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
     let selected = match select_provider(&providers, provider_filter) {
         Ok(provider) => provider,
         Err(message) => {
-            eprintln!("lh login: {message}");
+            eprintln!("{}", t!(CLI_ERROR, error = message.as_str()));
             runtime.close_extensions().await;
             return 1;
         }
@@ -81,20 +89,22 @@ fn select_provider(
             .cloned()
             .ok_or_else(|| {
                 let ids: Vec<&str> = providers.iter().map(|decl| decl.id.as_str()).collect();
-                format!(
-                    "unknown provider `{wanted}` (available: {})",
-                    ids.join(", ")
+                t!(
+                    CLI_UNKNOWN_PROVIDER_AVAILABLE,
+                    name = wanted,
+                    available = ids.join(", ").as_str()
                 )
+                .to_string()
             });
     }
-    println!("Available providers:");
+    println!("{}", t!(CLI_AVAILABLE_HEADING));
     for (index, decl) in providers.iter().enumerate() {
         println!("  {}. {} ({})", index + 1, decl.id, decl.auth.method_name());
     }
-    let choice = prompt_line("Select provider (number or id): ")?;
+    let choice = prompt_line(t!(CLI_SELECT_PROMPT).as_ref())?;
     let trimmed = choice.trim();
     if trimmed.is_empty() {
-        return Err("login cancelled".to_owned());
+        return Err(t!(CLI_CANCELLED).to_string());
     }
     if let Ok(number) = trimmed.parse::<usize>()
         && number >= 1
@@ -106,33 +116,33 @@ fn select_provider(
         .iter()
         .find(|decl| decl.id.eq_ignore_ascii_case(trimmed))
         .cloned()
-        .ok_or_else(|| format!("unknown provider `{trimmed}`"))
+        .ok_or_else(|| t!(CLI_UNKNOWN_PROVIDER, name = trimmed).to_string())
 }
 
 async fn run_api_key_login(
     runtime: &bootstrap::WorkspaceRuntime,
     declaration: &ProviderDeclaration,
 ) -> i32 {
-    let prompt = format!("Enter API key for {}: ", declaration.id);
+    let prompt = t!(CLI_API_KEY_PROMPT, provider = declaration.id.as_str()).to_string();
     let line = match prompt_line(&prompt) {
         Ok(line) => line,
         Err(message) => {
-            eprintln!("lh login: {message}");
+            eprintln!("{}", t!(CLI_ERROR, error = message.as_str()));
             return 1;
         }
     };
     let key = line.trim();
     if key.is_empty() {
-        eprintln!("lh login: API key must not be empty");
+        eprintln!("{}", t!(CLI_ERROR, error = t!(CLI_API_KEY_EMPTY).as_ref()));
         return 1;
     }
     match store_api_key(runtime.credentials(), &declaration.id, key, now_ms()).await {
         Ok(()) => {
-            println!("Saved credentials for {}.", declaration.id);
+            println!("{}", t!(CLI_SAVED, provider = declaration.id.as_str()));
             0
         }
         Err(error) => {
-            eprintln!("lh login: {error}");
+            eprintln!("{}", t!(CLI_ERROR, error = error.to_string()));
             1
         }
     }
@@ -151,19 +161,19 @@ async fn run_subscription_login(
     let attempt = match begin_subscription(runtime.openai_login(), saved.as_ref()).await {
         Ok(attempt) => attempt,
         Err(error) => {
-            eprintln!("lh login: {error}");
+            eprintln!("{}", t!(CLI_ERROR, error = error.to_string()));
             return 1;
         }
     };
-    println!("Open the following URL in your browser to sign in:");
+    println!("{}", t!(CLI_OPEN_URL));
     println!("  {}", attempt.authorize_url);
     match complete_subscription(runtime.openai_login(), attempt, &declaration.id, now_ms()).await {
         Ok(()) => {
-            println!("Signed in to {}.", declaration.id);
+            println!("{}", t!(CLI_SIGNED_IN, provider = declaration.id.as_str()));
             0
         }
         Err(error) => {
-            eprintln!("lh login: {error}");
+            eprintln!("{}", t!(CLI_ERROR, error = error.to_string()));
             1
         }
     }
@@ -178,7 +188,7 @@ fn prompt_line(prompt: &str) -> Result<String, String> {
         .read_line(&mut line)
         .map_err(|error| error.to_string())?;
     if bytes == 0 {
-        return Err("no input received on stdin".to_owned());
+        return Err(t!(CLI_NO_STDIN).to_string());
     }
     Ok(line)
 }

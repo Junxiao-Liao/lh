@@ -233,10 +233,11 @@ pub fn plan_custom_provider(
     let mut toml = String::new();
     toml.push_str(&format!("name = \"{}\"\n", escape_toml(&spec.id)));
     toml.push_str("version = \"0.1.0\"\n");
+    let default_description = rust_i18n::t!(super::strings::CUSTOM_DEFAULT_DESCRIPTION).to_string();
     toml.push_str(&format!(
         "description = \"{}\"\n",
         escape_toml(if spec.description.trim().is_empty() {
-            "Custom API provider created in lh"
+            default_description.as_str()
         } else {
             spec.description.as_str()
         })

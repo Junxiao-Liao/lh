@@ -59,7 +59,7 @@ pub fn install_panic_hook() {
                     location.column()
                 )
             })
-            .unwrap_or_else(|| "unknown location".to_owned());
+            .unwrap_or_else(|| rust_i18n::t!("cli.crash_unknown_location").to_string());
         let timestamp_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|duration| duration.as_millis())
@@ -74,16 +74,26 @@ pub fn install_panic_hook() {
             "backtrace": Backtrace::force_capture().to_string(),
         });
         let paths = write_crash_logs(&context, &entry.to_string());
-        eprintln!("lh crashed: {message} at {location}");
+        eprintln!(
+            "{}",
+            rust_i18n::t!(
+                "cli.crash_panicked",
+                message = message.as_str(),
+                location = location.as_str()
+            )
+        );
         if paths.is_empty() {
-            eprintln!("lh: unable to write crash log");
+            eprintln!("{}", rust_i18n::t!("cli.crash_log_write_failed"));
         } else {
             let joined = paths
                 .iter()
                 .map(|path| path.display().to_string())
                 .collect::<Vec<_>>()
                 .join(", ");
-            eprintln!("lh: crash log written to {joined}");
+            eprintln!(
+                "{}",
+                rust_i18n::t!("cli.crash_log_written", paths = joined.as_str())
+            );
         }
     }));
 }
@@ -94,7 +104,7 @@ fn panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
     } else if let Some(message) = info.payload().downcast_ref::<String>() {
         message.clone()
     } else {
-        "unknown panic".to_owned()
+        rust_i18n::t!("cli.crash_unknown_panic").to_string()
     }
 }
 

@@ -2,11 +2,17 @@ use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
 };
+use rust_i18n::t;
 
 use super::{
     cascade::short_model_name,
     effort::format_effort,
     model_effort::{ModelEffortPicker, ModelEffortStage},
+    strings::{
+        EFFORT_LABEL, EFFORT_PLACEHOLDER, EFFORT_TITLE, FILTER_LABEL, FILTER_PLACEHOLDER,
+        INHERIT_ROW, INHERITED, LIST_TITLE, LOADING, NO_MATCH, NO_MODELS, NO_PROVIDERS,
+        NOT_SUPPORTED, NUMERIC_HINT, REASONING, SELECTED_MODEL, SHOWING_RANGE, SLOT_PRIMARY, UNSET,
+    },
 };
 use crate::{
     composer::Editor,
@@ -59,9 +65,9 @@ pub(crate) fn render_model_list_panel_at(
     let focused = content_focused && picker.stage == ModelEffortStage::ChooseModel;
     let mut content = Vec::new();
     content.push(render_input_row(
-        "filter",
+        &t!(FILTER_LABEL),
         &picker.search_editor,
-        "type to filter",
+        &t!(FILTER_PLACEHOLDER),
         focused && !picker.numeric_mode,
         content_width,
         theme,
@@ -71,11 +77,11 @@ pub(crate) fn render_model_list_panel_at(
 
     if picker.loading {
         content.push(Line::from(Span::styled(
-            "Loading model catalogs from installed providers...",
+            t!(LOADING).to_string(),
             Style::default().fg(theme.text_muted),
         )));
         let lines = box_lines(
-            Some("Models"),
+            Some(t!(LIST_TITLE).as_ref()),
             None,
             content,
             width,
@@ -96,11 +102,11 @@ pub(crate) fn render_model_list_panel_at(
 
     if picker.providers.is_empty() || picker.models.is_empty() || picker.selection.is_empty() {
         let message = if picker.providers.is_empty() {
-            "No provider extensions are installed."
+            t!(NO_PROVIDERS)
         } else if picker.models.is_empty() {
-            "No models available from installed providers yet."
+            t!(NO_MODELS)
         } else {
-            "No models match the current filter."
+            t!(NO_MATCH)
         };
         content.push(Line::from(Span::styled(
             format!("{} {message}", glyphs::WARN),
@@ -115,7 +121,7 @@ pub(crate) fn render_model_list_panel_at(
             }
         }
         let lines = box_lines(
-            Some("Models"),
+            Some(t!(LIST_TITLE).as_ref()),
             None,
             content,
             width,
@@ -169,13 +175,13 @@ pub(crate) fn render_model_list_panel_at(
     if total > effective_budget {
         let end = (start + effective_budget).min(total);
         content.push(Line::from(Span::styled(
-            format!("showing {}-{end} of {total}", start + 1),
+            t!(SHOWING_RANGE, start = start + 1, end = end, total = total).to_string(),
             Style::default().fg(theme.text_faint),
         )));
     }
 
     let lines = box_lines(
-        Some("Models"),
+        Some(t!(LIST_TITLE).as_ref()),
         None,
         content,
         width,
@@ -207,8 +213,8 @@ pub(crate) fn render_effort_panel(
         .highlighted_reference()
         .or_else(|| picker.active_model.clone())
         .map(|reference| short_model_name(&reference).to_owned())
-        .unwrap_or_else(|| "selected model".to_owned());
-    let title = format!("Effort · {model_name}");
+        .unwrap_or_else(|| t!(SELECTED_MODEL).to_string());
+    let title = t!(EFFORT_TITLE, model = model_name).to_string();
     let lines = box_lines(
         Some(&title),
         None,
@@ -237,25 +243,35 @@ fn render_effort_row_with_hits(
     } else {
         Style::default().fg(theme.text_muted)
     };
-    let mut spans = vec![gutter, Span::styled("effort   ", label_style)];
+    let mut spans = vec![
+        gutter,
+        Span::styled(format!("{}   ", t!(EFFORT_LABEL)), label_style),
+    ];
     let prefix_cols = 11usize;
 
     if picker.is_inherit_selected() {
         spans.push(Span::styled(
-            format!("{}inherited", glyphs::INHERIT),
+            format!("{}{}", glyphs::INHERIT, t!(INHERITED)),
             Style::default().fg(theme.text_faint),
         ));
         return (Line::from(spans), prefix_cols, Vec::new());
     }
 
     if picker.numeric_mode {
-        let line = render_input_row("effort ", &picker.effort_editor, "0..1", true, width, theme);
+        let line = render_input_row(
+            &format!("{} ", t!(EFFORT_LABEL)),
+            &picker.effort_editor,
+            &t!(EFFORT_PLACEHOLDER),
+            true,
+            width,
+            theme,
+        );
         return (line, prefix_cols, Vec::new());
     }
 
     if !picker.highlighted_supports_reasoning() {
         spans.push(Span::styled(
-            "not supported",
+            t!(NOT_SUPPORTED).to_string(),
             Style::default().fg(theme.text_faint),
         ));
         return (Line::from(spans), prefix_cols, Vec::new());
@@ -270,7 +286,7 @@ fn render_effort_row_with_hits(
                 .add_modifier(Modifier::BOLD),
         ));
         spans.push(Span::styled(
-            "  0..1 (type digits, ←→ step)",
+            t!(NUMERIC_HINT).to_string(),
             Style::default().fg(theme.text_faint),
         ));
         return (Line::from(spans), prefix_cols, Vec::new());
@@ -297,9 +313,14 @@ fn render_inherit_row(
         .slot
         .parent()
         .map(|parent| parent.label().to_ascii_lowercase())
-        .unwrap_or_else(|| "primary".to_owned());
-    let label = format!("{}inherit {parent_name}", glyphs::INHERIT);
-    let summary = picker.inherited_summary.as_deref().unwrap_or("(unset)");
+        .unwrap_or_else(|| t!(SLOT_PRIMARY).to_ascii_lowercase());
+    let label = format!(
+        "{}{}",
+        glyphs::INHERIT,
+        t!(INHERIT_ROW, parent = parent_name)
+    );
+    let unset = t!(UNSET).to_string();
+    let summary = picker.inherited_summary.as_deref().unwrap_or(&unset);
 
     let gutter = row_gutter(
         is_selected,
@@ -413,7 +434,7 @@ fn render_model_row(
                 let r_pad = 7usize.saturating_sub(ctx_w).max(2);
                 spans.push(Span::raw(" ".repeat(r_pad)));
                 spans.push(Span::styled(
-                    "reasoning",
+                    t!(REASONING).to_string(),
                     Style::default().fg(theme.text_faint),
                 ));
             }

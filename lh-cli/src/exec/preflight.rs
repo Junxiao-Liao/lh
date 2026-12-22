@@ -39,10 +39,13 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
     let workspace_root = lh_core::resolve_workspace_root(&start)
         .map_err(|error| ExecFailure::invalid(error.to_string()))?;
     if !workspace_root.is_dir() {
-        return Err(ExecFailure::invalid(format!(
-            "workspace root is not a directory: {}",
-            workspace_root.display()
-        )));
+        return Err(ExecFailure::invalid(
+            t!(
+                strings::EXEC_WORKSPACE_NOT_DIRECTORY,
+                path = workspace_root.display().to_string()
+            )
+            .to_string(),
+        ));
     }
     lh_core::ensure_state_tree(&workspace_root)
         .map_err(|error| ExecFailure::invalid(error.to_string()))?;
@@ -300,7 +303,12 @@ async fn preflight_credential(
         )
         .to_string();
         match env_name {
-            Some(var) => format!("{base} (run /login or set {var})"),
+            Some(var) => t!(
+                strings::EXEC_MISSING_CREDENTIAL_WITH_ENV,
+                base = base.as_str(),
+                var = var
+            )
+            .to_string(),
             None => base,
         }
     })?;

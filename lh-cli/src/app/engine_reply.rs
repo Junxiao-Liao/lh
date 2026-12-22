@@ -348,7 +348,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                     crate::models::ModelSlot::Primary => state
                         .active_session()
                         .map(|session| session.model.clone())
-                        .filter(|model| model != "no model" && !model.is_empty()),
+                        .filter(|model| {
+                            model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty()
+                        }),
                     crate::models::ModelSlot::Reviewer => state.reviewer_model.clone(),
                     _ => None,
                 },
@@ -357,7 +359,9 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 state
                     .active_session()
                     .map(|session| session.model.clone())
-                    .filter(|model| model != "no model" && !model.is_empty())
+                    .filter(|model| {
+                        model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty()
+                    })
                     .map(|m| {
                         format!(
                             "{} · {}",
@@ -421,7 +425,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             let active_model = state
                 .active_session()
                 .map(|s| s.model.clone())
-                .filter(|m| !m.is_empty() && m != "no model");
+                .filter(|m| !m.is_empty() && m != rust_i18n::t!("app.no_model").as_ref());
             let thinking = state.thinking;
             if let Some(flow) = state.find_onboarding_mut() {
                 if let Some(picker) = &mut flow.model_picker {
@@ -491,16 +495,24 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 state.current_provider = provider.clone();
                 if let Some(Overlay::ExtensionSetup(flow)) = state.active_overlay_mut() {
                     flow.status_message = Some((
-                        format!("Saved custom provider '{provider}' to {saved_path}"),
+                        t!(
+                            "login.custom_provider_saved",
+                            provider = provider.as_str(),
+                            path = saved_path.clone()
+                        )
+                        .to_string(),
                         false,
                     ));
                     flow.stage = crate::extension_setup::ExtensionSetupStage::Menu;
                 } else {
                     state.pop_overlay();
                 }
-                let notice = format!(
-                    "Saved custom provider extension '{provider}' to {saved_path} (reloading providers...)"
-                );
+                let notice = t!(
+                    "login.custom_provider_extension_saved",
+                    provider = provider.as_str(),
+                    path = saved_path.clone()
+                )
+                .to_string();
                 state.set_toast(notice.clone(), ToastKind::Success);
                 if let Some(session) = state.active_session_mut() {
                     session.transcript.push_local_system(notice.clone());
@@ -523,8 +535,18 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         | EngineMessage::ExtensionInstalled { name, result } => {
             let success = result.is_ok();
             let message = match result {
-                Ok(path) => format!("extension {name} ready: {path}"),
-                Err(error) => format!("extension {name} failed: {error}"),
+                Ok(path) => t!(
+                    "app.extension_ready",
+                    name = name.clone(),
+                    path = path.clone()
+                )
+                .to_string(),
+                Err(error) => t!(
+                    "app.extension_failed",
+                    name = name.clone(),
+                    error = error.clone()
+                )
+                .to_string(),
             };
             if let Some(Overlay::ExtensionSetup(flow)) = state.active_overlay_mut() {
                 flow.status_message = Some((message.clone(), !success));
@@ -681,7 +703,12 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         } => {
             match result {
                 Ok(()) => {
-                    let message = format!("model set to {reference} (saved to {})", scope.as_str());
+                    let message = t!(
+                        "app.model_set_saved",
+                        reference = reference.clone(),
+                        scope = scope.as_str()
+                    )
+                    .to_string();
                     state.set_toast(message.clone(), ToastKind::Success);
                     set_onboarding_status_message(state, message, false);
                 }
@@ -698,7 +725,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
             ..
         } => {
             if entries.is_empty() {
-                state.set_toast("no conversation turns to rewind", ToastKind::Info);
+                state.set_toast(t!("app.no_turns_to_rewind"), ToastKind::Info);
                 return Vec::new();
             }
             state.push_overlay(Overlay::Tree(Box::new(crate::tree::TreeState::new(

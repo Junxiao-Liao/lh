@@ -53,7 +53,17 @@ pub fn selection_lines_windowed(
     if total > max_rows && max_rows > 0 {
         let end = (start + max_rows).min(total);
         lines.push(Line::from(Span::styled(
-            format!("  showing {}-{end} of {total}", start + 1),
+            format!(
+                "  {}",
+                super::tr_replace(
+                    super::strings::SHOWING_RANGE,
+                    &[
+                        ("%{start}", (start + 1).to_string().as_str()),
+                        ("%{end}", end.to_string().as_str()),
+                        ("%{total}", total.to_string().as_str()),
+                    ],
+                )
+            ),
             Style::default().fg(theme.text_faint),
         )));
     }

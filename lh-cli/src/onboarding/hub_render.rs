@@ -102,7 +102,8 @@ pub fn draw_onboarding_screen(
         .map(|(key, label)| KeyHint { key, label })
         .collect::<Vec<_>>();
     let action_bar = render_action_bar_with_hits(&hints, width, theme);
-    let breadcrumbs: Vec<&str> = vec!["lh", "setup"];
+    let breadcrumb_setup = rust_i18n::t!("onboarding.breadcrumb_setup").to_string();
+    let breadcrumbs: Vec<&str> = vec!["lh", breadcrumb_setup.as_str()];
     let base = render_screen_with_metrics_hits(
         frame,
         area,
@@ -248,7 +249,9 @@ pub fn draw_onboarding_screen(
                 (list.lines, cursor, 2u16)
             }
         } else {
-            let current = if status.active_model.is_empty() || status.active_model == "no model" {
+            let current = if status.active_model.is_empty()
+                || status.active_model == rust_i18n::t!("app.no_model").as_ref()
+            {
                 rust_i18n::t!(super::strings::UNSET).to_string()
             } else {
                 status.active_model.to_owned()
@@ -262,7 +265,7 @@ pub fn draw_onboarding_screen(
                         inherited: false,
                         focused: content_focused,
                         muted_value: status.active_model.is_empty()
-                            || status.active_model == "no model",
+                            || status.active_model == rust_i18n::t!("app.no_model").as_ref(),
                         warning: false,
                         prefix: None,
                     },
@@ -467,10 +470,11 @@ fn draw_setup_hub(
         .collect::<Vec<_>>();
     let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let scope_text = match flow.scope {
-        lh_core::WriteScope::Project => " scope: project ",
-        lh_core::WriteScope::Global => " scope: global ",
+        lh_core::WriteScope::Project => rust_i18n::t!("onboarding.scope_project").to_string(),
+        lh_core::WriteScope::Global => rust_i18n::t!("onboarding.scope_global").to_string(),
     };
-    let breadcrumbs = ["lh", "setup"];
+    let breadcrumb_setup = rust_i18n::t!("onboarding.breadcrumb_setup").to_string();
+    let breadcrumbs = ["lh", breadcrumb_setup.as_str()];
     let base = render_screen_with_metrics_hits(
         frame,
         area,
@@ -498,7 +502,8 @@ fn draw_setup_hub(
     }
 
     let has_provider = !status.connected_providers.is_empty();
-    let has_model = !status.active_model.is_empty() && status.active_model != "no model";
+    let has_model = !status.active_model.is_empty()
+        && status.active_model != rust_i18n::t!("app.no_model").as_ref();
     let mut y = body.y;
     if flow.confirm_quit {
         let text = format!(
@@ -623,16 +628,16 @@ fn draw_setup_hub(
         .connected_providers
         .first()
         .map(|provider| format!("{provider} ({connected})"))
-        .unwrap_or(not_connected);
+        .unwrap_or_else(|| not_connected.clone());
     let model_value = if has_model {
         status.active_model.to_owned()
     } else {
-        not_selected
+        not_selected.clone()
     };
     let general = if status.subagent_general_enabled {
-        "on"
+        rust_i18n::t!("onboarding.on")
     } else {
-        "off"
+        rust_i18n::t!("onboarding.off")
     };
     let details = [
         (
@@ -653,7 +658,7 @@ fn draw_setup_hub(
         ),
         (
             OnboardingStep::Subagents.label(),
-            format!("general {general}"),
+            rust_i18n::t!("onboarding.hub_subagents_detail", state = general.as_ref()).to_string(),
             optional.clone(),
         ),
         (
@@ -673,7 +678,7 @@ fn draw_setup_hub(
                 meta,
                 inherited: false,
                 focused: flow.content_index == index,
-                muted_value: index < 2 && value.contains("not "),
+                muted_value: index < 2 && (value == &not_connected || value == &not_selected),
                 warning: false,
                 prefix: None,
             },
@@ -737,7 +742,7 @@ fn draw_step_progress(
     hit_map: &mut HitMap,
 ) {
     let width = area.width as usize;
-    let left = "lh › setup";
+    let left = format!("lh › {}", rust_i18n::t!("onboarding.breadcrumb_setup"));
     let full: Vec<String> = OnboardingStep::ALL
         .iter()
         .map(|step| format!("{} {}", step.number(), step.label()))
@@ -760,7 +765,7 @@ fn draw_step_progress(
         .map(|item| display_width(item))
         .sum::<usize>()
         + separator_width * (compact.len() - 1);
-    let available = width.saturating_sub(display_width(left) + 4);
+    let available = width.saturating_sub(display_width(&left) + 4);
     let use_full_labels = full_width <= available;
     let items = if use_full_labels {
         full
@@ -791,11 +796,11 @@ fn draw_step_progress(
         } else {
             0
         };
-    if items_width + display_width(left) + 2 > width {
+    if items_width + display_width(&left) + 2 > width {
         return;
     }
     let right_start = width.saturating_sub(1 + items_width);
-    let gap = right_start.saturating_sub(display_width(left));
+    let gap = right_start.saturating_sub(display_width(&left));
     let mut spans = vec![
         Span::styled(
             left,

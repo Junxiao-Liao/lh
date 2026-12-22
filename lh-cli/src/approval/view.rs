@@ -6,7 +6,12 @@ use rust_i18n::t;
 use super::{
     answerer::ApprovalRequest,
     strings::{
-        ALLOW_ONCE, ALLOW_PROJECT, ALLOW_SESSION, DENY, NO_REASON, RUNS_HOST, RUNS_SANDBOX, TITLE,
+        ACTION_CONNECT, ACTION_DYNAMIC_WORKFLOW_FANOUT, ACTION_DYNAMIC_WORKFLOW_SCRIPT,
+        ACTION_MEMORY_WRITE, ACTION_MEMORY_WRITE_TITLED, ACTION_READ, ACTION_SUBAGENT_SPAWN,
+        ACTION_SUBAGENT_WRITE, ACTION_WRITE, ALLOW_ONCE, ALLOW_PROJECT, ALLOW_SESSION, DENY,
+        NO_REASON, PANEL_COMMAND, PANEL_DYNAMIC_WORKFLOW, PANEL_EGRESS, PANEL_MEMORY_ENTRY,
+        PANEL_MEMORY_WRITE, PANEL_READ_PATH, PANEL_SCRIPT, PANEL_SUBAGENT, PANEL_WRITE_PATH,
+        RUNS_HOST, RUNS_SANDBOX, TITLE,
     },
 };
 use crate::selection::Selection;
@@ -19,8 +24,8 @@ pub struct ApprovalView {
     pub reason_line: String,
     pub review_body: Option<String>,
     pub action_kind: String,
-    pub action_panel_title: &'static str,
-    pub review_panel_title: Option<&'static str>,
+    pub action_panel_title: String,
+    pub review_panel_title: Option<String>,
     pub working_directory: Option<String>,
     pub selection: Selection,
     options: Vec<Answer>,
@@ -71,14 +76,28 @@ impl ApprovalView {
             _ => None,
         };
         let (action_panel_title, review_panel_title) = match &request.action {
-            Action::Command(_) => ("Command", None),
-            Action::PathRead(_) => ("Read Path", None),
-            Action::PathWrite(_) => ("Write Path", None),
-            Action::Egress(egress) => ("Egress", egress.command.as_ref().map(|_| "Command")),
-            Action::MemoryWrite(_) => ("Memory Write", Some("Memory Entry")),
-            Action::SubagentSpawn(_) | Action::SubagentWrite(_) => ("Subagent", None),
-            Action::DynamicWorkflowScript(_) => ("Dynamic Workflow", Some("Script")),
-            Action::DynamicWorkflowFanout(_) => ("Dynamic Workflow", None),
+            Action::Command(_) => (t!(PANEL_COMMAND).to_string(), None),
+            Action::PathRead(_) => (t!(PANEL_READ_PATH).to_string(), None),
+            Action::PathWrite(_) => (t!(PANEL_WRITE_PATH).to_string(), None),
+            Action::Egress(egress) => (
+                t!(PANEL_EGRESS).to_string(),
+                egress
+                    .command
+                    .as_ref()
+                    .map(|_| t!(PANEL_COMMAND).to_string()),
+            ),
+            Action::MemoryWrite(_) => (
+                t!(PANEL_MEMORY_WRITE).to_string(),
+                Some(t!(PANEL_MEMORY_ENTRY).to_string()),
+            ),
+            Action::SubagentSpawn(_) | Action::SubagentWrite(_) => {
+                (t!(PANEL_SUBAGENT).to_string(), None)
+            }
+            Action::DynamicWorkflowScript(_) => (
+                t!(PANEL_DYNAMIC_WORKFLOW).to_string(),
+                Some(t!(PANEL_SCRIPT).to_string()),
+            ),
+            Action::DynamicWorkflowFanout(_) => (t!(PANEL_DYNAMIC_WORKFLOW).to_string(), None),
         };
         let working_directory = match &request.action {
             Action::Command(command) if command.working_directory != workspace_root => {
@@ -126,9 +145,13 @@ impl ApprovalView {
 fn action_line(action: &Action) -> String {
     match action {
         Action::Command(command) => command.command.clone(),
-        Action::PathRead(read) => format!("read {}", read.path.display()),
-        Action::PathWrite(write) => format!("write {}", write.path.display()),
-        Action::Egress(egress) => format!("connect {}", egress.host),
+        Action::PathRead(read) => {
+            t!(ACTION_READ, path = read.path.display().to_string()).to_string()
+        }
+        Action::PathWrite(write) => {
+            t!(ACTION_WRITE, path = write.path.display().to_string()).to_string()
+        }
+        Action::Egress(egress) => t!(ACTION_CONNECT, host = egress.host.clone()).to_string(),
         Action::MemoryWrite(write) => {
             let title = write
                 .entry_text
@@ -136,34 +159,40 @@ fn action_line(action: &Action) -> String {
                 .find_map(|line| line.strip_prefix("title: "))
                 .unwrap_or_default();
             if title.is_empty() {
-                format!("memory write {}", write.path.display())
+                t!(ACTION_MEMORY_WRITE, path = write.path.display().to_string()).to_string()
             } else {
-                format!("memory write {}: {}", write.path.display(), title)
+                t!(
+                    ACTION_MEMORY_WRITE_TITLED,
+                    path = write.path.display().to_string(),
+                    title = title
+                )
+                .to_string()
             }
         }
-        Action::SubagentSpawn(spawn) => {
-            format!(
-                "spawn {} with model {} for {}",
-                spawn.agent, spawn.model, spawn.task_label
-            )
-        }
-        Action::SubagentWrite(write) => {
-            format!(
-                "spawn write-capable {} for {}",
-                write.agent, write.task_label
-            )
-        }
-        Action::DynamicWorkflowScript(script) => {
-            format!(
-                "run model-authored dynamic workflow {} with args {}",
-                script.name, script.arguments
-            )
-        }
-        Action::DynamicWorkflowFanout(fanout) => {
-            format!(
-                "dynamic workflow {} starts child {}",
-                fanout.name, fanout.child_count
-            )
-        }
+        Action::SubagentSpawn(spawn) => t!(
+            ACTION_SUBAGENT_SPAWN,
+            agent = spawn.agent.clone(),
+            model = spawn.model.clone(),
+            task = spawn.task_label.clone()
+        )
+        .to_string(),
+        Action::SubagentWrite(write) => t!(
+            ACTION_SUBAGENT_WRITE,
+            agent = write.agent.clone(),
+            task = write.task_label.clone()
+        )
+        .to_string(),
+        Action::DynamicWorkflowScript(script) => t!(
+            ACTION_DYNAMIC_WORKFLOW_SCRIPT,
+            name = script.name.clone(),
+            arguments = script.arguments.clone()
+        )
+        .to_string(),
+        Action::DynamicWorkflowFanout(fanout) => t!(
+            ACTION_DYNAMIC_WORKFLOW_FANOUT,
+            name = fanout.name.clone(),
+            count = fanout.child_count
+        )
+        .to_string(),
     }
 }

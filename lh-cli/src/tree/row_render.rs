@@ -73,7 +73,7 @@ fn rewind_rationale(node: &TreeNode) -> Option<String> {
     match &node.rewind {
         RewindAction::EditUser { .. } => Some(tr(strings::REWIND_EDIT)),
         RewindAction::RewindTo(_) => Some(tr(strings::REWIND_CONTINUE)),
-        RewindAction::Unavailable(reason) => Some((*reason).to_owned()),
+        RewindAction::Unavailable(reason) => Some(tr(reason)),
     }
 }
 

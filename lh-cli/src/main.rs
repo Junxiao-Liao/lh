@@ -94,9 +94,7 @@ fn main() {
                 } else {
                     HelpTopic::Main
                 };
-                eprintln!(
-                    "lh: interactive TUI requires a terminal (use `lh exec` for non-interactive runs)\n"
-                );
+                eprintln!("{}", lh_cli::ui::tr("cli.tui_requires_terminal"));
                 eprintln!("{}", format_help(topic));
                 std::process::exit(2);
             }

@@ -24,7 +24,7 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect) {
     let width = area.width as usize;
     let child_label = state.child_view_label();
     let title = if let Some(label) = &child_label {
-        format!("\u{2190} esc back \u{00b7} subagent: {label}")
+        rust_i18n::t!(crate::strings::HEADER_SUBAGENT_BACK, label = label.as_str()).to_string()
     } else {
         state
             .active_session()

@@ -1,6 +1,16 @@
 use lh_core::WriteScope;
+use rust_i18n::t;
 
-use super::effort::clamp_effort;
+use super::{
+    effort::clamp_effort,
+    strings::{
+        SLOT_DEEP_RESEARCH, SLOT_DEEP_RESEARCH_DESCRIPTION, SLOT_DYNAMIC_WORKFLOWS,
+        SLOT_DYNAMIC_WORKFLOWS_DESCRIPTION, SLOT_EDIT_APPLY, SLOT_EDIT_APPLY_DESCRIPTION,
+        SLOT_EXPLORE, SLOT_EXPLORE_DESCRIPTION, SLOT_GENERAL, SLOT_GENERAL_DESCRIPTION,
+        SLOT_PRIMARY, SLOT_PRIMARY_DESCRIPTION, SLOT_REVIEWER, SLOT_REVIEWER_DESCRIPTION,
+        SLOT_SUBAGENTS, SLOT_SUBAGENTS_DESCRIPTION,
+    },
+};
 use crate::config::KeyRow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,16 +75,16 @@ impl ModelSlot {
         }
     }
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Self::Primary => "Primary",
-            Self::Reviewer => "Reviewer",
-            Self::EditApply => "Edit apply",
-            Self::SubagentsDefault => "Subagents",
-            Self::SubagentsExplore => "Explore",
-            Self::SubagentsGeneral => "General",
-            Self::DynamicWorkflows => "Dynamic Workflows",
-            Self::DeepResearch => "Deep Research",
+            Self::Primary => t!(SLOT_PRIMARY).to_string(),
+            Self::Reviewer => t!(SLOT_REVIEWER).to_string(),
+            Self::EditApply => t!(SLOT_EDIT_APPLY).to_string(),
+            Self::SubagentsDefault => t!(SLOT_SUBAGENTS).to_string(),
+            Self::SubagentsExplore => t!(SLOT_EXPLORE).to_string(),
+            Self::SubagentsGeneral => t!(SLOT_GENERAL).to_string(),
+            Self::DynamicWorkflows => t!(SLOT_DYNAMIC_WORKFLOWS).to_string(),
+            Self::DeepResearch => t!(SLOT_DEEP_RESEARCH).to_string(),
         }
     }
 
@@ -98,32 +108,16 @@ impl ModelSlot {
         format!("{ancestor}{connector}")
     }
 
-    pub fn description(self) -> &'static str {
+    pub fn description(self) -> String {
         match self {
-            Self::Primary => {
-                "This is your primary model. Reviewer, edit apply, subagents, dynamic workflows, and deep research inherit it unless you override them."
-            }
-            Self::Reviewer => {
-                "Reviewer judges risky tool calls in auto modes. It follows Primary unless you pin its own model and effort."
-            }
-            Self::EditApply => {
-                "Fast apply model used when edit.mode is set to lazy. Follows Primary unless overridden."
-            }
-            Self::SubagentsDefault => {
-                "Default model and effort for delegated subagents. Explore, General, and Dynamic Workflows inherit it unless overridden."
-            }
-            Self::SubagentsExplore => {
-                "Read-only codebase exploration subagent. Follows Subagents unless overridden."
-            }
-            Self::SubagentsGeneral => {
-                "Write-capable general subagent. Follows Subagents unless overridden."
-            }
-            Self::DynamicWorkflows => {
-                "Default model and effort for child agents spawned by dynamic Lua workflows."
-            }
-            Self::DeepResearch => {
-                "Dedicated model and effort for /deep-research runs. Follows Primary unless overridden."
-            }
+            Self::Primary => t!(SLOT_PRIMARY_DESCRIPTION).to_string(),
+            Self::Reviewer => t!(SLOT_REVIEWER_DESCRIPTION).to_string(),
+            Self::EditApply => t!(SLOT_EDIT_APPLY_DESCRIPTION).to_string(),
+            Self::SubagentsDefault => t!(SLOT_SUBAGENTS_DESCRIPTION).to_string(),
+            Self::SubagentsExplore => t!(SLOT_EXPLORE_DESCRIPTION).to_string(),
+            Self::SubagentsGeneral => t!(SLOT_GENERAL_DESCRIPTION).to_string(),
+            Self::DynamicWorkflows => t!(SLOT_DYNAMIC_WORKFLOWS_DESCRIPTION).to_string(),
+            Self::DeepResearch => t!(SLOT_DEEP_RESEARCH_DESCRIPTION).to_string(),
         }
     }
 

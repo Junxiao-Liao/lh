@@ -22,3 +22,6 @@ pub const HINT_SAVE: &str = "extension_setup.hint_save";
 pub const HINT_BACK: &str = "extension_setup.hint_back";
 pub const HINT_MOVE: &str = "extension_setup.hint_move";
 pub const HINT_OPEN: &str = "extension_setup.hint_open";
+pub const PLACEHOLDER_DESCRIPTION: &str = "extension_setup.description_placeholder";
+pub const PLACEHOLDER_SOURCE: &str = "extension_setup.source_placeholder";
+pub const BREADCRUMB: &str = "extension_setup.breadcrumb";

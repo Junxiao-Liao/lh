@@ -122,9 +122,9 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
     if let Some(Action::ToggleBrief) = action {
         state.brief_mode = !state.brief_mode;
         let label = if state.brief_mode {
-            "brief mode (thinking & tools collapsed)"
+            t!("app.brief_mode").to_string()
         } else {
-            "full mode (thinking & tools expanded)"
+            t!("app.full_mode").to_string()
         };
         state.set_toast(label, ToastKind::Info);
         return Vec::new();
@@ -218,7 +218,7 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
         if let Some(session) = state.active_session_mut() {
             session.composer.clear_undoable();
         }
-        state.set_toast("draft cleared (ctrl+z to undo)", ToastKind::Info);
+        state.set_toast(t!("app.draft_cleared"), ToastKind::Info);
         return Vec::new();
     }
     let now = crate::engine::now_ms().0.max(0) as u64;
@@ -230,7 +230,7 @@ fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
         return vec![Effect::Quit];
     }
     state.last_ctrl_c_ms = Some(now);
-    state.set_toast("press Ctrl+C again to quit", ToastKind::Info);
+    state.set_toast(t!("app.ctrl_c_quit_hint"), ToastKind::Info);
     Vec::new()
 }
 
@@ -497,10 +497,7 @@ pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
     }
     if session.read_only {
         session.composer.clear();
-        state.set_toast(
-            "read-only session: cannot send messages",
-            ToastKind::Warning,
-        );
+        state.set_toast(t!("app.read_only_send"), ToastKind::Warning);
         return Vec::new();
     }
     let text = session.composer.submit();

@@ -298,11 +298,11 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             );
         }
         let placeholder = if session.read_only && state.viewing_child() {
-            Some("subagent view (read-only) \u{00b7} esc back to main")
+            Some(rust_i18n::t!(crate::strings::PLACEHOLDER_SUBAGENT_READONLY).to_string())
         } else if session.read_only {
-            Some("read-only session")
+            Some(rust_i18n::t!(crate::strings::PLACEHOLDER_READONLY).to_string())
         } else if session.transcript.is_empty() {
-            Some("ask anything   / commands   @ files   /help")
+            Some(rust_i18n::t!(crate::strings::PLACEHOLDER_EMPTY).to_string())
         } else {
             None
         };
@@ -315,7 +315,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             regions.composer.height as usize,
             &state.theme,
             composer_focused,
-            placeholder,
+            placeholder.as_deref(),
         );
         metrics.composer_scroll_top = rendered_composer.scroll_top;
         frame.render_widget(Paragraph::new(rendered_composer.lines), regions.composer);
