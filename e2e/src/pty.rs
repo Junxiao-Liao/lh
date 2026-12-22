@@ -2,7 +2,7 @@ use std::{
     io::{self, Read, Write},
     num::NonZeroU16,
     path::Path,
-    sync::mpsc::{self, Receiver, TryRecvError},
+    sync::mpsc::{self, Receiver},
     thread,
     time::{Duration, Instant},
 };
@@ -15,6 +15,8 @@ pub struct Pty {
     child: Box<dyn portable_pty::Child + Send>,
     incoming: Receiver<Vec<u8>>,
     parser: vt100::Parser<ClipboardCallbacks>,
+    frame_text: Option<String>,
+    frame_scan_tail: Vec<u8>,
 }
 
 impl Pty {
@@ -81,6 +83,8 @@ impl Pty {
             child,
             incoming,
             parser: vt100::Parser::new_with_callbacks(rows, cols, 0, ClipboardCallbacks::default()),
+            frame_text: None,
+            frame_scan_tail: Vec::new(),
         })
     }
 
@@ -116,7 +120,7 @@ impl Pty {
             {
                 Ok(bytes) => {
                     output.extend_from_slice(&bytes);
-                    self.parser.process(&bytes);
+                    self.process_terminal_bytes(&bytes);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -153,7 +157,7 @@ impl Pty {
             match self.incoming.recv_timeout(remaining) {
                 Ok(bytes) => {
                     output.extend_from_slice(&bytes);
-                    self.parser.process(&bytes);
+                    self.process_terminal_bytes(&bytes);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => break,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -162,28 +166,98 @@ impl Pty {
         String::from_utf8_lossy(&output).to_string()
     }
 
+    fn process_terminal_bytes(&mut self, bytes: &[u8]) {
+        let carry_len = self.frame_scan_tail.len();
+        let mut scan = Vec::with_capacity(carry_len + bytes.len());
+        scan.extend_from_slice(&self.frame_scan_tail);
+        scan.extend_from_slice(bytes);
+        let mut frame_ends = Vec::new();
+        if scan.len() >= 6 {
+            for index in 0..=scan.len() - 6 {
+                if scan[index..index + 5] == *b"\x1b[?25" && matches!(scan[index + 5], b'h' | b'l')
+                {
+                    let end = index + 6;
+                    if end > carry_len && end - carry_len <= bytes.len() {
+                        frame_ends.push(end - carry_len);
+                    }
+                }
+            }
+        }
+        frame_ends.sort_unstable();
+        frame_ends.dedup();
+        let mut start = 0usize;
+        for end in frame_ends {
+            if end > start {
+                self.parser.process(&bytes[start..end]);
+                start = end;
+            }
+            if self.parser.screen().alternate_screen() {
+                self.frame_text = Some(self.visible_contents());
+            }
+        }
+        if start < bytes.len() {
+            self.parser.process(&bytes[start..]);
+        }
+        if !self.parser.screen().alternate_screen() {
+            self.frame_text = None;
+        }
+        self.frame_scan_tail.clear();
+        self.frame_scan_tail
+            .extend_from_slice(&scan[scan.len().saturating_sub(5)..]);
+    }
+
+    fn visible_contents(&self) -> String {
+        let (_, cols) = self.parser.screen().size();
+        self.parser
+            .screen()
+            .rows(0, cols.get())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     fn pump_pending(&mut self) -> Vec<u8> {
         let mut output = Vec::new();
-        loop {
-            match self.incoming.try_recv() {
-                Ok(bytes) => {
-                    output.extend_from_slice(&bytes);
-                    self.parser.process(&bytes);
-                }
-                Err(TryRecvError::Empty) | Err(TryRecvError::Disconnected) => break,
-            }
+        while let Ok(bytes) = self.incoming.try_recv() {
+            output.extend_from_slice(&bytes);
+            self.process_terminal_bytes(&bytes);
         }
         output
     }
 
     pub fn screen_text(&self) -> String {
-        self.parser.screen().contents()
+        if self.parser.screen().alternate_screen() {
+            return self.frame_text.clone().unwrap_or_default();
+        }
+        self.visible_contents()
     }
 
     #[allow(dead_code)]
     pub fn take_osc52_payloads(&mut self) -> Vec<String> {
         self.pump_pending();
         std::mem::take(&mut self.parser.callbacks_mut().osc52_payloads)
+    }
+
+    #[allow(dead_code)]
+    pub fn wait_for_osc52_payloads(&mut self, timeout: Duration) -> Vec<String> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let payloads = self.take_osc52_payloads();
+            if !payloads.is_empty() {
+                return payloads;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Vec::new();
+            }
+            match self
+                .incoming
+                .recv_timeout(remaining.min(Duration::from_millis(50)))
+            {
+                Ok(bytes) => self.process_terminal_bytes(&bytes),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Vec::new(),
+            }
+        }
     }
 
     #[allow(dead_code)]

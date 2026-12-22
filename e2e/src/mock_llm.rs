@@ -40,10 +40,20 @@ pub enum MockTurnReply {
     },
 }
 
-#[derive(Default)]
 struct RequestLog {
     entries: Mutex<Vec<CapturedRequest>>,
     ready: Condvar,
+    ready_count: watch::Sender<usize>,
+}
+
+impl RequestLog {
+    fn new() -> Self {
+        Self {
+            entries: Mutex::new(Vec::new()),
+            ready: Condvar::new(),
+            ready_count: watch::channel(0).0,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -85,7 +95,7 @@ impl MockLlmServer {
             queue: Mutex::new(VecDeque::from(turns)),
             review_reply: review_reply.to_owned(),
             catalog,
-            requests: RequestLog::default(),
+            requests: RequestLog::new(),
             hold_release: watch::channel(false).0,
         });
         let app = axum::Router::new()
@@ -152,6 +162,19 @@ impl MockLlmServer {
         self.wait_for_requests(1, timeout);
     }
 
+    pub async fn wait_for_requests_async(&self, count: usize, timeout: Duration) {
+        let mut receiver = self.state.requests.ready_count.subscribe();
+        let changed = receiver.wait_for(|seen| *seen >= count);
+        match tokio::time::timeout(timeout, changed).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => panic!("mock request watch closed: {error}"),
+            Err(_) => panic!(
+                "timed out waiting for {count} mock provider requests: {:?}",
+                self.recorded_requests()
+            ),
+        }
+    }
+
     pub fn wait_for_requests(&self, count: usize, timeout: Duration) {
         let mut entries = lock_mutex(&self.state.requests.entries);
         let mut remaining = timeout;
@@ -214,6 +237,8 @@ async fn mock_llm_handler(
             target: target.clone(),
             body: body_text.clone(),
         });
+        let count = body_request_count(&entries);
+        let _ = state.requests.ready_count.send(count);
         state.requests.ready.notify_all();
     }
     if method == Method::GET
@@ -266,7 +291,7 @@ async fn mock_llm_handler(
             }
             if target.ends_with("/responses") {
                 responses_text_reply(text)
-            } else if body_json.get("stream").and_then(Value::as_bool) == Some(false) {
+            } else if body_json.get("stream").and_then(Value::as_bool) != Some(true) {
                 json_response(
                     StatusCode::OK,
                     json!({
@@ -288,7 +313,7 @@ async fn mock_llm_handler(
         } => {
             if target.ends_with("/responses") {
                 responses_tool_reply(call_id, name, args)
-            } else if body_json.get("stream").and_then(Value::as_bool) == Some(false) {
+            } else if body_json.get("stream").and_then(Value::as_bool) != Some(true) {
                 json_response(
                     StatusCode::OK,
                     json!({
