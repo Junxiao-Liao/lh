@@ -5,6 +5,7 @@ use serde_json::Value as Json;
 use crate::{
     agents::{ChildRunResult, ChildSpawnOutcome, ChildSpawnRequest},
     entry_tree::EntryOrdinal,
+    prompts::{prompt_text, render_template},
     session_events::{DynamicWorkflowRunState, SessionEvent, TaskState},
     store::TimestampMs,
     tools::{DEFAULT_OUTPUT_LIMITS, bound_head},
@@ -16,6 +17,8 @@ use super::{
     schema::{self, CompiledSchema},
     store::DynamicWorkflowChildRecord,
 };
+
+const JSON_RETRY_PROMPT: &str = include_str!("../../prompts/structured_output/json_retry.md");
 
 pub(super) enum ChildOutcome {
     Report { report: String, value: Option<Json> },
@@ -95,8 +98,10 @@ pub(super) async fn execute_child(
                                 );
                                 break;
                             }
-                            let repair = format!(
-                                "Your previous reply was not a valid JSON object for the required schema: {error}. Reply with only the corrected JSON object, no prose."
+                            let detail = error.to_string();
+                            let repair = render_template(
+                                prompt_text(JSON_RETRY_PROMPT),
+                                &[("subject", "reply"), ("detail", &detail)],
                             );
                             let continuation = ChildSpawnRequest {
                                 task: repair,

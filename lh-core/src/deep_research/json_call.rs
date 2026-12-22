@@ -6,6 +6,7 @@ use std::sync::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
+    prompts::{prompt_text, render_template},
     provider::{ModelMessage, ModelRequest, Provider, ProviderErrorKind},
     session_events::EventSink,
     store::TimestampMs,
@@ -17,6 +18,7 @@ use super::{
 };
 
 const MAX_JSON_RETRIES: usize = 2;
+const JSON_RETRY_PROMPT: &str = include_str!("../../prompts/structured_output/json_retry.md");
 
 pub(super) struct JsonCallResult<T> {
     pub parsed: T,
@@ -86,9 +88,11 @@ where
                 request
                     .messages
                     .push(ModelMessage::Assistant { text: raw_text });
+                let subject = format!("{stage} response");
                 request.messages.push(ModelMessage::User {
-                    text: format!(
-                        "Your previous {stage} response was not valid JSON matching the required schema ({detail}). Reply with one valid JSON object only and no extra prose."
+                    text: render_template(
+                        prompt_text(JSON_RETRY_PROMPT),
+                        &[("subject", &subject), ("detail", &detail)],
                     ),
                 });
             }
