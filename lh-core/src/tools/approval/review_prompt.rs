@@ -2,12 +2,10 @@ use rust_i18n::t;
 
 use super::{
     reviewer::{ReviewError, ReviewRequest},
+    strings::{REVIEWER_BAD_VERDICT, REVIEWER_NO_VERDICT},
     verdict::Verdict,
 };
 use crate::prompts::{prompt_text, render_template};
-
-const REVIEWER_NO_VERDICT: &str = "approval.reviewer_no_verdict";
-const REVIEWER_BAD_VERDICT: &str = "approval.reviewer_bad_verdict";
 
 const REVIEWER_SYSTEM: &str = include_str!("../../../prompts/approval/reviewer_system.md");
 const REVIEWER_CONTEXT: &str = include_str!("../../../prompts/approval/reviewer_context.md");

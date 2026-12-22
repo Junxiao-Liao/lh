@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use rust_i18n::t;
 
+use super::strings;
+
 use crate::{
     provider::ToolCall,
     skills::{discover, load_skill},
@@ -9,13 +11,6 @@ use crate::{
         EffectOutcome, ExecutionLocation, ExecutionOutcome, Tool, ToolCallContext, ToolResult,
     },
 };
-
-const INVALID_ARGUMENTS: &str = "skills.invalid_arguments";
-const ARG_EXPECTED_OBJECT: &str = "skills.arg_expected_object";
-const ARG_UNKNOWN_KEY: &str = "skills.arg_unknown_key";
-const ARG_NAME_NONNULL: &str = "skills.arg_name_nonempty";
-const NOT_FOUND: &str = "skills.not_found";
-const EMPTY: &str = "skills.empty";
 
 pub struct SkillTool {
     workspace_root: PathBuf,
@@ -67,14 +62,18 @@ impl Tool for SkillTool {
             Err(error) => {
                 return rejected(
                     call,
-                    t!(INVALID_ARGUMENTS, detail = error.to_string()).to_string(),
+                    t!(strings::INVALID_ARGUMENTS, detail = error.to_string()).to_string(),
                 );
             }
         };
         let Some(object) = parsed.as_object() else {
             return rejected(
                 call,
-                t!(INVALID_ARGUMENTS, detail = t!(ARG_EXPECTED_OBJECT).as_ref()).to_string(),
+                t!(
+                    strings::INVALID_ARGUMENTS,
+                    detail = t!(strings::ARG_EXPECTED_OBJECT).as_ref()
+                )
+                .to_string(),
             );
         };
         for key in object.keys() {
@@ -82,8 +81,8 @@ impl Tool for SkillTool {
                 return rejected(
                     call,
                     t!(
-                        INVALID_ARGUMENTS,
-                        detail = t!(ARG_UNKNOWN_KEY, key = key.as_str()).as_ref()
+                        strings::INVALID_ARGUMENTS,
+                        detail = t!(strings::ARG_UNKNOWN_KEY, key = key.as_str()).as_ref()
                     )
                     .to_string(),
                 );
@@ -97,7 +96,11 @@ impl Tool for SkillTool {
             Some(_) => {
                 return rejected(
                     call,
-                    t!(INVALID_ARGUMENTS, detail = t!(ARG_NAME_NONNULL).as_ref()).to_string(),
+                    t!(
+                        strings::INVALID_ARGUMENTS,
+                        detail = t!(strings::ARG_NAME_NONNULL).as_ref()
+                    )
+                    .to_string(),
                 );
             }
         };
@@ -113,7 +116,7 @@ impl Tool for SkillTool {
                 .await
                 .unwrap_or_default();
                 if catalog.is_empty() {
-                    t!(EMPTY).to_string()
+                    t!(strings::EMPTY).to_string()
                 } else {
                     catalog
                         .summaries
@@ -144,7 +147,10 @@ impl Tool for SkillTool {
                         doc.body
                     ),
                     None => {
-                        return rejected(call, t!(NOT_FOUND, name = name.as_str()).to_string());
+                        return rejected(
+                            call,
+                            t!(strings::NOT_FOUND, name = name.as_str()).to_string(),
+                        );
                     }
                 }
             }

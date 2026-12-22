@@ -1,8 +1,7 @@
 use agent_client_protocol::Error;
 use rust_i18n::t;
 
-const SYSTEM_PROMPT_TEXT: &str = "cli.acp.system_prompt_text";
-const SYSTEM_PROMPT_MODE: &str = "cli.acp.system_prompt_mode";
+use super::strings::{SYSTEM_PROMPT_MODE, SYSTEM_PROMPT_TEXT};
 
 pub fn validate_sections<T>(
     content: Vec<T>,
