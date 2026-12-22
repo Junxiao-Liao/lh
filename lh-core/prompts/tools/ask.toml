@@ -1,0 +1,15 @@
+description = """
+Ask the user for decisions or missing information you cannot infer. Always pass questions,
+with one decision per item. Omit options for free text, do not add Other, and place any
+recommended choice first marked '(Recommended)'.
+"""
+
+[params]
+questions = "One to four independent questions."
+"questions.question" = "One standalone question the user can answer without reading the other items."
+"questions.header" = "Optional short label for the question tab."
+"questions.options" = "Optional choices; omit for free text."
+"questions.options.label" = "Short choice label."
+"questions.options.description" = "Brief consequence or trade-off for this choice."
+"questions.allow_freeform" = "Whether the user can type a custom answer instead of selecting a choice."
+"questions.allow_multiple" = "Whether more than one choice can be selected. Only use this with options."

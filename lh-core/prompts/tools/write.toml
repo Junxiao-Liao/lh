@@ -1,0 +1,8 @@
+description = """
+Create a file or replace it whole with content. Replacing an existing file requires having
+read the whole file at its current revision; use edit for targeted changes.
+"""
+
+[params]
+path = "Workspace-relative or absolute path of the file to create or replace."
+content = "Complete new content of the file."

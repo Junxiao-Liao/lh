@@ -1,0 +1,13 @@
+description = """
+Delegate a self-contained brief (goal, paths, constraints, expected output). Children do
+not see parent history. Foreground calls run in order; wait for the report before assigning
+dependent work.
+"""
+
+[params]
+agent = "Required for a new child."
+task = "The full brief for the child; it sees none of this conversation."
+description = "Short label identifying this subagent run."
+model = "Optional provider/model override."
+background = "Run concurrently and report by notification instead of blocking this call."
+child_id = "Continue an idle child of this session by its session id."

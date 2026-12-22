@@ -1,0 +1,18 @@
+description = """
+Run a shell command in the workspace and return its bounded output. Commands always start
+in the workspace root; cd inside the command to work in a subdirectory. disposition
+foreground (default) blocks until exit; background returns a task ID immediately and
+notifies on completion; monitor is a long-lived watcher shown by description and exempt
+from stall notices. Use background for work needed later (builds, tests) and monitor for
+watchers (dev servers, log tails). Read a task with action query, task_id and an optional
+byte cursor; do not poll in a loop.
+"""
+
+[params]
+command = "Shell command to run when action is run or omitted; it starts in the workspace root."
+timeout = "Maximum seconds the command may run before it is stopped; monitor tasks have no timeout."
+disposition = "foreground blocks until exit (default), background returns a task ID and notifies on completion, monitor is a long-lived watcher."
+description = "Short label identifying a background or monitor task."
+action = "Run a command (default) or query an existing task."
+task_id = "Task ID required for action query."
+cursor = "Byte offset for continuing a task's output, from the cursor returned by the previous query."

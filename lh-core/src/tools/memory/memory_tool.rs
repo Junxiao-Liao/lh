@@ -52,6 +52,14 @@ impl MemoryTool {
             read_only: true,
         }
     }
+
+    fn mode_name(&self) -> &'static str {
+        if self.read_only {
+            "read_only"
+        } else {
+            "writable"
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -61,23 +69,22 @@ impl Tool for MemoryTool {
     }
 
     fn description(&self) -> &str {
-        if self.read_only {
-            "Read durable memory for this project. Actions: search, read. Search returns index lines; read loads one full entry."
-        } else {
-            "Maintain durable memory for this project. Actions: remember, update, forget, search, read. Record why knowledge matters, not procedures, code structure or task progress; never store secrets, personal data or cross-project preferences. Verify changeable facts and update duplicates instead of appending. Load full entries with read."
-        }
+        crate::prompts::memory_tool_definition()
+            .mode(self.mode_name())
+            .description()
     }
 
     fn input_schema(&self) -> serde_json::Value {
+        let definition = crate::prompts::memory_tool_definition().mode(self.mode_name());
         if self.read_only {
             return serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "action": { "type": "string", "enum": ["search", "read"], "description": "search returns index lines, read loads one body." },
-                    "path": { "type": "string", "description": "Exact memory entry path for read." },
-                    "query": { "type": "string", "description": "Text to search in memory entries." },
-                    "offset": { "type": "number", "description": "Line offset for continuing a long entry body." },
-                    "limit": { "type": "number", "description": "Maximum body lines to read." }
+                    "action": { "type": "string", "enum": ["search", "read"], "description": definition.param("action") },
+                    "path": { "type": "string", "description": definition.param("path") },
+                    "query": { "type": "string", "description": definition.param("query") },
+                    "offset": { "type": "integer", "description": definition.param("offset") },
+                    "limit": { "type": "integer", "description": definition.param("limit") }
                 },
                 "required": ["action"],
                 "additionalProperties": false
@@ -86,16 +93,16 @@ impl Tool for MemoryTool {
         serde_json::json!({
             "type": "object",
             "properties": {
-                "action": { "type": "string", "enum": ["remember", "update", "forget", "search", "read"], "description": "remember creates, update revises, forget removes, search returns index lines, read loads one body." },
-                "title": { "type": "string", "description": "Concise durable entry title." },
-                "type": { "type": "string", "enum": ["fact", "decision", "preference", "reference"], "description": "fact: non-derivable project state; decision: chosen approach and reason; preference: project working preference; reference: external system pointer." },
-                "hook": { "type": "string", "description": "One-line retrieval cue shown in the memory index." },
-                "body": { "type": "string", "description": "Entry body explaining what matters and why." },
-                "source": { "type": "string", "description": "Durable evidence: user statement, file path and line, dated observation, or external reference." },
-                "path": { "type": "string", "description": "Exact memory entry path for update, forget, or read." },
-                "query": { "type": "string", "description": "Text to search in memory entries." },
-                "offset": { "type": "number", "description": "Line offset for continuing a long entry body." },
-                "limit": { "type": "number", "description": "Maximum body lines to read." }
+                "action": { "type": "string", "enum": ["remember", "update", "forget", "search", "read"], "description": definition.param("action") },
+                "title": { "type": "string", "description": definition.param("title") },
+                "type": { "type": "string", "enum": ["fact", "decision", "preference", "reference"], "description": definition.param("type") },
+                "hook": { "type": "string", "description": definition.param("hook") },
+                "body": { "type": "string", "description": definition.param("body") },
+                "source": { "type": "string", "description": definition.param("source") },
+                "path": { "type": "string", "description": definition.param("path") },
+                "query": { "type": "string", "description": definition.param("query") },
+                "offset": { "type": "integer", "description": definition.param("offset") },
+                "limit": { "type": "integer", "description": definition.param("limit") }
             },
             "required": ["action"],
             "additionalProperties": false
@@ -112,13 +119,15 @@ impl Tool for MemoryTool {
         if self.read_only
             && matches!(
                 action,
-                MemoryAction::Remember(_) | MemoryAction::Update { .. } | MemoryAction::Forget { .. }
+                MemoryAction::Remember(_)
+                    | MemoryAction::Update { .. }
+                    | MemoryAction::Forget { .. }
             )
         {
             return memory_result::rejected(
                 call,
                 call.arguments.clone(),
-                "memory is read-only in this session".to_owned(),
+                t!(super::strings::READ_ONLY).to_string(),
             );
         }
         match action {

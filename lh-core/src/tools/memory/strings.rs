@@ -6,6 +6,7 @@ pub(super) const FIELD_REQUIRED: &str = "tools.memory.field_required";
 pub(super) const FIELD_STRING: &str = "tools.memory.field_string";
 pub(super) const TYPE_VALUE: &str = "tools.memory.type_value";
 pub(super) const NUMBER_VALUE: &str = "tools.memory.number_value";
+pub(super) const READ_ONLY: &str = "tools.memory.read_only";
 
 pub(super) const MEMORY_SAVED: &str = "tools.memory.saved";
 pub(super) const MEMORY_UPDATED: &str = "tools.memory.updated";

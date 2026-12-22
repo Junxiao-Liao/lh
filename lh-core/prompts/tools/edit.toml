@@ -1,0 +1,58 @@
+[modes.exact]
+description = """
+Edit files by exact replacement: files[].edits[] with old_text and new_text. old_text must
+match the current content exactly once, including whitespace; add context to disambiguate.
+An empty new_text deletes the matched text. Replacing a whole file requires having read the
+file in full at its current revision. Read a file before editing it.
+"""
+
+[modes.exact.params]
+files = "Files to edit, in order."
+"files.path" = "Workspace-relative or absolute path of the file."
+"files.edits" = "Ordered exact replacements for this file."
+"files.edits.old_text" = "Exact text to replace; must match the file exactly once."
+"files.edits.new_text" = "Replacement text; empty deletes the matched text."
+
+[modes.hashline]
+description = """
+Edit files by hashline patch: input is *** Begin Patch / [path#TAG] sections / *** End
+Patch with PUT N.=M: (replace), PUT <N: / PUT >N: / PUT >$: (insert), CUT N.=M (delete)
+and + payload lines. The TAG and line numbers come from the read output; only displayed
+lines can be anchored.
+"""
+
+[modes.hashline.params]
+input = "The complete hashline patch text."
+
+[modes.search_replace]
+description = """
+Edit files with SEARCH/REPLACE blocks: files[].blocks contains <<<<<<< SEARCH / ======= /
+>>>>>>> REPLACE sections whose SEARCH content matches the current file exactly once.
+"""
+
+[modes.search_replace.params]
+files = "Files to edit, in order."
+"files.path" = "Workspace-relative or absolute path of the file."
+"files.blocks" = "The SEARCH/REPLACE blocks for this file."
+
+[modes.patch]
+description = """
+Edit files with a unified diff: diff contains ---/+++ file headers and @@ hunks with
+context, - and + lines. Context is sought fuzzily, so line numbers may be approximate, but
+ambiguous context is refused.
+"""
+
+[modes.patch.params]
+diff = "The complete unified diff."
+
+[modes.lazy]
+description = """
+Edit files by lazy skeleton: files[].skeleton is the new file with unchanged regions elided
+as '... existing code ...' lines; the harness merges it into the whole file. Read the whole
+file first.
+"""
+
+[modes.lazy.params]
+files = "Files to edit, in order."
+"files.path" = "Workspace-relative or absolute path of the file."
+"files.skeleton" = "The new file content with unchanged regions elided."
