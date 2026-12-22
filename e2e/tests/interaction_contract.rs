@@ -290,7 +290,9 @@ fn composer_undo_redo_work_and_ctrl_u_is_unbound() {
 }
 
 fn clear_form_field(pty: &mut Pty) {
+    pty.write("\x1b[F").unwrap();
     pty.write(&"\x7f".repeat(80)).unwrap();
+    pty.write(&"\x1b[3~".repeat(80)).unwrap();
 }
 
 fn form_editing_case(pty: &mut Pty, initial: &str, keys: &str, inserted: &str, expected: &str) {
@@ -438,6 +440,7 @@ fn active_x(screen: &str) -> usize {
 #[test]
 fn config_opens_on_rail_previews_sections_and_handles_boundaries() {
     let fixture = configured_fixture("config-rail-contract");
+    insert_project_configuration(&fixture, "theme", "16-color");
     let mut pty = spawn_tui(&fixture, 120, 34);
     wait_for(&mut pty, "Quick Start");
     let initial = open_config(&mut pty);
