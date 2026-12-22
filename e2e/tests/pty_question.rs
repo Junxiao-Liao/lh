@@ -250,7 +250,6 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
         "auto-scroll reveals lower options and custom other choice: {scrolled:?}"
     );
     pty.write("\x1b[A\x1b[A").unwrap();
-    pty.read_for(Duration::from_millis(80));
     pty.write("\r").unwrap();
 
     let final_screen = wait_for(&mut pty, "Confirmed narrow scope.");
@@ -667,7 +666,6 @@ fn tui_ask_single_select_supports_note_via_n_key() {
         "grace period expires",
     );
     pty.write("\x1b[B").unwrap();
-    pty.read_for(Duration::from_millis(80));
     pty.write("\r").unwrap();
 
     wait_for(&mut pty, "Noted and refactoring.");
@@ -775,7 +773,6 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     assert_eq!(server.request_count(), 2);
 
     pty.write("\x1b[B").unwrap();
-    pty.read_for(Duration::from_millis(80));
     pty.write(" ").unwrap();
     let one_selected = wait_for(&mut pty, "1 selected");
     assert!(
@@ -915,7 +912,6 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
     pty.write("\r").unwrap();
     wait_for(&mut pty, "1 selected");
     pty.write("\x1b[B").unwrap();
-    pty.read_for(Duration::from_millis(80));
     pty.write(" ").unwrap();
     wait_for(&mut pty, "2 selected");
 

@@ -131,6 +131,41 @@ impl Pty {
                 }
             }
         }
+        Err(self.wait_timeout(description))
+    }
+
+    pub fn wait_for_condition(
+        &mut self,
+        predicate: impl Fn(&Pty) -> bool,
+        description: &str,
+        timeout: Duration,
+    ) -> io::Result<()> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let _ = self.pump_pending();
+            if predicate(self) {
+                return Ok(());
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match self
+                .incoming
+                .recv_timeout(remaining.min(Duration::from_millis(50)))
+            {
+                Ok(bytes) => self.process_terminal_bytes(&bytes),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        if predicate(self) {
+            return Ok(());
+        }
+        Err(self.wait_timeout(description))
+    }
+
+    fn wait_timeout(&self, description: &str) -> io::Error {
         let text = self.screen_text();
         let tail: String = text
             .chars()
@@ -140,10 +175,10 @@ impl Pty {
             .chars()
             .rev()
             .collect();
-        Err(io::Error::new(
+        io::Error::new(
             io::ErrorKind::TimedOut,
             format!("timed out waiting for {description:?}; visible output tail: {tail:?}"),
-        ))
+        )
     }
 
     pub fn read_for(&mut self, window: Duration) -> String {

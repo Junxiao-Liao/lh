@@ -281,7 +281,6 @@ fn dismiss_setup(pty: &mut Pty) -> String {
 
 fn clear_composer(pty: &mut Pty) {
     pty.write(&"\x7f".repeat(120)).unwrap();
-    pty.read_for(Duration::from_millis(120));
 }
 
 fn text_position(screen: &str, needle: &str) -> Option<(usize, usize)> {
@@ -436,20 +435,14 @@ fn write_command_once_input_settles(
     let deadline = std::time::Instant::now() + Duration::from_secs(8);
     loop {
         pty.write(&format!("{command}\r")).unwrap();
-        let attempt = std::time::Instant::now() + Duration::from_millis(1500);
-        loop {
-            let _ = pty.read_for(Duration::from_millis(60));
-            let screen = pty.screen_text();
-            if predicate(&screen) {
-                return screen;
-            }
-            if std::time::Instant::now() >= attempt {
-                break;
-            }
+        if pty
+            .wait_for_screen(&predicate, description, Duration::from_millis(1500))
+            .is_ok()
+        {
+            return pty.screen_text();
         }
         assert!(std::time::Instant::now() < deadline, "{description}");
         pty.write(&"\x7f".repeat(40)).unwrap();
-        let _ = pty.read_for(Duration::from_millis(60));
     }
 }
 
@@ -616,8 +609,7 @@ fn mouse_drag(pty: &mut Pty, from_x: usize, from_y: usize, to_x: usize, to_y: us
 }
 
 fn take_copied_text(pty: &mut Pty) -> String {
-    let _ = pty.read_for(Duration::from_millis(250));
-    let payloads = pty.take_osc52_payloads();
+    let payloads = pty.wait_for_osc52_payloads(Duration::from_secs(3));
     assert!(!payloads.is_empty(), "mouse copy emits an OSC52 payload");
     let encoded = payloads.last().unwrap();
     let bytes = base64::engine::Engine::decode(&base64::engine::general_purpose::STANDARD, encoded)
@@ -638,7 +630,11 @@ fn bounded_mouse_selection_config_split_copies_only_rail() {
         "slash completion popup for bounded config selection",
     );
     pty.write("\t").unwrap();
-    pty.read_for(Duration::from_millis(120));
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("Commands") && screen.contains("/config"),
+        "Tab to accept /config completion",
+    );
     pty.write("\r").unwrap();
     let screen = wait_for(&mut pty, "Model & Effort Cascade");
     let (models_y, models_line) = screen
@@ -794,6 +790,30 @@ fn status_line(screen: &str) -> &str {
         .rev()
         .find(|line| !line.trim().is_empty())
         .unwrap_or("")
+}
+
+fn transcript_export_path(root: &std::path::Path) -> Option<std::path::PathBuf> {
+    std::fs::read_dir(root)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("lh-transcript-") && name.ends_with(".md"))
+        })
+}
+
+fn wait_for_exported_transcript(pty: &mut Pty, root: &std::path::Path) -> std::path::PathBuf {
+    pty.wait_for_condition(
+        |_| transcript_export_path(root).is_some(),
+        "export creates a Markdown transcript file",
+        Duration::from_secs(4),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    transcript_export_path(root).expect("export path after positive wait")
 }
 
 fn wait_for_screen(pty: &mut Pty, predicate: impl Fn(&str) -> bool, description: &str) -> String {
@@ -1096,7 +1116,11 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
         "help omits standard text-editing keys: {scrolled:?}"
     );
     pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(180));
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("keys & commands"),
+        "Esc closes the help overlay",
+    );
     pty.write("z").unwrap();
     let output = wait_for_visible(&mut pty, "z");
     assert!(
@@ -1106,7 +1130,11 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
 
     pty.write("\x1bu").unwrap();
     pty.write("?").unwrap();
-    pty.read_for(Duration::from_millis(250));
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("z?"),
+        "? is inserted as composer text",
+    );
     let after_question = pty.screen_text();
     assert!(
         !after_question.contains("keys & commands"),
@@ -1118,7 +1146,12 @@ fn slash_help_opens_the_help_view_and_esc_closes_it() {
     );
     pty.write("\x1bu").unwrap();
     pty.write("\x1bOP").unwrap();
-    pty.read_for(Duration::from_millis(250));
+    pty.write("!").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("z?!"),
+        "input after F1 reaches the composer",
+    );
     let after_f1 = pty.screen_text();
     assert!(
         !after_f1.contains("keys & commands"),
@@ -1170,14 +1203,18 @@ fn btw_enter_does_not_close_the_answer_overlay() {
 #[test]
 fn resume_rows_show_relative_time_message_count_and_open_badge() {
     let fixture = Fixture::new("resume-metadata");
-    fixture.configured_mock();
+    let server = MockChatServer::start(vec!["RESUME_METADATA_REPLY"]);
+    fixture.configured_mock_server(&server.base_url());
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
     pty.write("hello resume\r").unwrap();
-    pty.read_for(Duration::from_millis(500));
-    pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(250));
-    clear_composer(&mut pty);
+    wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("RESUME_METADATA_REPLY") && !status_line(screen).contains("running")
+        },
+        "resume metadata fixture reply completes",
+    );
     pty.write("/resume\r").unwrap();
     let screen = wait_for_screen(
         &mut pty,
@@ -1223,7 +1260,8 @@ fn login_no_auth_provider_shows_ready_next_step() {
 #[test]
 fn export_writes_markdown_transcript_file() {
     let fixture = Fixture::new("export-markdown");
-    fixture.configured_mock();
+    let server = MockChatServer::start(vec!["EXPORT_FIRST_REPLY", "EXPORT_SKILL_REPLY"]);
+    fixture.configured_mock_server(&server.base_url());
     let skill_dir = fixture.root.join(".agents/skills/export-skill");
     std::fs::create_dir_all(&skill_dir).unwrap();
     std::fs::write(
@@ -1235,45 +1273,24 @@ fn export_writes_markdown_transcript_file() {
     wait_for(&mut pty, "Quick Start");
 
     pty.write("hello export\r").unwrap();
-    pty.read_for(Duration::from_millis(300));
-    pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(300));
-    clear_composer(&mut pty);
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("EXPORT_FIRST_REPLY") && !status_line(screen).contains("running"),
+        "first export transcript reply completes",
+    );
     pty.write("/export-skill export arguments\r").unwrap();
     wait_for_screen(
         &mut pty,
         |screen| {
             screen.contains("/export-skill export arguments")
                 && screen.contains("[skill export-skill]")
+                && screen.contains("EXPORT_SKILL_REPLY")
+                && !status_line(screen).contains("running")
         },
-        "compact skill invocation in the transcript",
+        "compact skill invocation in the completed transcript",
     );
-    pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(300));
-    clear_composer(&mut pty);
     pty.write("/export\r").unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(4);
-    let exported = loop {
-        let found = std::fs::read_dir(&fixture.root)
-            .ok()
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .find(|path| {
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("lh-transcript-") && name.ends_with(".md"))
-            });
-        if let Some(path) = found {
-            break path;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "export creates a Markdown transcript file"
-        );
-        pty.read_for(Duration::from_millis(30));
-    };
+    let exported = wait_for_exported_transcript(&mut pty, &fixture.root);
     let markdown = std::fs::read_to_string(exported).expect("read exported transcript");
     assert!(
         markdown.starts_with("# lh transcript"),
@@ -1393,9 +1410,17 @@ fn ctrl_o_toggles_brief_mode_and_slash_model_opens_fuzzy_picker() {
         "/model opens dock picker: {model_out:?}"
     );
     pty.write("sonnet").unwrap();
-    pty.read_for(Duration::from_millis(160));
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("sonnet"),
+        "model filter accepts typed text",
+    );
     pty.write("\x1b").unwrap();
-    pty.read_for(Duration::from_millis(180));
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("type to filter"),
+        "Esc closes the model picker",
+    );
     pty.write("ok").unwrap();
     let after = wait_for_visible(&mut pty, "ok");
     assert!(
@@ -1421,7 +1446,11 @@ fn config_opens_through_completion_and_routes_to_deep_research() {
         "slash completion popup renders: {popup:?}"
     );
     pty.write("\t").unwrap();
-    pty.read_for(Duration::from_millis(180));
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("Commands") && screen.contains("/config"),
+        "Tab to accept /config completion",
+    );
     pty.write("\r").unwrap();
     let hub = wait_for(&mut pty, "Model + effort cascade");
     assert!(
@@ -1514,7 +1543,11 @@ fn config_choice_rows_step_inline_and_open_inline_dropdown() {
         "slash completion popup for /config",
     );
     pty.write("\t").unwrap();
-    pty.read_for(Duration::from_millis(120));
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("Commands") && screen.contains("/config"),
+        "Tab to accept /config completion",
+    );
     pty.write("\r").unwrap();
     wait_for(&mut pty, "Model & Effort Cascade");
     for _ in 0..3 {
@@ -1574,19 +1607,33 @@ fn config_choice_rows_step_inline_and_open_inline_dropdown() {
     wait_for_project_config_value(&fixture, "deep_research.default_depth", Some("very_deep"));
 }
 
-fn wait_for_project_config_value(fixture: &Fixture, key: &str, expected: Option<&str>) {
+fn wait_for_project_config_condition(
+    fixture: &Fixture,
+    key: &str,
+    condition: impl Fn(Option<&str>) -> bool,
+    description: &str,
+) {
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
     loop {
-        if fixture.project_config_value(key).as_deref() == expected {
+        let value = fixture.project_config_value(key);
+        if condition(value.as_deref()) {
             return;
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "project config {key} becomes {expected:?}, got {:?}",
-            fixture.project_config_value(key)
+            "{description}: project config {key} is {value:?}"
         );
         std::thread::sleep(Duration::from_millis(30));
     }
+}
+
+fn wait_for_project_config_value(fixture: &Fixture, key: &str, expected: Option<&str>) {
+    wait_for_project_config_condition(
+        fixture,
+        key,
+        |value| value == expected,
+        &format!("project config {key} becomes {expected:?}"),
+    );
 }
 
 #[test]
@@ -1685,7 +1732,11 @@ fn config_split_view_tab_cycles_sections_and_arrows_switch_panes() {
         "slash completion popup for /config",
     );
     pty.write("\t").unwrap();
-    pty.read_for(Duration::from_millis(120));
+    wait_for_screen(
+        &mut pty,
+        |screen| !screen.contains("Commands") && screen.contains("/config"),
+        "Tab to accept /config completion",
+    );
     pty.write("\r").unwrap();
     let initial = wait_for(&mut pty, "Model & Effort Cascade");
     assert_eq!(
@@ -1907,7 +1958,6 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
         "hidden ignored file appears in file completion: {file_popup:?}"
     );
     pty.write("\t").unwrap();
-    pty.read_for(Duration::from_millis(250));
     pty.write("x").unwrap();
     let accepted = wait_for_screen(
         &mut pty,
@@ -1934,7 +1984,6 @@ fn skills_catalog_prefill_completion_and_file_completion_work() {
         "backspacing into the citation reopens file completion: {reopened:?}"
     );
     pty.write("\t").unwrap();
-    pty.read_for(Duration::from_millis(250));
     let reaccepted = wait_for_screen(
         &mut pty,
         |screen| !screen.contains("Files") && screen.contains("@tmp/.round-five-ignore-target.txt"),
@@ -1999,14 +2048,9 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
         |screen| !screen.contains("step 2 of 2") && !screen.contains("type to filter"),
         "down-arrow effort commit to close the picker",
     );
-    pty.read_for(Duration::from_millis(250));
+    wait_for_project_config_value(&fixture, "thinking", Some("0"));
     pty.kill();
     drop(pty);
-    let after_down = fixture.project_config_value("thinking").unwrap_or_default();
-    assert_eq!(
-        after_down, "0",
-        "Down does not step the horizontal effort slider"
-    );
 
     let mut pty = fixture.spawn();
     wait_for(&mut pty, "Quick Start");
@@ -2020,21 +2064,18 @@ fn model_effort_slider_uses_horizontal_arrows_only() {
         |screen| !screen.contains("step 2 of 2") && !screen.contains("type to filter"),
         "right-arrow effort commit to close the picker",
     );
-    pty.read_for(Duration::from_millis(250));
+    wait_for_project_config_condition(
+        &fixture,
+        "thinking",
+        |value| {
+            value
+                .and_then(|text| text.parse::<f64>().ok())
+                .is_some_and(|value| value > 0.0)
+        },
+        "right arrow writes a positive effort value",
+    );
     pty.kill();
     drop(pty);
-    let mut after_right = String::new();
-    for _ in 0..20 {
-        after_right = fixture.project_config_value("thinking").unwrap_or_default();
-        if after_right != "0" {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(
-        after_right.parse::<f64>().is_ok_and(|value| value > 0.0),
-        "Right steps the effort slider above off: {after_right:?}"
-    );
 }
 
 #[test]
@@ -2273,28 +2314,7 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
     );
 
     pty.write("/export\r").unwrap();
-    let deadline = std::time::Instant::now() + Duration::from_secs(4);
-    let exported = loop {
-        let found = std::fs::read_dir(&fixture.root)
-            .ok()
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
-            .find(|path| {
-                path.file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("lh-transcript-") && name.ends_with(".md"))
-            });
-        if let Some(path) = found {
-            break path;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "export creates a Markdown transcript file"
-        );
-        pty.read_for(Duration::from_millis(30));
-    };
+    let exported = wait_for_exported_transcript(&mut pty, &fixture.root);
     let markdown = std::fs::read_to_string(exported).expect("read exported transcript");
     assert!(
         markdown.contains("FIRST_PROMPT") && markdown.contains("ALPHA_REPLY"),
@@ -2494,7 +2514,6 @@ fn fork_preserves_compaction_boundaries_and_plan_entries() {
         "plan overlay",
     );
     pty.write("a").unwrap();
-    pty.read_for(Duration::from_millis(100));
     pty.write("PLAN_KEEP").unwrap();
     pty.write("\r").unwrap();
     wait_for_screen(
@@ -2510,7 +2529,6 @@ fn fork_preserves_compaction_boundaries_and_plan_entries() {
     );
 
     pty.write("/compact\r").unwrap();
-    pty.read_for(Duration::from_millis(120));
     pty.write("\r").unwrap();
     wait_for_screen(
         &mut pty,
@@ -2758,18 +2776,13 @@ fn clone_empty_session_creates_a_writable_listed_copy() {
         |screen| screen.contains("copied session"),
         "empty clone confirmation",
     );
-    let deadline = std::time::Instant::now() + Duration::from_secs(4);
-    let ids = loop {
-        let ids = session_ids(&fixture.root);
-        if ids.len() == 2 {
-            break ids;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "empty clone materializes source and target sessions: {ids:?}"
-        );
-        pty.read_for(Duration::from_millis(40));
-    };
+    pty.wait_for_condition(
+        |_| session_ids(&fixture.root).len() == 2,
+        "empty clone materializes source and target sessions",
+        Duration::from_secs(4),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let ids = session_ids(&fixture.root);
     let clone_id = ids
         .iter()
         .find(|id| id.matches('-').count() >= 2)
@@ -3007,7 +3020,6 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
 
     for _ in 0..8 {
         mouse_wheel_up(&mut pty, scroll_x, scroll_y);
-        pty.read_for(Duration::from_millis(40));
     }
     let pinned = wait_for_screen(
         &mut pty,
@@ -3053,7 +3065,6 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
 
     for _ in 0..8 {
         mouse_wheel_up(&mut pty, scroll_x, scroll_y);
-        pty.read_for(Duration::from_millis(40));
     }
     wait_for_screen(
         &mut pty,
@@ -3222,7 +3233,6 @@ fn hover_highlight_tracks_content_span_and_skips_composer() {
         |screen| screen.contains("HOVER_REPLY_DONE") && !status_line(screen).contains("running"),
         "hover fixture reply completed",
     );
-    let _ = pty.read_for(Duration::from_millis(300));
 
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
@@ -3243,10 +3253,18 @@ fn hover_highlight_tracks_content_span_and_skips_composer() {
     let first = visible[0];
     let last = *visible.last().unwrap();
 
-    mouse_move(&mut pty, first + 3, row + 1);
-    let _ = pty.read_for(Duration::from_millis(450));
-
     let expected = Some(CellBg::Indexed(238));
+    mouse_move(&mut pty, first + 3, row + 1);
+    pty.wait_for_condition(
+        |pty| {
+            let styles = pty.row_style(row);
+            styles.len() > last && (first..=last).all(|col| styles[col].0 == expected)
+        },
+        "mouse hover paints the complete tool row content span",
+        Duration::from_secs(3),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+
     let styles = pty.row_style(row);
     assert!(
         styles.len() > last,
@@ -3282,7 +3300,15 @@ fn hover_highlight_tracks_content_span_and_skips_composer() {
         .map(|(index, _)| index)
         .unwrap_or(lines.len() - 2);
     mouse_move(&mut pty, 4, composer_row + 1);
-    let _ = pty.read_for(Duration::from_millis(450));
+    pty.wait_for_condition(
+        |pty| {
+            let styles = pty.row_style(row);
+            (first..=last).all(|col| styles[col].0 != expected)
+        },
+        "moving hover into the composer clears the tool row highlight",
+        Duration::from_secs(3),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     let composer_styles = pty.row_style(composer_row);
     let highlighted_in_composer: Vec<usize> = composer_styles
         .iter()
