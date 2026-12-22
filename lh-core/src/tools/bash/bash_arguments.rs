@@ -4,6 +4,7 @@ use serde_json::Value;
 use super::super::strings::{
     BASH_ACTION_VALUE, BASH_ARGUMENTS_OBJECT, BASH_COMMAND_STRING, BASH_CURSOR_NUMBER,
     BASH_DESCRIPTION_STRING, BASH_DISPOSITION_VALUE, BASH_TASK_ID_STRING, BASH_TIMEOUT_SECONDS,
+    BASH_UNKNOWN_KEYS,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,6 +44,7 @@ pub struct BashArguments {
 #[derive(Debug)]
 pub enum ArgumentError {
     NotAnObject,
+    UnknownKeys(Vec<String>),
     MissingCommand,
     InvalidTimeout,
     InvalidDisposition,
@@ -56,6 +58,11 @@ impl ArgumentError {
     pub fn message(&self) -> String {
         match self {
             Self::NotAnObject => t!(BASH_ARGUMENTS_OBJECT),
+            Self::UnknownKeys(keys) => t!(
+                BASH_UNKNOWN_KEYS,
+                keys = keys.join(", ").as_str(),
+                allowed = ALLOWED_KEYS.join(", ").as_str()
+            ),
             Self::MissingCommand => t!(BASH_COMMAND_STRING),
             Self::InvalidTimeout => t!(BASH_TIMEOUT_SECONDS),
             Self::InvalidDisposition => t!(BASH_DISPOSITION_VALUE),
@@ -68,10 +75,29 @@ impl ArgumentError {
     }
 }
 
+pub const ALLOWED_KEYS: [&str; 7] = [
+    "action",
+    "command",
+    "cursor",
+    "description",
+    "disposition",
+    "task_id",
+    "timeout",
+];
+
 pub fn parse_arguments(arguments: &str) -> Result<BashArguments, ArgumentError> {
     let Value::Object(object) = serde_json::from_str(arguments).unwrap_or(Value::Null) else {
         return Err(ArgumentError::NotAnObject);
     };
+    let mut unknown: Vec<String> = object
+        .keys()
+        .filter(|key| !ALLOWED_KEYS.contains(&key.as_str()))
+        .cloned()
+        .collect();
+    if !unknown.is_empty() {
+        unknown.sort();
+        return Err(ArgumentError::UnknownKeys(unknown));
+    }
     let action = match object.get("action") {
         None | Some(Value::Null) => BashAction::Run,
         Some(Value::String(text)) if text == "run" => BashAction::Run,

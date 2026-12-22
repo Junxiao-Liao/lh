@@ -1,15 +1,107 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::project_state::write_atomic;
 use crate::tools::{ExecutionLocation, files::ReadFailure};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FileStat {
+    RegularFile,
+    Directory,
+    NotFound,
+    BrokenSymlink { target: PathBuf },
+    SpecialFile { kind: SpecialFileKind },
+    PermissionDenied,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpecialFileKind {
+    Fifo,
+    Socket,
+    CharacterDevice,
+    BlockDevice,
+    Other,
+}
+
+impl SpecialFileKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Fifo => "named pipe",
+            Self::Socket => "socket",
+            Self::CharacterDevice => "character device",
+            Self::BlockDevice => "block device",
+            Self::Other => "special file",
+        }
+    }
+}
 
 #[async_trait::async_trait]
 pub trait FileAccess: Send + Sync {
     fn location(&self) -> ExecutionLocation;
     async fn read_bytes(&self, path: &Path) -> Result<Vec<u8>, ReadFailure>;
-    async fn is_file(&self, path: &Path) -> Result<bool, String>;
+    async fn stat(&self, path: &Path) -> Result<FileStat, String>;
     async fn write_atomic(&self, path: &Path, bytes: &[u8]) -> Result<(), String>;
     async fn remove(&self, path: &Path) -> Result<(), String>;
+}
+
+pub fn classify(path: &Path) -> std::io::Result<FileStat> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    if metadata.file_type().is_symlink() {
+        return match std::fs::metadata(path) {
+            Ok(target) => Ok(classify_metadata(&target)),
+            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
+                let target = std::fs::read_link(path).unwrap_or_default();
+                Ok(FileStat::BrokenSymlink { target })
+            }
+            Err(source) if source.kind() == std::io::ErrorKind::PermissionDenied => {
+                Ok(FileStat::PermissionDenied)
+            }
+            Err(source) => Err(source),
+        };
+    }
+    Ok(classify_metadata(&metadata))
+}
+
+fn classify_metadata(metadata: &std::fs::Metadata) -> FileStat {
+    if metadata.is_file() {
+        return FileStat::RegularFile;
+    }
+    if metadata.is_dir() {
+        return FileStat::Directory;
+    }
+    FileStat::SpecialFile {
+        kind: special_kind(metadata),
+    }
+}
+
+#[cfg(unix)]
+fn special_kind(metadata: &std::fs::Metadata) -> SpecialFileKind {
+    use std::os::unix::fs::FileTypeExt;
+
+    let file_type = metadata.file_type();
+    if file_type.is_fifo() {
+        SpecialFileKind::Fifo
+    } else if file_type.is_socket() {
+        SpecialFileKind::Socket
+    } else if file_type.is_char_device() {
+        SpecialFileKind::CharacterDevice
+    } else if file_type.is_block_device() {
+        SpecialFileKind::BlockDevice
+    } else {
+        SpecialFileKind::Other
+    }
+}
+
+#[cfg(not(unix))]
+fn special_kind(_metadata: &std::fs::Metadata) -> SpecialFileKind {
+    SpecialFileKind::Other
+}
+
+fn stat_error(error: std::io::Error) -> Result<FileStat, String> {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => Ok(FileStat::NotFound),
+        std::io::ErrorKind::PermissionDenied => Ok(FileStat::PermissionDenied),
+        _ => Err(error.to_string()),
+    }
 }
 
 pub struct HostFileAccess;
@@ -27,12 +119,11 @@ impl FileAccess for HostFileAccess {
             .map_err(|error| ReadFailure::Io(std::io::Error::other(error.to_string())))?
     }
 
-    async fn is_file(&self, path: &Path) -> Result<bool, String> {
+    async fn stat(&self, path: &Path) -> Result<FileStat, String> {
         let path = path.to_path_buf();
-        tokio::task::spawn_blocking(move || {
-            std::fs::metadata(&path)
-                .map(|metadata| metadata.is_file())
-                .map_err(|error| error.to_string())
+        tokio::task::spawn_blocking(move || match classify(&path) {
+            Ok(stat) => Ok(stat),
+            Err(error) => stat_error(error),
         })
         .await
         .map_err(|error| error.to_string())?
