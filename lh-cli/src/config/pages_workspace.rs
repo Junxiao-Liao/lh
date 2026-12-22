@@ -213,15 +213,20 @@ pub(super) fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigIte
             &tr(super::strings::LABEL_MAX_FILES),
             &tr(super::strings::DESC_DEBUG_FILES),
         ),
-        section_header(&tr(super::strings::SECTION_CUSTOM_KEYS)),
     ];
-    for row in &snapshot.keys {
-        if row.name.starts_with("ext.") && !is_declared_extension_key(snapshot, &row.name) {
+    let orphaned: Vec<&super::model::KeyRow> = snapshot
+        .keys
+        .iter()
+        .filter(|row| row.name.starts_with("ext.") && !is_declared_extension_key(snapshot, &row.name))
+        .collect();
+    if !orphaned.is_empty() {
+        items.push(section_header(&tr(super::strings::SECTION_ORPHANED_EXTENSION)));
+        for row in orphaned {
             items.push(text_item(
                 snapshot,
                 &row.name,
                 &row.name,
-                &tr(super::strings::DESC_STORED_EXTENSION),
+                &tr(super::strings::DESC_ORPHANED_EXTENSION),
             ));
         }
     }

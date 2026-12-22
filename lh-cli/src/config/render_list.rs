@@ -117,7 +117,7 @@ impl<'a> SectionAccumulator<'a> {
         section_hits: &mut Vec<(usize, usize)>,
         section_focus: &mut Option<usize>,
     ) {
-        if section_lines.is_empty() && title.is_none() {
+        if section_lines.is_empty() {
             return;
         }
         if !self.lines.is_empty() {

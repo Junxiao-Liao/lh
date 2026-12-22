@@ -3474,6 +3474,67 @@ fn transcript_scroll_stays_pinned_during_streaming_and_bottom_button_jumps_back(
 }
 
 #[test]
+fn config_diagnostics_orphaned_extension_keys_appear_only_when_present() {
+    let fixture = Fixture::new("config-diagnostics-orphaned");
+    fixture.configured_mock();
+    fixture.configure_project_value("ext.ghost.flag", "true");
+    let mut pty = fixture.spawn_sized(120, 35);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    pty.write("\x1b[F").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Orphaned Extension Settings") && screen.contains("ext.ghost.flag"),
+        "orphaned extension section appears with the stored key",
+    );
+
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(
+        &mut pty,
+        |screen| text_position(screen, "\u{25cf} active").is_some_and(|(x, _)| x > 24),
+        "enter the diagnostics body",
+    );
+    pty.write("\x1b[F").unwrap();
+    let selected = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("not declared by any loaded extension"),
+        "selecting the orphaned row explains it in the callout",
+    );
+    assert!(
+        selected.contains("ext.ghost.flag"),
+        "orphaned key row is focusable: {selected:?}"
+    );
+
+    pty.write("\x12").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let value = fixture.project_config_value("ext.ghost.flag");
+        if value.is_none() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "ctrl+r clears the orphaned extension key, got {value:?}"
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let cleaned = wait_for_screen(
+        &mut pty,
+        |screen| {
+            screen.contains("Debug Log")
+                && !screen.contains("Orphaned Extension Settings")
+                && !screen.contains("Custom Keys")
+        },
+        "orphaned section disappears once the last key is cleared",
+    );
+    assert!(
+        cleaned.contains("Max bytes"),
+        "debug log settings remain after the orphaned section hides: {cleaned:?}"
+    );
+}
+
+#[test]
 fn config_extensions_single_page_with_inline_keys_and_callout() {
     let fixture = Fixture::new("config-extensions-flattened");
     fixture.configured_mock();

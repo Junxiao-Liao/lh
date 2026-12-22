@@ -413,11 +413,30 @@ impl ConfigSurface {
                     }
                 }
             }
-            Some(ConfigEdit::Value { key, editor, .. }) => ConfigOutcome::Write {
-                key,
-                value: editor.text(),
-                scope: self.target_scope,
-            },
+            Some(ConfigEdit::Value { key, label, editor }) => {
+                if is_numeric_key(&key) {
+                    let trimmed = editor.text().trim().to_owned();
+                    if !trimmed.is_empty() && trimmed.parse::<u64>().is_err() {
+                        self.message = Some(crate::ui::tr_replace(
+                            super::strings::MESSAGE_EXPECTED_NUMBER,
+                            &[("{key}", &key)],
+                        ));
+                        self.message_is_error = true;
+                        self.edit = Some(ConfigEdit::Value { key, label, editor });
+                        return ConfigOutcome::None;
+                    }
+                    return ConfigOutcome::Write {
+                        key,
+                        value: trimmed,
+                        scope: self.target_scope,
+                    };
+                }
+                ConfigOutcome::Write {
+                    key,
+                    value: editor.text(),
+                    scope: self.target_scope,
+                }
+            }
             Some(ConfigEdit::ModelEffort(mut picker)) => {
                 if picker.advance_to_effort_for_commit() {
                     self.edit = Some(ConfigEdit::ModelEffort(picker));
@@ -486,4 +505,8 @@ impl ConfigSurface {
             ConfigRoute::Hub => ConfigOutcome::Close,
         }
     }
+}
+
+fn is_numeric_key(key: &str) -> bool {
+    matches!(key, "debug_log.max_bytes" | "debug_log.max_files")
 }
