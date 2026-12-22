@@ -1,7 +1,7 @@
 mod asker;
 mod input;
 mod render;
-mod strings;
+pub(crate) mod strings;
 mod view;
 
 pub use asker::{InteractiveAsker, QuestionChannel};

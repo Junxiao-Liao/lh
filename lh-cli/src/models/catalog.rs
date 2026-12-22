@@ -2,6 +2,7 @@ use lh_core::{
     CatalogFetcher, Credential, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet,
     TimestampMs, auth_headers,
 };
+use rust_i18n::t;
 use tokio::task::JoinSet;
 
 #[derive(Clone, Debug)]
@@ -68,7 +69,14 @@ pub async fn load_all_models(
                 }
             }
             Err(error) => {
-                warnings.push(format!("{provider_id}: {error}"));
+                warnings.push(
+                    t!(
+                        super::strings::CATALOG_WARNING,
+                        provider = provider_id.as_str(),
+                        error = error.to_string()
+                    )
+                    .to_string(),
+                );
             }
         }
     }

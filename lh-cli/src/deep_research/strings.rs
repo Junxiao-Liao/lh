@@ -26,12 +26,13 @@ pub fn empty_question() -> String {
 
 pub fn depth_label(depth: lh_core::DeepResearchDepth) -> String {
     let profile = lh_core::DepthProfile::for_depth(depth);
-    format!(
-        "{} ({}, up to {} rounds, {} tokens)",
-        depth.as_str(),
-        profile.output_shape,
-        profile.max_rounds,
-        profile.token_budget
+    rust_i18n::t!(
+        "deep_research.depth_label",
+        depth = depth.as_str(),
+        shape = profile.output_shape,
+        rounds = profile.max_rounds.to_string(),
+        tokens = profile.token_budget.to_string()
     )
+    .to_string()
 }
 pub(super) const NO_WEB_TOOLS: &str = "deep_research.no_web_tools";

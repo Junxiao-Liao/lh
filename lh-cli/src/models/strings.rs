@@ -54,3 +54,4 @@ pub(crate) const SLOT_DYNAMIC_WORKFLOWS_DESCRIPTION: &str =
 pub(crate) const SLOT_DEEP_RESEARCH_DESCRIPTION: &str = "models.slot_deep_research_description";
 pub(crate) const INHERIT_RESTORED: &str = "models.inherit_restored";
 pub(crate) const SLOT_SET: &str = "models.slot_set";
+pub(crate) const CATALOG_WARNING: &str = "models.catalog_warning";

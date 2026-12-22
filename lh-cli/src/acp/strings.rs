@@ -91,3 +91,5 @@ pub const ERROR_SELECT_OPTION_EXPECTED: &str = "acp.error_select_option_expected
 pub const ERROR_UNKNOWN_CONFIG_OPTION: &str = "acp.error_unknown_config_option";
 pub const ERROR_PROMPT_CONTENT_BLOCK: &str = "acp.error_prompt_content_block";
 pub const ERROR_UNKNOWN_AUTH_METHOD: &str = "acp.error_unknown_auth_method";
+pub const QUESTION_ANSWER: &str = "acp.question_answer";
+pub const QUESTION_ANSWER_MULTI: &str = "acp.question_answer_multi";

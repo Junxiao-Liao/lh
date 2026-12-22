@@ -60,8 +60,16 @@ impl UpdateHttpClient {
             )
             .await
             .map_err(UpdateError::Metadata)?;
-        let releases: Vec<RawRelease> = serde_json::from_str(&body)
-            .map_err(|error| UpdateError::Metadata(format!("{url}: {error}")))?;
+        let releases: Vec<RawRelease> = serde_json::from_str(&body).map_err(|error| {
+            UpdateError::Metadata(
+                t!(
+                    super::strings::DOWNLOAD_ERROR,
+                    target = url,
+                    error = error.to_string()
+                )
+                .to_string(),
+            )
+        })?;
         let latest = releases
             .into_iter()
             .filter(|release| !release.draft && !release.tag_name.trim().is_empty())
@@ -85,8 +93,16 @@ impl UpdateHttpClient {
             )
             .await
             .map_err(UpdateError::Metadata)?;
-        let parsed: RawRelease = serde_json::from_str(&body)
-            .map_err(|error| UpdateError::Metadata(format!("{url}: {error}")))?;
+        let parsed: RawRelease = serde_json::from_str(&body).map_err(|error| {
+            UpdateError::Metadata(
+                t!(
+                    super::strings::DOWNLOAD_ERROR,
+                    target = url,
+                    error = error.to_string()
+                )
+                .to_string(),
+            )
+        })?;
         let tag_name = parsed.tag_name.trim().to_owned();
         if tag_name.is_empty() {
             return Err(UpdateError::Metadata(
@@ -117,16 +133,40 @@ impl UpdateHttpClient {
             .timeout(Duration::from_secs(DOWNLOAD_TIMEOUT_SECS))
             .send()
             .await
-            .map_err(|error| UpdateError::Download(format!("{url}: {error}")))?;
+            .map_err(|error| {
+                UpdateError::Download(
+                    t!(
+                        super::strings::DOWNLOAD_ERROR,
+                        target = url,
+                        error = error.to_string()
+                    )
+                    .to_string(),
+                )
+            })?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
-            return Err(UpdateError::Download(format!("{url}: HTTP {status}")));
+            return Err(UpdateError::Download(
+                t!(
+                    super::strings::DOWNLOAD_HTTP_STATUS,
+                    url = url,
+                    status = status.to_string()
+                )
+                .to_string(),
+            ));
         }
         let total_bytes = response.content_length().filter(|&value| value > 0);
         on_progress(0, total_bytes);
 
-        let mut file = std::fs::File::create(dest_path)
-            .map_err(|error| UpdateError::Download(format!("{}: {error}", dest_path.display())))?;
+        let mut file = std::fs::File::create(dest_path).map_err(|error| {
+            UpdateError::Download(
+                t!(
+                    super::strings::DOWNLOAD_ERROR,
+                    target = dest_path.display().to_string(),
+                    error = error.to_string()
+                )
+                .to_string(),
+            )
+        })?;
         let mut hasher = Sha256::new();
         let mut downloaded: u64 = 0;
 
@@ -147,13 +187,28 @@ impl UpdateHttpClient {
                 ));
             }
             file.write_all(&chunk).map_err(|error| {
-                UpdateError::Download(format!("{}: {error}", dest_path.display()))
+                UpdateError::Download(
+                    t!(
+                        super::strings::DOWNLOAD_ERROR,
+                        target = dest_path.display().to_string(),
+                        error = error.to_string()
+                    )
+                    .to_string(),
+                )
             })?;
             hasher.update(&chunk);
             on_progress(downloaded, total_bytes);
         }
-        file.flush()
-            .map_err(|error| UpdateError::Download(format!("{}: {error}", dest_path.display())))?;
+        file.flush().map_err(|error| {
+            UpdateError::Download(
+                t!(
+                    super::strings::DOWNLOAD_ERROR,
+                    target = dest_path.display().to_string(),
+                    error = error.to_string()
+                )
+                .to_string(),
+            )
+        })?;
         let digest = hasher.finalize();
         Ok(encode_hex(&digest))
     }
@@ -172,13 +227,22 @@ impl UpdateHttpClient {
         if let Some(value) = accept {
             request = request.header("Accept", value);
         }
-        let mut response = request
-            .send()
-            .await
-            .map_err(|error| format!("{url}: {error}"))?;
+        let mut response = request.send().await.map_err(|error| {
+            t!(
+                super::strings::DOWNLOAD_ERROR,
+                target = url,
+                error = error.to_string()
+            )
+            .to_string()
+        })?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
-            return Err(format!("{url}: HTTP {status}"));
+            return Err(t!(
+                super::strings::DOWNLOAD_HTTP_STATUS,
+                url = url,
+                status = status.to_string()
+            )
+            .to_string());
         }
         let cap = response
             .content_length()

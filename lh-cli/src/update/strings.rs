@@ -40,3 +40,5 @@ pub const UNINSTALL_REMOVE_BINARY: &str = "update.uninstall_remove_binary";
 pub const UNINSTALL_DATA_KEPT: &str = "update.uninstall_data_kept";
 pub const UNINSTALL_REMOVE_DATA_HINT: &str = "update.uninstall_remove_data_hint";
 pub const UNINSTALL_PATH_HINT: &str = "update.uninstall_path_hint";
+pub const DOWNLOAD_ERROR: &str = "update.download_error";
+pub const DOWNLOAD_HTTP_STATUS: &str = "update.download_http_status";

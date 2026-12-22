@@ -160,15 +160,25 @@ fn format_answer(question: &str, answers: &[String], note: Option<String>, batch
     };
     let mut block = if batch {
         if answers.len() > 1 {
-            format!("Q: {question}\nA:\n{base}")
+            t!(
+                super::strings::QUESTION_ANSWER_MULTI,
+                question = question,
+                answer = base
+            )
+            .to_string()
         } else {
-            format!("Q: {question}\nA: {base}")
+            t!(
+                super::strings::QUESTION_ANSWER,
+                question = question,
+                answer = base
+            )
+            .to_string()
         }
     } else {
         base
     };
     if let Some(note) = note {
-        block.push_str(&format!("\nNote: {note}"));
+        block.push_str(t!(crate::question::strings::NOTE_SUFFIX, note = note.as_str()).as_ref());
     }
     block
 }

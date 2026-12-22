@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::collections::{BTreeSet, HashMap};
 
 use lh_core::{
@@ -183,9 +184,16 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
                     match serde_json::from_str::<CompactionSummaryPayload>(&entry.payload) {
                         Ok(payload) => {
                             let count = (payload.covered_end - payload.covered_start + 1).max(1);
-                            (format!("compacted · {count} entries"), payload.summary)
+                            (
+                                t!(super::strings::COMPACTED_ENTRIES, count = count.to_string())
+                                    .to_string(),
+                                payload.summary,
+                            )
                         }
-                        Err(_) => ("compacted".to_owned(), entry.payload.clone()),
+                        Err(_) => (
+                            t!(super::strings::COMPACTED).to_string(),
+                            entry.payload.clone(),
+                        ),
                     };
                 TreeNode {
                     ordinal: entry.ordinal,

@@ -434,7 +434,11 @@ fn parse_resume(
 }
 
 fn parse_install(args: &[String]) -> Result<CliCommand, CliParseError> {
-    match parse_scoped_single_arg(args, HelpTopic::Install, "install <source>")? {
+    match parse_scoped_single_arg(
+        args,
+        HelpTopic::Install,
+        rust_i18n::t!("cli.usage_install").as_ref(),
+    )? {
         ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
         ScopedArg::Value { value, scope } => Ok(CliCommand::Install {
             source: value,
@@ -455,7 +459,11 @@ fn parse_list(args: &[String]) -> Result<CliCommand, CliParseError> {
 }
 
 fn parse_remove(args: &[String]) -> Result<CliCommand, CliParseError> {
-    match parse_scoped_single_arg(args, HelpTopic::Remove, "remove <name-or-source>")? {
+    match parse_scoped_single_arg(
+        args,
+        HelpTopic::Remove,
+        rust_i18n::t!("cli.usage_remove").as_ref(),
+    )? {
         ScopedArg::Help(topic) => Ok(CliCommand::Help(topic)),
         ScopedArg::Value { value, scope } => Ok(CliCommand::Remove {
             target: value,
