@@ -194,7 +194,13 @@ async fn handle_auth_login(
 ) -> Result<()> {
     if request.method_id.0.as_ref() != AUTH_METHOD_TERMINAL_LOGIN {
         return responder.respond_with_error(
-            Error::invalid_params().data(format!("unknown auth method `{}`", request.method_id.0)),
+            Error::invalid_params().data(
+                rust_i18n::t!(
+                    super::strings::ERROR_UNKNOWN_AUTH_METHOD,
+                    method = &*request.method_id.0
+                )
+                .to_string(),
+            ),
         );
     }
     responder.respond(schema::LoginAuthResponse::new())
@@ -260,8 +266,10 @@ async fn handle_list_sessions(
     responder: Responder<schema::ListSessionsResponse>,
 ) -> Result<()> {
     if request.cursor.is_some() {
-        return responder
-            .respond_with_error(Error::invalid_params().data("unsupported session/list cursor"));
+        return responder.respond_with_error(
+            Error::invalid_params()
+                .data(rust_i18n::t!(super::strings::ERROR_LIST_CURSOR).to_string()),
+        );
     }
     let cwd_filter = request.cwd.as_ref().map(|p| p.as_ref());
     let listings = match host.list_sessions(cwd_filter).await {
@@ -299,8 +307,10 @@ async fn handle_resume_session(
         None => false,
         Some(schema::ReplayFrom::Start(_)) => true,
         Some(_) => {
-            return responder
-                .respond_with_error(Error::invalid_params().data("unsupported replay cursor"));
+            return responder.respond_with_error(
+                Error::invalid_params()
+                    .data(rust_i18n::t!(super::strings::ERROR_REPLAY_CURSOR).to_string()),
+            );
         }
     };
     let OpenedSession {
@@ -449,7 +459,9 @@ async fn handle_set_config_option(
         schema::SessionConfigOptionValue::Id { value } => value.0.as_ref(),
         _ => {
             return responder
-                .respond_with_error(Error::invalid_params().data("expected select option value"));
+                .respond_with_error(Error::invalid_params().data(
+                    rust_i18n::t!(super::strings::ERROR_SELECT_OPTION_EXPECTED).to_string(),
+                ));
         }
     };
     match request.config_id.0.as_ref() {
@@ -470,7 +482,10 @@ async fn handle_set_config_option(
         }
         other => {
             return responder.respond_with_error(
-                Error::invalid_params().data(format!("unknown config option `{other}`")),
+                Error::invalid_params().data(
+                    rust_i18n::t!(super::strings::ERROR_UNKNOWN_CONFIG_OPTION, option = other)
+                        .to_string(),
+                ),
             );
         }
     }
@@ -851,14 +866,18 @@ fn spawn_session_bridges(
 
 fn extract_prompt_text_v2(blocks: &[schema::ContentBlock]) -> Result<String> {
     if blocks.is_empty() {
-        return Err(Error::invalid_params().data("prompt must not be empty"));
+        return Err(Error::invalid_params()
+            .data(rust_i18n::t!(super::strings::ERROR_PROMPT_EMPTY).to_string()));
     }
     let mut parts = Vec::new();
     for block in blocks {
         match block {
             schema::ContentBlock::Text(text) => parts.push(text.text.clone()),
             schema::ContentBlock::ResourceLink(link) => parts.push(link.uri.clone()),
-            _ => return Err(Error::invalid_params().data("unsupported prompt content block")),
+            _ => {
+                return Err(Error::invalid_params()
+                    .data(rust_i18n::t!(super::strings::ERROR_PROMPT_CONTENT_BLOCK).to_string()));
+            }
         }
     }
     Ok(parts.join("\n"))

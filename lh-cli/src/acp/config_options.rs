@@ -76,8 +76,8 @@ fn thought_level_choices(levels: &[String]) -> Vec<ConfigChoice> {
     let mut choices = Vec::with_capacity(levels.len() + 1);
     choices.push(ConfigChoice {
         id: "off".to_owned(),
-        name: "Off".to_owned(),
-        description: Some("Disable extended reasoning / thinking".to_owned()),
+        name: rust_i18n::t!(super::strings::THOUGHT_OFF).to_string(),
+        description: Some(rust_i18n::t!(super::strings::THOUGHT_OFF_DESCRIPTION).to_string()),
     });
     let mut seen = std::collections::HashSet::from(["off".to_owned(), "none".to_owned()]);
     choices.extend(
@@ -93,23 +93,27 @@ fn thought_level_choices(levels: &[String]) -> Vec<ConfigChoice> {
     choices
 }
 
-fn mode_label(mode: ApprovalMode) -> &'static str {
+fn mode_label(mode: ApprovalMode) -> String {
     match mode {
-        ApprovalMode::Manual => "Manual",
-        ApprovalMode::AllowEdits => "Allow Edits",
-        ApprovalMode::Auto => "Auto",
-        ApprovalMode::MoreAuto => "More Auto",
-        ApprovalMode::Yolo => "Yolo",
+        ApprovalMode::Manual => rust_i18n::t!(super::strings::MODE_MANUAL).to_string(),
+        ApprovalMode::AllowEdits => rust_i18n::t!(super::strings::MODE_ALLOW_EDITS).to_string(),
+        ApprovalMode::Auto => rust_i18n::t!(super::strings::MODE_AUTO).to_string(),
+        ApprovalMode::MoreAuto => rust_i18n::t!(super::strings::MODE_MORE_AUTO).to_string(),
+        ApprovalMode::Yolo => rust_i18n::t!(super::strings::MODE_YOLO).to_string(),
     }
 }
 
-fn mode_description(mode: ApprovalMode) -> &'static str {
+fn mode_description(mode: ApprovalMode) -> String {
     match mode {
-        ApprovalMode::Manual => "Prompt before file writes, non-allowlisted commands and egress",
-        ApprovalMode::AllowEdits => "Allow workspace edits without prompt; prompt on other actions",
-        ApprovalMode::Auto => "Consult grants and reviewer; run reviewed workspace mutations",
-        ApprovalMode::MoreAuto => "Run sandboxed commands and workspace writes unreviewed",
-        ApprovalMode::Yolo => "Run all actions without approval checks",
+        ApprovalMode::Manual => rust_i18n::t!(super::strings::MODE_MANUAL_DESCRIPTION).to_string(),
+        ApprovalMode::AllowEdits => {
+            rust_i18n::t!(super::strings::MODE_ALLOW_EDITS_DESCRIPTION).to_string()
+        }
+        ApprovalMode::Auto => rust_i18n::t!(super::strings::MODE_AUTO_DESCRIPTION).to_string(),
+        ApprovalMode::MoreAuto => {
+            rust_i18n::t!(super::strings::MODE_MORE_AUTO_DESCRIPTION).to_string()
+        }
+        ApprovalMode::Yolo => rust_i18n::t!(super::strings::MODE_YOLO_DESCRIPTION).to_string(),
     }
 }
 
@@ -164,13 +168,13 @@ pub fn build_config_options(
         .into_iter()
         .map(|mode| ConfigChoice {
             id: mode.as_str().to_owned(),
-            name: mode_label(mode).to_owned(),
-            description: Some(mode_description(mode).to_owned()),
+            name: mode_label(mode),
+            description: Some(mode_description(mode)),
         })
         .collect();
     let mut options = vec![ConfigOptionIr {
         id: CONFIG_MODE_ID,
-        name: "Permission mode",
+        name: rust_i18n::t!(super::strings::CONFIG_PERMISSION_MODE).to_string(),
         category: ConfigOptionCategoryIr::Mode,
         current_value: resolved_mode.as_str().to_owned(),
         options: ConfigChoicesIr::Ungrouped(mode_choices),
@@ -183,7 +187,7 @@ pub fn build_config_options(
         };
         options.push(ConfigOptionIr {
             id: CONFIG_MODEL_ID,
-            name: "Model",
+            name: rust_i18n::t!(super::strings::CONFIG_MODEL).to_string(),
             category: ConfigOptionCategoryIr::Model,
             current_value: selected_model.to_owned(),
             options: model_options_ir(models),
@@ -192,7 +196,7 @@ pub fn build_config_options(
     if !thought_levels.is_empty() {
         options.push(ConfigOptionIr {
             id: CONFIG_THOUGHT_LEVEL_ID,
-            name: "Reasoning effort",
+            name: rust_i18n::t!(super::strings::CONFIG_THOUGHT_LEVEL).to_string(),
             category: ConfigOptionCategoryIr::ThoughtLevel,
             current_value: thinking_to_level_id(current_thinking, thought_levels),
             options: ConfigChoicesIr::Ungrouped(thought_level_choices(thought_levels)),
@@ -243,7 +247,7 @@ pub fn to_v1_config_options(options: &[ConfigOptionIr]) -> Vec<v1::schema::Sessi
             };
             v1::schema::SessionConfigOption::select(
                 option.id,
-                option.name,
+                option.name.clone(),
                 option.current_value.clone(),
                 to_v1_select_options(&option.options),
             )
@@ -294,7 +298,7 @@ pub fn to_v2_config_options(options: &[ConfigOptionIr]) -> Vec<v2::schema::Sessi
             };
             v2::schema::SessionConfigOption::select(
                 option.id,
-                option.name,
+                option.name.clone(),
                 option.current_value.clone(),
                 to_v2_select_options(&option.options),
             )
