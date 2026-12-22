@@ -213,7 +213,14 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
     fixture.configure_server(&server.base_url());
 
     let mut pty = fixture.spawn_with_prompt("Pick a deployment plan", 100, 36);
-    let screen = wait_for(&mut pty, "Proceed with the next release step?");
+    let screen = wait_for_screen(
+        &mut pty,
+        |text| {
+            text.contains("Proceed with the next release step?")
+                && text.contains("Verify release evidence and update docs.")
+        },
+        "question dock renders first option description",
+    );
     assert!(
         screen.contains("question"),
         "question dock header renders: {screen:?}"
@@ -345,7 +352,13 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
     fixture.configure_server(&server.base_url());
 
     let mut pty = fixture.spawn_with_prompt("Start rollout", 100, 32);
-    let prompt_screen = wait_for(&mut pty, "Which rollout strategy?");
+    let prompt_screen = wait_for_screen(
+        &mut pty,
+        |text| {
+            text.contains("Which rollout strategy?") && text.contains("Other (type custom answer)")
+        },
+        "question dock renders custom other option",
+    );
     assert!(
         prompt_screen.contains("Other (type custom answer)"),
         "custom option shown: {prompt_screen:?}"
@@ -379,7 +392,11 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
     wait_for(&mut pty, "Your Answer");
     pty.write("custom staging rollout\r").unwrap();
 
-    let second = wait_for(&mut pty, "Enter the target release tag");
+    let second = wait_for_screen(
+        &mut pty,
+        |text| text.contains("Enter the target release tag") && text.contains("Your Answer"),
+        "freeform-only question dock opens in input mode",
+    );
     assert!(
         second.contains("Your Answer"),
         "freeform-only ask opens directly in input mode: {second:?}"
@@ -498,7 +515,11 @@ fn tui_ask_supports_mouse_click_quick_digit_and_esc_cancel() {
     );
     pty.write("2").unwrap();
 
-    wait_for(&mut pty, "Cancel this question");
+    wait_for_screen(
+        &mut pty,
+        |text| text.contains("Cancel this question") && text.contains("Continue"),
+        "third question dock renders options",
+    );
     pty.write("\x1b").unwrap();
 
     wait_for(&mut pty, "Flow complete.");
@@ -575,12 +596,26 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
     fixture.configure_server(&server.base_url());
 
     let mut pty = fixture.spawn_with_prompt("Run paste and interrupt", 100, 32);
-    wait_for(&mut pty, "Provide deployment notes or pick a preset.");
+    wait_for_screen(
+        &mut pty,
+        |text| {
+            text.contains("Provide deployment notes or pick a preset.")
+                && text.contains("Use default notes")
+        },
+        "paste question dock renders options",
+    );
     pty.write("\x1b[200~ship after green ci\x1b[201~").unwrap();
     wait_for(&mut pty, "ship after green ci");
     pty.write("\r").unwrap();
 
-    wait_for(&mut pty, "Interrupt this prompt with Ctrl+C?");
+    wait_for_screen(
+        &mut pty,
+        |text| {
+            text.contains("Interrupt this prompt with Ctrl+C?")
+                && text.contains("type your answer...")
+        },
+        "ctrl+c question dock opens in input mode",
+    );
     pty.write("\x03").unwrap();
 
     wait_for(&mut pty, "Paste and interrupt handled.");
@@ -635,7 +670,13 @@ fn tui_ask_single_select_supports_note_via_n_key() {
     fixture.configure_server(&server.base_url());
 
     let mut pty = fixture.spawn_with_prompt("Review refactor plan", 100, 32);
-    let initial = wait_for(&mut pty, "How should we proceed with the refactor?");
+    let initial = wait_for_screen(
+        &mut pty,
+        |text| {
+            text.contains("How should we proceed with the refactor?") && text.contains("n note")
+        },
+        "single-select question dock renders action bar",
+    );
     assert!(
         initial.contains("n note"),
         "single-select action bar advertises n note: {initial:?}"
@@ -760,7 +801,7 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     );
 
     pty.write("\x1b[B\x1b[B\x1b[B\x1b[B").unwrap();
-    let on_next = wait_for(&mut pty, "[ Next → ]");
+    let on_next = wait_for(&mut pty, "▸ [ Next → ]");
     assert!(
         on_next.contains("▸ [ Next → ]"),
         "down moves focus to bottom Next button: {on_next:?}"
@@ -891,7 +932,13 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
     fixture.configure_server(&server.base_url());
 
     let mut pty = fixture.spawn_with_prompt("Configure auth and checks", 100, 32);
-    let q1 = wait_for(&mut pty, "Which auth method?");
+    let q1 = wait_for_screen(
+        &mut pty,
+        |text| {
+            text.contains("Which auth method?") && text.contains("□ Auth") && text.contains("□ Checks")
+        },
+        "multi-question dock renders tab bar",
+    );
     assert!(
         q1.contains("□ Auth") && q1.contains("□ Checks") && q1.contains("✓ Submit"),
         "multi-question tab bar renders: {q1:?}"
