@@ -118,3 +118,6 @@
 "app.welcome_no_model_body" = "Run /connect to sign in or /model to choose a model."
 "composer.pasted_lines" = "[Pasted #%{id} · %{count} lines]"
 "composer.pasted_chars" = "[Pasted #%{id} · %{count} chars]"
+"app.no_model_configured" = "no model configured; use /login then /model"
+"app.invalid_model" = "invalid model %{model}"
+"app.official_extensions_skipped" = "skipped updating modified official extensions: %{names} (move edits to extensions-overrides/)"

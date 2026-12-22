@@ -59,10 +59,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             let root = state.root_session_id().to_owned();
             if root != id {
                 if state.switching_busy() {
-                    state.set_toast(
-                        rust_i18n::t!("app.session_switch_busy"),
-                        ToastKind::Warning,
-                    );
+                    state.set_toast(rust_i18n::t!("app.session_switch_busy"), ToastKind::Warning);
                     return;
                 }
                 if let Some(bridge) = handles.bridges.remove(&root) {
@@ -84,10 +81,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
         }
         Effect::NewSession => {
             if state.switching_busy() {
-                state.set_toast(
-                    rust_i18n::t!("app.session_switch_busy"),
-                    ToastKind::Warning,
-                );
+                state.set_toast(rust_i18n::t!("app.session_switch_busy"), ToastKind::Warning);
                 return;
             }
             let root = state.root_session_id().to_owned();

@@ -12,10 +12,13 @@ pub fn load_theme(workspace_root: &Path, name: &str) -> Result<Theme, String> {
     }
     let path = themes_directory(workspace_root).join(format!("{name}.toml"));
     let text = fs::read_to_string(&path).map_err(|error| {
-        format!(
-            "theme {name} is not built in and {} cannot be read: {error}",
-            path.display()
+        rust_i18n::t!(
+            "theme.not_readable",
+            name = name,
+            path = path.display().to_string(),
+            error = error.to_string()
         )
+        .to_string()
     })?;
     parse_theme(name, &text)
 }

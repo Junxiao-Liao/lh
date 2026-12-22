@@ -49,7 +49,7 @@ pub fn render_scrollable_panels(
         )));
     }
     if let Some(directory) = &view.working_directory {
-        for wrapped in wrap_line(&t!(CWD, directory = directory.clone()).to_string(), inner) {
+        for wrapped in wrap_line(t!(CWD, directory = directory.clone()).as_ref(), inner) {
             action_lines.push(Line::from(Span::styled(
                 wrapped,
                 Style::default().fg(theme.text_muted),

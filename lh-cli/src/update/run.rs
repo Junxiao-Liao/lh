@@ -271,7 +271,7 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
         Ok(_) | Err(_) => {
             output.push('\n');
             output.push_str(&cli_ui::format_note(
-                "official extensions will refresh on next lh startup",
+                t!("update.extension_refresh_next_startup").as_ref(),
                 stdout_styled,
             ));
         }
@@ -304,7 +304,7 @@ fn ensure_sandbox_after_update(
             cli_ui::format_stage(
                 step,
                 total,
-                "Ensuring microVM sandbox runtime and default image",
+                t!("cli.sandbox_ensuring").as_ref(),
                 stderr_styled
             )
         );
@@ -324,7 +324,7 @@ fn ensure_sandbox_after_update(
             (!trimmed.is_empty()).then(|| trimmed.to_owned())
         }
         Ok(_) | Err(_) => Some(cli_ui::format_warn(
-            "sandbox setup skipped (run `lh sandbox setup` to retry)",
+            t!("cli.sandbox_setup_skipped").as_ref(),
             stdout_styled,
         )),
     }
@@ -355,19 +355,28 @@ pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, 
             "{}",
             format_uninstall_plan(&binary_path, &user_data_dir, user_data_bytes, stderr_styled)
         );
-        if !prompt_yes_no(&format!("Remove binary {}? [y/N] ", binary_path.display())) {
-            return Ok("uninstall canceled; binary unchanged".to_owned());
+        if !prompt_yes_no(
+            t!(
+                "update.uninstall_prompt_binary",
+                path = binary_path.display().to_string()
+            )
+            .as_ref(),
+        ) {
+            return Ok(t!("update.uninstall_cancelled").to_string());
         }
     }
     let remove_data = if options.remove_data {
         true
     } else if !options.yes && interactive {
         match user_data_bytes {
-            Some(bytes) => prompt_yes_no(&format!(
-                "Also remove user data in {} ({})? [y/N] ",
-                user_data_dir.display(),
-                cli_ui::format_bytes(bytes)
-            )),
+            Some(bytes) => prompt_yes_no(
+                t!(
+                    "update.uninstall_prompt_data",
+                    path = user_data_dir.display().to_string(),
+                    size = cli_ui::format_bytes(bytes)
+                )
+                .as_ref(),
+            ),
             None => false,
         }
     } else {

@@ -300,7 +300,8 @@ impl ConfigSurface {
                 if self.inline_choice.is_some() {
                     return super::model::ConfigOutcome::None;
                 }
-                if self.pane == ConfigPane::Body && !matches!(self.route, ConfigRoute::Hub)
+                if self.pane == ConfigPane::Body
+                    && !matches!(self.route, ConfigRoute::Hub)
                     && let Some(outcome) = self.step_choice_value(true)
                 {
                     return outcome;

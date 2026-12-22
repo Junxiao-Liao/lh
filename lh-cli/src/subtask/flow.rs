@@ -191,8 +191,12 @@ fn build_agent_selection(agents: &[CatalogEntry]) -> Selection {
             let runner = agent
                 .model
                 .clone()
-                .unwrap_or_else(|| "no model configured".to_owned());
-            let disabled = if agent.enabled { "" } else { " [disabled]" };
+                .unwrap_or_else(|| rust_i18n::t!("subtask.no_model").to_string());
+            let disabled = if agent.enabled {
+                String::new()
+            } else {
+                format!(" {}", rust_i18n::t!("subtask.disabled_badge"))
+            };
             format!(
                 "{} ({}) — {runner}{disabled}",
                 agent.name,

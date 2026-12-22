@@ -268,4 +268,3 @@ pub fn draw_toast(
     frame.render_widget(Paragraph::new(line), area);
     used_width as u16
 }
-

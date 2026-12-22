@@ -10,3 +10,4 @@
 "help.breadcrumb" = "keys & commands"
 "help.hint_scroll" = "scroll"
 "help.hint_close" = "close"
+"help.key_empty_input_condition" = "\u2193 (empty input)"

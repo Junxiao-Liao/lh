@@ -46,13 +46,10 @@ pub fn compute(
     } else {
         0
     };
-    let footer_h =
-        raw_footer.min(height.saturating_sub(header_h + header_rule_h + status_h + 2));
+    let footer_h = raw_footer.min(height.saturating_sub(header_h + header_rule_h + status_h + 2));
 
     let max_composer = height
-        .saturating_sub(
-            header_h + header_rule_h + status_h + rules_h + toast_h + footer_h + 1,
-        )
+        .saturating_sub(header_h + header_rule_h + status_h + rules_h + toast_h + footer_h + 1)
         .min(MAX_COMPOSER_LINES);
     let composer_h = if max_composer == 0 {
         0
@@ -65,14 +62,8 @@ pub fn compute(
     );
     let dock_h = dock_lines.min(max_dock);
 
-    let used = header_h
-        + header_rule_h
-        + dock_h
-        + toast_h
-        + rules_h
-        + composer_h
-        + status_h
-        + footer_h;
+    let used =
+        header_h + header_rule_h + dock_h + toast_h + rules_h + composer_h + status_h + footer_h;
     let transcript_h = height.saturating_sub(used);
 
     let mut y = 0u16;

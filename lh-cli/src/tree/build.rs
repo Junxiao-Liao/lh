@@ -9,9 +9,11 @@ use serde::Deserialize;
 use super::types::{FlatTreeRow, RewindAction, TreeFilterMode, TreeNode, TreeRowKind};
 use crate::transcript::summarize_tool;
 
-const INTERMEDIATE_STEP_REASON: &str = "Intermediate step; select the assistant response, a completed tool step, or a user message to rewind.";
-const INCOMPLETE_TOOL_REASON: &str =
-    "Cannot rewind mid-tool-call; pick the message before it or a completed step.";
+use super::strings::{
+    REWIND_INCOMPLETE_TOOL_REASON, REWIND_INTERMEDIATE_REASON, SUMMARY_SUBTASK_FALLBACK,
+    SUMMARY_TOOL_RESULT_FALLBACK, SUMMARY_TURN_BOUNDARY, TAG_ASSISTANT, TAG_COMPACTION, TAG_RESULT,
+    TAG_SUBTASK, TAG_THINKING, TAG_TOOL, TAG_TURN, TAG_USER,
+};
 
 #[derive(Deserialize)]
 struct CompactionSummaryPayload {
@@ -88,7 +90,7 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
                     full_text: text,
                     timestamp_ms: entry.created_at.0,
                     tool_ok: None,
-                    rewind: RewindAction::Unavailable(INTERMEDIATE_STEP_REASON),
+                    rewind: RewindAction::Unavailable(REWIND_INTERMEDIATE_REASON),
                     children: Vec::new(),
                 }
             }
@@ -116,7 +118,7 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
                     full_text,
                     timestamp_ms: entry.created_at.0,
                     tool_ok: None,
-                    rewind: RewindAction::Unavailable(INCOMPLETE_TOOL_REASON),
+                    rewind: RewindAction::Unavailable(REWIND_INCOMPLETE_TOOL_REASON),
                     children: Vec::new(),
                 }
             }
@@ -133,7 +135,12 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
                             .unwrap_or_else(|| result.operation.clone());
                         (ok, summary, preview, Some(result.call_id))
                     }
-                    None => (false, "tool result".to_owned(), entry.payload.clone(), None),
+                    None => (
+                        false,
+                        rust_i18n::t!(SUMMARY_TOOL_RESULT_FALLBACK).to_string(),
+                        entry.payload.clone(),
+                        None,
+                    ),
                 };
                 if let Some(id) = call_id.as_deref()
                     && let Some(&call_idx) = call_to_idx.get(id)
@@ -163,12 +170,12 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
                 ordinal: entry.ordinal,
                 parent: entry.parent,
                 kind: TreeRowKind::TurnBoundary,
-                summary: "turn boundary".to_owned(),
+                summary: rust_i18n::t!(SUMMARY_TURN_BOUNDARY).to_string(),
                 preview: String::new(),
-                full_text: "turn boundary".to_owned(),
+                full_text: rust_i18n::t!(SUMMARY_TURN_BOUNDARY).to_string(),
                 timestamp_ms: entry.created_at.0,
                 tool_ok: None,
-                rewind: RewindAction::Unavailable(INTERMEDIATE_STEP_REASON),
+                rewind: RewindAction::Unavailable(REWIND_INTERMEDIATE_REASON),
                 children: Vec::new(),
             },
             EntryKind::CompactionSummary => {
@@ -214,7 +221,7 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
                     }
                     Err(_) => (
                         None,
-                        "subtask report".to_owned(),
+                        rust_i18n::t!(SUMMARY_SUBTASK_FALLBACK).to_string(),
                         entry.payload.clone(),
                         entry.payload.clone(),
                     ),
@@ -434,16 +441,16 @@ fn is_node_visible(node: &TreeNode, filter_mode: TreeFilterMode, query_lower: &s
         || kind_search_tag(node.kind).contains(query_lower)
 }
 
-fn kind_search_tag(kind: TreeRowKind) -> &'static str {
+fn kind_search_tag(kind: TreeRowKind) -> String {
     match kind {
-        TreeRowKind::User => "user",
-        TreeRowKind::Assistant => "lh assistant",
-        TreeRowKind::Tool => "tool",
-        TreeRowKind::Thinking => "think thinking",
-        TreeRowKind::ToolResult => "result",
-        TreeRowKind::SubtaskReport => "task subtask",
-        TreeRowKind::Compaction => "compacted",
-        TreeRowKind::TurnBoundary => "turn boundary",
+        TreeRowKind::User => rust_i18n::t!(TAG_USER).to_string(),
+        TreeRowKind::Assistant => rust_i18n::t!(TAG_ASSISTANT).to_string(),
+        TreeRowKind::Tool => rust_i18n::t!(TAG_TOOL).to_string(),
+        TreeRowKind::Thinking => rust_i18n::t!(TAG_THINKING).to_string(),
+        TreeRowKind::ToolResult => rust_i18n::t!(TAG_RESULT).to_string(),
+        TreeRowKind::SubtaskReport => rust_i18n::t!(TAG_SUBTASK).to_string(),
+        TreeRowKind::Compaction => rust_i18n::t!(TAG_COMPACTION).to_string(),
+        TreeRowKind::TurnBoundary => rust_i18n::t!(TAG_TURN).to_string(),
     }
 }
 

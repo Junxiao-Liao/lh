@@ -102,10 +102,17 @@ pub fn render(width: usize, theme: &Theme) -> RenderedHelp {
         ("esc", "help.key_esc"),
         ("ctrl+c", "help.key_ctrl_c"),
         ("pageup / pagedown", "help.key_scroll"),
-        ("\u{2193} (empty input)", "help.key_footer"),
+        ("help.key_empty_input_condition", "help.key_footer"),
     ]
     .into_iter()
-    .map(|(keys, label_key)| (keys.to_owned(), t!(label_key).to_string()))
+    .map(|(keys, label_key)| {
+        let keys_text = if keys.starts_with("help.") {
+            t!(keys).to_string()
+        } else {
+            keys.to_owned()
+        };
+        (keys_text, t!(label_key).to_string())
+    })
     .collect();
     let key_col = binding_rows
         .iter()
