@@ -140,8 +140,7 @@ pub(super) fn apply_session_event(
             child,
             notification,
         } => {
-            let viewing_completed = child.child_id.as_str() == active_id
-                && viewing_child;
+            let viewing_completed = child.child_id.as_str() == active_id && viewing_child;
             match session_state
                 .children
                 .iter_mut()

@@ -112,14 +112,8 @@ pub async fn run<B: Backend>(
             }
         };
 
-        let first = process_event(
-            event,
-            &mut state,
-            &mut handles,
-            &last_metrics,
-            &mut pointer,
-        )
-        .await;
+        let first =
+            process_event(event, &mut state, &mut handles, &last_metrics, &mut pointer).await;
         needs_redraw |= first.needs_redraw;
         let mut layout_dirty = first.layout_dirty;
         let mut stop_batch = first.stop_batch;
@@ -139,14 +133,8 @@ pub async fn run<B: Backend>(
                 break;
             }
             batch_len += 1;
-            let outcome = process_event(
-                next,
-                &mut state,
-                &mut handles,
-                &last_metrics,
-                &mut pointer,
-            )
-            .await;
+            let outcome =
+                process_event(next, &mut state, &mut handles, &last_metrics, &mut pointer).await;
             needs_redraw |= outcome.needs_redraw;
             layout_dirty |= outcome.layout_dirty;
             stop_batch |= outcome.stop_batch;
@@ -273,4 +261,3 @@ async fn process_event(
     outcome.stop_batch = !state.running;
     outcome
 }
-

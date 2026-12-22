@@ -18,11 +18,7 @@ pub struct RenderedActionBar {
     pub hint_ranges: Vec<(u16, u16, usize)>,
 }
 
-pub fn render_action_bar(
-    hints: &[KeyHint<'_>],
-    width: usize,
-    theme: &Theme,
-) -> Line<'static> {
+pub fn render_action_bar(hints: &[KeyHint<'_>], width: usize, theme: &Theme) -> Line<'static> {
     render_action_bar_with_hits(hints, width, theme).line
 }
 

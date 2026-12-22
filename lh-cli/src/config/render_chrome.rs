@@ -613,10 +613,7 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                         Some(tr(super::strings::ACTION_TOGGLE))
                     }
                     ConfigItemAction::UseAllInstalled { key } => {
-                        if matches!(
-                            surface.use_all_installed_outcome(key),
-                            ConfigOutcome::None
-                        ) {
+                        if matches!(surface.use_all_installed_outcome(key), ConfigOutcome::None) {
                             None
                         } else {
                             Some(tr(super::strings::ACTION_RESET))
@@ -624,8 +621,7 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                     }
                     ConfigItemAction::OpenPage(_) => Some(tr(super::strings::ACTION_OPEN)),
                     ConfigItemAction::RevokeGrant(_) => Some(tr(super::strings::ACTION_REVOKE)),
-                    ConfigItemAction::AddExtension
-                    | ConfigItemAction::AddModelProtocolOverride => {
+                    ConfigItemAction::AddExtension | ConfigItemAction::AddModelProtocolOverride => {
                         Some(tr(super::strings::ACTION_ADD))
                     }
                     ConfigItemAction::EditText { .. }

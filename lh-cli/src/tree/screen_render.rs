@@ -14,9 +14,7 @@ use super::{
 };
 use crate::{
     theme::Theme,
-    ui::viewport::{
-        ViewportHit, draw_line_window_mapped, line_window_bounds,
-    },
+    ui::viewport::{ViewportHit, draw_line_window_mapped, line_window_bounds},
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, display_width, glyphs,
@@ -46,7 +44,8 @@ pub fn draw_tree_screen(
         .map(|mode| tr(filter_key(*mode)))
         .collect();
     let filter_refs: Vec<&str> = filter_labels.iter().map(String::as_str).collect();
-    let chips = render_chip_group_with_hits("", &filter_refs, state.filter.index(), Some("tab"), theme);
+    let chips =
+        render_chip_group_with_hits("", &filter_refs, state.filter.index(), Some("tab"), theme);
     let hint_pairs = tree_hint_pairs(state);
     let hints: Vec<KeyHint> = hint_pairs
         .iter()
