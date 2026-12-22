@@ -101,14 +101,6 @@ impl FormDialog {
     pub fn handle_key(&mut self, key: Key) -> FormOutcome {
         match key {
             Key::Esc => return FormOutcome::Cancelled,
-            Key::Tab => {
-                self.move_focus_forward();
-                return FormOutcome::Consumed;
-            }
-            Key::BackTab => {
-                self.move_focus_backward();
-                return FormOutcome::Consumed;
-            }
             Key::Up => {
                 self.move_focus_backward();
                 return FormOutcome::Consumed;
