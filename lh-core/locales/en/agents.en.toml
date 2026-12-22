@@ -23,3 +23,6 @@
 "agents.subagent_started" = "Subagent %{agent} started (%{disposition}): child %{child_id}. Its completion arrives as a notification; do not poll for it or invent its findings."
 "agents.legacy_external_child_removed" = "child %{child_id} used a removed external subagent backend and cannot be continued"
 "agents.backend_removed" = "backend is no longer supported: subagents always run as native lh child sessions"
+"agents.child_still_running" = "child %{child_id} is still running; a running child rejects a second task"
+"agents.not_a_child" = "session %{child_id} is not a child of this session"
+"agents.full_report_line" = "\nFull report: %{path}"

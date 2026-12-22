@@ -320,7 +320,10 @@ impl SubagentTool {
     ) -> ToolResult {
         let mut output = result.report.clone();
         if let Some(file) = &result.output_file {
-            output.push_str(&format!("\nFull report: {}", file.path));
+            output.push_str(&t!(
+                super::strings::FULL_REPORT_LINE,
+                path = file.path.as_str()
+            ));
         }
         let outcome = match result.status {
             crate::session_events::TaskState::Completed => ExecutionOutcome::Completed,

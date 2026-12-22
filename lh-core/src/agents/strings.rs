@@ -26,3 +26,7 @@ pub const ARG_UNKNOWN_AGENT: &str = "agents.arg_unknown_agent";
 pub const SUBAGENT_STARTED: &str = "agents.subagent_started";
 pub const LEGACY_EXTERNAL_CHILD_REMOVED: &str = "agents.legacy_external_child_removed";
 pub const BACKEND_REMOVED: &str = "agents.backend_removed";
+
+pub const CHILD_STILL_RUNNING: &str = "agents.child_still_running";
+pub const NOT_A_CHILD: &str = "agents.not_a_child";
+pub const FULL_REPORT_LINE: &str = "agents.full_report_line";

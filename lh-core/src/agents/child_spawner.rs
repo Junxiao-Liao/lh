@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -77,13 +78,16 @@ impl std::fmt::Display for ChildSpawnError {
         match self {
             Self::Running { child_id } => write!(
                 formatter,
-                "child {} is still running; a running child rejects a second task",
-                child_id.as_str()
+                "{}",
+                t!(
+                    super::strings::CHILD_STILL_RUNNING,
+                    child_id = child_id.as_str()
+                )
             ),
             Self::NotAChild { child_id } => write!(
                 formatter,
-                "session {} is not a child of this session",
-                child_id.as_str()
+                "{}",
+                t!(super::strings::NOT_A_CHILD, child_id = child_id.as_str())
             ),
             Self::Failed { reason } => write!(formatter, "{reason}"),
         }
