@@ -28,3 +28,12 @@ pub(super) const CHILD_POLICY_COMMAND: &str = "approval.child_policy_command";
 pub(super) const CHILD_POLICY_WRITE: &str = "approval.child_policy_write";
 pub(super) const CHILD_POLICY_MEMORY: &str = "approval.child_policy_memory";
 pub(super) const CHILD_POLICY_DELEGATION: &str = "approval.child_policy_delegation";
+
+pub(super) const NO_USER_ANSWER: &str = "approval.no_user_answer";
+pub(super) const REVIEWER_NO_TEXT: &str = "approval.reviewer_no_text";
+pub(super) const UNKNOWN_STORED_VALUE: &str = "approval.unknown_stored_value";
+pub(super) const FIELD_ACTION_KIND: &str = "approval.field_action_kind";
+pub(super) const FIELD_VERDICT: &str = "approval.field_verdict";
+pub(super) const FIELD_OUTCOME: &str = "approval.field_outcome";
+pub(super) const FIELD_GRANT_SCOPE: &str = "approval.field_grant_scope";
+pub(super) const NO_REVIEWER_CONFIGURED: &str = "approval.no_reviewer_configured";

@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     error::Error,
     fmt,
@@ -45,6 +46,8 @@ pub struct FailClosedReviewer;
 #[async_trait::async_trait]
 impl Reviewer for FailClosedReviewer {
     async fn review(&self, _request: &ReviewRequest<'_>) -> Result<Verdict, ReviewError> {
-        Err(ReviewError::new("no reviewer is configured"))
+        Err(ReviewError::new(
+            t!(super::strings::NO_REVIEWER_CONFIGURED).as_ref(),
+        ))
     }
 }

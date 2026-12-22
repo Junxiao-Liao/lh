@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::sync::{Arc, RwLock};
 
 use crate::provider::{ModelMessage, ModelRequest, Provider};
@@ -72,7 +73,7 @@ impl Reviewer for ModelReviewer {
             .map_err(|error| ReviewError::new(error.to_string()))?;
         let text = response
             .text
-            .ok_or_else(|| ReviewError::new("the reviewer returned no text"))?;
+            .ok_or_else(|| ReviewError::new(t!(super::strings::REVIEWER_NO_TEXT).as_ref()))?;
         review_prompt::parse(&text)
     }
 }
