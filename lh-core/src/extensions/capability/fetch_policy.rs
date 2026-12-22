@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use serde_json::Value as Json;
 
 pub(super) const DEFAULT_MAX_BYTES: usize = 512 * 1024;
@@ -31,9 +32,13 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
         }
         if let Some(Json::Object(hdrs)) = map.get("headers") {
             for (k, v) in hdrs {
-                let text = v
-                    .as_str()
-                    .ok_or_else(|| format!("fetch header {k} must be a string"))?;
+                let text = v.as_str().ok_or_else(|| {
+                    t!(
+                        crate::extensions::strings::FETCH_HEADER_TYPE,
+                        name = k.as_str()
+                    )
+                    .to_string()
+                })?;
                 headers.push((k.clone(), text.to_owned()));
             }
         }
@@ -65,13 +70,19 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
 }
 
 pub(crate) fn extract_host(raw_url: &str) -> Result<String, String> {
-    let (scheme, rest) = raw_url
-        .split_once("://")
-        .ok_or_else(|| format!("fetch URL must include http:// or https:// scheme: {raw_url}"))?;
+    let (scheme, rest) = raw_url.split_once("://").ok_or_else(|| {
+        t!(
+            crate::extensions::strings::FETCH_SCHEME_MISSING,
+            url = raw_url
+        )
+        .to_string()
+    })?;
     if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-        return Err(format!(
-            "fetch supports only http and https schemes, got {scheme}"
-        ));
+        return Err(t!(
+            crate::extensions::strings::FETCH_SCHEME_UNSUPPORTED,
+            scheme = scheme
+        )
+        .to_string());
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host_port = authority
@@ -79,16 +90,23 @@ pub(crate) fn extract_host(raw_url: &str) -> Result<String, String> {
         .map(|(_, hp)| hp)
         .unwrap_or(authority);
     let host = if let Some(bracketed) = host_port.strip_prefix('[') {
-        bracketed
-            .split_once(']')
-            .map(|(h, _)| h)
-            .ok_or_else(|| format!("invalid IPv6 host in URL {raw_url}"))?
+        bracketed.split_once(']').map(|(h, _)| h).ok_or_else(|| {
+            t!(
+                crate::extensions::strings::FETCH_INVALID_IPV6,
+                url = raw_url
+            )
+            .to_string()
+        })?
     } else {
         host_port.split(':').next().unwrap_or("")
     };
     let host = host.trim().to_ascii_lowercase();
     if host.is_empty() {
-        return Err(format!("fetch URL has no host: {raw_url}"));
+        return Err(t!(
+            crate::extensions::strings::FETCH_HOST_MISSING,
+            url = raw_url
+        )
+        .to_string());
     }
     Ok(host)
 }
@@ -100,7 +118,7 @@ pub(super) fn resolve_redirect(base_url: &str, location: &str) -> Result<String,
     }
     let (scheme, rest) = base_url
         .split_once("://")
-        .ok_or_else(|| "invalid base URL".to_owned())?;
+        .ok_or_else(|| t!(crate::extensions::strings::FETCH_INVALID_BASE_URL).to_string())?;
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if location.starts_with("//") {
         return Ok(format!("{scheme}:{location}"));

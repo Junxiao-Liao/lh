@@ -66,10 +66,16 @@ fn bind_one(
                     arguments: Json::Array(arguments),
                     response: response_sender,
                 })
-                .map_err(|_| mlua::Error::RuntimeError("the effect dispatch closed".to_string()))?;
-            let response = response_receiver
-                .await
-                .map_err(|_| mlua::Error::RuntimeError("the effect dispatch closed".to_string()))?;
+                .map_err(|_| {
+                    mlua::Error::RuntimeError(
+                        t!(crate::extensions::strings::EFFECT_DISPATCH_CLOSED).to_string(),
+                    )
+                })?;
+            let response = response_receiver.await.map_err(|_| {
+                mlua::Error::RuntimeError(
+                    t!(crate::extensions::strings::EFFECT_DISPATCH_CLOSED).to_string(),
+                )
+            })?;
             match response {
                 Ok(value) => to_lua(&lua, &value).map_err(lua_error),
                 Err(message) => Err(mlua::Error::RuntimeError(message)),

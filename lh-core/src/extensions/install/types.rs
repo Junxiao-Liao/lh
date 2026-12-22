@@ -218,7 +218,7 @@ pub enum InstallError {
         scope: InstallScope,
     },
     Io {
-        operation: &'static str,
+        operation: std::borrow::Cow<'static, str>,
         path: PathBuf,
         detail: String,
     },
@@ -329,7 +329,7 @@ impl std::fmt::Display for InstallError {
                 detail,
             } => t!(
                 INSTALL_IO,
-                operation = operation,
+                operation = operation.as_ref(),
                 path = path.display().to_string(),
                 detail = detail.as_str()
             )

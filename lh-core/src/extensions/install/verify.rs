@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     fs,
     path::Path,
@@ -33,7 +34,7 @@ pub async fn verify_extension_directory(
             let entry_path = dir_clone.join(entry);
             let entry_source =
                 fs::read_to_string(&entry_path).map_err(|error| InstallError::Io {
-                    operation: "read extension entry for verification",
+                    operation: t!(crate::extensions::strings::INSTALL_OP_READ_VERIFY_ENTRY),
                     path: entry_path.clone(),
                     detail: error.to_string(),
                 })?;
@@ -45,7 +46,7 @@ pub async fn verify_extension_directory(
     })
     .await
     .map_err(|error| InstallError::Io {
-        operation: "verify extension directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_VERIFY_EXTENSION_DIRECTORY),
         path: directory.to_path_buf(),
         detail: error.to_string(),
     })??;

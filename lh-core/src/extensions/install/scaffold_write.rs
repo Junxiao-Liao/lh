@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::fs;
 
 use super::types::{InstallError, ScaffoldPlan};
@@ -7,14 +8,14 @@ pub fn write_scaffold(plan: &ScaffoldPlan) -> Result<(), InstallError> {
         return Err(InstallError::TargetExists(plan.directory.clone()));
     }
     fs::create_dir_all(&plan.directory).map_err(|error| InstallError::Io {
-        operation: "create extension directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_CREATE_EXTENSION_DIRECTORY),
         path: plan.directory.clone(),
         detail: error.to_string(),
     })?;
     for file in &plan.files {
         let path = plan.directory.join(file.relative_path);
         fs::write(&path, &file.contents).map_err(|error| InstallError::Io {
-            operation: "write scaffold file",
+            operation: t!(crate::extensions::strings::INSTALL_OP_WRITE_SCAFFOLD_FILE),
             path,
             detail: error.to_string(),
         })?;

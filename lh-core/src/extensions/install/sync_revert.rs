@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -46,14 +47,14 @@ pub async fn sync_extensions(
     let create_root = target_root.clone();
     tokio::task::spawn_blocking(move || {
         fs::create_dir_all(&create_root).map_err(|error| InstallError::Io {
-            operation: "create extensions directory",
+            operation: t!(crate::extensions::strings::INSTALL_OP_CREATE_EXTENSIONS_DIRECTORY),
             path: create_root,
             detail: error.to_string(),
         })
     })
     .await
     .map_err(|error| InstallError::Io {
-        operation: "create extensions directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_CREATE_EXTENSIONS_DIRECTORY),
         path: target_root.clone(),
         detail: error.to_string(),
     })??;
@@ -90,7 +91,7 @@ pub async fn sync_extensions(
             let had_existing = target_directory.exists();
             if had_existing {
                 fs::rename(&target_directory, &backup_path).map_err(|error| InstallError::Io {
-                    operation: "backup existing extension before sync",
+                    operation: t!(crate::extensions::strings::INSTALL_OP_BACKUP_BEFORE_SYNC),
                     path: target_directory.clone(),
                     detail: error.to_string(),
                 })?;
@@ -100,7 +101,7 @@ pub async fn sync_extensions(
                     let _ = fs::rename(&backup_path, &target_directory);
                 }
                 return Err(InstallError::Io {
-                    operation: "swap synced extension directory",
+                    operation: t!(crate::extensions::strings::INSTALL_OP_SWAP_SYNCED_DIRECTORY),
                     path: target_directory,
                     detail: error.to_string(),
                 });
@@ -115,7 +116,7 @@ pub async fn sync_extensions(
         })
         .await
         .map_err(|error| InstallError::Io {
-            operation: "swap synced extension directory",
+            operation: t!(crate::extensions::strings::INSTALL_OP_SWAP_SYNCED_DIRECTORY),
             path: err_target,
             detail: error.to_string(),
         })??;
@@ -184,14 +185,14 @@ pub async fn revert_extension(
             });
         }
         fs::remove_dir_all(&remove_dir).map_err(|error| InstallError::Io {
-            operation: "remove extension override directory",
+            operation: t!(crate::extensions::strings::INSTALL_OP_REMOVE_OVERRIDE_DIRECTORY),
             path: remove_dir,
             detail: error.to_string(),
         })
     })
     .await
     .map_err(|error| InstallError::Io {
-        operation: "remove extension override directory",
+        operation: t!(crate::extensions::strings::INSTALL_OP_REMOVE_OVERRIDE_DIRECTORY),
         path: override_dir,
         detail: error.to_string(),
     })??;

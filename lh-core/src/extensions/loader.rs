@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
@@ -142,22 +143,31 @@ async fn load_one(
                 .map_or("", |(_, source)| source.as_str()),
         );
         if !trust_store.is_trusted(&name, &hash).await? {
-            let summary = format!(
-                "{} {} ({})\nprimitives: {:?}\nkinds: {:?}",
-                name,
-                manifest.version,
-                discovered.source.label(),
+            let primitives = format!(
+                "{:?}",
                 manifest
                     .primitives
                     .iter()
                     .map(|p| p.as_str())
-                    .collect::<Vec<_>>(),
+                    .collect::<Vec<_>>()
+            );
+            let kinds = format!(
+                "{:?}",
                 manifest
                     .kinds
                     .iter()
                     .map(|k| k.as_str())
-                    .collect::<Vec<_>>(),
+                    .collect::<Vec<_>>()
             );
+            let summary = t!(
+                crate::extensions::strings::TRUST_SUMMARY,
+                name = name.as_str(),
+                version = manifest.version.as_str(),
+                source = discovered.source.label(),
+                primitives = primitives,
+                kinds = kinds
+            )
+            .to_string();
             if !trust.decide(&name, &summary).await {
                 return Err(ExtensionError::TrustRequired { name });
             }

@@ -213,31 +213,41 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
 fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError> {
     let invalid = |detail: String| ManifestError::InvalidProvider(detail);
     if raw.id.is_empty() {
-        return Err(invalid("id must not be empty".into()));
+        return Err(invalid(
+            t!(crate::extensions::strings::VALIDATION_ID_EMPTY).to_string(),
+        ));
     }
     if raw.base_url.is_empty() {
-        return Err(invalid("base_url must not be empty".into()));
+        return Err(invalid(
+            t!(crate::extensions::strings::VALIDATION_BASE_URL_EMPTY).to_string(),
+        ));
     }
     if raw.format.is_empty() {
-        return Err(invalid("format must not be empty".into()));
+        return Err(invalid(
+            t!(crate::extensions::strings::VALIDATION_FORMAT_EMPTY).to_string(),
+        ));
     }
     if raw
         .catalog_url
         .as_deref()
         .is_some_and(|url| url.trim().is_empty())
     {
-        return Err(invalid("catalog_url must not be empty when set".into()));
+        return Err(invalid(
+            t!(crate::extensions::strings::VALIDATION_CATALOG_URL_EMPTY).to_string(),
+        ));
     }
     if raw
         .catalog_reader
         .as_deref()
         .is_some_and(|reader| reader.trim().is_empty())
     {
-        return Err(invalid("catalog_reader must not be empty when set".into()));
+        return Err(invalid(
+            t!(crate::extensions::strings::VALIDATION_CATALOG_READER_EMPTY).to_string(),
+        ));
     }
-    let auth = raw
-        .auth
-        .ok_or_else(|| invalid("an auth method is required".into()))?;
+    let auth = raw.auth.ok_or_else(|| {
+        invalid(t!(crate::extensions::strings::VALIDATION_AUTH_REQUIRED).to_string())
+    })?;
     let auth = match auth.kind.as_str() {
         "none" => AuthEntry::None,
         "api-key" => {
@@ -246,14 +256,18 @@ fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError
                 .as_deref()
                 .is_some_and(|value| value.trim().is_empty())
             {
-                return Err(invalid("auth.header must not be empty when set".into()));
+                return Err(invalid(
+                    t!(crate::extensions::strings::VALIDATION_AUTH_HEADER_EMPTY).to_string(),
+                ));
             }
             if auth
                 .env_var
                 .as_deref()
                 .is_some_and(|value| value.trim().is_empty())
             {
-                return Err(invalid("auth.env_var must not be empty when set".into()));
+                return Err(invalid(
+                    t!(crate::extensions::strings::VALIDATION_AUTH_ENV_VAR_EMPTY).to_string(),
+                ));
             }
             AuthEntry::ApiKey {
                 header: auth.header,
@@ -262,23 +276,38 @@ fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError
             }
         }
         "login" => {
-            let flow = auth
-                .flow
-                .filter(|flow| !flow.is_empty())
-                .ok_or_else(|| invalid("login auth requires a non-empty flow".into()))?;
+            let flow = auth.flow.filter(|flow| !flow.is_empty()).ok_or_else(|| {
+                invalid(t!(crate::extensions::strings::VALIDATION_LOGIN_FLOW_EMPTY).to_string())
+            })?;
             AuthEntry::Login { flow }
         }
-        other => return Err(invalid(format!("unknown auth kind {other}"))),
+        other => {
+            return Err(invalid(
+                t!(
+                    crate::extensions::strings::VALIDATION_UNKNOWN_AUTH_KIND,
+                    kind = other
+                )
+                .to_string(),
+            ));
+        }
     };
     let mut extra_headers = Vec::with_capacity(raw.extra_headers.len());
     for (name, value) in raw.extra_headers {
         if name.trim().is_empty() {
-            return Err(invalid("extra_headers name must not be empty".into()));
+            return Err(invalid(
+                t!(crate::extensions::strings::VALIDATION_EXTRA_HEADER_NAME_EMPTY).to_string(),
+            ));
         }
         extra_headers.push((name, value));
     }
     if formats::resolve(&raw.format).is_none() {
-        return Err(invalid(format!("unknown provider format {}", raw.format)));
+        return Err(invalid(
+            t!(
+                crate::extensions::strings::VALIDATION_UNKNOWN_FORMAT,
+                format = raw.format.as_str()
+            )
+            .to_string(),
+        ));
     }
     let models = raw
         .models
@@ -306,7 +335,7 @@ fn parse_provider(raw: RawProvider) -> Result<ProviderDeclaration, ManifestError
 fn parse_provider_model(raw: RawProviderModel) -> Result<ModelEntry, ManifestError> {
     if raw.id.trim().is_empty() {
         return Err(ManifestError::InvalidProvider(
-            "provider model id must not be empty".into(),
+            t!(crate::extensions::strings::VALIDATION_MODEL_ID_EMPTY).to_string(),
         ));
     }
     let thinking_style = match raw.thinking_style.as_deref() {
@@ -314,17 +343,25 @@ fn parse_provider_model(raw: RawProviderModel) -> Result<ModelEntry, ManifestErr
         Some("effort") => Some(ThinkingStyle::Effort),
         Some("budget") => Some(ThinkingStyle::Budget),
         Some(other) => {
-            return Err(ManifestError::InvalidProvider(format!(
-                "unknown thinking_style {other}"
-            )));
+            return Err(ManifestError::InvalidProvider(
+                t!(
+                    crate::extensions::strings::VALIDATION_UNKNOWN_THINKING_STYLE,
+                    style = other
+                )
+                .to_string(),
+            ));
         }
     };
     if let Some(format) = raw.format.as_deref()
         && formats::resolve(format).is_none()
     {
-        return Err(ManifestError::InvalidProvider(format!(
-            "unknown provider format {format}"
-        )));
+        return Err(ManifestError::InvalidProvider(
+            t!(
+                crate::extensions::strings::VALIDATION_UNKNOWN_FORMAT,
+                format = format
+            )
+            .to_string(),
+        ));
     }
     Ok(ModelEntry {
         id: raw.id,
@@ -341,14 +378,17 @@ fn parse_provider_model(raw: RawProviderModel) -> Result<ModelEntry, ManifestErr
 fn parse_format_rule(raw: RawFormatRule) -> Result<FormatRule, ManifestError> {
     if raw.pattern.trim().is_empty() {
         return Err(ManifestError::InvalidProvider(
-            "provider format rule pattern must not be empty".into(),
+            t!(crate::extensions::strings::VALIDATION_FORMAT_PATTERN_EMPTY).to_string(),
         ));
     }
     if formats::resolve(&raw.format).is_none() {
-        return Err(ManifestError::InvalidProvider(format!(
-            "unknown provider format {}",
-            raw.format
-        )));
+        return Err(ManifestError::InvalidProvider(
+            t!(
+                crate::extensions::strings::VALIDATION_UNKNOWN_FORMAT,
+                format = raw.format.as_str()
+            )
+            .to_string(),
+        ));
     }
     Ok(FormatRule {
         pattern: raw.pattern,
@@ -364,17 +404,20 @@ fn parse_config_key(raw: &RawConfigKey) -> Result<ConfigKeyDecl, ManifestError> 
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'));
     if !valid_name {
         return Err(ManifestError::InvalidConfigKey(
-            "name must contain only ASCII letters, digits, underscores, hyphens or dots".into(),
+            t!(crate::extensions::strings::VALIDATION_NAME_CHARSET).to_string(),
         ));
     }
     if !matches!(
         raw.value_type.as_str(),
         "string" | "bool" | "boolean" | "integer" | "int" | "float" | "number"
     ) {
-        return Err(ManifestError::InvalidConfigKey(format!(
-            "unsupported config type {}",
-            raw.value_type
-        )));
+        return Err(ManifestError::InvalidConfigKey(
+            t!(
+                crate::extensions::strings::VALIDATION_UNSUPPORTED_CONFIG_TYPE,
+                value_type = raw.value_type.as_str()
+            )
+            .to_string(),
+        ));
     }
     Ok(ConfigKeyDecl {
         name: raw.name.clone(),
@@ -392,7 +435,7 @@ fn parse_secret(raw: &RawSecret) -> Result<SecretDecl, ManifestError> {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'));
     if !valid_name {
         return Err(ManifestError::InvalidSecret(
-            "secret name must contain only ASCII letters, digits, underscores or hyphens".into(),
+            t!(crate::extensions::strings::VALIDATION_SECRET_NAME_CHARSET).to_string(),
         ));
     }
     if raw
@@ -401,23 +444,30 @@ fn parse_secret(raw: &RawSecret) -> Result<SecretDecl, ManifestError> {
         .is_some_and(|value| value.trim().is_empty())
     {
         return Err(ManifestError::InvalidSecret(
-            "secret env_var must not be empty when set".into(),
+            t!(crate::extensions::strings::VALIDATION_SECRET_ENV_VAR_EMPTY).to_string(),
         ));
     }
     if raw.hosts.is_empty() {
-        return Err(ManifestError::InvalidSecret(format!(
-            "secret {} must declare at least one allowed host",
-            raw.name
-        )));
+        return Err(ManifestError::InvalidSecret(
+            t!(
+                crate::extensions::strings::VALIDATION_SECRET_HOSTS_REQUIRED,
+                name = raw.name.as_str()
+            )
+            .to_string(),
+        ));
     }
     let mut hosts = Vec::with_capacity(raw.hosts.len());
     for host in &raw.hosts {
         let normalized = host.trim().to_ascii_lowercase();
         if normalized.is_empty() || normalized.chars().any(char::is_whitespace) {
-            return Err(ManifestError::InvalidSecret(format!(
-                "secret {} contains invalid host {host}",
-                raw.name
-            )));
+            return Err(ManifestError::InvalidSecret(
+                t!(
+                    crate::extensions::strings::VALIDATION_SECRET_INVALID_HOST,
+                    name = raw.name.as_str(),
+                    host = host.as_str()
+                )
+                .to_string(),
+            ));
         }
         hosts.push(normalized);
     }

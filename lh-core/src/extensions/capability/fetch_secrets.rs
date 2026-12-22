@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::collections::HashMap;
 
 use crate::{
@@ -26,19 +27,27 @@ pub(super) async fn substitute_secrets(
         result.push_str(&rest[..start]);
         let after_prefix = &rest[start + "{{secret:".len()..];
         let Some(end) = after_prefix.find("}}") else {
-            return Err("unclosed {{secret:...}} placeholder".to_owned());
+            return Err(t!(crate::extensions::strings::SECRET_UNCLOSED_PLACEHOLDER).to_string());
         };
         let secret_name = after_prefix[..end].trim();
         let decl = secrets
             .iter()
             .find(|decl| decl.name == secret_name)
             .ok_or_else(|| {
-                format!("extension {extension_name} referenced undeclared secret {secret_name}")
+                t!(
+                    crate::extensions::strings::SECRET_UNDECLARED,
+                    extension = extension_name,
+                    secret = secret_name
+                )
+                .to_string()
             })?;
         if !host_matches_allowlist(target_host, &decl.hosts) {
-            return Err(format!(
-                "secret {secret_name} is not allowed for host {target_host}"
-            ));
+            return Err(t!(
+                crate::extensions::strings::SECRET_HOST_DENIED,
+                secret = secret_name,
+                host = target_host
+            )
+            .to_string());
         }
         let secret_value = if let Some(cached) = cache.get(secret_name) {
             cached.clone()
@@ -79,8 +88,11 @@ async fn resolve_extension_secret(
     {
         return Ok(value);
     }
-    Err(format!(
-        "secret {} for extension {extension_name} is not configured (set in auth store or {env_name})",
-        decl.name
-    ))
+    Err(t!(
+        crate::extensions::strings::SECRET_NOT_CONFIGURED,
+        secret = decl.name.as_str(),
+        extension = extension_name,
+        env = env_name.as_str()
+    )
+    .to_string())
 }

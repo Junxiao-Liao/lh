@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     collections::HashMap,
     path::Path,
@@ -68,7 +69,7 @@ pub async fn execute_fetch(
         .first()
         .and_then(Json::as_str)
         .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| "fetch requires a non-empty URL string".to_owned())?;
+        .ok_or_else(|| t!(crate::extensions::strings::FETCH_URL_REQUIRED).to_string())?;
     let options = parse_options(items.get(1))?;
 
     let mut current_url = raw_url.trim().to_owned();
@@ -117,7 +118,7 @@ pub async fn execute_fetch(
 
     loop {
         if context.interrupt.load(Ordering::Relaxed) {
-            return Err("fetch interrupted".to_owned());
+            return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string());
         }
         let host = extract_host(&current_url)?;
         let redacted_url = redact(&current_url, &redacted_secrets);
@@ -128,13 +129,18 @@ pub async fn execute_fetch(
         });
         let decision = tokio::select! {
             biased;
-            _ = context.cancel.cancelled() => return Err("fetch interrupted".to_owned()),
+            _ = context.cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
             decision = context.approver.authorize(&action, context.call_entry, context.now) => decision,
         };
         match decision {
             Decision::Allowed { .. } => {}
             Decision::Denied { reason } => {
-                return Err(format!("fetch denied for {host}: {reason}"));
+                return Err(t!(
+                    crate::extensions::strings::FETCH_DENIED,
+                    host = host.as_str(),
+                    reason = reason.as_str()
+                )
+                .to_string());
             }
         }
 
@@ -167,10 +173,11 @@ pub async fn execute_fetch(
 
         if let Some(location) = outcome.redirect_location {
             if redirects >= options.max_redirects {
-                return Err(format!(
-                    "fetch exceeded maximum redirects ({})",
-                    options.max_redirects
-                ));
+                return Err(t!(
+                    crate::extensions::strings::FETCH_MAX_REDIRECTS,
+                    count = options.max_redirects.to_string()
+                )
+                .to_string());
             }
             let next_url = resolve_redirect(&current_url, &location)?;
             let next_host = extract_host(&next_url)?;
@@ -246,7 +253,13 @@ async fn perform_single_hop(
         "POST" => reqwest::Method::POST,
         "PUT" => reqwest::Method::PUT,
         "PATCH" => reqwest::Method::PATCH,
-        other => return Err(format!("unsupported HTTP method {other}")),
+        other => {
+            return Err(t!(
+                crate::extensions::strings::FETCH_UNSUPPORTED_METHOD,
+                method = other
+            )
+            .to_string());
+        }
     };
     let mut req = client
         .request(req_method, url)
@@ -259,8 +272,10 @@ async fn perform_single_hop(
     }
     let mut response = tokio::select! {
         biased;
-        _ = cancel.cancelled() => return Err("fetch interrupted".to_owned()),
-        response = req.send() => response.map_err(|error| format!("fetch transport error: {error}"))?,
+        _ = cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
+        response = req.send() => response.map_err(|error| {
+            t!(crate::extensions::strings::FETCH_TRANSPORT_ERROR, error = error.to_string()).to_string()
+        })?,
     };
 
     let status = response.status().as_u16();
@@ -302,14 +317,16 @@ async fn perform_single_hop(
     loop {
         let chunk = tokio::select! {
             biased;
-            _ = cancel.cancelled() => return Err("fetch interrupted".to_owned()),
-            chunk = response.chunk() => chunk.map_err(|error| format!("fetch read error: {error}"))?,
+            _ = cancel.cancelled() => return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string()),
+            chunk = response.chunk() => chunk.map_err(|error| {
+                t!(crate::extensions::strings::FETCH_READ_ERROR, error = error.to_string()).to_string()
+            })?,
         };
         let Some(chunk) = chunk else {
             break;
         };
         if interrupt.load(Ordering::Relaxed) {
-            return Err("fetch interrupted".to_owned());
+            return Err(t!(crate::extensions::strings::FETCH_INTERRUPTED).to_string());
         }
         let read = chunk.len();
         if read == 0 {
@@ -321,9 +338,13 @@ async fn perform_single_hop(
             let remaining_disk = MAX_SPOOL_BYTES.saturating_sub(active_spool.byte_count());
             if remaining_disk > 0 {
                 let to_write = (read as u64).min(remaining_disk) as usize;
-                active_spool
-                    .write(&chunk[..to_write])
-                    .map_err(|error| format!("fetch spool write error: {error}"))?;
+                active_spool.write(&chunk[..to_write]).map_err(|error| {
+                    t!(
+                        crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
+                        error = error.to_string()
+                    )
+                    .to_string()
+                })?;
             }
             continue;
         }
@@ -336,18 +357,31 @@ async fn perform_single_hop(
             if room > 0 {
                 preview.extend_from_slice(&chunk[..room]);
             }
-            let mut created = OutputSpool::create(spool_path)
-                .map_err(|error| format!("fetch spool create error: {error}"))?;
-            created
-                .write(&preview)
-                .map_err(|error| format!("fetch spool write error: {error}"))?;
+            let mut created = OutputSpool::create(spool_path).map_err(|error| {
+                t!(
+                    crate::extensions::strings::FETCH_SPOOL_CREATE_ERROR,
+                    error = error.to_string()
+                )
+                .to_string()
+            })?;
+            created.write(&preview).map_err(|error| {
+                t!(
+                    crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
+                    error = error.to_string()
+                )
+                .to_string()
+            })?;
             if room < read {
                 let remaining = &chunk[room..];
                 let remaining_disk = MAX_SPOOL_BYTES.saturating_sub(created.byte_count());
                 let to_write = (remaining.len() as u64).min(remaining_disk) as usize;
-                created
-                    .write(&remaining[..to_write])
-                    .map_err(|error| format!("fetch spool write error: {error}"))?;
+                created.write(&remaining[..to_write]).map_err(|error| {
+                    t!(
+                        crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
+                        error = error.to_string()
+                    )
+                    .to_string()
+                })?;
             }
             spool = Some(created);
         }

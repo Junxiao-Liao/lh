@@ -4,6 +4,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use rust_i18n::t;
+
 use crate::{
     extensions::{
         loader::source_hash,
@@ -61,7 +63,7 @@ pub async fn list_extensions(
     })
     .await
     .map_err(|error| InstallError::Io {
-        operation: "list installed extensions",
+        operation: t!(crate::extensions::strings::INSTALL_OPERATION_LIST),
         path: err_path,
         detail: error.to_string(),
     })
@@ -138,34 +140,34 @@ fn scan_installed_extensions(
         (
             InstallScope::Project,
             true,
-            "project override",
+            t!(crate::extensions::strings::LAYER_PROJECT_OVERRIDE).to_string(),
             project_extensions_overrides_directory(workspace_root),
             None,
         ),
         (
             InstallScope::Project,
             false,
-            "project",
+            t!(crate::extensions::strings::LAYER_PROJECT).to_string(),
             project_extensions_directory(workspace_root),
             Some(project_records),
         ),
         (
             InstallScope::User,
             true,
-            "user override",
+            t!(crate::extensions::strings::LAYER_USER_OVERRIDE).to_string(),
             user_extensions_overrides_directory(home),
             None,
         ),
         (
             InstallScope::User,
             false,
-            "user",
+            t!(crate::extensions::strings::LAYER_USER).to_string(),
             user_extensions_directory(home),
             Some(user_records),
         ),
     ];
 
-    let mut active_owner: HashMap<String, &'static str> = HashMap::new();
+    let mut active_owner: HashMap<String, String> = HashMap::new();
     let mut listed = Vec::new();
     for (scope, is_override, layer_label, root, records) in layers {
         for directory in extension_subdirectories(&root) {
@@ -215,9 +217,9 @@ fn scan_installed_extensions(
             };
             let shadowed_by = if manifest_error.is_none() {
                 if let Some(winner) = active_owner.get(&name) {
-                    Some((*winner).to_owned())
+                    Some(winner.clone())
                 } else {
-                    active_owner.insert(name.clone(), layer_label);
+                    active_owner.insert(name.clone(), layer_label.clone());
                     None
                 }
             } else {

@@ -2,6 +2,7 @@ use crate::{
     configuration::KeyEntry,
     extensions::{LoadedExtensions, manifest::ConfigKeyDecl},
 };
+use rust_i18n::t;
 
 pub fn extension_config_key_name(extension_name: &str, key_name: &str) -> String {
     format!("ext.{extension_name}.{key_name}")
@@ -43,7 +44,11 @@ fn validate_string(_text: &str) -> bool {
 }
 
 fn invalid_string(value: &str) -> String {
-    format!("invalid string value {value}")
+    t!(
+        crate::extensions::strings::CONFIG_INVALID_STRING,
+        value = value
+    )
+    .to_string()
 }
 
 fn validate_bool(text: &str) -> bool {
@@ -54,7 +59,11 @@ fn validate_bool(text: &str) -> bool {
 }
 
 fn invalid_bool(value: &str) -> String {
-    format!("invalid boolean value {value}: expected true or false")
+    t!(
+        crate::extensions::strings::CONFIG_INVALID_BOOL,
+        value = value
+    )
+    .to_string()
 }
 
 fn validate_integer(text: &str) -> bool {
@@ -62,7 +71,11 @@ fn validate_integer(text: &str) -> bool {
 }
 
 fn invalid_integer(value: &str) -> String {
-    format!("invalid integer value {value}")
+    t!(
+        crate::extensions::strings::CONFIG_INVALID_INTEGER,
+        value = value
+    )
+    .to_string()
 }
 
 fn validate_float(text: &str) -> bool {
@@ -72,7 +85,11 @@ fn validate_float(text: &str) -> bool {
 }
 
 fn invalid_float(value: &str) -> String {
-    format!("invalid number value {value}")
+    t!(
+        crate::extensions::strings::CONFIG_INVALID_FLOAT,
+        value = value
+    )
+    .to_string()
 }
 
 pub(crate) fn parse_config_json(value_type: &str, text: &str) -> serde_json::Value {

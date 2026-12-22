@@ -201,14 +201,19 @@ impl ExtensionRuntime {
                     (handlers.readers.get(name).cloned(), payload["body"].clone())
                 }
                 hook => {
-                    let kind = HookKind::parse(hook)
-                        .ok_or_else(|| RuntimeError::Handler(format!("unknown event {hook}")))?;
+                    let kind = HookKind::parse(hook).ok_or_else(|| {
+                        RuntimeError::Handler(
+                            t!(crate::extensions::strings::UNKNOWN_EVENT, hook = hook).to_string(),
+                        )
+                    })?;
                     (handlers.hooks.get(&kind).cloned(), payload)
                 }
             }
         };
         let key = key.ok_or_else(|| {
-            RuntimeError::Handler(format!("no handler is registered for {event}"))
+            RuntimeError::Handler(
+                t!(crate::extensions::strings::NO_HANDLER, event = event).to_string(),
+            )
         })?;
         let function: Function = inner
             .lua
