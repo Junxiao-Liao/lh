@@ -145,7 +145,11 @@ fn extension_detail_text(ext: &ExtensionSummary) -> String {
         &[("{description}", &desc), ("{directory}", &ext.directory)],
     )];
     if let Some(provider_id) = &ext.provider_id {
-        let fmt = ext.provider_format.as_deref().unwrap_or("unknown");
+        let unknown_format = tr(super::strings::PROVIDER_FORMAT_UNKNOWN);
+        let fmt = ext
+            .provider_format
+            .as_deref()
+            .unwrap_or(unknown_format.as_str());
         parts.push(tr_replace(
             super::strings::FORMAT_PROVIDER_DETAIL,
             &[("{id}", provider_id), ("{format}", fmt)],

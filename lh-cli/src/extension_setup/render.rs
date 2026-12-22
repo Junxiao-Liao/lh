@@ -65,7 +65,7 @@ pub fn draw_extension_setup_screen(
         frame,
         area,
         ScreenFrame {
-            breadcrumbs: &["lh", "extensions"],
+            breadcrumbs: &["lh", &rust_i18n::t!(super::strings::BREADCRUMB)],
             right_chips: Vec::new(),
             body: Vec::new(),
             callout: None,

@@ -1,3 +1,5 @@
+use rust_i18n::t;
+
 use lh_core::{
     GrantColumns, GrantId, GrantKind, ProjectGrantStore, SessionGrants, StoredGrantScope,
     TrustRecord, TrustStore,
@@ -78,18 +80,19 @@ pub async fn revoke_grant(
         }
         (GrantTarget::Grant(id), StoredGrantScope::Session) => match session {
             Some(session) => session.revoke(*id).await.map_err(|error| error.to_string()),
-            None => Err("no active session for session grants".to_owned()),
+            None => Err(t!(super::strings::GRANT_NO_SESSION).to_string()),
         },
     }
 }
 
 pub fn trust_label(record: &TrustRecord) -> String {
     let short_len = record.source_hash.len().min(12);
-    format!(
-        "trust: {} ({})",
-        record.name,
-        &record.source_hash[..short_len]
+    t!(
+        super::strings::GRANT_TRUST,
+        name = record.name.as_str(),
+        hash = &record.source_hash[..short_len]
     )
+    .to_string()
 }
 
 pub fn grant_label(columns: &GrantColumns) -> String {
@@ -98,7 +101,7 @@ pub fn grant_label(columns: &GrantColumns) -> String {
             let program = columns.program.as_deref().unwrap_or("").trim();
             let prefix = columns.argument_prefix.as_deref().unwrap_or("").trim();
             let path = columns.path_scope.as_deref().unwrap_or("").trim();
-            let mut label = format!("command: {program}");
+            let mut label = t!(super::strings::GRANT_COMMAND, program = program).to_string();
             if !prefix.is_empty() {
                 label.push(' ');
                 label.push_str(prefix);
@@ -108,26 +111,38 @@ pub fn grant_label(columns: &GrantColumns) -> String {
             }
             label
         }
-        GrantKind::Path => format!("path: {}", columns.path_scope.as_deref().unwrap_or("")),
-        GrantKind::PathWrite => format!(
-            "path-write: {}",
-            columns.path_scope.as_deref().unwrap_or("")
-        ),
-        GrantKind::Egress => format!("egress: {}", columns.host.as_deref().unwrap_or("")),
-        GrantKind::SubagentModel => format!(
-            "subagent model: {} -> {}",
-            columns.agent.as_deref().unwrap_or(""),
-            columns.model.as_deref().unwrap_or("")
-        ),
-        GrantKind::SubagentWrite => format!(
-            "subagent write: {} (policy {})",
-            columns.agent.as_deref().unwrap_or(""),
-            columns.revision.as_deref().unwrap_or("")
-        ),
-        GrantKind::DynamicWorkflowScript => format!(
-            "dynamic workflow script: {}",
-            columns.digest.as_deref().unwrap_or("")
-        ),
-        GrantKind::DynamicWorkflowFanout => "dynamic workflow fan-out: always allowed".to_owned(),
+        GrantKind::Path => t!(
+            super::strings::GRANT_PATH,
+            path = columns.path_scope.as_deref().unwrap_or("")
+        )
+        .to_string(),
+        GrantKind::PathWrite => t!(
+            super::strings::GRANT_PATH_WRITE,
+            path = columns.path_scope.as_deref().unwrap_or("")
+        )
+        .to_string(),
+        GrantKind::Egress => t!(
+            super::strings::GRANT_EGRESS,
+            host = columns.host.as_deref().unwrap_or("")
+        )
+        .to_string(),
+        GrantKind::SubagentModel => t!(
+            super::strings::GRANT_SUBAGENT_MODEL,
+            agent = columns.agent.as_deref().unwrap_or(""),
+            model = columns.model.as_deref().unwrap_or("")
+        )
+        .to_string(),
+        GrantKind::SubagentWrite => t!(
+            super::strings::GRANT_SUBAGENT_WRITE,
+            agent = columns.agent.as_deref().unwrap_or(""),
+            revision = columns.revision.as_deref().unwrap_or("")
+        )
+        .to_string(),
+        GrantKind::DynamicWorkflowScript => t!(
+            super::strings::GRANT_WORKFLOW_SCRIPT,
+            digest = columns.digest.as_deref().unwrap_or("")
+        )
+        .to_string(),
+        GrantKind::DynamicWorkflowFanout => t!(super::strings::GRANT_WORKFLOW_FANOUT).to_string(),
     }
 }

@@ -218,7 +218,9 @@ pub(super) fn build_items_window(
         if focused {
             section_focus = Some(section_lines.len());
         }
-        let muted_value = matches!(item.value.as_str(), "(unset)" | "none" | "none found")
+        let muted_value = item.value == crate::ui::tr(super::strings::STATE_UNSET)
+            || item.value == crate::ui::tr(super::strings::STATE_NONE)
+            || matches!(item.value.as_str(), "none" | "none found")
             || item.value == crate::ui::tr(super::strings::STATE_NONE_INSTALLED)
             || item.value.ends_with("off");
         let is_choice = matches!(

@@ -433,3 +433,6 @@
 "ui.cancel" = "Cancel"
 "ui.active_badge" = "● active"
 "ui.showing_range" = "showing %{start}-%{end} of %{total}"
+"extension_setup.description_placeholder" = "Custom lh extension"
+"extension_setup.source_placeholder" = "git:https://github.com/user/repo or ./local-dir"
+"extension_setup.breadcrumb" = "extensions"

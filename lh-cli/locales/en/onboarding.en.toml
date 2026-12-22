@@ -79,3 +79,7 @@
 "onboarding.on" = "on"
 "onboarding.off" = "off"
 "onboarding.step_compact" = "Step %{number} of %{total}"
+"onboarding.hub_subagents_detail" = "general %{state}"
+"onboarding.scope_project" = " scope: project "
+"onboarding.scope_global" = " scope: global "
+"onboarding.breadcrumb_setup" = "setup"
