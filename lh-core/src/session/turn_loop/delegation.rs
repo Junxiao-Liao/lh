@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::sync::{Arc, atomic::Ordering};
 
 use crate::{
@@ -46,7 +47,7 @@ pub(super) async fn run_dynamic_workflow(
 ) -> Result<DynamicWorkflowOutcome, TurnLoopError> {
     let unavailable = || {
         TurnLoopError::DynamicWorkflows(DynamicWorkflowsError::Script {
-            detail: "delegation is unavailable in this session".to_owned(),
+            detail: t!(crate::session::strings::DELEGATION_UNAVAILABLE).to_string(),
         })
     };
     let Some(children) = &engine.children else {

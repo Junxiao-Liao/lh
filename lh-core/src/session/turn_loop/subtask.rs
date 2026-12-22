@@ -8,6 +8,7 @@ use crate::{
     session_events::{ChildSummary, SessionEvent},
     store::TimestampMs,
 };
+use rust_i18n::t;
 
 use super::{engine::SessionEngine, error::TurnLoopError};
 
@@ -40,7 +41,7 @@ pub(super) async fn run(
     };
     let Some(children) = &engine.children else {
         return Ok(SubtaskOutcome::Refused(
-            "delegation is unavailable in this session".to_owned(),
+            t!(crate::session::strings::DELEGATION_UNAVAILABLE).to_string(),
         ));
     };
     let label = request
@@ -52,9 +53,13 @@ pub(super) async fn run(
         Some(model) => match ModelReference::parse(model) {
             Some(reference) => Some(reference),
             None => {
-                return Ok(SubtaskOutcome::Refused(format!(
-                    "invalid model reference {model}"
-                )));
+                return Ok(SubtaskOutcome::Refused(
+                    t!(
+                        crate::session::strings::INVALID_MODEL_REFERENCE,
+                        model = model.as_str()
+                    )
+                    .to_string(),
+                ));
             }
         },
         None => None,
@@ -87,7 +92,7 @@ pub(super) async fn run(
     };
     let Some(factory) = &engine.provider_factory else {
         return Ok(SubtaskOutcome::Refused(
-            "delegation is unavailable in this session".to_owned(),
+            t!(crate::session::strings::DELEGATION_UNAVAILABLE).to_string(),
         ));
     };
     let model = match approver

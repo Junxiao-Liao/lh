@@ -9,6 +9,7 @@ use crate::{
         OutputRecorder, bound_head,
     },
 };
+use rust_i18n::t;
 
 use super::{child_runner::ChildRunOutput, registry::Inner};
 
@@ -157,12 +158,17 @@ pub fn child_notification(
     report: &str,
     output_path: Option<&str>,
 ) -> String {
-    let mut text = format!(
-        "[subagent {agent} {}: {label} (child {child_id})]\n{report}",
-        state.as_str()
-    );
+    let mut text = t!(
+        crate::session::strings::CHILD_NOTIFICATION,
+        agent = agent,
+        state = state.as_str(),
+        label = label,
+        child_id = child_id,
+        report = report
+    )
+    .to_string();
     if let Some(path) = output_path {
-        text.push_str(&format!("\nFull report: {path}"));
+        text.push_str(&t!(crate::session::strings::FULL_REPORT_LINE, path = path));
     }
     text
 }

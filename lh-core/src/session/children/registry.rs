@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     collections::HashMap,
     panic::AssertUnwindSafe,
@@ -283,7 +284,7 @@ impl ChildSpawner for ChildRegistry {
                             return Ok(ChildSpawnOutcome::Completed(result));
                         }
                         return Err(ChildSpawnError::Failed {
-                            reason: "the child completion was lost".to_owned(),
+                            reason: t!(crate::session::strings::CHILD_COMPLETION_LOST).to_string(),
                         });
                     }
                 }
@@ -447,7 +448,7 @@ fn spawn_run(
                     &finish_child_id,
                     child_runner::ChildRunOutput {
                         state: TaskState::Failed,
-                        report: "the child task panicked".to_owned(),
+                        report: t!(crate::session::strings::CHILD_TASK_PANICKED).to_string(),
                         usage: None,
                         database: None,
                     },
@@ -468,7 +469,11 @@ async fn prepare(
 ) -> Result<PreparedChild, ChildSpawnError> {
     if crate::agents::builtin(&request.agent).is_none() {
         return Err(ChildSpawnError::Failed {
-            reason: format!("unknown agent {}", request.agent),
+            reason: t!(
+                crate::session::strings::UNKNOWN_AGENT,
+                agent = request.agent.as_str()
+            )
+            .to_string(),
         });
     }
     let disposition = if request.background {
