@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     future::Future,
     path::Path,
@@ -158,7 +159,7 @@ pub(super) async fn run_scout_batch(
                     permit = permit_pool.acquire_owned() => permit.map_err(|_| {
                         DeepResearchError::ModelResponse {
                             stage: "gather".to_owned(),
-                            detail: "scout concurrency semaphore closed".to_owned(),
+                            detail: t!(crate::deep_research::strings::SEMAPHORE_CLOSED).to_string(),
                         }
                     })?,
                 };

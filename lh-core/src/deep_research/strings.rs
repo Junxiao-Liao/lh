@@ -47,3 +47,10 @@ pub const ARG_TOOL_LIST: &str = "deep_research.arg_tool_list";
 pub const ARG_TOOL_LIST_ENTRIES: &str = "deep_research.arg_tool_list_entries";
 pub const ARG_UNKNOWN_ACTION: &str = "deep_research.arg_unknown_action";
 pub const ARG_UNKNOWN_KEYS: &str = "deep_research.arg_unknown_keys";
+
+pub(crate) const NOTIFICATION_COMPLETED: &str = "deep_research.notification_completed";
+pub(crate) const NOTIFICATION_INTERRUPTED: &str = "deep_research.notification_interrupted";
+pub(crate) const LAUNCH_QUESTION_EMPTY: &str = "deep_research.launch_question_empty";
+pub(crate) const SEMAPHORE_CLOSED: &str = "deep_research.semaphore_closed";
+pub(crate) const PHASE_GATHER: &str = "deep_research.phase_gather";
+pub(crate) const PHASE_REFLECT: &str = "deep_research.phase_reflect";

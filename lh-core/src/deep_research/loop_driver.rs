@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, atomic::Ordering},
@@ -211,7 +212,13 @@ pub(super) async fn run_exploration_loop(
             stage.events,
             stage.store,
             run_record,
-            Some(&format!("round {round}: gather")),
+            Some(
+                t!(
+                    crate::deep_research::strings::PHASE_GATHER,
+                    round = round.to_string()
+                )
+                .as_ref(),
+            ),
             false,
         )
         .await?;
@@ -268,7 +275,13 @@ pub(super) async fn run_exploration_loop(
             stage.events,
             stage.store,
             run_record,
-            Some(&format!("round {round}: reflect")),
+            Some(
+                t!(
+                    crate::deep_research::strings::PHASE_REFLECT,
+                    round = round.to_string()
+                )
+                .as_ref(),
+            ),
             false,
         )
         .await?;
