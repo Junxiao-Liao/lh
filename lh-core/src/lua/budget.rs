@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -53,7 +54,7 @@ impl InstructionBudget {
                 if total > budget {
                     exceeded.store(true, Ordering::Relaxed);
                     return Err(mlua::Error::RuntimeError(
-                        "instruction budget exceeded".to_string(),
+                        t!(super::strings::BUDGET_EXCEEDED).to_string(),
                     ));
                 }
                 Ok(VmState::Continue)

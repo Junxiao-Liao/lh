@@ -1,6 +1,7 @@
 mod budget;
 mod error;
 mod state;
+mod strings;
 mod value;
 
 pub(crate) use budget::InstructionBudget;
