@@ -1,3 +1,4 @@
+use rust_i18n::t;
 use std::path::Path;
 
 use super::{DatabaseError, connect::failure};
@@ -285,9 +286,8 @@ async fn rebuild_table_with_canonical_values(
         .and_then(|record| record.fields.first())
         .and_then(value_as_string)
     else {
-        return Err(toasty::Error::from_args(format_args!(
-            "missing sqlite DDL for migration table {table}"
-        )));
+        let message = t!(super::strings::MISSING_MIGRATION_DDL, table = table).to_string();
+        return Err(toasty::Error::from_args(format_args!("{message}")));
     };
     if !replacements
         .iter()

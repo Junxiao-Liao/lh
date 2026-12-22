@@ -33,3 +33,7 @@
 "results.spool_failed" = "the output spool failed: %{detail}"
 "results.operation.record_output_file" = "record output file %{id}"
 "results.operation.read_output_file" = "read output file %{id}"
+"store.lease_timeout" = "timed out waiting for database generation during %{operation}"
+"store.lock_held" = "database access lock is held by another process"
+"store.lock_timeout" = "timed out waiting for database access lock"
+"store.missing_migration_ddl" = "missing sqlite DDL for migration table %{table}"
