@@ -282,6 +282,8 @@ fn stress_large_tool_output_spools_without_backpressure_deadlock() {
 #[tokio::test]
 async fn stress_deep_research_scout_saturation_cancels_without_leaking_turn() {
     let fixture = TestFixture::new("deep-research-scout-cancel");
+    let question =
+        "saturate parallel scouts before cancellation: literal {{depth}} and {{context_block}}";
     let plan = json!({
         "outline": ["scope"],
         "gaps": [
@@ -298,7 +300,7 @@ async fn stress_deep_research_scout_saturation_cancels_without_leaking_turn() {
                 name: "deep_research".to_owned(),
                 args: json!({
                     "action": "run",
-                    "question": "saturate parallel scouts before cancellation",
+                    "question": question,
                     "depth": "quick",
                     "parallel": true,
                     "search_tools": [],
@@ -348,6 +350,15 @@ async fn stress_deep_research_scout_saturation_cancels_without_leaking_turn() {
     server
         .wait_for_requests_async(4, Duration::from_secs(8))
         .await;
+    let requests = server.captured_requests();
+    assert!(
+        requests.iter().any(|request| {
+            request.contains("You are a deep research planner")
+                && request.contains(&format!("Question: {question}"))
+                && request.contains("Depth: quick (")
+        }),
+        "planner request must preserve literal template notation in the question while substituting the template's own depth"
+    );
     let started = Instant::now();
     client
         .notify("session/cancel", json!({ "sessionId": session_id }))

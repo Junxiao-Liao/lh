@@ -155,39 +155,24 @@ pub fn dynamic_workflow_tool_definition() -> &'static ToolDefinition {
 }
 
 pub fn render_template(template: &str, values: &[(&str, &str)]) -> String {
-    if let Some(key) = unresolved_placeholder(template, values) {
-        panic!("embedded prompt template placeholder {{{{{key}}}}} has no value");
+    let mut rendered = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some((text, placeholder)) = rest.split_once("{{") {
+        rendered.push_str(text);
+        let (key, tail) = placeholder
+            .split_once("}}")
+            .unwrap_or_else(|| panic!("embedded prompt template contains an unclosed placeholder"));
+        let (_, value) = values
+            .iter()
+            .find(|(name, _)| *name == key)
+            .unwrap_or_else(|| {
+                panic!("embedded prompt template placeholder {{{{{key}}}}} has no value")
+            });
+        rendered.push_str(value);
+        rest = tail;
     }
-    let mut rendered = template.to_owned();
-    for (key, value) in values {
-        rendered = rendered.replace(&format!("{{{{{key}}}}}"), value);
-    }
+    rendered.push_str(rest);
     rendered
-}
-
-fn unresolved_placeholder(template: &str, values: &[(&str, &str)]) -> Option<String> {
-    let bytes = template.as_bytes();
-    let mut index = 0;
-    while index + 1 < bytes.len() {
-        if bytes[index] == b'{'
-            && bytes[index + 1] == b'{'
-            && let Some(close) = template[index + 2..].find("}}")
-        {
-            let key = &template[index + 2..index + 2 + close];
-            if !key.is_empty()
-                && key
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-                && !values.iter().any(|(name, _)| *name == key)
-            {
-                return Some(key.to_owned());
-            }
-            index += 2 + close + 2;
-            continue;
-        }
-        index += 1;
-    }
-    None
 }
 
 pub fn prompt_text(file: &str) -> &str {
