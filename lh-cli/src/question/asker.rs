@@ -1,5 +1,8 @@
 use lh_core::{QuestionAnswer, QuestionAsker, QuestionError, QuestionPrompt};
+use rust_i18n::t;
 use tokio::sync::{mpsc, oneshot};
+
+use super::strings::SURFACE_UNAVAILABLE;
 
 use crate::app::state::EngineMessage;
 
@@ -25,7 +28,7 @@ impl QuestionAsker for InteractiveAsker {
                 prompt: prompt.clone(),
                 answer: answer_tx,
             })
-            .map_err(|_| QuestionError::unavailable("the question surface is unavailable"))?;
+            .map_err(|_| QuestionError::unavailable(t!(SURFACE_UNAVAILABLE).as_ref()))?;
         Ok(answer_rx.await.unwrap_or(QuestionAnswer::Cancelled))
     }
 }
