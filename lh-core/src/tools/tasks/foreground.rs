@@ -35,6 +35,9 @@ impl TaskRegistry {
     ) -> Result<ForegroundHandle, BackgroundTaskError> {
         let (spool_path, _, _) = self.spool_paths(&start.task_id);
         let mut request = start.request;
+        let (session_interrupt, session_cancel) = self.session_lifetime_signals();
+        request.interrupt = session_interrupt;
+        request.cancel = session_cancel;
         request.spool_path = spool_path;
         match self.executor.spawn(request).await {
             CommandStart::Failed(run) => {

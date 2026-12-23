@@ -60,7 +60,8 @@ pub async fn drive_threads(
     threads: Vec<Thread>,
     initial: Vec<Vec<Value>>,
 ) -> Result<Vec<Value>, DynamicWorkflowsError> {
-    let mut join_set: JoinSet<(usize, ChildOutcome)> = JoinSet::new();
+    let mut join_set: JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)> =
+        JoinSet::new();
     let result = drive_threads_inner(
         lua,
         state,
@@ -74,6 +75,10 @@ pub async fn drive_threads(
     .await;
     if result.is_err() {
         state.cancel.cancel();
+        let children = state.lock().children.clone();
+        for child_id in children {
+            state.spawner.interrupt_child(&child_id);
+        }
         drain_join_set(&mut join_set).await;
     }
     result
@@ -88,7 +93,7 @@ async fn drive_threads_inner(
     now: TimestampMs,
     threads: Vec<Thread>,
     initial: Vec<Vec<Value>>,
-    join_set: &mut JoinSet<(usize, ChildOutcome)>,
+    join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>,
 ) -> Result<Vec<Value>, DynamicWorkflowsError> {
     let root_count = threads.len();
     if root_count == 0 {
@@ -327,11 +332,15 @@ async fn drive_threads_inner(
         tokio::select! {
             biased;
             _ = state.cancel.cancelled() => {
+                let children = state.lock().children.clone();
+                for child_id in children {
+                    state.spawner.interrupt_child(&child_id);
+                }
                 return Err(DynamicWorkflowsError::Interrupted);
             }
             completed = join_set.join_next() => {
                 match completed {
-                    Some(Ok((task_id, outcome))) => {
+                    Some(Ok((task_id, Ok(outcome)))) => {
                         let value = outcome_value(lua, outcome).map_err(|error| {
                             DynamicWorkflowsError::Script {
                                 detail: error.to_string(),
@@ -339,6 +348,9 @@ async fn drive_threads_inner(
                         })?;
                         tasks[task_id].slot = TaskSlot::Ready(vec![value]);
                         ready_queue.push_back(task_id);
+                    }
+                    Some(Ok((_, Err(error)))) => {
+                        return Err(error);
                     }
                     Some(Err(error)) => {
                         return Err(DynamicWorkflowsError::Script {
@@ -356,7 +368,7 @@ async fn drive_threads_inner(
     }
 }
 
-async fn drain_join_set(join_set: &mut JoinSet<(usize, ChildOutcome)>) {
+async fn drain_join_set(join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>) {
     let drain = async { while join_set.join_next().await.is_some() {} };
     if tokio::time::timeout(std::time::Duration::from_secs(2), drain)
         .await

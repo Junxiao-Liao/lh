@@ -127,18 +127,40 @@ impl TaskStore {
         ended_at: Option<TimestampMs>,
     ) -> Result<(), BackgroundTaskError> {
         let mut db = self.database.db();
-        BackgroundTaskRow::filter_by_task_id(task_id.as_str())
-            .update()
-            .state(TaskStateRow::from(state))
-            .exit_code(exit_code)
-            .started_at_ms(started_at)
-            .ended_at_ms(ended_at)
-            .exec(&mut db)
+        let mut tx = begin_write_tx(&mut db)
             .await
             .map_err(failure::<BackgroundTaskError>(
                 self.database.path(),
                 t!(OPERATION_UPDATE_TASK).to_string(),
             ))?;
+        let existing = BackgroundTaskRow::filter_by_task_id(task_id.as_str())
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<BackgroundTaskError>(
+                self.database.path(),
+                t!(OPERATION_UPDATE_TASK).to_string(),
+            ))?
+            .into_iter()
+            .next();
+        if let Some(existing) = existing {
+            let effective_started_at = started_at.or(existing.started_at_ms);
+            BackgroundTaskRow::filter_by_task_id(task_id.as_str())
+                .update()
+                .state(TaskStateRow::from(state))
+                .exit_code(exit_code)
+                .started_at_ms(effective_started_at)
+                .ended_at_ms(ended_at)
+                .exec(&mut tx)
+                .await
+                .map_err(failure::<BackgroundTaskError>(
+                    self.database.path(),
+                    t!(OPERATION_UPDATE_TASK).to_string(),
+                ))?;
+        }
+        tx.commit().await.map_err(failure::<BackgroundTaskError>(
+            self.database.path(),
+            t!(OPERATION_UPDATE_TASK).to_string(),
+        ))?;
         Ok(())
     }
 

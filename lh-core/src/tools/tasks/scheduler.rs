@@ -67,6 +67,9 @@ impl TaskRegistry {
             None => None,
         };
         let mut request = start.request;
+        let (session_interrupt, session_cancel) = self.session_lifetime_signals();
+        request.interrupt = session_interrupt;
+        request.cancel = session_cancel;
         request.spool_path = spool_path;
         request.spool = spool;
         let queued = self.running_background_count() >= self.max_concurrent();

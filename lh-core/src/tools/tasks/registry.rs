@@ -8,6 +8,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+use tokio_util::sync::CancellationToken;
+
 use crate::{
     configuration::{ConfigurationKey, SharedConfiguration},
     input_admission::InputAdmission,
@@ -83,6 +85,8 @@ pub struct TaskRegistry {
     pub(super) queue: Mutex<VecDeque<TaskId>>,
     watchdog_running: AtomicBool,
     shutting_down: AtomicBool,
+    session_interrupt: Arc<AtomicBool>,
+    session_cancel: CancellationToken,
     pub(super) debug_log: Arc<SessionDebugLog>,
 }
 
@@ -109,6 +113,8 @@ impl TaskRegistry {
             queue: Mutex::new(VecDeque::new()),
             watchdog_running: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
+            session_interrupt: Arc::new(AtomicBool::new(false)),
+            session_cancel: CancellationToken::new(),
             debug_log: SessionDebugLog::noop(),
         }
     }
@@ -219,6 +225,13 @@ impl TaskRegistry {
         Ok(())
     }
 
+    pub(super) fn session_lifetime_signals(&self) -> (Arc<AtomicBool>, CancellationToken) {
+        (
+            Arc::clone(&self.session_interrupt),
+            self.session_cancel.child_token(),
+        )
+    }
+
     pub async fn terminate_active_for_interrupt(&self, now: TimestampMs) {
         self.terminate_active(now, false).await;
     }
@@ -230,19 +243,27 @@ impl TaskRegistry {
     async fn terminate_active(&self, now: TimestampMs, permanent: bool) {
         if permanent {
             self.shutting_down.store(true, Ordering::Relaxed);
+            self.session_interrupt.store(true, Ordering::Relaxed);
+            self.session_cancel.cancel();
         }
-        let queued: Vec<TaskId> = self
-            .queue
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .drain(..)
-            .collect();
+        let queued: Vec<TaskId> = if permanent {
+            self.queue
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .drain(..)
+                .collect()
+        } else {
+            Vec::new()
+        };
         {
             let mut live = self
                 .live
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             for entry in live.values_mut() {
+                if !permanent && !entry.foreground {
+                    continue;
+                }
                 entry.terminating = true;
                 if let Some(control) = &entry.control {
                     control.kill();
@@ -310,7 +331,7 @@ impl TaskRegistry {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .values()
-            .any(|entry| !entry.foreground && entry.control.is_some())
+            .any(|entry| !entry.foreground && (entry.control.is_some() || entry.pending.is_some()))
     }
 
     pub(crate) fn stall_notices(&self, threshold: Duration) -> Vec<(TaskSummary, String)> {
@@ -363,6 +384,8 @@ pub(super) fn location_name(location: ExecutionLocation) -> &'static str {
 
 impl Drop for TaskRegistry {
     fn drop(&mut self) {
+        self.session_interrupt.store(true, Ordering::Relaxed);
+        self.session_cancel.cancel();
         let live = self
             .live
             .lock()

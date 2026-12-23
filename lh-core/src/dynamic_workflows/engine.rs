@@ -157,9 +157,9 @@ pub async fn run(
         }
         Err(error) => (DynamicWorkflowRunState::Failed, Some(error.to_string())),
     };
-    let _ = store
+    store
         .set_run_state(&run_id, run_state, result.as_deref(), Some(request.now))
-        .await;
+        .await?;
     request.events.emit(SessionEvent::DynamicWorkflowCompleted {
         dynamic_workflow: DynamicWorkflowSummary {
             run_id: run_id.clone(),

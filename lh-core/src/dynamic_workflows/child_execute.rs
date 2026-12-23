@@ -14,6 +14,7 @@ use crate::{
 
 use super::{
     child_prepare::SpawnPrepared,
+    error::DynamicWorkflowsError,
     primitives::{RunState, SCHEMA_RETRIES},
     schema::{self, CompiledSchema},
     store::DynamicWorkflowChildRecord,
@@ -31,8 +32,15 @@ pub(super) async fn execute_child(
     prepared: SpawnPrepared,
     call_entry: EntryOrdinal,
     now: TimestampMs,
-) -> ChildOutcome {
-    let (child_id, completion) = match state.spawner.spawn(prepared.request.clone()).await {
+) -> Result<ChildOutcome, DynamicWorkflowsError> {
+    let spawned = tokio::select! {
+        biased;
+        _ = state.cancel.cancelled() => {
+            return Err(DynamicWorkflowsError::Interrupted);
+        }
+        outcome = state.spawner.spawn(prepared.request.clone()) => outcome,
+    };
+    let (child_id, completion) = match spawned {
         Ok(ChildSpawnOutcome::Running {
             summary,
             completion,
@@ -41,13 +49,13 @@ pub(super) async fn execute_child(
             return finish_child(&state, &prepared, result).await;
         }
         Err(error) => {
-            return ChildOutcome::Failure {
+            return Ok(ChildOutcome::Failure {
                 status: TaskState::Failed,
                 report: error.to_string(),
-            };
+            });
         }
     };
-    let _ = state
+    if let Err(error) = state
         .store
         .record_child(&DynamicWorkflowChildRecord {
             run_id: state.run_id.clone(),
@@ -59,17 +67,21 @@ pub(super) async fn execute_child(
             report: None,
             created_at: now,
         })
-        .await;
+        .await
+    {
+        state.spawner.interrupt_child(&child_id);
+        return Err(error);
+    }
     let mut summary = state.summary(DynamicWorkflowRunState::Running);
     summary.phase = prepared.phase.clone().or(summary.phase);
     state.events.emit(SessionEvent::DynamicWorkflowUpdated {
         dynamic_workflow: summary,
     });
-    let Some(mut result) = completion.wait().await else {
-        return ChildOutcome::Failure {
+    let Some(mut result) = wait_completion_or_cancel(&state, &child_id, completion).await? else {
+        return Ok(ChildOutcome::Failure {
             status: TaskState::Unknown,
             report: t!(super::strings::CHILD_COMPLETION_LOST).to_string(),
-        };
+        });
     };
     if let Some(schema) = &prepared.schema
         && result.status == TaskState::Completed
@@ -120,9 +132,19 @@ pub(super) async fn execute_child(
                                 now,
                                 ..prepared.request.clone()
                             };
-                            match state.spawner.spawn(continuation).await {
+                            let spawned = tokio::select! {
+                                biased;
+                                _ = state.cancel.cancelled() => {
+                                    state.spawner.interrupt_child(&child_id);
+                                    return Err(DynamicWorkflowsError::Interrupted);
+                                }
+                                outcome = state.spawner.spawn(continuation) => outcome,
+                            };
+                            match spawned {
                                 Ok(ChildSpawnOutcome::Running { completion, .. }) => {
-                                    match completion.wait().await {
+                                    match wait_completion_or_cancel(&state, &child_id, completion)
+                                        .await?
+                                    {
                                         Some(next) => result = next,
                                         None => break,
                                     }
@@ -143,23 +165,38 @@ pub(super) async fn execute_child(
     finish_child(&state, &prepared, result).await
 }
 
+async fn wait_completion_or_cancel(
+    state: &RunState,
+    child_id: &crate::store::SessionId,
+    completion: crate::agents::ChildCompletion,
+) -> Result<Option<ChildRunResult>, DynamicWorkflowsError> {
+    tokio::select! {
+        biased;
+        _ = state.cancel.cancelled() => {
+            state.spawner.interrupt_child(child_id);
+            Err(DynamicWorkflowsError::Interrupted)
+        }
+        result = completion.wait() => Ok(result),
+    }
+}
+
 async fn finish_child(
     state: &Arc<RunState>,
     prepared: &SpawnPrepared,
     result: ChildRunResult,
-) -> ChildOutcome {
+) -> Result<ChildOutcome, DynamicWorkflowsError> {
     let bounded = bound_head(&result.report, &DEFAULT_OUTPUT_LIMITS);
     let report = bounded.text.unwrap_or_default();
     if result.status == TaskState::Completed {
-        let _ = state
+        state
             .store
             .set_child_report(&state.run_id, prepared.start_order, &report)
-            .await;
+            .await?;
     }
     if let Some(usage) = result.usage {
         state.lock().spent_tokens += usage.total_input() + usage.output;
     }
-    match result.status {
+    Ok(match result.status {
         TaskState::Completed => {
             let value = prepared
                 .schema
@@ -168,5 +205,5 @@ async fn finish_child(
             ChildOutcome::Report { report, value }
         }
         status => ChildOutcome::Failure { status, report },
-    }
+    })
 }
