@@ -1,0 +1,25 @@
+name = "mcp"
+version = "0.1.0"
+description = "Lazy-loaded MCP client with on-demand schema search and lightweight Lua code mode"
+entry = "main.lua"
+default_enabled = true
+primitives = ["mcp"]
+kinds = ["tool"]
+
+[[config]]
+name = "idle_timeout_secs"
+label = "Idle timeout (s)"
+type = "integer"
+default = "300"
+min = 10
+max = 3600
+description = "Close idle MCP server connections after this many seconds"
+
+[[config]]
+name = "max_sub_calls"
+label = "Max Lua sub-calls"
+type = "integer"
+default = "32"
+min = 1
+max = 128
+description = "Maximum nested mcp.call invocations allowed inside one mcp_run script"

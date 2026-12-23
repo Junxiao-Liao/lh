@@ -1,8 +1,11 @@
+mod mcp;
 mod official;
 mod official_catalog;
 mod output;
 mod run;
 pub mod strings;
+
+pub use mcp::McpSubcommand;
 
 pub use official::{
     OfficialSyncReport, ensure_auto_installed, format_official_sync_summary, install_official,

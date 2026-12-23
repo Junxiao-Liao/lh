@@ -74,6 +74,7 @@ fn main() {
         | CliCommand::ExtEnable { .. }
         | CliCommand::ExtDisable { .. }
         | CliCommand::ExtConfig { .. }
+        | CliCommand::ExtMcp(_)
         | CliCommand::ExtNew { .. }
         | CliCommand::ExtCopy { .. }
         | CliCommand::ExtSync { .. }

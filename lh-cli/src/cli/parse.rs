@@ -141,6 +141,7 @@ fn parse_help(args: &[String]) -> Result<CliCommand, CliParseError> {
             Some("enable") => Ok(CliCommand::Help(HelpTopic::ExtEnable)),
             Some("disable") => Ok(CliCommand::Help(HelpTopic::ExtDisable)),
             Some("config") => Ok(CliCommand::Help(HelpTopic::ExtConfig)),
+            Some("mcp") => Ok(CliCommand::Help(HelpTopic::ExtMcp)),
             Some("new") => Ok(CliCommand::Help(HelpTopic::ExtNew)),
             Some("copy") => Ok(CliCommand::Help(HelpTopic::ExtCopy)),
             Some("sync") => Ok(CliCommand::Help(HelpTopic::ExtSync)),
@@ -488,6 +489,7 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
             Some("enable") => Ok(CliCommand::Help(HelpTopic::ExtEnable)),
             Some("disable") => Ok(CliCommand::Help(HelpTopic::ExtDisable)),
             Some("config") => Ok(CliCommand::Help(HelpTopic::ExtConfig)),
+            Some("mcp") => Ok(CliCommand::Help(HelpTopic::ExtMcp)),
             Some("new") => Ok(CliCommand::Help(HelpTopic::ExtNew)),
             Some("copy") => Ok(CliCommand::Help(HelpTopic::ExtCopy)),
             Some("sync") => Ok(CliCommand::Help(HelpTopic::ExtSync)),
@@ -508,6 +510,7 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
         "enable" => parse_ext_enable(&args[1..]),
         "disable" => parse_ext_disable(&args[1..]),
         "config" => parse_ext_config(&args[1..]),
+        "mcp" => parse_ext_mcp(&args[1..]),
         "new" => match parse_scoped_single_arg(
             &args[1..],
             HelpTopic::ExtNew,
@@ -713,6 +716,185 @@ fn parse_key_value_assignment(raw: &str) -> Result<(String, String), CliParseErr
         return Err(CliParseError::MissingValue("--set key=value".to_owned()));
     }
     Ok((key.to_owned(), value.to_owned()))
+}
+
+fn parse_ext_mcp(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let Some(sub) = args.first().map(String::as_str) else {
+        return Ok(CliCommand::Help(HelpTopic::ExtMcp));
+    };
+    match sub {
+        "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::ExtMcp)),
+        "list" => match args.get(1).map(String::as_str) {
+            None => Ok(CliCommand::ExtMcp(crate::ext::McpSubcommand::List)),
+            Some("-h" | "--help") => Ok(CliCommand::Help(HelpTopic::ExtMcp)),
+            Some(other) if other.starts_with('-') => {
+                Err(CliParseError::UnknownOption(other.to_owned()))
+            }
+            Some(other) => Err(CliParseError::UnexpectedArgument(other.to_owned())),
+        },
+        "add" => parse_ext_mcp_add(&args[1..]),
+        "remove" | "rm" => parse_ext_mcp_named(&args[1..], |name, scope| {
+            crate::ext::McpSubcommand::Remove { name, scope }
+        }),
+        "enable" => parse_ext_mcp_named(&args[1..], |name, scope| {
+            crate::ext::McpSubcommand::Enable { name, scope }
+        }),
+        "disable" => parse_ext_mcp_named(&args[1..], |name, scope| {
+            crate::ext::McpSubcommand::Disable { name, scope }
+        }),
+        "import" => parse_ext_mcp_named(&args[1..], |path, scope| {
+            crate::ext::McpSubcommand::Import { path, scope }
+        }),
+        other => Err(CliParseError::UnknownExtSubcommand(other.to_owned())),
+    }
+}
+
+fn parse_ext_mcp_named(
+    args: &[String],
+    build: impl FnOnce(String, lh_core::WriteScope) -> crate::ext::McpSubcommand,
+) -> Result<CliCommand, CliParseError> {
+    let mut scope = lh_core::WriteScope::Global;
+    let mut target: Option<String> = None;
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtMcp)),
+            "--project" | "-l" | "--local" => scope = lh_core::WriteScope::Project,
+            "--global" => scope = lh_core::WriteScope::Global,
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if target.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                target = Some(other.to_owned());
+            }
+        }
+    }
+    let Some(target) = target else {
+        return Err(CliParseError::MissingValue(
+            rust_i18n::t!("cli.usage_ext_mcp").to_string(),
+        ));
+    };
+    Ok(CliCommand::ExtMcp(build(target, scope)))
+}
+
+fn parse_ext_mcp_add(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let mut name: Option<String> = None;
+    let mut scope = lh_core::WriteScope::Global;
+    let mut transport: Option<lh_core::McpTransportKind> = None;
+    let mut command: Option<String> = None;
+    let mut cmd_args: Vec<String> = Vec::new();
+    let mut env = std::collections::BTreeMap::new();
+    let mut cwd: Option<String> = None;
+    let mut url: Option<String> = None;
+    let mut headers = std::collections::BTreeMap::new();
+    let mut enabled = true;
+    let mut idle_timeout_secs = lh_core::DEFAULT_IDLE_TIMEOUT_SECS;
+    let mut description: Option<String> = None;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        match arg {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtMcp)),
+            "--project" | "-l" | "--local" => {
+                scope = lh_core::WriteScope::Project;
+                index += 1;
+            }
+            "--global" => {
+                scope = lh_core::WriteScope::Global;
+                index += 1;
+            }
+            "--disabled" => {
+                enabled = false;
+                index += 1;
+            }
+            "--transport" => {
+                let raw = take_option_value(args, index, "--transport")?;
+                transport = Some(lh_core::McpTransportKind::parse(&raw).ok_or_else(|| {
+                    CliParseError::UnexpectedArgument(raw.clone())
+                })?);
+                index += 2;
+            }
+            "--command" => {
+                command = Some(take_option_value(args, index, "--command")?);
+                index += 2;
+            }
+            "--arg" => {
+                cmd_args.push(take_option_value(args, index, "--arg")?);
+                index += 2;
+            }
+            "--env" => {
+                let raw = take_option_value(args, index, "--env")?;
+                let (key, value) = parse_key_value_assignment(&raw)?;
+                env.insert(key, value);
+                index += 2;
+            }
+            "--cwd" => {
+                cwd = Some(take_option_value(args, index, "--cwd")?);
+                index += 2;
+            }
+            "--url" => {
+                url = Some(take_option_value(args, index, "--url")?);
+                index += 2;
+            }
+            "--header" => {
+                let raw = take_option_value(args, index, "--header")?;
+                let (key, value) = parse_key_value_assignment(&raw)?;
+                headers.insert(key, value);
+                index += 2;
+            }
+            "--idle-timeout" => {
+                let raw = take_option_value(args, index, "--idle-timeout")?;
+                idle_timeout_secs = raw
+                    .trim()
+                    .parse::<u64>()
+                    .map_err(|_| CliParseError::UnexpectedArgument(raw))?;
+                index += 2;
+            }
+            "--description" => {
+                description = Some(take_option_value(args, index, "--description")?);
+                index += 2;
+            }
+            "--" => {
+                let rest = &args[index + 1..];
+                if let Some((first, tail)) = rest.split_first() {
+                    command = Some(first.clone());
+                    cmd_args.extend(tail.iter().cloned());
+                }
+                break;
+            }
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if name.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                name = Some(other.to_owned());
+                index += 1;
+            }
+        }
+    }
+    let Some(name) = name else {
+        return Err(CliParseError::MissingValue(
+            rust_i18n::t!("cli.usage_ext_mcp").to_string(),
+        ));
+    };
+    Ok(CliCommand::ExtMcp(crate::ext::McpSubcommand::Add {
+        name,
+        scope,
+        transport,
+        command,
+        args: cmd_args,
+        env,
+        cwd,
+        url,
+        headers,
+        enabled,
+        idle_timeout_secs,
+        description,
+    }))
 }
 
 fn parse_ext_copy(args: &[String]) -> Result<CliCommand, CliParseError> {

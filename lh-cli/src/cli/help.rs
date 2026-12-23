@@ -2,8 +2,8 @@ use rust_i18n::t;
 
 use crate::ext::strings::{
     CONFIG_USAGE, COPY_USAGE, DIFF_USAGE, DISABLE_USAGE, ENABLE_USAGE, INSPECT_USAGE,
-    INSTALL_USAGE, LIST_USAGE, NEW_USAGE, REMOVE_USAGE, REVERT_USAGE, SYNC_USAGE, USAGE,
-    VERIFY_USAGE,
+    INSTALL_USAGE, LIST_USAGE, MCP_USAGE, NEW_USAGE, REMOVE_USAGE, REVERT_USAGE, SYNC_USAGE,
+    USAGE, VERIFY_USAGE,
 };
 
 use super::types::HelpTopic;
@@ -22,6 +22,7 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::ExtEnable => ENABLE_USAGE,
         HelpTopic::ExtDisable => DISABLE_USAGE,
         HelpTopic::ExtConfig => CONFIG_USAGE,
+        HelpTopic::ExtMcp => MCP_USAGE,
         HelpTopic::ExtNew => NEW_USAGE,
         HelpTopic::ExtCopy => COPY_USAGE,
         HelpTopic::ExtSync => SYNC_USAGE,
@@ -68,6 +69,7 @@ pub fn error_help_topic(args: &[String]) -> HelpTopic {
                         Some("enable") => HelpTopic::ExtEnable,
                         Some("disable") => HelpTopic::ExtDisable,
                         Some("config") => HelpTopic::ExtConfig,
+                        Some("mcp") => HelpTopic::ExtMcp,
                         Some("new") => HelpTopic::ExtNew,
                         Some("copy") => HelpTopic::ExtCopy,
                         Some("sync") => HelpTopic::ExtSync,

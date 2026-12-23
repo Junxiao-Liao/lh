@@ -62,6 +62,11 @@ pub const OFFICIAL_EXTENSIONS: &[OfficialExtension] = &[
         entry: Some(include_str!("../../../extensions/gemini/main.lua")),
     },
     OfficialExtension {
+        name: "mcp",
+        manifest: include_str!("../../../extensions/mcp/extension.toml"),
+        entry: Some(include_str!("../../../extensions/mcp/main.lua")),
+    },
+    OfficialExtension {
         name: "web_fetch",
         manifest: include_str!("../../../extensions/web_fetch/extension.toml"),
         entry: Some(include_str!("../../../extensions/web_fetch/main.lua")),

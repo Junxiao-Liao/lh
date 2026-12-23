@@ -6,6 +6,7 @@ Usage:
   lh ext enable <name> [--project] [--set k=v ...]   Validate config and enable an extension
   lh ext disable <name> [--project]                  Disable an extension
   lh ext config <name> [--project] [--set k=v ...] [--unset k ...]  Show or update extension settings
+  lh ext mcp <list|add|remove|enable|disable|import> Manage configured MCP servers
   lh ext new   <name> [--local]
   lh ext copy <name> [-l|--local] [--as <new-name>]  Copy an extension to edit without breaking upstream sync
   lh ext sync [name] [-l|--local] | --official       Re-fetch git/local extensions or refresh built-in official extensions
@@ -305,3 +306,31 @@ Options:
 "ext.field_options_tag" = "options: %{options}"
 "ext.field_range_tag" = "range: %{min}..%{max}"
 "ext.error_unsupported_file_type" = "unsupported file type in extension directory: %{path}"
+"ext.mcp_usage" = """
+lh ext mcp - manage configured stdio and Streamable HTTP MCP servers
+
+Usage:
+  lh ext mcp list
+  lh ext mcp add <name> [--project|-l|--local] [--transport stdio|http] [--url <url>] [--header K=V ...] [--env K=V ...] [--cwd <dir>] [--idle-timeout <secs>] [--description <text>] [--disabled] [-- <cmd> [args...]]
+  lh ext mcp remove <name> [--project|-l|--local]
+  lh ext mcp enable <name> [--project|-l|--local]
+  lh ext mcp disable <name> [--project|-l|--local]
+  lh ext mcp import <path-to-mcp.json> [--project|-l|--local]
+
+Options:
+  -l, --local, --project  Store server definition in project scope instead of global scope
+  --global                Store server definition in global scope (default)
+  -h, --help              Show this help message
+
+Notes:
+  HTTP headers support {{secret:name}} (resolved from auth.db or LH_SECRET_MCP_<SERVER>_<NAME>) and ${ENV_VAR}.
+  Project-scoped stdio servers require content-hash trust before execution."""
+"ext.mcp_empty" = "no MCP servers configured"
+"ext.mcp_server_line" = "%{name} [%{state}] (%{transport}, %{scope}): %{target}"
+"ext.mcp_added" = "configured MCP server %{name} (%{transport}, %{scope})"
+"ext.mcp_removed" = "removed MCP server %{name} (%{scope})"
+"ext.mcp_enabled" = "enabled MCP server %{name} (%{scope})"
+"ext.mcp_disabled" = "disabled MCP server %{name} (%{scope})"
+"ext.mcp_not_found" = "MCP server %{name} was not found in %{scope} scope"
+"ext.mcp_import_empty" = "no MCP servers found in import file"
+"ext.mcp_imported" = "imported %{count} MCP server(s) into %{scope}: %{names}"

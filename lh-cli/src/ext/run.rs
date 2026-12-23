@@ -110,6 +110,7 @@ pub async fn run_cli_command(
             sets,
             unsets,
         } => run_config(cwd, home, &name, scope, &sets, &unsets).await,
+        CliCommand::ExtMcp(subcommand) => super::mcp::run_mcp_subcommand(subcommand, cwd, home).await,
         CliCommand::Remove { target, scope } => {
             let workspace_root = workspace_for_scope(cwd, scope)?;
             let user = bootstrap::open_user_database(home);

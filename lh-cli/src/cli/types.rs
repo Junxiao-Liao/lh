@@ -23,6 +23,7 @@ pub enum HelpTopic {
     ExtEnable,
     ExtDisable,
     ExtConfig,
+    ExtMcp,
     ExtNew,
     ExtCopy,
     ExtSync,
@@ -90,6 +91,7 @@ pub enum CliCommand {
         sets: Vec<(String, String)>,
         unsets: Vec<String>,
     },
+    ExtMcp(crate::ext::McpSubcommand),
     ExtNew {
         name: String,
         scope: InstallScope,
