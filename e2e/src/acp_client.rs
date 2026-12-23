@@ -3,6 +3,8 @@ use std::{path::Path, process::Stdio, time::Duration};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
+use crate::fixtures::apply_isolated_env_tokio;
+
 pub struct AcpClient {
     pub child: tokio::process::Child,
     stdin: Option<tokio::process::ChildStdin>,
@@ -13,15 +15,21 @@ pub struct AcpClient {
 
 impl AcpClient {
     pub async fn spawn(root: &Path, home: &Path) -> Self {
-        let spawned = tokio::process::Command::new(crate::lh_bin())
-            .arg("acp")
-            .current_dir(root)
-            .env("HOME", home)
+        Self::spawn_with_envs(root, home, &[]).await
+    }
+
+    pub async fn spawn_with_envs(root: &Path, home: &Path, envs: &[(&str, &str)]) -> Self {
+        let mut command = tokio::process::Command::new(crate::lh_bin());
+        command.arg("acp").current_dir(root);
+        apply_isolated_env_tokio(&mut command, home);
+        for (key, value) in envs {
+            command.env(key, value);
+        }
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn();
-        let mut child = match spawned {
+            .stderr(Stdio::piped());
+        let mut child = match command.spawn() {
             Ok(child) => child,
             Err(error) => panic!("failed to spawn lh acp: {error}"),
         };
@@ -243,6 +251,67 @@ impl AcpClient {
                 self.notifications.push(msg);
             }
         }
+    }
+
+    pub async fn initialize_v1(&mut self) -> Value {
+        self.call(
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await
+    }
+
+    pub async fn initialize_v2(&mut self) -> Value {
+        self.call(
+            "initialize",
+            json!({
+                "protocolVersion": 2,
+                "info": { "name": "test-client", "version": "1.0" },
+                "capabilities": {},
+                "clientCapabilities": {}
+            }),
+            |_, _| json!({}),
+        )
+        .await
+    }
+
+    pub async fn new_session(&mut self, cwd: &Path) -> Value {
+        self.call(
+            "session/new",
+            json!({ "cwd": cwd, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await
+    }
+
+    pub async fn close_session(&mut self, session_id: &str) {
+        let response = self
+            .call(
+                "session/close",
+                json!({ "sessionId": session_id }),
+                |_, _| json!({}),
+            )
+            .await;
+        assert!(
+            response.get("error").is_none(),
+            "session/close failed: {response}"
+        );
+    }
+
+    pub async fn wait_v2_turn_end(&mut self) {
+        self.wait_for_update(
+            |update| {
+                update["params"]["update"]["sessionUpdate"] == "state_update"
+                    && update["params"]["update"]["state"] == "idle"
+                    && update["params"]["update"]["stopReason"] == "end_turn"
+            },
+            |_, _| json!({}),
+        )
+        .await;
     }
 }
 

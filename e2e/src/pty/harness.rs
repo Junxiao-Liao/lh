@@ -1,13 +1,24 @@
 use std::{
+    collections::VecDeque,
     io::{self, Read, Write},
     num::NonZeroU16,
-    path::Path,
+    path::{Path, PathBuf},
     sync::mpsc::{self, Receiver},
     thread,
     time::{Duration, Instant},
 };
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+
+use super::windows_conpty::{CursorQueryScanner, escape_raw_tail, format_cursor_position_reply};
+
+const RAW_TAIL_CAPACITY: usize = 2048;
+
+#[derive(Default)]
+pub struct SpawnOptions {
+    pub remove_envs: Vec<String>,
+    pub crash_log_path: Option<PathBuf>,
+}
 
 pub struct Pty {
     _master: Box<dyn MasterPty + Send>,
@@ -17,10 +28,13 @@ pub struct Pty {
     parser: vt100::Parser<ClipboardCallbacks>,
     frame_text: Option<String>,
     frame_scan_tail: Vec<u8>,
+    cursor_scanner: CursorQueryScanner,
+    raw_tail: VecDeque<u8>,
+    started_at: Instant,
+    crash_log_path: Option<PathBuf>,
 }
 
 impl Pty {
-    #[allow(dead_code)]
     pub fn spawn(
         program: &str,
         args: &[&str],
@@ -38,6 +52,26 @@ impl Pty {
         cols: u16,
         rows: u16,
     ) -> io::Result<Pty> {
+        Self::spawn_sized_with_options(
+            program,
+            args,
+            envs,
+            cwd,
+            cols,
+            rows,
+            SpawnOptions::default(),
+        )
+    }
+
+    pub fn spawn_sized_with_options(
+        program: &str,
+        args: &[&str],
+        envs: &[(&str, &str)],
+        cwd: &Path,
+        cols: u16,
+        rows: u16,
+        options: SpawnOptions,
+    ) -> io::Result<Pty> {
         let size = PtySize {
             rows,
             cols,
@@ -50,6 +84,9 @@ impl Pty {
         let mut command = CommandBuilder::new(program);
         command.args(args);
         command.cwd(cwd);
+        for key in &options.remove_envs {
+            command.env_remove(key);
+        }
         for (key, value) in envs {
             command.env(key, value);
         }
@@ -85,6 +122,10 @@ impl Pty {
             parser: vt100::Parser::new_with_callbacks(rows, cols, 0, ClipboardCallbacks::default()),
             frame_text: None,
             frame_scan_tail: Vec::new(),
+            cursor_scanner: CursorQueryScanner::default(),
+            raw_tail: VecDeque::with_capacity(RAW_TAIL_CAPACITY),
+            started_at: Instant::now(),
+            crash_log_path: options.crash_log_path,
         })
     }
 
@@ -165,20 +206,31 @@ impl Pty {
         Err(self.wait_timeout(description))
     }
 
-    fn wait_timeout(&self, description: &str) -> io::Error {
-        let text = self.screen_text();
-        let tail: String = text
-            .chars()
-            .rev()
-            .take(6000)
-            .collect::<String>()
-            .chars()
-            .rev()
-            .collect();
-        io::Error::new(
-            io::ErrorKind::TimedOut,
-            format!("timed out waiting for {description:?}; visible output tail: {tail:?}"),
-        )
+    pub fn wait_for_exit(&mut self, timeout: Duration) -> io::Result<portable_pty::ExitStatus> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let _ = self.pump_pending();
+            if let Some(status) = self.child.try_wait()? {
+                return Ok(status);
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(self.wait_timeout("child exit"));
+            }
+            match self
+                .incoming
+                .recv_timeout(remaining.min(Duration::from_millis(50)))
+            {
+                Ok(bytes) => self.process_terminal_bytes(&bytes),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    if let Some(status) = self.child.try_wait()? {
+                        return Ok(status);
+                    }
+                    return Err(self.wait_timeout("child exit after stream disconnect"));
+                }
+            }
+        }
     }
 
     pub fn read_for(&mut self, window: Duration) -> String {
@@ -201,7 +253,71 @@ impl Pty {
         String::from_utf8_lossy(&output).to_string()
     }
 
+    pub fn raw_tail_bytes(&self) -> Vec<u8> {
+        self.raw_tail.iter().copied().collect()
+    }
+
+    pub fn screen_text(&self) -> String {
+        if self.parser.screen().alternate_screen() {
+            return self.frame_text.clone().unwrap_or_default();
+        }
+        self.visible_contents()
+    }
+
+    pub fn take_osc52_payloads(&mut self) -> Vec<String> {
+        self.pump_pending();
+        std::mem::take(&mut self.parser.callbacks_mut().osc52_payloads)
+    }
+
+    pub fn wait_for_osc52_payloads(&mut self, timeout: Duration) -> Vec<String> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let payloads = self.take_osc52_payloads();
+            if !payloads.is_empty() {
+                return payloads;
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Vec::new();
+            }
+            match self
+                .incoming
+                .recv_timeout(remaining.min(Duration::from_millis(50)))
+            {
+                Ok(bytes) => self.process_terminal_bytes(&bytes),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Vec::new(),
+            }
+        }
+    }
+
+    pub fn row_style(&self, row: usize) -> Vec<(Option<CellBg>, bool)> {
+        let (_, cols) = self.parser.screen().size();
+        let Ok(row_index) = u16::try_from(row) else {
+            return Vec::new();
+        };
+        (0..cols.get())
+            .filter_map(|col| {
+                self.parser.screen().cell(row_index, col).map(|cell| {
+                    let bg = match cell.bgcolor() {
+                        vt100::Color::Default => None,
+                        vt100::Color::Idx(index) => Some(CellBg::Indexed(index)),
+                        vt100::Color::Rgb(red, green, blue) => Some(CellBg::Rgb(red, green, blue)),
+                    };
+                    (bg, cell.underline())
+                })
+            })
+            .collect()
+    }
+
+    pub fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
     fn process_terminal_bytes(&mut self, bytes: &[u8]) {
+        self.record_raw_tail(bytes);
+        let cpr_queries = self.cursor_scanner.count_queries(bytes);
         let carry_len = self.frame_scan_tail.len();
         let mut scan = Vec::with_capacity(carry_len + bytes.len());
         scan.extend_from_slice(&self.frame_scan_tail);
@@ -239,6 +355,33 @@ impl Pty {
         self.frame_scan_tail.clear();
         self.frame_scan_tail
             .extend_from_slice(&scan[scan.len().saturating_sub(5)..]);
+        if cpr_queries > 0 {
+            let (row, col) = self.parser.screen().cursor_position();
+            let reply = format_cursor_position_reply(row, col);
+            for _ in 0..cpr_queries {
+                let _ = self.writer.write_all(reply.as_bytes());
+            }
+            let _ = self.writer.flush();
+        }
+    }
+
+    fn record_raw_tail(&mut self, bytes: &[u8]) {
+        if bytes.len() >= RAW_TAIL_CAPACITY {
+            self.raw_tail.clear();
+            let start = bytes.len() - RAW_TAIL_CAPACITY;
+            self.raw_tail.extend(&bytes[start..]);
+            return;
+        }
+        let overflow = self
+            .raw_tail
+            .len()
+            .saturating_add(bytes.len())
+            .saturating_sub(RAW_TAIL_CAPACITY);
+        if overflow > 0 {
+            let drain = overflow.min(self.raw_tail.len());
+            self.raw_tail.drain(0..drain);
+        }
+        self.raw_tail.extend(bytes);
     }
 
     fn visible_contents(&self) -> String {
@@ -259,62 +402,41 @@ impl Pty {
         output
     }
 
-    pub fn screen_text(&self) -> String {
-        if self.parser.screen().alternate_screen() {
-            return self.frame_text.clone().unwrap_or_default();
-        }
-        self.visible_contents()
-    }
-
-    #[allow(dead_code)]
-    pub fn take_osc52_payloads(&mut self) -> Vec<String> {
-        self.pump_pending();
-        std::mem::take(&mut self.parser.callbacks_mut().osc52_payloads)
-    }
-
-    #[allow(dead_code)]
-    pub fn wait_for_osc52_payloads(&mut self, timeout: Duration) -> Vec<String> {
-        let deadline = Instant::now() + timeout;
-        loop {
-            let payloads = self.take_osc52_payloads();
-            if !payloads.is_empty() {
-                return payloads;
-            }
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Vec::new();
-            }
-            match self
-                .incoming
-                .recv_timeout(remaining.min(Duration::from_millis(50)))
-            {
-                Ok(bytes) => self.process_terminal_bytes(&bytes),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Vec::new(),
-            }
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn row_style(&self, row: usize) -> Vec<(Option<CellBg>, bool)> {
-        let (_, cols) = self.parser.screen().size();
-        (0..cols.get())
-            .filter_map(|col| {
-                self.parser.screen().cell(row as u16, col).map(|cell| {
-                    let bg = match cell.bgcolor() {
-                        vt100::Color::Default => None,
-                        vt100::Color::Idx(index) => Some(CellBg::Indexed(index)),
-                        vt100::Color::Rgb(red, green, blue) => Some(CellBg::Rgb(red, green, blue)),
-                    };
-                    (bg, cell.underline())
-                })
+    fn wait_timeout(&mut self, description: &str) -> io::Error {
+        let (rows, cols) = self.parser.screen().size();
+        let (cursor_row, cursor_col) = self.parser.screen().cursor_position();
+        let elapsed = self.started_at.elapsed();
+        let exit_status = self.child.try_wait().ok().flatten();
+        let numbered_screen = self
+            .screen_text()
+            .lines()
+            .enumerate()
+            .map(|(index, line)| format!("{:02}| {line}", index + 1))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let raw_escaped = escape_raw_tail(&self.raw_tail_bytes());
+        let crash_tail = self
+            .crash_log_path
+            .as_deref()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .map(|content| {
+                let tail: String = content
+                    .chars()
+                    .rev()
+                    .take(2048)
+                    .collect::<String>()
+                    .chars()
+                    .rev()
+                    .collect();
+                format!("\ncrash_log_tail:\n{tail}")
             })
-            .collect()
-    }
-
-    pub fn kill(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+            .unwrap_or_default();
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!(
+                "timed out waiting for {description:?}\nsize: {rows}x{cols}, cursor: ({cursor_row}, {cursor_col}), elapsed: {elapsed:?}, exit: {exit_status:?}\nscreen:\n{numbered_screen}\nraw_tail_2k:\n{raw_escaped}{crash_tail}"
+            ),
+        )
     }
 }
 
@@ -325,7 +447,7 @@ impl Drop for Pty {
 }
 
 #[derive(Default)]
-pub struct ClipboardCallbacks {
+struct ClipboardCallbacks {
     osc52_payloads: Vec<String>,
 }
 
@@ -334,11 +456,6 @@ impl vt100::Callbacks for ClipboardCallbacks {
         self.osc52_payloads
             .push(String::from_utf8_lossy(data).into_owned());
     }
-}
-
-#[allow(dead_code)]
-pub fn strip_ansi(text: &str) -> String {
-    strip_ansi_escapes::strip_str(text).replace('\r', "")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

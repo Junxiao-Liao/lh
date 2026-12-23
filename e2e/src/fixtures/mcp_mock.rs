@@ -1,0 +1,226 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+use axum::{
+    body::{Body, Bytes},
+    extract::State,
+    http::{HeaderMap, StatusCode, header},
+    response::Response,
+    routing::post,
+};
+use serde_json::{Value, json};
+
+use crate::mock_llm::ServerHandle;
+
+struct McpMockState {
+    calls: Mutex<Vec<Value>>,
+    headers: Mutex<Vec<Vec<(String, String)>>>,
+    tools: Vec<Value>,
+}
+
+pub struct MockMcpHttpServer {
+    base_url: String,
+    state: Arc<McpMockState>,
+    _server: ServerHandle,
+}
+
+impl MockMcpHttpServer {
+    pub fn start(tools: Vec<Value>) -> Self {
+        let state = Arc::new(McpMockState {
+            calls: Mutex::new(Vec::new()),
+            headers: Mutex::new(Vec::new()),
+            tools,
+        });
+        let app = axum::Router::new()
+            .route("/mcp", post(mcp_http_handler))
+            .with_state(Arc::clone(&state));
+        let server = ServerHandle::start(app);
+        Self {
+            base_url: server.base_url.clone(),
+            state,
+            _server: server,
+        }
+    }
+
+    pub fn mcp_url(&self) -> String {
+        format!("{}/mcp", self.base_url)
+    }
+
+    pub fn recorded_calls(&self) -> Vec<Value> {
+        self.state
+            .calls
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub fn call_count(&self, method: &str) -> usize {
+        self.recorded_calls()
+            .iter()
+            .filter(|call| call["method"] == method)
+            .count()
+    }
+
+    pub fn tool_call_count(&self) -> usize {
+        self.call_count("tools/call")
+    }
+}
+
+async fn mcp_http_handler(
+    State(state): State<Arc<McpMockState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let header_pairs: Vec<(String, String)> = headers
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.as_str().to_owned(),
+                value.to_str().unwrap_or("").to_owned(),
+            )
+        })
+        .collect();
+    state
+        .headers
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(header_pairs);
+
+    let request: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    state
+        .calls
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(request.clone());
+
+    let method = request["method"].as_str().unwrap_or("");
+    let id = request.get("id").cloned();
+    if id.is_none() || method.starts_with("notifications/") {
+        return Response::builder()
+            .status(StatusCode::ACCEPTED)
+            .body(Body::empty())
+            .unwrap_or_else(|error| panic!("failed to build MCP 202 response: {error}"));
+    }
+    let result = match method {
+        "initialize" => json!({
+            "protocolVersion": "2025-03-26",
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "mock-http-mcp", "version": "1.0.0" }
+        }),
+        "tools/list" => json!({
+            "tools": state.tools,
+        }),
+        "tools/call" => {
+            let name = request["params"]["name"].as_str().unwrap_or("unknown");
+            let arguments = &request["params"]["arguments"];
+            json!({
+                "content": [{
+                    "type": "text",
+                    "text": format!("mock-mcp:{name}:{arguments}")
+                }],
+                "isError": false
+            })
+        }
+        other => {
+            let payload = json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "error": { "code": -32601, "message": format!("unknown method: {other}") }
+            });
+            return mcp_json_response(payload);
+        }
+    };
+    mcp_json_response(json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": result
+    }))
+}
+
+fn mcp_json_response(payload: Value) -> Response {
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("mcp-session-id", "mock-session-1")
+        .body(Body::from(payload.to_string()))
+        .unwrap_or_else(|error| panic!("failed to build MCP JSON response: {error}"))
+}
+
+pub fn write_mock_mcp_stdio_script(dir: &Path) -> (String, Vec<String>, PathBuf) {
+    fs::create_dir_all(dir)
+        .unwrap_or_else(|error| panic!("failed to create {}: {error}", dir.display()));
+    write_mock_mcp_stdio_script_inner(dir)
+}
+
+#[cfg(unix)]
+fn write_mock_mcp_stdio_script_inner(dir: &Path) -> (String, Vec<String>, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let script = dir.join("mock_mcp.sh");
+    let body = r#"#!/bin/sh
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*|*'"method": "initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":"2025-03-26","capabilities":{"tools":{}},"serverInfo":{"name":"mock-stdio","version":"1.0"}}}\n' "${id:-1}"
+      ;;
+    *'"method":"tools/list"'*|*'"method": "tools/list"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"tools":[{"name":"stdio_echo","description":"Echo text over stdio MCP","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}}]}}\n' "${id:-1}"
+      ;;
+    *'"method":"tools/call"'*|*'"method": "tools/call"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"content":[{"type":"text","text":"stdio-mcp-echo-ok"}],"isError":false}}\n' "${id:-1}"
+      ;;
+  esac
+done
+"#;
+    fs::write(&script, body)
+        .unwrap_or_else(|error| panic!("failed to write {}: {error}", script.display()));
+    let mut perms = fs::metadata(&script)
+        .unwrap_or_else(|error| panic!("failed to stat {}: {error}", script.display()))
+        .permissions();
+    perms.set_mode(0o755);
+    fs::set_permissions(&script, perms)
+        .unwrap_or_else(|error| panic!("failed to chmod {}: {error}", script.display()));
+    ("sh".to_owned(), vec![script.display().to_string()], script)
+}
+
+#[cfg(windows)]
+fn write_mock_mcp_stdio_script_inner(dir: &Path) -> (String, Vec<String>, PathBuf) {
+    let script = dir.join("mock_mcp.ps1");
+    let body = r#"[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+while ($null -ne ($line = [Console]::In.ReadLine())) {
+  if ([string]::IsNullOrWhiteSpace($line)) { continue }
+  $msg = $line | ConvertFrom-Json
+  if ($msg.method -eq 'initialize') {
+    $resp = @{ jsonrpc='2.0'; id=$msg.id; result=@{ protocolVersion='2025-03-26'; capabilities=@{ tools=@{} }; serverInfo=@{ name='mock-stdio'; version='1.0' } } } | ConvertTo-Json -Compress -Depth 6
+    [Console]::Out.WriteLine($resp)
+    [Console]::Out.Flush()
+  } elseif ($msg.method -eq 'tools/list') {
+    $resp = @{ jsonrpc='2.0'; id=$msg.id; result=@{ tools=@(@{ name='stdio_echo'; description='Echo text over stdio MCP'; inputSchema=@{ type='object'; properties=@{ text=@{ type='string' } }; required=@('text'); additionalProperties=$false } }) } } | ConvertTo-Json -Compress -Depth 8
+    [Console]::Out.WriteLine($resp)
+    [Console]::Out.Flush()
+  } elseif ($msg.method -eq 'tools/call') {
+    $resp = @{ jsonrpc='2.0'; id=$msg.id; result=@{ content=@(@{ type='text'; text='stdio-mcp-echo-ok' }); isError=$false } } | ConvertTo-Json -Compress -Depth 6
+    [Console]::Out.WriteLine($resp)
+    [Console]::Out.Flush()
+  }
+}
+"#;
+    fs::write(&script, body)
+        .unwrap_or_else(|error| panic!("failed to write {}: {error}", script.display()));
+    (
+        "powershell".to_owned(),
+        vec![
+            "-NoProfile".to_owned(),
+            "-ExecutionPolicy".to_owned(),
+            "Bypass".to_owned(),
+            "-File".to_owned(),
+            script.display().to_string(),
+        ],
+        script,
+    )
+}

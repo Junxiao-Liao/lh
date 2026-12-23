@@ -1,0 +1,241 @@
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::Path,
+    time::{Duration, Instant},
+};
+
+use super::{config::SessionSnapshot, workspace::TestFixture};
+
+pub fn wait_for_new_session_id(fixture: &TestFixture, before: &BTreeSet<String>) -> String {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let now = fixture.session_ids();
+        let mut new = now.difference(before);
+        if let Some(id) = new.next() {
+            assert!(new.next().is_none(), "multiple new session ids: {now:?}");
+            return id.clone();
+        }
+        assert!(
+            Instant::now() < deadline,
+            "new session database never appeared; before={before:?} now={now:?}"
+        );
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
+pub fn wait_for_child_session_id(fixture: &TestFixture) -> String {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        for id in fixture.session_ids() {
+            if let Ok(snapshot) = fixture.try_snapshot_session(&id)
+                && snapshot.metadata.parent.is_some()
+            {
+                return id;
+            }
+        }
+        assert!(Instant::now() < deadline, "child session metadata never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+pub fn wait_for_session_snapshot(
+    fixture: &TestFixture,
+    id: &str,
+    predicate: impl Fn(&SessionSnapshot) -> bool,
+    description: &str,
+) -> SessionSnapshot {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut last: String;
+    loop {
+        match fixture.try_snapshot_session(id) {
+            Ok(snapshot) if predicate(&snapshot) && consistent(&snapshot) => return snapshot,
+            Ok(_) => last = "snapshot did not satisfy the predicate".to_owned(),
+            Err(error) => last = error,
+        }
+        assert!(Instant::now() < deadline, "{description}: {last}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+pub fn wait_for_project_config_condition(
+    fixture: &TestFixture,
+    key: &str,
+    condition: impl Fn(Option<&str>) -> bool,
+    description: &str,
+) {
+    let deadline = Instant::now() + Duration::from_secs(4);
+    loop {
+        let value = fixture.project_config_value(key);
+        if condition(value.as_deref()) {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{description}: project config {key} is {value:?}"
+        );
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+pub fn wait_for_project_config_value(fixture: &TestFixture, key: &str, expected: Option<&str>) {
+    wait_for_project_config_condition(
+        fixture,
+        key,
+        |value| value == expected,
+        &format!("project config {key} becomes {expected:?}"),
+    );
+}
+
+pub fn turn_boundaries(entries: &[lh_core::api::session::MessageEntry]) -> usize {
+    entries
+        .iter()
+        .filter(|entry| {
+            matches!(
+                lh_core::api::session::decode_entry(entry),
+                lh_core::api::session::EntryPayload::TurnBoundary
+            )
+        })
+        .count()
+}
+
+pub fn consistent(snapshot: &SessionSnapshot) -> bool {
+    let ordinals: BTreeSet<i64> = snapshot.all.iter().map(|entry| entry.ordinal.0).collect();
+    snapshot
+        .active
+        .iter()
+        .all(|entry| ordinals.contains(&entry.ordinal.0))
+}
+
+pub fn user_texts(entries: &[lh_core::api::session::MessageEntry]) -> Vec<String> {
+    entries
+        .iter()
+        .filter_map(|entry| match lh_core::api::session::decode_entry(entry) {
+            lh_core::api::session::EntryPayload::UserMessage(text) => Some(text),
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn graph_signature(
+    entries: &[lh_core::api::session::MessageEntry],
+) -> Vec<(lh_core::api::session::EntryKind, Option<usize>, String)> {
+    let positions: HashMap<i64, usize> = entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| (entry.ordinal.0, index))
+        .collect();
+    entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.kind,
+                entry
+                    .parent
+                    .and_then(|parent| positions.get(&parent.0).copied()),
+                entry.payload.clone(),
+            )
+        })
+        .collect()
+}
+
+pub async fn query_strings(db_path: &Path, sql: &str) -> Vec<String> {
+    let raw = connect_turso(db_path).await;
+    let mut rows = raw
+        .query(sql, ())
+        .await
+        .unwrap_or_else(|error| panic!("query {sql} failed on {}: {error}", db_path.display()));
+    let mut values = Vec::new();
+    while let Some(row) = rows
+        .next()
+        .await
+        .unwrap_or_else(|error| panic!("row read failed for {sql}: {error}"))
+    {
+        values.push(
+            row.get::<String>(0)
+                .unwrap_or_else(|error| panic!("string column decode failed for {sql}: {error}")),
+        );
+    }
+    values
+}
+
+pub async fn query_i64s(db_path: &Path, sql: &str) -> Vec<i64> {
+    let raw = connect_turso(db_path).await;
+    let mut rows = raw
+        .query(sql, ())
+        .await
+        .unwrap_or_else(|error| panic!("query {sql} failed on {}: {error}", db_path.display()));
+    let mut values = Vec::new();
+    while let Some(row) = rows
+        .next()
+        .await
+        .unwrap_or_else(|error| panic!("row read failed for {sql}: {error}"))
+    {
+        values.push(
+            row.get::<i64>(0)
+                .unwrap_or_else(|error| panic!("i64 column decode failed for {sql}: {error}")),
+        );
+    }
+    values
+}
+
+pub async fn query_count(db_path: &Path, sql: &str) -> i64 {
+    query_i64s(db_path, sql)
+        .await
+        .into_iter()
+        .next()
+        .unwrap_or(0)
+}
+
+pub async fn execute_statements(db_path: &Path, statements: &[&str]) {
+    let raw = connect_turso(db_path).await;
+    for statement in statements {
+        raw.execute(statement, ())
+            .await
+            .unwrap_or_else(|error| panic!("{statement} failed in {}: {error}", db_path.display()));
+    }
+}
+
+pub async fn user_version(db_path: &Path) -> i64 {
+    query_i64s(db_path, "PRAGMA user_version")
+        .await
+        .into_iter()
+        .next()
+        .unwrap_or(0)
+}
+
+pub async fn recreate_table_with_legacy_variants(
+    db_path: &Path,
+    table: &str,
+    replacements: &[(&str, &str)],
+) {
+    let sql = query_strings(
+        db_path,
+        &format!("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = '{table}'"),
+    )
+    .await
+    .into_iter()
+    .next()
+    .unwrap_or_else(|| panic!("missing table {table} in {}", db_path.display()));
+    let mut legacy_sql = sql;
+    for (current, legacy) in replacements {
+        legacy_sql = legacy_sql.replace(current, legacy);
+    }
+    execute_statements(db_path, &[&format!("DROP TABLE {table}")]).await;
+    execute_statements(db_path, &[&legacy_sql]).await;
+}
+
+async fn connect_turso(db_path: &Path) -> turso::Connection {
+    let path_str = db_path
+        .to_str()
+        .unwrap_or_else(|| panic!("database path is not UTF-8: {}", db_path.display()));
+    turso::Builder::new_local(path_str)
+        .build()
+        .await
+        .unwrap_or_else(|error| panic!("failed to open {}: {error}", db_path.display()))
+        .connect()
+        .unwrap_or_else(|error| panic!("failed to connect {}: {error}", db_path.display()))
+}
+
+pub(super) fn escape_sql(value: &str) -> String {
+    value.replace('\'', "''")
+}

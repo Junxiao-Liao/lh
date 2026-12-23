@@ -2,6 +2,8 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     io,
     process::{Command, ExitStatus},
+    thread,
+    time::{Duration, Instant},
 };
 
 use process_wrap::std::{ChildWrapper, CommandWrap};
@@ -68,19 +70,23 @@ fn terminate_child(child: &mut Box<dyn ChildWrapper>) {
         return;
     }
     let _ = child.signal(15);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(300);
-    while std::time::Instant::now() < deadline {
+    let mut backoff = Duration::from_millis(10);
+    let deadline = Instant::now() + Duration::from_millis(800);
+    while Instant::now() < deadline {
         if matches!(child.try_wait(), Ok(Some(_))) {
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        thread::sleep(backoff);
+        backoff = (backoff * 2).min(Duration::from_millis(50));
     }
     let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[cfg(not(unix))]
 fn terminate_child(child: &mut Box<dyn ChildWrapper>) {
     let _ = child.kill();
+    let _ = child.wait();
 }
 
 #[cfg(unix)]
@@ -142,6 +148,66 @@ pub fn descendant_pids(root_pid: u32) -> Vec<u32> {
     }
     descendants.sort_unstable();
     descendants
+}
+
+pub fn wait_for_descendants(root_pid: u32, timeout: Duration) -> Vec<u32> {
+    let deadline = Instant::now() + timeout;
+    let mut backoff = Duration::from_millis(15);
+    loop {
+        let descendants = descendant_pids(root_pid);
+        if !descendants.is_empty() {
+            return descendants;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "descendant processes for pid {root_pid} never appeared within {timeout:?}"
+        );
+        thread::sleep(backoff);
+        backoff = (backoff * 2).min(Duration::from_millis(100));
+    }
+}
+
+pub fn wait_for_pids_gone(pids: &[u32], timeout: Duration) {
+    let deadline = Instant::now() + timeout;
+    let mut backoff = Duration::from_millis(15);
+    loop {
+        let survivors: Vec<u32> = pids
+            .iter()
+            .copied()
+            .filter(|pid| pid_exists(*pid))
+            .collect();
+        if survivors.is_empty() {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "descendant processes survived cancellation after {timeout:?}: {survivors:?}"
+        );
+        thread::sleep(backoff);
+        backoff = (backoff * 2).min(Duration::from_millis(100));
+    }
+}
+
+pub fn pid_exists(pid: u32) -> bool {
+    pid_exists_inner(pid)
+}
+
+#[cfg(unix)]
+fn pid_exists_inner(pid: u32) -> bool {
+    let Ok(raw_pid) = i32::try_from(pid) else {
+        return false;
+    };
+    match nix::sys::signal::kill(nix::unistd::Pid::from_raw(raw_pid), None) {
+        Ok(()) => true,
+        Err(nix::errno::Errno::EPERM) => true,
+        Err(_) => false,
+    }
+}
+
+#[cfg(not(unix))]
+fn pid_exists_inner(pid: u32) -> bool {
+    let system = sysinfo::System::new_all();
+    system.process(sysinfo::Pid::from_u32(pid)).is_some()
 }
 
 pub fn linux_fd_count(pid: u32) -> Option<usize> {

@@ -1,8 +1,8 @@
 pub mod acp_client;
 pub mod fixtures;
 pub mod mock_llm;
+pub mod process;
 pub mod pty;
-pub mod resources;
 
 use std::{fs, path::PathBuf, sync::OnceLock};
 
@@ -73,6 +73,14 @@ pub fn workspace_version() -> String {
 
 pub fn lh_version() -> String {
     workspace_version()
+}
+
+pub fn current_variant() -> &'static str {
+    if cfg!(feature = "bundled") {
+        "bundled"
+    } else {
+        "slim"
+    }
 }
 
 pub fn shell_create_file_command(path: &str) -> String {

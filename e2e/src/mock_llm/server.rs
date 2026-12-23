@@ -1,30 +1,32 @@
 use std::{
     collections::VecDeque,
-    convert::Infallible,
-    io,
     net::TcpListener as StdTcpListener,
-    sync::{
-        Arc, Condvar, Mutex, MutexGuard,
-        atomic::{AtomicUsize, Ordering},
-    },
+    sync::{Arc, Condvar, Mutex, MutexGuard},
     thread,
     time::Duration,
 };
 
 use axum::{
-    body::{Body, Bytes},
+    body::Bytes,
     extract::State,
-    http::{Method, StatusCode, Uri, header},
+    http::{Method, StatusCode, Uri},
     response::Response,
     routing::any,
 };
-use futures_util::StreamExt;
 use serde_json::{Value, json};
 use tokio::sync::{oneshot, watch};
+
+use super::responses::{
+    chat_text_reply, gated_stream_reply, json_response, responses_text_reply, sse_chat_delta,
+    text_response, tool_reply,
+};
 
 #[derive(Clone)]
 pub enum MockTurnReply {
     Hold,
+    GatedPartialText {
+        prefix: String,
+    },
     Text {
         text: String,
         delay_ms: u64,
@@ -42,6 +44,11 @@ pub enum MockTurnReply {
     Raw {
         content_type: &'static str,
         payload: String,
+    },
+    Status {
+        status: u16,
+        content_type: &'static str,
+        body: String,
     },
 }
 
@@ -116,6 +123,10 @@ impl MockLlmServer {
 
     pub fn base_url(&self) -> String {
         self.base_url.clone()
+    }
+
+    pub fn release_holds(&self) {
+        let _ = self.state.hold_release.send(true);
     }
 
     pub fn recorded_requests(&self) -> Vec<String> {
@@ -290,6 +301,9 @@ async fn mock_llm_handler(
             let _ = release.wait_for(|released| *released).await;
             text_response(StatusCode::OK, "text/event-stream", "")
         }
+        MockTurnReply::GatedPartialText { prefix } => {
+            gated_stream_reply(sse_chat_delta(&prefix), String::new(), state.hold_release.clone())
+        }
         MockTurnReply::Text { text, delay_ms } => {
             if delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(delay_ms)).await;
@@ -325,6 +339,15 @@ async fn mock_llm_handler(
             content_type,
             payload,
         } => text_response(StatusCode::OK, content_type, &payload),
+        MockTurnReply::Status {
+            status,
+            content_type,
+            body,
+        } => text_response(
+            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            content_type,
+            &body,
+        ),
     }
 }
 
@@ -339,332 +362,20 @@ fn body_request_count(entries: &[CapturedRequest]) -> usize {
         .count()
 }
 
-fn chat_text_reply(text: String) -> Response {
-    let event1 = json!({
-        "choices": [{ "delta": { "content": text }, "finish_reason": Value::Null }]
-    });
-    let event2 = json!({
-        "choices": [{ "delta": {}, "finish_reason": "stop" }],
-        "usage": { "prompt_tokens": 12, "completion_tokens": 5 }
-    });
-    let sse = format!("data: {event1}\n\ndata: {event2}\n\ndata: [DONE]\n\n");
-    text_response(StatusCode::OK, "text/event-stream", &sse)
-}
-
-fn tool_reply(
-    target: &str,
-    body_json: &Value,
-    call_id: String,
-    name: String,
-    arguments: String,
-) -> Response {
-    if target.ends_with("/responses") {
-        responses_tool_reply(call_id, name, arguments)
-    } else if body_json.get("stream").and_then(Value::as_bool) != Some(true) {
-        json_response(
-            StatusCode::OK,
-            json!({
-                "choices": [{
-                    "message": {
-                        "tool_calls": [{
-                            "id": call_id,
-                            "type": "function",
-                            "function": { "name": name, "arguments": arguments }
-                        }]
-                    },
-                    "finish_reason": "tool_calls"
-                }],
-                "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
-            }),
-        )
-    } else {
-        chat_tool_reply(call_id, name, arguments)
-    }
-}
-
-fn chat_tool_reply(call_id: String, name: String, arguments: String) -> Response {
-    let event = json!({
-        "choices": [{
-            "delta": {
-                "tool_calls": [{
-                    "index": 0,
-                    "id": call_id,
-                    "function": {
-                        "name": name,
-                        "arguments": arguments,
-                    }
-                }]
-            },
-            "finish_reason": "tool_calls"
-        }],
-        "usage": { "prompt_tokens": 14, "completion_tokens": 7 }
-    });
-    let sse = format!("data: {event}\n\ndata: [DONE]\n\n");
-    text_response(StatusCode::OK, "text/event-stream", &sse)
-}
-
-fn responses_text_reply(text: String) -> Response {
-    let event1 = json!({
-        "type": "response.output_text.delta",
-        "delta": text
-    });
-    let event2 = json!({
-        "type": "response.output_item.done",
-        "item": {
-            "type": "message",
-            "content": [{ "type": "output_text", "text": text }]
-        }
-    });
-    let event3 = json!({
-        "type": "response.completed",
-        "response": {
-            "usage": { "input_tokens": 12, "output_tokens": 5 }
-        }
-    });
-    let sse = format!("data: {event1}\n\ndata: {event2}\n\ndata: {event3}\n\n");
-    text_response(StatusCode::OK, "text/event-stream", &sse)
-}
-
-fn responses_tool_reply(call_id: String, name: String, arguments: String) -> Response {
-    let event1 = json!({
-        "type": "response.output_item.done",
-        "item": {
-            "type": "function_call",
-            "call_id": call_id,
-            "name": name,
-            "arguments": arguments
-        }
-    });
-    let event2 = json!({
-        "type": "response.completed",
-        "response": {
-            "usage": { "input_tokens": 14, "output_tokens": 7 }
-        }
-    });
-    let sse = format!("data: {event1}\n\ndata: {event2}\n\n");
-    text_response(StatusCode::OK, "text/event-stream", &sse)
-}
-
-fn json_response(status: StatusCode, body: Value) -> Response {
-    match Response::builder()
-        .status(status)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_string()))
-    {
-        Ok(response) => response,
-        Err(error) => panic!("failed to build mock JSON response: {error}"),
-    }
-}
-
-fn text_response(status: StatusCode, content_type: &str, body: &str) -> Response {
-    match Response::builder()
-        .status(status)
-        .header(header::CONTENT_TYPE, content_type)
-        .body(Body::from(body.to_owned()))
-    {
-        Ok(response) => response,
-        Err(error) => panic!("failed to build mock response: {error}"),
-    }
-}
-
-fn lock_mutex<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock_mutex<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-pub enum MockChatReply {
-    Text(String),
-    ToolCall {
-        call_id: String,
-        name: String,
-        args: Value,
-    },
-}
-
-pub struct MockChatServer {
-    inner: MockLlmServer,
-}
-
-impl MockChatServer {
-    pub fn start(replies: Vec<&str>) -> Self {
-        Self::start_replies(
-            replies
-                .into_iter()
-                .map(|reply| MockChatReply::Text(reply.to_owned()))
-                .collect(),
-        )
-    }
-
-    pub fn start_tool_then_text(call_id: &str, name: &str, args: Value, text: &str) -> Self {
-        Self::start_replies(vec![
-            MockChatReply::ToolCall {
-                call_id: call_id.to_owned(),
-                name: name.to_owned(),
-                args,
-            },
-            MockChatReply::Text(text.to_owned()),
-        ])
-    }
-
-    pub fn start_replies(replies: Vec<MockChatReply>) -> Self {
-        let turns = replies
-            .into_iter()
-            .map(|reply| match reply {
-                MockChatReply::Text(text) => MockTurnReply::Text { text, delay_ms: 0 },
-                MockChatReply::ToolCall {
-                    call_id,
-                    name,
-                    args,
-                } => MockTurnReply::ToolCall {
-                    call_id,
-                    name,
-                    args,
-                },
-            })
-            .collect();
-        Self {
-            inner: MockLlmServer::start(turns, "ALLOW"),
-        }
-    }
-
-    pub fn base_url(&self) -> String {
-        self.inner.base_url()
-    }
-
-    pub fn recorded_requests(&self) -> Vec<String> {
-        self.inner.recorded_requests()
-    }
-}
-
-pub struct GatedStreamingChatServer {
-    base_url: String,
-    state: Arc<GatedState>,
-    _server: ServerHandle,
-}
-
-struct GatedState {
-    turn: AtomicUsize,
-    release: watch::Sender<bool>,
-    first_chunk: String,
-    second_chunk: String,
-    follow_up_reply: String,
-}
-
-#[derive(Debug)]
-pub struct GateAlreadyReleased;
-
-pub struct StreamGate {
-    release: watch::Sender<bool>,
-    released: Mutex<bool>,
-}
-
-impl StreamGate {
-    pub fn send(&self, _: ()) -> Result<(), GateAlreadyReleased> {
-        let mut released = lock_mutex(&self.released);
-        if *released {
-            return Err(GateAlreadyReleased);
-        }
-        *released = true;
-        let _ = self.release.send(true);
-        Ok(())
-    }
-}
-
-impl GatedStreamingChatServer {
-    pub fn start(
-        first_chunk: String,
-        second_chunk: String,
-        follow_up_reply: String,
-    ) -> (Self, StreamGate) {
-        let (release, _) = watch::channel(false);
-        let state = Arc::new(GatedState {
-            turn: AtomicUsize::new(0),
-            release: release.clone(),
-            first_chunk,
-            second_chunk,
-            follow_up_reply,
-        });
-        let app = axum::Router::new()
-            .fallback(any(gated_streaming_handler))
-            .with_state(Arc::clone(&state));
-        let server = ServerHandle::start(app);
-        (
-            Self {
-                base_url: server.base_url.clone(),
-                state,
-                _server: server,
-            },
-            StreamGate {
-                release,
-                released: Mutex::new(false),
-            },
-        )
-    }
-
-    pub fn base_url(&self) -> String {
-        self.base_url.clone()
-    }
-}
-
-impl Drop for GatedStreamingChatServer {
-    fn drop(&mut self) {
-        let _ = self.state.release.send(true);
-    }
-}
-
-async fn gated_streaming_handler(State(state): State<Arc<GatedState>>) -> Response {
-    let turn_index = state.turn.fetch_add(1, Ordering::SeqCst);
-    let gated = turn_index == 0;
-    let (first, rest) = if gated {
-        let first = sse_chat_delta(&state.first_chunk);
-        let rest = format!(
-            "{}{}",
-            sse_chat_delta(&state.second_chunk),
-            sse_chat_finish()
-        );
-        (first, rest)
-    } else {
-        let first = sse_chat_delta(&state.follow_up_reply);
-        (first, sse_chat_finish())
-    };
-    let mut release = state.release.subscribe();
-    let initial = futures_util::stream::iter(vec![Ok::<Bytes, Infallible>(Bytes::from(first))]);
-    let remainder = futures_util::stream::once(async move {
-        if gated {
-            let _ = release.wait_for(|released| *released).await;
-        }
-        Ok::<Bytes, Infallible>(Bytes::from(rest))
-    });
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, "text/event-stream")
-        .body(Body::from_stream(initial.chain(remainder)))
-        .unwrap_or_else(|error| panic!("failed to build gated streaming response: {error}"))
-}
-
-fn sse_chat_delta(text: &str) -> String {
-    let payload = json!({
-        "choices": [{
-            "delta": { "content": text },
-            "finish_reason": null
-        }]
-    });
-    format!("data: {payload}\n\n")
-}
-
-fn sse_chat_finish() -> String {
-    "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":100,\"completion_tokens\":40}}\n\ndata: [DONE]\n\n".to_owned()
-}
-
-struct ServerHandle {
-    base_url: String,
+pub struct ServerHandle {
+    pub base_url: String,
     shutdown: Option<oneshot::Sender<()>>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
 impl ServerHandle {
-    fn start(app: axum::Router) -> Self {
+    pub fn start(app: axum::Router) -> Self {
         let listener = StdTcpListener::bind("127.0.0.1:0").unwrap_or_else(|error| {
             panic!("failed to bind mock server: {error}");
         });
@@ -715,53 +426,4 @@ impl Drop for ServerHandle {
             let _ = handle.join();
         }
     }
-}
-
-pub struct StaticReleaseServer {
-    base_url: String,
-    _server: ServerHandle,
-}
-
-impl StaticReleaseServer {
-    pub fn start(routes: std::collections::HashMap<String, (u16, Vec<u8>)>) -> Self {
-        let app = axum::Router::new()
-            .fallback(any(move |method: Method, uri: Uri, body: Bytes| {
-                let routes = routes.clone();
-                async move {
-                    let _ = (method, body);
-                    let path = uri.path().to_owned();
-                    let (status, bytes) = routes
-                        .get(&path)
-                        .cloned()
-                        .unwrap_or_else(|| (404, b"not found".to_vec()));
-                    Response::builder()
-                        .status(
-                            StatusCode::from_u16(status)
-                                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-                        )
-                        .body(Body::from(bytes))
-                        .unwrap_or_else(|error| panic!("failed to build static response: {error}"))
-                }
-            }))
-            .with_state(());
-        let server = ServerHandle::start(app);
-        Self {
-            base_url: server.base_url.clone(),
-            _server: server,
-        }
-    }
-
-    pub fn base_url(&self) -> String {
-        self.base_url.clone()
-    }
-}
-
-pub fn static_release_server(
-    routes: std::collections::HashMap<String, (u16, Vec<u8>)>,
-) -> StaticReleaseServer {
-    StaticReleaseServer::start(routes)
-}
-
-pub fn io_other(error: impl std::fmt::Display) -> io::Error {
-    io::Error::other(error.to_string())
 }
