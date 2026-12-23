@@ -1,36 +1,29 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod install_sh;
+mod official_refresh;
+mod version_update;
+
 use std::{
-    collections::HashMap,
     fs,
     io::Write,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicU64, Ordering},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
+use lh_core::api::project_state::UserStateRoots;
+use lh_e2e::fixtures::{apply_isolated_env_std, user_state_roots_for_home};
 use sha2::{Digest, Sha256};
 
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-struct UpdateFixture {
-    base: PathBuf,
-    home: PathBuf,
-    bin_dir: PathBuf,
+pub(crate) struct UpdateFixture {
+    pub(crate) base: PathBuf,
+    pub(crate) home: PathBuf,
+    pub(crate) bin_dir: PathBuf,
 }
 
 impl UpdateFixture {
-    fn new(tag: &str) -> Self {
-        let time = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let serial = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-        let base = std::env::temp_dir().join(format!(
-            "lh-update-e2e-{tag}-{}-{time}-{serial}",
-            std::process::id()
-        ));
+    pub(crate) fn new(tag: &str) -> Self {
+        let base = lh_e2e::unique_temp_path(&format!("lh-update-e2e-{tag}"));
         let home = base.join("home");
         let bin_dir = base.join("bin");
         fs::create_dir_all(&home).unwrap();
@@ -42,22 +35,32 @@ impl UpdateFixture {
         }
     }
 
-    fn seed_user_state(&self) -> Vec<PathBuf> {
-        let data = self.home.join(".local").join("share").join("lh");
-        let sandbox_cache = data.join("cache").join("sandbox");
-        fs::create_dir_all(&sandbox_cache).unwrap();
-        let files = vec![
-            data.join("config.db"),
-            data.join("auth.db"),
-            sandbox_cache.join("guest-image.sentinel"),
-        ];
-        for file in &files {
-            fs::write(file, b"preserve-me").unwrap();
-        }
-        files
+    pub(crate) fn roots(&self) -> UserStateRoots {
+        user_state_roots_for_home(&self.home)
     }
 
-    fn assert_user_state_preserved(&self, files: &[PathBuf]) {
+    pub(crate) fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(lh_e2e::lh_bin());
+        command.args(args);
+        apply_isolated_env_std(&mut command, &self.home);
+        command
+    }
+
+    pub(crate) fn seed_user_state(&self) -> Vec<PathBuf> {
+        let roots = self.roots();
+        let config_db = roots.global_config_db();
+        let auth_db = roots.auth_db();
+        let sandbox_sentinel = roots.sandbox_cache_dir().join("guest-image.sentinel");
+        for path in [&config_db, &auth_db, &sandbox_sentinel] {
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(path, b"preserve-me").unwrap();
+        }
+        vec![config_db, auth_db, sandbox_sentinel]
+    }
+
+    pub(crate) fn assert_user_state_preserved(&self, files: &[PathBuf]) {
         for file in files {
             assert_eq!(
                 fs::read(file).unwrap(),
@@ -75,16 +78,8 @@ impl Drop for UpdateFixture {
     }
 }
 
-fn current_variant() -> &'static str {
-    if cfg!(feature = "bundled") {
-        "bundled"
-    } else {
-        "slim"
-    }
-}
-
-fn current_asset_name() -> String {
-    let variant = current_variant();
+pub(crate) fn current_asset_name() -> String {
+    let variant = lh_e2e::current_variant();
     if cfg!(target_os = "linux") {
         format!("lh-{variant}-x86_64-unknown-linux-gnu.tar.gz")
     } else if cfg!(target_os = "macos") {
@@ -96,7 +91,7 @@ fn current_asset_name() -> String {
     }
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(64);
@@ -107,7 +102,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
     out
 }
 
-fn build_archive(payload: &[u8], _temp_dir: &Path) -> Vec<u8> {
+pub(crate) fn build_archive(payload: &[u8], _temp_dir: &Path) -> Vec<u8> {
     if cfg!(windows) {
         let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         writer
@@ -131,539 +126,6 @@ fn build_archive(payload: &[u8], _temp_dir: &Path) -> Vec<u8> {
     encoder.finish().unwrap()
 }
 
-fn target_binary_name() -> &'static str {
+pub(crate) fn target_binary_name() -> &'static str {
     if cfg!(windows) { "lh.exe" } else { "lh" }
-}
-
-#[test]
-fn version_flag_reports_semver_and_variant() {
-    for flag in ["--version", "-V"] {
-        let out = Command::new(lh_e2e::lh_bin()).arg(flag).output().unwrap();
-        assert!(out.status.success());
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            stdout.contains(&lh_e2e::lh_version()) && stdout.contains(current_variant()),
-            "unexpected version output for {flag}: {stdout}"
-        );
-    }
-}
-
-#[test]
-fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_downloads() {
-    let fixture = UpdateFixture::new("self-update");
-    let state_files = fixture.seed_user_state();
-    let target_bin = fixture.bin_dir.join(target_binary_name());
-    fs::write(&target_bin, b"original-lh-binary").unwrap();
-
-    let asset = current_asset_name();
-    let new_payload = b"updated-lh-binary-v9.9.9";
-    let archive = build_archive(new_payload, &fixture.base);
-    let good_sha = sha256_hex(&archive);
-    let bad_sha = "0".repeat(64);
-
-    let mut routes = HashMap::new();
-    routes.insert(
-        "/api".to_owned(),
-        (
-            200,
-            br#"[
-                {"tag_name":"9.9.10-draft","draft":true,"published_at":"2026-11-30T00:00:00Z"},
-                {"tag_name":"0.0.1-rc2","draft":false,"published_at":"2026-11-28T00:00:00Z"},
-                {"tag_name":"9.9.9","draft":false,"published_at":"2026-11-29T01:00:00Z"},
-                {"tag_name":"9.9.8","draft":false,"published_at":"2026-11-29T00:30:00Z"}
-            ]"#
-            .to_vec(),
-        ),
-    );
-    routes.insert(
-        "/api/tags/9.9.8-badsum".to_owned(),
-        (200, br#"{"tag_name":"9.9.8-badsum"}"#.to_vec()),
-    );
-    routes.insert(
-        "/api/tags/9.9.7-missing".to_owned(),
-        (200, br#"{"tag_name":"9.9.7-missing"}"#.to_vec()),
-    );
-    routes.insert(
-        "/dl/9.9.9/SHA256SUMS.txt".to_owned(),
-        (200, format!("{good_sha}  {asset}\n").into_bytes()),
-    );
-    routes.insert(format!("/dl/9.9.9/{asset}"), (200, archive.clone()));
-    routes.insert(
-        "/dl/9.9.8-badsum/SHA256SUMS.txt".to_owned(),
-        (200, format!("{bad_sha}  {asset}\n").into_bytes()),
-    );
-    routes.insert(format!("/dl/9.9.8-badsum/{asset}"), (200, archive));
-    routes.insert(
-        "/dl/9.9.7-missing/SHA256SUMS.txt".to_owned(),
-        (200, format!("{good_sha}  {asset}\n").into_bytes()),
-    );
-
-    let server = lh_e2e::mock_llm::StaticReleaseServer::start(routes);
-    let api_url = format!("{}/api", server.base_url());
-    let dl_url = format!("{}/dl", server.base_url());
-
-    let run = |args: &[&str]| {
-        Command::new(lh_e2e::lh_bin())
-            .args(args)
-            .env("HOME", &fixture.home)
-            .env("LH_RELEASE_API_URL", &api_url)
-            .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
-            .env("LH_UPDATE_TARGET_BIN", &target_bin)
-            .output()
-            .unwrap()
-    };
-
-    let check = run(&["update", "--check"]);
-    assert!(
-        check.status.success(),
-        "update --check failed: {}",
-        String::from_utf8_lossy(&check.stderr)
-    );
-    let check_out = String::from_utf8_lossy(&check.stdout);
-    assert!(check_out.contains("9.9.9") && check_out.contains(current_variant()));
-    assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
-
-    let bad_sum = run(&["update", "--version", "9.9.8-badsum"]);
-    assert!(!bad_sum.status.success());
-    assert!(
-        String::from_utf8_lossy(&bad_sum.stderr).contains("checksum mismatch"),
-        "expected checksum mismatch stderr, got: {}",
-        String::from_utf8_lossy(&bad_sum.stderr)
-    );
-    assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
-
-    let missing_dl = run(&["update", "--version", "9.9.7-missing"]);
-    assert!(!missing_dl.status.success());
-    assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
-
-    let applied = run(&["update"]);
-    assert!(
-        applied.status.success(),
-        "update failed: {}",
-        String::from_utf8_lossy(&applied.stderr)
-    );
-    let applied_out = String::from_utf8_lossy(&applied.stdout);
-    let applied_err = String::from_utf8_lossy(&applied.stderr);
-    assert!(applied_out.contains("9.9.9") && applied_out.contains(current_variant()));
-    for stage in ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"] {
-        assert!(
-            applied_err.contains(stage),
-            "expected {stage} stage on update stderr, got:\n{applied_err}"
-        );
-    }
-    assert!(
-        !applied_err.contains('\r'),
-        "non-TTY update stderr must not emit carriage-return progress redraws:\n{applied_err}"
-    );
-    assert_eq!(fs::read(&target_bin).unwrap(), new_payload);
-    fixture.assert_user_state_preserved(&state_files);
-
-    let uninstalled = run(&["uninstall"]);
-    assert!(
-        uninstalled.status.success(),
-        "uninstall failed: {}",
-        String::from_utf8_lossy(&uninstalled.stderr)
-    );
-    assert!(!target_bin.exists());
-    fixture.assert_user_state_preserved(&state_files);
-
-    fs::write(&target_bin, b"reinstalled-lh-binary").unwrap();
-    let purged = run(&["uninstall", "--yes", "--remove-data"]);
-    assert!(
-        purged.status.success(),
-        "uninstall --remove-data failed: {}",
-        String::from_utf8_lossy(&purged.stderr)
-    );
-    assert!(!target_bin.exists());
-    assert!(!lh_core::api::project_state::user_data_directory(&fixture.home).exists());
-}
-
-#[cfg(unix)]
-#[test]
-fn shell_installer_verifies_checksums_and_preserves_state_without_toolchain() {
-    let fixture = UpdateFixture::new("install-sh");
-    let state_files = fixture.seed_user_state();
-    let install_script = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .join("scripts")
-        .join("install")
-        .join("install.sh");
-    assert!(install_script.is_file());
-
-    let asset = if cfg!(target_os = "linux") {
-        "lh-slim-x86_64-unknown-linux-gnu.tar.gz"
-    } else {
-        "lh-slim-aarch64-apple-darwin.tar.gz"
-    };
-    let v1_payload = b"#!/bin/sh\necho lh-v1\n";
-    let v2_payload = b"#!/bin/sh\necho lh-v2\n";
-    let v1_archive = build_archive(v1_payload, &fixture.base);
-    let v2_archive = build_archive(v2_payload, &fixture.base);
-    let v1_sha = sha256_hex(&v1_archive);
-    let v2_sha = sha256_hex(&v2_archive);
-    let bad_sha = "f".repeat(64);
-
-    let mut routes = HashMap::new();
-    routes.insert(
-        "/api/latest".to_owned(),
-        (200, br#"{"tag_name":"0.0.1-rc2"}"#.to_vec()),
-    );
-    routes.insert(
-        "/dl/0.0.1-rc1/SHA256SUMS.txt".to_owned(),
-        (200, format!("{v1_sha}  {asset}\n").into_bytes()),
-    );
-    routes.insert(format!("/dl/0.0.1-rc1/{asset}"), (200, v1_archive));
-    routes.insert(
-        "/dl/0.0.1-rc2/SHA256SUMS.txt".to_owned(),
-        (200, format!("{v2_sha}  {asset}\n").into_bytes()),
-    );
-    routes.insert(format!("/dl/0.0.1-rc2/{asset}"), (200, v2_archive.clone()));
-    routes.insert(
-        "/dl/0.0.1-bad/SHA256SUMS.txt".to_owned(),
-        (200, format!("{bad_sha}  {asset}\n").into_bytes()),
-    );
-    routes.insert(format!("/dl/0.0.1-bad/{asset}"), (200, v2_archive));
-
-    let server = lh_e2e::mock_llm::StaticReleaseServer::start(routes);
-    let api_url = format!("{}/api", server.base_url());
-    let dl_url = format!("{}/dl", server.base_url());
-    let minimal_path = "/usr/bin:/bin";
-
-    let run_installer = |args: &[&str]| {
-        Command::new("sh")
-            .arg(&install_script)
-            .args(args)
-            .env_clear()
-            .env("PATH", minimal_path)
-            .env("HOME", &fixture.home)
-            .env("LH_NON_INTERACTIVE", "1")
-            .env("LH_RELEASE_API_URL", &api_url)
-            .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
-            .output()
-            .unwrap()
-    };
-
-    let dir_str = fixture.bin_dir.to_str().unwrap();
-    let first = run_installer(&[
-        "--variant",
-        "slim",
-        "--version",
-        "0.0.1-rc1",
-        "--dir",
-        dir_str,
-    ]);
-    assert!(
-        first.status.success(),
-        "install.sh v1 failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&first.stdout),
-        String::from_utf8_lossy(&first.stderr)
-    );
-    let installed_bin = fixture.bin_dir.join("lh");
-    assert_eq!(fs::read(&installed_bin).unwrap(), v1_payload);
-    let first_stdout = String::from_utf8_lossy(&first.stdout);
-    assert!(first_stdout.contains(installed_bin.to_str().unwrap()));
-    assert!(first_stdout.contains(".local/share/lh"));
-
-    let bad = run_installer(&[
-        "--variant",
-        "slim",
-        "--version",
-        "0.0.1-bad",
-        "--dir",
-        dir_str,
-    ]);
-    assert!(!bad.status.success());
-    assert!(String::from_utf8_lossy(&bad.stderr).contains("checksum mismatch"));
-    assert_eq!(fs::read(&installed_bin).unwrap(), v1_payload);
-
-    let upgraded = run_installer(&["--variant", "slim", "--dir", dir_str]);
-    assert!(
-        upgraded.status.success(),
-        "install.sh upgrade failed: {}",
-        String::from_utf8_lossy(&upgraded.stderr)
-    );
-    assert_eq!(fs::read(&installed_bin).unwrap(), v2_payload);
-    fixture.assert_user_state_preserved(&state_files);
-
-    let traversal = run_installer(&[
-        "--variant",
-        "slim",
-        "--version",
-        "../evil",
-        "--dir",
-        dir_str,
-    ]);
-    assert!(!traversal.status.success());
-    assert!(
-        String::from_utf8_lossy(&traversal.stderr).contains("invalid release tag"),
-        "expected invalid release tag error, got: {}",
-        String::from_utf8_lossy(&traversal.stderr)
-    );
-
-    let insecure_api = Command::new("sh")
-        .arg(&install_script)
-        .args(["--variant", "slim", "--dir", dir_str])
-        .env_clear()
-        .env("PATH", minimal_path)
-        .env("HOME", &fixture.home)
-        .env("LH_NON_INTERACTIVE", "1")
-        .env("LH_RELEASE_API_URL", "http://example.com/api")
-        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
-        .output()
-        .unwrap();
-    assert!(!insecure_api.status.success());
-    assert!(
-        String::from_utf8_lossy(&insecure_api.stderr).contains("HTTPS is required"),
-        "expected HTTPS enforcement error, got: {}",
-        String::from_utf8_lossy(&insecure_api.stderr)
-    );
-
-    let no_modify_home = fixture.base.join("home-no-modify");
-    fs::create_dir_all(&no_modify_home).unwrap();
-    let no_modify = Command::new("sh")
-        .arg(&install_script)
-        .args([
-            "--variant",
-            "slim",
-            "--version",
-            "0.0.1-rc1",
-            "--dir",
-            dir_str,
-            "--no-modify-path",
-        ])
-        .env_clear()
-        .env("PATH", minimal_path)
-        .env("HOME", &no_modify_home)
-        .env("SHELL", "/bin/sh")
-        .env("LH_NON_INTERACTIVE", "1")
-        .env("LH_RELEASE_API_URL", &api_url)
-        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
-        .output()
-        .unwrap();
-    assert!(
-        no_modify.status.success(),
-        "install.sh --no-modify-path failed: {}",
-        String::from_utf8_lossy(&no_modify.stderr)
-    );
-    assert!(!no_modify_home.join(".profile").exists());
-
-    let quoted_home = fixture.base.join("home-quoted");
-    let quoted_bin = fixture.base.join("bin'quoted");
-    fs::create_dir_all(&quoted_home).unwrap();
-    let quoted_bin_str = quoted_bin.to_str().unwrap();
-    let modify = Command::new("sh")
-        .arg(&install_script)
-        .args([
-            "--variant",
-            "slim",
-            "--version",
-            "0.0.1-rc1",
-            "--dir",
-            quoted_bin_str,
-            "--modify-path",
-        ])
-        .env_clear()
-        .env("PATH", minimal_path)
-        .env("HOME", &quoted_home)
-        .env("SHELL", "/bin/sh")
-        .env("LH_NON_INTERACTIVE", "1")
-        .env("LH_RELEASE_API_URL", &api_url)
-        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url)
-        .output()
-        .unwrap();
-    assert!(
-        modify.status.success(),
-        "install.sh --modify-path failed: {}",
-        String::from_utf8_lossy(&modify.stderr)
-    );
-    let profile_path = quoted_home.join(".profile");
-    let profile_text = fs::read_to_string(&profile_path).unwrap();
-    assert!(profile_text.contains("# >>> lh path >>>"));
-    assert!(profile_text.contains("bin'\\''quoted"));
-    let sourced = Command::new("sh")
-        .args(["-c", ". \"$HOME/.profile\" && command -v lh"])
-        .env_clear()
-        .env("PATH", minimal_path)
-        .env("HOME", &quoted_home)
-        .output()
-        .unwrap();
-    assert!(
-        sourced.status.success(),
-        "sourcing modified .profile failed: {}",
-        String::from_utf8_lossy(&sourced.stderr)
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&sourced.stdout).trim(),
-        quoted_bin.join("lh").to_str().unwrap()
-    );
-}
-
-fn seed_legacy_tools(ext_dir: &Path) {
-    let legacy_dir = ext_dir.join("legacy-tools");
-    fs::create_dir_all(&legacy_dir).unwrap();
-    fs::write(
-        legacy_dir.join("extension.toml"),
-        concat!(
-            "name = \"legacy-tools\"\n",
-            "version = \"0.1.0\"\n",
-            "description = \"Locally installed legacy extension\"\n",
-            "entry = \"main.lua\"\n",
-            "primitives = []\n",
-            "kinds = []\n",
-        ),
-    )
-    .unwrap();
-    fs::write(legacy_dir.join("main.lua"), "return {}\n").unwrap();
-}
-
-#[test]
-fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
-    let fixture_a = UpdateFixture::new("official-current");
-    let data_dir_a = lh_core::api::project_state::user_data_directory(&fixture_a.home);
-    let ext_dir_a = data_dir_a.join("extensions");
-    fs::create_dir_all(&ext_dir_a).unwrap();
-    let sentinel_a = data_dir_a.join(".official-extensions-seeded");
-    fs::write(&sentinel_a, "1\nlegacy-tools\n").unwrap();
-    seed_legacy_tools(&ext_dir_a);
-    let openai_dir = ext_dir_a.join("openai");
-    fs::create_dir_all(&openai_dir).unwrap();
-    let edited_openai = concat!(
-        "name = \"openai\"\n",
-        "version = \"0.1.0\"\n",
-        "description = \"Custom local OpenAI description\"\n",
-        "primitives = []\n",
-        "kinds = []\n",
-    );
-    fs::write(openai_dir.join("extension.toml"), edited_openai).unwrap();
-
-    let current_ver = lh_e2e::lh_version();
-    let mut routes_a = HashMap::new();
-    routes_a.insert(
-        "/api".to_owned(),
-        (
-            200,
-            format!(
-                r#"[{{"tag_name":"{current_ver}","draft":false,"published_at":"2026-11-29T01:00:00Z"}}]"#
-            )
-            .into_bytes(),
-        ),
-    );
-    let server_a = lh_e2e::mock_llm::StaticReleaseServer::start(routes_a);
-    let api_url_a = format!("{}/api", server_a.base_url());
-    let dl_url_a = format!("{}/dl", server_a.base_url());
-    let target_bin_a = fixture_a.bin_dir.join(target_binary_name());
-    fs::write(&target_bin_a, b"current-lh-binary").unwrap();
-
-    let check = Command::new(lh_e2e::lh_bin())
-        .args(["update", "--check"])
-        .env("HOME", &fixture_a.home)
-        .env("LH_RELEASE_API_URL", &api_url_a)
-        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url_a)
-        .env("LH_UPDATE_TARGET_BIN", &target_bin_a)
-        .output()
-        .unwrap();
-    assert!(
-        check.status.success(),
-        "update --check failed: {}",
-        String::from_utf8_lossy(&check.stderr)
-    );
-    assert!(ext_dir_a.join("legacy-tools").join("main.lua").is_file());
-    assert_eq!(
-        fs::read_to_string(&sentinel_a).unwrap(),
-        "1\nlegacy-tools\n"
-    );
-
-    let current_update = Command::new(lh_e2e::lh_bin())
-        .args(["update"])
-        .env("HOME", &fixture_a.home)
-        .env("LH_RELEASE_API_URL", &api_url_a)
-        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url_a)
-        .env("LH_UPDATE_TARGET_BIN", &target_bin_a)
-        .output()
-        .unwrap();
-    assert!(
-        current_update.status.success(),
-        "up-to-date update failed: {}",
-        String::from_utf8_lossy(&current_update.stderr)
-    );
-    let current_out = String::from_utf8_lossy(&current_update.stdout);
-    let legacy_manifest_a =
-        fs::read_to_string(ext_dir_a.join("legacy-tools").join("extension.toml")).unwrap();
-    assert!(legacy_manifest_a.contains("entry = \"main.lua\""));
-    assert!(ext_dir_a.join("legacy-tools").join("main.lua").is_file());
-    assert!(!ext_dir_a.join("web_search").exists());
-    assert_eq!(
-        fs::read_to_string(openai_dir.join("extension.toml")).unwrap(),
-        edited_openai
-    );
-    assert!(
-        current_out.contains("openai"),
-        "expected skipped openai notice in:\n{current_out}"
-    );
-    assert!(
-        fs::read_to_string(&sentinel_a)
-            .unwrap()
-            .trim_start()
-            .starts_with('{')
-    );
-
-    let fixture_b = UpdateFixture::new("official-upgrade");
-    let data_dir_b = lh_core::api::project_state::user_data_directory(&fixture_b.home);
-    let ext_dir_b = data_dir_b.join("extensions");
-    fs::create_dir_all(&ext_dir_b).unwrap();
-    fs::write(
-        data_dir_b.join(".official-extensions-seeded"),
-        "legacy-tools\n",
-    )
-    .unwrap();
-    seed_legacy_tools(&ext_dir_b);
-
-    let target_bin_b = fixture_b.bin_dir.join(target_binary_name());
-    fs::write(&target_bin_b, b"original-lh-binary").unwrap();
-    let real_bin_bytes = fs::read(lh_e2e::lh_bin()).unwrap();
-    let asset = current_asset_name();
-    let archive = build_archive(&real_bin_bytes, &fixture_b.base);
-    let sha = sha256_hex(&archive);
-
-    let mut routes_b = HashMap::new();
-    routes_b.insert(
-        "/api".to_owned(),
-        (
-            200,
-            br#"[{"tag_name":"9.9.9","draft":false,"published_at":"2026-11-29T01:00:00Z"}]"#
-                .to_vec(),
-        ),
-    );
-    routes_b.insert(
-        "/dl/9.9.9/SHA256SUMS.txt".to_owned(),
-        (200, format!("{sha}  {asset}\n").into_bytes()),
-    );
-    routes_b.insert(format!("/dl/9.9.9/{asset}"), (200, archive));
-    let server_b = lh_e2e::mock_llm::StaticReleaseServer::start(routes_b);
-    let api_url_b = format!("{}/api", server_b.base_url());
-    let dl_url_b = format!("{}/dl", server_b.base_url());
-
-    let upgrade = Command::new(lh_e2e::lh_bin())
-        .args(["update"])
-        .env("HOME", &fixture_b.home)
-        .env("LH_RELEASE_API_URL", &api_url_b)
-        .env("LH_RELEASE_DOWNLOAD_URL", &dl_url_b)
-        .env("LH_UPDATE_TARGET_BIN", &target_bin_b)
-        .output()
-        .unwrap();
-    assert!(
-        upgrade.status.success(),
-        "upgrade failed: {}",
-        String::from_utf8_lossy(&upgrade.stderr)
-    );
-    let upgrade_err = String::from_utf8_lossy(&upgrade.stderr);
-    assert!(
-        upgrade_err.contains("[5/5]"),
-        "expected [5/5] stage on stderr:\n{upgrade_err}"
-    );
-    let legacy_manifest_b =
-        fs::read_to_string(ext_dir_b.join("legacy-tools").join("extension.toml")).unwrap();
-    assert!(legacy_manifest_b.contains("entry = \"main.lua\""));
-    assert!(ext_dir_b.join("legacy-tools").join("main.lua").is_file());
 }

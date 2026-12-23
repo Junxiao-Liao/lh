@@ -1,0 +1,91 @@
+use std::process::Stdio;
+
+use futures_util::future::join_all;
+use lh_e2e::acp_client::AcpClient;
+use lh_e2e::fixtures::{TestFixture, apply_isolated_env_tokio};
+use lh_e2e::mock_llm::MockLlmServer;
+use serde_json::json;
+
+use super::{config_options_json, find_config_option, select_values};
+
+#[tokio::test]
+async fn acp_parallel_startup_creates_distinct_sessions_without_internal_errors() {
+    let fixture = TestFixture::new("parallel-startup");
+    fixture.suppress_official_extensions();
+    let server = MockLlmServer::start(Vec::new(), "ALLOW");
+    fixture.install_mock_provider(&server.base_url());
+    fixture.configure_model("mock/m1").await;
+
+    let mut warm = fixture.spawn_acp().await;
+    warm.initialize_v2().await;
+    let warm_created = warm
+        .call("session/new", json!({ "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .await;
+    assert!(warm_created.get("error").is_none());
+    let _ = warm.child.kill().await;
+    let _ = warm.child.wait().await;
+
+    let mut clients = join_all((0..8).map(|_| {
+        let root = fixture.root.clone();
+        let home = fixture.home.clone();
+        async move { AcpClient::spawn(&root, &home).await }
+    }))
+    .await;
+    for client in &mut clients {
+        assert!(client.initialize_v2().await.get("error").is_none());
+    }
+    let created = join_all(clients.iter_mut().map(|client| {
+        let root = fixture.root.clone();
+        async move {
+            client
+                .call("session/new", json!({ "cwd": root, "mcpServers": [] }), |_, _| json!({}))
+                .await
+        }
+    }))
+    .await;
+    let mut ids = std::collections::BTreeSet::new();
+    for response in &created {
+        assert!(response.get("error").is_none(), "parallel session/new: {response:?}");
+        let id = response["result"]["sessionId"].as_str().unwrap().to_owned();
+        assert!(ids.insert(id.clone()));
+        assert!(
+            fixture.sessions_dir().join(format!("{id}.db")).is_file(),
+            "session database missing for {id}"
+        );
+    }
+    assert_eq!(ids.len(), 8);
+    for client in &mut clients {
+        let _ = client.child.kill().await;
+        let _ = client.child.wait().await;
+    }
+}
+
+#[tokio::test]
+async fn acp_without_provider_credentials_omits_default_model_choice() {
+    let fixture = TestFixture::new("unconfigured-credentials");
+    fixture.suppress_official_extensions();
+    let mut cmd = tokio::process::Command::new(lh_e2e::lh_bin());
+    cmd.arg("acp")
+        .current_dir(&fixture.root)
+        .env("OPENROUTER_API_KEY", "   ")
+        .env("OPENAI_API_KEY", "\t")
+        .env_remove("ANTHROPIC_API_KEY")
+        .env_remove("GEMINI_API_KEY")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    apply_isolated_env_tokio(&mut cmd, &fixture.home);
+    let mut child = cmd.spawn().unwrap();
+    let stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut client = AcpClient::from_child(child, stdin, stdout);
+    client.initialize_v2().await;
+    let created = client
+        .call("session/new", json!({ "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .await;
+    assert!(created.get("error").is_none());
+    let options = config_options_json(&created);
+    assert!(find_config_option(&options, "model").is_none());
+    assert!(!options.iter().flat_map(select_values).any(|value| value == "default"));
+    let _ = client.child.kill().await;
+}

@@ -1,0 +1,96 @@
+use std::time::Duration;
+
+use lh_e2e::fixtures::TestFixture;
+use lh_e2e::pty::{compact_screen, text_position, wait_for, wait_for_screen};
+
+use super::{active_x, configured_fixture, open_config};
+
+#[test]
+fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present() {
+    let fixture = TestFixture::new("config-extensions-contract");
+    fixture.install_mock_provider("http://127.0.0.1:9");
+    fixture.configure_model_blocking("mock/m1");
+    fixture.configure_key("ext.ghost.flag", "true");
+    let mut pty = fixture.spawn_tui(120, 34);
+    let startup = wait_for_screen(
+        &mut pty,
+        |screen| screen.contains("Quick Start") || screen.contains("unknown key"),
+        "startup with an orphaned extension key",
+    );
+    assert!(startup.contains("Quick Start"));
+    assert!(active_x(&open_config(&mut pty)) < 24);
+    for _ in 0..4 {
+        pty.write("\x1b[B").unwrap();
+    }
+    let extensions = wait_for(&mut pty, "Add your own extension");
+    for needle in ["openai", "anthropic", "openrouter", "gemini", "web_fetch", "web_search", "user_agent", "default_limit"] {
+        assert!(extensions.contains(needle), "missing {needle}: {extensions:?}");
+    }
+    pty.write("\x1b[F").unwrap();
+    let diagnostics = wait_for(&mut pty, "Debug Log");
+    assert!(diagnostics.contains("Orphaned Extension Settings") && diagnostics.contains("ext.ghost.flag"));
+    assert!(!diagnostics.contains("Custom Keys"));
+}
+
+#[test]
+fn config_diagnostics_orphaned_extension_keys_appear_only_when_present() {
+    let fixture = configured_fixture("config-diagnostics-orphaned");
+    fixture.configure_key("ext.ghost.flag", "true");
+    let mut pty = fixture.spawn_tui(120, 35);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    pty.write("\x1b[F").unwrap();
+    wait_for_screen(&mut pty, |s| s.contains("Orphaned Extension Settings") && s.contains("ext.ghost.flag"), "orphaned key shown");
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(&mut pty, |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24), "diagnostics body");
+    pty.write("\x1b[F").unwrap();
+    assert!(wait_for(&mut pty, "not declared by any loaded extension").contains("ext.ghost.flag"));
+    pty.write("\x12").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        if fixture.project_config_value("ext.ghost.flag").is_none() {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "ctrl+r did not clear orphaned key");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let cleaned = wait_for_screen(&mut pty, |s| s.contains("Debug Log") && !s.contains("Orphaned Extension Settings"), "orphan section hidden");
+    assert!(cleaned.contains("Max bytes"));
+}
+
+#[test]
+fn config_extensions_single_page_with_inline_keys_and_callout() {
+    let fixture = configured_fixture("config-extensions-flattened");
+    let ext_src = fixture.write_extension(
+        "mock-conf-ext",
+        "name = \"mockconf\"\nversion = \"0.2.0\"\ndescription = \"Mock extension with config keys\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[[config]]\nname = \"flag\"\ntype = \"bool\"\ndefault = \"false\"\ndescription = \"A boolean flag\"\n\n[[config]]\nname = \"endpoint\"\ntype = \"string\"\ndefault = \"\"\ndescription = \"A string endpoint\"\n",
+        "local schema = { type = \"object\" }\nregister_tool(\"mock_only\", \"Mock only\", schema, function(args) return { scope = \"web\", exhaustive = false, results = {} } end, \"web_search\")\n",
+    );
+    fixture.install_extension(&ext_src, Some("mockconf"));
+    let mut pty = fixture.spawn_tui(120, 35);
+    wait_for(&mut pty, "Quick Start");
+    pty.write("/config\r").unwrap();
+    wait_for(&mut pty, "Model + effort cascade");
+    for _ in 0..4 {
+        pty.write("\t").unwrap();
+    }
+    let page = wait_for_screen(&mut pty, |s| s.contains("Providers") && s.contains("mockconf"), "extensions page");
+    assert!(page.contains("provider (mock)") && page.contains("flag") && page.contains("endpoint"));
+    pty.write("\x1b[C").unwrap();
+    wait_for_screen(&mut pty, |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24), "extensions body");
+    pty.write("\x1b[B").unwrap();
+    assert!(wait_for_screen(&mut pty, |s| compact_screen(s).contains("Provider:mock(chat-completions)"), "provider callout").contains("mockprov"));
+    pty.write("\r").unwrap();
+    let after_enter = wait_for_screen(&mut pty, |s| compact_screen(s).contains("Provider:mock(chat-completions)"), "same page");
+    assert!(after_enter.lines().next().unwrap_or_default().contains("Extensions"));
+    pty.write("\x1b[B\x1b[B\r").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        if fixture.project_config_value("ext.mockconf.flag").as_deref() == Some("true") {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "inline bool key did not toggle to true");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
