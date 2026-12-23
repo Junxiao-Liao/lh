@@ -25,7 +25,11 @@ pub fn run_sandbox_setup(image: Option<&str>, home: &Path) -> Result<String, Str
 
 #[cfg(feature = "bundled")]
 async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, String> {
-    use lh_core::{kvm_accessible, sandbox_cache_directory, setup_sandbox};
+    use lh_core::{
+        SandboxProgress, SandboxProgressStage, kvm_accessible, sandbox_cache_directory,
+        setup_sandbox,
+    };
+    use std::sync::Mutex;
     use tokio_util::sync::CancellationToken;
 
     let stderr_styled = cli_ui::colors_enabled(std::io::stderr().is_terminal());
@@ -42,15 +46,9 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Str
         );
     }
 
-    eprintln!(
-        "{}",
-        cli_ui::format_stage(
-            1,
-            2,
-            rust_i18n::t!("cli.sandbox_ensuring").as_ref(),
-            stderr_styled
-        )
-    );
+    let status = cli_ui::CliStatusBar::stderr();
+    let current_step = Mutex::new(1usize);
+    status.start_spinner(1, 3, rust_i18n::t!("cli.sandbox_ensuring").as_ref());
 
     let cancel = CancellationToken::new();
     let signal_cancel = cancel.clone();
@@ -60,21 +58,109 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Str
         }
     });
 
-    let report = setup_sandbox(&cache_dir, image, &cancel, &move |status| {
-        eprintln!("  {status}");
+    let report = setup_sandbox(&cache_dir, image, &cancel, &|progress: &SandboxProgress| {
+        let mut step = current_step
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match progress.stage {
+            SandboxProgressStage::CheckingRuntime
+            | SandboxProgressStage::DownloadingRuntime
+            | SandboxProgressStage::RetryingRuntime => {
+                *step = 1;
+                if let Some(downloaded) = progress.downloaded_bytes {
+                    status.set_bytes_with_label(
+                        1,
+                        3,
+                        &progress.message,
+                        downloaded,
+                        progress.total_bytes,
+                    );
+                } else {
+                    status.update_spinner(1, 3, &progress.message);
+                }
+            }
+            SandboxProgressStage::ResolvingImage
+            | SandboxProgressStage::DownloadingImage
+            | SandboxProgressStage::ExtractingLayer
+            | SandboxProgressStage::AssemblingImage
+            | SandboxProgressStage::BootingSandbox => {
+                if *step < 2 {
+                    status.finish_ok(
+                        1,
+                        3,
+                        rust_i18n::t!("cli.sandbox_stage_runtime_ready").as_ref(),
+                    );
+                    *step = 2;
+                }
+                if matches!(progress.stage, SandboxProgressStage::DownloadingImage)
+                    && let Some(downloaded) = progress.downloaded_bytes
+                {
+                    status.set_bytes_with_label(
+                        2,
+                        3,
+                        rust_i18n::t!("cli.sandbox_stage_pulling_image").as_ref(),
+                        downloaded,
+                        progress.total_bytes,
+                    );
+                } else {
+                    status.update_spinner(2, 3, &progress.message);
+                }
+            }
+            SandboxProgressStage::Ready => {
+                if *step < 2 {
+                    status.finish_ok(
+                        1,
+                        3,
+                        rust_i18n::t!("cli.sandbox_stage_runtime_ready").as_ref(),
+                    );
+                }
+                status.finish_ok(
+                    2,
+                    3,
+                    rust_i18n::t!("cli.sandbox_stage_image_ready").as_ref(),
+                );
+                *step = 3;
+            }
+        }
     })
     .await;
     signal_task.abort();
-    let report = report.map_err(|error| error.to_string())?;
+    let report = match report {
+        Ok(report) => report,
+        Err(error) => {
+            let step = *current_step
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            status.finish_err(
+                step,
+                3,
+                rust_i18n::t!("cli.sandbox_stage_failed").as_ref(),
+            );
+            return Err(error.to_string());
+        }
+    };
 
-    eprintln!(
-        "{}",
-        cli_ui::format_stage(
+    let step = *current_step
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if step < 2 {
+        status.finish_ok(
+            1,
+            3,
+            rust_i18n::t!("cli.sandbox_stage_runtime_ready").as_ref(),
+        );
+    }
+    if step < 3 {
+        status.finish_ok(
             2,
-            2,
-            rust_i18n::t!("cli.sandbox_stage_ready").as_ref(),
-            stderr_styled,
-        )
+            3,
+            rust_i18n::t!("cli.sandbox_stage_image_ready").as_ref(),
+        );
+    }
+    status.finish_ok(
+        3,
+        3,
+        rust_i18n::t!("cli.sandbox_stage_ready").as_ref(),
     );
 
     let runtime_status = if report.runtime_installed_now {

@@ -16,6 +16,8 @@
 "sandbox.progress_booting" = "booting sandbox microVM..."
 "sandbox.progress_downloading_runtime" = "downloading sandbox runtime..."
 "sandbox.progress_retrying_runtime" = "retrying sandbox runtime download (%{attempt}/%{total})..."
+"sandbox.progress_checking_runtime" = "checking sandbox runtime..."
+"sandbox.progress_checking_image" = "checking sandbox guest image..."
 "sandbox.runtime_install_failed" = "runtime installation failed"
 "sandbox.settings_compact" = "ws+%{paths}p net+%{hosts}h"
 "sandbox.settings_compact_open" = "ws+%{paths}p net:open"

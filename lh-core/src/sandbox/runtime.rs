@@ -10,7 +10,10 @@ use microsandbox::{
 use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
 
-use super::error::SandboxError;
+use super::{
+    error::SandboxError,
+    progress::{SandboxProgress, SandboxProgressStage},
+};
 
 static INIT: OnceCell<()> = OnceCell::const_new();
 
@@ -19,7 +22,7 @@ const RUNTIME_INSTALL_ATTEMPTS: usize = 3;
 pub async fn ensure_backend(
     cache_dir: &Path,
     cancel: &CancellationToken,
-    on_progress: &(dyn Fn(&str) + Send + Sync),
+    on_progress: &(dyn Fn(&SandboxProgress) + Send + Sync),
 ) -> Result<(), SandboxError> {
     if cancel.is_cancelled() {
         return Err(SandboxError::Interrupted);
@@ -55,7 +58,7 @@ pub(super) async fn runtime_already_installed(cache_dir: &Path) -> bool {
 async fn install_runtime_with_retries(
     config: &microsandbox::config::GlobalConfig,
     cancel: &CancellationToken,
-    on_progress: &(dyn Fn(&str) + Send + Sync),
+    on_progress: &(dyn Fn(&SandboxProgress) + Send + Sync),
 ) -> Result<(), SandboxError> {
     if is_runtime_installed(config) {
         return Ok(());
@@ -65,16 +68,20 @@ async fn install_runtime_with_retries(
             return Err(SandboxError::Interrupted);
         }
         if attempt == 1 {
-            on_progress(t!(crate::sandbox::strings::PROGRESS_DOWNLOADING_RUNTIME).as_ref());
+            on_progress(&SandboxProgress::status(
+                SandboxProgressStage::DownloadingRuntime,
+                t!(crate::sandbox::strings::PROGRESS_DOWNLOADING_RUNTIME).to_string(),
+            ));
         } else {
-            on_progress(
+            on_progress(&SandboxProgress::status(
+                SandboxProgressStage::RetryingRuntime,
                 t!(
                     crate::sandbox::strings::PROGRESS_RETRYING_RUNTIME,
                     attempt = attempt.to_string(),
                     total = RUNTIME_INSTALL_ATTEMPTS.to_string()
                 )
-                .as_ref(),
-            );
+                .to_string(),
+            ));
         }
         let result = tokio::select! {
             biased;

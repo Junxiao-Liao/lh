@@ -20,5 +20,6 @@ pub use access_grants::AccessGrants;
 pub use error::SandboxError;
 pub use guest_exec::GuestBashExecutor;
 pub use prepare::{SandboxSetupReport, kvm_accessible, setup_sandbox};
+pub use progress::{SandboxProgress, SandboxProgressStage};
 pub use session_sandbox::SessionSandbox;
 pub use settings::AccessRange;

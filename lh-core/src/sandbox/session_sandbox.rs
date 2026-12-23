@@ -21,7 +21,7 @@ use super::{
     error::SandboxError,
     guest_boot,
     mount_plan::GuestIdentity,
-    progress::ProgressTracker,
+    progress::{ProgressTracker, SandboxProgress, TEXT_PROGRESS_INTERVAL},
     settings::{AccessRange, GuestConfig, SandboxSettings, guest_config},
 };
 
@@ -414,14 +414,20 @@ async fn start_guest(
     cancel: &CancellationToken,
     on_progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<(Sandbox, SandboxInstanceLock), SandboxError> {
-    super::runtime::ensure_backend(cache_dir, cancel, on_progress).await?;
+    super::runtime::ensure_backend(cache_dir, cancel, &|progress| {
+        on_progress(&progress.message);
+    })
+    .await?;
     let name = sandbox_name(session_id);
     let instance_lock = SandboxInstanceLock::try_acquire(cache_dir, &name).ok_or_else(|| {
         SandboxError::BootFailed {
             detail: format!("sandbox lock busy for {name}"),
         }
     })?;
-    let sandbox = build_sandbox(&name, config, cancel, on_progress).await?;
+    let sandbox = build_sandbox(&name, config, cancel, &|progress| {
+        on_progress(&progress.message);
+    })
+    .await?;
     if let Err(error) = guest_boot::seed(&sandbox, &config.mounts.identity, settings, cancel).await
     {
         let _ = sandbox.destroy().await;
@@ -448,7 +454,7 @@ async fn build_sandbox(
     name: &str,
     config: &GuestConfig,
     cancel: &CancellationToken,
-    on_progress: &(dyn Fn(&str) + Send + Sync),
+    on_progress: &(dyn Fn(&SandboxProgress) + Send + Sync),
 ) -> Result<Sandbox, SandboxError> {
     let mut builder = Sandbox::builder(name)
         .image(config.image.as_str())
@@ -500,13 +506,14 @@ async fn build_sandbox(
     builder = builder
         .network(|network| network.policy(policy))
         .intercept_tls();
-    create_with_cancellation(builder, cancel, on_progress).await
+    create_with_cancellation(builder, cancel, TEXT_PROGRESS_INTERVAL, on_progress).await
 }
 
 pub(super) async fn create_with_cancellation(
     builder: microsandbox::sandbox::SandboxBuilder,
     cancel: &CancellationToken,
-    on_progress: &(dyn Fn(&str) + Send + Sync),
+    min_interval: Duration,
+    on_progress: &(dyn Fn(&SandboxProgress) + Send + Sync),
 ) -> Result<Sandbox, SandboxError> {
     if cancel.is_cancelled() {
         return Err(SandboxError::Interrupted);
@@ -537,8 +544,8 @@ pub(super) async fn create_with_cancellation(
             event = progress.recv(), if progress_open => {
                 match event {
                     Some(event) => {
-                        if let Some(message) = tracker.format_event(event) {
-                            on_progress(&message);
+                        if let Some(update) = tracker.track_event(event, min_interval) {
+                            on_progress(&update);
                         }
                     }
                     None => progress_open = false,
