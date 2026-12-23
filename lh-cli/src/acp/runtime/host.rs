@@ -411,6 +411,18 @@ async fn open_workspace_context(root: PathBuf) -> Result<WorkspaceContext> {
     })
     .await
     .map_err(|error| Error::internal_error().data(error.to_string()))?;
+    let gc_root = root.clone();
+    let gc_home = home.clone();
+    let gc_policy = lh_core::api::storage::resolve_storage_policy(runtime.configuration().configuration());
+    tokio::spawn(async move {
+        let _ = lh_core::api::storage::maybe_run_throttled_gc(
+            &gc_root,
+            &gc_home,
+            gc_policy,
+            now_ms(),
+        )
+        .await;
+    });
     Ok(WorkspaceContext {
         root,
         home,

@@ -56,6 +56,8 @@ struct WorkspaceMetadata {
     canonical_root: String,
     created_at_ms: i64,
     last_opened_ms: i64,
+    #[serde(default)]
+    last_gc_ms: Option<i64>,
 }
 
 impl UserStateRoots {
@@ -317,6 +319,37 @@ pub(crate) fn ensure_project_metadata(project: &ProjectStatePaths, workspace_roo
             canonical_root,
             created_at_ms: now,
             last_opened_ms: now,
+            last_gc_ms: None,
+        },
+    };
+    if let Ok(bytes) = serde_json::to_vec_pretty(&metadata) {
+        let _ = write_atomic(&path, &bytes);
+    }
+}
+
+pub(crate) fn read_last_gc_ms_at(project_root: &Path) -> Option<i64> {
+    let path = project_root.join(WORKSPACE_METADATA_FILE);
+    fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<WorkspaceMetadata>(&text).ok())
+        .and_then(|metadata| metadata.last_gc_ms)
+}
+
+pub(crate) fn record_last_gc_ms_at(project_root: &Path, now_ms: i64) {
+    let path = project_root.join(WORKSPACE_METADATA_FILE);
+    let existing = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<WorkspaceMetadata>(&text).ok());
+    let metadata = match existing {
+        Some(mut existing) => {
+            existing.last_gc_ms = Some(now_ms);
+            existing
+        }
+        None => WorkspaceMetadata {
+            canonical_root: String::new(),
+            created_at_ms: now_ms,
+            last_opened_ms: now_ms,
+            last_gc_ms: Some(now_ms),
         },
     };
     if let Ok(bytes) = serde_json::to_vec_pretty(&metadata) {

@@ -296,6 +296,18 @@ pub async fn initialize(
         .map(|entry| entry.name().to_owned())
         .collect();
     let configuration = runtime.configuration().configuration();
+    let gc_root = workspace_root.clone();
+    let gc_home = home.clone();
+    let gc_policy = lh_core::api::storage::resolve_storage_policy(configuration);
+    tokio::spawn(async move {
+        let _ = lh_core::api::storage::maybe_run_throttled_gc(
+            &gc_root,
+            &gc_home,
+            gc_policy,
+            now_ms(),
+        )
+        .await;
+    });
     let loaded_extensions = summarize_extensions(runtime.extensions());
     let default_model =
         ModelKey::resolve(configuration).map(|reference| reference.as_str().to_owned());

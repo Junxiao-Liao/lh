@@ -8,6 +8,7 @@ Usage:
   lh exec [options] [<prompt>]                     Run one prompt headlessly without the TUI
   lh acp [--login [<provider>]]                    Run the Agent Client Protocol server over stdio (or terminal login)
   lh sandbox setup [--image <ref>]                 Install the microVM sandbox runtime and cache the guest image (bundled)
+  lh storage <status|prune> [options]              Inspect disk usage or prune expired sessions, spools, and caches
   lh update [--version <tag>] [--check]            Update lh to the latest (or specified) release for this variant
   lh uninstall [-y|--yes] [--remove-data]          Remove the lh binary (prompts whether to also remove user-space files)
   lh install <source|official[:name]> [-l|--local] Install an extension from official pack, git, or a local directory
@@ -274,3 +275,42 @@ Options:
 "update.uninstall_stage_data_absent" = "Data, config, and state directories not present"
 "update.uninstall_stage_finalize_done" = "Uninstall complete"
 "update.uninstall_item_progress" = "(%{current} / %{total} files, %{size})"
+"cli.storage_usage" = """
+lh storage - inspect disk usage and prune expired lh state
+
+Usage:
+  lh storage status [--all-projects]
+  lh storage prune [--caches] [--all-projects] [--dry-run]
+
+Options:
+  -h, --help  Show this help message
+
+Run `lh storage <subcommand> --help` for details."""
+"cli.storage_status_usage" = """
+lh storage status - show disk usage for project state and user caches
+
+Usage:
+  lh storage status [--all-projects]
+
+Options:
+  --all-projects  Inspect all tracked projects instead of only the current workspace
+  -h, --help      Show this help message"""
+"cli.storage_prune_usage" = """
+lh storage prune - reclaim disk space from expired sessions, spools, research runs, staging dirs, and caches
+
+Usage:
+  lh storage prune [--caches] [--all-projects] [--dry-run]
+
+Options:
+  --caches        Also remove cached sandbox runtimes and MCP tool catalogs
+  --all-projects  Prune all tracked projects instead of only the current workspace
+  --dry-run       Report what would be reclaimed without deleting any files
+  -h, --help      Show this help message"""
+"cli.storage.status_header" = "lh storage usage: %{total}"
+"cli.storage.status_dirs" = "data: %{data_dir}\ncache: %{cache_dir}"
+"cli.storage.status_caches" = "caches: sandbox %{sandbox}, mcp-catalog %{mcp_catalog}, staging %{staging}, exports %{exports}"
+"cli.storage.status_no_projects" = "projects: none"
+"cli.storage.status_project" = "project %{key}: %{total} (sessions %{sessions}: db %{session_db}, spools %{spools}, debug logs %{logs}; deep_research %{runs}: %{research}; last_gc_ms: %{last_gc})"
+"cli.storage.status_never" = "never"
+"cli.storage.prune_done" = "pruned %{projects} project(s): %{sessions} sessions, %{children} child sessions, %{spools} spool files, %{runs} deep research runs, staging %{staging}, caches %{caches}; reclaimed %{reclaimed}"
+"cli.storage.prune_dry_run" = "dry run across %{projects} project(s): would remove %{sessions} sessions, %{children} child sessions, %{spools} spool files, %{runs} deep research runs, staging %{staging}, caches %{caches}; would reclaim %{reclaimed}"

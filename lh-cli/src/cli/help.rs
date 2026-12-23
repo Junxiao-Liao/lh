@@ -34,6 +34,9 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::Acp => crate::strings::ACP_USAGE,
         HelpTopic::Sandbox => crate::strings::SANDBOX_USAGE,
         HelpTopic::SandboxSetup => crate::strings::SANDBOX_SETUP_USAGE,
+        HelpTopic::Storage => crate::strings::STORAGE_USAGE,
+        HelpTopic::StorageStatus => crate::strings::STORAGE_STATUS_USAGE,
+        HelpTopic::StoragePrune => crate::strings::STORAGE_PRUNE_USAGE,
         HelpTopic::Update => crate::update::strings::UPDATE_USAGE,
         HelpTopic::Uninstall => crate::update::strings::UNINSTALL_USAGE,
     };
@@ -59,6 +62,16 @@ pub fn error_help_topic(args: &[String]) -> HelpTopic {
                     };
                 }
                 return HelpTopic::Sandbox;
+            }
+            "storage" => {
+                if let Some(pos) = args.iter().position(|item| item == "storage") {
+                    return match args.get(pos + 1).map(String::as_str) {
+                        Some("status") => HelpTopic::StorageStatus,
+                        Some("prune") => HelpTopic::StoragePrune,
+                        _ => HelpTopic::Storage,
+                    };
+                }
+                return HelpTopic::Storage;
             }
             "update" => return HelpTopic::Update,
             "uninstall" => return HelpTopic::Uninstall,

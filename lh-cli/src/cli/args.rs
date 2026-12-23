@@ -8,6 +8,7 @@ use super::{
     acp_args::AcpArgs,
     exec_args::ExecArgs,
     ext_args::{ExtArgs, ScopedTargetArgs},
+    storage_args::StorageArgs,
     types::{CliCommand, CliParseError, HelpTopic, ResumeTarget},
 };
 use crate::update::{UninstallOptions, UpdateOptions};
@@ -32,6 +33,7 @@ pub(super) enum RootSubcommand {
     Exec(ExecArgs),
     Acp(AcpArgs),
     Sandbox(SandboxArgs),
+    Storage(StorageArgs),
     Update(UpdateArgs),
     Uninstall(UninstallArgs),
     Install(ScopedTargetArgs),
@@ -159,6 +161,10 @@ impl Cli {
                 reject_tui_flags()?;
                 args.into_command()
             }
+            RootSubcommand::Storage(args) => {
+                reject_tui_flags()?;
+                args.into_command()
+            }
             RootSubcommand::Update(args) => {
                 reject_tui_flags()?;
                 Ok(CliCommand::Update(UpdateOptions {
@@ -231,6 +237,7 @@ fn parse_help_topics(topics: &[String]) -> Result<CliCommand, CliParseError> {
             Some("setup") => HelpTopic::SandboxSetup,
             Some(other) => return Err(CliParseError::UnknownSubcommand(other.to_owned())),
         },
+        "storage" => super::storage_args::parse_storage_help_topic(topics.get(1).map(String::as_str))?,
         "ext" => super::ext_args::parse_ext_help_topic(topics.get(1).map(String::as_str))?,
         other => return Err(CliParseError::UnknownSubcommand(other.to_owned())),
     };

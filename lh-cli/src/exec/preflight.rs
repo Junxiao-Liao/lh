@@ -68,6 +68,18 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
     .map_err(|error| ExecFailure::invalid(error.to_string()))?;
 
     let configuration = runtime.shared_configuration().get();
+    let gc_root = workspace_root.clone();
+    let gc_home = home.clone();
+    let gc_policy = lh_core::api::storage::resolve_storage_policy(&configuration);
+    tokio::spawn(async move {
+        let _ = lh_core::api::storage::maybe_run_throttled_gc(
+            &gc_root,
+            &gc_home,
+            gc_policy,
+            now_ms(),
+        )
+        .await;
+    });
     let model = options
         .model
         .clone()

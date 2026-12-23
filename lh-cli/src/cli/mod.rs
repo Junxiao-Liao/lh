@@ -4,6 +4,7 @@ mod exec_args;
 mod ext_args;
 mod help;
 mod parse;
+mod storage_args;
 mod types;
 
 pub use help::{error_help_topic, format_help};

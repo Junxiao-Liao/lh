@@ -18,6 +18,7 @@ use super::{DatabaseError, strings::OPERATION_OPEN};
 
 pub(crate) const SQLITE_JOURNAL_SIZE_LIMIT_BYTES: i64 = 8 * 1024 * 1024;
 pub(crate) const SQLITE_WAL_AUTOCHECKPOINT_PAGES: i64 = 1000;
+pub(crate) const SQLITE_INCREMENTAL_VACUUM_PAGES: i64 = 200;
 
 #[derive(Debug)]
 struct PragmaTurso {
@@ -278,8 +279,29 @@ fn initialization_lock(path: &Path) -> Result<InitLockGuard, DatabaseError> {
     })
 }
 
+pub(crate) async fn connect_existing_raw(path: &Path) -> Option<toasty::Db> {
+    if !path.is_file() {
+        return None;
+    }
+    toasty::Db::builder()
+        .models(toasty::ModelSet::new())
+        .build(PragmaTurso::file(
+            path,
+            None,
+            crate::store::lease::DriverDropSignal::new(),
+        ))
+        .await
+        .ok()
+}
+
 pub(crate) async fn checkpoint_wal_truncate(db: &mut toasty::Db) {
     let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .exec(db)
+        .await;
+}
+
+pub(crate) async fn incremental_vacuum(db: &mut toasty::Db, pages: i64) {
+    let _ = toasty::sql::query(&format!("PRAGMA incremental_vacuum({pages})"))
         .exec(db)
         .await;
 }

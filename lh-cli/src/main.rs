@@ -5,7 +5,7 @@ use lh_cli::{
     cli::{CliCommand, HelpTopic, ResumeTarget, error_help_topic, format_help, parse_args},
     exec,
     ext::{run_cli_command, try_run_sync_cli_command},
-    login, paths, sandbox_setup, startup, terminal, update,
+    login, paths, sandbox_setup, startup, storage_cmd, terminal, update,
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
 use tokio::sync::mpsc;
@@ -67,6 +67,33 @@ fn main() {
                 }
             }
         }
+        CliCommand::StorageStatus { all_projects } => {
+            let cwd = match std::env::current_dir() {
+                Ok(dir) => dir,
+                Err(error) => {
+                    eprintln!("lh: {error}");
+                    std::process::exit(1);
+                }
+            };
+            let home = paths::home();
+            match storage_cmd::run_storage_status(&cwd, &home, all_projects) {
+                Ok(output) => println!("{output}"),
+                Err(error) => {
+                    eprintln!("lh: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        CliCommand::StoragePrune {
+            caches,
+            all_projects,
+            dry_run,
+        } => {
+            if let Err(error) = run_storage_prune(caches, all_projects, dry_run) {
+                eprintln!("lh: {error}");
+                std::process::exit(1);
+            }
+        }
         CliCommand::Install { .. }
         | CliCommand::List
         | CliCommand::Remove { .. }
@@ -109,6 +136,26 @@ fn main() {
             }
         }
     }
+}
+
+fn run_storage_prune(caches: bool, all_projects: bool, dry_run: bool) -> Result<(), String> {
+    let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
+    let home = paths::home();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?;
+    let output = runtime.block_on(storage_cmd::run_storage_prune(
+        &cwd,
+        &home,
+        storage_cmd::StoragePruneRequest {
+            caches,
+            all_projects,
+            dry_run,
+        },
+    ))?;
+    println!("{output}");
+    Ok(())
 }
 
 fn run_ext(command: CliCommand) -> Result<(), String> {

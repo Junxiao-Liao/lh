@@ -35,6 +35,9 @@ pub enum HelpTopic {
     Acp,
     Sandbox,
     SandboxSetup,
+    Storage,
+    StorageStatus,
+    StoragePrune,
     Update,
     Uninstall,
 }
@@ -65,6 +68,14 @@ pub enum CliCommand {
     Acp,
     SandboxSetup {
         image: Option<String>,
+    },
+    StorageStatus {
+        all_projects: bool,
+    },
+    StoragePrune {
+        caches: bool,
+        all_projects: bool,
+        dry_run: bool,
     },
     Install {
         source: String,
