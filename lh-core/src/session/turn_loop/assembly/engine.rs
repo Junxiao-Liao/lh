@@ -24,7 +24,7 @@ use crate::{
     },
 };
 
-use super::{
+use crate::session::turn_loop::{
     context::LiveContexts,
     execution_backend::{SandboxHandle, build_child_assembly, build_execution_backend},
     interrupt::InterruptSignal,
@@ -70,50 +70,50 @@ pub(crate) struct ChildContext {
 }
 
 pub struct SessionEngine {
-    pub(super) session: Session,
-    pub(super) database: SessionDatabase,
-    pub(super) entry_tree: EntryTree,
-    pub(super) input_admission: InputAdmission,
-    pub(super) live_contexts: LiveContexts,
-    pub(super) output_recorder: OutputRecorder,
-    pub(super) output_files: OutputFiles,
-    pub(super) usage: RequestUsages,
-    pub(super) catalog: CatalogStore,
-    pub(super) plan: SessionPlan,
-    pub(super) plan_writer: Arc<dyn PlanWriter>,
-    pub(super) memory: ProjectMemory,
-    pub(super) ownership: Arc<SessionOwnership>,
-    pub(super) provider: Arc<SwappableProvider>,
-    pub(super) model: Arc<RwLock<String>>,
-    pub(super) thinking: AtomicU64,
-    pub(super) tools: ToolRegistry,
-    pub(super) deep_research_tools: Arc<ToolRegistry>,
-    pub(super) tasks: Arc<TaskRegistry>,
-    pub(super) approval: Arc<ApprovalGate>,
-    pub(super) events: Arc<dyn EventSink>,
-    pub(super) interrupt_signal: Arc<InterruptSignal>,
-    pub(super) turn_active: Arc<AtomicBool>,
-    pub(super) pending_compaction: Arc<Mutex<Option<Option<String>>>>,
-    pub(super) pending_subtask: Arc<Mutex<Option<super::subtask::SubtaskRequest>>>,
-    pub(super) provider_factory: Option<ProviderFactory>,
-    pub(super) extensions: Arc<LoadedExtensions>,
-    pub(super) owns_extensions: bool,
-    pub(super) configuration: SharedConfiguration,
-    pub(super) children: Option<Arc<ChildRegistry>>,
-    pub(super) child_prompt: Option<String>,
-    pub(super) parent_usage: Option<RequestUsages>,
-    pub(super) workspace_root: PathBuf,
-    pub(super) current_dir: Option<PathBuf>,
-    pub(super) extension_home: Option<PathBuf>,
-    pub(super) session_id: String,
-    pub(super) debug_log: Arc<SessionDebugLog>,
-    pub(super) session_started: AtomicBool,
-    pub(super) context_cache: SessionContextCache,
-    pub(super) extra_system_sections: Vec<String>,
-    pub(super) sandbox: SandboxHandle,
-    pub(super) mcp_manager: Option<Arc<crate::mcp::McpClientManager>>,
-    pub(super) mcp_active: bool,
-    pub(super) mcp_trust: Arc<dyn TrustDecider>,
+    pub(in crate::session::turn_loop) session: Session,
+    pub(in crate::session::turn_loop) database: SessionDatabase,
+    pub(in crate::session::turn_loop) entry_tree: EntryTree,
+    pub(in crate::session::turn_loop) input_admission: InputAdmission,
+    pub(in crate::session::turn_loop) live_contexts: LiveContexts,
+    pub(in crate::session::turn_loop) output_recorder: OutputRecorder,
+    pub(in crate::session::turn_loop) output_files: OutputFiles,
+    pub(in crate::session::turn_loop) usage: RequestUsages,
+    pub(in crate::session::turn_loop) catalog: CatalogStore,
+    pub(in crate::session::turn_loop) plan: SessionPlan,
+    pub(in crate::session::turn_loop) plan_writer: Arc<dyn PlanWriter>,
+    pub(in crate::session::turn_loop) memory: ProjectMemory,
+    pub(in crate::session::turn_loop) ownership: Arc<SessionOwnership>,
+    pub(in crate::session::turn_loop) provider: Arc<SwappableProvider>,
+    pub(in crate::session::turn_loop) model: Arc<RwLock<String>>,
+    pub(in crate::session::turn_loop) thinking: AtomicU64,
+    pub(in crate::session::turn_loop) tools: ToolRegistry,
+    pub(in crate::session::turn_loop) deep_research_tools: Arc<ToolRegistry>,
+    pub(in crate::session::turn_loop) tasks: Arc<TaskRegistry>,
+    pub(in crate::session::turn_loop) approval: Arc<ApprovalGate>,
+    pub(in crate::session::turn_loop) events: Arc<dyn EventSink>,
+    pub(in crate::session::turn_loop) interrupt_signal: Arc<InterruptSignal>,
+    pub(in crate::session::turn_loop) turn_active: Arc<AtomicBool>,
+    pub(in crate::session::turn_loop) pending_compaction: Arc<Mutex<Option<Option<String>>>>,
+    pub(in crate::session::turn_loop) pending_subtask: Arc<Mutex<Option<crate::session::turn_loop::subtask::SubtaskRequest>>>,
+    pub(in crate::session::turn_loop) provider_factory: Option<ProviderFactory>,
+    pub(in crate::session::turn_loop) extensions: Arc<LoadedExtensions>,
+    pub(in crate::session::turn_loop) owns_extensions: bool,
+    pub(in crate::session::turn_loop) configuration: SharedConfiguration,
+    pub(in crate::session::turn_loop) children: Option<Arc<ChildRegistry>>,
+    pub(in crate::session::turn_loop) child_prompt: Option<String>,
+    pub(in crate::session::turn_loop) parent_usage: Option<RequestUsages>,
+    pub(in crate::session::turn_loop) workspace_root: PathBuf,
+    pub(in crate::session::turn_loop) current_dir: Option<PathBuf>,
+    pub(in crate::session::turn_loop) extension_home: Option<PathBuf>,
+    pub(in crate::session::turn_loop) session_id: String,
+    pub(in crate::session::turn_loop) debug_log: Arc<SessionDebugLog>,
+    pub(in crate::session::turn_loop) session_started: AtomicBool,
+    pub(in crate::session::turn_loop) context_cache: SessionContextCache,
+    pub(in crate::session::turn_loop) extra_system_sections: Vec<String>,
+    pub(in crate::session::turn_loop) sandbox: SandboxHandle,
+    pub(in crate::session::turn_loop) mcp_manager: Option<Arc<crate::mcp::McpClientManager>>,
+    pub(in crate::session::turn_loop) mcp_active: bool,
+    pub(in crate::session::turn_loop) mcp_trust: Arc<dyn TrustDecider>,
 }
 
 impl SessionEngine {
@@ -128,7 +128,7 @@ impl SessionEngine {
             && self.mcp_active
             && let Some(manager) = manager
         {
-            super::tool_wiring::register_mcp_tools(
+            crate::session::turn_loop::tool_wiring::register_mcp_tools(
                 &mut self.tools,
                 manager,
                 &self.configuration,
@@ -139,11 +139,11 @@ impl SessionEngine {
         }
     }
 
-    pub(super) fn thinking_value(&self) -> f64 {
+    pub(in crate::session::turn_loop) fn thinking_value(&self) -> f64 {
         f64::from_bits(self.thinking.load(Ordering::Relaxed))
     }
 
-    pub(super) fn set_thinking_value(&self, value: f64) {
+    pub(in crate::session::turn_loop) fn set_thinking_value(&self, value: f64) {
         self.thinking.store(value.to_bits(), Ordering::Relaxed);
     }
 

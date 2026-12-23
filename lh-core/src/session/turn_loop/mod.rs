@@ -1,29 +1,27 @@
-mod compaction_pass;
-mod compaction_plan;
+mod assembly;
+mod compaction;
 mod completed_turn;
 mod context;
-mod delegation;
-mod engine;
 mod error;
-mod execution_backend;
-mod hooks;
+mod orchestration;
 mod interrupt;
-mod plan_updates;
-mod recovery;
-mod request_assembly;
 mod runner;
-#[cfg(feature = "sandbox")]
-mod sandbox_grants;
-mod side_request;
+mod runner_reconcile;
+mod step;
 mod strings;
 mod submit;
-mod subtask;
-mod tool_wiring;
-mod turn_step;
+
+pub(in crate::session::turn_loop) use assembly::{
+    engine, execution_backend, plan_updates, request_assembly, tool_wiring,
+};
+#[cfg(feature = "sandbox")]
+pub(in crate::session::turn_loop) use assembly::sandbox_grants;
+pub(in crate::session::turn_loop) use compaction::{compaction_pass, compaction_plan, recovery};
+pub(in crate::session::turn_loop) use orchestration::{delegation, hooks, side_request, subtask};
+pub(in crate::session::turn_loop) use step as turn_step;
 
 pub use compaction_pass::CompactionOutcome;
 pub use completed_turn::CompletedTurn;
-
 pub use delegation::DynamicWorkflowRequest;
 pub use engine::{ExtensionRequest, SessionCapabilities};
 pub use error::TurnLoopError;

@@ -15,14 +15,14 @@ use crate::{
     store::TimestampMs,
 };
 
-use super::{
+use crate::session::turn_loop::{
     engine::SessionEngine,
     error::TurnLoopError,
     subtask::{self, SubtaskOutcome, SubtaskRequest},
     tool_wiring::SessionDeepResearchUsageRecorder,
 };
 
-pub(super) async fn request_subtask(
+pub(in crate::session::turn_loop) async fn request_subtask(
     engine: &SessionEngine,
     request: SubtaskRequest,
     now: TimestampMs,
@@ -43,7 +43,7 @@ pub struct DynamicWorkflowRequest {
     pub resume: Option<DynamicWorkflowRunId>,
 }
 
-pub(super) async fn run_dynamic_workflow(
+pub(in crate::session::turn_loop) async fn run_dynamic_workflow(
     engine: &SessionEngine,
     request: DynamicWorkflowRequest,
     now: TimestampMs,
@@ -112,7 +112,7 @@ pub(super) async fn run_dynamic_workflow(
     .map_err(TurnLoopError::DynamicWorkflows)
 }
 
-pub(super) async fn run_deep_research(
+pub(in crate::session::turn_loop) async fn run_deep_research(
     engine: &SessionEngine,
     mut launch: DeepResearchLaunch,
     now: TimestampMs,
@@ -181,11 +181,11 @@ pub(super) async fn run_deep_research(
     .map_err(TurnLoopError::DeepResearch)
 }
 
-pub(super) async fn list_deep_research_runs(engine: &SessionEngine) -> Vec<DeepResearchListing> {
+pub(in crate::session::turn_loop) async fn list_deep_research_runs(engine: &SessionEngine) -> Vec<DeepResearchListing> {
     crate::deep_research::list_deep_research_runs(&engine.workspace_root).await
 }
 
-pub(super) async fn read_deep_research_passage(
+pub(in crate::session::turn_loop) async fn read_deep_research_passage(
     engine: &SessionEngine,
     run_id: &DeepResearchRunId,
     passage_id: &PassageId,

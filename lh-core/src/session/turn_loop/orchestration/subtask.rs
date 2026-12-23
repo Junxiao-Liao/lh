@@ -10,7 +10,7 @@ use crate::{
 };
 use rust_i18n::t;
 
-use super::{engine::SessionEngine, error::TurnLoopError};
+use crate::session::turn_loop::{engine::SessionEngine, error::TurnLoopError};
 
 pub struct SubtaskRequest {
     pub agent: String,
@@ -26,7 +26,7 @@ pub enum SubtaskOutcome {
     Refused(String),
 }
 
-pub(super) async fn run(
+pub(in crate::session::turn_loop) async fn run(
     engine: &SessionEngine,
     request: &SubtaskRequest,
     now: TimestampMs,
@@ -148,7 +148,7 @@ pub(super) async fn run(
     }
 }
 
-pub(super) async fn run_pending(
+pub(in crate::session::turn_loop) async fn run_pending(
     engine: &SessionEngine,
     now: TimestampMs,
 ) -> Result<(), TurnLoopError> {
@@ -190,7 +190,7 @@ async fn record(
     Ok(entry.ordinal)
 }
 
-pub(super) fn park(engine: &SessionEngine, request: SubtaskRequest) {
+pub(in crate::session::turn_loop) fn park(engine: &SessionEngine, request: SubtaskRequest) {
     *engine
         .pending_subtask
         .lock()

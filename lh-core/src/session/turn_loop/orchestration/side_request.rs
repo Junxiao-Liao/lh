@@ -12,7 +12,7 @@ use crate::{
     store::TimestampMs,
 };
 
-use super::{
+use crate::session::turn_loop::{
     engine::SessionEngine,
     error::TurnLoopError,
     request_assembly::{assemble_request, assemble_request_from_entries},
@@ -164,9 +164,9 @@ pub async fn run(
             },
         );
     }
-    super::turn_step::record_usage_best_effort(
+    crate::session::turn_loop::turn_step::record_usage_best_effort(
         engine,
-        super::turn_step::UsageRecordInput {
+        crate::session::turn_loop::turn_step::UsageRecordInput {
             usage_store: &engine.usage,
             kind: RequestKind::Side,
             model: &model,

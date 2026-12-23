@@ -25,9 +25,9 @@ use crate::{
     },
 };
 
-use super::engine::ChildContext;
+use crate::session::turn_loop::engine::ChildContext;
 
-pub(super) struct PrimaryToolsRequest<'a> {
+pub(in crate::session::turn_loop) struct PrimaryToolsRequest<'a> {
     pub workspace_root: &'a Path,
     pub current_dir: Option<&'a PathBuf>,
     pub extension_home: Option<&'a PathBuf>,
@@ -38,7 +38,7 @@ pub(super) struct PrimaryToolsRequest<'a> {
     pub events: &'a Arc<dyn EventSink>,
 }
 
-pub(super) fn register_primary_tools(tools: &mut ToolRegistry, request: PrimaryToolsRequest<'_>) {
+pub(in crate::session::turn_loop) fn register_primary_tools(tools: &mut ToolRegistry, request: PrimaryToolsRequest<'_>) {
     let PrimaryToolsRequest {
         workspace_root,
         current_dir,
@@ -76,7 +76,7 @@ pub(super) fn register_primary_tools(tools: &mut ToolRegistry, request: PrimaryT
     }
 }
 
-pub(super) struct WorkspaceToolsRequest<'a> {
+pub(in crate::session::turn_loop) struct WorkspaceToolsRequest<'a> {
     pub child: Option<&'a ChildContext>,
     pub workspace_root: &'a Path,
     pub session_id: &'a str,
@@ -92,7 +92,7 @@ pub(super) struct WorkspaceToolsRequest<'a> {
     pub debug_log: &'a Arc<SessionDebugLog>,
 }
 
-pub(super) fn register_workspace_tools(
+pub(in crate::session::turn_loop) fn register_workspace_tools(
     tools: &mut ToolRegistry,
     request: WorkspaceToolsRequest<'_>,
 ) {
@@ -162,7 +162,7 @@ pub(super) fn register_workspace_tools(
     }
 }
 
-pub(super) struct ExtensionToolsRequest<'a> {
+pub(in crate::session::turn_loop) struct ExtensionToolsRequest<'a> {
     pub extensions: &'a LoadedExtensions,
     pub workspace_root: &'a Path,
     pub session_id: &'a str,
@@ -172,7 +172,7 @@ pub(super) struct ExtensionToolsRequest<'a> {
     pub events: &'a Arc<dyn EventSink>,
 }
 
-pub(super) fn register_extension_tools(
+pub(in crate::session::turn_loop) fn register_extension_tools(
     tools: &mut ToolRegistry,
     request: ExtensionToolsRequest<'_>,
 ) {
@@ -218,7 +218,7 @@ pub(super) fn register_extension_tools(
     }
 }
 
-pub(super) fn register_mcp_tools(
+pub(in crate::session::turn_loop) fn register_mcp_tools(
     tools: &mut ToolRegistry,
     manager: Arc<crate::mcp::McpClientManager>,
     configuration: &SharedConfiguration,
@@ -245,7 +245,7 @@ pub(super) fn register_mcp_tools(
     )));
 }
 
-pub(super) struct DelegationToolsRequest<'a> {
+pub(in crate::session::turn_loop) struct DelegationToolsRequest<'a> {
     pub children: &'a Arc<ChildRegistry>,
     pub factory: &'a ProviderFactory,
     pub configuration: &'a SharedConfiguration,
@@ -254,7 +254,7 @@ pub(super) struct DelegationToolsRequest<'a> {
     pub events: &'a Arc<dyn EventSink>,
 }
 
-pub(super) fn register_delegation_tools(
+pub(in crate::session::turn_loop) fn register_delegation_tools(
     tools: &mut ToolRegistry,
     request: DelegationToolsRequest<'_>,
 ) {
@@ -285,7 +285,7 @@ pub(super) fn register_delegation_tools(
     ));
 }
 
-pub(super) struct DeepResearchToolRequest<'a> {
+pub(in crate::session::turn_loop) struct DeepResearchToolRequest<'a> {
     pub workspace_root: &'a Path,
     pub database: &'a SessionDatabase,
     pub provider: &'a Arc<dyn Provider>,
@@ -298,7 +298,7 @@ pub(super) struct DeepResearchToolRequest<'a> {
     pub usage_store: &'a RequestUsages,
 }
 
-pub(super) fn register_deep_research_tool(
+pub(in crate::session::turn_loop) fn register_deep_research_tool(
     tools: &mut ToolRegistry,
     request: DeepResearchToolRequest<'_>,
 ) {
@@ -332,12 +332,12 @@ pub(super) fn register_deep_research_tool(
     )));
 }
 
-pub(super) struct SessionDeepResearchUsageRecorder {
+pub(in crate::session::turn_loop) struct SessionDeepResearchUsageRecorder {
     usage: RequestUsages,
 }
 
 impl SessionDeepResearchUsageRecorder {
-    pub(super) fn new(usage: RequestUsages) -> Self {
+    pub(in crate::session::turn_loop) fn new(usage: RequestUsages) -> Self {
         Self { usage }
     }
 }

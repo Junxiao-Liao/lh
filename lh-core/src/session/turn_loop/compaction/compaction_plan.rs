@@ -6,13 +6,13 @@ use crate::{
     provider::Usage,
 };
 
-pub(super) struct PlannedCut {
+pub(in crate::session::turn_loop) struct PlannedCut {
     pub keep_index: usize,
     pub summarize_through: EntryOrdinal,
     pub previous_summary: Option<i64>,
 }
 
-pub(super) fn reported_tokens_from_entries(
+pub(in crate::session::turn_loop) fn reported_tokens_from_entries(
     entries: &[MessageEntry],
     last_turn: Option<(Usage, EntryOrdinal)>,
 ) -> Option<u64> {
@@ -30,7 +30,7 @@ pub(super) fn reported_tokens_from_entries(
     Some(reported_context_tokens(usage) + trailing)
 }
 
-pub(super) fn plan_cut(
+pub(in crate::session::turn_loop) fn plan_cut(
     entries: &[MessageEntry],
     tokens: u64,
     window: Option<u64>,

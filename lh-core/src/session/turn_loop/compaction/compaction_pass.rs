@@ -10,7 +10,7 @@ use crate::{
     store::TimestampMs,
 };
 
-use super::{
+use crate::session::turn_loop::{
     compaction_plan::{plan_cut, reported_tokens_from_entries},
     context::ContextReason,
     engine::SessionEngine,
@@ -170,9 +170,9 @@ pub async fn run_pass(
         }
         Err(error) => return Err(TurnLoopError::Compaction(error)),
     };
-    super::turn_step::record_usage_best_effort(
+    crate::session::turn_loop::turn_step::record_usage_best_effort(
         engine,
-        super::turn_step::UsageRecordInput {
+        crate::session::turn_loop::turn_step::UsageRecordInput {
             usage_store: &engine.usage,
             kind: RequestKind::Summary,
             model: &model,

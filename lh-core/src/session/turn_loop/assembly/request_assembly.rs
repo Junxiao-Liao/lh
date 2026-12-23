@@ -13,7 +13,7 @@ use crate::{
     skills,
 };
 
-use super::{compaction_pass, engine::SessionEngine, error::TurnLoopError};
+use crate::session::turn_loop::{compaction_pass, engine::SessionEngine, error::TurnLoopError};
 
 struct CachedBranch {
     start: EntryOrdinal,
@@ -29,16 +29,16 @@ struct CacheInner {
 }
 
 #[derive(Default)]
-pub(super) struct SessionContextCache {
+pub(in crate::session::turn_loop) struct SessionContextCache {
     inner: Mutex<CacheInner>,
 }
 
 impl SessionContextCache {
-    pub(super) fn new() -> Self {
+    pub(in crate::session::turn_loop) fn new() -> Self {
         Self::default()
     }
 
-    pub(super) fn push_entry(&self, entry: MessageEntry) {
+    pub(in crate::session::turn_loop) fn push_entry(&self, entry: MessageEntry) {
         let mut inner = self
             .inner
             .lock()
@@ -53,21 +53,21 @@ impl SessionContextCache {
         }
     }
 
-    pub(super) fn invalidate_branch(&self) {
+    pub(in crate::session::turn_loop) fn invalidate_branch(&self) {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .branch = None;
     }
 
-    pub(super) fn invalidate_memory(&self) {
+    pub(in crate::session::turn_loop) fn invalidate_memory(&self) {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .memory = None;
     }
 
-    pub(super) fn invalidate_prefix(&self) {
+    pub(in crate::session::turn_loop) fn invalidate_prefix(&self) {
         let mut inner = self
             .inner
             .lock()
@@ -131,7 +131,7 @@ impl SessionContextCache {
     }
 }
 
-pub(super) async fn chain_entries(
+pub(in crate::session::turn_loop) async fn chain_entries(
     engine: &SessionEngine,
     leaf: EntryOrdinal,
     start: EntryOrdinal,
@@ -150,7 +150,7 @@ pub(super) async fn chain_entries(
     Ok(entries)
 }
 
-pub(super) async fn chain_root(
+pub(in crate::session::turn_loop) async fn chain_root(
     entry_tree: &EntryTree,
     leaf: EntryOrdinal,
 ) -> Result<EntryOrdinal, TurnLoopError> {
@@ -204,7 +204,7 @@ async fn cached_mcp_section(engine: &SessionEngine) -> Option<String> {
     render_mcp_section(&servers, &tools)
 }
 
-pub(super) async fn assemble_request_from_entries(
+pub(in crate::session::turn_loop) async fn assemble_request_from_entries(
     engine: &SessionEngine,
     entries: &[MessageEntry],
     plan: &[PlanEntry],
@@ -240,7 +240,7 @@ pub(super) async fn assemble_request_from_entries(
     Ok(request)
 }
 
-pub(super) async fn assemble_request(
+pub(in crate::session::turn_loop) async fn assemble_request(
     engine: &SessionEngine,
     leaf: EntryOrdinal,
     start: EntryOrdinal,
@@ -250,7 +250,7 @@ pub(super) async fn assemble_request(
     assemble_request_from_entries(engine, &entries, plan).await
 }
 
-pub(super) async fn build_context_report(
+pub(in crate::session::turn_loop) async fn build_context_report(
     engine: &SessionEngine,
 ) -> Result<ContextReport, TurnLoopError> {
     let leaf = engine

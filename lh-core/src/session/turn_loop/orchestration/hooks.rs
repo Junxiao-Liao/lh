@@ -14,7 +14,7 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum TurnEndStatus {
+pub(in crate::session::turn_loop) enum TurnEndStatus {
     Completed,
     Interrupted,
     Failed,
@@ -30,7 +30,7 @@ impl TurnEndStatus {
     }
 }
 
-pub(super) async fn session_start(engine: &SessionEngine) {
+pub(in crate::session::turn_loop) async fn session_start(engine: &SessionEngine) {
     if engine.child_prompt.is_some() {
         return;
     }
@@ -63,7 +63,7 @@ pub(super) async fn session_start(engine: &SessionEngine) {
     }
 }
 
-pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
+pub(in crate::session::turn_loop) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
     if engine.child_prompt.is_some() {
         return;
     }
@@ -88,7 +88,7 @@ pub(super) async fn turn_start(engine: &SessionEngine, turn_index: usize) {
     }
 }
 
-pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize, status: TurnEndStatus) {
+pub(in crate::session::turn_loop) async fn turn_end(engine: &SessionEngine, turn_index: usize, status: TurnEndStatus) {
     if engine.child_prompt.is_some() {
         return;
     }
@@ -106,7 +106,7 @@ pub(super) async fn turn_end(engine: &SessionEngine, turn_index: usize, status: 
     }
 }
 
-pub(super) async fn before_tool_call(
+pub(in crate::session::turn_loop) async fn before_tool_call(
     engine: &SessionEngine,
     tool_name: &str,
     arguments: &str,
@@ -143,7 +143,7 @@ pub(super) async fn before_tool_call(
     None
 }
 
-pub(super) async fn after_tool_result(
+pub(in crate::session::turn_loop) async fn after_tool_result(
     engine: &SessionEngine,
     tool_name: &str,
     result: &ToolResult,
@@ -174,7 +174,7 @@ pub(super) async fn after_tool_result(
     }
 }
 
-pub(super) async fn interrupted(engine: &SessionEngine) {
+pub(in crate::session::turn_loop) async fn interrupted(engine: &SessionEngine) {
     let now = crate::tools::tasks::current_timestamp();
     engine.tasks.terminate_active_for_interrupt(now).await;
     if engine.child_prompt.is_some() {
@@ -193,7 +193,7 @@ pub(super) async fn interrupted(engine: &SessionEngine) {
     }
 }
 
-pub(super) async fn session_end(engine: &SessionEngine) {
+pub(in crate::session::turn_loop) async fn session_end(engine: &SessionEngine) {
     let now = crate::tools::tasks::current_timestamp();
     engine.tasks.shutdown(now).await;
     if engine.child_prompt.is_some() {
