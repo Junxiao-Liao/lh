@@ -7,7 +7,7 @@ use rust_i18n::t;
 use crate::{
     commands,
     theme::Theme,
-    ui::{PanelTone, box_lines, truncate_ellipsis},
+    ui::{PanelTone, box_lines, display_width, wrap_line},
 };
 
 pub fn action_hints() -> Vec<(String, String)> {
@@ -21,40 +21,57 @@ pub struct RenderedHelp {
     pub lines: Vec<Line<'static>>,
 }
 
-fn aligned_row(
+fn aligned_rows(
     label: &str,
     value: &str,
     label_width: usize,
     width: usize,
-    muted_label: bool,
-    muted_value: bool,
     theme: &Theme,
-) -> Line<'static> {
-    let fitted_label = truncate_ellipsis(label, label_width);
-    let padding = label_width.saturating_sub(crate::transcript::display_width(&fitted_label));
-    let value_budget = width.saturating_sub(label_width + 5).max(1);
-    Line::from(vec![
-        Span::raw("  "),
-        Span::styled(
-            fitted_label,
-            if muted_label {
-                Style::default().fg(theme.text_faint)
+) -> Vec<Line<'static>> {
+    let label_style = Style::default()
+        .fg(theme.accent)
+        .add_modifier(Modifier::BOLD);
+    let value_style = Style::default().fg(theme.text);
+    let label_cols = display_width(label);
+    if label_cols > label_width || width <= label_width + 12 {
+        let mut lines = Vec::new();
+        for segment in wrap_line(label, width.saturating_sub(2).max(1)) {
+            lines.push(Line::from(vec![
+                Span::raw("  "),
+                Span::styled(segment, label_style),
+            ]));
+        }
+        for segment in wrap_line(value, width.saturating_sub(4).max(1)) {
+            lines.push(Line::from(vec![
+                Span::raw("    "),
+                Span::styled(segment, value_style),
+            ]));
+        }
+        return lines;
+    }
+    let padding = label_width.saturating_sub(label_cols);
+    let indent = " ".repeat(label_width + 4);
+    let value_budget = width.saturating_sub(label_width + 4).max(1);
+    let wrapped = wrap_line(value, value_budget);
+    wrapped
+        .into_iter()
+        .enumerate()
+        .map(|(index, segment)| {
+            if index == 0 {
+                Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled(label.to_owned(), label_style),
+                    Span::raw(" ".repeat(padding + 2)),
+                    Span::styled(segment, value_style),
+                ])
             } else {
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD)
-            },
-        ),
-        Span::raw(" ".repeat(padding + 2)),
-        Span::styled(
-            truncate_ellipsis(value, value_budget),
-            Style::default().fg(if muted_value {
-                theme.text_faint
-            } else {
-                theme.text
-            }),
-        ),
-    ])
+                Line::from(vec![
+                    Span::raw(indent.clone()),
+                    Span::styled(segment, value_style),
+                ])
+            }
+        })
+        .collect()
 }
 
 pub fn render(width: usize, theme: &Theme) -> RenderedHelp {
@@ -63,24 +80,16 @@ pub fn render(width: usize, theme: &Theme) -> RenderedHelp {
     let registry = commands::registry();
     let cmd_col = registry
         .iter()
-        .map(|cmd| cmd.display_label().len())
+        .map(|cmd| display_width(&cmd.display_label()))
         .max()
         .unwrap_or(16)
-        .min(30);
+        .min((inner_width / 2).max(12));
 
     let mut command_lines = Vec::new();
     for command in registry {
         let label = command.display_label();
         let description = t!(command.description_key).to_string();
-        command_lines.push(aligned_row(
-            &label,
-            &description,
-            cmd_col,
-            inner_width,
-            false,
-            false,
-            theme,
-        ));
+        command_lines.extend(aligned_rows(&label, &description, cmd_col, inner_width, theme));
     }
 
     let mut lines = Vec::new();
@@ -116,22 +125,14 @@ pub fn render(width: usize, theme: &Theme) -> RenderedHelp {
     .collect();
     let key_col = binding_rows
         .iter()
-        .map(|(keys, _)| keys.len())
+        .map(|(keys, _)| display_width(keys))
         .max()
         .unwrap_or(16)
-        .min(30);
+        .min((inner_width / 2).max(12));
     let key_lines = binding_rows
         .iter()
-        .map(|(binding_text, action_label)| {
-            aligned_row(
-                binding_text,
-                action_label,
-                key_col,
-                inner_width,
-                false,
-                false,
-                theme,
-            )
+        .flat_map(|(binding_text, action_label)| {
+            aligned_rows(binding_text, action_label, key_col, inner_width, theme)
         })
         .collect::<Vec<_>>();
     lines.extend(box_lines(

@@ -183,15 +183,41 @@ fn draw_select(
             hit_map,
         );
     }
-    let hint_height = if area.height.saturating_sub(search_height + notice_height) >= 8 {
-        1
+    let selected_detail_lines: Vec<String> = if area.height.saturating_sub(search_height + notice_height) >= 8 {
+        selection
+            .selected_index()
+            .and_then(|idx| agents.get(idx))
+            .map(|agent| {
+                let runner = match &agent.model {
+                    Some(model) => model.clone(),
+                    None => tr(strings::NO_MODEL),
+                };
+                wrap_line(
+                    &format!("{} ({})  {runner}", agent.name, agent.access.as_str()),
+                    area.width.max(1) as usize,
+                )
+                .into_iter()
+                .take(2)
+                .collect()
+            })
+            .unwrap_or_default()
     } else {
-        0
+        Vec::new()
     };
+    let hint_lines: Vec<String> = if area.height.saturating_sub(search_height + notice_height) >= 8 {
+        wrap_line(&strings::agent_hint(), area.width.max(1) as usize)
+            .into_iter()
+            .take(2)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let detail_height = selected_detail_lines.len() as u16;
+    let hint_height = hint_lines.len() as u16;
     let list_y = area.y.saturating_add(search_height + notice_height);
     let list_height = area
         .height
-        .saturating_sub(search_height + notice_height + hint_height);
+        .saturating_sub(search_height + notice_height + detail_height + hint_height);
     if list_height < 3 || area.width < 12 {
         return input;
     }
@@ -273,17 +299,33 @@ fn draw_select(
         dragging,
         theme,
     );
-    if hint_height > 0 {
+    if detail_height > 0 {
+        let rendered_detail: Vec<Line<'static>> = selected_detail_lines
+            .into_iter()
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text))))
+            .collect();
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                truncate_ellipsis(&strings::agent_hint(), area.width as usize),
-                Style::default().fg(theme.text_muted),
-            ))),
+            Paragraph::new(rendered_detail),
             Rect::new(
                 area.x,
-                area.y.saturating_add(area.height.saturating_sub(1)),
+                list_y.saturating_add(list_height),
                 area.width,
-                1,
+                detail_height,
+            ),
+        );
+    }
+    if hint_height > 0 {
+        let rendered_hint: Vec<Line<'static>> = hint_lines
+            .into_iter()
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text_muted))))
+            .collect();
+        frame.render_widget(
+            Paragraph::new(rendered_hint),
+            Rect::new(
+                area.x,
+                area.y.saturating_add(area.height.saturating_sub(hint_height)),
+                area.width,
+                hint_height,
             ),
         );
     }
@@ -335,8 +377,21 @@ fn agent_header_line(
         None => tr(strings::NO_MODEL),
     };
     let access = format!(" {} ", agent.access.as_str());
-    let fixed = display_width(gutter) + display_width(&access) + display_width(&runner) + 6;
-    let name_budget = width.saturating_sub(fixed).max(1);
+    let disabled_badge = if !agent.enabled {
+        format!(" {}", tr(strings::DISABLED_BADGE))
+    } else {
+        String::new()
+    };
+    let fixed = display_width(gutter) + display_width(&access) + display_width(&disabled_badge) + 3;
+    let body_budget = width.saturating_sub(fixed).max(2);
+    let name_width = display_width(&agent.name);
+    let runner_width = display_width(&runner);
+    let name_budget = if name_width + runner_width <= body_budget {
+        name_width
+    } else {
+        (body_budget / 2).max(1)
+    };
+    let runner_budget = body_budget.saturating_sub(name_budget).max(1);
     let mut spans = vec![
         Span::styled(
             gutter,
@@ -365,7 +420,7 @@ fn agent_header_line(
         ),
         Span::raw(" "),
         Span::styled(
-            truncate_ellipsis(&runner, width.saturating_sub(fixed).max(1)),
+            truncate_ellipsis(&runner, runner_budget),
             Style::default().fg(theme.text_faint),
         ),
     ];
@@ -440,13 +495,13 @@ fn draw_task(
         remaining = remaining.saturating_sub(warning_area.height);
     }
     if remaining > 0 {
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                truncate_ellipsis(&strings::task_hint(agent), area.width as usize),
-                Style::default().fg(theme.text_muted),
-            ))),
-            Rect::new(area.x, y, area.width, 1),
-        );
+        let wrapped: Vec<Line<'static>> = wrap_line(&strings::task_hint(agent), area.width.max(1) as usize)
+            .into_iter()
+            .take(remaining as usize)
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text_muted))))
+            .collect();
+        let height = wrapped.len() as u16;
+        frame.render_widget(Paragraph::new(wrapped), Rect::new(area.x, y, area.width, height));
     }
     input
 }

@@ -148,10 +148,24 @@ pub(crate) fn render_model_list_panel_at(
     };
     let list_content_start = content.len();
     let mut row_hits = Vec::new();
+    let mut selected_detail: Option<String> = None;
     for (offset, (orig_idx, _)) in slice.into_iter().enumerate() {
         let position = start + offset;
         let is_selected = position == focused_pos && content_focused;
         let row = if picker.has_inherit_row && orig_idx == 0 {
+            if is_selected {
+                let parent_name = picker
+                    .slot
+                    .parent()
+                    .map(|parent| parent.label().to_ascii_lowercase())
+                    .unwrap_or_else(|| t!(SLOT_PRIMARY).to_ascii_lowercase());
+                let unset = t!(UNSET).to_string();
+                let summary = picker.inherited_summary.as_deref().unwrap_or(&unset);
+                selected_detail = Some(format!(
+                    "{}  {summary}",
+                    t!(INHERIT_ROW, parent = parent_name)
+                ));
+            }
             render_inherit_row(picker, is_selected, content_width, theme)
         } else {
             let model_idx = if picker.has_inherit_row {
@@ -163,6 +177,22 @@ pub(crate) fn render_model_list_panel_at(
                 .models
                 .get(model_idx)
                 .map(|(provider, entry)| {
+                    if is_selected {
+                        let mut parts = vec![format!("{provider}/{}", entry.id)];
+                        if let Some(ctx) = entry.context_window {
+                            parts.push(format_context_compact(ctx));
+                        }
+                        if !entry.thinking_levels.is_empty() {
+                            parts.push(entry.thinking_levels.join("/"));
+                        } else if entry.thinking_style.is_some()
+                            || !lh_core::infer_thinking(&format!("{provider}/{}", entry.id), None)
+                                .0
+                                .is_empty()
+                        {
+                            parts.push(t!(REASONING).to_string());
+                        }
+                        selected_detail = Some(parts.join("  "));
+                    }
                     render_model_row(picker, provider, entry, is_selected, content_width, theme)
                 })
                 .unwrap_or_default()
@@ -178,6 +208,17 @@ pub(crate) fn render_model_list_panel_at(
             t!(SHOWING_RANGE, start = start + 1, end = end, total = total).to_string(),
             Style::default().fg(theme.text_faint),
         )));
+    }
+    if let Some(detail) = selected_detail {
+        for wrapped in wrap_line(&detail, content_width.saturating_sub(2).max(1))
+            .into_iter()
+            .take(2)
+        {
+            content.push(Line::from(Span::styled(
+                format!("{}{wrapped}", glyphs::EMPTY_GUTTER),
+                Style::default().fg(theme.text_muted),
+            )));
+        }
     }
 
     let lines = box_lines(
@@ -387,7 +428,7 @@ fn render_model_row(
     let show_reasoning = right_limit >= 56;
     let show_ctx = right_limit >= 44;
     let meta_cols = 12 + if show_ctx { 7 } else { 0 } + if show_reasoning { 11 } else { 0 };
-    let name_col = right_limit.saturating_sub(meta_cols + 4).clamp(16, 36);
+    let name_col = right_limit.saturating_sub(meta_cols + 4).max(16);
 
     let prefix_marker = if is_active {
         format!("{} ", glyphs::ON)

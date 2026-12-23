@@ -8,7 +8,7 @@ use rust_i18n::t;
 use super::strings;
 use crate::{
     theme::Theme,
-    ui::{PanelTone, box_lines, glyphs::SKIP, truncate_ellipsis},
+    ui::{PanelTone, box_lines, display_width, glyphs::SKIP, wrap_line},
 };
 
 pub fn action_hints() -> Vec<(String, String)> {
@@ -72,7 +72,7 @@ pub fn render_with_totals(
                 tokens = format_tokens(section.estimated_tokens)
             )
             .to_string();
-            breakdown.push(measure_row(
+            breakdown.extend(measure_rows(
                 label,
                 &value,
                 section.estimated_tokens,
@@ -129,7 +129,7 @@ pub fn render_with_totals(
             .to_string(),
         ),
     };
-    summary.push(text_row(
+    summary.extend(text_rows(
         est_label,
         &est_value,
         false,
@@ -145,7 +145,7 @@ pub fn render_with_totals(
                 free = format_tokens(free)
             )
             .to_string();
-            summary.push(measure_row(
+            summary.extend(measure_rows(
                 &window_label,
                 &window_value,
                 report.total_estimated,
@@ -157,7 +157,7 @@ pub fn render_with_totals(
         }
         _ => {
             let unavailable = t!(strings::WINDOW_UNAVAILABLE).to_string();
-            summary.push(text_row(
+            summary.extend(text_rows(
                 &window_label,
                 &unavailable,
                 true,
@@ -208,8 +208,8 @@ pub fn render_with_totals(
         ];
         let usage = rows
             .iter()
-            .map(|(label, value, muted)| {
-                text_row(label, value, *muted, label_width, inner_width, theme)
+            .flat_map(|(label, value, muted)| {
+                text_rows(label, value, *muted, label_width, inner_width, theme)
             })
             .collect();
         lines.extend(box_lines(
@@ -225,29 +225,41 @@ pub fn render_with_totals(
     lines
 }
 
-fn text_row(
+fn text_rows(
     label: &str,
     value: &str,
     muted: bool,
     label_width: usize,
     width: usize,
     theme: &Theme,
-) -> Line<'static> {
+) -> Vec<Line<'static>> {
+    let value_style = Style::default().fg(if muted { theme.text_muted } else { theme.text });
     let value_budget = width.saturating_sub(label_width + 3).max(1);
-    Line::from(vec![
-        Span::raw("  "),
-        Span::styled(
-            format!("{label:<label_width$}"),
-            Style::default().fg(theme.text_muted),
-        ),
-        Span::styled(
-            truncate_ellipsis(value, value_budget),
-            Style::default().fg(if muted { theme.text_muted } else { theme.text }),
-        ),
-    ])
+    let indent = " ".repeat(label_width + 2);
+    wrap_line(value, value_budget)
+        .into_iter()
+        .enumerate()
+        .map(|(index, segment)| {
+            if index == 0 {
+                Line::from(vec![
+                    Span::raw("  "),
+                    Span::styled(
+                        format!("{label:<label_width$}"),
+                        Style::default().fg(theme.text_muted),
+                    ),
+                    Span::styled(segment, value_style),
+                ])
+            } else {
+                Line::from(vec![
+                    Span::raw(indent.clone()),
+                    Span::styled(segment, value_style),
+                ])
+            }
+        })
+        .collect()
 }
 
-fn measure_row(
+fn measure_rows(
     label: &str,
     value: &str,
     part: u64,
@@ -255,7 +267,7 @@ fn measure_row(
     label_width: usize,
     width: usize,
     theme: &Theme,
-) -> Line<'static> {
+) -> Vec<Line<'static>> {
     let ratio = if total == 0 {
         0
     } else {
@@ -271,22 +283,27 @@ fn measure_row(
         Style::default().fg(theme.success)
     };
     let meter = meter_bar(part, total, 10);
-    let value_budget = width
-        .saturating_sub(label_width + crate::transcript::display_width(&meter) + 5)
-        .max(1);
-    Line::from(vec![
-        Span::raw("  "),
-        Span::styled(
-            format!("{label:<label_width$}"),
-            Style::default().fg(theme.text_muted),
-        ),
-        Span::styled(
-            truncate_ellipsis(value, value_budget),
-            Style::default().fg(theme.text),
-        ),
-        Span::raw(" "),
+    let meter_width = display_width(&meter);
+    let value_budget_with_meter = width.saturating_sub(label_width + meter_width + 5).max(1);
+    let value_fits_inline = display_width(value) <= value_budget_with_meter;
+    if value_fits_inline {
+        return vec![Line::from(vec![
+            Span::raw("  "),
+            Span::styled(
+                format!("{label:<label_width$}"),
+                Style::default().fg(theme.text_muted),
+            ),
+            Span::styled(value.to_owned(), Style::default().fg(theme.text)),
+            Span::raw(" "),
+            Span::styled(meter, meter_style),
+        ])];
+    }
+    let mut lines = text_rows(label, value, false, label_width, width, theme);
+    lines.push(Line::from(vec![
+        Span::raw(" ".repeat(label_width + 2)),
         Span::styled(meter, meter_style),
-    ])
+    ]));
+    lines
 }
 
 fn section_label(kind: ContextSectionKind) -> String {

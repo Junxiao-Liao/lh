@@ -20,7 +20,7 @@ use crate::{
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, display_width, glyphs,
         register_action_bar_keys, render_action_bar_with_hits, render_chip_group_with_hits,
         render_input_line, render_screen_with_metrics_hits, render_section_box,
-        title_row_right_start, tr, tr_replace, truncate_ellipsis,
+        title_row_right_start, tr, tr_replace, wrap_line,
     },
 };
 
@@ -174,19 +174,30 @@ pub fn draw_tree_screen(
             strings::UNAVAILABLE_BANNER,
             &[("{reason}", reason.as_str())],
         );
+        let wrapped = wrap_line(&message, body.width.saturating_sub(2).max(1) as usize);
+        let banner_height = (wrapped.len() as u16).min(2).min(remaining_height);
+        let banner_lines: Vec<Line<'static>> = wrapped
+            .into_iter()
+            .take(banner_height as usize)
+            .enumerate()
+            .map(|(index, segment)| {
+                let prefix = if index == 0 {
+                    Span::styled(format!("{} ", glyphs::WARN), Style::default().fg(theme.warning))
+                } else {
+                    Span::raw("  ")
+                };
+                Line::from(vec![
+                    prefix,
+                    Span::styled(segment, Style::default().fg(theme.warning)),
+                ])
+            })
+            .collect();
         frame.render_widget(
-            Paragraph::new(Line::from(vec![
-                Span::styled(glyphs::WARN, Style::default().fg(theme.warning)),
-                Span::raw(" "),
-                Span::styled(
-                    truncate_ellipsis(&message, body.width.saturating_sub(2) as usize),
-                    Style::default().fg(theme.warning),
-                ),
-            ])),
-            Rect::new(body.x, remaining_y, body.width, 1),
+            Paragraph::new(banner_lines),
+            Rect::new(body.x, remaining_y, body.width, banner_height),
         );
-        remaining_y = remaining_y.saturating_add(1);
-        remaining_height = remaining_height.saturating_sub(1);
+        remaining_y = remaining_y.saturating_add(banner_height);
+        remaining_height = remaining_height.saturating_sub(banner_height);
         if remaining_height == 0 {
             return TreeOverlayRender {
                 input,

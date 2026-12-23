@@ -13,7 +13,7 @@ use super::{
     strings::{CHARS_COUNT, FORM_DEFAULT, FORM_FIX_TO_CONTINUE, FORM_OPTIONAL},
     tr, tr_replace,
 };
-use crate::{theme::Theme, transcript::display_width};
+use crate::{theme::Theme, transcript::display_width, ui::wrap_line};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FormRenderMetrics {
@@ -65,7 +65,7 @@ pub fn render_form_dialog(
         })
         .max()
         .unwrap_or(12)
-        .min(28);
+        .min((width / 2).max(12));
     let mut rows = Vec::new();
     let mut targets: Vec<(usize, usize, usize, HitTarget)> = Vec::new();
     let mut focus_line = 0usize;
@@ -88,55 +88,67 @@ pub fn render_form_dialog(
         if focused {
             focus_line = rows.len();
         }
-        let mut spans = Vec::new();
         let gutter = if focused { FOCUS_GUTTER } else { EMPTY_GUTTER };
-        spans.push(Span::styled(
-            gutter,
-            if focused {
-                Style::default()
-                    .fg(theme.accent)
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::default()
-            },
-        ));
-        let mut column = display_width(gutter);
         let requirement = if field.required {
             " *"
         } else {
             optional_marker.as_str()
         };
         let label = format!("{}{}", field.label, requirement);
-        let visible_label = if display_width(&label) > label_width {
-            let mut clipped = label
-                .chars()
-                .take(label_width.saturating_sub(1))
-                .collect::<String>();
-            clipped.push('…');
-            clipped
+        let label_style = Style::default()
+            .fg(if focused {
+                theme.text_strong
+            } else {
+                theme.text
+            })
+            .add_modifier(if focused {
+                Modifier::BOLD
+            } else {
+                Modifier::empty()
+            });
+        let label_width_used = display_width(&label);
+        let (mut spans, control_start) = if label_width_used > label_width {
+            for wrapped in wrap_line(&label, width.saturating_sub(display_width(gutter)).max(1)) {
+                rows.push(padded_row(
+                    vec![
+                        Span::styled(
+                            gutter,
+                            if focused {
+                                Style::default()
+                                    .fg(theme.accent)
+                                    .add_modifier(Modifier::BOLD)
+                            } else {
+                                Style::default()
+                            },
+                        ),
+                        Span::styled(wrapped, label_style),
+                    ],
+                    focused,
+                    width,
+                    theme,
+                ));
+            }
+            (vec![Span::raw(EMPTY_GUTTER)], display_width(EMPTY_GUTTER))
         } else {
-            label
+            let label_padding = label_width.saturating_sub(label_width_used) + 2;
+            let row_spans = vec![
+                Span::styled(
+                    gutter,
+                    if focused {
+                        Style::default()
+                            .fg(theme.accent)
+                            .add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default()
+                    },
+                ),
+                Span::styled(label, label_style),
+                Span::raw(" ".repeat(label_padding)),
+            ];
+            let start = display_width(gutter) + label_width_used + label_padding;
+            (row_spans, start)
         };
-        let label_width_used = display_width(&visible_label);
-        spans.push(Span::styled(
-            visible_label,
-            Style::default()
-                .fg(if focused {
-                    theme.text_strong
-                } else {
-                    theme.text
-                })
-                .add_modifier(if focused {
-                    Modifier::BOLD
-                } else {
-                    Modifier::empty()
-                }),
-        ));
-        column += label_width_used;
-        let label_padding = label_width.saturating_sub(label_width_used) + 2;
-        spans.push(Span::raw(" ".repeat(label_padding)));
-        column += label_padding;
-        let control_start = column;
+        let mut column = control_start;
         targets.push((
             rows.len(),
             0,

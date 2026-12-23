@@ -143,9 +143,13 @@ pub fn footer_lines(
     tick: u64,
 ) -> RenderedFooter {
     let len = tasks.len() + children.len();
-    let item_budget = max_height
-        .saturating_sub(if footer.focused { 2 } else { 1 })
-        .min(4);
+    let show_detail = footer.focused && max_height >= 4;
+    let chrome_rows = if footer.focused {
+        2 + usize::from(show_detail)
+    } else {
+        1
+    };
+    let item_budget = max_height.saturating_sub(chrome_rows).min(4);
     let follow = if len <= item_budget || item_budget == 0 {
         0
     } else {
@@ -278,10 +282,41 @@ pub fn footer_lines(
         row.0 += 1;
     }
     if footer.focused {
+        let selected_task = tasks.get(footer.selection);
         let selected_child = footer
             .selection
             .checked_sub(tasks.len())
             .and_then(|idx| children.get(idx));
+        if show_detail {
+            let detail = match (selected_task, selected_child) {
+                (Some(task), _) => Some(task.label.clone()),
+                (None, Some(child)) => {
+                    let mut text = if child.attempt > 1 {
+                        format!("{} #{}  {}", child.agent, child.attempt, child.label)
+                    } else {
+                        format!("{}  {}", child.agent, child.label)
+                    };
+                    if let Some(reason) = child.failure_reason.as_deref()
+                        && !reason.trim().is_empty()
+                    {
+                        text.push_str(" — ");
+                        text.push_str(reason.trim());
+                    }
+                    Some(text)
+                }
+                _ => None,
+            };
+            if let Some(detail) = detail {
+                let first_line = crate::ui::wrap_line(&detail, width.saturating_sub(2).max(1))
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default();
+                visible.push(Line::from(vec![
+                    Span::raw(EMPTY_GUTTER),
+                    Span::styled(first_line, Style::default().fg(theme.text_muted)),
+                ]));
+            }
+        }
         let enter_label = if selected_child.is_some() {
             t!(HINT_INSPECT).to_string()
         } else {

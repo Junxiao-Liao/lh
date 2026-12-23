@@ -234,8 +234,39 @@ fn draw_provider_select(
             hit_map,
         );
     }
+    let detail_lines: Vec<String> = if area.height.saturating_sub(search_height + notice_height) >= 6
+    {
+        selection
+            .selected_index()
+            .and_then(|choice_index| {
+                if let Some(choice) = choices.get(choice_index) {
+                    let configured = if choice.configured {
+                        format!("  {}", tr(strings::CONFIGURED))
+                    } else {
+                        String::new()
+                    };
+                    Some(format!("{}  {}{configured}", choice.id, choice.method))
+                } else if !flow.logout && choice_index == choices.len() {
+                    Some(add_custom_provider_row())
+                } else {
+                    None
+                }
+            })
+            .map(|text| {
+                wrap_line(&text, area.width.max(1) as usize)
+                    .into_iter()
+                    .take(2)
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let detail_height = detail_lines.len() as u16;
     let list_y = area.y.saturating_add(search_height + notice_height);
-    let list_height = area.height.saturating_sub(search_height + notice_height);
+    let list_height = area
+        .height
+        .saturating_sub(search_height + notice_height + detail_height);
     if list_height < 3 || area.width < 12 {
         return input;
     }
@@ -299,6 +330,21 @@ fn draw_provider_select(
         dragging,
         theme,
     );
+    if detail_height > 0 {
+        let rendered_detail: Vec<Line<'static>> = detail_lines
+            .into_iter()
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text_muted))))
+            .collect();
+        frame.render_widget(
+            Paragraph::new(rendered_detail),
+            Rect::new(
+                area.x,
+                list_y.saturating_add(list_height),
+                area.width,
+                detail_height,
+            ),
+        );
+    }
     input
 }
 

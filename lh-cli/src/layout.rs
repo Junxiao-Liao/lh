@@ -42,7 +42,7 @@ pub fn compute(
     let toast_h = if has_toast && height >= 6 { 1 } else { 0 };
     let raw_footer = if task_count > 0 {
         let base = (task_count as u16).min(MAX_FOOTER_LINES) + 1;
-        if footer_focused { base + 1 } else { base }
+        if footer_focused { base + 2 } else { base }
     } else {
         0
     };

@@ -132,9 +132,34 @@ pub fn draw_deep_research_screen(
                 .collect();
                 frame.render_widget(Paragraph::new(warning_lines), warning_inner);
             }
-            let hint_height = if body.height >= 8 { 2 } else { 0 };
+            let selected_detail_lines: Vec<String> = if body.height >= 8 {
+                selection
+                    .selected_index()
+                    .and_then(|idx| depths.get(idx))
+                    .map(|depth| {
+                        wrap_line(&strings::depth_label(*depth), body.width.max(1) as usize)
+                            .into_iter()
+                            .take(2)
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let hint_lines: Vec<String> = if body.height >= 8 {
+                wrap_line(&strings::select_depth_hint(), body.width.max(1) as usize)
+                    .into_iter()
+                    .take(2)
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let detail_height = selected_detail_lines.len() as u16;
+            let hint_height = hint_lines.len() as u16;
             let list_y = body.y.saturating_add(warning_height);
-            let list_height = body.height.saturating_sub(warning_height + hint_height);
+            let list_height = body
+                .height
+                .saturating_sub(warning_height + detail_height + hint_height);
             draw_depths(
                 frame,
                 Rect::new(body.x, list_y, body.width, list_height),
@@ -145,17 +170,35 @@ pub fn draw_deep_research_screen(
                 hit_map,
                 dragging,
             );
-            if hint_height > 0 {
+            if detail_height > 0 {
+                let rendered_detail: Vec<Line<'static>> = selected_detail_lines
+                    .into_iter()
+                    .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text))))
+                    .collect();
                 frame.render_widget(
-                    Paragraph::new(Line::from(Span::styled(
-                        truncate_ellipsis(&strings::select_depth_hint(), body.width as usize),
-                        Style::default().fg(theme.text_muted),
-                    ))),
+                    Paragraph::new(rendered_detail),
                     Rect::new(
                         body.x,
-                        body.y.saturating_add(body.height.saturating_sub(1)),
+                        list_y.saturating_add(list_height),
                         body.width,
-                        1,
+                        detail_height,
+                    ),
+                );
+            }
+            if hint_height > 0 {
+                let rendered_hint: Vec<Line<'static>> = hint_lines
+                    .into_iter()
+                    .map(|line| {
+                        Line::from(Span::styled(line, Style::default().fg(theme.text_muted)))
+                    })
+                    .collect();
+                frame.render_widget(
+                    Paragraph::new(rendered_hint),
+                    Rect::new(
+                        body.x,
+                        body.y.saturating_add(body.height.saturating_sub(hint_height)),
+                        body.width,
+                        hint_height,
                     ),
                 );
             }
@@ -373,18 +416,18 @@ fn draw_question(
         y = y.saturating_add(warning_area.height);
         remaining = remaining.saturating_sub(warning_area.height);
     }
-    if remaining > 1 {
+    if remaining > 0 {
         let hint = strings::question_hint(match &flow.stage {
             DeepResearchStage::EnterQuestion { depth, .. } => depth.as_str(),
             _ => "",
         });
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                truncate_ellipsis(&hint, area.width as usize),
-                Style::default().fg(theme.text_muted),
-            ))),
-            Rect::new(area.x, y, area.width, 1),
-        );
+        let wrapped: Vec<Line<'static>> = wrap_line(&hint, area.width.max(1) as usize)
+            .into_iter()
+            .take(remaining as usize)
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text_muted))))
+            .collect();
+        let height = wrapped.len() as u16;
+        frame.render_widget(Paragraph::new(wrapped), Rect::new(area.x, y, area.width, height));
     }
     input
 }

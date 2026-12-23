@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     theme::Theme,
-    transcript::display_width,
+    transcript::{display_width, wrap_line},
     ui::viewport::{LineWindow, ViewportHit, draw_line_window},
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
@@ -89,7 +89,44 @@ pub fn draw_session_picker_screen(
     let search_area = Rect::new(body.x, body.y, body.width, 3.min(body.height));
     let input = draw_search(frame, search_area, picker, theme, hit_map);
     let list_y = body.y.saturating_add(search_area.height);
-    let list_height = body.height.saturating_sub(search_area.height);
+    let remaining_height = body.height.saturating_sub(search_area.height);
+    let selected_detail = picker.selected().map(|listing| {
+        let title = listing_title(listing);
+        let metadata = tr_replace(
+            strings::ROW_METADATA,
+            &[
+                ("%{age}", relative_age(listing.updated_at.0)),
+                ("%{count}", listing.message_count.to_string()),
+            ],
+        );
+        let mut text = format!("{title}  {}  {metadata}", listing.id.as_str());
+        if let Some(preview) = listing_preview(listing)
+            && !preview.trim().is_empty()
+        {
+            text.push('\n');
+            text.push_str(preview.trim());
+        }
+        text
+    });
+    let detail_lines: Vec<String> = if remaining_height >= 8 {
+        selected_detail
+            .as_deref()
+            .map(|text| {
+                wrap_line(text, body.width.saturating_sub(4).max(1) as usize)
+                    .into_iter()
+                    .take(3)
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let detail_height = if detail_lines.is_empty() {
+        0
+    } else {
+        (detail_lines.len() as u16 + 2).min(remaining_height.saturating_sub(3))
+    };
+    let list_height = remaining_height.saturating_sub(detail_height);
     draw_session_list(
         frame,
         Rect::new(body.x, list_y, body.width, list_height),
@@ -99,6 +136,34 @@ pub fn draw_session_picker_screen(
         hit_map,
         dragging,
     );
+    if detail_height >= 3 {
+        let detail_area = Rect::new(
+            body.x,
+            list_y.saturating_add(list_height),
+            body.width,
+            detail_height,
+        );
+        let (inner, _) = render_section_box(
+            frame,
+            detail_area,
+            &PanelSpec {
+                title: None,
+                badge: None,
+                focused: false,
+                tone: PanelTone::Default,
+                fill_bg: Some(theme.surface_raised),
+            },
+            false,
+            theme,
+        );
+        hit_map.push_selection_region(inner);
+        let rendered: Vec<Line<'static>> = detail_lines
+            .into_iter()
+            .take(inner.height as usize)
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text_muted))))
+            .collect();
+        frame.render_widget(Paragraph::new(rendered), inner);
+    }
     SessionPickerOverlayRender {
         input,
         screen: metrics,

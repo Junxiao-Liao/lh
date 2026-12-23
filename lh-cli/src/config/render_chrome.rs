@@ -547,10 +547,25 @@ fn build_callout(
     }
 
     let selected = surface.selected_item()?;
-    if selected.description.is_empty() {
-        return None;
-    }
     let mut body = selected.description.clone();
+    match &selected.action {
+        ConfigItemAction::PickModelSlot(slot) => {
+            if let Some(model_ref) = crate::models::resolve_slot(*slot, &surface.snapshot.keys).model
+            {
+                if !body.is_empty() {
+                    body.push('\n');
+                }
+                body.push_str(&format!("{}: {model_ref}", selected.label));
+            }
+        }
+        _ if crate::ui::display_width(&selected.value) > 24 => {
+            if !body.is_empty() {
+                body.push('\n');
+            }
+            body.push_str(&format!("{}: {}", selected.label, selected.value));
+        }
+        _ => {}
+    }
     if surface.route == ConfigRoute::Page(ConfigPageId::Approvals)
         && matches!(
             &selected.action,
@@ -564,6 +579,9 @@ fn build_callout(
             super::strings::CALLOUT_SANDBOX,
             &[("{details}", &details)],
         ));
+    }
+    if body.is_empty() {
+        return None;
     }
     let tone = if selected.warning {
         CalloutTone::Warning

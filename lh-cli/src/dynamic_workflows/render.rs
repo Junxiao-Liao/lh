@@ -185,15 +185,37 @@ fn draw_select(
             hit_map,
         );
     }
-    let hint_height = if area.height.saturating_sub(search_height + notice_height) >= 8 {
-        1
+    let selected_detail_lines: Vec<String> = if area.height.saturating_sub(search_height + notice_height) >= 8 {
+        selection
+            .selected_index()
+            .and_then(|idx| files.get(idx))
+            .map(|file| {
+                wrap_line(
+                    &format!("{}  {}", file.name, file.path.display()),
+                    area.width.max(1) as usize,
+                )
+                .into_iter()
+                .take(2)
+                .collect()
+            })
+            .unwrap_or_default()
     } else {
-        0
+        Vec::new()
     };
+    let hint_lines: Vec<String> = if area.height.saturating_sub(search_height + notice_height) >= 8 {
+        wrap_line(&strings::select_hint(), area.width.max(1) as usize)
+            .into_iter()
+            .take(2)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let detail_height = selected_detail_lines.len() as u16;
+    let hint_height = hint_lines.len() as u16;
     let list_y = area.y.saturating_add(search_height + notice_height);
     let list_height = area
         .height
-        .saturating_sub(search_height + notice_height + hint_height);
+        .saturating_sub(search_height + notice_height + detail_height + hint_height);
     if list_height < 3 || area.width < 12 {
         return input;
     }
@@ -263,17 +285,33 @@ fn draw_select(
         dragging,
         theme,
     );
-    if hint_height > 0 {
+    if detail_height > 0 {
+        let rendered_detail: Vec<Line<'static>> = selected_detail_lines
+            .into_iter()
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text))))
+            .collect();
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                truncate_ellipsis(&strings::select_hint(), area.width as usize),
-                Style::default().fg(theme.text_muted),
-            ))),
+            Paragraph::new(rendered_detail),
             Rect::new(
                 area.x,
-                area.y.saturating_add(area.height.saturating_sub(1)),
+                list_y.saturating_add(list_height),
                 area.width,
-                1,
+                detail_height,
+            ),
+        );
+    }
+    if hint_height > 0 {
+        let rendered_hint: Vec<Line<'static>> = hint_lines
+            .into_iter()
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text_muted))))
+            .collect();
+        frame.render_widget(
+            Paragraph::new(rendered_hint),
+            Rect::new(
+                area.x,
+                area.y.saturating_add(area.height.saturating_sub(hint_height)),
+                area.width,
+                hint_height,
             ),
         );
     }
@@ -394,13 +432,13 @@ fn draw_arguments(
         remaining = remaining.saturating_sub(warning_area.height);
     }
     if remaining > 0 {
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                truncate_ellipsis(&strings::args_hint(name), area.width as usize),
-                Style::default().fg(theme.text_muted),
-            ))),
-            Rect::new(area.x, y, area.width, 1),
-        );
+        let wrapped: Vec<Line<'static>> = wrap_line(&strings::args_hint(name), area.width.max(1) as usize)
+            .into_iter()
+            .take(remaining as usize)
+            .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text_muted))))
+            .collect();
+        let height = wrapped.len() as u16;
+        frame.render_widget(Paragraph::new(wrapped), Rect::new(area.x, y, area.width, height));
     }
     input
 }

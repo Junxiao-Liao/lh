@@ -41,17 +41,24 @@ pub(crate) fn build_preview_lines(
             lines.push(preview_line(segment, theme.accent_secondary, theme));
         }
     }
+    let summary = node.summary.trim();
+    if !summary.is_empty() && summary != node.preview.trim() {
+        for segment in wrap_line(summary, wrap_width) {
+            if remaining == 0 {
+                return lines;
+            }
+            remaining -= 1;
+            lines.push(preview_line(segment, theme.text, theme));
+        }
+    }
     let text = node.preview.trim();
     if !text.is_empty() {
         for source in text.lines() {
-            for mut segment in wrap_line(source, wrap_width) {
+            for segment in wrap_line(source, wrap_width) {
                 if remaining == 0 {
                     return lines;
                 }
                 remaining -= 1;
-                if remaining == 0 {
-                    segment = truncate_ellipsis(&segment, wrap_width);
-                }
                 lines.push(preview_line(segment, theme.text_muted, theme));
             }
         }
