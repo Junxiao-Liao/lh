@@ -9,29 +9,29 @@ path = "src/main.rs"
 
 [dependencies]
 agent-client-protocol = { version = "=5.3.0", features = ["stdio", "unstable_protocol_v2", "unstable_session_fork"] }
-async-trait = "0.1"
-base64 = "0.23"
+async-trait.workspace = true
+base64.workspace = true
 crossterm = "0.29"
-flate2 = "1"
-fs4 = "0.13.1"
-futures-util = "0.3"
+flate2.workspace = true
+fs4.workspace = true
+futures-util.workspace = true
 ignore = "0.4"
-lh-core = { path = "../lh-core" }
+lh-core.workspace = true
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache", "underline-color"] }
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "json", "stream", "system-proxy"] }
-rust-i18n = "4"
+reqwest.workspace = true
+rust-i18n.workspace = true
 self-replace = "1"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0.154"
-sha2 = "0.10"
-tar = "0.4"
-tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-util = { version = "0.7", features = ["compat"] }
-toml = "1.2"
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tokio = { workspace = true, features = ["io-std", "io-util", "macros", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-util = { workspace = true, features = ["compat"] }
+toml.workspace = true
 unicode-segmentation = "1.13"
-unicode-width = "0.2"
-uuid = { version = "1", features = ["v4"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+unicode-width.workspace = true
+uuid.workspace = true
+zip.workspace = true
 
 [features]
 default = ["slim"]
@@ -39,7 +39,7 @@ bundled = ["lh-core/sandbox"]
 slim = []
 
 [target.'cfg(unix)'.dev-dependencies]
-nix = { version = "0.31", default-features = false, features = ["fs", "poll", "signal", "term"] }
+nix = { workspace = true, features = ["fs", "poll", "signal", "term"] }
 
 [lints]
 workspace = true
