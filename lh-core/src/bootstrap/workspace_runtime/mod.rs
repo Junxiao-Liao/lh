@@ -328,6 +328,9 @@ impl WorkspaceRuntime {
                 scripted.runtime.close().await;
             }
         }
+        self.project.database.checkpoint_if_open().await;
+        self.user.database.checkpoint_if_open().await;
+        self.auth.database.checkpoint_if_open().await;
     }
 
     pub async fn reload_extensions(

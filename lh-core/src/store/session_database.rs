@@ -40,4 +40,9 @@ impl SessionDatabase {
     pub(crate) fn db(&self) -> toasty::Db {
         self.shared.db().clone()
     }
+
+    pub(crate) async fn checkpoint_wal_truncate(&self) {
+        let mut db = self.db();
+        crate::store::connect::checkpoint_wal_truncate(&mut db).await;
+    }
 }

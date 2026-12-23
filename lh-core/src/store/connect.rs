@@ -16,6 +16,9 @@ use toasty_core::{
 
 use super::{DatabaseError, strings::OPERATION_OPEN};
 
+pub(crate) const SQLITE_JOURNAL_SIZE_LIMIT_BYTES: i64 = 8 * 1024 * 1024;
+pub(crate) const SQLITE_WAL_AUTOCHECKPOINT_PAGES: i64 = 1000;
+
 #[derive(Debug)]
 struct PragmaTurso {
     inner: toasty_driver_turso::Turso,
@@ -85,6 +88,11 @@ impl PragmaConnection {
             "PRAGMA synchronous = NORMAL",
         ] {
             self.inner.exec(&self.schema, raw_query(statement)).await?;
+        }
+        let journal_limit = format!("PRAGMA journal_size_limit = {SQLITE_JOURNAL_SIZE_LIMIT_BYTES}");
+        let autocheckpoint = format!("PRAGMA wal_autocheckpoint = {SQLITE_WAL_AUTOCHECKPOINT_PAGES}");
+        for statement in [journal_limit.as_str(), autocheckpoint.as_str()] {
+            let _ = self.inner.exec(&self.schema, raw_query(statement)).await;
         }
         Ok(())
     }
@@ -229,7 +237,22 @@ fn create_parent(path: &Path) -> Result<(), DatabaseError> {
     })
 }
 
-fn initialization_lock(path: &Path) -> Result<std::fs::File, DatabaseError> {
+struct InitLockGuard {
+    file: Option<std::fs::File>,
+    path: std::path::PathBuf,
+}
+
+impl Drop for InitLockGuard {
+    fn drop(&mut self) {
+        use fs4::fs_std::FileExt;
+        let _ = std::fs::remove_file(&self.path);
+        if let Some(file) = self.file.take() {
+            let _ = file.unlock();
+        }
+    }
+}
+
+fn initialization_lock(path: &Path) -> Result<InitLockGuard, DatabaseError> {
     use fs4::fs_std::FileExt;
     let mut lock_name = path.as_os_str().to_os_string();
     lock_name.push(".init.lock");
@@ -246,10 +269,19 @@ fn initialization_lock(path: &Path) -> Result<std::fs::File, DatabaseError> {
         })?;
     file.lock_exclusive()
         .map_err(|source| DatabaseError::Lock {
-            path: lock_path,
+            path: lock_path.clone(),
             source,
         })?;
-    Ok(file)
+    Ok(InitLockGuard {
+        file: Some(file),
+        path: lock_path,
+    })
+}
+
+pub(crate) async fn checkpoint_wal_truncate(db: &mut toasty::Db) {
+    let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
+        .exec(db)
+        .await;
 }
 
 fn transient_connect_error(error: &toasty::Error) -> bool {

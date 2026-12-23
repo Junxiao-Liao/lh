@@ -205,6 +205,19 @@ impl LeaseManager {
         &self.inner.path
     }
 
+    pub(crate) async fn checkpoint_if_open(&self) {
+        let db = {
+            let state = lock_state(&self.inner);
+            match &*state {
+                ManagerState::Open { generation } => Some(generation.db.clone()),
+                _ => None,
+            }
+        };
+        if let Some(mut db) = db {
+            crate::store::connect::checkpoint_wal_truncate(&mut db).await;
+        }
+    }
+
     pub(crate) async fn acquire(
         &self,
         op_name: &'static str,

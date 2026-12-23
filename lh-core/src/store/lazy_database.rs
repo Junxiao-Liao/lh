@@ -40,4 +40,8 @@ impl LazyDatabase {
     pub(crate) async fn writable(&self) -> Result<DatabaseLease, DatabaseError> {
         self.manager.acquire("database_write").await
     }
+
+    pub(crate) async fn checkpoint_if_open(&self) {
+        self.manager.checkpoint_if_open().await;
+    }
 }

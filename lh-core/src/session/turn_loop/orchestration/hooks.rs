@@ -197,6 +197,7 @@ pub(in crate::session::turn_loop) async fn session_end(engine: &SessionEngine) {
     let now = crate::tools::tasks::current_timestamp();
     engine.tasks.shutdown(now).await;
     if engine.child_prompt.is_some() {
+        engine.database.checkpoint_wal_truncate().await;
         return;
     }
     if let Some(children) = &engine.children {
@@ -221,6 +222,7 @@ pub(in crate::session::turn_loop) async fn session_end(engine: &SessionEngine) {
             scripted.runtime.close().await;
         }
     }
+    engine.database.checkpoint_wal_truncate().await;
 }
 
 async fn dispatch(

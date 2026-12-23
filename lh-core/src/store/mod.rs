@@ -16,7 +16,7 @@ pub use bounded_spool::{
     write_bounded_file,
 };
 
-pub(crate) use connect::{begin_write_tx, connect, failure};
+pub(crate) use connect::{begin_write_tx, checkpoint_wal_truncate, connect, failure};
 pub use error::DatabaseError;
 pub(crate) use lazy_database::LazyDatabase;
 pub(crate) use schema_version::{

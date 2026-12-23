@@ -128,6 +128,9 @@ pub(crate) async fn ensure_initial_schema_tables(
         .filter(|name| !name.starts_with("sqlite_") && !name.starts_with("__toasty_"))
         .collect();
     if existing.is_empty() {
+        let _ = toasty::sql::query("PRAGMA auto_vacuum = INCREMENTAL")
+            .exec(db)
+            .await;
         db.push_schema()
             .await
             .map_err(failure::<DatabaseError>(path, operation))?;

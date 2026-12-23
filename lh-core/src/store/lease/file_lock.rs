@@ -10,10 +10,12 @@ use super::policy::{LeasePolicy, jittered_delay};
 #[derive(Debug)]
 pub(crate) struct AccessLockGuard {
     file: Option<File>,
+    path: PathBuf,
 }
 
 impl Drop for AccessLockGuard {
     fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
         if let Some(file) = self.file.take() {
             let _ = file.unlock();
         }
@@ -63,7 +65,12 @@ pub(crate) async fn acquire_access_lock(
             .await
         };
         match attempt {
-            Ok(Ok(file)) => return Ok(AccessLockGuard { file: Some(file) }),
+            Ok(Ok(file)) => {
+                return Ok(AccessLockGuard {
+                    file: Some(file),
+                    path: lock_path,
+                });
+            }
             Ok(Err(error)) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() + delay > deadline {
                     return Err(std::io::Error::new(

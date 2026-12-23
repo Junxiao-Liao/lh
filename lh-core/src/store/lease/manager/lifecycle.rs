@@ -41,7 +41,8 @@ async fn close_task(inner: Arc<ManagerInner>, generation: Generation, max_lifeti
 }
 
 async fn close_generation(inner: Arc<ManagerInner>, generation: Generation, max_lifetime: bool) {
-    let db = generation.db;
+    let mut db = generation.db;
+    crate::store::connect::checkpoint_wal_truncate(&mut db).await;
     let signal = generation.drop_signal;
     tokio::task::spawn_blocking(move || drop(db)).await.ok();
     let started = Instant::now();
