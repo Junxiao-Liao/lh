@@ -1,257 +1,15 @@
-use lh_core::api::tools::{QuestionAnswer, QuestionItem, QuestionPrompt};
+use lh_core::api::tools::QuestionAnswer;
 use rust_i18n::t;
 
-use super::strings::{
-    EMPTY_ANSWER, EMPTY_MULTI_SELECTION, REVIEW_EMPTY_ERROR, REVIEW_UNANSWERED, TAB_FALLBACK,
+use super::{QuestionEntryState, QuestionFocus, QuestionInputOutcome, QuestionView};
+use crate::{
+    composer::Editor,
+    question::strings::{
+        EMPTY_ANSWER, EMPTY_MULTI_SELECTION, NOTE_SUFFIX, REVIEW_EMPTY_ERROR, REVIEW_UNANSWERED,
+    },
 };
-use crate::composer::Editor;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QuestionFocus {
-    Options,
-    CustomAnswer,
-    Note,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum QuestionInputOutcome {
-    Pending,
-    Answer(QuestionAnswer),
-}
-
-pub struct QuestionEntryState {
-    pub item: QuestionItem,
-    pub cursor: usize,
-    pub chosen_single: Option<usize>,
-    pub checked: Vec<bool>,
-    pub custom_editor: Editor,
-    pub note_editor: Editor,
-}
-
-impl QuestionEntryState {
-    fn new(item: QuestionItem) -> Self {
-        let checked = vec![false; item.options.len()];
-        Self {
-            item,
-            cursor: 0,
-            chosen_single: None,
-            checked,
-            custom_editor: Editor::new(),
-            note_editor: Editor::new(),
-        }
-    }
-
-    pub fn has_options(&self) -> bool {
-        !self.item.options.is_empty()
-    }
-
-    pub fn other_index(&self) -> Option<usize> {
-        (self.has_options() && self.item.allow_freeform).then_some(self.item.options.len())
-    }
-
-    pub fn next_button_index(&self) -> Option<usize> {
-        self.item
-            .allow_multiple
-            .then_some(self.item.options.len() + usize::from(self.item.allow_freeform))
-    }
-
-    pub fn choice_count(&self) -> usize {
-        if self.item.options.is_empty() {
-            0
-        } else {
-            self.item.options.len() + usize::from(self.item.allow_freeform)
-        }
-    }
-
-    pub fn row_count(&self) -> usize {
-        if self.item.options.is_empty() {
-            0
-        } else {
-            self.choice_count() + usize::from(self.item.allow_multiple)
-        }
-    }
-
-    pub fn is_next_focused(&self) -> bool {
-        self.next_button_index() == Some(self.cursor)
-    }
-
-    pub fn trimmed_custom(&self) -> Option<String> {
-        let text = self.custom_editor.text();
-        let trimmed = text.trim();
-        (!trimmed.is_empty()).then(|| trimmed.to_owned())
-    }
-
-    pub fn trimmed_note(&self) -> Option<String> {
-        let text = self.note_editor.text();
-        let trimmed = text.trim();
-        (!trimmed.is_empty()).then(|| trimmed.to_owned())
-    }
-
-    pub fn is_option_checked(&self, index: usize) -> bool {
-        if index < self.item.options.len() {
-            self.checked.get(index).copied().unwrap_or(false)
-        } else if self.other_index() == Some(index) {
-            self.trimmed_custom().is_some()
-        } else {
-            false
-        }
-    }
-
-    pub fn checked_count(&self) -> usize {
-        self.checked.iter().filter(|&&marked| marked).count()
-            + usize::from(self.item.allow_freeform && self.trimmed_custom().is_some())
-    }
-
-    pub fn selected_answer_items(&self) -> Vec<String> {
-        if self.item.options.is_empty() {
-            return self.trimmed_custom().into_iter().collect();
-        }
-        if self.item.allow_multiple {
-            let mut items: Vec<String> = self
-                .item
-                .options
-                .iter()
-                .zip(&self.checked)
-                .filter(|&(_, &marked)| marked)
-                .map(|(option, _)| option.label.clone())
-                .collect();
-            if self.item.allow_freeform
-                && let Some(custom) = self.trimmed_custom()
-            {
-                items.push(custom);
-            }
-            return items;
-        }
-        match self.chosen_single {
-            Some(index) if index < self.item.options.len() => {
-                vec![self.item.options[index].label.clone()]
-            }
-            Some(index) if self.other_index() == Some(index) => {
-                self.trimmed_custom().into_iter().collect()
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    pub fn is_answered(&self) -> bool {
-        !self.selected_answer_items().is_empty()
-    }
-
-    pub fn formatted_base_answer(&self) -> Option<String> {
-        let items = self.selected_answer_items();
-        if items.is_empty() {
-            return None;
-        }
-        if items.len() == 1 {
-            Some(items.into_iter().next().unwrap_or_default())
-        } else {
-            Some(
-                items
-                    .iter()
-                    .map(|item| format!("- {item}"))
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            )
-        }
-    }
-
-    pub fn formatted_single_question_reply(&self) -> Option<String> {
-        let base = self.formatted_base_answer()?;
-        Some(match self.trimmed_note() {
-            Some(note) => t!(
-                super::strings::REPLY_WITH_NOTE,
-                base = base.as_str(),
-                note = note.as_str()
-            )
-            .to_string(),
-            None => base,
-        })
-    }
-
-    pub fn tab_label(&self, index: usize) -> String {
-        self.item
-            .header
-            .clone()
-            .unwrap_or_else(|| t!(TAB_FALLBACK, index = (index + 1).to_string()).to_string())
-    }
-}
-
-pub struct QuestionView {
-    pub items: Vec<QuestionEntryState>,
-    pub current: usize,
-    pub review_selected: usize,
-    pub focus: QuestionFocus,
-    pub validation_message: Option<String>,
-    pub scroll: usize,
-    pub scroll_to_selection: bool,
-}
 
 impl QuestionView {
-    pub fn new(prompt: &QuestionPrompt) -> Self {
-        let items: Vec<QuestionEntryState> = prompt
-            .questions
-            .iter()
-            .cloned()
-            .map(QuestionEntryState::new)
-            .collect();
-        let focus = if items.first().is_some_and(|entry| !entry.has_options()) {
-            QuestionFocus::CustomAnswer
-        } else {
-            QuestionFocus::Options
-        };
-        Self {
-            items,
-            current: 0,
-            review_selected: 0,
-            focus,
-            validation_message: None,
-            scroll: 0,
-            scroll_to_selection: false,
-        }
-    }
-
-    pub fn hide_submit_tab(&self) -> bool {
-        self.items.len() == 1 && !self.items[0].item.allow_multiple
-    }
-
-    pub fn is_in_review(&self) -> bool {
-        !self.hide_submit_tab() && self.current >= self.items.len()
-    }
-
-    pub fn current_entry(&self) -> Option<&QuestionEntryState> {
-        (!self.is_in_review())
-            .then(|| self.items.get(self.current))
-            .flatten()
-    }
-
-    pub fn current_entry_mut(&mut self) -> Option<&mut QuestionEntryState> {
-        if self.is_in_review() {
-            None
-        } else {
-            self.items.get_mut(self.current)
-        }
-    }
-
-    pub fn is_editing_text(&self) -> bool {
-        !self.is_in_review() && !matches!(self.focus, QuestionFocus::Options)
-    }
-
-    pub fn all_answered(&self) -> bool {
-        self.items.iter().all(QuestionEntryState::is_answered)
-    }
-
-    pub fn any_answered(&self) -> bool {
-        self.items.iter().any(QuestionEntryState::is_answered)
-    }
-
-    pub fn tab_count(&self) -> usize {
-        if self.hide_submit_tab() {
-            1
-        } else {
-            self.items.len() + 1
-        }
-    }
-
     pub fn go_to_tab(&mut self, index: usize) {
         let max_tab = self.tab_count().saturating_sub(1);
         self.current = index.min(max_tab);
@@ -364,8 +122,7 @@ impl QuestionView {
         let Some(entry) = self.current_entry_mut() else {
             return QuestionInputOutcome::Pending;
         };
-        let count = entry.row_count();
-        if index >= count {
+        if index >= entry.row_count() {
             return QuestionInputOutcome::Pending;
         }
         entry.cursor = index;
@@ -448,12 +205,10 @@ impl QuestionView {
     }
 
     pub fn open_note(&mut self) {
-        if self.is_in_review() {
-            return;
-        }
-        if self
-            .current_entry()
-            .is_some_and(QuestionEntryState::has_options)
+        if !self.is_in_review()
+            && self
+                .current_entry()
+                .is_some_and(QuestionEntryState::has_options)
         {
             self.focus = QuestionFocus::Note;
             self.validation_message = None;
@@ -551,13 +306,7 @@ impl QuestionView {
         let Some(entry) = self.current_entry() else {
             return false;
         };
-        if entry.item.allow_multiple {
-            return false;
-        }
-        if !self.hide_submit_tab() {
-            return false;
-        }
-        index < entry.item.options.len()
+        !entry.item.allow_multiple && self.hide_submit_tab() && index < entry.item.options.len()
     }
 
     fn confirm_custom_answer(&mut self) -> QuestionInputOutcome {
@@ -624,18 +373,12 @@ impl QuestionView {
             .map(|entry| {
                 let mut block = format!("Q: {}\n", entry.item.question);
                 match entry.formatted_base_answer() {
-                    Some(answer) if answer.contains('\n') => {
-                        block.push_str(&format!("A:\n{answer}"));
-                    }
-                    Some(answer) => {
-                        block.push_str(&format!("A: {answer}"));
-                    }
-                    None => {
-                        block.push_str(&format!("A: {unanswered}"));
-                    }
+                    Some(answer) if answer.contains('\n') => block.push_str(&format!("A:\n{answer}")),
+                    Some(answer) => block.push_str(&format!("A: {answer}")),
+                    None => block.push_str(&format!("A: {unanswered}")),
                 }
                 if let Some(note) = entry.trimmed_note() {
-                    block.push_str(t!(super::strings::NOTE_SUFFIX, note = note.as_str()).as_ref());
+                    block.push_str(t!(NOTE_SUFFIX, note = note.as_str()).as_ref());
                 }
                 block
             })
