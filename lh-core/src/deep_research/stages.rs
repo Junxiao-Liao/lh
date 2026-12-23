@@ -21,14 +21,14 @@ use crate::{
 
 use super::{
     budget::BudgetSnapshot,
-    citation_judge::verify_report,
+    citation_judge::{VerifyReportRequest, verify_report},
     citation_types::{StructuredReport, VerificationReport},
     error::DeepResearchError,
     gather_state::{GatherBatchOutcome, GatherContext, execute_gather_actions},
-    json_call::complete_json_with_retry,
+    json_call::{JsonCallContext, complete_json_with_retry},
     prompt_build::{
-        build_gather_request, build_plan_request, build_reflect_request, build_repair_request,
-        build_synthesize_request,
+        GatherRequestInput, SynthesizeRequestInput, build_gather_request, build_plan_request,
+        build_reflect_request, build_repair_request, build_synthesize_request,
     },
     response_parse::{
         ReflectReply, parse_gather_reply, parse_plan_reply, parse_reflect_reply, parse_report_reply,
@@ -82,13 +82,15 @@ pub(super) async fn ensure_initial_plan(
         fetch_tools,
     );
     let call = complete_json_with_retry(
-        stage.provider,
+        &JsonCallContext {
+            provider: stage.provider,
+            events: stage.events,
+            usage_recorder: stage.usage_recorder,
+            interrupt: stage.interrupt,
+            cancel: stage.cancel,
+            now: stage.now,
+        },
         model_req,
-        stage.events,
-        stage.usage_recorder,
-        stage.interrupt,
-        stage.cancel,
-        stage.now,
         parse_plan_reply,
     )
     .await?;
@@ -216,27 +218,29 @@ async fn run_single_scout(
             .shared
             .active_search_tools(gather_ctx.search_tools);
         let active_fetch = gather_ctx.shared.active_fetch_tools(gather_ctx.fetch_tools);
-        let model_req = build_gather_request(
-            stage.model,
-            stage.thinking,
-            &run_record.question,
+        let model_req = build_gather_request(GatherRequestInput {
+            model: stage.model,
+            thinking: stage.thinking,
+            question: &run_record.question,
             gap,
-            run_record.context_brief.as_deref(),
-            &active_search,
-            &active_fetch,
-            &known_sources,
-            &existing_passages,
+            context_brief: run_record.context_brief.as_deref(),
+            search_tools: &active_search,
+            fetch_tools: &active_fetch,
+            known_sources: &known_sources,
+            existing_passages: &existing_passages,
             budget,
-            run_record.max_fetches_per_round,
-        );
+            max_fetches: run_record.max_fetches_per_round,
+        });
         let call = complete_json_with_retry(
-            stage.provider,
+            &JsonCallContext {
+                provider: stage.provider,
+                events: stage.events,
+                usage_recorder: stage.usage_recorder,
+                interrupt: stage.interrupt,
+                cancel: stage.cancel,
+                now: gather_ctx.now,
+            },
             model_req,
-            stage.events,
-            stage.usage_recorder,
-            stage.interrupt,
-            stage.cancel,
-            gather_ctx.now,
             parse_gather_reply,
         )
         .await?;
@@ -285,13 +289,15 @@ pub(super) async fn run_reflect_step(
         budget,
     );
     let call = complete_json_with_retry(
-        stage.provider,
+        &JsonCallContext {
+            provider: stage.provider,
+            events: stage.events,
+            usage_recorder: stage.usage_recorder,
+            interrupt: stage.interrupt,
+            cancel: stage.cancel,
+            now: stage.now,
+        },
         model_req,
-        stage.events,
-        stage.usage_recorder,
-        stage.interrupt,
-        stage.cancel,
-        stage.now,
         parse_reflect_reply,
     )
     .await?;
@@ -326,24 +332,26 @@ pub(super) async fn run_synthesize_step(
     {
         return parse_report_reply(payload, "synthesize");
     }
-    let model_req = build_synthesize_request(
-        stage.model,
-        stage.thinking,
-        &run_record.question,
-        run_record.context_brief.as_deref(),
+    let model_req = build_synthesize_request(SynthesizeRequestInput {
+        model: stage.model,
+        thinking: stage.thinking,
+        question: &run_record.question,
+        context_brief: run_record.context_brief.as_deref(),
         profile,
-        &run_record.outline,
+        outline: &run_record.outline,
         passages,
-        stop_reason.as_str(),
-    );
+        stop_reason: stop_reason.as_str(),
+    });
     let call = complete_json_with_retry(
-        stage.provider,
+        &JsonCallContext {
+            provider: stage.provider,
+            events: stage.events,
+            usage_recorder: stage.usage_recorder,
+            interrupt: stage.interrupt,
+            cancel: stage.cancel,
+            now: stage.now,
+        },
         model_req,
-        stage.events,
-        stage.usage_recorder,
-        stage.interrupt,
-        stage.cancel,
-        stage.now,
         |raw| parse_report_reply(raw, "synthesize"),
     )
     .await?;
@@ -374,22 +382,22 @@ pub(super) async fn run_verify_and_repair(
 ) -> Result<(StructuredReport, VerificationReport), DeepResearchError> {
     emit_event(stage.events, stage.store, run_record, Some("verify"), false).await?;
 
-    let first_judge = verify_report(
-        stage.workspace_root,
-        stage.store,
-        stage.provider,
-        stage.model,
-        stage.thinking,
-        1,
-        &report,
-        passage_records,
+    let first_judge = verify_report(VerifyReportRequest {
+        workspace_root: stage.workspace_root,
+        store: stage.store,
+        provider: stage.provider,
+        model: stage.model,
+        thinking: stage.thinking,
+        pass_number: 1,
+        structured: &report,
+        passages: passage_records,
         sources,
-        stage.events,
-        stage.usage_recorder,
-        stage.interrupt,
-        stage.cancel,
-        stage.now,
-    )
+        events: stage.events,
+        usage_recorder: stage.usage_recorder,
+        interrupt: stage.interrupt,
+        cancel: stage.cancel,
+        now: stage.now,
+    })
     .await?;
     let mut verification = first_judge.report;
 
@@ -401,22 +409,22 @@ pub(super) async fn run_verify_and_repair(
                 run_repair_step(stage, run_record, &report, &verification, passages).await?;
             if let Some(repaired) = repaired {
                 report = repaired;
-                let second_judge = verify_report(
-                    stage.workspace_root,
-                    stage.store,
-                    stage.provider,
-                    stage.model,
-                    stage.thinking,
-                    2,
-                    &report,
-                    passage_records,
+                let second_judge = verify_report(VerifyReportRequest {
+                    workspace_root: stage.workspace_root,
+                    store: stage.store,
+                    provider: stage.provider,
+                    model: stage.model,
+                    thinking: stage.thinking,
+                    pass_number: 2,
+                    structured: &report,
+                    passages: passage_records,
                     sources,
-                    stage.events,
-                    stage.usage_recorder,
-                    stage.interrupt,
-                    stage.cancel,
-                    stage.now,
-                )
+                    events: stage.events,
+                    usage_recorder: stage.usage_recorder,
+                    interrupt: stage.interrupt,
+                    cancel: stage.cancel,
+                    now: stage.now,
+                })
                 .await?;
                 verification = second_judge.report;
             }
@@ -453,13 +461,15 @@ async fn run_repair_step(
         passages,
     );
     let call = complete_json_with_retry(
-        stage.provider,
+        &JsonCallContext {
+            provider: stage.provider,
+            events: stage.events,
+            usage_recorder: stage.usage_recorder,
+            interrupt: stage.interrupt,
+            cancel: stage.cancel,
+            now: stage.now,
+        },
         model_req,
-        stage.events,
-        stage.usage_recorder,
-        stage.interrupt,
-        stage.cancel,
-        stage.now,
         |raw| parse_report_reply(raw, "repair"),
     )
     .await?;

@@ -12,7 +12,7 @@ use super::{
     citation_check::{ATTRIBUTION_NOTE, check_structure},
     citation_types::{CitationVerdictKind, StructuredReport, VerificationReport},
     error::DeepResearchError,
-    json_call::complete_json_with_retry,
+    json_call::{JsonCallContext, complete_json_with_retry},
     passage_io::read_passage_text,
     prompt_build::build_judge_request,
     response_parse::parse_judge_reply,
@@ -25,23 +25,42 @@ pub struct JudgeOutcome {
     pub report: VerificationReport,
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct VerifyReportRequest<'a> {
+    pub workspace_root: &'a Path,
+    pub store: &'a DeepResearchStore,
+    pub provider: &'a dyn Provider,
+    pub model: &'a str,
+    pub thinking: f64,
+    pub pass_number: u32,
+    pub structured: &'a StructuredReport,
+    pub passages: &'a [PassageRecord],
+    pub sources: &'a [SourceRecord],
+    pub events: &'a Arc<dyn EventSink>,
+    pub usage_recorder: Option<&'a Arc<dyn DeepResearchUsageRecorder>>,
+    pub interrupt: &'a Arc<AtomicBool>,
+    pub cancel: &'a CancellationToken,
+    pub now: TimestampMs,
+}
+
 pub async fn verify_report(
-    workspace_root: &Path,
-    store: &DeepResearchStore,
-    provider: &dyn Provider,
-    model: &str,
-    thinking: f64,
-    pass_number: u32,
-    structured: &StructuredReport,
-    passages: &[PassageRecord],
-    sources: &[SourceRecord],
-    events: &Arc<dyn EventSink>,
-    usage_recorder: Option<&Arc<dyn DeepResearchUsageRecorder>>,
-    interrupt: &Arc<AtomicBool>,
-    cancel: &CancellationToken,
-    now: TimestampMs,
+    input: VerifyReportRequest<'_>,
 ) -> Result<JudgeOutcome, DeepResearchError> {
+    let VerifyReportRequest {
+        workspace_root,
+        store,
+        provider,
+        model,
+        thinking,
+        pass_number,
+        structured,
+        passages,
+        sources,
+        events,
+        usage_recorder,
+        interrupt,
+        cancel,
+        now,
+    } = input;
     let passage_map: HashMap<String, PassageRecord> = passages
         .iter()
         .cloned()
@@ -81,13 +100,15 @@ pub async fn verify_report(
 
     let request = build_judge_request(model, thinking, &structural.pending_judge);
     let call = complete_json_with_retry(
-        provider,
+        &JsonCallContext {
+            provider,
+            events,
+            usage_recorder,
+            interrupt,
+            cancel,
+            now,
+        },
         request,
-        events,
-        usage_recorder,
-        interrupt,
-        cancel,
-        now,
         parse_judge_reply,
     )
     .await?;

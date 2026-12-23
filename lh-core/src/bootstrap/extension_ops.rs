@@ -45,16 +45,16 @@ impl ExtensionInstaller {
         raw_source: &str,
         now: TimestampMs,
     ) -> Result<extensions::InstallRecord, extensions::InstallError> {
-        install_extension(
-            &self.workspace_root,
-            &self.home,
+        install_extension(InstallExtensionRequest {
+            workspace_root: &self.workspace_root,
+            home: &self.home,
             cwd,
             scope,
             raw_source,
-            &self.user,
-            &self.project,
+            user: &self.user,
+            project: &self.project,
             now,
-        )
+        })
         .await
     }
 
@@ -99,15 +99,15 @@ impl ExtensionInstaller {
         target_name: Option<&str>,
         now: TimestampMs,
     ) -> Result<Vec<extensions::SyncEntry>, extensions::InstallError> {
-        sync_extensions(
-            &self.workspace_root,
-            &self.home,
+        sync_extensions(SyncExtensionsRequest {
+            workspace_root: &self.workspace_root,
+            home: &self.home,
             scope,
             target_name,
-            &self.user,
-            &self.project,
+            user: &self.user,
+            project: &self.project,
             now,
-        )
+        })
         .await
     }
 
@@ -150,30 +150,33 @@ pub fn scaffold_starter_extension(
     Ok(plan)
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct InstallExtensionRequest<'a> {
+    pub workspace_root: &'a Path,
+    pub home: &'a Path,
+    pub cwd: &'a Path,
+    pub scope: extensions::InstallScope,
+    pub raw_source: &'a str,
+    pub user: &'a UserDatabase,
+    pub project: &'a ProjectDatabase,
+    pub now: TimestampMs,
+}
+
 pub async fn install_extension(
-    workspace_root: &Path,
-    home: &Path,
-    cwd: &Path,
-    scope: extensions::InstallScope,
-    raw_source: &str,
-    user: &UserDatabase,
-    project: &ProjectDatabase,
-    now: TimestampMs,
+    request: InstallExtensionRequest<'_>,
 ) -> Result<extensions::InstallRecord, extensions::InstallError> {
-    let store = match scope {
-        extensions::InstallScope::User => open_user_install_store(user),
-        extensions::InstallScope::Project => open_project_install_store(project),
+    let store = match request.scope {
+        extensions::InstallScope::User => open_user_install_store(request.user),
+        extensions::InstallScope::Project => open_project_install_store(request.project),
     };
-    extensions::install::install_extension(
-        workspace_root,
-        home,
-        cwd,
-        scope,
-        raw_source,
-        &store,
-        now,
-    )
+    extensions::install::install_extension(extensions::install::InstallExtensionParams {
+        workspace_root: request.workspace_root,
+        home: request.home,
+        cwd: request.cwd,
+        scope: request.scope,
+        raw_source: request.raw_source,
+        store: &store,
+        now: request.now,
+    })
     .await
 }
 
@@ -223,21 +226,32 @@ pub fn copy_extension(
     extensions::install::copy_extension(workspace_root, home, scope, source_name, as_name)
 }
 
+pub struct SyncExtensionsRequest<'a> {
+    pub workspace_root: &'a Path,
+    pub home: &'a Path,
+    pub scope: extensions::InstallScope,
+    pub target_name: Option<&'a str>,
+    pub user: &'a UserDatabase,
+    pub project: &'a ProjectDatabase,
+    pub now: TimestampMs,
+}
+
 pub async fn sync_extensions(
-    workspace_root: &Path,
-    home: &Path,
-    scope: extensions::InstallScope,
-    target_name: Option<&str>,
-    user: &UserDatabase,
-    project: &ProjectDatabase,
-    now: TimestampMs,
+    request: SyncExtensionsRequest<'_>,
 ) -> Result<Vec<extensions::SyncEntry>, extensions::InstallError> {
-    let store = match scope {
-        extensions::InstallScope::User => open_user_install_store(user),
-        extensions::InstallScope::Project => open_project_install_store(project),
+    let store = match request.scope {
+        extensions::InstallScope::User => open_user_install_store(request.user),
+        extensions::InstallScope::Project => open_project_install_store(request.project),
     };
-    extensions::install::sync_extensions(workspace_root, home, scope, target_name, &store, now)
-        .await
+    extensions::install::sync_extensions(
+        request.workspace_root,
+        request.home,
+        request.scope,
+        request.target_name,
+        &store,
+        request.now,
+    )
+    .await
 }
 
 pub fn diff_extension(

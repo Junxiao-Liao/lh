@@ -378,17 +378,28 @@ async fn persist_assistant_completion(
     Ok(None)
 }
 
-pub(super) async fn record_usage_best_effort(
-    engine: &SessionEngine,
-    usage_store: &crate::session::RequestUsages,
-    kind: RequestKind,
-    model: &str,
-    leaf: Option<EntryOrdinal>,
-    usage: Option<crate::provider::Usage>,
-    duration_ms: u64,
-    now: TimestampMs,
-    emit_completed: bool,
-) {
+pub(super) struct UsageRecordInput<'a> {
+    pub usage_store: &'a crate::session::RequestUsages,
+    pub kind: RequestKind,
+    pub model: &'a str,
+    pub leaf: Option<EntryOrdinal>,
+    pub usage: Option<crate::provider::Usage>,
+    pub duration_ms: u64,
+    pub now: TimestampMs,
+    pub emit_completed: bool,
+}
+
+pub(super) async fn record_usage_best_effort(engine: &SessionEngine, record: UsageRecordInput<'_>) {
+    let UsageRecordInput {
+        usage_store,
+        kind,
+        model,
+        leaf,
+        usage,
+        duration_ms,
+        now,
+        emit_completed,
+    } = record;
     if let Err(error) = usage_store
         .record(kind, model, leaf, usage, duration_ms, now)
         .await
@@ -426,27 +437,31 @@ async fn record_turn_usage_best_effort(
 ) {
     record_usage_best_effort(
         engine,
-        &engine.usage,
-        RequestKind::Turn,
-        model,
-        Some(leaf),
-        usage,
-        duration_ms,
-        now,
-        true,
+        UsageRecordInput {
+            usage_store: &engine.usage,
+            kind: RequestKind::Turn,
+            model,
+            leaf: Some(leaf),
+            usage,
+            duration_ms,
+            now,
+            emit_completed: true,
+        },
     )
     .await;
     if let Some(parent_usage) = &engine.parent_usage {
         record_usage_best_effort(
             engine,
-            parent_usage,
-            RequestKind::Child,
-            model,
-            None,
-            usage,
-            duration_ms,
-            now,
-            false,
+            UsageRecordInput {
+                usage_store: parent_usage,
+                kind: RequestKind::Child,
+                model,
+                leaf: None,
+                usage,
+                duration_ms,
+                now,
+                emit_completed: false,
+            },
         )
         .await;
     }

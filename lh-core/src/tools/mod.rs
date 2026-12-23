@@ -36,8 +36,8 @@ pub use bash::HostBashExecutor;
 pub use bash::OutputCapture;
 pub use bash::{
     BashExecutor, BashRequest, BashTool, CommandEnvironment, CommandStart, DEFAULT_TIMEOUT_SECONDS,
-    OwnedBashRequest, PlatformShellError, RawExit, RawRun, TaskControl, run_command, run_program,
-    verify_platform_shell,
+    OwnedBashRequest, PlatformShellError, RawExit, RawRun, RunCommandSpec, RunProgramSpec,
+    TaskControl, run_command, run_program, verify_platform_shell,
 };
 pub use edit::{
     ApplyEffortKey, ApplyModelKey, EditMode, EditModeKey, EditTool, hashline::EditSnapshots,

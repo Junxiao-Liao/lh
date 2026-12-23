@@ -988,15 +988,15 @@ async fn open_workspace_context(root: PathBuf) -> Result<WorkspaceContext> {
     let home = paths::home();
     let home_for_sync = home.clone();
     let _ = tokio::task::spawn_blocking(move || ensure_auto_installed(&home_for_sync)).await;
-    let runtime = bootstrap::WorkspaceRuntime::open(
-        root.clone(),
-        home.clone(),
-        &[],
-        Vec::new(),
-        &FailClosedTrust,
-        Arc::new(AtomicBool::new(false)),
-        now_ms(),
-    )
+    let runtime = bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
+        workspace_root: root.clone(),
+        home: home.clone(),
+        explicit_extensions: &[],
+        frontend_keys: Vec::new(),
+        trust: &FailClosedTrust,
+        interrupt: Arc::new(AtomicBool::new(false)),
+        now: now_ms(),
+    })
     .await
     .map_err(|error| Error::internal_error().data(error.to_string()))?;
     Ok(WorkspaceContext {

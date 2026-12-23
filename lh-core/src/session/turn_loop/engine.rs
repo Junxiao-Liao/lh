@@ -2,7 +2,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, RwLock,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicU64, Ordering},
     },
 };
 
@@ -147,50 +147,42 @@ impl SessionEngine {
         self.thinking.store(value.to_bits(), Ordering::Relaxed);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn assemble(
-        workspace_root: PathBuf,
-        database: SessionDatabase,
-        ownership: Arc<SessionOwnership>,
-        capabilities: SessionCapabilities,
-        project_grants: ProjectGrantStore,
-        extensions: Arc<LoadedExtensions>,
-        owns_extensions: bool,
-        extension_credentials: Option<CredentialStore>,
-        interrupt_state: Arc<AtomicBool>,
-        child_openers: ChildDatabaseOpeners,
-    ) -> Self {
-        Self::assemble_inner(
-            workspace_root,
-            database,
-            ownership,
-            capabilities,
-            project_grants,
-            extensions,
-            owns_extensions,
-            extension_credentials,
-            Arc::new(InterruptSignal::new(interrupt_state)),
-            None,
-            Some(child_openers),
-            ToolPolicy::Normal,
-        )
+pub(crate) struct SessionAssembleRequest {
+    pub(crate) workspace_root: PathBuf,
+    pub(crate) database: SessionDatabase,
+    pub(crate) ownership: Arc<SessionOwnership>,
+    pub(crate) capabilities: SessionCapabilities,
+    pub(crate) project_grants: ProjectGrantStore,
+    pub(crate) extensions: Arc<LoadedExtensions>,
+    pub(crate) owns_extensions: bool,
+    pub(crate) extension_credentials: Option<CredentialStore>,
+    pub(crate) interrupt_signal: Arc<InterruptSignal>,
+    pub(crate) child_openers: Option<ChildDatabaseOpeners>,
+}
+
+impl SessionEngine {
+    pub(crate) fn assemble(request: SessionAssembleRequest) -> Self {
+        Self::assemble_inner(request, None, ToolPolicy::Normal)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn assemble_headless(
-        workspace_root: PathBuf,
-        database: SessionDatabase,
-        ownership: Arc<SessionOwnership>,
-        capabilities: SessionCapabilities,
-        project_grants: ProjectGrantStore,
-        extensions: Arc<LoadedExtensions>,
-        owns_extensions: bool,
-        extension_credentials: Option<CredentialStore>,
-        interrupt_state: Arc<AtomicBool>,
-        child_openers: ChildDatabaseOpeners,
+        request: SessionAssembleRequest,
         allow_mutations: bool,
     ) -> Self {
-        Self::assemble_inner(
+        Self::assemble_inner(request, None, ToolPolicy::Headless { allow_mutations })
+    }
+
+    pub(crate) fn assemble_child(request: SessionAssembleRequest, child: ChildContext) -> Self {
+        let policy = child.policy;
+        Self::assemble_inner(request, Some(child), policy)
+    }
+
+    fn assemble_inner(
+        request: SessionAssembleRequest,
+        child: Option<ChildContext>,
+        policy: ToolPolicy,
+    ) -> Self {
+        let SessionAssembleRequest {
             workspace_root,
             database,
             ownership,
@@ -199,56 +191,9 @@ impl SessionEngine {
             extensions,
             owns_extensions,
             extension_credentials,
-            Arc::new(InterruptSignal::new(interrupt_state)),
-            None,
-            Some(child_openers),
-            ToolPolicy::Headless { allow_mutations },
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn assemble_child(
-        workspace_root: PathBuf,
-        database: SessionDatabase,
-        ownership: Arc<SessionOwnership>,
-        capabilities: SessionCapabilities,
-        project_grants: ProjectGrantStore,
-        extensions: Arc<LoadedExtensions>,
-        interrupt_signal: Arc<InterruptSignal>,
-        child: ChildContext,
-    ) -> Self {
-        let policy = child.policy;
-        Self::assemble_inner(
-            workspace_root,
-            database,
-            ownership,
-            capabilities,
-            project_grants,
-            extensions,
-            false,
-            None,
             interrupt_signal,
-            Some(child),
-            None,
-            policy,
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn assemble_inner(
-        workspace_root: PathBuf,
-        database: SessionDatabase,
-        ownership: Arc<SessionOwnership>,
-        capabilities: SessionCapabilities,
-        project_grants: ProjectGrantStore,
-        extensions: Arc<LoadedExtensions>,
-        owns_extensions: bool,
-        extension_credentials: Option<CredentialStore>,
-        interrupt_signal: Arc<InterruptSignal>,
-        child: Option<ChildContext>,
-        child_openers: Option<ChildDatabaseOpeners>,
-        policy: ToolPolicy,
-    ) -> Self {
+            child_openers,
+        } = request;
         let SessionCapabilities {
             provider,
             reviewer,
@@ -289,29 +234,31 @@ impl SessionEngine {
         } else {
             register_primary_tools(
                 &mut tools,
-                &workspace_root,
-                current_dir.as_ref(),
-                extension_home.as_ref(),
-                &session_id,
-                &plan_writer,
-                &asker,
-                &memory,
-                &events,
+                PrimaryToolsRequest {
+                    workspace_root: &workspace_root,
+                    current_dir: current_dir.as_ref(),
+                    extension_home: extension_home.as_ref(),
+                    session_id: &session_id,
+                    plan_writer: &plan_writer,
+                    asker: &asker,
+                    memory: &memory,
+                    events: &events,
+                },
             );
         }
         let provider = Arc::new(SwappableProvider::new(provider));
         let write_locks = PathWriteLocks::new();
         let model_lock = Arc::new(RwLock::new(model));
         let provider_object: Arc<dyn Provider> = provider.clone();
-        let backend = build_execution_backend(
-            &workspace_root,
-            &session_id,
-            &database,
-            &project_grants,
-            &configuration,
-            &debug_log,
-            child.as_ref(),
-        );
+        let backend = build_execution_backend(ExecutionBackendRequest {
+            workspace_root: &workspace_root,
+            session_id: &session_id,
+            database: &database,
+            project_grants: &project_grants,
+            configuration: &configuration,
+            debug_log: &debug_log,
+            child: child.as_ref(),
+        });
         let tasks = Arc::new(
             TaskRegistry::new(
                 &database,
@@ -325,30 +272,34 @@ impl SessionEngine {
         );
         register_workspace_tools(
             &mut tools,
-            child.as_ref(),
-            &workspace_root,
-            &session_id,
-            &configuration,
-            &tasks,
-            &backend.file_access,
-            &write_locks,
-            &provider_object,
-            &model_lock,
-            apply_provider,
-            apply_model,
-            thinking,
-            &debug_log,
+            WorkspaceToolsRequest {
+                child: child.as_ref(),
+                workspace_root: &workspace_root,
+                session_id: &session_id,
+                configuration: &configuration,
+                tasks: &tasks,
+                file_access: &backend.file_access,
+                write_locks: &write_locks,
+                provider: &provider_object,
+                model: &model_lock,
+                apply_provider,
+                apply_model,
+                thinking,
+                debug_log: &debug_log,
+            },
         );
         if child.is_none() {
             register_extension_tools(
                 &mut tools,
-                &extensions,
-                &workspace_root,
-                &session_id,
-                &write_locks,
-                &configuration,
-                extension_credentials.as_ref(),
-                &events,
+                ExtensionToolsRequest {
+                    extensions: &extensions,
+                    workspace_root: &workspace_root,
+                    session_id: &session_id,
+                    write_locks: &write_locks,
+                    configuration: &configuration,
+                    extension_credentials: extension_credentials.as_ref(),
+                    events: &events,
+                },
             );
         }
         let approval = Arc::new(
@@ -361,21 +312,21 @@ impl SessionEngine {
         );
         let children = match (&child, &provider_factory, child_openers) {
             (None, Some(factory), Some(openers)) => {
-                let assembly = build_child_assembly(
-                    &workspace_root,
-                    &database,
-                    &configuration,
+                let assembly = build_child_assembly(ChildAssemblyRequest {
+                    workspace_root: &workspace_root,
+                    database: &database,
+                    configuration: &configuration,
                     factory,
-                    &catalog,
-                    &reviewer,
-                    &answerer,
-                    &project_grants,
-                    &extensions.extensions,
-                    &events,
+                    catalog: &catalog,
+                    reviewer: &reviewer,
+                    answerer: &answerer,
+                    project_grants: &project_grants,
+                    extensions: &extensions.extensions,
+                    events: &events,
                     thinking,
                     openers,
-                    &backend.sandbox,
-                );
+                    sandbox: &backend.sandbox,
+                });
                 Some(Arc::new(ChildRegistry::with_debug_log(
                     &database,
                     assembly,
@@ -387,12 +338,14 @@ impl SessionEngine {
         if let (Some(children), Some(factory)) = (&children, &provider_factory) {
             register_delegation_tools(
                 &mut tools,
-                children,
-                factory,
-                &configuration,
-                &catalog,
-                &database,
-                &events,
+                DelegationToolsRequest {
+                    children,
+                    factory,
+                    configuration: &configuration,
+                    catalog: &catalog,
+                    database: &database,
+                    events: &events,
+                },
             );
         }
         let deep_research_tools = Arc::new(tools.clone());
@@ -400,16 +353,18 @@ impl SessionEngine {
         if child.is_none() {
             register_deep_research_tool(
                 &mut tools,
-                &workspace_root,
-                &database,
-                &provider_object,
-                &model_lock,
-                thinking,
-                provider_factory.as_ref(),
-                &configuration,
-                &deep_research_tools,
-                &events,
-                &usage_store,
+                DeepResearchToolRequest {
+                    workspace_root: &workspace_root,
+                    database: &database,
+                    provider: &provider_object,
+                    model_lock: &model_lock,
+                    thinking,
+                    provider_factory: provider_factory.as_ref(),
+                    configuration: &configuration,
+                    deep_research_tools: &deep_research_tools,
+                    events: &events,
+                    usage_store: &usage_store,
+                },
             );
         }
         Self {

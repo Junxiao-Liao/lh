@@ -6,7 +6,10 @@ use std::{
 use crate::{
     configuration::SharedConfiguration,
     deep_research::DeepResearchUsageRecorder,
-    extensions::{LoadedExtensions, capability::ExtensionTool},
+    extensions::{
+        LoadedExtensions,
+        capability::{ExtensionTool, ExtensionToolSpec},
+    },
     project_memory::ProjectMemory,
     provider::{CatalogStore, CredentialStore, Provider, ProviderFactory, Usage},
     session::{ChildRegistry, RequestUsages},
@@ -24,18 +27,28 @@ use crate::{
 
 use super::engine::ChildContext;
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn register_primary_tools(
-    tools: &mut ToolRegistry,
-    workspace_root: &Path,
-    current_dir: Option<&PathBuf>,
-    extension_home: Option<&PathBuf>,
-    session_id: &str,
-    plan_writer: &Arc<dyn PlanWriter>,
-    asker: &Arc<dyn QuestionAsker>,
-    memory: &ProjectMemory,
-    events: &Arc<dyn EventSink>,
-) {
+pub(super) struct PrimaryToolsRequest<'a> {
+    pub workspace_root: &'a Path,
+    pub current_dir: Option<&'a PathBuf>,
+    pub extension_home: Option<&'a PathBuf>,
+    pub session_id: &'a str,
+    pub plan_writer: &'a Arc<dyn PlanWriter>,
+    pub asker: &'a Arc<dyn QuestionAsker>,
+    pub memory: &'a ProjectMemory,
+    pub events: &'a Arc<dyn EventSink>,
+}
+
+pub(super) fn register_primary_tools(tools: &mut ToolRegistry, request: PrimaryToolsRequest<'_>) {
+    let PrimaryToolsRequest {
+        workspace_root,
+        current_dir,
+        extension_home,
+        session_id,
+        plan_writer,
+        asker,
+        memory,
+        events,
+    } = request;
     tools.register(Arc::new(PlanTool::new(Arc::clone(plan_writer))));
     if asker.supports_questions() {
         tools.register(Arc::new(AskTool::new(Arc::clone(asker))));
@@ -63,23 +76,41 @@ pub(super) fn register_primary_tools(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct WorkspaceToolsRequest<'a> {
+    pub child: Option<&'a ChildContext>,
+    pub workspace_root: &'a Path,
+    pub session_id: &'a str,
+    pub configuration: &'a SharedConfiguration,
+    pub tasks: &'a Arc<TaskRegistry>,
+    pub file_access: &'a Arc<dyn FileAccess>,
+    pub write_locks: &'a PathWriteLocks,
+    pub provider: &'a Arc<dyn Provider>,
+    pub model: &'a Arc<RwLock<String>>,
+    pub apply_provider: Option<Arc<dyn Provider>>,
+    pub apply_model: Option<String>,
+    pub thinking: f64,
+    pub debug_log: &'a Arc<SessionDebugLog>,
+}
+
 pub(super) fn register_workspace_tools(
     tools: &mut ToolRegistry,
-    child: Option<&ChildContext>,
-    workspace_root: &Path,
-    session_id: &str,
-    configuration: &SharedConfiguration,
-    tasks: &Arc<TaskRegistry>,
-    file_access: &Arc<dyn FileAccess>,
-    write_locks: &PathWriteLocks,
-    provider: &Arc<dyn Provider>,
-    model: &Arc<RwLock<String>>,
-    apply_provider: Option<Arc<dyn Provider>>,
-    apply_model: Option<String>,
-    thinking: f64,
-    debug_log: &Arc<SessionDebugLog>,
+    request: WorkspaceToolsRequest<'_>,
 ) {
+    let WorkspaceToolsRequest {
+        child,
+        workspace_root,
+        session_id,
+        configuration,
+        tasks,
+        file_access,
+        write_locks,
+        provider,
+        model,
+        apply_provider,
+        apply_model,
+        thinking,
+        debug_log,
+    } = request;
     let allowed = |name: &str| match child {
         Some(child) => child.allowed_tools.contains(&name),
         None => true,
@@ -104,17 +135,17 @@ pub(super) fn register_workspace_tools(
             .map(|fixed| Arc::new(RwLock::new(fixed)))
             .unwrap_or_else(|| Arc::clone(model));
         tools.register(Arc::new(
-            EditTool::new(
+            EditTool::new(crate::tools::edit::EditToolSpec {
                 workspace_root,
                 session_id,
-                configuration.clone(),
-                full_reads.clone(),
-                write_locks.clone(),
-                snapshots.clone(),
-                apply_provider.unwrap_or_else(|| Arc::clone(provider)),
+                configuration: configuration.clone(),
+                full_reads: full_reads.clone(),
+                write_locks: write_locks.clone(),
+                snapshots: snapshots.clone(),
+                apply_provider: apply_provider.unwrap_or_else(|| Arc::clone(provider)),
                 apply_model,
-                Arc::clone(file_access),
-            )
+                file_access: Arc::clone(file_access),
+            })
             .with_thinking(thinking)
             .with_debug_log(Arc::clone(debug_log)),
         ));
@@ -131,17 +162,29 @@ pub(super) fn register_workspace_tools(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct ExtensionToolsRequest<'a> {
+    pub extensions: &'a LoadedExtensions,
+    pub workspace_root: &'a Path,
+    pub session_id: &'a str,
+    pub write_locks: &'a PathWriteLocks,
+    pub configuration: &'a SharedConfiguration,
+    pub extension_credentials: Option<&'a CredentialStore>,
+    pub events: &'a Arc<dyn EventSink>,
+}
+
 pub(super) fn register_extension_tools(
     tools: &mut ToolRegistry,
-    extensions: &LoadedExtensions,
-    workspace_root: &Path,
-    session_id: &str,
-    write_locks: &PathWriteLocks,
-    configuration: &SharedConfiguration,
-    extension_credentials: Option<&CredentialStore>,
-    events: &Arc<dyn EventSink>,
+    request: ExtensionToolsRequest<'_>,
 ) {
+    let ExtensionToolsRequest {
+        extensions,
+        workspace_root,
+        session_id,
+        write_locks,
+        configuration,
+        extension_credentials,
+        events,
+    } = request;
     for extension in &extensions.extensions {
         if !extension.enabled || extension.name == "mcp" {
             continue;
@@ -149,19 +192,19 @@ pub(super) fn register_extension_tools(
         if let Some(scripted) = &extension.scripted {
             for tool in &scripted.tools {
                 tools.register(Arc::new(
-                    ExtensionTool::new(
-                        extension.name.clone(),
-                        Arc::clone(&scripted.runtime),
-                        tool.clone(),
-                        scripted.declared.clone(),
-                        extension.config_keys.clone(),
-                        extension.secrets.clone(),
-                        workspace_root.to_path_buf(),
-                        session_id.to_owned(),
-                        write_locks.clone(),
-                        Some(configuration.clone()),
-                        extension_credentials.cloned(),
-                    )
+                    ExtensionTool::new(ExtensionToolSpec {
+                        extension_name: extension.name.clone(),
+                        runtime: Arc::clone(&scripted.runtime),
+                        registration: tool.clone(),
+                        declared: scripted.declared.clone(),
+                        config_keys: extension.config_keys.clone(),
+                        secrets: extension.secrets.clone(),
+                        workspace_root: workspace_root.to_path_buf(),
+                        session_id: session_id.to_owned(),
+                        write_locks: write_locks.clone(),
+                        configuration: Some(configuration.clone()),
+                        credentials: extension_credentials.cloned(),
+                    })
                     .with_role_priority(extension.role_priority.unwrap_or(0))
                     .with_events(Arc::clone(events)),
                 ));
@@ -202,16 +245,27 @@ pub(super) fn register_mcp_tools(
     )));
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct DelegationToolsRequest<'a> {
+    pub children: &'a Arc<ChildRegistry>,
+    pub factory: &'a ProviderFactory,
+    pub configuration: &'a SharedConfiguration,
+    pub catalog: &'a CatalogStore,
+    pub database: &'a SessionDatabase,
+    pub events: &'a Arc<dyn EventSink>,
+}
+
 pub(super) fn register_delegation_tools(
     tools: &mut ToolRegistry,
-    children: &Arc<ChildRegistry>,
-    factory: &ProviderFactory,
-    configuration: &SharedConfiguration,
-    catalog: &CatalogStore,
-    database: &SessionDatabase,
-    events: &Arc<dyn EventSink>,
+    request: DelegationToolsRequest<'_>,
 ) {
+    let DelegationToolsRequest {
+        children,
+        factory,
+        configuration,
+        catalog,
+        database,
+        events,
+    } = request;
     let spawner = Arc::clone(children) as Arc<dyn crate::agents::ChildSpawner>;
     tools.register(Arc::new(crate::agents::SubagentTool::new(
         Arc::clone(&spawner),
@@ -231,33 +285,50 @@ pub(super) fn register_delegation_tools(
     ));
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct DeepResearchToolRequest<'a> {
+    pub workspace_root: &'a Path,
+    pub database: &'a SessionDatabase,
+    pub provider: &'a Arc<dyn Provider>,
+    pub model_lock: &'a Arc<RwLock<String>>,
+    pub thinking: f64,
+    pub provider_factory: Option<&'a ProviderFactory>,
+    pub configuration: &'a SharedConfiguration,
+    pub deep_research_tools: &'a Arc<ToolRegistry>,
+    pub events: &'a Arc<dyn EventSink>,
+    pub usage_store: &'a RequestUsages,
+}
+
 pub(super) fn register_deep_research_tool(
     tools: &mut ToolRegistry,
-    workspace_root: &Path,
-    database: &SessionDatabase,
-    provider: &Arc<dyn Provider>,
-    model_lock: &Arc<RwLock<String>>,
-    thinking: f64,
-    provider_factory: Option<&ProviderFactory>,
-    configuration: &SharedConfiguration,
-    deep_research_tools: &Arc<ToolRegistry>,
-    events: &Arc<dyn EventSink>,
-    usage_store: &RequestUsages,
+    request: DeepResearchToolRequest<'_>,
 ) {
+    let DeepResearchToolRequest {
+        workspace_root,
+        database,
+        provider,
+        model_lock,
+        thinking,
+        provider_factory,
+        configuration,
+        deep_research_tools,
+        events,
+        usage_store,
+    } = request;
     let usage_recorder: Arc<dyn DeepResearchUsageRecorder> =
         Arc::new(SessionDeepResearchUsageRecorder::new(usage_store.clone()));
     tools.register(Arc::new(crate::deep_research::DeepResearchTool::new(
-        workspace_root.to_path_buf(),
-        database.id().clone(),
-        Arc::clone(provider),
-        Arc::clone(model_lock),
-        thinking,
-        provider_factory.cloned(),
-        configuration.clone(),
-        Arc::clone(deep_research_tools),
-        Arc::clone(events),
-        Some(usage_recorder),
+        crate::deep_research::DeepResearchToolSpec {
+            workspace_root: workspace_root.to_path_buf(),
+            parent_session_id: database.id().clone(),
+            provider: Arc::clone(provider),
+            model: Arc::clone(model_lock),
+            thinking,
+            provider_factory: provider_factory.cloned(),
+            configuration: configuration.clone(),
+            tools: Arc::clone(deep_research_tools),
+            events: Arc::clone(events),
+            usage_recorder: Some(usage_recorder),
+        },
     )));
 }
 

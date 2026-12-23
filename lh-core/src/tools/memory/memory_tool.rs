@@ -303,18 +303,20 @@ impl MemoryTool {
         };
         memory_result::read_body(
             call,
-            &entry,
-            format!("{header}{}", served.text),
-            ServedFile {
-                path: entry.path.clone(),
-                revision: revision(entry.body.as_bytes()),
-                first_line: served.first_line,
-                last_line: served.last_line,
-                total_lines: served.total_lines,
+            memory_result::MemoryReadBody {
+                entry: &entry,
+                text: format!("{header}{}", served.text),
+                served: ServedFile {
+                    path: entry.path.clone(),
+                    revision: revision(entry.body.as_bytes()),
+                    first_line: served.first_line,
+                    last_line: served.last_line,
+                    total_lines: served.total_lines,
+                },
+                omission: served.omission,
+                output_file,
+                output_unavailable,
             },
-            served.omission,
-            output_file,
-            output_unavailable,
         )
     }
 

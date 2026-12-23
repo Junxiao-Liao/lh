@@ -11,65 +11,81 @@ use crate::{
 pub fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResult {
     base(
         call,
-        operation,
-        ExecutionOutcome::Rejected,
-        Some(message),
-        None,
-        None,
-        None,
-        None,
-        false,
+        ReadResultBase {
+            operation,
+            execution_outcome: ExecutionOutcome::Rejected,
+            bounded_output: Some(message),
+            omission: None,
+            served: None,
+            image: None,
+            output_file: None,
+            output_unavailable: false,
+        },
     )
 }
 
 pub fn failed(call: &ToolCall, operation: String, message: String) -> ToolResult {
     base(
         call,
-        operation,
-        ExecutionOutcome::Failed,
-        Some(message),
-        None,
-        None,
-        None,
-        None,
-        false,
+        ReadResultBase {
+            operation,
+            execution_outcome: ExecutionOutcome::Failed,
+            bounded_output: Some(message),
+            omission: None,
+            served: None,
+            image: None,
+            output_file: None,
+            output_unavailable: false,
+        },
     )
 }
 
 pub fn record(call: &ToolCall, operation: String, message: String) -> ToolResult {
     base(
         call,
-        operation,
-        ExecutionOutcome::Completed,
-        Some(message),
-        None,
-        None,
-        None,
-        None,
-        false,
+        ReadResultBase {
+            operation,
+            execution_outcome: ExecutionOutcome::Completed,
+            bounded_output: Some(message),
+            omission: None,
+            served: None,
+            image: None,
+            output_file: None,
+            output_unavailable: false,
+        },
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn body(
-    call: &ToolCall,
-    operation: String,
-    text: String,
-    served: ServedFile,
-    omission: Option<Omission>,
-    output_file: Option<OutputFileReference>,
-    output_unavailable: bool,
-) -> ToolResult {
-    base(
-        call,
+pub struct ReadBody {
+    pub operation: String,
+    pub text: String,
+    pub served: ServedFile,
+    pub omission: Option<Omission>,
+    pub output_file: Option<OutputFileReference>,
+    pub output_unavailable: bool,
+}
+
+pub fn body(call: &ToolCall, spec: ReadBody) -> ToolResult {
+    let ReadBody {
         operation,
-        ExecutionOutcome::Completed,
-        (!text.is_empty()).then_some(text),
+        text,
+        served,
         omission,
-        Some(served),
-        None,
         output_file,
         output_unavailable,
+    } = spec;
+    base(
+        call,
+        ReadResultBase {
+            operation,
+            execution_outcome: ExecutionOutcome::Completed,
+            bounded_output: (!text.is_empty()).then_some(text),
+            omission,
+            served: Some(served),
+            image: None,
+            output_file,
+            output_unavailable,
+        },
     )
 }
 
@@ -83,20 +99,20 @@ pub fn image(
 ) -> ToolResult {
     base(
         call,
-        operation,
-        ExecutionOutcome::Completed,
-        Some(message),
-        None,
-        None,
-        Some(record),
-        output_file,
-        output_unavailable,
+        ReadResultBase {
+            operation,
+            execution_outcome: ExecutionOutcome::Completed,
+            bounded_output: Some(message),
+            omission: None,
+            served: None,
+            image: Some(record),
+            output_file,
+            output_unavailable,
+        },
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn base(
-    call: &ToolCall,
+struct ReadResultBase {
     operation: String,
     execution_outcome: ExecutionOutcome,
     bounded_output: Option<String>,
@@ -105,24 +121,26 @@ fn base(
     image: Option<ImageRecord>,
     output_file: Option<OutputFileReference>,
     output_unavailable: bool,
-) -> ToolResult {
+}
+
+fn base(call: &ToolCall, spec: ReadResultBase) -> ToolResult {
     ToolResult {
         execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
-        operation,
-        execution_outcome,
+        operation: spec.operation,
+        execution_outcome: spec.execution_outcome,
         effect_outcome: EffectOutcome::None,
         termination: None,
         exit_code: None,
-        bounded_output,
-        omission,
-        output_file,
-        output_unavailable,
-        served,
+        bounded_output: spec.bounded_output,
+        omission: spec.omission,
+        output_file: spec.output_file,
+        output_unavailable: spec.output_unavailable,
+        served: spec.served,
         files: None,
         edit_mode: None,
-        image,
+        image: spec.image,
         task: None,
         child: None,
     }

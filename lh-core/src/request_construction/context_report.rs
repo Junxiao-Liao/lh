@@ -43,18 +43,30 @@ pub struct ContextReport {
     pub free_space: Option<u64>,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn assemble_context_report(
-    request: &crate::provider::ModelRequest,
-    acp_system_section_count: usize,
-    skills_present: bool,
-    mcp_present: bool,
-    memory_present: bool,
-    plan_present: bool,
-    agent_prompt_present: bool,
-    baseline: Option<UsageBaseline>,
-    window: Option<u64>,
-) -> ContextReport {
+pub struct ContextReportInput<'a> {
+    pub request: &'a crate::provider::ModelRequest,
+    pub acp_system_section_count: usize,
+    pub skills_present: bool,
+    pub mcp_present: bool,
+    pub memory_present: bool,
+    pub plan_present: bool,
+    pub agent_prompt_present: bool,
+    pub baseline: Option<UsageBaseline>,
+    pub window: Option<u64>,
+}
+
+pub fn assemble_context_report(input: ContextReportInput<'_>) -> ContextReport {
+    let ContextReportInput {
+        request,
+        acp_system_section_count,
+        skills_present,
+        mcp_present,
+        memory_present,
+        plan_present,
+        agent_prompt_present,
+        baseline,
+        window,
+    } = input;
     let acp_system_tokens = request
         .system
         .iter()

@@ -21,7 +21,7 @@ use crate::{
 use super::{
     effect::EffectContext,
     fetch_policy::{MAX_SPOOL_BYTES, extract_host, parse_options, redact, resolve_redirect},
-    fetch_secrets::{SecretSubstitutionError, substitute_secrets},
+    fetch_secrets::{SecretSubstitutionContext, SecretSubstitutionError, substitute_secrets},
 };
 
 pub use super::fetch_policy::{default_secret_env_var, extension_secret_provider_id};
@@ -87,13 +87,16 @@ pub async fn execute_fetch(
     let mut secret_values: HashMap<String, String> = HashMap::new();
     let mut redacted_secrets: Vec<String> = Vec::new();
 
-    current_url = substitute_secrets(
+    let secret_context = SecretSubstitutionContext {
         extension_name,
-        &initial_host,
-        configured_base_host.as_deref(),
-        &current_url,
+        target_host: &initial_host,
+        configured_base_host: configured_base_host.as_deref(),
         secrets,
         credentials,
+    };
+    current_url = substitute_secrets(
+        &secret_context,
+        &current_url,
         &mut secret_values,
         &mut redacted_secrets,
     )
@@ -104,12 +107,8 @@ pub async fn execute_fetch(
     let mut headers = Vec::with_capacity(options.headers.len() + options.optional_headers.len());
     for (name, value) in options.headers {
         let (substituted, used_secret) = substitute_secrets(
-            extension_name,
-            &initial_host,
-            configured_base_host.as_deref(),
+            &secret_context,
             &value,
-            secrets,
-            credentials,
             &mut secret_values,
             &mut redacted_secrets,
         )
@@ -127,12 +126,8 @@ pub async fn execute_fetch(
     }
     for (name, value) in options.optional_headers {
         match substitute_secrets(
-            extension_name,
-            &initial_host,
-            configured_base_host.as_deref(),
+            &secret_context,
             &value,
-            secrets,
-            credentials,
             &mut secret_values,
             &mut redacted_secrets,
         )
@@ -201,17 +196,17 @@ pub async fn execute_fetch(
             .map(|entry| (entry.name.clone(), entry.value.clone()))
             .collect();
 
-        let outcome = perform_single_hop(
-            &current_url,
-            &method,
-            &request_headers,
-            body.as_deref(),
-            options.timeout_seconds,
-            options.max_bytes,
-            &spool_abs_path,
-            &context.interrupt,
-            &context.cancel,
-        )
+        let outcome = perform_single_hop(HopRequest {
+            url: &current_url,
+            method: &method,
+            headers: &request_headers,
+            body: body.as_deref(),
+            timeout_seconds: options.timeout_seconds,
+            max_bytes: options.max_bytes,
+            spool_path: &spool_abs_path,
+            interrupt: &context.interrupt,
+            cancel: &context.cancel,
+        })
         .await
         .map_err(|error| redact(&error, &redacted_secrets))?;
 
@@ -277,18 +272,30 @@ pub async fn execute_fetch(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn perform_single_hop(
-    url: &str,
-    method: &str,
-    headers: &[(String, String)],
-    body: Option<&str>,
+struct HopRequest<'a> {
+    url: &'a str,
+    method: &'a str,
+    headers: &'a [(String, String)],
+    body: Option<&'a str>,
     timeout_seconds: u64,
     max_bytes: usize,
-    spool_path: &Path,
-    interrupt: &AtomicBool,
-    cancel: &CancellationToken,
-) -> Result<HopOutcome, String> {
+    spool_path: &'a Path,
+    interrupt: &'a AtomicBool,
+    cancel: &'a CancellationToken,
+}
+
+async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, String> {
+    let HopRequest {
+        url,
+        method,
+        headers,
+        body,
+        timeout_seconds,
+        max_bytes,
+        spool_path,
+        interrupt,
+        cancel,
+    } = request;
     let client = shared_fetch_client();
     let req_method = match method {
         "GET" => reqwest::Method::GET,

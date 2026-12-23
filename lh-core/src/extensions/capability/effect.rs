@@ -262,16 +262,16 @@ impl EffectDispatcher<'_> {
                 let command = command.clone();
                 let working_directory = context.workspace_root.clone();
                 tokio::task::spawn_blocking(move || {
-                    run_command(
-                        &command,
-                        &working_directory,
-                        Duration::from_secs(DEFAULT_TIMEOUT_SECONDS),
-                        &interrupt,
-                        &spool_path,
-                        DEFAULT_OUTPUT_LIMITS,
-                        CommandEnvironment::Minimal,
-                        Arc::new(move |tail: &str| progress.progress(tail)),
-                    )
+                    run_command(crate::tools::RunCommandSpec {
+                        command: &command,
+                        working_directory: &working_directory,
+                        timeout: Duration::from_secs(DEFAULT_TIMEOUT_SECONDS),
+                        interrupt: &interrupt,
+                        spool_path: &spool_path,
+                        limits: DEFAULT_OUTPUT_LIMITS,
+                        environment: CommandEnvironment::Minimal,
+                        progress: Arc::new(move |tail: &str| progress.progress(tail)),
+                    })
                 })
                 .await
                 .map_err(|error| {
@@ -325,17 +325,17 @@ impl EffectDispatcher<'_> {
                 });
                 self.authorize(context, &action).await?;
                 tokio::task::spawn_blocking(move || {
-                    run_program(
-                        &program,
-                        &args,
-                        &working_directory,
-                        Duration::from_secs(timeout_secs),
-                        &interrupt,
-                        &spool_path,
-                        DEFAULT_OUTPUT_LIMITS,
-                        CommandEnvironment::Minimal,
-                        Arc::new(move |tail: &str| progress.progress(tail)),
-                    )
+                    run_program(crate::tools::RunProgramSpec {
+                        program: &program,
+                        args: &args,
+                        working_directory: &working_directory,
+                        timeout: Duration::from_secs(timeout_secs),
+                        interrupt: &interrupt,
+                        spool_path: &spool_path,
+                        limits: DEFAULT_OUTPUT_LIMITS,
+                        environment: CommandEnvironment::Minimal,
+                        progress: Arc::new(move |tail: &str| progress.progress(tail)),
+                    })
                 })
                 .await
                 .map_err(|error| {

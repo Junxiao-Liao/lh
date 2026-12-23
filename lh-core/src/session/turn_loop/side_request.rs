@@ -166,14 +166,16 @@ pub async fn run(
     }
     super::turn_step::record_usage_best_effort(
         engine,
-        &engine.usage,
-        RequestKind::Side,
-        &model,
-        None,
-        usage,
-        duration_ms,
-        recorded_at,
-        false,
+        super::turn_step::UsageRecordInput {
+            usage_store: &engine.usage,
+            kind: RequestKind::Side,
+            model: &model,
+            leaf: None,
+            usage,
+            duration_ms,
+            now: recorded_at,
+            emit_completed: false,
+        },
     )
     .await;
     outcome

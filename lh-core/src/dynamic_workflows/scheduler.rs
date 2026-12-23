@@ -51,28 +51,23 @@ struct Barrier {
     results: Vec<Option<Value>>,
 }
 
+pub struct DriveThreadsRequest<'a> {
+    pub lua: &'a Lua,
+    pub state: &'a Arc<RunState>,
+    pub approver: &'a SpawnApprover<'a>,
+    pub call_entry: EntryOrdinal,
+    pub now: TimestampMs,
+    pub threads: Vec<Thread>,
+    pub initial: Vec<Vec<Value>>,
+}
+
 pub async fn drive_threads(
-    lua: &Lua,
-    state: &Arc<RunState>,
-    approver: &SpawnApprover<'_>,
-    call_entry: EntryOrdinal,
-    now: TimestampMs,
-    threads: Vec<Thread>,
-    initial: Vec<Vec<Value>>,
+    request: DriveThreadsRequest<'_>,
 ) -> Result<Vec<Value>, DynamicWorkflowsError> {
+    let state = request.state;
     let mut join_set: JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)> =
         JoinSet::new();
-    let result = drive_threads_inner(
-        lua,
-        state,
-        approver,
-        call_entry,
-        now,
-        threads,
-        initial,
-        &mut join_set,
-    )
-    .await;
+    let result = drive_threads_inner(request, &mut join_set).await;
     if result.is_err() {
         state.cancel.cancel();
         let children = state.lock().children.clone();
@@ -84,17 +79,19 @@ pub async fn drive_threads(
     result
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn drive_threads_inner(
-    lua: &Lua,
-    state: &Arc<RunState>,
-    approver: &SpawnApprover<'_>,
-    call_entry: EntryOrdinal,
-    now: TimestampMs,
-    threads: Vec<Thread>,
-    initial: Vec<Vec<Value>>,
+    request: DriveThreadsRequest<'_>,
     join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>,
 ) -> Result<Vec<Value>, DynamicWorkflowsError> {
+    let DriveThreadsRequest {
+        lua,
+        state,
+        approver,
+        call_entry,
+        now,
+        threads,
+        initial,
+    } = request;
     let root_count = threads.len();
     if root_count == 0 {
         return Ok(Vec::new());

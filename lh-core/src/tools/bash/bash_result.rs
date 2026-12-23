@@ -95,17 +95,26 @@ pub fn from_run(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn running(
-    call: &ToolCall,
-    command: &str,
-    location: ExecutionLocation,
-    notice: String,
-    task_id: TaskId,
-    disposition: TaskDisposition,
-    state: TaskState,
-    output_file: Option<OutputFileReference>,
-) -> ToolResult {
+pub struct RunningBashResult<'a> {
+    pub command: &'a str,
+    pub location: ExecutionLocation,
+    pub notice: String,
+    pub task_id: TaskId,
+    pub disposition: TaskDisposition,
+    pub state: TaskState,
+    pub output_file: Option<OutputFileReference>,
+}
+
+pub fn running(call: &ToolCall, spec: RunningBashResult<'_>) -> ToolResult {
+    let RunningBashResult {
+        command,
+        location,
+        notice,
+        task_id,
+        disposition,
+        state,
+        output_file,
+    } = spec;
     ToolResult {
         execution_location: location,
         call_id: call.call_id.clone(),
@@ -168,19 +177,30 @@ pub fn failed_start(
     result
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn query(
-    call: &ToolCall,
-    location: ExecutionLocation,
-    task_id: TaskId,
-    disposition: TaskDisposition,
-    state: TaskState,
-    exit_code: Option<i32>,
-    output: Option<String>,
-    next_cursor: u64,
-    output_file: Option<OutputFileReference>,
-    output_unavailable: bool,
-) -> ToolResult {
+pub struct QueryBashResult {
+    pub location: ExecutionLocation,
+    pub task_id: TaskId,
+    pub disposition: TaskDisposition,
+    pub state: TaskState,
+    pub exit_code: Option<i32>,
+    pub output: Option<String>,
+    pub next_cursor: u64,
+    pub output_file: Option<OutputFileReference>,
+    pub output_unavailable: bool,
+}
+
+pub fn query(call: &ToolCall, spec: QueryBashResult) -> ToolResult {
+    let QueryBashResult {
+        location,
+        task_id,
+        disposition,
+        state,
+        exit_code,
+        output,
+        next_cursor,
+        output_file,
+        output_unavailable,
+    } = spec;
     ToolResult {
         execution_location: location,
         call_id: call.call_id.clone(),

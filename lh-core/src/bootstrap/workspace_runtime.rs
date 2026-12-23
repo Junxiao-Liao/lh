@@ -68,17 +68,27 @@ pub struct WorkspaceRuntime {
     provider_factory: ProviderFactory,
 }
 
+pub struct WorkspaceRuntimeConfig<'a> {
+    pub workspace_root: PathBuf,
+    pub home: PathBuf,
+    pub explicit_extensions: &'a [PathBuf],
+    pub frontend_keys: Vec<KeyEntry>,
+    pub trust: &'a dyn extensions::TrustDecider,
+    pub interrupt: Arc<AtomicBool>,
+    pub now: TimestampMs,
+}
+
 impl WorkspaceRuntime {
-    #[allow(clippy::too_many_arguments)]
-    pub async fn open(
-        workspace_root: PathBuf,
-        home: PathBuf,
-        explicit_extensions: &[PathBuf],
-        frontend_keys: Vec<KeyEntry>,
-        trust: &dyn extensions::TrustDecider,
-        interrupt: Arc<AtomicBool>,
-        now: TimestampMs,
-    ) -> Result<Self, ConfigurationError> {
+    pub async fn open(config: WorkspaceRuntimeConfig<'_>) -> Result<Self, ConfigurationError> {
+        let WorkspaceRuntimeConfig {
+            workspace_root,
+            home,
+            explicit_extensions,
+            frontend_keys,
+            trust,
+            interrupt,
+            now,
+        } = config;
         let project = open_project_database(&workspace_root);
         let user = open_user_database(&home);
         let auth = open_auth_database(&home);
@@ -98,16 +108,16 @@ impl WorkspaceRuntime {
             trust_store.clone(),
         ));
         let extensions = Arc::new(
-            load_extensions(
-                &workspace_root,
-                &home,
-                &project,
-                &user,
-                explicit_extensions,
+            load_extensions(LoadExtensionsRequest {
+                workspace_root: &workspace_root,
+                home: &home,
+                project: &project,
+                user: &user,
+                explicit: explicit_extensions,
                 trust,
                 interrupt,
                 now,
-            )
+            })
             .await,
         );
         let (providers, provider_errors) = build_provider_set(&extensions);
@@ -322,16 +332,16 @@ impl WorkspaceRuntime {
     ) -> Result<(), ConfigurationError> {
         self.close_extensions().await;
         let extensions = Arc::new(
-            load_extensions(
-                &self.workspace_root,
-                &self.home,
-                &self.project,
-                &self.user,
-                explicit_extensions,
+            load_extensions(LoadExtensionsRequest {
+                workspace_root: &self.workspace_root,
+                home: &self.home,
+                project: &self.project,
+                user: &self.user,
+                explicit: explicit_extensions,
                 trust,
                 interrupt,
                 now,
-            )
+            })
             .await,
         );
         let (providers, provider_errors) = build_provider_set(&extensions);
@@ -578,26 +588,29 @@ pub fn open_project_install_store(project: &ProjectDatabase) -> extensions::Inst
     extensions::InstallStore::new(project.database.clone(), extensions::InstallScope::Project)
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct LoadExtensionsRequest<'a> {
+    pub workspace_root: &'a Path,
+    pub home: &'a Path,
+    pub project: &'a ProjectDatabase,
+    pub user: &'a UserDatabase,
+    pub explicit: &'a [PathBuf],
+    pub trust: &'a dyn extensions::TrustDecider,
+    pub interrupt: Arc<AtomicBool>,
+    pub now: TimestampMs,
+}
+
 pub async fn load_extensions(
-    workspace_root: &Path,
-    home: &Path,
-    project: &ProjectDatabase,
-    user: &UserDatabase,
-    explicit: &[PathBuf],
-    trust: &dyn extensions::TrustDecider,
-    interrupt: Arc<AtomicBool>,
-    now: TimestampMs,
+    request: LoadExtensionsRequest<'_>,
 ) -> extensions::LoadedExtensions {
-    extensions::load(
-        workspace_root,
-        home,
-        explicit,
-        project.database.clone(),
-        user.database.clone(),
-        trust,
-        interrupt,
-        now,
-    )
+    extensions::load(extensions::LoadRequest {
+        workspace_root: request.workspace_root,
+        home: request.home,
+        explicit: request.explicit,
+        project_database: request.project.database.clone(),
+        user_database: request.user.database.clone(),
+        trust: request.trust,
+        interrupt: request.interrupt,
+        now: request.now,
+    })
     .await
 }

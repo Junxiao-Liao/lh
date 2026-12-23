@@ -55,15 +55,15 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
     let home_for_sync = home.clone();
     let _ = tokio::task::spawn_blocking(move || ensure_auto_installed(&home_for_sync)).await;
 
-    let runtime = bootstrap::WorkspaceRuntime::open(
-        workspace_root.clone(),
-        home.clone(),
-        &options.explicit_extensions,
-        Vec::new(),
-        &FailClosedTrust,
-        Arc::new(AtomicBool::new(false)),
-        now_ms(),
-    )
+    let runtime = bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
+        workspace_root: workspace_root.clone(),
+        home: home.clone(),
+        explicit_extensions: &options.explicit_extensions,
+        frontend_keys: Vec::new(),
+        trust: &FailClosedTrust,
+        interrupt: Arc::new(AtomicBool::new(false)),
+        now: now_ms(),
+    })
     .await
     .map_err(|error| ExecFailure::invalid(error.to_string()))?;
 

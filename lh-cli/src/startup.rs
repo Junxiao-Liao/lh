@@ -154,15 +154,15 @@ impl Handles {
     }
 
     pub async fn reload_extensions(&mut self) -> Result<ReloadReport, String> {
-        let runtime = bootstrap::WorkspaceRuntime::open(
-            self.workspace_root().to_path_buf(),
-            self.home().to_path_buf(),
-            &self.explicit_extensions,
-            frontend_config_keys(),
-            &FailClosedTrust,
-            Arc::new(AtomicBool::new(false)),
-            now_ms(),
-        )
+        let runtime = bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
+            workspace_root: self.workspace_root().to_path_buf(),
+            home: self.home().to_path_buf(),
+            explicit_extensions: &self.explicit_extensions,
+            frontend_keys: frontend_config_keys(),
+            trust: &FailClosedTrust,
+            interrupt: Arc::new(AtomicBool::new(false)),
+            now: now_ms(),
+        })
         .await
         .map_err(|error| error.to_string())?;
 
@@ -279,15 +279,15 @@ pub async fn initialize(
     let home = paths::home();
     let official_sync = crate::ext::ensure_auto_installed(&home).ok();
 
-    let runtime = bootstrap::WorkspaceRuntime::open(
-        workspace_root.clone(),
-        home.clone(),
-        &explicit_extensions,
-        frontend_config_keys(),
-        &FailClosedTrust,
-        Arc::new(AtomicBool::new(false)),
-        now_ms(),
-    )
+    let runtime = bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
+        workspace_root: workspace_root.clone(),
+        home: home.clone(),
+        explicit_extensions: &explicit_extensions,
+        frontend_keys: frontend_config_keys(),
+        trust: &FailClosedTrust,
+        interrupt: Arc::new(AtomicBool::new(false)),
+        now: now_ms(),
+    })
     .await
     .map_err(|error| error.to_string())?;
 

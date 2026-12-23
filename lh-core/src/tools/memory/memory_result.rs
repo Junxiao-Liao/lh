@@ -161,16 +161,24 @@ pub fn search_results(call: &ToolCall, query: &str, matches: &[SearchMatch]) -> 
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn read_body(
-    call: &ToolCall,
-    entry: &MemoryEntry,
-    text: String,
-    served: ServedFile,
-    omission: Option<Omission>,
-    output_file: Option<OutputFileReference>,
-    output_unavailable: bool,
-) -> ToolResult {
+pub struct MemoryReadBody<'a> {
+    pub entry: &'a MemoryEntry,
+    pub text: String,
+    pub served: ServedFile,
+    pub omission: Option<Omission>,
+    pub output_file: Option<OutputFileReference>,
+    pub output_unavailable: bool,
+}
+
+pub fn read_body(call: &ToolCall, spec: MemoryReadBody<'_>) -> ToolResult {
+    let MemoryReadBody {
+        entry,
+        text,
+        served,
+        omission,
+        output_file,
+        output_unavailable,
+    } = spec;
     ToolResult {
         execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),

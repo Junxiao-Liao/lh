@@ -24,6 +24,7 @@ mod turn_step;
 pub use compaction_pass::CompactionOutcome;
 pub use completed_turn::CompletedTurn;
 
+pub use delegation::DynamicWorkflowRequest;
 pub use engine::{ExtensionRequest, SessionCapabilities};
 pub use error::TurnLoopError;
 pub use interrupt::Interrupt;
@@ -36,4 +37,4 @@ pub use subtask::{SubtaskOutcome, SubtaskRequest};
 pub(crate) use crate::session::ChildDatabaseOpeners;
 
 pub(crate) use context::{LiveContexts, register};
-pub(crate) use engine::{ChildContext, SessionEngine};
+pub(crate) use engine::{ChildContext, SessionAssembleRequest, SessionEngine};

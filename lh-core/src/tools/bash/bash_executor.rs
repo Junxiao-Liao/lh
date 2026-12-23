@@ -155,15 +155,15 @@ impl BashExecutor for HostBashExecutor {
             progress,
             spool,
         } = request;
-        let host = match spawn_command(
-            &command,
-            &working_directory,
+        let host = match spawn_command(super::bash_execution::SpawnCommandSpec {
+            command: &command,
+            working_directory: &working_directory,
             environment,
-            &spool_path,
+            spool_path: &spool_path,
             limits,
             spool,
             progress,
-        ) {
+        }) {
             Ok(host) => host,
             Err(source) => {
                 return CommandStart::Failed(RawRun {

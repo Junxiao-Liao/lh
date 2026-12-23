@@ -172,14 +172,16 @@ pub async fn run_pass(
     };
     super::turn_step::record_usage_best_effort(
         engine,
-        &engine.usage,
-        RequestKind::Summary,
-        &model,
-        None,
-        call.usage,
-        call.duration_ms,
-        now(),
-        true,
+        super::turn_step::UsageRecordInput {
+            usage_store: &engine.usage,
+            kind: RequestKind::Summary,
+            model: &model,
+            leaf: None,
+            usage: call.usage,
+            duration_ms: call.duration_ms,
+            now: now(),
+            emit_completed: true,
+        },
     )
     .await;
     let current_leaf = engine

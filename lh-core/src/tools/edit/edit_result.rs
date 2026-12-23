@@ -10,44 +10,57 @@ use crate::{
 pub fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResult {
     result(
         call,
-        operation,
-        ExecutionOutcome::Rejected,
-        EffectOutcome::None,
-        Some(message),
-        None,
-        None,
-        None,
-        None,
-        false,
+        EditResultSpec {
+            operation,
+            execution_outcome: ExecutionOutcome::Rejected,
+            effect_outcome: EffectOutcome::None,
+            bounded_output: Some(message),
+            omission: None,
+            files: None,
+            edit_mode: None,
+            output_file: None,
+            output_unavailable: false,
+        },
     )
 }
 
 pub fn failed(call: &ToolCall, operation: String, message: String) -> ToolResult {
     result(
         call,
-        operation,
-        ExecutionOutcome::Failed,
-        EffectOutcome::None,
-        Some(message),
-        None,
-        None,
-        None,
-        None,
-        false,
+        EditResultSpec {
+            operation,
+            execution_outcome: ExecutionOutcome::Failed,
+            effect_outcome: EffectOutcome::None,
+            bounded_output: Some(message),
+            omission: None,
+            files: None,
+            edit_mode: None,
+            output_file: None,
+            output_unavailable: false,
+        },
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn committed(
-    call: &ToolCall,
-    operation: String,
-    mode: &str,
-    files: Vec<FileWrite>,
-    diff: Option<String>,
-    omission: Option<Omission>,
-    output_file: Option<OutputFileReference>,
-    output_unavailable: bool,
-) -> ToolResult {
+pub struct CommittedEditResult<'a> {
+    pub operation: String,
+    pub mode: &'a str,
+    pub files: Vec<FileWrite>,
+    pub diff: Option<String>,
+    pub omission: Option<Omission>,
+    pub output_file: Option<OutputFileReference>,
+    pub output_unavailable: bool,
+}
+
+pub fn committed(call: &ToolCall, spec: CommittedEditResult<'_>) -> ToolResult {
+    let CommittedEditResult {
+        operation,
+        mode,
+        files,
+        diff,
+        omission,
+        output_file,
+        output_unavailable,
+    } = spec;
     let all_committed = files.iter().all(|file| file.committed);
     let any_committed = files.iter().any(|file| file.committed);
     let execution = if all_committed {
@@ -64,21 +77,21 @@ pub fn committed(
     };
     result(
         call,
-        operation,
-        execution,
-        effect,
-        diff,
-        omission,
-        Some(files),
-        Some(mode.to_owned()),
-        output_file,
-        output_unavailable,
+        EditResultSpec {
+            operation,
+            execution_outcome: execution,
+            effect_outcome: effect,
+            bounded_output: diff,
+            omission,
+            files: Some(files),
+            edit_mode: Some(mode.to_owned()),
+            output_file,
+            output_unavailable,
+        },
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn result(
-    call: &ToolCall,
+struct EditResultSpec {
     operation: String,
     execution_outcome: ExecutionOutcome,
     effect_outcome: EffectOutcome,
@@ -88,23 +101,25 @@ fn result(
     edit_mode: Option<String>,
     output_file: Option<OutputFileReference>,
     output_unavailable: bool,
-) -> ToolResult {
+}
+
+fn result(call: &ToolCall, spec: EditResultSpec) -> ToolResult {
     ToolResult {
         execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
         tool_name: call.tool_name.clone(),
-        operation,
-        execution_outcome,
-        effect_outcome,
+        operation: spec.operation,
+        execution_outcome: spec.execution_outcome,
+        effect_outcome: spec.effect_outcome,
         termination: None,
         exit_code: None,
-        bounded_output,
-        omission,
-        output_file,
-        output_unavailable,
+        bounded_output: spec.bounded_output,
+        omission: spec.omission,
+        output_file: spec.output_file,
+        output_unavailable: spec.output_unavailable,
         served: None,
-        files,
-        edit_mode,
+        files: spec.files,
+        edit_mode: spec.edit_mode,
         image: None,
         task: None,
         child: None,

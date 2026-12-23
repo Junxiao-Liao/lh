@@ -142,13 +142,15 @@ impl EditTool {
         };
         edit_result::committed(
             call,
-            operation,
-            mode.as_str(),
-            writes,
-            bounded,
-            omission,
-            output_file,
-            output_unavailable,
+            edit_result::CommittedEditResult {
+                operation,
+                mode: mode.as_str(),
+                files: writes,
+                diff: bounded,
+                omission,
+                output_file,
+                output_unavailable,
+            },
         )
     }
 

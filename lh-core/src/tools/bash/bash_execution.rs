@@ -122,16 +122,26 @@ impl HostCommand {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn spawn_command(
-    command: &str,
-    working_directory: &Path,
-    environment: CommandEnvironment,
-    spool_path: &Path,
-    limits: OutputLimits,
-    spool: Option<OutputSpool>,
-    progress: ProgressFn,
-) -> std::io::Result<HostCommand> {
+pub struct SpawnCommandSpec<'a> {
+    pub command: &'a str,
+    pub working_directory: &'a Path,
+    pub environment: CommandEnvironment,
+    pub spool_path: &'a Path,
+    pub limits: OutputLimits,
+    pub spool: Option<OutputSpool>,
+    pub progress: ProgressFn,
+}
+
+pub fn spawn_command(spec: SpawnCommandSpec<'_>) -> std::io::Result<HostCommand> {
+    let SpawnCommandSpec {
+        command,
+        working_directory,
+        environment,
+        spool_path,
+        limits,
+        spool,
+        progress,
+    } = spec;
     let mut child = spawn(command, working_directory, environment)?;
     let capture = Arc::new(Mutex::new(match spool {
         Some(spool) => OutputCapture::with_spool(limits, spool),
@@ -147,17 +157,28 @@ pub fn spawn_command(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn run_command(
-    command: &str,
-    working_directory: &Path,
-    timeout: Duration,
-    interrupt: &AtomicBool,
-    spool_path: &Path,
-    limits: OutputLimits,
-    environment: CommandEnvironment,
-    progress: ProgressFn,
-) -> RawRun {
+pub struct RunCommandSpec<'a> {
+    pub command: &'a str,
+    pub working_directory: &'a Path,
+    pub timeout: Duration,
+    pub interrupt: &'a AtomicBool,
+    pub spool_path: &'a Path,
+    pub limits: OutputLimits,
+    pub environment: CommandEnvironment,
+    pub progress: ProgressFn,
+}
+
+pub fn run_command(spec: RunCommandSpec<'_>) -> RawRun {
+    let RunCommandSpec {
+        command,
+        working_directory,
+        timeout,
+        interrupt,
+        spool_path,
+        limits,
+        environment,
+        progress,
+    } = spec;
     if interrupt.load(Ordering::Relaxed) {
         return RawRun {
             tail: OutputTail::new(limits),
@@ -166,15 +187,15 @@ pub fn run_command(
             spool_failed: false,
         };
     }
-    match spawn_command(
+    match spawn_command(SpawnCommandSpec {
         command,
         working_directory,
         environment,
         spool_path,
         limits,
-        None,
+        spool: None,
         progress,
-    ) {
+    }) {
         Ok(host) => host.wait(Some(timeout), interrupt),
         Err(source) => RawRun {
             tail: OutputTail::new(limits),
@@ -185,18 +206,30 @@ pub fn run_command(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn run_program(
-    program: &str,
-    args: &[String],
-    working_directory: &Path,
-    timeout: Duration,
-    interrupt: &AtomicBool,
-    spool_path: &Path,
-    limits: OutputLimits,
-    environment: CommandEnvironment,
-    progress: ProgressFn,
-) -> RawRun {
+pub struct RunProgramSpec<'a> {
+    pub program: &'a str,
+    pub args: &'a [String],
+    pub working_directory: &'a Path,
+    pub timeout: Duration,
+    pub interrupt: &'a AtomicBool,
+    pub spool_path: &'a Path,
+    pub limits: OutputLimits,
+    pub environment: CommandEnvironment,
+    pub progress: ProgressFn,
+}
+
+pub fn run_program(spec: RunProgramSpec<'_>) -> RawRun {
+    let RunProgramSpec {
+        program,
+        args,
+        working_directory,
+        timeout,
+        interrupt,
+        spool_path,
+        limits,
+        environment,
+        progress,
+    } = spec;
     if interrupt.load(Ordering::Relaxed) {
         return RawRun {
             tail: OutputTail::new(limits),

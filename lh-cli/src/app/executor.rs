@@ -325,14 +325,16 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             let name = source.clone();
             tokio::spawn(async move {
                 let result = lh_core::bootstrap::install_extension(
-                    &workspace_root,
-                    &home,
-                    &current_dir,
-                    scope,
-                    &source,
-                    &user,
-                    &project,
-                    now_ms(),
+                    lh_core::bootstrap::InstallExtensionRequest {
+                        workspace_root: &workspace_root,
+                        home: &home,
+                        cwd: &current_dir,
+                        scope,
+                        raw_source: &source,
+                        user: &user,
+                        project: &project,
+                        now: now_ms(),
+                    },
                 )
                 .await
                 .map(|record| format!("{} at {}", record.extension_name, record.source_spec))
@@ -788,12 +790,14 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                 }
                 let result = runner
                     .run_dynamic_workflow(
-                        &name,
-                        origin,
-                        &source,
-                        arguments,
-                        budget_tokens,
-                        None,
+                        lh_core::api::session::DynamicWorkflowRequest {
+                            name,
+                            origin,
+                            script: source,
+                            arguments,
+                            budget_tokens,
+                            resume: None,
+                        },
                         now_ms(),
                     )
                     .await

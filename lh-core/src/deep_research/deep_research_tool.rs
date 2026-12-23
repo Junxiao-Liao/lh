@@ -43,31 +43,32 @@ pub struct DeepResearchTool {
     usage_recorder: Option<Arc<dyn DeepResearchUsageRecorder>>,
 }
 
+pub struct DeepResearchToolSpec {
+    pub workspace_root: PathBuf,
+    pub parent_session_id: SessionId,
+    pub provider: Arc<dyn Provider>,
+    pub model: Arc<RwLock<String>>,
+    pub thinking: f64,
+    pub provider_factory: Option<ProviderFactory>,
+    pub configuration: SharedConfiguration,
+    pub tools: Arc<ToolRegistry>,
+    pub events: Arc<dyn EventSink>,
+    pub usage_recorder: Option<Arc<dyn DeepResearchUsageRecorder>>,
+}
+
 impl DeepResearchTool {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        workspace_root: PathBuf,
-        parent_session_id: SessionId,
-        provider: Arc<dyn Provider>,
-        model: Arc<RwLock<String>>,
-        thinking: f64,
-        provider_factory: Option<ProviderFactory>,
-        configuration: SharedConfiguration,
-        tools: Arc<ToolRegistry>,
-        events: Arc<dyn EventSink>,
-        usage_recorder: Option<Arc<dyn DeepResearchUsageRecorder>>,
-    ) -> Self {
+    pub fn new(spec: DeepResearchToolSpec) -> Self {
         Self {
-            workspace_root,
-            parent_session_id,
-            provider,
-            model,
-            thinking,
-            provider_factory,
-            configuration,
-            tools,
-            events,
-            usage_recorder,
+            workspace_root: spec.workspace_root,
+            parent_session_id: spec.parent_session_id,
+            provider: spec.provider,
+            model: spec.model,
+            thinking: spec.thinking,
+            provider_factory: spec.provider_factory,
+            configuration: spec.configuration,
+            tools: spec.tools,
+            events: spec.events,
+            usage_recorder: spec.usage_recorder,
         }
     }
 

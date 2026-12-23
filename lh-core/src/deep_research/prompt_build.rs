@@ -81,20 +81,34 @@ pub fn build_plan_request(
     json_request(model, thinking, section(PLAN_FILE, "System"), user)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn build_gather_request(
-    model: &str,
-    thinking: f64,
-    question: &str,
-    gap: &GapRecord,
-    context_brief: Option<&str>,
-    search_tools: &[String],
-    fetch_tools: &[String],
-    known_sources: &[String],
-    existing_passages: &[PassageRecord],
-    budget: BudgetSnapshot,
-    max_fetches: usize,
-) -> ModelRequest {
+pub struct GatherRequestInput<'a> {
+    pub model: &'a str,
+    pub thinking: f64,
+    pub question: &'a str,
+    pub gap: &'a GapRecord,
+    pub context_brief: Option<&'a str>,
+    pub search_tools: &'a [String],
+    pub fetch_tools: &'a [String],
+    pub known_sources: &'a [String],
+    pub existing_passages: &'a [PassageRecord],
+    pub budget: BudgetSnapshot,
+    pub max_fetches: usize,
+}
+
+pub fn build_gather_request(input: GatherRequestInput<'_>) -> ModelRequest {
+    let GatherRequestInput {
+        model,
+        thinking,
+        question,
+        gap,
+        context_brief,
+        search_tools,
+        fetch_tools,
+        known_sources,
+        existing_passages,
+        budget,
+        max_fetches,
+    } = input;
     let context_block = parent_context_block(GATHER_FILE, context_brief);
     let warn_note = budget_warning(GATHER_FILE, budget.soft_warn_reached());
     let existing_list: Vec<String> = existing_passages
@@ -191,17 +205,28 @@ pub fn build_reflect_request(
     json_request(model, thinking, section(REFLECT_FILE, "System"), user)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn build_synthesize_request(
-    model: &str,
-    thinking: f64,
-    question: &str,
-    context_brief: Option<&str>,
-    profile: DepthProfile,
-    outline: &[String],
-    passages: &[RetainedPassage],
-    stop_reason: &str,
-) -> ModelRequest {
+pub struct SynthesizeRequestInput<'a> {
+    pub model: &'a str,
+    pub thinking: f64,
+    pub question: &'a str,
+    pub context_brief: Option<&'a str>,
+    pub profile: DepthProfile,
+    pub outline: &'a [String],
+    pub passages: &'a [RetainedPassage],
+    pub stop_reason: &'a str,
+}
+
+pub fn build_synthesize_request(input: SynthesizeRequestInput<'_>) -> ModelRequest {
+    let SynthesizeRequestInput {
+        model,
+        thinking,
+        question,
+        context_brief,
+        profile,
+        outline,
+        passages,
+        stop_reason,
+    } = input;
     let context_block = parent_context_block(SYNTHESIZE_FILE, context_brief);
     let passage_blocks: Vec<String> = passages
         .iter()

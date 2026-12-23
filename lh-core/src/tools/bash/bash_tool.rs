@@ -256,13 +256,15 @@ impl BashTool {
                         .to_string();
                         bash_result::running(
                             call,
-                            &arguments.command,
-                            self.registry.location(),
-                            notice,
-                            start.task_id,
-                            TaskDisposition::Background,
-                            start.state,
-                            start.output_file,
+                            bash_result::RunningBashResult {
+                                command: &arguments.command,
+                                location: self.registry.location(),
+                                notice,
+                                task_id: start.task_id,
+                                disposition: TaskDisposition::Background,
+                                state: start.state,
+                                output_file: start.output_file,
+                            },
                         )
                     }
                     Err(error) => {
@@ -399,13 +401,15 @@ impl BashTool {
         .to_string();
         bash_result::running(
             call,
-            &arguments.command,
-            self.registry.location(),
-            notice,
-            start.task_id,
-            disposition,
-            start.state,
-            start.output_file,
+            bash_result::RunningBashResult {
+                command: &arguments.command,
+                location: self.registry.location(),
+                notice,
+                task_id: start.task_id,
+                disposition,
+                state: start.state,
+                output_file: start.output_file,
+            },
         )
     }
 
@@ -431,15 +435,17 @@ impl BashTool {
                 });
                 bash_result::query(
                     call,
-                    self.registry.location(),
-                    query.record.task_id,
-                    query.record.disposition,
-                    query.record.state,
-                    query.record.exit_code,
-                    output,
-                    query.next_cursor,
-                    query.output_file,
-                    query.output_unavailable,
+                    bash_result::QueryBashResult {
+                        location: self.registry.location(),
+                        task_id: query.record.task_id,
+                        disposition: query.record.disposition,
+                        state: query.record.state,
+                        exit_code: query.record.exit_code,
+                        output,
+                        next_cursor: query.next_cursor,
+                        output_file: query.output_file,
+                        output_unavailable: query.output_unavailable,
+                    },
                 )
             }
             Err(error) => {

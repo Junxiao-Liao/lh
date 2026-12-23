@@ -27,7 +27,7 @@ pub use state::{
     ExtensionActivationSource, ExtensionStateError, ExtensionStateRecord, ExtensionStateStore,
 };
 
-pub(crate) use loader::load;
+pub(crate) use loader::{LoadRequest, load};
 
 pub(crate) fn register_project(models: &mut toasty::ModelSet) {
     manifest::trust::register(models);

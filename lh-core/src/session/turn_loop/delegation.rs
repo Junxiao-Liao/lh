@@ -34,17 +34,28 @@ pub(super) async fn request_subtask(
     subtask::run(engine, &request, now).await
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct DynamicWorkflowRequest {
+    pub name: String,
+    pub origin: DynamicWorkflowOrigin,
+    pub script: String,
+    pub arguments: serde_json::Value,
+    pub budget_tokens: Option<u64>,
+    pub resume: Option<DynamicWorkflowRunId>,
+}
+
 pub(super) async fn run_dynamic_workflow(
     engine: &SessionEngine,
-    name: &str,
-    origin: DynamicWorkflowOrigin,
-    script: &str,
-    arguments: serde_json::Value,
-    budget_tokens: Option<u64>,
-    resume: Option<DynamicWorkflowRunId>,
+    request: DynamicWorkflowRequest,
     now: TimestampMs,
 ) -> Result<DynamicWorkflowOutcome, TurnLoopError> {
+    let DynamicWorkflowRequest {
+        name,
+        origin,
+        script,
+        arguments,
+        budget_tokens,
+        resume,
+    } = request;
     let unavailable = || {
         TurnLoopError::DynamicWorkflows(DynamicWorkflowsError::Script {
             detail: t!(crate::session::strings::DELEGATION_UNAVAILABLE).to_string(),
@@ -80,9 +91,9 @@ pub(super) async fn run_dynamic_workflow(
     };
     crate::dynamic_workflows::run(DynamicWorkflowRun {
         run_id: resume,
-        name: name.to_owned(),
+        name,
         origin,
-        script: script.to_owned(),
+        script,
         arguments,
         budget_tokens,
         approver: engine.approval.approver(),

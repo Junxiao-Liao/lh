@@ -220,15 +220,15 @@ async fn execute(
         call_entry: request.call_entry,
         now: request.now,
     };
-    let values = scheduler::drive_threads(
-        &lua,
+    let values = scheduler::drive_threads(scheduler::DriveThreadsRequest {
+        lua: &lua,
         state,
-        &approver,
-        request.call_entry,
-        request.now,
-        vec![thread],
-        vec![vec![args]],
-    )
+        approver: &approver,
+        call_entry: request.call_entry,
+        now: request.now,
+        threads: vec![thread],
+        initial: vec![vec![args]],
+    })
     .await?;
     let final_value = values.into_iter().next().unwrap_or(mlua::Value::Nil);
     let json = from_lua(final_value).map_err(|error| DynamicWorkflowsError::Script {

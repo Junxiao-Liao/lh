@@ -48,7 +48,7 @@ pub use keys::{
 pub use listing::list_deep_research_runs;
 pub use passage_io::read_retained_passage;
 
-pub use deep_research_tool::DeepResearchTool;
+pub use deep_research_tool::{DeepResearchTool, DeepResearchToolSpec};
 pub use runner::{DeepResearchRunRequest, DeepResearchUsageRecorder, run};
 
 pub use types::{

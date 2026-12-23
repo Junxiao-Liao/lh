@@ -32,15 +32,15 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
         }
     };
     let workspace_root = lh_core::api::project_state::resolve_workspace_root(&cwd).unwrap_or(cwd);
-    let runtime = match bootstrap::WorkspaceRuntime::open(
+    let runtime = match bootstrap::WorkspaceRuntime::open(bootstrap::WorkspaceRuntimeConfig {
         workspace_root,
         home,
-        &[],
-        Vec::new(),
-        &FailClosedTrust,
-        Arc::new(AtomicBool::new(false)),
-        now_ms(),
-    )
+        explicit_extensions: &[],
+        frontend_keys: Vec::new(),
+        trust: &FailClosedTrust,
+        interrupt: Arc::new(AtomicBool::new(false)),
+        now: now_ms(),
+    })
     .await
     {
         Ok(runtime) => runtime,

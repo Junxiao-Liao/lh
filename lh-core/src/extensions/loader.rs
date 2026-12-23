@@ -66,17 +66,28 @@ impl LoadedExtensions {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn load(
-    workspace_root: &Path,
-    home: &Path,
-    explicit: &[PathBuf],
-    project_database: LazyDatabase,
-    user_database: LazyDatabase,
-    trust: &dyn TrustDecider,
-    interrupt: Arc<AtomicBool>,
-    now: TimestampMs,
-) -> LoadedExtensions {
+pub(crate) struct LoadRequest<'a> {
+    pub(crate) workspace_root: &'a Path,
+    pub(crate) home: &'a Path,
+    pub(crate) explicit: &'a [PathBuf],
+    pub(crate) project_database: LazyDatabase,
+    pub(crate) user_database: LazyDatabase,
+    pub(crate) trust: &'a dyn TrustDecider,
+    pub(crate) interrupt: Arc<AtomicBool>,
+    pub(crate) now: TimestampMs,
+}
+
+pub(crate) async fn load(request: LoadRequest<'_>) -> LoadedExtensions {
+    let LoadRequest {
+        workspace_root,
+        home,
+        explicit,
+        project_database,
+        user_database,
+        trust,
+        interrupt,
+        now,
+    } = request;
     let trust_store = TrustStore::new(project_database.clone());
     let state_store = ExtensionStateStore::new(project_database.clone(), user_database.clone());
     let mcp_store = crate::mcp::McpServerStore::new(project_database, user_database);
@@ -93,15 +104,15 @@ pub(crate) async fn load(
             }
         };
         let state_record = state_map.get(&discovered.manifest.name);
-        match load_one(
-            &discovered,
+        match load_one(LoadOneRequest {
+            discovered: &discovered,
             state_record,
             has_enabled_mcp_servers,
-            &trust_store,
+            trust_store: &trust_store,
             trust,
-            Arc::clone(&interrupt),
+            interrupt: Arc::clone(&interrupt),
             now,
-        )
+        })
         .await
         {
             Ok(loaded) => extensions.push(loaded),
@@ -111,15 +122,26 @@ pub(crate) async fn load(
     LoadedExtensions { extensions, errors }
 }
 
-async fn load_one(
-    discovered: &DiscoveredExtension,
-    state_record: Option<&ExtensionStateRecord>,
+struct LoadOneRequest<'a> {
+    discovered: &'a DiscoveredExtension,
+    state_record: Option<&'a ExtensionStateRecord>,
     has_enabled_mcp_servers: bool,
-    trust_store: &TrustStore,
-    trust: &dyn TrustDecider,
+    trust_store: &'a TrustStore,
+    trust: &'a dyn TrustDecider,
     interrupt: Arc<AtomicBool>,
     now: TimestampMs,
-) -> Result<LoadedExtension, ExtensionError> {
+}
+
+async fn load_one(request: LoadOneRequest<'_>) -> Result<LoadedExtension, ExtensionError> {
+    let LoadOneRequest {
+        discovered,
+        state_record,
+        has_enabled_mcp_servers,
+        trust_store,
+        trust,
+        interrupt,
+        now,
+    } = request;
     let manifest = &discovered.manifest;
     let name = manifest.name.clone();
     if discovered.source.is_project() && manifest.provider.is_some() {

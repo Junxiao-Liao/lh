@@ -322,8 +322,18 @@ impl Tool for SubagentTool {
                 model,
                 background,
             } => {
-                self.execute_spawn(call, context, agent, task, label, model, background)
-                    .await
+                self.execute_spawn(
+                    call,
+                    context,
+                    SpawnActionSpec {
+                        requested_agent: agent,
+                        task,
+                        label,
+                        requested_model: model,
+                        background,
+                    },
+                )
+                .await
             }
             Action::Resume {
                 child_id,
@@ -333,8 +343,19 @@ impl Tool for SubagentTool {
                 model,
                 background,
             } => {
-                self.execute_resume(call, context, child_id, agent, task, label, model, background)
-                    .await
+                self.execute_resume(
+                    call,
+                    context,
+                    ResumeActionSpec {
+                        child_id,
+                        requested_agent: agent,
+                        requested_task: task,
+                        requested_label: label,
+                        requested_model: model,
+                        background,
+                    },
+                )
+                .await
             }
             Action::Cancel { child_id } => self.execute_cancel(call, context, child_id).await,
             Action::Inspect { child_id } => self.execute_inspect(call, child_id).await,
@@ -342,18 +363,37 @@ impl Tool for SubagentTool {
     }
 }
 
+struct SpawnActionSpec {
+    requested_agent: Option<String>,
+    task: String,
+    label: String,
+    requested_model: Option<ModelReference>,
+    background: bool,
+}
+
+struct ResumeActionSpec {
+    child_id: SessionId,
+    requested_agent: Option<String>,
+    requested_task: Option<String>,
+    requested_label: Option<String>,
+    requested_model: Option<ModelReference>,
+    background: bool,
+}
+
 impl SubagentTool {
-    #[allow(clippy::too_many_arguments)]
     async fn execute_spawn(
         &self,
         call: &ToolCall,
         context: &ToolCallContext<'_>,
-        requested_agent: Option<String>,
-        task: String,
-        label: String,
-        requested_model: Option<ModelReference>,
-        background: bool,
+        spec: SpawnActionSpec,
     ) -> ToolResult {
+        let SpawnActionSpec {
+            requested_agent,
+            task,
+            label,
+            requested_model,
+            background,
+        } = spec;
         let configuration = self.configuration.get();
         let agent = match resolve_agent(requested_agent.as_deref(), None) {
             Ok(agent) => agent,
@@ -404,18 +444,20 @@ impl SubagentTool {
             .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn execute_resume(
         &self,
         call: &ToolCall,
         context: &ToolCallContext<'_>,
-        child_id: SessionId,
-        requested_agent: Option<String>,
-        requested_task: Option<String>,
-        requested_label: Option<String>,
-        requested_model: Option<ModelReference>,
-        background: bool,
+        spec: ResumeActionSpec,
     ) -> ToolResult {
+        let ResumeActionSpec {
+            child_id,
+            requested_agent,
+            requested_task,
+            requested_label,
+            requested_model,
+            background,
+        } = spec;
         let Some(record) = self.spawner.child_record(&child_id).await else {
             return self.rejected(
                 call,

@@ -305,14 +305,16 @@ pub(super) async fn build_context_report(
     }
     let (window, _) = compaction_pass::model_window(engine).await;
     Ok(assemble_context_report(
-        &request,
-        engine.extra_system_sections.len(),
-        skills_present,
-        mcp_present,
-        engine.child_prompt.is_none() && !memory.is_empty(),
-        engine.child_prompt.is_none() && !plan.is_empty(),
-        engine.child_prompt.is_some(),
-        baseline,
-        window,
+        crate::request_construction::ContextReportInput {
+            request: &request,
+            acp_system_section_count: engine.extra_system_sections.len(),
+            skills_present,
+            mcp_present,
+            memory_present: engine.child_prompt.is_none() && !memory.is_empty(),
+            plan_present: engine.child_prompt.is_none() && !plan.is_empty(),
+            agent_prompt_present: engine.child_prompt.is_some(),
+            baseline,
+            window,
+        },
     ))
 }

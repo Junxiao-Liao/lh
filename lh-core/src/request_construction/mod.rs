@@ -9,7 +9,8 @@ mod skills_section;
 mod strings;
 
 pub use context_report::{
-    ContextReport, ContextSection, ContextSectionKind, UsageBaseline, assemble_context_report,
+    ContextReport, ContextReportInput, ContextSection, ContextSectionKind, UsageBaseline,
+    assemble_context_report,
 };
 pub use error::RequestConstructionError;
 pub use mcp_section::render_mcp_section;

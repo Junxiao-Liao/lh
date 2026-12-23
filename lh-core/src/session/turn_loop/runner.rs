@@ -510,28 +510,12 @@ impl SessionRunner {
         delegation::request_subtask(&self.engine, request, now).await
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn run_dynamic_workflow(
         &self,
-        name: &str,
-        origin: crate::dynamic_workflows::DynamicWorkflowOrigin,
-        script: &str,
-        arguments: serde_json::Value,
-        budget_tokens: Option<u64>,
-        resume: Option<crate::session_events::DynamicWorkflowRunId>,
+        request: super::delegation::DynamicWorkflowRequest,
         now: TimestampMs,
     ) -> Result<crate::dynamic_workflows::DynamicWorkflowOutcome, TurnLoopError> {
-        delegation::run_dynamic_workflow(
-            &self.engine,
-            name,
-            origin,
-            script,
-            arguments,
-            budget_tokens,
-            resume,
-            now,
-        )
-        .await
+        delegation::run_dynamic_workflow(&self.engine, request, now).await
     }
 
     pub async fn run_deep_research(

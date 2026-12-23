@@ -12,7 +12,7 @@ mod types;
 mod verify;
 
 pub use listing::{list_extensions, locate_extension};
-pub use mutate::{copy_extension, install_extension, remove_extension};
+pub use mutate::{InstallExtensionParams, copy_extension, install_extension, remove_extension};
 pub use scaffold_plan::{plan_scaffold, plan_starter_scaffold};
 pub use scaffold_write::write_scaffold;
 pub use staging::scope_directory;

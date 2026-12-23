@@ -23,15 +23,28 @@ use super::{
     types::{CopyResult, InstallError, InstallRecord, InstallScope},
 };
 
+pub struct InstallExtensionParams<'a> {
+    pub workspace_root: &'a Path,
+    pub home: &'a Path,
+    pub cwd: &'a Path,
+    pub scope: InstallScope,
+    pub raw_source: &'a str,
+    pub store: &'a InstallStore,
+    pub now: TimestampMs,
+}
+
 pub async fn install_extension(
-    workspace_root: &Path,
-    home: &Path,
-    cwd: &Path,
-    scope: InstallScope,
-    raw_source: &str,
-    store: &InstallStore,
-    now: TimestampMs,
+    params: InstallExtensionParams<'_>,
 ) -> Result<InstallRecord, InstallError> {
+    let InstallExtensionParams {
+        workspace_root,
+        home,
+        cwd,
+        scope,
+        raw_source,
+        store,
+        now,
+    } = params;
     let parsed = parse_install_source(raw_source)?;
     let target_root = scope_directory(workspace_root, home, scope);
     let create_root = target_root.clone();

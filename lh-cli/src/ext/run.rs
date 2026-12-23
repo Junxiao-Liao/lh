@@ -117,16 +117,16 @@ pub async fn run_cli_command(
             let status = crate::cli_ui::CliStatusBar::stderr();
             let active_label = t!(PROGRESS_INSTALLING, source = source.as_str()).to_string();
             status.start_spinner(1, 1, &active_label);
-            let record = match bootstrap::install_extension(
-                &workspace_root,
+            let record = match bootstrap::install_extension(bootstrap::InstallExtensionRequest {
+                workspace_root: &workspace_root,
                 home,
                 cwd,
                 scope,
-                &source,
-                &user,
-                &project,
-                now_ms(),
-            )
+                raw_source: &source,
+                user: &user,
+                project: &project,
+                now: now_ms(),
+            })
             .await
             {
                 Ok(record) => {
@@ -199,15 +199,15 @@ pub async fn run_cli_command(
                 None => t!(PROGRESS_SYNCING_ALL, scope = scope.as_str()).to_string(),
             };
             status.start_spinner(1, 1, &active_label);
-            let entries = match bootstrap::sync_extensions(
-                &workspace_root,
+            let entries = match bootstrap::sync_extensions(bootstrap::SyncExtensionsRequest {
+                workspace_root: &workspace_root,
                 home,
                 scope,
-                name.as_deref(),
-                &user,
-                &project,
-                now_ms(),
-            )
+                target_name: name.as_deref(),
+                user: &user,
+                project: &project,
+                now: now_ms(),
+            })
             .await
             {
                 Ok(entries) => {

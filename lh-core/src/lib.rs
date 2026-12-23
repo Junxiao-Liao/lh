@@ -167,9 +167,9 @@ pub mod api {
             EntryPayload, KindTotals, ReadOnlySession, SessionError, SessionListing,
             SessionMetadata, SessionOwnership, SessionOwnershipError, UsageTotals, decode_entry,
             turn_loop::{
-                CompactionOutcome, CompletedTurn, ExtensionRequest, Interrupt, SessionCapabilities,
-                SessionRunner, SideAnswer, SubmitHandle, SubtaskOutcome, SubtaskRequest,
-                TurnLoopError,
+                CompactionOutcome, CompletedTurn, DynamicWorkflowRequest, ExtensionRequest,
+                Interrupt, SessionCapabilities, SessionRunner, SideAnswer, SubmitHandle,
+                SubtaskOutcome, SubtaskRequest, TurnLoopError,
             },
         };
         pub use crate::session_debug_log::{DebugLogMaxBytesKey, DebugLogMaxFilesKey};

@@ -45,34 +45,35 @@ pub struct ExtensionTool {
     events: Option<Arc<dyn EventSink>>,
 }
 
+pub struct ExtensionToolSpec {
+    pub extension_name: String,
+    pub runtime: Arc<ExtensionRuntime>,
+    pub registration: ToolRegistration,
+    pub declared: Vec<Primitive>,
+    pub config_keys: Vec<ConfigKeyDecl>,
+    pub secrets: Vec<SecretDecl>,
+    pub workspace_root: PathBuf,
+    pub session_id: String,
+    pub write_locks: PathWriteLocks,
+    pub configuration: Option<SharedConfiguration>,
+    pub credentials: Option<CredentialStore>,
+}
+
 impl ExtensionTool {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        extension_name: String,
-        runtime: Arc<ExtensionRuntime>,
-        registration: ToolRegistration,
-        declared: Vec<Primitive>,
-        config_keys: Vec<ConfigKeyDecl>,
-        secrets: Vec<SecretDecl>,
-        workspace_root: PathBuf,
-        session_id: String,
-        write_locks: PathWriteLocks,
-        configuration: Option<SharedConfiguration>,
-        credentials: Option<CredentialStore>,
-    ) -> Self {
+    pub fn new(spec: ExtensionToolSpec) -> Self {
         Self {
-            extension_name,
-            runtime,
-            registration,
+            extension_name: spec.extension_name,
+            runtime: spec.runtime,
+            registration: spec.registration,
             role_priority: 0,
-            declared,
-            config_keys,
-            secrets,
-            workspace_root,
-            session_id,
-            write_locks,
-            configuration,
-            credentials,
+            declared: spec.declared,
+            config_keys: spec.config_keys,
+            secrets: spec.secrets,
+            workspace_root: spec.workspace_root,
+            session_id: spec.session_id,
+            write_locks: spec.write_locks,
+            configuration: spec.configuration,
+            credentials: spec.credentials,
             mcp_manager: None,
             events: None,
         }

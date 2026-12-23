@@ -189,22 +189,22 @@ pub(super) async fn open_runner_from_runtime(
     let mcp_manager = Arc::clone(runtime.mcp_manager());
     let mcp_active = is_mcp_extension_enabled(runtime.extensions())
         && mcp_manager.has_enabled_servers().await;
-    assemble_and_reconcile(
+    assemble_and_reconcile(AssembleRunnerRequest {
         workspace_root,
-        &sessions_dir,
+        sessions_dir: &sessions_dir,
         database,
         ownership,
         capabilities,
-        runtime.project_grants().clone(),
-        Arc::clone(runtime.extensions()),
-        false,
-        Some(runtime.credentials().clone()),
-        Some(mcp_manager),
+        project_grants: runtime.project_grants().clone(),
+        extensions: Arc::clone(runtime.extensions()),
+        owns_extensions: false,
+        extension_credentials: Some(runtime.credentials().clone()),
+        mcp_manager: Some(mcp_manager),
         mcp_active,
         interrupt,
         policy,
         now,
-    )
+    })
     .await
 }
 
@@ -227,16 +227,16 @@ async fn open_runner_with_policy(
         match &capabilities.extensions {
             Some(request) => {
                 let user = open_user_database(&request.home);
-                let loaded = extensions::load(
+                let loaded = extensions::load(extensions::LoadRequest {
                     workspace_root,
-                    &request.home,
-                    &request.explicit_paths,
-                    project.database.clone(),
-                    user.database.clone(),
-                    request.trust.as_ref(),
-                    Arc::clone(&interrupt),
+                    home: &request.home,
+                    explicit: &request.explicit_paths,
+                    project_database: project.database.clone(),
+                    user_database: user.database.clone(),
+                    trust: request.trust.as_ref(),
+                    interrupt: Arc::clone(&interrupt),
                     now,
-                )
+                })
                 .await;
                 let credentials = open_credential_store(open_auth_database(&request.home));
                 let mcp_store = mcp::McpServerStore::new(project.database.clone(), user.database);
@@ -265,13 +265,13 @@ async fn open_runner_with_policy(
         Some(manager) => is_mcp_extension_enabled(&extensions) && manager.has_enabled_servers().await,
         None => false,
     };
-    assemble_and_reconcile(
+    assemble_and_reconcile(AssembleRunnerRequest {
         workspace_root,
-        &sessions_dir,
+        sessions_dir: &sessions_dir,
         database,
         ownership,
         capabilities,
-        approval::ProjectGrantStore::new(project.database),
+        project_grants: approval::ProjectGrantStore::new(project.database),
         extensions,
         owns_extensions,
         extension_credentials,
@@ -280,7 +280,7 @@ async fn open_runner_with_policy(
         interrupt,
         policy,
         now,
-    )
+    })
     .await
 }
 
@@ -305,10 +305,9 @@ fn is_mcp_extension_enabled(extensions: &extensions::LoadedExtensions) -> bool {
         .any(|ext| ext.name == "mcp" && ext.enabled)
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn assemble_and_reconcile(
-    workspace_root: &Path,
-    sessions_dir: &Path,
+struct AssembleRunnerRequest<'a> {
+    workspace_root: &'a Path,
+    sessions_dir: &'a Path,
     database: SessionDatabase,
     ownership: Arc<SessionOwnership>,
     capabilities: turn_loop::SessionCapabilities,
@@ -321,7 +320,27 @@ async fn assemble_and_reconcile(
     interrupt: Arc<AtomicBool>,
     policy: ToolPolicy,
     now: TimestampMs,
+}
+
+async fn assemble_and_reconcile(
+    request: AssembleRunnerRequest<'_>,
 ) -> Result<turn_loop::SessionRunner, turn_loop::TurnLoopError> {
+    let AssembleRunnerRequest {
+        workspace_root,
+        sessions_dir,
+        database,
+        ownership,
+        capabilities,
+        project_grants,
+        extensions,
+        owns_extensions,
+        extension_credentials,
+        mcp_manager,
+        mcp_active,
+        interrupt,
+        policy,
+        now,
+    } = request;
     let child_openers = turn_loop::ChildDatabaseOpeners {
         open_writable: {
             let sessions_dir = sessions_dir.to_path_buf();
@@ -347,32 +366,23 @@ async fn assemble_and_reconcile(
             })
         },
     };
+    let assemble_request = turn_loop::SessionAssembleRequest {
+        workspace_root: workspace_root.to_path_buf(),
+        database,
+        ownership,
+        capabilities,
+        project_grants,
+        extensions,
+        owns_extensions,
+        extension_credentials,
+        interrupt_signal: Arc::new(turn_loop::InterruptSignal::new(interrupt)),
+        child_openers: Some(child_openers),
+    };
     let mut engine = match policy {
-        ToolPolicy::Headless { allow_mutations } => turn_loop::SessionEngine::assemble_headless(
-            workspace_root.to_path_buf(),
-            database,
-            ownership,
-            capabilities,
-            project_grants,
-            extensions,
-            owns_extensions,
-            extension_credentials,
-            interrupt,
-            child_openers,
-            allow_mutations,
-        ),
-        _ => turn_loop::SessionEngine::assemble(
-            workspace_root.to_path_buf(),
-            database,
-            ownership,
-            capabilities,
-            project_grants,
-            extensions,
-            owns_extensions,
-            extension_credentials,
-            interrupt,
-            child_openers,
-        ),
+        ToolPolicy::Headless { allow_mutations } => {
+            turn_loop::SessionEngine::assemble_headless(assemble_request, allow_mutations)
+        }
+        _ => turn_loop::SessionEngine::assemble(assemble_request),
     };
     engine.attach_mcp(mcp_manager, mcp_active);
     let runner = turn_loop::SessionRunner::new(engine);

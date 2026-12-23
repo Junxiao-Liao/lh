@@ -65,22 +65,49 @@ pub(super) struct ExecutionBackend {
     pub sandbox: SandboxHandle,
 }
 
+pub(super) struct ExecutionBackendRequest<'a> {
+    pub workspace_root: &'a Path,
+    pub session_id: &'a str,
+    pub database: &'a SessionDatabase,
+    pub project_grants: &'a ProjectGrantStore,
+    pub configuration: &'a SharedConfiguration,
+    pub debug_log: &'a Arc<SessionDebugLog>,
+    pub child: Option<&'a ChildContext>,
+}
+
+pub(super) struct ChildAssemblyRequest<'a> {
+    pub workspace_root: &'a Path,
+    pub database: &'a SessionDatabase,
+    pub configuration: &'a SharedConfiguration,
+    pub factory: &'a ProviderFactory,
+    pub catalog: &'a CatalogStore,
+    pub reviewer: &'a Arc<dyn Reviewer>,
+    pub answerer: &'a Arc<dyn Answerer>,
+    pub project_grants: &'a ProjectGrantStore,
+    pub extensions: &'a [LoadedExtension],
+    pub events: &'a Arc<dyn EventSink>,
+    pub thinking: f64,
+    pub openers: ChildDatabaseOpeners,
+    pub sandbox: &'a SandboxHandle,
+}
+
 #[cfg(feature = "sandbox")]
-pub(super) fn build_execution_backend(
-    workspace_root: &Path,
-    session_id: &str,
-    database: &SessionDatabase,
-    project_grants: &ProjectGrantStore,
-    configuration: &SharedConfiguration,
-    debug_log: &Arc<SessionDebugLog>,
-    child: Option<&ChildContext>,
-) -> ExecutionBackend {
+pub(super) fn build_execution_backend(request: ExecutionBackendRequest<'_>) -> ExecutionBackend {
     use crate::{
         project_state::current_user_state_roots,
         sandbox::{GuestBashExecutor, SessionSandbox},
         tools::{HostFileAccess, SessionGrants},
     };
 
+    let ExecutionBackendRequest {
+        workspace_root,
+        session_id,
+        database,
+        project_grants,
+        configuration,
+        debug_log,
+        child,
+    } = request;
     let supervisor = match child {
         Some(child) => Arc::clone(&child.sandbox),
         None => {
@@ -109,15 +136,7 @@ pub(super) fn build_execution_backend(
 }
 
 #[cfg(not(feature = "sandbox"))]
-pub(super) fn build_execution_backend(
-    _workspace_root: &Path,
-    _session_id: &str,
-    _database: &SessionDatabase,
-    _project_grants: &ProjectGrantStore,
-    _configuration: &SharedConfiguration,
-    _debug_log: &Arc<SessionDebugLog>,
-    _child: Option<&ChildContext>,
-) -> ExecutionBackend {
+pub(super) fn build_execution_backend(_request: ExecutionBackendRequest<'_>) -> ExecutionBackend {
     use crate::tools::{HostBashExecutor, HostFileAccess};
 
     ExecutionBackend {
@@ -128,70 +147,40 @@ pub(super) fn build_execution_backend(
 }
 
 #[cfg(feature = "sandbox")]
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_child_assembly(
-    workspace_root: &Path,
-    database: &SessionDatabase,
-    configuration: &SharedConfiguration,
-    factory: &ProviderFactory,
-    catalog: &CatalogStore,
-    reviewer: &Arc<dyn Reviewer>,
-    answerer: &Arc<dyn Answerer>,
-    project_grants: &ProjectGrantStore,
-    extensions: &[LoadedExtension],
-    events: &Arc<dyn EventSink>,
-    thinking: f64,
-    openers: ChildDatabaseOpeners,
-    sandbox: &SandboxHandle,
-) -> ChildAssembly {
+pub(super) fn build_child_assembly(request: ChildAssemblyRequest<'_>) -> ChildAssembly {
     ChildAssembly {
-        workspace_root: workspace_root.to_path_buf(),
-        parent_id: database.id().clone(),
-        parent_database: database.clone(),
-        configuration: configuration.clone(),
-        provider_factory: factory.clone(),
-        catalog: catalog.clone(),
-        reviewer: Arc::clone(reviewer),
-        answerer: Arc::clone(answerer),
-        project_grants: project_grants.clone(),
-        extensions: extensions.to_vec(),
-        events: Arc::clone(events),
-        thinking,
-        openers,
-        sandbox: Arc::clone(&sandbox.0),
+        workspace_root: request.workspace_root.to_path_buf(),
+        parent_id: request.database.id().clone(),
+        parent_database: request.database.clone(),
+        configuration: request.configuration.clone(),
+        provider_factory: request.factory.clone(),
+        catalog: request.catalog.clone(),
+        reviewer: Arc::clone(request.reviewer),
+        answerer: Arc::clone(request.answerer),
+        project_grants: request.project_grants.clone(),
+        extensions: request.extensions.to_vec(),
+        events: Arc::clone(request.events),
+        thinking: request.thinking,
+        openers: request.openers,
+        sandbox: Arc::clone(&request.sandbox.0),
     }
 }
 
 #[cfg(not(feature = "sandbox"))]
-#[allow(clippy::too_many_arguments)]
-pub(super) fn build_child_assembly(
-    workspace_root: &Path,
-    database: &SessionDatabase,
-    configuration: &SharedConfiguration,
-    factory: &ProviderFactory,
-    catalog: &CatalogStore,
-    reviewer: &Arc<dyn Reviewer>,
-    answerer: &Arc<dyn Answerer>,
-    project_grants: &ProjectGrantStore,
-    extensions: &[LoadedExtension],
-    events: &Arc<dyn EventSink>,
-    thinking: f64,
-    openers: ChildDatabaseOpeners,
-    _sandbox: &SandboxHandle,
-) -> ChildAssembly {
+pub(super) fn build_child_assembly(request: ChildAssemblyRequest<'_>) -> ChildAssembly {
     ChildAssembly {
-        workspace_root: workspace_root.to_path_buf(),
-        parent_id: database.id().clone(),
-        parent_database: database.clone(),
-        configuration: configuration.clone(),
-        provider_factory: factory.clone(),
-        catalog: catalog.clone(),
-        reviewer: Arc::clone(reviewer),
-        answerer: Arc::clone(answerer),
-        project_grants: project_grants.clone(),
-        extensions: extensions.to_vec(),
-        events: Arc::clone(events),
-        thinking,
-        openers,
+        workspace_root: request.workspace_root.to_path_buf(),
+        parent_id: request.database.id().clone(),
+        parent_database: request.database.clone(),
+        configuration: request.configuration.clone(),
+        provider_factory: request.factory.clone(),
+        catalog: request.catalog.clone(),
+        reviewer: Arc::clone(request.reviewer),
+        answerer: Arc::clone(request.answerer),
+        project_grants: request.project_grants.clone(),
+        extensions: request.extensions.to_vec(),
+        events: Arc::clone(request.events),
+        thinking: request.thinking,
+        openers: request.openers,
     }
 }

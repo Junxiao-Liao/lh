@@ -23,17 +23,27 @@ impl SecretSubstitutionError {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct SecretSubstitutionContext<'a> {
+    pub(super) extension_name: &'a str,
+    pub(super) target_host: &'a str,
+    pub(super) configured_base_host: Option<&'a str>,
+    pub(super) secrets: &'a [SecretDecl],
+    pub(super) credentials: Option<&'a CredentialStore>,
+}
+
 pub(super) async fn substitute_secrets(
-    extension_name: &str,
-    target_host: &str,
-    configured_base_host: Option<&str>,
+    context: &SecretSubstitutionContext<'_>,
     input: &str,
-    secrets: &[SecretDecl],
-    credentials: Option<&CredentialStore>,
     cache: &mut HashMap<String, String>,
     redacted: &mut Vec<String>,
 ) -> Result<(String, bool), SecretSubstitutionError> {
+    let SecretSubstitutionContext {
+        extension_name,
+        target_host,
+        configured_base_host,
+        secrets,
+        credentials,
+    } = *context;
     let mut result = String::with_capacity(input.len());
     let mut rest = input;
     let mut substituted = false;

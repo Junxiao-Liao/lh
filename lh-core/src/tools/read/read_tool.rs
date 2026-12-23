@@ -356,18 +356,20 @@ impl ReadTool {
         };
         read_result::body(
             call,
-            display.to_owned(),
-            output_text,
-            ServedFile {
-                path: display.to_owned(),
-                revision: revision.to_owned(),
-                first_line: served.first_line,
-                last_line: served.last_line,
-                total_lines: served.total_lines,
+            read_result::ReadBody {
+                operation: display.to_owned(),
+                text: output_text,
+                served: ServedFile {
+                    path: display.to_owned(),
+                    revision: revision.to_owned(),
+                    first_line: served.first_line,
+                    last_line: served.last_line,
+                    total_lines: served.total_lines,
+                },
+                omission: served.omission,
+                output_file,
+                output_unavailable,
             },
-            served.omission,
-            output_file,
-            output_unavailable,
         )
     }
 

@@ -27,20 +27,31 @@ pub(super) struct JsonCallResult<T> {
     pub tokens_estimated: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct JsonCallContext<'a> {
+    pub provider: &'a dyn Provider,
+    pub events: &'a Arc<dyn EventSink>,
+    pub usage_recorder: Option<&'a Arc<dyn DeepResearchUsageRecorder>>,
+    pub interrupt: &'a Arc<AtomicBool>,
+    pub cancel: &'a CancellationToken,
+    pub now: TimestampMs,
+}
+
 pub(super) async fn complete_json_with_retry<T, F>(
-    provider: &dyn Provider,
+    context: &JsonCallContext<'_>,
     mut request: ModelRequest,
-    events: &Arc<dyn EventSink>,
-    usage_recorder: Option<&Arc<dyn DeepResearchUsageRecorder>>,
-    interrupt: &Arc<AtomicBool>,
-    cancel: &CancellationToken,
-    now: TimestampMs,
     parse: F,
 ) -> Result<JsonCallResult<T>, DeepResearchError>
 where
     F: Fn(&str) -> Result<T, DeepResearchError>,
 {
+    let JsonCallContext {
+        provider,
+        events,
+        usage_recorder,
+        interrupt,
+        cancel,
+        now,
+    } = *context;
     let mut total_tokens_spent = 0u64;
     let mut any_estimated = false;
     for attempt in 0..=MAX_JSON_RETRIES {

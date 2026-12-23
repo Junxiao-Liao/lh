@@ -243,16 +243,21 @@ pub async fn run(
     };
     let child = build_child_context(assembly, agent);
     let engine = SessionEngine::assemble_child(
-        assembly.workspace_root.clone(),
-        database.clone(),
-        ownership,
-        capabilities,
-        assembly.project_grants.clone(),
-        Arc::new(LoadedExtensions {
-            extensions: assembly.extensions.clone(),
-            errors: Vec::new(),
-        }),
-        Arc::clone(&interrupt),
+        crate::session::turn_loop::SessionAssembleRequest {
+            workspace_root: assembly.workspace_root.clone(),
+            database: database.clone(),
+            ownership,
+            capabilities,
+            project_grants: assembly.project_grants.clone(),
+            extensions: Arc::new(LoadedExtensions {
+                extensions: assembly.extensions.clone(),
+                errors: Vec::new(),
+            }),
+            owns_extensions: false,
+            extension_credentials: None,
+            interrupt_signal: Arc::clone(&interrupt),
+            child_openers: None,
+        },
         child,
     );
     let runner = Arc::new(SessionRunner::new(engine));

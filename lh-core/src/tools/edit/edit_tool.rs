@@ -34,30 +34,31 @@ pub struct EditTool {
     pub(super) debug_log: Arc<SessionDebugLog>,
 }
 
+pub struct EditToolSpec<'a> {
+    pub workspace_root: &'a Path,
+    pub session_id: &'a str,
+    pub configuration: SharedConfiguration,
+    pub full_reads: FullReads,
+    pub write_locks: PathWriteLocks,
+    pub snapshots: EditSnapshots,
+    pub apply_provider: Arc<dyn Provider>,
+    pub apply_model: Arc<RwLock<String>>,
+    pub file_access: Arc<dyn FileAccess>,
+}
+
 impl EditTool {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        workspace_root: &Path,
-        session_id: &str,
-        configuration: SharedConfiguration,
-        full_reads: FullReads,
-        write_locks: PathWriteLocks,
-        snapshots: EditSnapshots,
-        apply_provider: Arc<dyn Provider>,
-        apply_model: Arc<RwLock<String>>,
-        file_access: Arc<dyn FileAccess>,
-    ) -> Self {
+    pub fn new(spec: EditToolSpec<'_>) -> Self {
         Self {
-            workspace_root: workspace_root.to_path_buf(),
-            session_id: session_id.to_owned(),
-            configuration,
-            full_reads,
-            write_locks,
-            snapshots,
-            apply_provider,
-            apply_model,
+            workspace_root: spec.workspace_root.to_path_buf(),
+            session_id: spec.session_id.to_owned(),
+            configuration: spec.configuration,
+            full_reads: spec.full_reads,
+            write_locks: spec.write_locks,
+            snapshots: spec.snapshots,
+            apply_provider: spec.apply_provider,
+            apply_model: spec.apply_model,
             thinking: 0.0,
-            file_access,
+            file_access: spec.file_access,
             debug_log: SessionDebugLog::noop(),
         }
     }
