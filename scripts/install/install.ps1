@@ -55,6 +55,40 @@ function Format-ByteSize {
     return "$Bytes B"
 }
 
+function Format-Rate {
+    param([double]$BytesPerSec)
+    if ($BytesPerSec -ge 1073741824) {
+        return ("{0:F1} GB/s" -f ($BytesPerSec / 1073741824))
+    }
+    if ($BytesPerSec -ge 1048576) {
+        return ("{0:F1} MB/s" -f ($BytesPerSec / 1048576))
+    }
+    if ($BytesPerSec -ge 1024) {
+        return ("{0:F1} KB/s" -f ($BytesPerSec / 1024))
+    }
+    return ("{0:F0} B/s" -f [Math]::Max(0, $BytesPerSec))
+}
+
+function Get-SafeConsoleWidth {
+    try {
+        $width = [Console]::WindowWidth
+        if ($width -gt 0) {
+            return $width
+        }
+    } catch {
+    }
+    return 80
+}
+
+function Write-StageLine {
+    param(
+        [int]$Step,
+        [int]$Total,
+        [string]$Label
+    )
+    [Console]::Error.WriteLine("[$Step/$Total] $Label")
+}
+
 function Resolve-ReleaseTag {
     param([string]$Requested)
     if ([string]::IsNullOrWhiteSpace($Requested) -or $Requested -eq "latest") {
@@ -91,6 +125,8 @@ function Download-ArchiveWithProgress {
     $response = $null
     $responseStream = $null
     $fileStream = $null
+    $wroteLiveLine = $false
+    $lastLineLen = 0
     try {
         $response = $client.GetAsync($Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
         $null = $response.EnsureSuccessStatusCode()
@@ -99,37 +135,74 @@ function Download-ArchiveWithProgress {
         $contentLength = $response.Content.Headers.ContentLength
         if ($null -ne $contentLength -and $contentLength -gt 0) {
             $sizeText = Format-ByteSize -Bytes ([long]$contentLength)
-            Write-Host "[2/4] Downloading lh $Tag ($Variant, $sizeText)..."
+            Write-StageLine -Step 2 -Total 4 -Label "Downloading lh $Tag ($Variant, $sizeText)..."
         } else {
-            Write-Host "[2/4] Downloading lh $Tag ($Variant)..."
+            Write-StageLine -Step 2 -Total 4 -Label "Downloading lh $Tag ($Variant)..."
         }
 
         $responseStream = $response.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
         $fileStream = [System.IO.File]::Open($OutFile, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
         $buffer = New-Object byte[] 65536
         [long]$totalRead = 0
-        $lastPct = -1
         $totalBytes = if ($null -ne $contentLength -and $contentLength -gt 0) { [long]$contentLength } else { 0 }
+        $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+        [long]$lastDrawMs = -50
 
         while (($read = $responseStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
             $fileStream.Write($buffer, 0, $read)
             $totalRead += $read
-            if ($ShowProgress -and $totalBytes -gt 0) {
-                $pct = [int][Math]::Min(100, [Math]::Floor(($totalRead * 100) / $totalBytes))
-                if ($pct -ne $lastPct) {
-                    $lastPct = $pct
-                    $filled = [int][Math]::Floor($pct / 5)
-                    $bar = ("=" * $filled) + (" " * (20 - $filled))
-                    $dlText = Format-ByteSize -Bytes $totalRead
-                    $totText = Format-ByteSize -Bytes $totalBytes
-                    [Console]::Write("`r  [$bar] $pct% ($dlText / $totText)   ")
+            if ($ShowProgress) {
+                $elapsedMs = $stopwatch.ElapsedMilliseconds
+                $finished = ($totalBytes -gt 0) -and ($totalRead -ge $totalBytes)
+                if ($finished -or (($elapsedMs - $lastDrawMs) -ge 50)) {
+                    $lastDrawMs = $elapsedMs
+                    $elapsedSecs = $stopwatch.Elapsed.TotalSeconds
+                    $rateText = if ($elapsedSecs -ge 0.05 -and $totalRead -gt 0) {
+                        "  (" + (Format-Rate -BytesPerSec ($totalRead / $elapsedSecs)) + ")"
+                    } else {
+                        ""
+                    }
+                    $maxCols = [Math]::Max(1, (Get-SafeConsoleWidth) - 1)
+                    if ($totalBytes -gt 0) {
+                        $pct = [int][Math]::Min(100, [Math]::Floor(($totalRead * 100) / $totalBytes))
+                        $dlText = Format-ByteSize -Bytes $totalRead
+                        $totText = Format-ByteSize -Bytes $totalBytes
+                        $suffix = (" {0,3}%  {1} / {2}{3}" -f $pct, $dlText, $totText, $rateText)
+                        $barWidth = [Math]::Min(20, $maxCols - (2 + 2 + $suffix.Length))
+                        if ($barWidth -ge 6) {
+                            $filled = [int][Math]::Min($barWidth, [Math]::Floor(($pct * $barWidth) / 100))
+                            $bar = ("#" * $filled) + ("-" * ($barWidth - $filled))
+                            $line = "  [$bar]$suffix"
+                        } else {
+                            $compact = "  $pct%  $dlText / $totText"
+                            if ($compact.Length -gt $maxCols) {
+                                $line = $compact.Substring(0, $maxCols)
+                            } else {
+                                $line = $compact
+                            }
+                        }
+                    } else {
+                        $dlText = Format-ByteSize -Bytes $totalRead
+                        $elapsedText = "{0:F1}s" -f $elapsedSecs
+                        $rawLine = "  $dlText$rateText  $elapsedText"
+                        if ($rawLine.Length -gt $maxCols) {
+                            $line = $rawLine.Substring(0, $maxCols)
+                        } else {
+                            $line = $rawLine
+                        }
+                    }
+                    $padLen = [Math]::Max(0, [Math]::Min($lastLineLen, $maxCols) - $line.Length)
+                    $padded = $line + (" " * $padLen)
+                    $lastLineLen = $line.Length
+                    [Console]::Error.Write("`r" + $padded)
+                    $wroteLiveLine = $true
                 }
             }
         }
-        if ($ShowProgress -and $totalBytes -gt 0 -and $lastPct -ge 0) {
-            [Console]::WriteLine()
-        }
     } finally {
+        if ($wroteLiveLine) {
+            [Console]::Error.WriteLine()
+        }
         if ($null -ne $fileStream) { $fileStream.Dispose() }
         if ($null -ne $responseStream) { $responseStream.Dispose() }
         if ($null -ne $response) { $response.Dispose() }
@@ -231,7 +304,7 @@ if ($arch -ne [System.Runtime.InteropServices.Architecture]::X64) {
 $variant = "slim"
 $target = "x86_64-pc-windows-msvc"
 
-Write-Host "[1/4] Resolving release version..."
+Write-StageLine -Step 1 -Total 4 -Label "Resolving release version..."
 $tag = Resolve-ReleaseTag -Requested $Version
 $asset = "lh-$variant-$target.zip"
 
@@ -252,13 +325,14 @@ try {
     $headers = @{ "User-Agent" = "lh-installer" }
     Invoke-WebRequest -UseBasicParsing -Uri $sumsUrl -Headers $headers -OutFile $sumsPath
 
-    $showProgress = (-not [Console]::IsOutputRedirected) -and (-not $isNonInteractive)
+    $noColor = -not [string]::IsNullOrEmpty($env:NO_COLOR)
+    $showProgress = (-not [Console]::IsErrorRedirected) -and (-not $isNonInteractive) -and (-not $noColor)
     Download-ArchiveWithProgress -Url $assetUrl -OutFile $archivePath -Tag $tag -Variant $variant -ShowProgress $showProgress
 
-    Write-Host "[3/4] Verifying SHA-256 checksum..."
+    Write-StageLine -Step 3 -Total 4 -Label "Verifying SHA-256 checksum..."
     Assert-Checksum -SumsPath $sumsPath -AssetName $asset -ArchivePath $archivePath
 
-    Write-Host "[4/4] Installing binary and official extensions..."
+    Write-StageLine -Step 4 -Total 4 -Label "Installing binary and official extensions..."
     Expand-Archive -LiteralPath $archivePath -DestinationPath $extractDir -Force
 
     $extractedExe = Join-Path $extractDir "lh.exe"

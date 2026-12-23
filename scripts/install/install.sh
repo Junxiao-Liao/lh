@@ -241,13 +241,28 @@ format_bytes() {
   }'
 }
 
+progress_enabled() {
+  [ -t 2 ] && [ "$NON_INTERACTIVE" != "1" ] && [ -z "${NO_COLOR:-}" ]
+}
+
+stage_line() {
+  step="$1"
+  total="$2"
+  label="$3"
+  if progress_enabled; then
+    printf '\033[1;36m[%s/%s]\033[0m %s\n' "$step" "$total" "$label" >&2
+  else
+    printf '[%s/%s] %s\n' "$step" "$total" "$label" >&2
+  fi
+}
+
 download_file() {
   url="$1"
   output="$2"
   use_progress="${3:-0}"
   validate_url "$url"
   if command -v curl >/dev/null 2>&1; then
-    if [ "$use_progress" = "1" ] && [ -t 2 ] && [ "$NON_INTERACTIVE" != "1" ]; then
+    if [ "$use_progress" = "1" ] && progress_enabled; then
       if [ "$URL_SCHEME" = "https" ]; then
         curl -fSL --progress-bar --proto '=https' --tlsv1.2 -H "User-Agent: lh-installer" "$url" -o "$output"
       else
@@ -263,7 +278,7 @@ download_file() {
     return
   fi
   if command -v wget >/dev/null 2>&1; then
-    if [ "$use_progress" = "1" ] && [ -t 2 ] && [ "$NON_INTERACTIVE" != "1" ] && wget --help 2>&1 | grep -F -- '--show-progress' >/dev/null 2>&1; then
+    if [ "$use_progress" = "1" ] && progress_enabled && wget --help 2>&1 | grep -F -- '--show-progress' >/dev/null 2>&1; then
       if [ "$URL_SCHEME" = "https" ]; then
         wget --show-progress -qO "$output" --https-only --secure-protocol=TLSv1_2 --header="User-Agent: lh-installer" "$url"
       else
@@ -516,7 +531,12 @@ main() {
   detect_platform
   choose_variant
 
-  printf '[1/4] Resolving release version...\n'
+  total_stages=4
+  if [ "$VARIANT" = "bundled" ] && [ "$SKIP_SANDBOX_SETUP" != "1" ]; then
+    total_stages=5
+  fi
+
+  stage_line 1 "$total_stages" "Resolving release version..."
   resolve_tag
 
   asset="lh-${VARIANT}-${TARGET}.tar.gz"
@@ -532,17 +552,17 @@ main() {
   size_bytes="$(probe_content_length "$asset_url")"
   size_label="$(format_bytes "$size_bytes")"
   if [ -n "$size_label" ]; then
-    printf '[2/4] Downloading lh %s (%s, %s)...\n' "$TAG" "$VARIANT" "$size_label"
+    stage_line 2 "$total_stages" "Downloading lh $TAG ($VARIANT, $size_label)..."
   else
-    printf '[2/4] Downloading lh %s (%s)...\n' "$TAG" "$VARIANT"
+    stage_line 2 "$total_stages" "Downloading lh $TAG ($VARIANT)..."
   fi
   download_file "$sums_url" "$sums_path" 0 || fail "failed to download $sums_url"
   download_file "$asset_url" "$archive_path" 1 || fail "failed to download $asset_url"
 
-  printf '[3/4] Verifying SHA-256 checksum...\n'
+  stage_line 3 "$total_stages" "Verifying SHA-256 checksum..."
   verify_checksum "$sums_path" "$asset" "$archive_path"
 
-  printf '[4/4] Installing binary and official extensions...\n'
+  stage_line 4 "$total_stages" "Installing binary and official extensions..."
   tar -xzf "$archive_path" -C "$extract_dir" || fail "failed to extract $asset"
   [ -f "$extract_dir/lh" ] && [ ! -L "$extract_dir/lh" ] || fail "archive $asset did not contain a regular lh binary"
 
@@ -557,7 +577,7 @@ main() {
   printf 'Installed binary: %s\n' "$dest"
   printf 'Release: %s (%s)\n' "$TAG" "$VARIANT"
   printf 'Preserved user state: %s\n' "${LH_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/lh}"
-  printf 'Initializing official extensions...\n'
+  printf 'Initializing official extensions...\n' >&2
   if ! official_out="$("$dest" install official 2>&1)"; then
     printf 'lh install: warning: `lh install official` failed (non-fatal):\n' >&2
     if [ -n "$official_out" ]; then
@@ -568,7 +588,7 @@ main() {
   fi
 
   if [ "$VARIANT" = "bundled" ] && [ "$SKIP_SANDBOX_SETUP" != "1" ]; then
-    printf 'Setting up microVM sandbox runtime and default image...\n'
+    stage_line 5 "$total_stages" "Setting up microVM sandbox runtime and default image..."
     if ! "$dest" sandbox setup; then
       printf 'lh install: warning: `lh sandbox setup` failed (non-fatal); run `lh sandbox setup` later to finish sandbox setup\n' >&2
     fi
