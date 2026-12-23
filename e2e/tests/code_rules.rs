@@ -1,9 +1,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod boundaries;
 mod cfg_hygiene;
 mod comments;
+mod disk_safety;
+mod layering;
 mod locales;
 mod prompts;
+mod structure;
 mod tests_layout;
 
 use std::fs;
@@ -127,6 +131,77 @@ pub(crate) fn skip_char_or_lifetime(text: &str, bytes: &[u8], quote_index: usize
         }
     }
     after
+}
+
+pub(crate) fn relative_path(root: &Path, path: &Path) -> String {
+    let rel = path.strip_prefix(root).unwrap_or(path);
+    rel.components()
+        .map(|component| component.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+pub(crate) fn extract_string_literals(text: &str) -> Vec<(usize, String)> {
+    let bytes = text.as_bytes();
+    let mut literals = Vec::new();
+    let mut index = 0usize;
+    let mut line = 1usize;
+
+    while index < bytes.len() {
+        let Some(&byte) = bytes.get(index) else {
+            break;
+        };
+        if byte == b'\n' {
+            line += 1;
+            index += 1;
+            continue;
+        }
+        if let Some((header_len, hashes)) = raw_string_start(bytes, index) {
+            let content_start = index + header_len;
+            let end = skip_raw_string(bytes, content_start, hashes);
+            let content_end = end.saturating_sub(hashes + 1);
+            if let Some(content) = text.get(content_start..content_end) {
+                literals.push((line, content.to_owned()));
+            }
+            if let Some(slice) = bytes.get(index..end) {
+                line += slice.iter().filter(|&&b| b == b'\n').count();
+            }
+            index = end;
+            continue;
+        }
+        if byte == b'"'
+            || ((byte == b'b' || byte == b'c')
+                && bytes.get(index + 1) == Some(&b'"')
+                && (index == 0 || !bytes.get(index - 1).copied().is_some_and(is_ident_continue)))
+        {
+            let quote = if byte == b'"' { index } else { index + 1 };
+            let end = skip_quoted_string(bytes, quote);
+            let content_start = quote + 1;
+            let content_end = end.saturating_sub(1);
+            if let Some(content) = text.get(content_start..content_end) {
+                literals.push((line, content.to_owned()));
+            }
+            if let Some(slice) = bytes.get(index..end) {
+                line += slice.iter().filter(|&&b| b == b'\n').count();
+            }
+            index = end;
+            continue;
+        }
+        if byte == b'\'' {
+            let end = skip_char_or_lifetime(text, bytes, index);
+            if let Some(slice) = bytes.get(index..end) {
+                line += slice.iter().filter(|&&b| b == b'\n').count();
+            }
+            index = end;
+            continue;
+        }
+        let Some(ch) = text.get(index..).and_then(|rest| rest.chars().next()) else {
+            break;
+        };
+        index += ch.len_utf8();
+    }
+
+    literals
 }
 
 pub(crate) fn strip_strings(text: &str) -> String {
