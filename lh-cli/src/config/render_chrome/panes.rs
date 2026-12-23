@@ -13,7 +13,7 @@ use crate::{
     ui::{
         HitMap, OverlayInputMetrics, PanelSpec, PanelTone, ScrollZone, ScrollbarState,
         ScrollbarZone, render_scrollbar, render_split_panes, tr,
-        viewport::{LineWindow, RenderedWindow, draw_line_window},
+        viewport::{LineWindow, LineWindowView, RenderedWindow, draw_line_window},
     },
 };
 
@@ -96,11 +96,13 @@ pub(super) fn draw_split_content(
         frame,
         rail_inner,
         &rail_window,
-        surface.rail_scroll,
-        ScrollZone::ConfigRail,
-        ScrollbarZone::ConfigRail,
+        LineWindowView {
+            scroll: surface.rail_scroll,
+            scroll_zone: ScrollZone::ConfigRail,
+            scrollbar_zone: ScrollbarZone::ConfigRail,
+            dragging: dragging == Some(ScrollbarZone::ConfigRail),
+        },
         hit_map,
-        dragging == Some(ScrollbarZone::ConfigRail),
         theme,
     );
 
@@ -155,11 +157,13 @@ pub(super) fn draw_split_content(
         frame,
         body_inner,
         &window,
-        scroll,
-        ScrollZone::ConfigBody,
-        ScrollbarZone::ConfigBody,
+        LineWindowView {
+            scroll,
+            scroll_zone: ScrollZone::ConfigBody,
+            scrollbar_zone: ScrollbarZone::ConfigBody,
+            dragging: dragging == Some(ScrollbarZone::ConfigBody),
+        },
         hit_map,
-        dragging == Some(ScrollbarZone::ConfigBody),
         theme,
     );
     if let Some(model_list) = model_list {
@@ -233,11 +237,13 @@ pub(super) fn draw_narrow_content(
         frame,
         inner,
         &window,
-        scroll,
-        ScrollZone::ConfigBody,
-        ScrollbarZone::ConfigBody,
+        LineWindowView {
+            scroll,
+            scroll_zone: ScrollZone::ConfigBody,
+            scrollbar_zone: ScrollbarZone::ConfigBody,
+            dragging: dragging == Some(ScrollbarZone::ConfigBody),
+        },
         hit_map,
-        dragging == Some(ScrollbarZone::ConfigBody),
         theme,
     );
     if let Some(model_list) = model_list {

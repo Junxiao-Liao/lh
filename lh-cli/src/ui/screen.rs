@@ -178,11 +178,13 @@ fn render_screen_inner(
     let scrollbar = render_middle_with_callout(
         frame,
         middle_area,
-        &screen.body,
-        screen.callout.as_ref(),
-        screen.scroll,
+        MiddleAreaSpec {
+            body: &screen.body,
+            callout: screen.callout.as_ref(),
+            scroll: screen.scroll,
+            dragging_scrollbar,
+        },
         theme,
-        dragging_scrollbar,
         hit_map,
     );
     ScreenRenderMetrics {
@@ -299,17 +301,26 @@ pub(super) fn compose_title_row(
     Line::from(spans)
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct MiddleAreaSpec<'a> {
+    pub(super) body: &'a [Line<'static>],
+    pub(super) callout: Option<&'a Callout<'a>>,
+    pub(super) scroll: usize,
+    pub(super) dragging_scrollbar: bool,
+}
+
 pub(super) fn render_middle_with_callout(
     frame: &mut Frame,
     area: Rect,
-    body: &[Line<'static>],
-    callout: Option<&Callout<'_>>,
-    scroll: usize,
+    spec: MiddleAreaSpec<'_>,
     theme: &Theme,
-    dragging_scrollbar: bool,
     mut hit_map: Option<&mut HitMap>,
 ) -> Option<ScrollbarMetrics> {
+    let MiddleAreaSpec {
+        body,
+        callout,
+        scroll,
+        dragging_scrollbar,
+    } = spec;
     if area.height == 0 || area.width == 0 {
         return None;
     }

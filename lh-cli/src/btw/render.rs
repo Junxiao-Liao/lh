@@ -10,7 +10,7 @@ use super::{overlay::BtwOverlay, strings};
 use crate::{
     theme::Theme,
     transcript::{render_markdown, wrap_line},
-    ui::viewport::{LineWindow, draw_line_window},
+    ui::viewport::{LineWindow, LineWindowView, draw_line_window},
     ui::{
         HitMap, KeyHint, PanelTone, ScreenFrame, ScreenRenderMetrics, ScrollZone, ScrollbarZone,
         box_lines, register_action_bar_keys, render_action_bar_with_hits,
@@ -76,11 +76,13 @@ pub fn draw_btw_screen(
         frame,
         body,
         &window,
-        Some(overlay.scroll),
-        ScrollZone::OverlayPrimary,
-        ScrollbarZone::OverlayPrimary,
+        LineWindowView {
+            scroll: Some(overlay.scroll),
+            scroll_zone: ScrollZone::OverlayPrimary,
+            scrollbar_zone: ScrollbarZone::OverlayPrimary,
+            dragging,
+        },
         hit_map,
-        dragging,
         theme,
     );
     BtwOverlayRender { screen: metrics }

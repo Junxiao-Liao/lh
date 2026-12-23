@@ -15,7 +15,9 @@ pub use effort::{
     EFFORT_PRESETS, EffortPreset, clamp_effort, effort_label, format_effort, index_to_effort_value,
     level_to_effort_value, parse_effort, parse_effort_arg,
 };
-pub use model_effort::{ModelEffortCommit, ModelEffortPicker, ModelEffortStage};
+pub use model_effort::{
+    ModelCatalog, ModelEffortCommit, ModelEffortPicker, ModelEffortStage, ModelPickerInit,
+};
 pub use model_effort_input::{
     ModelEffortKeyOutcome, handle_model_effort_key, handle_model_effort_paste,
     select_effort_option, select_model_row,

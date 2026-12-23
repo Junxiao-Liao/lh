@@ -14,7 +14,10 @@ use super::{
 };
 use crate::{
     theme::Theme,
-    ui::viewport::{ViewportHit, draw_line_window_mapped, line_window_bounds},
+    ui::viewport::{
+        LineWindowMappedSpec, LineWindowView, ViewportHit, draw_line_window_mapped,
+        line_window_bounds,
+    },
     ui::{
         HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
         ScreenRenderMetrics, ScrollZone, ScrollbarZone, display_width, glyphs,
@@ -377,13 +380,17 @@ fn draw_tree_list(
     draw_line_window_mapped(
         frame,
         inner,
-        total,
-        follow_line,
-        state.scroll_offset,
-        ScrollZone::OverlayList,
-        ScrollbarZone::OverlayList,
+        LineWindowMappedSpec {
+            total_lines: total,
+            follow_line,
+            view: LineWindowView {
+                scroll: state.scroll_offset,
+                scroll_zone: ScrollZone::OverlayList,
+                scrollbar_zone: ScrollbarZone::OverlayList,
+                dragging,
+            },
+        },
         hit_map,
-        dragging,
         theme,
         |line_index| {
             let row = state.rows.get(line_index)?;

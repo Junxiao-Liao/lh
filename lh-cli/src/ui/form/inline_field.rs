@@ -13,18 +13,29 @@ use crate::{
     ui::{HitMap, OverlayInputMetrics, PanelSpec, PanelTone, render_section_box},
 };
 
-#[allow(clippy::too_many_arguments)]
+pub struct InlineFieldSpec<'a> {
+    pub area: Rect,
+    pub title: &'a str,
+    pub prefix: &'a str,
+    pub placeholder: Option<&'a str>,
+    pub editor: &'a Editor,
+    pub masked: bool,
+}
+
 pub fn draw_inline_field(
     frame: &mut Frame,
-    area: Rect,
-    title: &str,
-    prefix: &str,
-    placeholder: Option<&str>,
-    editor: &Editor,
-    masked: bool,
+    spec: InlineFieldSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
+    let InlineFieldSpec {
+        area,
+        title,
+        prefix,
+        placeholder,
+        editor,
+        masked,
+    } = spec;
     if area.width == 0 || area.height == 0 {
         return None;
     }

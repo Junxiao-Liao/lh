@@ -27,16 +27,23 @@ struct EventOutcome {
     stop_batch: bool,
 }
 
-#[allow(clippy::too_many_arguments)]
+pub struct RunOptions {
+    pub resume: Option<crate::cli::ResumeTarget>,
+    pub initial_prompt: Option<String>,
+}
+
 pub async fn run<B: Backend>(
     terminal: &mut Terminal<B>,
     mut state: AppState,
     mut handles: Handles,
     mut input_rx: mpsc::UnboundedReceiver<Input>,
     mut engine_rx: mpsc::UnboundedReceiver<EngineMessage>,
-    resume: Option<crate::cli::ResumeTarget>,
-    initial_prompt: Option<String>,
+    options: RunOptions,
 ) -> Result<(), String> {
+    let RunOptions {
+        resume,
+        initial_prompt,
+    } = options;
     let has_resume = resume.is_some();
     if let Some(target) = resume {
         apply_startup_resume(target, &mut state, &mut handles).await;
@@ -147,7 +154,6 @@ pub async fn run<B: Backend>(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn process_event(
     event: Event,
     state: &mut AppState,

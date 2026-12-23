@@ -12,7 +12,10 @@ use crate::{
     subtask::{flow::SubtaskFlow, strings},
     theme::Theme,
     transcript::wrap_line,
-    ui::{HitMap, OverlayInputMetrics, PanelSpec, PanelTone, draw_inline_field, glyphs, render_section_box},
+    ui::{
+        HitMap, InlineFieldSpec, OverlayInputMetrics, PanelSpec, PanelTone, draw_inline_field,
+        glyphs, render_section_box,
+    },
 };
 
 pub(super) fn draw_task(
@@ -25,14 +28,18 @@ pub(super) fn draw_task(
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
     let input_height = if area.height >= 3 { 3 } else { 1 };
+    let title = tr(strings::TASK_TITLE);
+    let placeholder = tr(strings::TASK_PLACEHOLDER);
     let input = draw_inline_field(
         frame,
-        Rect::new(area.x, area.y, area.width, input_height),
-        &tr(strings::TASK_TITLE),
-        glyphs::FOCUS_GUTTER,
-        Some(&tr(strings::TASK_PLACEHOLDER)),
-        editor,
-        false,
+        InlineFieldSpec {
+            area: Rect::new(area.x, area.y, area.width, input_height),
+            title: &title,
+            prefix: glyphs::FOCUS_GUTTER,
+            placeholder: Some(&placeholder),
+            editor,
+            masked: false,
+        },
         theme,
         hit_map,
     );

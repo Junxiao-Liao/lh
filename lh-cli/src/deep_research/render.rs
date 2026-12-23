@@ -14,10 +14,10 @@ use super::{
 use crate::{
     theme::Theme,
     transcript::{display_width, wrap_line},
-    ui::viewport::{LineWindow, ViewportHit, draw_line_window},
+    ui::viewport::{LineWindow, LineWindowView, ViewportHit, draw_line_window},
     ui::{
-        HitMap, HitTarget, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone, ScreenFrame,
-        ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field, glyphs,
+        HitMap, HitTarget, InlineFieldSpec, KeyHint, OverlayInputMetrics, PanelSpec, PanelTone,
+        ScreenFrame, ScreenRenderMetrics, ScrollZone, ScrollbarZone, draw_inline_field, glyphs,
         register_action_bar_keys, render_action_bar_with_hits, render_screen_with_metrics_hits,
         render_section_box, truncate_ellipsis,
     },
@@ -162,13 +162,15 @@ pub fn draw_deep_research_screen(
                 .saturating_sub(warning_height + detail_height + hint_height);
             draw_depths(
                 frame,
-                Rect::new(body.x, list_y, body.width, list_height),
-                flow,
-                selection.selected_position(),
-                depths,
+                DepthListSpec {
+                    area: Rect::new(body.x, list_y, body.width, list_height),
+                    flow,
+                    selected: selection.selected_position(),
+                    depths,
+                    dragging,
+                },
                 theme,
                 hit_map,
-                dragging,
             );
             if detail_height > 0 {
                 let rendered_detail: Vec<Line<'static>> = selected_detail_lines
@@ -234,17 +236,27 @@ fn hint_pairs(flow: &DeepResearchFlow) -> Vec<(&'static str, String)> {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+struct DepthListSpec<'a> {
+    area: Rect,
+    flow: &'a DeepResearchFlow,
+    selected: usize,
+    depths: &'a [lh_core::api::deep_research::DeepResearchDepth],
+    dragging: bool,
+}
+
 fn draw_depths(
     frame: &mut Frame,
-    area: Rect,
-    flow: &DeepResearchFlow,
-    selected: usize,
-    depths: &[lh_core::api::deep_research::DeepResearchDepth],
+    spec: DepthListSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
-    dragging: bool,
 ) {
+    let DepthListSpec {
+        area,
+        flow,
+        selected,
+        depths,
+        dragging,
+    } = spec;
     if area.height < 3 || area.width < 12 {
         return;
     }
@@ -284,11 +296,13 @@ fn draw_depths(
         frame,
         inner,
         &window,
-        flow.scroll_offset,
-        ScrollZone::OverlayList,
-        ScrollbarZone::OverlayList,
+        LineWindowView {
+            scroll: flow.scroll_offset,
+            scroll_zone: ScrollZone::OverlayList,
+            scrollbar_zone: ScrollbarZone::OverlayList,
+            dragging,
+        },
         hit_map,
-        dragging,
         theme,
     );
 }
@@ -376,14 +390,18 @@ fn draw_question(
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
     let input_height = if area.height >= 3 { 3 } else { 1 };
+    let title = tr(strings::QUESTION_TITLE);
+    let placeholder = tr(strings::QUESTION_PLACEHOLDER);
     let input = draw_inline_field(
         frame,
-        Rect::new(area.x, area.y, area.width, input_height),
-        &tr(strings::QUESTION_TITLE),
-        glyphs::FOCUS_GUTTER,
-        Some(&tr(strings::QUESTION_PLACEHOLDER)),
-        editor,
-        false,
+        InlineFieldSpec {
+            area: Rect::new(area.x, area.y, area.width, input_height),
+            title: &title,
+            prefix: glyphs::FOCUS_GUTTER,
+            placeholder: Some(&placeholder),
+            editor,
+            masked: false,
+        },
         theme,
         hit_map,
     );

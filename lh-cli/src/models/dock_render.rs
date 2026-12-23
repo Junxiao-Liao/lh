@@ -19,7 +19,8 @@ use crate::{
     theme::Theme,
     ui::{
         HitMap, HitTarget, KeyHint, ScrollbarState, ScrollbarZone, register_action_bar_keys,
-        render_action_bar_with_hits, render_chip_group_with_hits, render_dock_with_pinned,
+        PinnedDockFrame, render_action_bar_with_hits, render_chip_group_with_hits,
+        render_dock_with_pinned,
         render_scrollbar, title_row_right_start,
     },
 };
@@ -163,14 +164,16 @@ pub fn render_model_effort_dock(
     let metrics = render_dock_with_pinned(
         frame,
         area,
-        title_left.clone(),
-        title_right.clone(),
-        body_lines,
-        Vec::new(),
-        bottom_line,
-        0,
+        PinnedDockFrame {
+            title_left: title_left.clone(),
+            title_right: title_right.clone(),
+            body: body_lines,
+            pinned_footer: Vec::new(),
+            bottom_line,
+            scroll: 0,
+            dragging_scrollbar: dragging_scrollbar == Some(ScrollbarZone::OverlayPrimary),
+        },
         theme,
-        dragging_scrollbar == Some(ScrollbarZone::OverlayPrimary),
         hit_map,
     );
 

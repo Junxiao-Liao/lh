@@ -17,9 +17,9 @@ use crate::{
     theme::Theme,
     transcript::{display_width, wrap_line},
     ui::{
-        HitMap, HitTarget, OverlayInputMetrics, PanelSpec, PanelTone, ScrollZone, ScrollbarZone,
-        draw_inline_field, glyphs, render_section_box, truncate_ellipsis,
-        viewport::{LineWindow, ViewportHit, draw_line_window},
+        HitMap, HitTarget, InlineFieldSpec, OverlayInputMetrics, PanelSpec, PanelTone, ScrollZone,
+        ScrollbarZone, draw_inline_field, glyphs, render_section_box, truncate_ellipsis,
+        viewport::{LineWindow, LineWindowView, ViewportHit, draw_line_window},
     },
 };
 
@@ -48,14 +48,18 @@ pub(super) fn draw_select(
         dragging,
     } = spec;
     let search_height = if area.height >= 4 { 3 } else { 1 };
+    let search_title = tr(strings::SEARCH_TITLE);
+    let search_placeholder = tr(strings::SEARCH_PLACEHOLDER);
     let input = draw_inline_field(
         frame,
-        Rect::new(area.x, area.y, area.width, search_height),
-        &tr(strings::SEARCH_TITLE),
-        glyphs::FOCUS_GUTTER,
-        Some(&tr(strings::SEARCH_PLACEHOLDER)),
-        filter_editor,
-        false,
+        InlineFieldSpec {
+            area: Rect::new(area.x, area.y, area.width, search_height),
+            title: &search_title,
+            prefix: glyphs::FOCUS_GUTTER,
+            placeholder: Some(&search_placeholder),
+            editor: filter_editor,
+            masked: false,
+        },
         theme,
         hit_map,
     );
@@ -192,11 +196,13 @@ pub(super) fn draw_select(
         frame,
         inner,
         &window,
-        flow.scroll_offset,
-        ScrollZone::OverlayList,
-        ScrollbarZone::OverlayList,
+        LineWindowView {
+            scroll: flow.scroll_offset,
+            scroll_zone: ScrollZone::OverlayList,
+            scrollbar_zone: ScrollbarZone::OverlayList,
+            dragging,
+        },
         hit_map,
-        dragging,
         theme,
     );
     if detail_height > 0 {

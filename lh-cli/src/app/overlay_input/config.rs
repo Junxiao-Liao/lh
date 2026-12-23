@@ -330,16 +330,16 @@ fn finish_config(
             });
             let provider_names: Vec<String> =
                 state.providers.iter().map(|p| p.id.clone()).collect();
-            let picker = ModelEffortPicker::loading(
+            let picker = ModelEffortPicker::loading(crate::models::ModelPickerInit {
                 slot,
-                resolved.model,
+                active_model: resolved.model,
                 inherited_summary,
-                resolved.effort,
-                provider_names,
+                initial_effort: resolved.effort,
+                providers: provider_names,
                 scope,
-                ModelEffortStage::ChooseModel,
-                PickerContinuation::Close,
-            );
+                stage: ModelEffortStage::ChooseModel,
+                continuation: PickerContinuation::Close,
+            });
             surface.open_model_effort(picker);
             state.push_overlay(Overlay::Config(Box::new(surface)));
             vec![Effect::LoadConfigModelSlot { slot, scope }]

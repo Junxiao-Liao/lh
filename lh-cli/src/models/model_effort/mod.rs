@@ -56,44 +56,51 @@ pub struct ModelEffortPicker {
     pub auto_mode_skip: bool,
 }
 
+pub struct ModelPickerInit {
+    pub slot: ModelSlot,
+    pub active_model: Option<String>,
+    pub inherited_summary: Option<String>,
+    pub initial_effort: f64,
+    pub providers: Vec<String>,
+    pub scope: WriteScope,
+    pub stage: ModelEffortStage,
+    pub continuation: PickerContinuation,
+}
+
+pub struct ModelCatalog {
+    pub providers: Vec<String>,
+    pub warnings: Vec<String>,
+    pub entries: Vec<(String, ModelEntry)>,
+}
+
 impl ModelEffortPicker {
-    #[allow(clippy::too_many_arguments)]
-    pub fn loading(
-        slot: ModelSlot,
-        active_model: Option<String>,
-        inherited_summary: Option<String>,
-        initial_effort: f64,
-        providers: Vec<String>,
-        scope: WriteScope,
-        stage: ModelEffortStage,
-        continuation: PickerContinuation,
-    ) -> Self {
-        let clamped = clamp_effort(initial_effort);
+    pub fn loading(init: ModelPickerInit) -> Self {
+        let clamped = clamp_effort(init.initial_effort);
         let mut effort_editor = Editor::new();
         effort_editor.set_text(&format_effort(clamped));
-        let has_inherit_row = slot != ModelSlot::Primary;
+        let has_inherit_row = init.slot != ModelSlot::Primary;
         let items = build_selection_items(
-            slot,
+            init.slot,
             false,
             has_inherit_row,
-            inherited_summary.as_deref(),
+            init.inherited_summary.as_deref(),
             &[],
-            active_model.as_deref(),
+            init.active_model.as_deref(),
         );
         Self {
-            slot,
-            continuation,
-            scope,
+            slot: init.slot,
+            continuation: init.continuation,
+            scope: init.scope,
             loading: true,
-            stage,
-            providers,
+            stage: init.stage,
+            providers: init.providers,
             warnings: Vec::new(),
             models: Vec::new(),
             selection: Selection::new(items),
             list_scroll: None,
             search_editor: Editor::new(),
-            active_model,
-            inherited_summary,
+            active_model: init.active_model,
+            inherited_summary: init.inherited_summary,
             has_inherit_row,
             effort: clamped,
             effort_editor,
@@ -102,30 +109,9 @@ impl ModelEffortPicker {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        slot: ModelSlot,
-        active_model: Option<String>,
-        inherited_summary: Option<String>,
-        initial_effort: f64,
-        providers: Vec<String>,
-        warnings: Vec<String>,
-        models: Vec<(String, ModelEntry)>,
-        scope: WriteScope,
-        stage: ModelEffortStage,
-        continuation: PickerContinuation,
-    ) -> Self {
-        let mut picker = Self::loading(
-            slot,
-            active_model,
-            inherited_summary,
-            initial_effort,
-            providers,
-            scope,
-            stage,
-            continuation,
-        );
-        picker.set_catalog(picker.providers.clone(), warnings, models);
+    pub fn new(init: ModelPickerInit, catalog: ModelCatalog) -> Self {
+        let mut picker = Self::loading(init);
+        picker.set_catalog(catalog.providers, catalog.warnings, catalog.entries);
         picker
     }
 

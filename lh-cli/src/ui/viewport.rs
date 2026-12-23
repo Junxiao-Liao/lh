@@ -29,6 +29,20 @@ pub struct ViewportCursor {
     pub input_width: usize,
 }
 
+#[derive(Clone, Copy)]
+pub struct LineWindowView {
+    pub scroll: Option<usize>,
+    pub scroll_zone: ScrollZone,
+    pub scrollbar_zone: ScrollbarZone,
+    pub dragging: bool,
+}
+
+pub struct LineWindowMappedSpec {
+    pub total_lines: usize,
+    pub follow_line: Option<usize>,
+    pub view: LineWindowView,
+}
+
 pub struct RenderedWindow {
     pub cursor_row: Option<u16>,
     pub offset: usize,
@@ -59,16 +73,12 @@ pub fn line_window_bounds(
     (offset, end)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn draw_line_window(
     frame: &mut Frame,
     area: Rect,
     window: &LineWindow,
-    scroll: Option<usize>,
-    scroll_zone: ScrollZone,
-    scrollbar_zone: ScrollbarZone,
+    view: LineWindowView,
     hit_map: &mut HitMap,
-    dragging: bool,
     theme: &Theme,
 ) -> RenderedWindow {
     if area.width == 0 || area.height == 0 {
@@ -79,7 +89,7 @@ pub fn draw_line_window(
     }
     let viewport = area.height as usize;
     let total = window.lines.len();
-    let (offset, end) = line_window_bounds(total, viewport, window.follow_line, scroll);
+    let (offset, end) = line_window_bounds(total, viewport, window.follow_line, view.scroll);
     let content_width = if total > viewport {
         area.width.saturating_sub(1)
     } else {
@@ -88,35 +98,28 @@ pub fn draw_line_window(
     hit_map.push_selection_region(Rect::new(area.x, area.y, content_width, area.height));
     register_box_line_regions(hit_map, &window.lines, area, offset);
     let visible = window.lines[offset..end].to_vec();
-    let hits = window.hits.iter();
     draw_resolved_line_window(
         frame,
         area,
-        total,
-        viewport,
-        offset,
-        visible,
-        hits,
-        window.cursor,
-        scroll_zone,
-        scrollbar_zone,
+        ResolvedWindowSpec {
+            total,
+            viewport,
+            offset,
+            visible,
+            hits: window.hits.iter(),
+            cursor: window.cursor,
+            view,
+        },
         hit_map,
-        dragging,
         theme,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn draw_line_window_mapped(
     frame: &mut Frame,
     area: Rect,
-    total_lines: usize,
-    follow_line: Option<usize>,
-    scroll: Option<usize>,
-    scroll_zone: ScrollZone,
-    scrollbar_zone: ScrollbarZone,
+    spec: LineWindowMappedSpec,
     hit_map: &mut HitMap,
-    dragging: bool,
     theme: &Theme,
     mut render_line: impl FnMut(usize) -> Option<(Line<'static>, Vec<ViewportHit>)>,
 ) -> RenderedWindow {
@@ -127,8 +130,9 @@ pub fn draw_line_window_mapped(
         };
     }
     let viewport = area.height as usize;
-    let (offset, end) = line_window_bounds(total_lines, viewport, follow_line, scroll);
-    let content_width = if total_lines > viewport {
+    let (offset, end) =
+        line_window_bounds(spec.total_lines, viewport, spec.follow_line, spec.view.scroll);
+    let content_width = if spec.total_lines > viewport {
         area.width.saturating_sub(1)
     } else {
         area.width
@@ -145,57 +149,58 @@ pub fn draw_line_window_mapped(
     draw_resolved_line_window(
         frame,
         area,
-        total_lines,
-        viewport,
-        offset,
-        visible,
-        hits.iter(),
-        None,
-        scroll_zone,
-        scrollbar_zone,
+        ResolvedWindowSpec {
+            total: spec.total_lines,
+            viewport,
+            offset,
+            visible,
+            hits: hits.iter(),
+            cursor: None,
+            view: spec.view,
+        },
         hit_map,
-        dragging,
         theme,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_resolved_line_window<'a>(
-    frame: &mut Frame,
-    area: Rect,
+struct ResolvedWindowSpec<I> {
     total: usize,
     viewport: usize,
     offset: usize,
     visible: Vec<Line<'static>>,
-    hits: impl Iterator<Item = &'a ViewportHit>,
+    hits: I,
     cursor: Option<ViewportCursor>,
-    scroll_zone: ScrollZone,
-    scrollbar_zone: ScrollbarZone,
+    view: LineWindowView,
+}
+
+fn draw_resolved_line_window<'a>(
+    frame: &mut Frame,
+    area: Rect,
+    spec: ResolvedWindowSpec<impl Iterator<Item = &'a ViewportHit>>,
     hit_map: &mut HitMap,
-    dragging: bool,
     theme: &Theme,
 ) -> RenderedWindow {
-    let end = (offset + viewport).min(total);
-    let needs_scrollbar = total > viewport;
+    let end = (spec.offset + spec.viewport).min(spec.total);
+    let needs_scrollbar = spec.total > spec.viewport;
     let content_width = if needs_scrollbar {
         area.width.saturating_sub(1)
     } else {
         area.width
     };
     frame.render_widget(
-        Paragraph::new(visible),
+        Paragraph::new(spec.visible),
         Rect::new(area.x, area.y, content_width, area.height),
     );
     hit_map.push_scroll_zone(
         Rect::new(area.x, area.y, area.width, area.height),
-        scroll_zone,
+        spec.view.scroll_zone,
     );
 
-    for hit in hits {
-        if hit.line < offset || hit.line >= end {
+    for hit in spec.hits {
+        if hit.line < spec.offset || hit.line >= end {
             continue;
         }
-        let row = area.y + (hit.line - offset) as u16;
+        let row = area.y + (hit.line - spec.offset) as u16;
         let start = hit.start_col.min(area.width as usize) as u16;
         let width = hit
             .end_col
@@ -212,11 +217,11 @@ fn draw_resolved_line_window<'a>(
         );
     }
 
-    let cursor_row = cursor.and_then(|cursor| {
-        if cursor.line < offset || cursor.line >= end {
+    let cursor_row = spec.cursor.and_then(|cursor| {
+        if cursor.line < spec.offset || cursor.line >= end {
             return None;
         }
-        Some(area.y + (cursor.line - offset) as u16)
+        Some(area.y + (cursor.line - spec.offset) as u16)
     });
 
     if needs_scrollbar {
@@ -224,17 +229,20 @@ fn draw_resolved_line_window<'a>(
             frame,
             area,
             ScrollbarState {
-                total_items: total,
-                viewport_items: viewport,
-                offset,
+                total_items: spec.total,
+                viewport_items: spec.viewport,
+                offset: spec.offset,
             },
             theme,
-            dragging,
+            spec.view.dragging,
         );
         if let Some(metrics) = metrics {
-            hit_map.push_scrollbar(scrollbar_zone, metrics, viewport);
+            hit_map.push_scrollbar(spec.view.scrollbar_zone, metrics, spec.viewport);
         }
     }
 
-    RenderedWindow { cursor_row, offset }
+    RenderedWindow {
+        cursor_row,
+        offset: spec.offset,
+    }
 }

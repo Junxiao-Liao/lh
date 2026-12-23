@@ -202,8 +202,10 @@ fn run_tui(
             handles,
             input_rx,
             engine_rx,
-            resume,
-            initial_prompt,
+            app::run::RunOptions {
+                resume,
+                initial_prompt,
+            },
         )
         .await;
         terminal.show_cursor().map_err(|error| error.to_string())?;

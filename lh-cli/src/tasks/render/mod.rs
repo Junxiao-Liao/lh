@@ -4,7 +4,7 @@ mod output;
 use lh_core::api::session::TaskState;
 
 pub use self::{
-    footer::{RenderedFooter, footer_lines},
+    footer::{FooterRenderSpec, RenderedFooter, footer_lines},
     output::output_lines,
 };
 use crate::theme::Theme;

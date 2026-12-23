@@ -126,16 +126,22 @@ pub struct RenderedFooter {
     pub action_bar: Option<RenderedActionBar>,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn footer_lines(
-    tasks: &[TaskSummary],
-    children: &[ChildSummary],
-    footer: &FooterState,
-    width: usize,
-    max_height: usize,
-    theme: &Theme,
-    tick: u64,
-) -> RenderedFooter {
+pub struct FooterRenderSpec<'a> {
+    pub tasks: &'a [TaskSummary],
+    pub children: &'a [ChildSummary],
+    pub footer: &'a FooterState,
+    pub width: usize,
+    pub max_height: usize,
+}
+
+pub fn footer_lines(spec: FooterRenderSpec<'_>, theme: &Theme, tick: u64) -> RenderedFooter {
+    let FooterRenderSpec {
+        tasks,
+        children,
+        footer,
+        width,
+        max_height,
+    } = spec;
     let len = tasks.len() + children.len();
     let show_detail = footer.focused && max_height >= 4;
     let chrome_rows = if footer.focused {

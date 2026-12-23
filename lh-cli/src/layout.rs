@@ -19,16 +19,26 @@ pub struct Layout {
     pub tasks: Option<Rect>,
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn compute(
-    width: u16,
-    height: u16,
-    composer_lines: u16,
-    task_count: usize,
-    footer_focused: bool,
-    has_toast: bool,
-    dock_lines: u16,
-) -> Layout {
+pub struct LayoutSpec {
+    pub width: u16,
+    pub height: u16,
+    pub composer_lines: u16,
+    pub task_count: usize,
+    pub footer_focused: bool,
+    pub has_toast: bool,
+    pub dock_lines: u16,
+}
+
+pub fn compute(spec: LayoutSpec) -> Layout {
+    let LayoutSpec {
+        width,
+        height,
+        composer_lines,
+        task_count,
+        footer_focused,
+        has_toast,
+        dock_lines,
+    } = spec;
     let header_h = if height >= 3 { 1 } else { 0 };
     let header_rule_h = u16::from(height >= 9 && header_h > 0);
     let status_h = if height >= 2 { 1 } else { 0 };

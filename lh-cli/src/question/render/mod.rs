@@ -26,8 +26,9 @@ use crate::{
     theme::Theme,
     transcript::display_width,
     ui::{
-        HitMap, HitTarget, KeyHint, OverlayInputMetrics, ScrollZone, ScrollbarZone,
-        register_action_bar_keys, render_action_bar_with_hits, render_dock_with_pinned,
+        HitMap, HitTarget, KeyHint, OverlayInputMetrics, PinnedDockFrame, ScrollZone,
+        ScrollbarZone, register_action_bar_keys, render_action_bar_with_hits,
+        render_dock_with_pinned,
     },
 };
 
@@ -166,14 +167,16 @@ pub fn draw_question_dock(
     let metrics = render_dock_with_pinned(
         frame,
         area,
-        title_left,
-        Vec::new(),
-        body.lines,
-        pinned.lines,
-        bottom,
-        effective_scroll,
+        PinnedDockFrame {
+            title_left,
+            title_right: Vec::new(),
+            body: body.lines,
+            pinned_footer: pinned.lines,
+            bottom_line: bottom,
+            scroll: effective_scroll,
+            dragging_scrollbar: dragging_scrollbar == Some(ScrollbarZone::OverlayPrimary),
+        },
         theme,
-        dragging_scrollbar == Some(ScrollbarZone::OverlayPrimary),
         hit_map,
     );
 

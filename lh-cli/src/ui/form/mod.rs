@@ -9,4 +9,4 @@ pub use form_spec::{
     FormControl, FormFieldError, FormFieldSpec, FormFieldState, FormFocus, FormOutcome, FormSpec,
     FormValue, FormValues,
 };
-pub use inline_field::{draw_inline_field, render_input_line};
+pub use inline_field::{InlineFieldSpec, draw_inline_field, render_input_line};

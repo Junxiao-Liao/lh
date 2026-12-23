@@ -241,7 +241,6 @@ impl Transcript {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn tool_finished(
         &mut self,
         call_id: &str,

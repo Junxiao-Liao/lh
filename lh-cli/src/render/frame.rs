@@ -154,15 +154,15 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         area.height,
         &state.theme,
     );
-    let regions = layout::compute(
-        area.width,
-        area.height,
+    let regions = layout::compute(layout::LayoutSpec {
+        width: area.width,
+        height: area.height,
         composer_lines,
         task_count,
-        state.footer.focused,
-        state.toast.is_some(),
+        footer_focused: state.footer.focused,
+        has_toast: state.toast.is_some(),
         dock_lines,
-    );
+    });
     metrics.transcript_area = regions.transcript;
     metrics.composer_area = regions.composer;
     metrics.hit_map.push_selection_region(regions.header);
@@ -398,11 +398,13 @@ fn draw_tasks_footer(
     hit_map: &mut HitMap,
 ) {
     let rendered_tasks = crate::tasks::footer_lines(
-        &session.tasks,
-        &session.children,
-        &state.footer,
-        tasks_area.width as usize,
-        tasks_area.height as usize,
+        crate::tasks::FooterRenderSpec {
+            tasks: &session.tasks,
+            children: &session.children,
+            footer: &state.footer,
+            width: tasks_area.width as usize,
+            max_height: tasks_area.height as usize,
+        },
         &state.theme,
         state.tick,
     );

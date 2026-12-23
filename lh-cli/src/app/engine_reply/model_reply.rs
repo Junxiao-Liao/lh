@@ -55,16 +55,21 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
                 ModelEffortStage::ChooseModel
             };
             let mut picker = ModelEffortPicker::new(
-                slot,
-                active_model,
-                inherited_summary,
-                state.thinking,
-                catalog.providers,
-                catalog.warnings,
-                catalog.entries,
-                existing_scope.unwrap_or(scope),
-                focus,
-                target.continuation(),
+                crate::models::ModelPickerInit {
+                    slot,
+                    active_model,
+                    inherited_summary,
+                    initial_effort: state.thinking,
+                    providers: Vec::new(),
+                    scope: existing_scope.unwrap_or(scope),
+                    stage: focus,
+                    continuation: target.continuation(),
+                },
+                crate::models::ModelCatalog {
+                    providers: catalog.providers,
+                    warnings: catalog.warnings,
+                    entries: catalog.entries,
+                },
             );
             if auto_mode_skip {
                 picker.enable_auto_mode_skip();
@@ -105,16 +110,21 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
                     picker.set_catalog(catalog.providers, catalog.warnings, catalog.entries);
                 } else {
                     flow.set_model_picker(ModelEffortPicker::new(
-                        ModelSlot::Primary,
-                        active_model,
-                        None,
-                        thinking,
-                        catalog.providers,
-                        catalog.warnings,
-                        catalog.entries,
-                        flow.scope,
-                        ModelEffortStage::ChooseModel,
-                        PickerContinuation::ReturnToOnboarding,
+                        crate::models::ModelPickerInit {
+                            slot: ModelSlot::Primary,
+                            active_model,
+                            inherited_summary: None,
+                            initial_effort: thinking,
+                            providers: Vec::new(),
+                            scope: flow.scope,
+                            stage: ModelEffortStage::ChooseModel,
+                            continuation: PickerContinuation::ReturnToOnboarding,
+                        },
+                        crate::models::ModelCatalog {
+                            providers: catalog.providers,
+                            warnings: catalog.warnings,
+                            entries: catalog.entries,
+                        },
                     ));
                 }
             }

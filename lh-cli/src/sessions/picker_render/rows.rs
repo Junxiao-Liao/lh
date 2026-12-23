@@ -18,7 +18,7 @@ use crate::{
     ui::{
         HitMap, HitTarget, PanelSpec, PanelTone, ScrollZone, ScrollbarZone, glyphs,
         render_section_box, truncate_ellipsis,
-        viewport::{LineWindow, ViewportHit, draw_line_window},
+        viewport::{LineWindow, LineWindowView, ViewportHit, draw_line_window},
     },
 };
 
@@ -119,11 +119,13 @@ pub(super) fn draw_session_list(
         frame,
         inner,
         &window,
-        picker.scroll_offset,
-        ScrollZone::OverlayList,
-        ScrollbarZone::OverlayList,
+        LineWindowView {
+            scroll: picker.scroll_offset,
+            scroll_zone: ScrollZone::OverlayList,
+            scrollbar_zone: ScrollbarZone::OverlayList,
+            dragging,
+        },
         hit_map,
-        dragging,
         theme,
     );
 }

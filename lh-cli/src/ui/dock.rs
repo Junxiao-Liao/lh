@@ -13,7 +13,7 @@ use super::{
     panel::register_box_line_regions,
     render_scrollbar,
     screen::{
-        ScreenRenderMetrics, clear_surface, compose_title_row, render_hairline_row,
+        MiddleAreaSpec, ScreenRenderMetrics, clear_surface, compose_title_row, render_hairline_row,
         render_middle_with_callout,
     },
 };
@@ -32,6 +32,16 @@ pub struct DockFrame<'a> {
     pub title_right: Vec<Span<'static>>,
     pub body: Vec<Line<'static>>,
     pub callout: Option<Callout<'a>>,
+    pub bottom_line: Line<'static>,
+    pub scroll: usize,
+    pub dragging_scrollbar: bool,
+}
+
+pub struct PinnedDockFrame {
+    pub title_left: Vec<Span<'static>>,
+    pub title_right: Vec<Span<'static>>,
+    pub body: Vec<Line<'static>>,
+    pub pinned_footer: Vec<Line<'static>>,
     pub bottom_line: Line<'static>,
     pub scroll: usize,
     pub dragging_scrollbar: bool,
@@ -103,11 +113,13 @@ pub fn render_dock_frame(
     let scrollbar = render_middle_with_callout(
         frame,
         middle_area,
-        &dock.body,
-        dock.callout.as_ref(),
-        dock.scroll,
+        MiddleAreaSpec {
+            body: &dock.body,
+            callout: dock.callout.as_ref(),
+            scroll: dock.scroll,
+            dragging_scrollbar: dock.dragging_scrollbar,
+        },
         theme,
-        dock.dragging_scrollbar,
         None,
     );
     ScreenRenderMetrics {
@@ -118,76 +130,22 @@ pub fn render_dock_frame(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn render_dock(
-    frame: &mut Frame,
-    area: Rect,
-    title_left: Vec<Span<'static>>,
-    title_right: Vec<Span<'static>>,
-    body: Vec<Line<'static>>,
-    callout: Option<Callout<'_>>,
-    bottom_line: Line<'static>,
-    scroll: usize,
-    theme: &Theme,
-) {
-    render_dock_frame(
-        frame,
-        area,
-        DockFrame {
-            title_left,
-            title_right,
-            body,
-            callout,
-            bottom_line,
-            scroll,
-            dragging_scrollbar: false,
-        },
-        theme,
-    );
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn render_dock_with_metrics(
-    frame: &mut Frame,
-    area: Rect,
-    title_left: Vec<Span<'static>>,
-    title_right: Vec<Span<'static>>,
-    body: Vec<Line<'static>>,
-    callout: Option<Callout<'_>>,
-    bottom_line: Line<'static>,
-    scroll: usize,
-    theme: &Theme,
-) -> ScreenRenderMetrics {
-    render_dock_frame(
-        frame,
-        area,
-        DockFrame {
-            title_left,
-            title_right,
-            body,
-            callout,
-            bottom_line,
-            scroll,
-            dragging_scrollbar: false,
-        },
-        theme,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
 pub fn render_dock_with_pinned(
     frame: &mut Frame,
     area: Rect,
-    title_left: Vec<Span<'static>>,
-    title_right: Vec<Span<'static>>,
-    body: Vec<Line<'static>>,
-    pinned_footer: Vec<Line<'static>>,
-    bottom_line: Line<'static>,
-    scroll: usize,
+    dock: PinnedDockFrame,
     theme: &Theme,
-    dragging_scrollbar: bool,
     hit_map: &mut HitMap,
 ) -> PinnedDockMetrics {
+    let PinnedDockFrame {
+        title_left,
+        title_right,
+        body,
+        pinned_footer,
+        bottom_line,
+        scroll,
+        dragging_scrollbar,
+    } = dock;
     if area.width == 0 || area.height == 0 {
         return PinnedDockMetrics {
             body_area: Rect::new(area.x, area.y, 0, 0),

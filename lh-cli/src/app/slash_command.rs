@@ -145,16 +145,16 @@ pub(super) fn execute_command_with_typed(
                 continuation: PickerContinuation::Close,
             };
             state.push_overlay(Overlay::ModelEffort(Box::new(
-                crate::models::ModelEffortPicker::loading(
-                    crate::models::ModelSlot::Primary,
+                crate::models::ModelEffortPicker::loading(crate::models::ModelPickerInit {
+                    slot: crate::models::ModelSlot::Primary,
                     active_model,
-                    None,
-                    state.thinking,
-                    provider_names,
-                    WriteScope::Project,
-                    crate::models::ModelEffortStage::ChooseModel,
-                    PickerContinuation::Close,
-                ),
+                    inherited_summary: None,
+                    initial_effort: state.thinking,
+                    providers: provider_names,
+                    scope: WriteScope::Project,
+                    stage: crate::models::ModelEffortStage::ChooseModel,
+                    continuation: PickerContinuation::Close,
+                }),
             )));
             vec![Effect::LoadModels {
                 target,
@@ -178,16 +178,16 @@ pub(super) fn execute_command_with_typed(
                     continuation: PickerContinuation::Close,
                 };
                 state.push_overlay(Overlay::ModelEffort(Box::new(
-                    crate::models::ModelEffortPicker::loading(
-                        crate::models::ModelSlot::Primary,
+                    crate::models::ModelEffortPicker::loading(crate::models::ModelPickerInit {
+                        slot: crate::models::ModelSlot::Primary,
                         active_model,
-                        None,
-                        state.thinking,
-                        provider_names,
-                        WriteScope::Project,
-                        crate::models::ModelEffortStage::ChooseEffort,
-                        PickerContinuation::Close,
-                    ),
+                        inherited_summary: None,
+                        initial_effort: state.thinking,
+                        providers: provider_names,
+                        scope: WriteScope::Project,
+                        stage: crate::models::ModelEffortStage::ChooseEffort,
+                        continuation: PickerContinuation::Close,
+                    }),
                 )));
                 vec![Effect::LoadModels {
                     target,
@@ -443,16 +443,16 @@ fn open_auto_reviewer_picker(state: &mut AppState) -> Vec<Effect> {
     });
     let provider_names: Vec<String> = state.providers.iter().map(|p| p.id.clone()).collect();
     let target = ModelPickerTarget::AutoModeReviewer;
-    let mut picker = crate::models::ModelEffortPicker::loading(
-        crate::models::ModelSlot::Reviewer,
-        state.reviewer_model.clone().or(active_model),
+    let mut picker = crate::models::ModelEffortPicker::loading(crate::models::ModelPickerInit {
+        slot: crate::models::ModelSlot::Reviewer,
+        active_model: state.reviewer_model.clone().or(active_model),
         inherited_summary,
-        state.thinking,
-        provider_names,
-        WriteScope::Project,
-        crate::models::ModelEffortStage::ChooseModel,
-        PickerContinuation::EnterAutoMode,
-    );
+        initial_effort: state.thinking,
+        providers: provider_names,
+        scope: WriteScope::Project,
+        stage: crate::models::ModelEffortStage::ChooseModel,
+        continuation: PickerContinuation::EnterAutoMode,
+    });
     picker.enable_auto_mode_skip();
     state.push_overlay(Overlay::ModelEffort(Box::new(picker)));
     vec![Effect::LoadModels {

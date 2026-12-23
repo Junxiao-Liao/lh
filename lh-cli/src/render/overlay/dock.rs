@@ -253,14 +253,17 @@ pub fn draw_dock(
             let metrics = crate::ui::render_dock_with_pinned(
                 frame,
                 area,
-                title_left,
-                Vec::new(),
-                lines,
-                pinned,
-                bottom,
-                *scroll,
+                crate::ui::PinnedDockFrame {
+                    title_left,
+                    title_right: Vec::new(),
+                    body: lines,
+                    pinned_footer: pinned,
+                    bottom_line: bottom,
+                    scroll: *scroll,
+                    dragging_scrollbar: state.active_scrollbar_drag
+                        == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+                },
                 &state.theme,
-                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
                 hit_map,
             );
             register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
@@ -347,14 +350,17 @@ pub fn draw_dock(
             let metrics = crate::ui::render_dock_with_pinned(
                 frame,
                 area,
-                title_left,
-                Vec::new(),
-                lines,
-                pinned,
-                bottom,
-                *scroll,
+                crate::ui::PinnedDockFrame {
+                    title_left,
+                    title_right: Vec::new(),
+                    body: lines,
+                    pinned_footer: pinned,
+                    bottom_line: bottom,
+                    scroll: *scroll,
+                    dragging_scrollbar: state.active_scrollbar_drag
+                        == Some(crate::ui::ScrollbarZone::OverlayPrimary),
+                },
                 &state.theme,
-                state.active_scrollbar_drag == Some(crate::ui::ScrollbarZone::OverlayPrimary),
                 hit_map,
             );
             register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);

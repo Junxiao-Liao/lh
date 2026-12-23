@@ -357,15 +357,15 @@ pub(crate) fn maybe_load_onboarding_step_models(
         .map(|s| s.model.clone())
         .filter(|m| !m.is_empty() && m != rust_i18n::t!("app.no_model").as_ref());
     let provider_names: Vec<String> = state.providers.iter().map(|p| p.id.clone()).collect();
-    flow.set_model_picker(ModelEffortPicker::loading(
-        ModelSlot::Primary,
+    flow.set_model_picker(ModelEffortPicker::loading(crate::models::ModelPickerInit {
+        slot: ModelSlot::Primary,
         active_model,
-        None,
-        state.thinking,
-        provider_names,
-        flow.scope,
-        ModelEffortStage::ChooseModel,
-        PickerContinuation::ReturnToOnboarding,
-    ));
+        inherited_summary: None,
+        initial_effort: state.thinking,
+        providers: provider_names,
+        scope: flow.scope,
+        stage: ModelEffortStage::ChooseModel,
+        continuation: PickerContinuation::ReturnToOnboarding,
+    }));
     vec![Effect::LoadOnboardingModels { scope: flow.scope }]
 }
