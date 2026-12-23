@@ -60,9 +60,13 @@ pub(super) const ASK_CANCELLED: &str = "tools.ask.cancelled";
 pub(super) const PWSH_UNEXPECTED_VERSION_OUTPUT: &str = "tools.bash.pwsh_unexpected_version_output";
 #[cfg(windows)]
 pub(super) const EXIT_STATUS: &str = "tools.bash.exit_status";
+#[cfg(unix)]
 pub(crate) const KIND_NAMED_PIPE: &str = "tools.files.kind_named_pipe";
+#[cfg(unix)]
 pub(crate) const KIND_SOCKET: &str = "tools.files.kind_socket";
+#[cfg(unix)]
 pub(crate) const KIND_CHARACTER_DEVICE: &str = "tools.files.kind_character_device";
+#[cfg(unix)]
 pub(crate) const KIND_BLOCK_DEVICE: &str = "tools.files.kind_block_device";
 pub(crate) const KIND_SPECIAL_FILE: &str = "tools.files.kind_special_file";
 pub(crate) const TASK_NOTIFICATION_PAYLOAD: &str = "tasks.notification_payload";
