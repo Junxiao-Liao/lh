@@ -6,6 +6,7 @@ use std::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
+    time::{Duration, Instant},
 };
 
 use rust_i18n::t;
@@ -27,10 +28,27 @@ use super::{
     strings::WRITE_FAILED,
 };
 
+const WRITER_BUFFER_BYTES: usize = 16 * 1024;
+const FLUSH_INTERVAL: Duration = Duration::from_millis(250);
+
 struct WriterState {
     dir_created: bool,
     writer: Option<BufWriter<File>>,
     current_bytes: u64,
+    last_flush: Instant,
+    known_rotated_indices: Option<Vec<u32>>,
+}
+
+impl WriterState {
+    fn new() -> Self {
+        Self {
+            dir_created: false,
+            writer: None,
+            current_bytes: 0,
+            last_flush: Instant::now(),
+            known_rotated_indices: None,
+        }
+    }
 }
 
 pub struct SessionDebugLog {
@@ -59,11 +77,7 @@ impl SessionDebugLog {
                 max_bytes: DEFAULT_MAX_BYTES,
                 max_files: DEFAULT_MAX_FILES,
             },
-            state: Mutex::new(WriterState {
-                dir_created: false,
-                writer: None,
-                current_bytes: 0,
-            }),
+            state: Mutex::new(WriterState::new()),
             event_sink: Mutex::new(None),
             failure_reported: AtomicBool::new(false),
         })
@@ -79,11 +93,7 @@ impl SessionDebugLog {
             output_dir: Some(output_dir),
             configuration: None,
             fallback_bounds: bounds,
-            state: Mutex::new(WriterState {
-                dir_created: false,
-                writer: None,
-                current_bytes: 0,
-            }),
+            state: Mutex::new(WriterState::new()),
             event_sink: Mutex::new(None),
             failure_reported: AtomicBool::new(false),
         })
@@ -98,11 +108,7 @@ impl SessionDebugLog {
                 max_bytes: DEFAULT_MAX_BYTES,
                 max_files: DEFAULT_MAX_FILES,
             },
-            state: Mutex::new(WriterState {
-                dir_created: false,
-                writer: None,
-                current_bytes: 0,
-            }),
+            state: Mutex::new(WriterState::new()),
             event_sink: Mutex::new(None),
             failure_reported: AtomicBool::new(false),
         })
@@ -155,10 +161,33 @@ impl SessionDebugLog {
         }
     }
 
+    pub fn flush(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(writer) = state.writer.as_mut() {
+            let _ = writer.flush();
+            state.last_flush = Instant::now();
+        }
+    }
+
     fn bounds(&self) -> RotationBounds {
         match &self.configuration {
             Some(configuration) => resolve_bounds(&configuration.get()),
             None => self.fallback_bounds,
+        }
+    }
+}
+
+impl Drop for SessionDebugLog {
+    fn drop(&mut self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(mut writer) = state.writer.take() {
+            let _ = writer.flush();
         }
     }
 }
@@ -187,10 +216,14 @@ fn append_line(
         if let Some(mut writer) = state.writer.take() {
             let _ = writer.flush();
         }
-        let indices = existing_rotated_indices(output_dir)?;
+        let indices = match state.known_rotated_indices.take() {
+            Some(indices) => indices,
+            None => existing_rotated_indices(output_dir)?,
+        };
         for step in plan_rotation(output_dir, bounds, &indices) {
             apply_step(&step)?;
         }
+        state.known_rotated_indices = Some(indices_after_rotation(bounds, &indices));
         state.current_bytes = 0;
     }
     if state.writer.is_none() {
@@ -198,14 +231,34 @@ fn append_line(
             .create(true)
             .append(true)
             .open(&active_path)?;
-        state.writer = Some(BufWriter::new(file));
+        state.writer = Some(BufWriter::with_capacity(WRITER_BUFFER_BYTES, file));
+        state.last_flush = Instant::now();
     }
     if let Some(writer) = state.writer.as_mut() {
         writer.write_all(line.as_bytes())?;
-        writer.flush()?;
         state.current_bytes = state.current_bytes.saturating_add(incoming);
+        if state.last_flush.elapsed() >= FLUSH_INTERVAL {
+            writer.flush()?;
+            state.last_flush = Instant::now();
+        }
     }
     Ok(())
+}
+
+fn indices_after_rotation(bounds: RotationBounds, existing: &[u32]) -> Vec<u32> {
+    if bounds.max_files == 0 {
+        return Vec::new();
+    }
+    let mut next: Vec<u32> = existing
+        .iter()
+        .copied()
+        .filter(|index| *index < bounds.max_files)
+        .map(|index| index + 1)
+        .collect();
+    next.push(1);
+    next.sort_unstable();
+    next.dedup();
+    next
 }
 
 fn existing_rotated_indices(output_dir: &Path) -> io::Result<Vec<u32>> {

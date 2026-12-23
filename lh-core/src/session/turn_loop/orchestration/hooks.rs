@@ -89,6 +89,7 @@ pub(in crate::session::turn_loop) async fn turn_start(engine: &SessionEngine, tu
 }
 
 pub(in crate::session::turn_loop) async fn turn_end(engine: &SessionEngine, turn_index: usize, status: TurnEndStatus) {
+    engine.debug_log.flush();
     if engine.child_prompt.is_some() {
         return;
     }
@@ -177,6 +178,7 @@ pub(in crate::session::turn_loop) async fn after_tool_result(
 pub(in crate::session::turn_loop) async fn interrupted(engine: &SessionEngine) {
     let now = crate::tools::tasks::current_timestamp();
     engine.tasks.terminate_active_for_interrupt(now).await;
+    engine.debug_log.flush();
     if engine.child_prompt.is_some() {
         return;
     }
@@ -196,6 +198,7 @@ pub(in crate::session::turn_loop) async fn interrupted(engine: &SessionEngine) {
 pub(in crate::session::turn_loop) async fn session_end(engine: &SessionEngine) {
     let now = crate::tools::tasks::current_timestamp();
     engine.tasks.shutdown(now).await;
+    engine.debug_log.flush();
     if engine.child_prompt.is_some() {
         engine.database.checkpoint_wal_truncate().await;
         return;
