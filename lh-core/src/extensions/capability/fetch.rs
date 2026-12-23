@@ -15,12 +15,13 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     extensions::manifest::SecretDecl,
     provider::CredentialStore,
+    store::SpoolCap,
     tools::{Action, Decision, EgressAction, ExecutionLocation, OutputFileId, OutputSpool},
 };
 
 use super::{
     effect::EffectContext,
-    fetch_policy::{MAX_SPOOL_BYTES, extract_host, parse_options, redact, resolve_redirect},
+    fetch_policy::{extract_host, parse_options, redact, resolve_redirect},
     fetch_secrets::{SecretSubstitutionContext, SecretSubstitutionError, substitute_secrets},
 };
 
@@ -203,6 +204,7 @@ pub async fn execute_fetch(
             body: body.as_deref(),
             timeout_seconds: options.timeout_seconds,
             max_bytes: options.max_bytes,
+            max_spool_bytes: options.max_spool_bytes,
             spool_path: &spool_abs_path,
             interrupt: &context.interrupt,
             cancel: &context.cancel,
@@ -279,6 +281,7 @@ struct HopRequest<'a> {
     body: Option<&'a str>,
     timeout_seconds: u64,
     max_bytes: usize,
+    max_spool_bytes: u64,
     spool_path: &'a Path,
     interrupt: &'a AtomicBool,
     cancel: &'a CancellationToken,
@@ -292,6 +295,7 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
         body,
         timeout_seconds,
         max_bytes,
+        max_spool_bytes,
         spool_path,
         interrupt,
         cancel,
@@ -386,17 +390,13 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
         total_bytes = total_bytes.saturating_add(read as u64);
 
         if let Some(active_spool) = spool.as_mut() {
-            let remaining_disk = MAX_SPOOL_BYTES.saturating_sub(active_spool.byte_count());
-            if remaining_disk > 0 {
-                let to_write = (read as u64).min(remaining_disk) as usize;
-                active_spool.write(&chunk[..to_write]).map_err(|error| {
-                    t!(
-                        crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
-                        error = error.to_string()
-                    )
-                    .to_string()
-                })?;
-            }
+            active_spool.write(&chunk).map_err(|error| {
+                t!(
+                    crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
+                    error = error.to_string()
+                )
+                .to_string()
+            })?;
             continue;
         }
 
@@ -408,13 +408,15 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
             if room > 0 {
                 preview.extend_from_slice(&chunk[..room]);
             }
-            let mut created = OutputSpool::create(spool_path).map_err(|error| {
-                t!(
-                    crate::extensions::strings::FETCH_SPOOL_CREATE_ERROR,
-                    error = error.to_string()
-                )
-                .to_string()
-            })?;
+            let mut created =
+                OutputSpool::create_with_cap(spool_path, SpoolCap::external(max_spool_bytes))
+                    .map_err(|error| {
+                        t!(
+                            crate::extensions::strings::FETCH_SPOOL_CREATE_ERROR,
+                            error = error.to_string()
+                        )
+                        .to_string()
+                    })?;
             created.write(&preview).map_err(|error| {
                 t!(
                     crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
@@ -423,10 +425,7 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
                 .to_string()
             })?;
             if room < read {
-                let remaining = &chunk[room..];
-                let remaining_disk = MAX_SPOOL_BYTES.saturating_sub(created.byte_count());
-                let to_write = (remaining.len() as u64).min(remaining_disk) as usize;
-                created.write(&remaining[..to_write]).map_err(|error| {
+                created.write(&chunk[room..]).map_err(|error| {
                     t!(
                         crate::extensions::strings::FETCH_SPOOL_WRITE_ERROR,
                         error = error.to_string()

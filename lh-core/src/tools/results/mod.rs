@@ -22,7 +22,7 @@ pub use output_bounds::{
     BoundedOutput, DEFAULT_OUTPUT_LIMITS, OutputLimits, bound_head, bound_output,
 };
 pub use output_files::{ByteCount, OutputFile, OutputFileId, OutputFiles, OutputRecorder};
-pub use output_spool::{OutputSpool, save_spool};
+pub use output_spool::{OutputSpool, SaveSpoolSpec, save_spool, save_spool_with_cap};
 pub use output_tail::OutputTail;
 pub use task_report::TaskReport;
 pub use termination::Termination;

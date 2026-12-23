@@ -13,9 +13,10 @@ use crate::{
     extension_trust::TrustDecider,
     mcp::manager::{McpCallContext, McpClientManager},
     provider::ToolCall,
+    store::SpoolCap,
     tools::{
-        DEFAULT_OUTPUT_LIMITS, OutputFileId, Tool, ToolCallContext, ToolResult, bound_head,
-        save_spool,
+        DEFAULT_OUTPUT_LIMITS, OutputFileId, SaveSpoolSpec, Tool, ToolCallContext, ToolResult,
+        bound_head, save_spool_with_cap,
     },
 };
 
@@ -149,14 +150,15 @@ impl Tool for McpCallTool {
                             &file_name,
                         );
                         let spool_result = match OutputFileId::new(stem) {
-                            Ok(id) => save_spool(
-                                &abs,
-                                outcome.text.as_bytes(),
-                                context.output,
-                                &id,
-                                &rel,
-                                context.now,
-                            )
+                            Ok(id) => save_spool_with_cap(SaveSpoolSpec {
+                                spool_path: &abs,
+                                bytes: outcome.text.as_bytes(),
+                                cap: SpoolCap::external_default(),
+                                recorder: context.output,
+                                output_file_id: &id,
+                                recorded_path: &rel,
+                                created_at: context.now,
+                            })
                             .await
                             .ok(),
                             Err(_) => None,

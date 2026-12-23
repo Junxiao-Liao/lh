@@ -54,9 +54,10 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
     };
     let terminating = terminating || registry.is_shutting_down();
 
-    if let Some(spool) = run.spool.take()
+    if let Some(mut spool) = run.spool.take()
         && let Some(id) = &output_file_id
     {
+        let _ = spool.finalize();
         let _ = registry
             .update_output_bytes(id, spool.byte_count() as i64)
             .await;

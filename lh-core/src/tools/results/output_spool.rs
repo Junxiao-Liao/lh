@@ -1,10 +1,6 @@
-use std::{
-    fs::{self, File},
-    io::{self, Write},
-    path::Path,
-};
+use std::{io, path::Path};
 
-use crate::store::TimestampMs;
+use crate::store::{BoundedSpool, SpoolCap, TimestampMs};
 
 use super::{
     error::OutputFileError,
@@ -13,42 +9,52 @@ use super::{
 };
 
 pub struct OutputSpool {
-    file: File,
-    bytes_written: u64,
+    inner: BoundedSpool,
 }
 
 impl OutputSpool {
     pub fn create(file_path: &Path) -> io::Result<Self> {
-        if let Some(parent) = file_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
+        Self::create_with_cap(file_path, SpoolCap::bash())
+    }
+
+    pub fn create_with_cap(file_path: &Path, cap: SpoolCap) -> io::Result<Self> {
         Ok(Self {
-            file: File::create(file_path)?,
-            bytes_written: 0,
+            inner: BoundedSpool::create(file_path, cap)?,
         })
     }
 
     pub fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
-        self.file.write_all(bytes)?;
-        self.bytes_written += bytes.len() as u64;
-        Ok(())
+        self.inner.write(bytes)
+    }
+
+    pub fn finalize(&mut self) -> io::Result<()> {
+        self.inner.finalize()
     }
 
     pub fn byte_count(&self) -> u64 {
-        self.bytes_written
+        self.inner.byte_count()
+    }
+
+    pub fn total_observed(&self) -> u64 {
+        self.inner.total_observed()
+    }
+
+    pub fn is_truncated(&self) -> bool {
+        self.inner.is_truncated()
     }
 
     pub async fn finish(
-        self,
+        mut self,
         recorder: &OutputRecorder,
         output_file_id: &OutputFileId,
         recorded_path: &str,
         created_at: TimestampMs,
     ) -> Result<OutputFileReference, OutputFileError> {
+        self.inner.finalize().map_err(OutputFileError::Io)?;
         let file = OutputFile {
             id: output_file_id.clone(),
             path: recorded_path.to_owned(),
-            byte_count: ByteCount(i64::try_from(self.bytes_written).unwrap_or(i64::MAX)),
+            byte_count: ByteCount(i64::try_from(self.inner.byte_count()).unwrap_or(i64::MAX)),
             created_at,
         };
         recorder.record(&file).await?;
@@ -59,6 +65,16 @@ impl OutputSpool {
     }
 }
 
+pub struct SaveSpoolSpec<'a> {
+    pub spool_path: &'a Path,
+    pub bytes: &'a [u8],
+    pub cap: SpoolCap,
+    pub recorder: &'a OutputRecorder,
+    pub output_file_id: &'a OutputFileId,
+    pub recorded_path: &'a str,
+    pub created_at: TimestampMs,
+}
+
 pub async fn save_spool(
     spool_path: &Path,
     bytes: &[u8],
@@ -67,9 +83,30 @@ pub async fn save_spool(
     recorded_path: &str,
     created_at: TimestampMs,
 ) -> Result<OutputFileReference, OutputFileError> {
-    let mut spool = OutputSpool::create(spool_path).map_err(OutputFileError::Io)?;
-    spool.write(bytes).map_err(OutputFileError::Io)?;
+    save_spool_with_cap(SaveSpoolSpec {
+        spool_path,
+        bytes,
+        cap: SpoolCap::tool_report(),
+        recorder,
+        output_file_id,
+        recorded_path,
+        created_at,
+    })
+    .await
+}
+
+pub async fn save_spool_with_cap(
+    spec: SaveSpoolSpec<'_>,
+) -> Result<OutputFileReference, OutputFileError> {
+    let mut spool =
+        OutputSpool::create_with_cap(spec.spool_path, spec.cap).map_err(OutputFileError::Io)?;
+    spool.write(spec.bytes).map_err(OutputFileError::Io)?;
     spool
-        .finish(recorder, output_file_id, recorded_path, created_at)
+        .finish(
+            spec.recorder,
+            spec.output_file_id,
+            spec.recorded_path,
+            spec.created_at,
+        )
         .await
 }

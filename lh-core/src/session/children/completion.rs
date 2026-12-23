@@ -3,7 +3,7 @@ use crate::{
     project_state::session_output_recorded_path,
     session_debug_log::DebugEventKind,
     session_events::{ChildDisposition, ChildSummary, SessionEvent, TaskState},
-    store::{SessionDatabase, SessionId, TimestampMs},
+    store::{SessionDatabase, SessionId, SpoolCap, TimestampMs, write_bounded_file},
     tools::{
         ByteCount, DEFAULT_OUTPUT_LIMITS, OutputFile, OutputFileId, OutputFileReference,
         OutputRecorder, bound_head,
@@ -175,14 +175,19 @@ async fn spool_report(
     );
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     let file_name = format!("report-{}.txt", now.0);
-    std::fs::write(directory.join(&file_name), report).map_err(|error| error.to_string())?;
+    let written = write_bounded_file(
+        &directory.join(&file_name),
+        report.as_bytes(),
+        SpoolCap::tool_report(),
+    )
+    .map_err(|error| error.to_string())?;
     let recorded = session_output_recorded_path(child_id.as_str(), &file_name);
     let id = OutputFileId::new(format!("{}-report-{}", child_id.as_str(), now.0))
         .map_err(|error| error.to_string())?;
     let file = OutputFile {
         id: id.clone(),
         path: recorded.clone(),
-        byte_count: ByteCount(report.len() as i64),
+        byte_count: ByteCount(i64::try_from(written.bytes_written).unwrap_or(i64::MAX)),
         created_at: now,
     };
     OutputRecorder::new(database)

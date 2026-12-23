@@ -1,7 +1,8 @@
 use std::path::Path;
 
-use crate::project_state::{
-    deep_research_run_passages_directory, project_state_directory, write_atomic,
+use crate::{
+    project_state::{deep_research_run_passages_directory, project_state_directory},
+    store::{SpoolCap, write_bounded_file},
 };
 
 use crate::deep_research::{
@@ -26,7 +27,7 @@ pub fn write_passage_file(
     if path.is_file() {
         return Ok(());
     }
-    write_atomic(&path, text.as_bytes())
+    write_bounded_file(&path, text.as_bytes(), SpoolCap::passage())
         .map_err(|source| DeepResearchError::Io { path, source })?;
     Ok(())
 }

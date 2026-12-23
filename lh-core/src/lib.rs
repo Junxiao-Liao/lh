@@ -190,7 +190,13 @@ pub mod api {
     }
 
     pub mod storage {
-        pub use crate::store::{DatabaseError, SessionDatabase, SessionId, TimestampMs};
+        pub use crate::store::{
+            BASH_ROLLING_TAIL_BYTES, BoundedSpool, BoundedWriteSummary,
+            DEFAULT_EXTERNAL_SPOOL_BYTES, DatabaseError, MAX_BASH_SPOOL_BYTES,
+            MAX_EXTERNAL_SPOOL_BYTES, MAX_PASSAGE_BYTES, MAX_RUN_PASSAGES_BYTES,
+            MAX_SESSION_SPOOL_BYTES, MAX_TOOL_REPORT_SPOOL_BYTES, SessionDatabase, SessionId,
+            SpoolCap, TimestampMs, enforce_directory_budget, write_bounded_file,
+        };
     }
 
     pub mod tools {

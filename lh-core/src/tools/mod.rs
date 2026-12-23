@@ -49,7 +49,8 @@ pub use read::ReadTool;
 pub use results::{
     ByteCount, ChildReport, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, OutputFile,
     OutputFileError, OutputFileId, OutputFileReference, OutputFiles, OutputRecorder, OutputSpool,
-    TaskReport, Termination, ToolResult, bound_head, save_spool, tool_call_payload,
+    SaveSpoolSpec, TaskReport, Termination, ToolResult, bound_head, save_spool,
+    save_spool_with_cap, tool_call_payload,
     tool_result_payload,
 };
 pub use skill::SkillTool;

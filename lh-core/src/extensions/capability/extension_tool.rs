@@ -20,9 +20,11 @@ use crate::{
     },
     provider::{CredentialStore, ToolCall},
     session_events::EventSink,
+    store::SpoolCap,
     tools::{
         DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionLocation, ExecutionOutcome, OutputFileId,
-        PathWriteLocks, Tool, ToolCallContext, ToolResult, ToolRole, bound_head, save_spool,
+        PathWriteLocks, SaveSpoolSpec, Tool, ToolCallContext, ToolResult, ToolRole, bound_head,
+        save_spool_with_cap,
     },
 };
 
@@ -208,14 +210,15 @@ async fn result_from_value(
         let abs_path =
             crate::project_state::session_output_file(workspace_root, session_id, &file_name);
         let spool_result = match OutputFileId::new(file_stem) {
-            Ok(id) => save_spool(
-                &abs_path,
-                raw_output.as_bytes(),
-                context.output,
-                &id,
-                &rel_path,
-                context.now,
-            )
+            Ok(id) => save_spool_with_cap(SaveSpoolSpec {
+                spool_path: &abs_path,
+                bytes: raw_output.as_bytes(),
+                cap: SpoolCap::external_default(),
+                recorder: context.output,
+                output_file_id: &id,
+                recorded_path: &rel_path,
+                created_at: context.now,
+            })
             .await
             .ok(),
             Err(_) => None,

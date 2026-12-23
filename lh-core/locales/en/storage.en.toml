@@ -37,3 +37,4 @@
 "store.lock_timeout" = "timed out waiting for database access lock"
 "store.missing_migration_ddl" = "missing sqlite DDL for migration table %{table}"
 "store.incomplete_schema" = "database %{path} has an incomplete schema: missing table %{table}"
+"store.spool_truncated_marker" = "[output truncated at %{limit} limit; total bytes observed: %{total}]"

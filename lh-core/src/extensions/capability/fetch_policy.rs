@@ -3,7 +3,8 @@ use serde_json::Value as Json;
 
 pub(super) const DEFAULT_MAX_BYTES: usize = 512 * 1024;
 pub(super) const MAX_IN_MEMORY_BYTES: usize = 1024 * 1024;
-pub(super) const MAX_SPOOL_BYTES: u64 = 32 * 1024 * 1024;
+pub(super) const DEFAULT_MAX_SPOOL_BYTES: u64 = crate::store::DEFAULT_EXTERNAL_SPOOL_BYTES;
+pub(super) const MAX_SPOOL_BYTES_CAP: u64 = crate::store::MAX_EXTERNAL_SPOOL_BYTES;
 pub(super) const DEFAULT_TIMEOUT_SECONDS: u64 = 30;
 pub(super) const MAX_TIMEOUT_SECONDS: u64 = 120;
 pub(super) const DEFAULT_MAX_REDIRECTS: usize = 5;
@@ -15,6 +16,7 @@ pub(super) struct FetchOptions {
     pub(super) optional_headers: Vec<(String, String)>,
     pub(super) body: Option<String>,
     pub(super) max_bytes: usize,
+    pub(super) max_spool_bytes: u64,
     pub(super) timeout_seconds: u64,
     pub(super) max_redirects: usize,
 }
@@ -25,6 +27,7 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
     let mut optional_headers = Vec::new();
     let mut body = None;
     let mut max_bytes = DEFAULT_MAX_BYTES;
+    let mut max_spool_bytes = DEFAULT_MAX_SPOOL_BYTES;
     let mut timeout_seconds = DEFAULT_TIMEOUT_SECONDS;
     let mut max_redirects = DEFAULT_MAX_REDIRECTS;
 
@@ -65,6 +68,9 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
         if let Some(limit) = map.get("max_bytes").and_then(Json::as_u64) {
             max_bytes = (limit as usize).clamp(1, MAX_IN_MEMORY_BYTES);
         }
+        if let Some(limit) = map.get("max_spool_bytes").and_then(Json::as_u64) {
+            max_spool_bytes = limit.clamp(1, MAX_SPOOL_BYTES_CAP);
+        }
         if let Some(timeout) = map.get("timeout_seconds").and_then(Json::as_u64) {
             timeout_seconds = timeout.clamp(1, MAX_TIMEOUT_SECONDS);
         }
@@ -79,6 +85,7 @@ pub(super) fn parse_options(value: Option<&Json>) -> Result<FetchOptions, String
         optional_headers,
         body,
         max_bytes,
+        max_spool_bytes,
         timeout_seconds,
         max_redirects,
     })

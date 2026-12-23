@@ -1,3 +1,4 @@
+pub(crate) mod bounded_spool;
 mod connect;
 mod error;
 mod lazy_database;
@@ -7,6 +8,13 @@ mod session_database;
 mod strings;
 mod types;
 mod validation;
+
+pub use bounded_spool::{
+    BASH_ROLLING_TAIL_BYTES, BoundedSpool, BoundedWriteSummary, DEFAULT_EXTERNAL_SPOOL_BYTES,
+    MAX_BASH_SPOOL_BYTES, MAX_EXTERNAL_SPOOL_BYTES, MAX_PASSAGE_BYTES, MAX_RUN_PASSAGES_BYTES,
+    MAX_SESSION_SPOOL_BYTES, MAX_TOOL_REPORT_SPOOL_BYTES, SpoolCap, enforce_directory_budget,
+    write_bounded_file,
+};
 
 pub(crate) use connect::{begin_write_tx, connect, failure};
 pub use error::DatabaseError;
