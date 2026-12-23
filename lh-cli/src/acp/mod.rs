@@ -9,6 +9,7 @@ mod projection;
 mod question_answers;
 mod question_form;
 mod runtime;
+mod service;
 mod strings;
 mod system_prompt;
 mod v1;

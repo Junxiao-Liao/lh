@@ -1,0 +1,286 @@
+use std::sync::{
+    Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+
+use lh_core::api::{
+    agents::render_subtask_report,
+    session::{
+        EntryPayload, EventSink, MessageEntry, PlanEntry, PlanEntryPriority, PlanEntryStatus,
+        SessionEvent, ToolOutcome, decode_entry,
+    },
+    tools::ExecutionOutcome,
+};
+use tokio::sync::mpsc;
+
+use crate::acp::domain::{
+    DomainUpdate, NoticeSeverityIr, PlanItemIr, PlanPriorityIr, PlanStatusIr, ToolKindIr,
+    ToolStatusIr,
+};
+
+pub fn project_entries(entries: &[MessageEntry]) -> Vec<DomainUpdate> {
+    let mut updates = Vec::new();
+    for entry in entries {
+        let message_id = format!("entry-{}", entry.ordinal.0);
+        match decode_entry(entry) {
+            EntryPayload::UserMessage(text) => {
+                let display = crate::skills::display_text(&text).into_owned();
+                updates.push(DomainUpdate::UserMessage {
+                    message_id,
+                    text: display,
+                });
+            }
+            EntryPayload::AssistantMessage(text) => {
+                updates.push(DomainUpdate::AgentMessage { message_id, text });
+            }
+            EntryPayload::PartialAssistant(partial) if !partial.text.trim().is_empty() => {
+                updates.push(DomainUpdate::AgentMessage {
+                    message_id,
+                    text: format!("{}\n[interrupted]", partial.text),
+                });
+            }
+            EntryPayload::ToolCall(call) => {
+                let raw_input = serde_json::from_str::<serde_json::Value>(&call.arguments).ok();
+                updates.push(DomainUpdate::ToolCall {
+                    call_id: call.call_id,
+                    kind: classify_tool_kind(&call.tool_name),
+                    tool_name: call.tool_name,
+                    status: ToolStatusIr::Pending,
+                    raw_input,
+                    terminal_command: None,
+                });
+            }
+            EntryPayload::ToolResult(result) => {
+                let raw_output = serde_json::to_value(result.as_ref()).ok();
+                let child = result.child.clone();
+                updates.push(DomainUpdate::ToolFinished {
+                    call_id: result.call_id,
+                    tool_name: result.tool_name,
+                    status: status_from_execution_outcome(result.execution_outcome),
+                    bounded_output: result.bounded_output,
+                    output_file: result.output_file.map(|file| file.path),
+                    raw_output,
+                });
+                if let Some(child) = child {
+                    updates.push(DomainUpdate::SubagentUpdated {
+                        child_id: child.child_id.as_str().to_owned(),
+                        agent: child.agent,
+                        state: child.status,
+                        label: None,
+                    });
+                }
+            }
+            EntryPayload::SubtaskReport(report) => {
+                let text = render_subtask_report(&report);
+                updates.push(DomainUpdate::AgentMessage { message_id, text });
+                updates.push(DomainUpdate::SubagentUpdated {
+                    child_id: report.child_id.as_str().to_owned(),
+                    agent: report.agent,
+                    state: report.status,
+                    label: None,
+                });
+            }
+            _ => {}
+        }
+    }
+    updates
+}
+
+pub fn plan_to_domain(entries: &[PlanEntry]) -> DomainUpdate {
+    DomainUpdate::Plan {
+        entries: entries.iter().map(plan_item_ir).collect(),
+    }
+}
+
+pub struct DomainEventSink {
+    tx: mpsc::UnboundedSender<DomainUpdate>,
+    next_msg: AtomicU64,
+    current_assistant_id: Mutex<Option<String>>,
+    current_thought_id: Mutex<Option<String>>,
+    compaction_seq: AtomicU64,
+}
+
+impl DomainEventSink {
+    pub fn new(tx: mpsc::UnboundedSender<DomainUpdate>) -> Self {
+        Self {
+            tx,
+            next_msg: AtomicU64::new(0),
+            current_assistant_id: Mutex::new(None),
+            current_thought_id: Mutex::new(None),
+            compaction_seq: AtomicU64::new(0),
+        }
+    }
+
+    fn active_id(&self, slot: &Mutex<Option<String>>, prefix: &str) -> String {
+        let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match guard.as_ref() {
+            Some(existing) => existing.clone(),
+            None => {
+                let seq = self.next_msg.fetch_add(1, Ordering::Relaxed) + 1;
+                let fresh = format!("{prefix}-{seq}");
+                *guard = Some(fresh.clone());
+                fresh
+            }
+        }
+    }
+
+    fn take_or_alloc_id(&self, slot: &Mutex<Option<String>>, prefix: &str) -> String {
+        let mut guard = slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(existing) = guard.take() {
+            existing
+        } else {
+            let seq = self.next_msg.fetch_add(1, Ordering::Relaxed) + 1;
+            format!("{prefix}-{seq}")
+        }
+    }
+
+    fn send(&self, update: DomainUpdate) {
+        let _ = self.tx.send(update);
+    }
+}
+
+impl EventSink for DomainEventSink {
+    fn emit(&self, event: SessionEvent) {
+        match event {
+            SessionEvent::AssistantTextDelta { delta } => {
+                let message_id = self.active_id(&self.current_assistant_id, "agent-msg");
+                self.send(DomainUpdate::AgentMessageChunk { message_id, delta });
+            }
+            SessionEvent::AssistantThinkingDelta { delta } => {
+                let message_id = self.active_id(&self.current_thought_id, "agent-thought");
+                self.send(DomainUpdate::AgentThoughtChunk { message_id, delta });
+            }
+            SessionEvent::AssistantMessage { text, .. } => {
+                let message_id = self.take_or_alloc_id(&self.current_assistant_id, "agent-msg");
+                *self
+                    .current_thought_id
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+                self.send(DomainUpdate::AgentMessage { message_id, text });
+            }
+            SessionEvent::ToolCallStarted {
+                call_id,
+                tool_name,
+                operation,
+                ..
+            } => {
+                let terminal_command = (tool_name == "bash").then(|| operation.clone());
+                self.send(DomainUpdate::ToolCall {
+                    call_id,
+                    kind: classify_tool_kind(&tool_name),
+                    tool_name,
+                    status: ToolStatusIr::InProgress,
+                    raw_input: Some(serde_json::json!({ "operation": operation })),
+                    terminal_command,
+                });
+            }
+            SessionEvent::ToolProgress {
+                call_id,
+                output_tail,
+            } => {
+                self.send(DomainUpdate::ToolProgress {
+                    call_id,
+                    output_tail,
+                });
+            }
+            SessionEvent::ToolResultStored {
+                call_id,
+                tool_name,
+                outcome,
+                bounded_output,
+                output_file,
+                ..
+            } => {
+                self.send(DomainUpdate::ToolFinished {
+                    call_id,
+                    tool_name,
+                    status: status_from_tool_outcome(outcome),
+                    bounded_output,
+                    output_file,
+                    raw_output: None,
+                });
+            }
+            SessionEvent::PlanUpdated { entries } => self.send(plan_to_domain(&entries)),
+            SessionEvent::SystemNotice { message } => self.send(DomainUpdate::Notice {
+                severity: NoticeSeverityIr::Info,
+                message,
+            }),
+            SessionEvent::Diagnostic { source, message } => self.send(DomainUpdate::Notice {
+                severity: NoticeSeverityIr::Warning,
+                message: format!("[{source}] {message}"),
+            }),
+            SessionEvent::MemoryRebuildFailed { message } => self.send(DomainUpdate::Notice {
+                severity: NoticeSeverityIr::Warning,
+                message,
+            }),
+            SessionEvent::CompactionFailed { message } => self.send(DomainUpdate::Notice {
+                severity: NoticeSeverityIr::Error,
+                message,
+            }),
+            SessionEvent::CompactionCompleted { .. } => {
+                let id = self.compaction_seq.fetch_add(1, Ordering::Relaxed) + 1;
+                self.send(DomainUpdate::CompactionCompleted {
+                    id: format!("compaction-{id}"),
+                });
+            }
+            SessionEvent::ChildStarted { child }
+            | SessionEvent::ChildUpdated { child }
+            | SessionEvent::ChildCompleted { child, .. } => {
+                self.send(DomainUpdate::SubagentUpdated {
+                    child_id: child.child_id.as_str().to_owned(),
+                    agent: child.agent,
+                    state: child.state,
+                    label: Some(child.label),
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+fn classify_tool_kind(name: &str) -> ToolKindIr {
+    match name {
+        "read" => ToolKindIr::Read,
+        "edit" | "write" => ToolKindIr::Edit,
+        "bash" => ToolKindIr::Execute,
+        "plan" | "ask" => ToolKindIr::Think,
+        _ => ToolKindIr::Other,
+    }
+}
+
+fn status_from_tool_outcome(outcome: ToolOutcome) -> ToolStatusIr {
+    match outcome {
+        ToolOutcome::Completed => ToolStatusIr::Completed,
+        ToolOutcome::Running => ToolStatusIr::InProgress,
+        ToolOutcome::Failed
+        | ToolOutcome::Rejected
+        | ToolOutcome::Interrupted
+        | ToolOutcome::Unknown => ToolStatusIr::Failed,
+    }
+}
+
+fn status_from_execution_outcome(outcome: ExecutionOutcome) -> ToolStatusIr {
+    match outcome {
+        ExecutionOutcome::Completed => ToolStatusIr::Completed,
+        ExecutionOutcome::Running => ToolStatusIr::InProgress,
+        ExecutionOutcome::Rejected | ExecutionOutcome::Failed | ExecutionOutcome::Unknown => {
+            ToolStatusIr::Failed
+        }
+    }
+}
+
+fn plan_item_ir(entry: &PlanEntry) -> PlanItemIr {
+    PlanItemIr {
+        content: entry.content.clone(),
+        priority: match entry.priority {
+            PlanEntryPriority::High => PlanPriorityIr::High,
+            PlanEntryPriority::Medium => PlanPriorityIr::Medium,
+            PlanEntryPriority::Low => PlanPriorityIr::Low,
+        },
+        status: match entry.status {
+            PlanEntryStatus::Pending => PlanStatusIr::Pending,
+            PlanEntryStatus::InProgress => PlanStatusIr::InProgress,
+            PlanEntryStatus::Completed => PlanStatusIr::Completed,
+        },
+    }
+}
