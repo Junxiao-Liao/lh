@@ -7,7 +7,7 @@ use std::{
 use crate::{
     extensions::manifest::TrustStore,
     project_state::{
-        project_extensions_directory, project_extensions_overrides_directory,
+        move_dir_or_copy, project_extensions_directory, project_extensions_overrides_directory,
         user_extensions_directory, user_extensions_overrides_directory,
     },
     store::TimestampMs,
@@ -16,8 +16,8 @@ use crate::{
 use super::{
     source::{parse_install_source, validate_extension_name},
     staging::{
-        StagingGuard, copy_directory_snapshot, next_staging_path, rewrite_manifest_name,
-        scope_directory, scope_overrides_directory, stage_source, validate_staged_extension,
+        copy_directory_snapshot, create_extension_staging, rewrite_manifest_name, scope_directory,
+        scope_overrides_directory, stage_source, validate_staged_extension,
     },
     store::InstallStore,
     types::{CopyResult, InstallError, InstallRecord, InstallScope},
@@ -62,8 +62,7 @@ pub async fn install_extension(
         detail: error.to_string(),
     })??;
 
-    let staging_path = next_staging_path(&target_root);
-    let mut staging = StagingGuard::new(staging_path.clone());
+    let (_staging, staging_path) = create_extension_staging(home)?;
 
     let staged = stage_source(parsed, raw_source, cwd, &staging_path).await?;
 
@@ -76,7 +75,7 @@ pub async fn install_extension(
         if target_directory.exists() {
             return Err(InstallError::AlreadyInstalled { name, scope });
         }
-        fs::rename(&validate_staging, &target_directory).map_err(|error| InstallError::Io {
+        move_dir_or_copy(&validate_staging, &target_directory).map_err(|error| InstallError::Io {
             operation: t!(crate::extensions::strings::INSTALL_OP_INSTALL_EXTENSION_DIRECTORY),
             path: target_directory.clone(),
             detail: error.to_string(),
@@ -89,7 +88,7 @@ pub async fn install_extension(
         path: target_root,
         detail: error.to_string(),
     })??;
-    staging.disarm();
+    drop(_staging);
 
     let record = InstallRecord {
         extension_name: name,
@@ -192,8 +191,7 @@ pub fn copy_extension(
         detail: error.to_string(),
     })?;
 
-    let staging_path = next_staging_path(&target_root);
-    let mut staging = StagingGuard::new(staging_path.clone());
+    let (_staging, staging_path) = create_extension_staging(home)?;
     copy_directory_snapshot(&source_dir, &staging_path)?;
 
     let final_name = if let Some(raw_new_name) = as_name {
@@ -221,12 +219,12 @@ pub fn copy_extension(
         });
     }
 
-    fs::rename(&staging_path, &target_directory).map_err(|error| InstallError::Io {
+    move_dir_or_copy(&staging_path, &target_directory).map_err(|error| InstallError::Io {
         operation: t!(crate::extensions::strings::INSTALL_OP_CREATE_COPIED_EXTENSION_DIRECTORY),
         path: target_directory.clone(),
         detail: error.to_string(),
     })?;
-    staging.disarm();
+    drop(_staging);
 
     Ok(CopyResult {
         name: final_name,

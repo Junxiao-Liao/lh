@@ -22,9 +22,7 @@ pub(super) async fn export_session_markdown(
         }
     };
     let target = if raw_path.is_empty() {
-        session
-            .workspace
-            .root
+        lh_core::api::project_state::user_exports_directory(&session.workspace.home)
             .join(format!("lh-session-{}.md", session.id))
     } else {
         let candidate = PathBuf::from(raw_path);

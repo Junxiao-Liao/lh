@@ -6,7 +6,7 @@ use std::{
 
 use crate::{
     extensions::manifest::TrustStore,
-    project_state::{project_extensions_directory, user_extensions_directory},
+    project_state::{move_dir_or_copy, project_extensions_directory, user_extensions_directory},
     store::TimestampMs,
 };
 
@@ -14,8 +14,8 @@ use super::{
     diff::diff_directories,
     source::{parse_install_source, validate_extension_name},
     staging::{
-        StagingGuard, next_staging_path, scope_directory, scope_overrides_directory, stage_source,
-        validate_staged_extension,
+        create_extension_staging, next_backup_path, scope_directory, scope_overrides_directory,
+        stage_source, validate_staged_extension,
     },
     store::InstallStore,
     types::{InstallError, InstallRecord, InstallScope, SyncEntry},
@@ -62,15 +62,14 @@ pub async fn sync_extensions(
     let mut results = Vec::with_capacity(records.len());
     for record in records {
         let parsed = parse_install_source(&record.source_spec)?;
-        let staging_path = next_staging_path(&target_root);
-        let mut staging = StagingGuard::new(staging_path.clone());
+        let (_staging, staging_path) = create_extension_staging(home)?;
 
         let staged =
             stage_source(parsed, &record.source_spec, workspace_root, &staging_path).await?;
 
         let validate_staging = staging_path.clone();
         let target_directory = target_root.join(&record.extension_name);
-        let backup_path = next_staging_path(&target_root);
+        let backup_path = next_backup_path(&target_root);
         let overrides_root_clone = overrides_root.clone();
         let record_name = record.extension_name.clone();
         let old_commit = record.git_commit.clone();
@@ -96,7 +95,7 @@ pub async fn sync_extensions(
                     detail: error.to_string(),
                 })?;
             }
-            if let Err(error) = fs::rename(&validate_staging, &target_directory) {
+            if let Err(error) = move_dir_or_copy(&validate_staging, &target_directory) {
                 if had_existing {
                     let _ = fs::rename(&backup_path, &target_directory);
                 }
@@ -120,7 +119,7 @@ pub async fn sync_extensions(
             path: err_target,
             detail: error.to_string(),
         })??;
-        staging.disarm();
+        drop(_staging);
 
         let updated = InstallRecord {
             extension_name: record.extension_name.clone(),

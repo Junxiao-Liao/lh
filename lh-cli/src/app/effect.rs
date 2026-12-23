@@ -159,6 +159,7 @@ pub enum Effect {
     },
     ExportTranscript {
         session: String,
+        path: Option<String>,
     },
     LoadAgents {
         direct_args: Option<String>,

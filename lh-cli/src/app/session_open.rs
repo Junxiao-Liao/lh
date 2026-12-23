@@ -261,7 +261,12 @@ pub fn spawn_open_read_only(
     });
 }
 
-pub fn spawn_export_transcript(state: &AppState, handles: &Handles, session: String) {
+pub fn spawn_export_transcript(
+    state: &AppState,
+    handles: &Handles,
+    session: String,
+    raw_path: Option<String>,
+) {
     let runner = handles
         .bridges
         .get(&session)
@@ -272,19 +277,44 @@ pub fn spawn_export_transcript(state: &AppState, handles: &Handles, session: Str
         .map(|session_state| session_state.model.clone())
         .or_else(|| handles.default_model.clone());
     let workspace_root = handles.workspace_root().to_path_buf();
+    let current_dir = handles.current_dir.clone();
+    let home = handles.home().to_path_buf();
     let tx = handles.engine_tx.clone();
     tokio::spawn(async move {
-        let result = export_transcript_inner(workspace_root, session, runner, model_hint).await;
+        let result = export_transcript_inner(ExportTranscriptRequest {
+            workspace_root,
+            current_dir,
+            home,
+            session,
+            raw_path,
+            runner,
+            model_hint,
+        })
+        .await;
         let _ = tx.send(EngineMessage::ExportFinished(result));
     });
 }
 
-async fn export_transcript_inner(
+struct ExportTranscriptRequest {
     workspace_root: PathBuf,
+    current_dir: PathBuf,
+    home: PathBuf,
     session: String,
+    raw_path: Option<String>,
     runner: Option<std::sync::Arc<lh_core::api::session::SessionRunner>>,
     model_hint: Option<String>,
-) -> Result<PathBuf, String> {
+}
+
+async fn export_transcript_inner(request: ExportTranscriptRequest) -> Result<PathBuf, String> {
+    let ExportTranscriptRequest {
+        workspace_root,
+        current_dir,
+        home,
+        session,
+        raw_path,
+        runner,
+        model_hint,
+    } = request;
     let (blocks, model) = match runner {
         Some(runner) => {
             let blocks = background::load_history_blocks(&runner).await;
@@ -298,22 +328,43 @@ async fn export_transcript_inner(
         }
     };
     let markdown = crate::transcript::transcript_markdown(&session, &model, &blocks);
-    let name: String = session
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-                ch
+    let path = match raw_path.as_deref().map(str::trim).filter(|raw| !raw.is_empty()) {
+        Some(raw) => {
+            let candidate = PathBuf::from(raw);
+            if candidate.is_absolute() {
+                candidate
             } else {
-                '-'
+                current_dir.join(candidate)
             }
-        })
-        .collect();
-    let path = workspace_root.join(format!("lh-transcript-{name}.md"));
+        }
+        None => {
+            let name: String = session
+                .chars()
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+                        ch
+                    } else {
+                        '-'
+                    }
+                })
+                .collect();
+            lh_core::api::project_state::user_exports_directory(&home)
+                .join(format!("lh-transcript-{name}.md"))
+        }
+    };
     let write_path = path.clone();
-    tokio::task::spawn_blocking(move || std::fs::write(&write_path, markdown))
-        .await
-        .map_err(|error| error.to_string())?
-        .map_err(|error| error.to_string())?;
+    tokio::task::spawn_blocking(move || {
+        if let Some(parent) = write_path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(&write_path, markdown)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
     Ok(path)
 }
 

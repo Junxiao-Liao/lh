@@ -2,7 +2,7 @@ mod uninstall;
 
 use std::{fs, io::IsTerminal, path::Path};
 
-use lh_core::api::project_state::user_data_directory;
+use lh_core::api::project_state::{StagingDirectory, user_data_directory, user_staging_directory};
 use rust_i18n::t;
 
 pub use self::uninstall::run_uninstall;
@@ -18,9 +18,9 @@ use crate::{
         replace::{replace_executable_from_staged, resolve_target_executable},
         strings::{
             CHECKED_RELEASE, CHECKING_LATEST, CHECKING_TAG, DOWNLOADED, DOWNLOADED_WITH_SIZE,
-            DOWNLOADING, ERR_NO_PARENT, EXTENSION_REFRESH_SKIPPED, STAGE_REFRESH,
-            STAGE_REFRESH_DONE, STAGE_REFRESH_SKIPPED, STAGE_REPLACE, STAGE_REPLACE_DONE,
-            STAGE_VERIFY, STAGE_VERIFY_DONE,
+            DOWNLOADING, EXTENSION_REFRESH_SKIPPED, STAGE_REFRESH, STAGE_REFRESH_DONE,
+            STAGE_REFRESH_SKIPPED, STAGE_REPLACE, STAGE_REPLACE_DONE, STAGE_VERIFY,
+            STAGE_VERIFY_DONE,
         },
         types::{UpdateError, UpdateOptions, UpdateOutcome, current_variant, current_version},
     },
@@ -177,14 +177,11 @@ async fn run_update_async(options: &UpdateOptions, home: &Path) -> Result<String
     };
     status.finish_ok(1, total_stages, &checked_label);
 
-    let parent = binary_path.parent().ok_or_else(|| {
-        UpdateError::Replace(
-            t!(ERR_NO_PARENT, path = binary_path.display().to_string()).to_string(),
-        )
-    })?;
-    fs::create_dir_all(parent).map_err(|error| UpdateError::Replace(error.to_string()))?;
-    let archive_path = parent.join(format!(".lh.archive.{}.tmp", std::process::id()));
-    let staged_path = parent.join(format!(".lh.update.{}.tmp", std::process::id()));
+    let staging_root = user_staging_directory(home);
+    let _staging = StagingDirectory::create(&staging_root)
+        .map_err(|error| UpdateError::Replace(error.to_string()))?;
+    let archive_path = _staging.path().join("archive.tmp");
+    let staged_path = _staging.path().join(target.binary_name);
 
     let download_label = t!(
         DOWNLOADING,

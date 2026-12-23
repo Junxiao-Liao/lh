@@ -37,7 +37,7 @@ impl McpCatalogCache {
     pub fn for_home(home: &Path) -> Self {
         let roots = user_state_roots(home);
         Self {
-            directory: roots.cache_dir().join("mcp-catalog"),
+            directory: roots.mcp_catalog_cache_dir(),
         }
     }
 

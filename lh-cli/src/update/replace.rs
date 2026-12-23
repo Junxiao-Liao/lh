@@ -207,7 +207,7 @@ fn set_executable_permissions(_path: &Path) -> Result<(), UpdateError> {
 
 #[cfg(unix)]
 fn swap_into_place(staged: &Path, target: &Path) -> Result<(), UpdateError> {
-    if let Err(error) = fs::rename(staged, target) {
+    if let Err(error) = lh_core::api::project_state::move_file_or_copy(staged, target) {
         let _ = fs::remove_file(staged);
         return Err(UpdateError::Replace(error.to_string()));
     }
@@ -226,7 +226,7 @@ fn swap_into_place(staged: &Path, target: &Path) -> Result<(), UpdateError> {
         let _ = fs::remove_file(staged);
         return Err(UpdateError::Replace(error.to_string()));
     }
-    if let Err(error) = fs::rename(staged, target) {
+    if let Err(error) = lh_core::api::project_state::move_file_or_copy(staged, target) {
         let _ = fs::remove_file(staged);
         if had_existing {
             let _ = fs::rename(&backup, target);

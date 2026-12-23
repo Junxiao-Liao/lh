@@ -116,7 +116,9 @@ pub(super) fn execute_command_with_typed(
         }
         "export" => {
             let session = state.active_id.clone();
-            vec![Effect::ExportTranscript { session }]
+            let trimmed = args.trim();
+            let path = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+            vec![Effect::ExportTranscript { session, path }]
         }
         "compact" => {
             let session = state.active_id.clone();

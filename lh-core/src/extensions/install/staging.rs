@@ -8,37 +8,32 @@ use std::{
 use crate::{
     extensions::manifest::{self, Manifest},
     project_state::{
-        project_extensions_directory, project_extensions_overrides_directory,
-        user_extensions_directory, user_extensions_overrides_directory,
+        StagingDirectory, project_extensions_directory, project_extensions_overrides_directory,
+        user_extensions_directory, user_extensions_overrides_directory, user_staging_directory,
     },
 };
 
 use super::types::{GitSource, InstallError, InstallScope, InstallSource, InstallSourceKind};
 use rust_i18n::t;
 
-static NEXT_STAGING_ID: AtomicU64 = AtomicU64::new(0);
+static NEXT_BACKUP_ID: AtomicU64 = AtomicU64::new(0);
 
-pub(super) struct StagingGuard {
-    path: PathBuf,
-    armed: bool,
+pub(super) fn create_extension_staging(
+    home: &Path,
+) -> Result<(StagingDirectory, PathBuf), InstallError> {
+    let staging_root = user_staging_directory(home);
+    let guard = StagingDirectory::create(&staging_root).map_err(|error| InstallError::Io {
+        operation: t!(crate::extensions::strings::INSTALL_OP_CREATE_STAGING_DIRECTORY),
+        path: staging_root,
+        detail: error.to_string(),
+    })?;
+    let payload = guard.path().join("payload");
+    Ok((guard, payload))
 }
 
-impl StagingGuard {
-    pub(super) fn new(path: PathBuf) -> Self {
-        Self { path, armed: true }
-    }
-
-    pub(super) fn disarm(&mut self) {
-        self.armed = false;
-    }
-}
-
-impl Drop for StagingGuard {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = fs::remove_dir_all(&self.path);
-        }
-    }
+pub(super) fn next_backup_path(root: &Path) -> PathBuf {
+    let serial = NEXT_BACKUP_ID.fetch_add(1, Ordering::Relaxed);
+    root.join(format!(".backup-{}-{serial}", std::process::id()))
 }
 
 pub(super) struct StagedSource {
@@ -65,11 +60,6 @@ pub fn scope_overrides_directory(
         InstallScope::User => user_extensions_overrides_directory(home),
         InstallScope::Project => project_extensions_overrides_directory(workspace_root),
     }
-}
-
-pub(super) fn next_staging_path(root: &Path) -> PathBuf {
-    let serial = NEXT_STAGING_ID.fetch_add(1, Ordering::Relaxed);
-    root.join(format!(".staging-{}-{serial}", std::process::id()))
 }
 
 pub(super) fn validate_staged_extension(

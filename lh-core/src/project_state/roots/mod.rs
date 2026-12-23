@@ -127,6 +127,18 @@ impl UserStateRoots {
         self.cache_dir.join("sandbox")
     }
 
+    pub fn mcp_catalog_cache_dir(&self) -> PathBuf {
+        self.cache_dir.join("mcp-catalog")
+    }
+
+    pub fn staging_dir(&self) -> PathBuf {
+        self.cache_dir.join("staging")
+    }
+
+    pub fn exports_dir(&self) -> PathBuf {
+        self.data_dir.join("exports")
+    }
+
     pub fn logs_dir(&self) -> PathBuf {
         self.state_dir.join("logs")
     }

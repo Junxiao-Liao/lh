@@ -43,6 +43,14 @@ pub fn sandbox_cache_directory(home: &Path) -> PathBuf {
     user_state_roots(home).sandbox_cache_dir()
 }
 
+pub fn user_staging_directory(home: &Path) -> PathBuf {
+    user_state_roots(home).staging_dir()
+}
+
+pub fn user_exports_directory(home: &Path) -> PathBuf {
+    user_state_roots(home).exports_dir()
+}
+
 pub fn user_crash_log_path(home: &Path) -> PathBuf {
     user_state_roots(home).crash_log()
 }

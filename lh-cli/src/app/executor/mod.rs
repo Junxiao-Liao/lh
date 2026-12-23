@@ -119,7 +119,9 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
         Effect::Copy { text } => {
             let _ = terminal::copy_text(&text);
         }
-        Effect::ExportTranscript { session } => spawn_export_transcript(state, handles, session),
+        Effect::ExportTranscript { session, path } => {
+            spawn_export_transcript(state, handles, session, path)
+        }
         Effect::LoadAgents { direct_args } => {
             let agents =
                 lh_core::api::agents::catalog_entries(&handles.shared_configuration().get());
