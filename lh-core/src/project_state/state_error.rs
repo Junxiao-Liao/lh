@@ -5,16 +5,13 @@ use std::path::PathBuf;
 
 use rust_i18n::t;
 
-use super::strings::{
-    CREATE_DIRECTORY, INSPECT_PATH, NOT_A_DIRECTORY, RESOLVE_START, WRITE_IGNORE_FILE,
-};
+use super::strings::{CREATE_DIRECTORY, INSPECT_PATH, NOT_A_DIRECTORY, RESOLVE_START};
 
 #[derive(Debug)]
 pub enum StateError {
     ResolveStart { path: PathBuf, source: io::Error },
     InspectPath { path: PathBuf, source: io::Error },
     CreateDirectory { path: PathBuf, source: io::Error },
-    WriteIgnoreFile { path: PathBuf, source: io::Error },
     NotADirectory { path: PathBuf },
 }
 
@@ -36,11 +33,6 @@ impl fmt::Display for StateError {
                 "{}",
                 t!(CREATE_DIRECTORY, path = path.display(), source = source)
             ),
-            Self::WriteIgnoreFile { path, source } => write!(
-                f,
-                "{}",
-                t!(WRITE_IGNORE_FILE, path = path.display(), source = source)
-            ),
             Self::NotADirectory { path } => {
                 write!(f, "{}", t!(NOT_A_DIRECTORY, path = path.display()))
             }
@@ -53,8 +45,7 @@ impl Error for StateError {
         match self {
             Self::ResolveStart { source, .. }
             | Self::InspectPath { source, .. }
-            | Self::CreateDirectory { source, .. }
-            | Self::WriteIgnoreFile { source, .. } => Some(source),
+            | Self::CreateDirectory { source, .. } => Some(source),
             Self::NotADirectory { .. } => None,
         }
     }

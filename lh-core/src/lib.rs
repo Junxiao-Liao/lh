@@ -75,8 +75,12 @@ pub use extensions::{
 };
 pub use input_admission::InputAdmissionError;
 pub use project_state::{
-    StateError, ensure_state_tree, resolve_workspace_root, sandbox_cache_directory,
-    sessions_directory, user_data_directory,
+    ProjectStatePaths, StateError, UserStateRoots, current_user_state_roots, ensure_state_tree,
+    global_themes_directory, project_extensions_directory, project_state_directory,
+    project_themes_directory, read_only_project_themes_directory, resolve_workspace_root,
+    sandbox_cache_directory, session_directory, session_output_directory, session_output_file,
+    session_output_recorded_path, sessions_directory, user_crash_log_path, user_data_directory,
+    user_extensions_directory, user_state_roots, workspace_key,
 };
 pub use provider::keys::{ModelKey, ProtocolKey, ThinkingKey};
 pub use provider::{

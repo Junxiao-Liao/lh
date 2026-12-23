@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 
 use super::path_normalize::canonicalize_clean;
 use super::state_error::StateError;
-use super::state_tree_plan::ROOT_MARKER;
+
+const ROOT_MARKER: &str = "AGENTS.md";
 
 pub fn resolve_workspace_root(start: &Path) -> Result<PathBuf, StateError> {
     let canonical = canonicalize_clean(start).map_err(|source| StateError::ResolveStart {

@@ -1,37 +1,48 @@
 use std::path::{Path, PathBuf};
 
-const USER_DATA_DIRECTORY: &str = "lh";
-const CONFIG_DATABASE: &str = "config.db";
-const AUTH_DATABASE: &str = "auth.db";
+use super::legacy_read_only::legacy_user_skills_directory;
+use super::roots::user_state_roots;
 
 pub fn user_data_directory(home: &Path) -> PathBuf {
-    home.join(".local").join("share").join(USER_DATA_DIRECTORY)
+    user_state_roots(home).data_dir().to_path_buf()
 }
 
 pub fn user_config_database(home: &Path) -> PathBuf {
-    user_data_directory(home).join(CONFIG_DATABASE)
+    user_state_roots(home).global_config_db()
 }
 
 pub fn user_auth_database(home: &Path) -> PathBuf {
-    user_data_directory(home).join(AUTH_DATABASE)
+    user_state_roots(home).auth_db()
 }
 
 pub fn user_extensions_directory(home: &Path) -> PathBuf {
-    user_data_directory(home).join("extensions")
+    user_state_roots(home).global_extensions_dir()
 }
 
 pub fn user_extensions_overrides_directory(home: &Path) -> PathBuf {
-    user_data_directory(home).join("extensions-overrides")
+    user_state_roots(home).global_extensions_overrides_dir()
 }
 
 pub fn user_agents_skills_directory(home: &Path) -> PathBuf {
-    home.join(".agents").join("skills")
+    legacy_user_skills_directory(home)
 }
 
 pub fn user_skills_directory(home: &Path) -> PathBuf {
-    user_data_directory(home).join("skills")
+    user_state_roots(home).global_skills_dir()
+}
+
+pub fn global_dynamic_workflows_directory(home: &Path) -> PathBuf {
+    user_state_roots(home).global_dynamic_workflows_dir()
+}
+
+pub fn global_themes_directory(home: &Path) -> PathBuf {
+    user_state_roots(home).global_themes_dir()
 }
 
 pub fn sandbox_cache_directory(home: &Path) -> PathBuf {
-    user_data_directory(home).join("cache").join("sandbox")
+    user_state_roots(home).sandbox_cache_dir()
+}
+
+pub fn user_crash_log_path(home: &Path) -> PathBuf {
+    user_state_roots(home).crash_log()
 }

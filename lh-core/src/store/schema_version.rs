@@ -3,7 +3,7 @@ use std::path::Path;
 
 use super::{DatabaseError, connect::failure};
 
-pub(crate) const SCHEMA_VERSION: i64 = 2;
+pub(crate) const SCHEMA_VERSION: i64 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DbSchemaKind {
@@ -81,7 +81,7 @@ async fn apply_migrations(
     from_version: i64,
     kind: DbSchemaKind,
 ) -> Result<(), DatabaseError> {
-    if from_version != 1 {
+    if !matches!(from_version, 1 | 2) {
         return Err(DatabaseError::UnsupportedSchemaVersion {
             path: path.to_path_buf(),
             found: from_version,
@@ -92,7 +92,13 @@ async fn apply_migrations(
         .transaction()
         .await
         .map_err(failure::<DatabaseError>(path, operation))?;
-    let result = apply_v1_migration(&mut tx, kind).await;
+    let result = async {
+        if from_version == 1 {
+            apply_v1_migration(&mut tx, kind).await?;
+        }
+        apply_v2_migration(&mut tx, kind).await
+    }
+    .await;
     if let Err(error) = result {
         let _ = tx.rollback().await;
         return Err(failure::<DatabaseError>(path, operation)(error));
@@ -120,6 +126,55 @@ async fn apply_v1_migration(
     toasty::sql::query("PRAGMA user_version = 2")
         .exec(tx)
         .await?;
+    Ok(())
+}
+
+async fn apply_v2_migration(
+    tx: &mut toasty::Transaction<'_>,
+    kind: DbSchemaKind,
+) -> toasty::Result<()> {
+    match kind {
+        DbSchemaKind::DeepResearch => {
+            if table_exists(tx, "deep_research_passage").await? {
+                let deep_prefix = crate::project_state::legacy_deep_research_prefix();
+                let research_prefix = crate::project_state::legacy_research_prefix();
+                execute(
+                    tx,
+                    &format!(
+                        "UPDATE deep_research_passage SET file_rel_path = 'deep_research/' || substr(file_rel_path, {} + 1) WHERE substr(file_rel_path, 1, {}) = '{deep_prefix}'",
+                        deep_prefix.len(),
+                        deep_prefix.len(),
+                    ),
+                )
+                .await?;
+                execute(
+                    tx,
+                    &format!(
+                        "UPDATE deep_research_passage SET file_rel_path = 'deep_research/' || substr(file_rel_path, {} + 1) WHERE substr(file_rel_path, 1, {}) = '{research_prefix}'",
+                        research_prefix.len(),
+                        research_prefix.len(),
+                    ),
+                )
+                .await?;
+            }
+        }
+        DbSchemaKind::Session => {
+            if table_exists(tx, "output_file").await? {
+                let sessions_prefix = crate::project_state::legacy_sessions_prefix();
+                execute(
+                    tx,
+                    &format!(
+                        "UPDATE output_file SET path = 'sessions/' || substr(path, {} + 1) WHERE substr(path, 1, {}) = '{sessions_prefix}'",
+                        sessions_prefix.len(),
+                        sessions_prefix.len(),
+                    ),
+                )
+                .await?;
+            }
+        }
+        DbSchemaKind::Project | DbSchemaKind::User | DbSchemaKind::Auth => {}
+    }
+    execute(tx, "PRAGMA user_version = 3").await?;
     Ok(())
 }
 
@@ -195,9 +250,15 @@ async fn migrate_deep_research_v1(tx: &mut toasty::Transaction<'_>) -> toasty::R
         rename_table_if_needed(tx, legacy, current).await?;
     }
     if table_exists(tx, "deep_research_passage").await? {
+        let deep_prefix = crate::project_state::legacy_deep_research_prefix();
+        let research_prefix = crate::project_state::legacy_research_prefix();
         execute(
             tx,
-            "UPDATE deep_research_passage SET file_rel_path = '.agents/deep_research/' || substr(file_rel_path, length('.agents/research/') + 1) WHERE substr(file_rel_path, 1, 17) = '.agents/research/'",
+            &format!(
+                "UPDATE deep_research_passage SET file_rel_path = '{deep_prefix}' || substr(file_rel_path, {} + 1) WHERE substr(file_rel_path, 1, {}) = '{research_prefix}'",
+                research_prefix.len(),
+                research_prefix.len(),
+            ),
         )
         .await?;
         execute(

@@ -1,7 +1,6 @@
 "project_state.resolve_start" = "resolve workspace start directory %{path}: %{source}"
 "project_state.inspect_path" = "inspect path %{path}: %{source}"
 "project_state.create_directory" = "create directory %{path}: %{source}"
-"project_state.write_ignore_file" = "write ignore file %{path}: %{source}"
 "project_state.not_a_directory" = "expected a directory at %{path}"
 "store.invalid_id" = "invalid record id %{id}: expected 1–128 ASCII letters, digits, hyphens or underscores"
 "store.invalid_payload" = "record payload must be valid JSON"
