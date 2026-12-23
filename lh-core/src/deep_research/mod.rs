@@ -1,38 +1,22 @@
 mod budget;
-mod citation_check;
-mod citation_judge;
-mod citation_types;
-mod database;
-mod deep_research_tool;
 mod error;
-mod fetch_action;
-mod gap_store;
-mod gather_state;
-mod json_call;
+mod execution;
 mod keys;
-mod launch;
 mod listing;
-mod loop_driver;
-mod orm;
-mod passage_io;
-mod passage_plan;
-mod prompt_build;
-mod read_action;
-mod report_render;
-mod response_parse;
-mod retention;
-mod row_mapping;
-mod run_store;
-mod runner;
-mod search_action;
-mod source_passage_store;
+mod planning;
 mod stages;
-mod step_verification_store;
-mod store;
+mod storage;
 mod strings;
-mod telemetry;
+mod synthesis;
+mod tool;
 mod types;
 mod web_contract;
+
+pub(in crate::deep_research) use execution::{fetch_action, gather_state, loop_driver, passage_io, passage_plan, read_action, retention, runner, search_action, telemetry};
+pub(in crate::deep_research) use planning::{json_call, prompt_build, response_parse};
+pub(in crate::deep_research) use storage::{database, gap_store, orm, row_mapping, run_store, source_passage_store, step_verification_store, store};
+pub(in crate::deep_research) use synthesis::{citation_check, citation_judge, citation_types, report_render};
+pub(in crate::deep_research) use tool::{deep_research_tool, launch};
 
 pub use citation_types::{
     CitationRef, CitationVerdictKind, CitedClaim, ClaimVerification, ReportSection,

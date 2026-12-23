@@ -1,36 +1,21 @@
 mod action;
-mod answerer;
-mod approver;
 mod audit;
-mod child_policy;
-mod command_tokens;
-mod decision_reviewer;
+mod classify;
 mod decisions;
 mod error;
 mod gate;
-mod grant_key;
-mod grant_matching;
+mod grant_rules;
 mod grants;
-mod mode;
-mod mode_transform;
-mod model_reviewer;
 mod path_resolution;
 mod path_scope;
 mod policy;
-mod prepare;
-mod prompt_flow;
-mod pwsh_static_gate;
-mod pwsh_tokens;
-mod review_loop;
-mod review_prompt;
-mod review_retry;
-mod reviewer;
-mod reviewer_keys;
-mod shell_kind;
-mod static_gate;
-mod static_gate_rules;
+mod prompt;
 mod strings;
-mod verdict;
+
+pub(in crate::tools::approval) use classify::{command_tokens, pwsh_static_gate, pwsh_tokens, shell_kind, static_gate, static_gate_rules};
+pub(in crate::tools::approval) use grant_rules::{grant_key, grant_matching};
+pub(in crate::tools::approval) use policy::{child_policy, mode, mode_transform, policy, prepare, verdict};
+pub(in crate::tools::approval) use prompt::{answerer, approver, decision_reviewer, model_reviewer, prompt_flow, review_loop, review_prompt, review_retry, reviewer, reviewer_keys};
 
 pub use action::{
     Action, CommandAction, DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EgressAction,
