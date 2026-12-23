@@ -308,7 +308,9 @@ fn clear_composer(pty: &mut Pty) {
 }
 
 fn compact_screen(text: &str) -> String {
-    text.chars().filter(|ch| !ch.is_whitespace()).collect()
+    text.chars()
+        .filter(|ch| !ch.is_whitespace() && !('\u{2500}'..='\u{257f}').contains(ch))
+        .collect()
 }
 
 fn text_position(screen: &str, needle: &str) -> Option<(usize, usize)> {
