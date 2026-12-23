@@ -115,6 +115,27 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
                 }
                 return target.into_iter().collect();
             }
+            Key::Char('r') => {
+                let session = state.active_id.clone();
+                let selection = state.footer.selection;
+                let resume = state.active_session().and_then(|session_state| {
+                    let child_index = selection.checked_sub(session_state.tasks.len())?;
+                    let child = session_state.children.get(child_index)?;
+                    (child.resumable
+                        && matches!(
+                            child.state,
+                            lh_core::TaskState::Interrupted | lh_core::TaskState::Failed
+                        ))
+                    .then(|| Effect::ResumeChild {
+                        session: session.clone(),
+                        child_id: child.child_id.clone(),
+                    })
+                });
+                if resume.is_some() {
+                    state.footer.exit();
+                }
+                return resume.into_iter().collect();
+            }
             _ => state.footer.exit(),
         }
     }

@@ -185,6 +185,10 @@ pub enum Effect {
     OpenChildSession {
         id: String,
     },
+    ResumeChild {
+        session: String,
+        child_id: lh_core::SessionId,
+    },
     ReloadExtensions,
     Quit,
 }

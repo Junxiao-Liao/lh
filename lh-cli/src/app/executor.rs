@@ -831,6 +831,24 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             let generation = state.child_view_generation;
             spawn_open_read_only(handles, id, None, true, generation);
         }
+        Effect::ResumeChild { session, child_id } => {
+            let Some(bridge) = handles.bridges.get(&session) else {
+                state.set_toast(t!("app.no_active_session"), ToastKind::Warning);
+                return;
+            };
+            let runner = std::sync::Arc::clone(bridge.runner());
+            let tx = handles.engine_tx.clone();
+            tokio::spawn(async move {
+                if let Err(error) = runner.resume_child(&child_id, None, true, now_ms()).await {
+                    let _ = tx.send(EngineMessage::Session {
+                        session,
+                        event: lh_core::SessionEvent::SystemNotice {
+                            message: error.to_string(),
+                        },
+                    });
+                }
+            });
+        }
         Effect::ApplyExtensionConfig(apply) => {
             let now = now_ms();
             let mut error_message: Option<String> = None;

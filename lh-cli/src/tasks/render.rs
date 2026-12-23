@@ -8,7 +8,10 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{
     FooterState,
-    strings::{HEADER, HEADER_MORE, OUTPUT_COMMAND_TITLE, OUTPUT_EMPTY},
+    strings::{
+        HEADER, HEADER_MORE, HINT_INSPECT, HINT_RESUME, OUTPUT_COMMAND_TITLE, OUTPUT_EMPTY,
+        RESUMABLE_BADGE,
+    },
 };
 use crate::{
     theme::Theme,
@@ -49,6 +52,7 @@ fn status_glyph(state: TaskState, tick: u64, background: bool) -> &'static str {
 fn render_task_row(
     selected: bool,
     state: TaskState,
+    state_label: &str,
     prefix_tag: Option<&str>,
     label: &str,
     width: usize,
@@ -74,9 +78,8 @@ fn render_task_row(
     } else {
         Style::default().fg(theme.text)
     };
-    let state_text = state.as_str();
 
-    let state_w = state_text.width();
+    let state_w = state_label.width();
     let tag_text = prefix_tag.map(|tag| format!("{tag}  ")).unwrap_or_default();
     let fixed_w = marker.width() + glyph.width() + 1 + tag_text.width() + 2 + state_w;
     let label_budget = width.saturating_sub(fixed_w).max(1);
@@ -97,7 +100,7 @@ fn render_task_row(
     spans.push(Span::styled(fitted_label, label_style));
     spans.push(Span::raw("  "));
     spans.push(Span::styled(
-        state_text.to_owned(),
+        state_label.to_owned(),
         Style::default().fg(status_color(state, theme)),
     ));
     let used_width =
@@ -171,6 +174,7 @@ pub fn footer_lines(
             render_task_row(
                 selected,
                 task.state,
+                task.state.as_str(),
                 None,
                 &task.label,
                 row_width,
@@ -193,12 +197,25 @@ pub fn footer_lines(
     {
         let index = tasks.len() + child_index;
         let selected = footer.focused && index == footer.selection;
+        let tag = if child.attempt > 1 {
+            format!("{} #{}", child.agent, child.attempt)
+        } else {
+            child.agent.clone()
+        };
+        let state_label = if child.resumable
+            && matches!(child.state, TaskState::Interrupted | TaskState::Failed)
+        {
+            format!("{} ({})", child.state.as_str(), t!(RESUMABLE_BADGE))
+        } else {
+            child.state.as_str().to_owned()
+        };
         visible_items.push((
             index,
             render_task_row(
                 selected,
                 child.state,
-                Some(&child.agent),
+                &state_label,
+                Some(&tag),
                 &child.label,
                 row_width,
                 theme,
@@ -261,19 +278,50 @@ pub fn footer_lines(
         row.0 += 1;
     }
     if footer.focused {
-        let expand_label = t!("tasks.hint_expand").to_string();
+        let selected_child = footer
+            .selection
+            .checked_sub(tasks.len())
+            .and_then(|idx| children.get(idx));
+        let enter_label = if selected_child.is_some() {
+            t!(HINT_INSPECT).to_string()
+        } else {
+            t!("tasks.hint_expand").to_string()
+        };
+        let resume_label = t!(HINT_RESUME).to_string();
         let return_label = t!("tasks.hint_return").to_string();
-        let hints = [
-            KeyHint {
-                key: "enter",
-                label: &expand_label,
-            },
-            KeyHint {
-                key: "esc",
-                label: &return_label,
-            },
-        ];
-        let action_bar = render_action_bar_with_hits(&hints, width, theme);
+        let can_resume = selected_child.is_some_and(|child| {
+            child.resumable
+                && matches!(child.state, TaskState::Interrupted | TaskState::Failed)
+        });
+        let action_bar = if can_resume {
+            let hints = [
+                KeyHint {
+                    key: "enter",
+                    label: &enter_label,
+                },
+                KeyHint {
+                    key: "r",
+                    label: &resume_label,
+                },
+                KeyHint {
+                    key: "esc",
+                    label: &return_label,
+                },
+            ];
+            render_action_bar_with_hits(&hints, width, theme)
+        } else {
+            let hints = [
+                KeyHint {
+                    key: "enter",
+                    label: &enter_label,
+                },
+                KeyHint {
+                    key: "esc",
+                    label: &return_label,
+                },
+            ];
+            render_action_bar_with_hits(&hints, width, theme)
+        };
         visible.push(action_bar.line.clone());
         return RenderedFooter {
             lines: visible,

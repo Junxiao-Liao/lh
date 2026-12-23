@@ -42,9 +42,10 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                         session_state
                             .transcript
                             .push_local_system(t!("app.interrupted").to_string());
-                        session_state.children.clear();
                         if state.active_id == session {
-                            state.footer.clamp(session_state.tasks.len());
+                            state
+                                .footer
+                                .clamp(super::session_event::footer_count(session_state));
                             if state
                                 .toast
                                 .as_ref()
