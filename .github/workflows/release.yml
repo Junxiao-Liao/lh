@@ -174,7 +174,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: matrix.phase == 'verify'
         with:
-          components: clippy
+          components: clippy, rustfmt
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         if: matrix.phase == 'build'
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -196,6 +196,9 @@ jobs:
             echo "bundled variant must fail to compile on non-Linux" >&2
             exit 1
           fi
+      - name: Check formatting
+        if: matrix.phase == 'verify' && matrix.runner == 'ubuntu-latest' && matrix.variant == 'slim'
+        run: cargo fmt --all -- --check
       - name: Clippy workspace
         if: matrix.phase == 'verify'
         run: cargo clippy --locked --profile ci -p lh-core -p lh-cli -p lh-e2e --no-default-features --features lh-cli/${{ matrix.variant }},lh-e2e/${{ matrix.variant }} --all-targets -- -D warnings
