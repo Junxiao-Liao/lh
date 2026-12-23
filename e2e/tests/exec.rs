@@ -6,8 +6,11 @@ use std::{
     path::PathBuf,
     process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{SystemTime, UNIX_EPOCH},
 };
+
+#[cfg(unix)]
+use std::time::Duration;
 
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
 use serde_json::Value;

@@ -10,9 +10,9 @@ use std::{
 use lh_e2e::acp_client::AcpClient;
 use lh_e2e::fixtures::TestFixture;
 use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply};
-use lh_e2e::resources::{ChildGuard, sample_process_resources};
 #[cfg(unix)]
 use lh_e2e::resources::descendant_pids;
+use lh_e2e::resources::{ChildGuard, sample_process_resources};
 use serde_json::{Value, json};
 
 fn binary() -> &'static str {
