@@ -1,11 +1,11 @@
 use lh_core::api::tools::{Answer, QuestionAnswer};
 use tokio::sync::oneshot;
 
-use super::{
-    effect::Effect,
-    state::{AppState, Overlay},
-};
 use crate::{
+    app::{
+        effect::Effect,
+        state::{AppState, Overlay},
+    },
     approval::ApprovalView,
     keymap::Action,
     question::{QuestionInputOutcome, QuestionView, handle_question_key},
@@ -14,7 +14,7 @@ use crate::{
     ui::{is_approval_commit_key, is_approval_in_grace},
 };
 
-pub fn prune_closed_interactions(state: &mut AppState) {
+pub(crate) fn prune_closed_interactions(state: &mut AppState) {
     state
         .pending_approvals
         .retain(|(_, answer)| !answer.is_closed());
@@ -52,7 +52,7 @@ pub fn prune_closed_interactions(state: &mut AppState) {
     }
 }
 
-pub fn finish_approval(state: &mut AppState) {
+pub(super) fn finish_approval(state: &mut AppState) {
     if let Some((view, answer)) = state.pending_approvals.pop_front() {
         let opened_at_ms = crate::engine::now_ms().0.max(0) as u64;
         state.push_overlay(Overlay::Approval {
@@ -64,7 +64,7 @@ pub fn finish_approval(state: &mut AppState) {
     }
 }
 
-pub fn finish_question(state: &mut AppState) {
+pub(super) fn finish_question(state: &mut AppState) {
     if let Some((view, answer)) = state.pending_questions.pop_front() {
         let opened_at_ms = crate::engine::now_ms().0.max(0) as u64;
         state.push_overlay(Overlay::Question {

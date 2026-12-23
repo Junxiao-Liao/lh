@@ -1,15 +1,18 @@
+mod menu;
+
 use rust_i18n::t;
 
-use super::{
-    effect::Effect,
-    overlay_input,
-    session_event::footer_count,
-    slash_command::{cycle_mode, execute_command, execute_command_with_typed},
-    state::{AppState, SessionState, ToastKind},
-};
+pub(crate) use menu::{accept_menu_item, sync_inline_menu};
+
 use crate::{
+    app::{
+        effect::Effect,
+        overlay_input,
+        session_event::footer_count,
+        slash_command::{cycle_mode, execute_command, execute_command_with_typed},
+        state::{AppState, SessionState, ToastKind},
+    },
     commands,
-    composer::{Menu, MenuKind, detect_trigger},
     keymap::Action,
     terminal::{Input, Key, MouseAction},
 };
@@ -17,7 +20,7 @@ use crate::{
 const DOUBLE_ESC_WINDOW_MS: u64 = 500;
 const DOUBLE_CTRL_C_WINDOW_MS: u64 = 2000;
 
-pub(super) fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
+pub(crate) fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
     match input {
         Input::Resize(width, height) => {
             state.width = width;
@@ -74,69 +77,14 @@ pub(super) fn handle_input(state: &mut AppState, input: Input) -> Vec<Effect> {
     }
 }
 
-pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
+pub(crate) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
     let action = state.keymap.resolve(key);
 
     if state.footer.focused {
         state.last_empty_esc_ms = None;
         let count = state.active_session().map(footer_count).unwrap_or(0);
-        match key {
-            Key::Esc => {
-                state.footer.exit();
-                return Vec::new();
-            }
-            Key::Up => {
-                state.footer.move_up();
-                return Vec::new();
-            }
-            Key::Down => {
-                state.footer.move_down(count);
-                return Vec::new();
-            }
-            Key::Enter => {
-                let session = state.active_id.clone();
-                let selection = state.footer.selection;
-                let target = state.active_session().and_then(|session_state| {
-                    match session_state.tasks.get(selection) {
-                        Some(task) => Some(Effect::LoadTaskOutput {
-                            session: session.clone(),
-                            task_id: task.task_id.clone(),
-                        }),
-                        None => session_state
-                            .children
-                            .get(selection.saturating_sub(session_state.tasks.len()))
-                            .map(|child| Effect::OpenChildSession {
-                                id: child.child_id.as_str().to_owned(),
-                            }),
-                    }
-                });
-                if matches!(target, Some(Effect::OpenChildSession { .. })) {
-                    state.footer.exit();
-                }
-                return target.into_iter().collect();
-            }
-            Key::Char('r') => {
-                let session = state.active_id.clone();
-                let selection = state.footer.selection;
-                let resume = state.active_session().and_then(|session_state| {
-                    let child_index = selection.checked_sub(session_state.tasks.len())?;
-                    let child = session_state.children.get(child_index)?;
-                    (child.resumable
-                        && matches!(
-                            child.state,
-                            lh_core::api::session::TaskState::Interrupted | lh_core::api::session::TaskState::Failed
-                        ))
-                    .then(|| Effect::ResumeChild {
-                        session: session.clone(),
-                        child_id: child.child_id.clone(),
-                    })
-                });
-                if resume.is_some() {
-                    state.footer.exit();
-                }
-                return resume.into_iter().collect();
-            }
-            _ => state.footer.exit(),
+        if let Some(effects) = handle_footer_key(state, key, count) {
+            return effects;
         }
     }
 
@@ -150,20 +98,16 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         state.set_toast(label, ToastKind::Info);
         return Vec::new();
     }
-
     if let Some(Action::BackgroundTask) = action {
         let session = state.active_id.clone();
         return vec![Effect::BackgroundCommand { session }];
     }
-
     if let Some(Action::Interrupt) = action {
         return handle_ctrl_c(state);
     }
-
     if let Some(Action::CycleMode) = action {
         return cycle_mode(state);
     }
-
     if matches!(action, Some(Action::CursorDown))
         && let Some(session) = state.active_session()
         && session.menu.is_none()
@@ -175,34 +119,94 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
         state.footer.enter(count);
         return Vec::new();
     }
-
     if state
         .active_session()
         .is_some_and(|session| session.menu.is_some())
-        && let Some(effects) = handle_active_menu_key(state, key, action)
+        && let Some(effects) = menu::handle_active_menu_key(state, key, action)
     {
         return effects;
     }
-
     if matches!(action, Some(Action::Submit)) {
         return submit_composer(state);
     }
-
     if matches!(action, Some(Action::Cancel)) {
         return handle_escape(state);
     }
-
     if let Key::Char(character) = key {
         if let Some(session) = state.active_session_mut() {
             session.composer.insert_char(character);
         }
         return sync_inline_menu(state);
     }
-
     if let Some(session) = state.active_session_mut() {
         apply_editor_action(session, action);
     }
     sync_inline_menu(state)
+}
+
+fn handle_footer_key(state: &mut AppState, key: Key, count: usize) -> Option<Vec<Effect>> {
+    match key {
+        Key::Esc => {
+            state.footer.exit();
+            Some(Vec::new())
+        }
+        Key::Up => {
+            state.footer.move_up();
+            Some(Vec::new())
+        }
+        Key::Down => {
+            state.footer.move_down(count);
+            Some(Vec::new())
+        }
+        Key::Enter => {
+            let session = state.active_id.clone();
+            let selection = state.footer.selection;
+            let target = state.active_session().and_then(|session_state| {
+                match session_state.tasks.get(selection) {
+                    Some(task) => Some(Effect::LoadTaskOutput {
+                        session: session.clone(),
+                        task_id: task.task_id.clone(),
+                    }),
+                    None => session_state
+                        .children
+                        .get(selection.saturating_sub(session_state.tasks.len()))
+                        .map(|child| Effect::OpenChildSession {
+                            id: child.child_id.as_str().to_owned(),
+                        }),
+                }
+            });
+            if matches!(target, Some(Effect::OpenChildSession { .. })) {
+                state.footer.exit();
+            }
+            Some(target.into_iter().collect())
+        }
+        Key::Char('r') => {
+            let session = state.active_id.clone();
+            let selection = state.footer.selection;
+            let resume = state.active_session().and_then(|session_state| {
+                let child_index = selection.checked_sub(session_state.tasks.len())?;
+                let child = session_state.children.get(child_index)?;
+                (child.resumable
+                    && matches!(
+                        child.state,
+                        lh_core::api::session::TaskState::Interrupted
+                            | lh_core::api::session::TaskState::Failed
+                    ))
+                .then(|| Effect::ResumeChild {
+                    session: session.clone(),
+                    child_id: child.child_id.clone(),
+                })
+            });
+            if resume.is_some() {
+                state.footer.exit();
+            }
+            Some(resume.into_iter().collect())
+        }
+        _ => {
+            state.footer.exit();
+            None
+        }
+    }
 }
 
 fn handle_ctrl_c(state: &mut AppState) -> Vec<Effect> {
@@ -299,159 +303,6 @@ fn handle_escape(state: &mut AppState) -> Vec<Effect> {
     Vec::new()
 }
 
-fn handle_active_menu_key(
-    state: &mut AppState,
-    key: Key,
-    action: Option<Action>,
-) -> Option<Vec<Effect>> {
-    let menu_has_items = state
-        .active_session()
-        .and_then(|s| s.menu.as_ref())
-        .is_some_and(|menu| !menu.selection.is_empty());
-    match (key, action) {
-        (Key::Esc, _) | (_, Some(Action::Cancel)) => {
-            if let Some(session) = state.active_session_mut() {
-                session.menu = None;
-            }
-            Some(Vec::new())
-        }
-        (Key::Up, _) if menu_has_items => {
-            if let Some(menu) = state.active_session_mut().and_then(|s| s.menu.as_mut()) {
-                menu.move_up();
-            }
-            Some(Vec::new())
-        }
-        (Key::Down, _) if menu_has_items => {
-            if let Some(menu) = state.active_session_mut().and_then(|s| s.menu.as_mut()) {
-                menu.move_down();
-            }
-            Some(Vec::new())
-        }
-        (Key::Tab, _) | (_, Some(Action::Complete)) if menu_has_items => {
-            Some(accept_menu_item(state, false))
-        }
-        (Key::Enter, _) | (_, Some(Action::Submit)) if menu_has_items => {
-            Some(accept_menu_item(state, true))
-        }
-        _ => None,
-    }
-}
-
-pub(super) fn accept_menu_item(state: &mut AppState, execute_if_command: bool) -> Vec<Effect> {
-    let Some(session) = state.active_session_mut() else {
-        return Vec::new();
-    };
-    let Some(menu) = session.menu.take() else {
-        return Vec::new();
-    };
-    let Some(selected) = menu.selection.selected_item().map(str::to_owned) else {
-        return Vec::new();
-    };
-    match menu.kind {
-        MenuKind::Commands => {
-            let cmd_name = selected
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .trim_start_matches('/')
-                .to_owned();
-            let wants_args =
-                commands::find(&cmd_name).is_some_and(|cmd| cmd.args == commands::ArgShape::Text);
-            if execute_if_command && !wants_args {
-                session.composer.clear();
-                return execute_command(state, &cmd_name, "");
-            }
-            session.composer.replace_line_range(
-                menu.line_index,
-                menu.start_char,
-                menu.end_char,
-                &format!("/{cmd_name} "),
-            );
-            Vec::new()
-        }
-        MenuKind::Files => {
-            session.composer.replace_line_range(
-                menu.line_index,
-                menu.start_char,
-                menu.end_char,
-                &format!("@{selected} "),
-            );
-            Vec::new()
-        }
-    }
-}
-
-pub(super) fn sync_inline_menu(state: &mut AppState) -> Vec<Effect> {
-    let session_id = state.active_id.clone();
-    let Some(trigger) = state
-        .active_session()
-        .and_then(|session| detect_trigger(&session.composer))
-    else {
-        if let Some(session) = state.active_session_mut() {
-            session.menu = None;
-        }
-        return Vec::new();
-    };
-    match trigger.kind {
-        MenuKind::Commands => {
-            let has_commands_menu = state.active_session().is_some_and(|session| {
-                session
-                    .menu
-                    .as_ref()
-                    .is_some_and(|menu| menu.kind == MenuKind::Commands)
-            });
-            if has_commands_menu {
-                if let Some(menu) = state
-                    .active_session_mut()
-                    .and_then(|session| session.menu.as_mut())
-                {
-                    menu.update_trigger(&trigger);
-                }
-            } else {
-                let items = crate::skills::completion_items(&state.skills);
-                if let Some(session) = state.active_session_mut() {
-                    session.menu = Some(Menu::commands(items, &trigger));
-                }
-                return vec![Effect::RefreshSkills];
-            }
-            Vec::new()
-        }
-        MenuKind::Files => {
-            let prefix = trigger.query.clone();
-            let same_menu = state.active_session().is_some_and(|session| {
-                session.menu.as_ref().is_some_and(|menu| {
-                    menu.kind == MenuKind::Files
-                        && menu.query == prefix
-                        && menu
-                            .pending_file_request
-                            .is_none_or(|id| id == state.file_completion_request_id)
-                })
-            });
-            if same_menu {
-                if let Some(menu) = state
-                    .active_session_mut()
-                    .and_then(|session| session.menu.as_mut())
-                {
-                    menu.update_trigger(&trigger);
-                }
-                return Vec::new();
-            }
-            state.file_completion_request_id = state.file_completion_request_id.wrapping_add(1);
-            let request_id = state.file_completion_request_id;
-            if let Some(session) = state.active_session_mut() {
-                let mut menu = Menu::files(Vec::new(), &trigger);
-                menu.pending_file_request = Some(request_id);
-                session.menu = Some(menu);
-            }
-            vec![Effect::LoadFiles {
-                request_id,
-                session: session_id,
-                prefix,
-            }]
-        }
-    }
-}
-
 fn apply_editor_action(session: &mut SessionState, action: Option<Action>) {
     let Some(action) = action else {
         return;
@@ -522,15 +373,11 @@ pub fn submit_composer(state: &mut AppState) -> Vec<Effect> {
         return Vec::new();
     }
     let text = session.composer.submit();
-    queue_user_prompt(state, text.clone(), &text)
+    let session_id = state.active_id.clone();
+    queue_user_prompt_for_session(state, &session_id, text.clone(), &text)
 }
 
-fn queue_user_prompt(state: &mut AppState, text: String, title_text: &str) -> Vec<Effect> {
-    let session = state.active_id.clone();
-    queue_user_prompt_for_session(state, &session, text, title_text)
-}
-
-pub(super) fn queue_user_prompt_for_session(
+pub(crate) fn queue_user_prompt_for_session(
     state: &mut AppState,
     session: &str,
     text: String,
@@ -551,7 +398,7 @@ pub(super) fn queue_user_prompt_for_session(
     }]
 }
 
-pub(super) fn make_session_title(text: &str) -> String {
+pub(crate) fn make_session_title(text: &str) -> String {
     let display = crate::skills::display_text(text);
     let first_line = display.lines().next().unwrap_or("").trim();
     if first_line.chars().count() <= 32 {

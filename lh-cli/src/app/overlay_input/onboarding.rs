@@ -1,10 +1,10 @@
 use lh_core::api::config::WriteScope;
 
-use super::{
-    effect::Effect,
-    state::{AppState, Overlay},
-};
 use crate::{
+    app::{
+        effect::Effect,
+        state::{AppState, Overlay},
+    },
     keymap::Action,
     login::{LoginContinuation, LoginFlow, LoginOutcome},
     models::{
@@ -110,52 +110,7 @@ pub(super) fn handle_onboarding(
     }
 
     if flow.in_hub {
-        match key {
-            Key::Up => flow.move_content_up(7),
-            Key::Down => flow.move_content_down(7),
-            Key::Tab => return cycle_onboarding_step(state, flow, true),
-            Key::BackTab => return cycle_onboarding_step(state, flow, false),
-            Key::Enter => {
-                let selected = flow.content_index.min(6);
-                if selected == 6 {
-                    if has_provider && has_model {
-                        state.drop_suspended_onboarding();
-                        return Vec::new();
-                    }
-                    let missing = if has_provider { 1 } else { 0 };
-                    flow.content_index = missing;
-                    flow.status_message = Some((
-                        rust_i18n::t!("onboarding.hub_start_locked").to_string(),
-                        true,
-                    ));
-                } else if let Some(step) = OnboardingStep::ALL.get(selected).copied() {
-                    if step == OnboardingStep::Extensions {
-                        state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                        state.push_overlay(Overlay::ExtensionSetup(Box::new(
-                            crate::extension_setup::ExtensionSetupFlow::new(
-                                crate::extension_setup::ExtensionSetupContinuation::ReturnToOnboarding,
-                            ),
-                        )));
-                        return Vec::new();
-                    }
-                    flow.open_step(step);
-                    flow.sync_content_index_for_step(&state.mode, &state.edit_mode);
-                    let effects = maybe_load_onboarding_step_models(state, &mut flow);
-                    state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                    return effects;
-                }
-            }
-            Key::Esc => {
-                if has_provider && has_model {
-                    state.drop_suspended_onboarding();
-                    return Vec::new();
-                }
-                flow.confirm_quit = true;
-            }
-            _ => {}
-        }
-        state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-        return Vec::new();
+        return handle_hub(state, flow, key, has_provider, has_model);
     }
 
     let numeric_effort_active = flow.current == OnboardingStep::Model
@@ -178,6 +133,84 @@ pub(super) fn handle_onboarding(
         return cycle_onboarding_step(state, flow, matches!(key, Key::Tab));
     }
 
+    match handle_step(state, flow, key, action) {
+        StepOutcome::Done(effects) => effects,
+        StepOutcome::Continue(mut flow) => {
+            if matches!(key, Key::Up | Key::Down) {
+                ensure_onboarding_selection_visible(state, &mut flow);
+            }
+            state.push_overlay(Overlay::Onboarding(Box::new(flow)));
+            Vec::new()
+        }
+    }
+}
+
+enum StepOutcome {
+    Done(Vec<Effect>),
+    Continue(OnboardingFlow),
+}
+
+fn handle_hub(
+    state: &mut AppState,
+    mut flow: OnboardingFlow,
+    key: Key,
+    has_provider: bool,
+    has_model: bool,
+) -> Vec<Effect> {
+    match key {
+        Key::Up => flow.move_content_up(7),
+        Key::Down => flow.move_content_down(7),
+        Key::Tab => return cycle_onboarding_step(state, flow, true),
+        Key::BackTab => return cycle_onboarding_step(state, flow, false),
+        Key::Enter => {
+            let selected = flow.content_index.min(6);
+            if selected == 6 {
+                if has_provider && has_model {
+                    state.drop_suspended_onboarding();
+                    return Vec::new();
+                }
+                let missing = if has_provider { 1 } else { 0 };
+                flow.content_index = missing;
+                flow.status_message = Some((
+                    rust_i18n::t!("onboarding.hub_start_locked").to_string(),
+                    true,
+                ));
+            } else if let Some(step) = OnboardingStep::ALL.get(selected).copied() {
+                if step == OnboardingStep::Extensions {
+                    state.push_overlay(Overlay::Onboarding(Box::new(flow)));
+                    state.push_overlay(Overlay::ExtensionSetup(Box::new(
+                        crate::extension_setup::ExtensionSetupFlow::new(
+                            crate::extension_setup::ExtensionSetupContinuation::ReturnToOnboarding,
+                        ),
+                    )));
+                    return Vec::new();
+                }
+                flow.open_step(step);
+                flow.sync_content_index_for_step(&state.mode, &state.edit_mode);
+                let effects = maybe_load_onboarding_step_models(state, &mut flow);
+                state.push_overlay(Overlay::Onboarding(Box::new(flow)));
+                return effects;
+            }
+        }
+        Key::Esc => {
+            if has_provider && has_model {
+                state.drop_suspended_onboarding();
+                return Vec::new();
+            }
+            flow.confirm_quit = true;
+        }
+        _ => {}
+    }
+    state.push_overlay(Overlay::Onboarding(Box::new(flow)));
+    Vec::new()
+}
+
+fn handle_step(
+    state: &mut AppState,
+    mut flow: OnboardingFlow,
+    key: Key,
+    action: Option<Action>,
+) -> StepOutcome {
     match flow.current {
         OnboardingStep::Provider => {
             let count = state.providers.len() + 1;
@@ -193,8 +226,7 @@ pub(super) fn handle_onboarding(
                         LoginContinuation::ReturnToOnboarding,
                     );
                     login.direct_from_onboarding = true;
-                    let moves = selected_idx.min(state.providers.len());
-                    for _ in 0..moves {
+                    for _ in 0..selected_idx.min(state.providers.len()) {
                         login.move_down();
                     }
                     let outcome = login.confirm();
@@ -204,12 +236,12 @@ pub(super) fn handle_onboarding(
                         method,
                     } = outcome
                     {
-                        return vec![Effect::BeginSubscription {
+                        return StepOutcome::Done(vec![Effect::BeginSubscription {
                             provider: provider_id,
                             method,
-                        }];
+                        }]);
                     }
-                    return Vec::new();
+                    return StepOutcome::Done(Vec::new());
                 }
                 _ => {}
             }
@@ -218,43 +250,35 @@ pub(super) fn handle_onboarding(
             if flow.model_picker.is_none() {
                 let effects = maybe_load_onboarding_step_models(state, &mut flow);
                 state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                return effects;
+                return StepOutcome::Done(effects);
             }
-            if let Some(picker) = &mut flow.model_picker {
-                match handle_model_effort_key(picker, key, action) {
-                    ModelEffortKeyOutcome::Commit(commit) => {
-                        if let ModelEffortCommit::Set {
-                            slot,
-                            model,
-                            effort,
-                            ..
-                        } = commit
-                        {
-                            let scope = picker.scope;
-                            let session = state.active_id.clone();
-                            flow.return_to_hub(
-                                6,
-                                Some(rust_i18n::t!("onboarding.hub_saved_model").to_string()),
-                            );
-                            state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                            return vec![
-                                Effect::SetModel {
-                                    session,
-                                    reference: model,
-                                    scope,
-                                },
-                                Effect::WriteSetting {
-                                    key: slot.effort_key().to_owned(),
-                                    value: format_effort(effort),
-                                    scope,
-                                },
-                            ];
-                        }
-                    }
-                    ModelEffortKeyOutcome::Close
-                    | ModelEffortKeyOutcome::SkipAutoMode
-                    | ModelEffortKeyOutcome::Consumed => {}
-                }
+            if let Some(picker) = &mut flow.model_picker
+                && let ModelEffortKeyOutcome::Commit(ModelEffortCommit::Set {
+                    slot,
+                    model,
+                    effort,
+                    ..
+                }) = handle_model_effort_key(picker, key, action)
+            {
+                let scope = picker.scope;
+                let session = state.active_id.clone();
+                flow.return_to_hub(
+                    6,
+                    Some(rust_i18n::t!("onboarding.hub_saved_model").to_string()),
+                );
+                state.push_overlay(Overlay::Onboarding(Box::new(flow)));
+                return StepOutcome::Done(vec![
+                    Effect::SetModel {
+                        session,
+                        reference: model,
+                        scope,
+                    },
+                    Effect::WriteSetting {
+                        key: slot.effort_key().to_owned(),
+                        value: format_effort(effort),
+                        scope,
+                    },
+                ]);
             }
         }
         OnboardingStep::Permissions => {
@@ -270,11 +294,11 @@ pub(super) fn handle_onboarding(
                         );
                         let scope = flow.scope;
                         state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                        return vec![Effect::WriteSetting {
+                        return StepOutcome::Done(vec![Effect::WriteSetting {
                             key: "approval.mode".to_owned(),
                             value: (*mode_id).to_owned(),
                             scope,
-                        }];
+                        }]);
                     }
                 }
                 _ => {}
@@ -293,11 +317,11 @@ pub(super) fn handle_onboarding(
                         );
                         let scope = flow.scope;
                         state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-                        return vec![Effect::WriteSetting {
+                        return StepOutcome::Done(vec![Effect::WriteSetting {
                             key: "edit.mode".to_owned(),
                             value: (*mode_id).to_owned(),
                             scope,
-                        }];
+                        }]);
                     }
                 }
                 _ => {}
@@ -317,12 +341,7 @@ pub(super) fn handle_onboarding(
             }
         }
     }
-
-    if matches!(key, Key::Up | Key::Down) {
-        ensure_onboarding_selection_visible(state, &mut flow);
-    }
-    state.push_overlay(Overlay::Onboarding(Box::new(flow)));
-    Vec::new()
+    StepOutcome::Continue(flow)
 }
 
 pub(crate) fn maybe_load_onboarding_step_models(

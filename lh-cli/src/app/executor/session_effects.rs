@@ -1,0 +1,274 @@
+use rust_i18n::t;
+use tokio::sync::mpsc;
+
+use super::open_child_session_effect;
+use crate::{
+    app::{
+        background,
+        effect::Effect,
+        event::RewoundTranscript,
+        overlay_input,
+        session_open::{open_loaded_session, spawn_open_read_only, spawn_session_open},
+        state::{AppState, EngineMessage, PendingSessionAction, SessionState, ToastKind},
+    },
+    engine::now_ms,
+    startup::Handles,
+};
+
+pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut Handles) {
+    match effect {
+        Effect::Submit { session, text } => submit(session, text, state, handles).await,
+        Effect::Interrupt { session } => {
+            if let Some(bridge) = handles.bridges.get(&session) {
+                bridge.interrupt();
+            }
+            overlay_input::prune_closed_interactions(state);
+        }
+        Effect::OpenSession { id } => open_session(id, state, handles).await,
+        Effect::NewSession => new_session(state, handles),
+        Effect::ForkSession { session } => fork_session(session, state, handles).await,
+        Effect::Rewind {
+            session,
+            ordinal,
+            prefill,
+        } => rewind(session, ordinal, prefill, handles),
+        Effect::WritePlan { session, entries } => write_plan(session, entries, handles),
+        Effect::SideRequest {
+            session,
+            question,
+            cancel,
+        } => side_request(session, question, cancel, handles),
+        Effect::OpenChildSession { id } => open_child_session_effect(state, handles, id),
+        Effect::ResumeChild { session, child_id } => resume_child(session, child_id, state, handles),
+        _ => {}
+    }
+}
+
+async fn submit(session: String, text: String, state: &mut AppState, handles: &mut Handles) {
+    if !handles.bridges.contains_key(&session) {
+        if let Err(error) = spawn_session_open(
+            &session,
+            PendingSessionAction::Submit { text: text.clone() },
+            handles,
+        ) {
+            let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
+                session,
+                text,
+                error,
+            });
+        }
+        return;
+    }
+    if let Some(bridge) = handles.bridges.get(&session) {
+        if let Some(session_state) = state.sessions.get_mut(&session) {
+            session_state.turn_started_ms = Some(now_ms().0);
+        }
+        if let Err(error) = bridge.submit(&text).await {
+            let _ = handles.engine_tx.send(EngineMessage::SubmitFailed {
+                session,
+                text,
+                error,
+            });
+        }
+    }
+}
+
+async fn open_session(id: String, state: &mut AppState, handles: &mut Handles) {
+    let root = state.root_session_id().to_owned();
+    if root != id {
+        if state.switching_busy() {
+            state.set_toast(t!("app.session_switch_busy"), ToastKind::Warning);
+            return;
+        }
+        if let Some(bridge) = handles.bridges.remove(&root) {
+            tokio::spawn(async move {
+                bridge.close().await;
+            });
+        }
+        state.collapse_view_chain(&id);
+    }
+    if !handles.bridges.contains_key(&id) {
+        if let Err(error) = spawn_session_open(&id, PendingSessionAction::OpenHistory, handles) {
+            spawn_open_read_only(handles, id, Some(error), false, 0);
+        }
+        return;
+    }
+    open_loaded_session(id, state, handles).await;
+}
+
+fn new_session(state: &mut AppState, handles: &mut Handles) {
+    if state.switching_busy() {
+        state.set_toast(t!("app.session_switch_busy"), ToastKind::Warning);
+        return;
+    }
+    let root = state.root_session_id().to_owned();
+    if let Some(bridge) = handles.bridges.remove(&root) {
+        tokio::spawn(async move {
+            bridge.close().await;
+        });
+    }
+    state.collapse_view_chain("");
+    let id = format!("s-{}", now_ms().0);
+    let model = handles
+        .default_model
+        .clone()
+        .unwrap_or_else(|| t!("app.no_model").to_string());
+    state
+        .sessions
+        .insert(id.clone(), SessionState::new(&id, &model));
+    state.active_id = id;
+    state.clear_overlays();
+}
+
+async fn fork_session(session: String, state: &mut AppState, handles: &mut Handles) {
+    let workspace_root = handles.workspace_root().to_path_buf();
+    let copied = lh_core::api::storage::SessionId::new(session).map_err(|error| error.to_string());
+    let result = match copied {
+        Ok(id) => lh_core::bootstrap::fork_session(&workspace_root, &id, now_ms())
+            .await
+            .map_err(|error| error.to_string()),
+        Err(error) => Err(error),
+    };
+    match result {
+        Ok(id) => {
+            let id = id.as_str().to_owned();
+            state.set_toast(
+                t!("app.session_copied", id = id.as_str()),
+                ToastKind::Success,
+            );
+            open_session(id, state, handles).await;
+        }
+        Err(error) => state.set_toast(error, ToastKind::Error),
+    }
+}
+
+fn rewind(
+    session: String,
+    ordinal: Option<lh_core::api::session::EntryOrdinal>,
+    prefill: Option<String>,
+    handles: &Handles,
+) {
+    let runner = handles
+        .bridges
+        .get(&session)
+        .map(|bridge| std::sync::Arc::clone(bridge.runner()));
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        let result = match runner {
+            Some(runner) => match runner.set_active_leaf(ordinal, now_ms()).await {
+                Ok(()) => {
+                    let (branch, plan) = tokio::join!(
+                        background::load_active_branch(&runner),
+                        runner.plan(),
+                    );
+                    Ok(RewoundTranscript {
+                        blocks: branch.blocks,
+                        rewound_to_start: branch.rewound_to_start,
+                        plan: plan.unwrap_or_default(),
+                    })
+                }
+                Err(error) => Err(error.to_string()),
+            },
+            None => Err(t!("app.no_active_session").to_string()),
+        };
+        let _ = tx.send(EngineMessage::Rewound {
+            session,
+            prefill,
+            result,
+        });
+    });
+}
+
+fn write_plan(
+    session: String,
+    entries: Vec<lh_core::api::session::PlanEntry>,
+    handles: &Handles,
+) {
+    let runner = handles
+        .bridges
+        .get(&session)
+        .map(|bridge| std::sync::Arc::clone(bridge.runner()));
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        let result = match runner {
+            Some(runner) => runner
+                .set_plan(entries, now_ms())
+                .await
+                .map_err(|error| error.to_string()),
+            None => Err(t!("app.no_active_session").to_string()),
+        };
+        let _ = tx.send(EngineMessage::PlanWritten(result));
+    });
+}
+
+fn side_request(
+    session: String,
+    question: String,
+    cancel: tokio_util::sync::CancellationToken,
+    handles: &mut Handles,
+) {
+    if !handles.bridges.contains_key(&session) {
+        if let Err(error) = spawn_session_open(
+            &session,
+            PendingSessionAction::SideRequest { question, cancel },
+            handles,
+        ) {
+            let _ = handles.engine_tx.send(EngineMessage::BtwFinished {
+                session,
+                result: Err(error),
+            });
+        }
+        return;
+    }
+    let Some(bridge) = handles.bridges.get(&session) else {
+        return;
+    };
+    let runner = std::sync::Arc::clone(bridge.runner());
+    let engine_tx = handles.engine_tx.clone();
+    let (delta_tx, mut delta_rx) =
+        mpsc::unbounded_channel::<lh_core::api::models::ModelStreamEvent>();
+    let forward_session = session.clone();
+    let forward_tx = engine_tx.clone();
+    tokio::spawn(async move {
+        while let Some(event) = delta_rx.recv().await {
+            if let lh_core::api::models::ModelStreamEvent::TextDelta(text) = event {
+                let _ = forward_tx.send(EngineMessage::BtwDelta {
+                    session: forward_session.clone(),
+                    text,
+                });
+            }
+        }
+    });
+    tokio::spawn(async move {
+        let mut clock = now_ms;
+        let result = runner
+            .side_request(&question, delta_tx, cancel, &mut clock)
+            .await
+            .map_err(|error| error.to_string());
+        let _ = engine_tx.send(EngineMessage::BtwFinished { session, result });
+    });
+}
+
+fn resume_child(
+    session: String,
+    child_id: lh_core::api::storage::SessionId,
+    state: &mut AppState,
+    handles: &Handles,
+) {
+    let Some(bridge) = handles.bridges.get(&session) else {
+        state.set_toast(t!("app.no_active_session"), ToastKind::Warning);
+        return;
+    };
+    let runner = std::sync::Arc::clone(bridge.runner());
+    let tx = handles.engine_tx.clone();
+    tokio::spawn(async move {
+        if let Err(error) = runner.resume_child(&child_id, None, true, now_ms()).await {
+            let _ = tx.send(EngineMessage::Session {
+                session,
+                event: lh_core::api::session::SessionEvent::SystemNotice {
+                    message: error.to_string(),
+                },
+            });
+        }
+    });
+}
