@@ -82,7 +82,7 @@ impl ExecFixture {
     fn configure_key(&self, key: &str, value: &str) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            lh_core::ensure_state_tree(&self.root).unwrap();
+            lh_core::api::project_state::ensure_state_tree(&self.root).unwrap();
             let project = lh_core::bootstrap::open_project_database(&self.root);
             let user = lh_core::bootstrap::open_user_database(&self.home);
             let mut writer =
@@ -93,8 +93,8 @@ impl ExecFixture {
                 .set(
                     key,
                     value,
-                    lh_core::WriteScope::Project,
-                    lh_core::TimestampMs(1),
+                    lh_core::api::config::WriteScope::Project,
+                    lh_core::api::storage::TimestampMs(1),
                 )
                 .await
                 .unwrap();
@@ -187,7 +187,7 @@ fn exec_rejects_invalid_prompt_combinations_and_missing_credentials_before_turn(
     assert_eq!(missing_session.status.code(), Some(2));
     assert!(!lh_core::bootstrap::session_exists(
         &fixture.root,
-        &lh_core::SessionId::new("does-not-exist").unwrap()
+        &lh_core::api::storage::SessionId::new("does-not-exist").unwrap()
     ));
 }
 
@@ -427,22 +427,22 @@ fn exec_omits_ask_resumes_parent_and_rejects_child() {
     let child_id = "child-only-1";
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let dir = lh_core::sessions_directory(&fixture.root);
+        let dir = lh_core::api::project_state::sessions_directory(&fixture.root);
         drop(
             lh_core::bootstrap::open_session(
                 &dir,
-                &lh_core::SessionId::new(child_id).unwrap(),
-                lh_core::TimestampMs(1),
+                &lh_core::api::storage::SessionId::new(child_id).unwrap(),
+                lh_core::api::storage::TimestampMs(1),
             )
             .await
             .unwrap(),
         );
-        let parent_col = lh_core::SessionId::new(session_id).unwrap();
+        let parent_col = lh_core::api::storage::SessionId::new(session_id).unwrap();
         let child_db_path = dir.join(format!("{child_id}.db"));
         assert!(child_db_path.exists());
         let ro = lh_core::bootstrap::open_read_only_existing_session(
             &fixture.root,
-            &lh_core::SessionId::new(child_id).unwrap(),
+            &lh_core::api::storage::SessionId::new(child_id).unwrap(),
         )
         .await
         .unwrap()

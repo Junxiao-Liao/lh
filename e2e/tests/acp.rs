@@ -388,15 +388,15 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
             .any(|u| u["params"]["update"]["sessionUpdate"] == "agent_message_chunk")
     );
     let child_id = "acp-child-1";
-    let dir = lh_core::sessions_directory(&fixture.root);
+    let dir = lh_core::api::project_state::sessions_directory(&fixture.root);
     let dir_clone = dir.clone();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let db = lh_core::bootstrap::open_session(
                 &dir_clone,
-                &lh_core::SessionId::new(child_id).unwrap(),
-                lh_core::TimestampMs(1),
+                &lh_core::api::storage::SessionId::new(child_id).unwrap(),
+                lh_core::api::storage::TimestampMs(1),
             )
             .await
             .unwrap();
@@ -1427,18 +1427,18 @@ async fn acp_v2_advertises_cached_catalog_models() {
         catalog
             .write(
                 "mock",
-                &[lh_core::ModelEntry {
+                &[lh_core::api::models::ModelEntry {
                     id: "cached-deep".to_owned(),
                     display_name: Some("Cached Deep".to_owned()),
                     context_window: Some(128000),
                     output_limit: Some(8192),
                     thinking_levels: vec!["low".to_owned(), "high".to_owned()],
-                    thinking_style: Some(lh_core::ThinkingStyle::Effort),
+                    thinking_style: Some(lh_core::api::models::ThinkingStyle::Effort),
                     input_image: Some(false),
                     format: None,
                 }],
                 "mock-cache",
-                lh_core::TimestampMs(1),
+                lh_core::api::storage::TimestampMs(1),
             )
             .await
             .unwrap();

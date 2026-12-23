@@ -1,11 +1,10 @@
 use rust_i18n::t;
 use std::collections::{BTreeSet, HashMap};
 
-use lh_core::{
-    EntryKind, EntryOrdinal, ExecutionOutcome, MessageEntry, ReasoningBlock, TaskState,
-    Termination, ToolCall, ToolResult, payload_partial_assistant, payload_subtask_report,
-    render_subtask_report,
-};
+use lh_core::api::agents::{payload_subtask_report, render_subtask_report};
+use lh_core::api::models::{ReasoningBlock, ToolCall};
+use lh_core::api::session::{EntryKind, EntryOrdinal, MessageEntry, TaskState, payload_partial_assistant};
+use lh_core::api::tools::{ExecutionOutcome, Termination, ToolResult};
 use serde::Deserialize;
 
 use super::types::{FlatTreeRow, RewindAction, TreeFilterMode, TreeNode, TreeRowKind};

@@ -136,7 +136,7 @@ impl CoreFixture {
     }
 
     async fn configure_model_async(&self, model: &str) {
-        lh_core::ensure_state_tree(&self.root).unwrap();
+        lh_core::api::project_state::ensure_state_tree(&self.root).unwrap();
         let project = lh_core::bootstrap::open_project_database(&self.root);
         let user = lh_core::bootstrap::open_user_database(&self.home);
         let mut writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
@@ -146,8 +146,8 @@ impl CoreFixture {
             .set(
                 "model",
                 model,
-                lh_core::WriteScope::Project,
-                lh_core::TimestampMs(1),
+                lh_core::api::config::WriteScope::Project,
+                lh_core::api::storage::TimestampMs(1),
             )
             .await
             .unwrap();
@@ -155,8 +155,8 @@ impl CoreFixture {
             .set(
                 "subagents.default_model",
                 model,
-                lh_core::WriteScope::Project,
-                lh_core::TimestampMs(2),
+                lh_core::api::config::WriteScope::Project,
+                lh_core::api::storage::TimestampMs(2),
             )
             .await
             .unwrap();
@@ -164,15 +164,15 @@ impl CoreFixture {
             .set(
                 "dynamic_workflows.default_model",
                 model,
-                lh_core::WriteScope::Project,
-                lh_core::TimestampMs(3),
+                lh_core::api::config::WriteScope::Project,
+                lh_core::api::storage::TimestampMs(3),
             )
             .await
             .unwrap();
     }
 
     async fn configure_key_async(&self, key: &str, value: &str) {
-        lh_core::ensure_state_tree(&self.root).unwrap();
+        lh_core::api::project_state::ensure_state_tree(&self.root).unwrap();
         let project = lh_core::bootstrap::open_project_database(&self.root);
         let user = lh_core::bootstrap::open_user_database(&self.home);
         let mut writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
@@ -182,8 +182,8 @@ impl CoreFixture {
             .set(
                 key,
                 value,
-                lh_core::WriteScope::Project,
-                lh_core::TimestampMs(10),
+                lh_core::api::config::WriteScope::Project,
+                lh_core::api::storage::TimestampMs(10),
             )
             .await
             .unwrap();
@@ -532,7 +532,7 @@ async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
     );
     fixture.install_mock_provider_with_tool(&server.base_url(), "");
     fixture.configure_model_async("mock/m1").await;
-    lh_core::ensure_state_tree(&fixture.root).unwrap();
+    lh_core::api::project_state::ensure_state_tree(&fixture.root).unwrap();
     let project = lh_core::bootstrap::open_project_database(&fixture.root);
     let user = lh_core::bootstrap::open_user_database(&fixture.home);
     let mut writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
@@ -542,8 +542,8 @@ async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
         .set(
             "approval.mode",
             "yolo",
-            lh_core::WriteScope::Project,
-            lh_core::TimestampMs(4),
+            lh_core::api::config::WriteScope::Project,
+            lh_core::api::storage::TimestampMs(4),
         )
         .await
         .unwrap();
@@ -602,7 +602,7 @@ async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
     );
 
     let session_db_path =
-        lh_core::sessions_directory(&fixture.root).join(format!("{session_id}.db"));
+        lh_core::api::project_state::sessions_directory(&fixture.root).join(format!("{session_id}.db"));
     if !cfg!(windows) {
         assert_interrupted_runs(kind, &fixture, &session_db_path).await;
     }
@@ -629,7 +629,7 @@ async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
         "followup response: {followup_resp}"
     );
     wait_for_background_completion(
-        &lh_core::sessions_directory(&fixture.root)
+        &lh_core::api::project_state::sessions_directory(&fixture.root)
             .join(&session_id)
             .join("debug.jsonl"),
     )
@@ -725,7 +725,7 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
     seed.kill().await.unwrap();
     let _ = seed.wait().await;
 
-    let session_db_path = fs::read_dir(lh_core::sessions_directory(&fixture.root))
+    let session_db_path = fs::read_dir(lh_core::api::project_state::sessions_directory(&fixture.root))
         .unwrap()
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .find(|path| path.extension().is_some_and(|extension| extension == "db"))
@@ -749,10 +749,10 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
         .put(
             "mock",
             "api-key",
-            &lh_core::Credential::ApiKey {
-                api_key: lh_core::Secret::new("fixture-key"),
+            &lh_core::api::models::Credential::ApiKey {
+                api_key: lh_core::api::models::Secret::new("fixture-key"),
             },
-            lh_core::TimestampMs(1),
+            lh_core::api::storage::TimestampMs(1),
         )
         .await
         .unwrap();
@@ -1266,7 +1266,7 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
         vec!["fixture-key".to_owned()]
     );
 
-    let discovered = lh_core::discover_dynamic_workflows(&fixture.home, &fixture.root);
+    let discovered = lh_core::api::dynamic_workflows::discover_dynamic_workflows(&fixture.home, &fixture.root);
     for (name, directory) in [
         (
             "user_flow",
@@ -1578,7 +1578,7 @@ register_tool(
     assert!(!log_lines.is_empty());
 
     let session_db_path =
-        lh_core::sessions_directory(&fixture.root).join(format!("{session_id}.db"));
+        lh_core::api::project_state::sessions_directory(&fixture.root).join(format!("{session_id}.db"));
     let audit_rows = tokio::runtime::Runtime::new().unwrap().block_on(async {
         let raw = turso::Builder::new_local(session_db_path.to_str().unwrap())
             .build()
@@ -2403,8 +2403,8 @@ fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
             .set(
                 "protocol",
                 "responses",
-                lh_core::WriteScope::Global,
-                lh_core::TimestampMs(2),
+                lh_core::api::config::WriteScope::Global,
+                lh_core::api::storage::TimestampMs(2),
             )
             .await
             .unwrap();
@@ -2431,10 +2431,10 @@ fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
         let store = lh_core::bootstrap::open_model_protocol_store(&project, &user);
         store
             .set(
-                lh_core::WriteScope::Global,
+                lh_core::api::config::WriteScope::Global,
                 "mock/m1",
-                lh_core::WireProtocol::ChatCompletions,
-                lh_core::TimestampMs(3),
+                lh_core::api::models::WireProtocol::ChatCompletions,
+                lh_core::api::storage::TimestampMs(3),
             )
             .await
             .unwrap();
@@ -2461,10 +2461,10 @@ fn exec_persisted_wire_protocol_config_and_per_model_override_dispatch() {
         let store = lh_core::bootstrap::open_model_protocol_store(&project, &user);
         store
             .set(
-                lh_core::WriteScope::Project,
+                lh_core::api::config::WriteScope::Project,
                 "mock/m1",
-                lh_core::WireProtocol::Responses,
-                lh_core::TimestampMs(4),
+                lh_core::api::models::WireProtocol::Responses,
+                lh_core::api::storage::TimestampMs(4),
             )
             .await
             .unwrap();

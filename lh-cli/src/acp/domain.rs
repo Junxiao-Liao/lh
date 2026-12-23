@@ -1,4 +1,4 @@
-use lh_core::TaskState;
+use lh_core::api::session::TaskState;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolKindIr {

@@ -19,7 +19,7 @@ pub(super) fn populate_transcript(
     transcript: &mut Transcript,
     blocks: Vec<Block>,
     rewound_to_start: bool,
-    plan: Vec<lh_core::PlanEntry>,
+    plan: Vec<lh_core::api::session::PlanEntry>,
 ) {
     *transcript = Transcript::new(crate::transcript::DEFAULT_BLOCK_LIMIT);
     if blocks.is_empty() && rewound_to_start {
@@ -282,7 +282,7 @@ pub fn spawn_export_transcript(state: &AppState, handles: &Handles, session: Str
 async fn export_transcript_inner(
     workspace_root: PathBuf,
     session: String,
-    runner: Option<std::sync::Arc<lh_core::SessionRunner>>,
+    runner: Option<std::sync::Arc<lh_core::api::session::SessionRunner>>,
     model_hint: Option<String>,
 ) -> Result<PathBuf, String> {
     let (blocks, model) = match runner {
@@ -322,8 +322,8 @@ pub async fn open_read_only_inner(
     default_model: Option<&str>,
     id: &str,
 ) -> Result<(background::LoadedBranch, String), String> {
-    let session_id = lh_core::SessionId::new(id).map_err(|error| error.to_string())?;
-    let sessions_dir = lh_core::sessions_directory(workspace_root);
+    let session_id = lh_core::api::storage::SessionId::new(id).map_err(|error| error.to_string())?;
+    let sessions_dir = lh_core::api::project_state::sessions_directory(workspace_root);
     let view = lh_core::bootstrap::open_read_only_session(&sessions_dir, &session_id)
         .await
         .map_err(|error| error.to_string())?;

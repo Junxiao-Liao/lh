@@ -145,7 +145,7 @@ fn draw_select(
     area: Rect,
     flow: &DynamicWorkflowFlow,
     selection: &crate::selection::Selection,
-    files: &[lh_core::DynamicWorkflowFile],
+    files: &[lh_core::api::dynamic_workflows::DynamicWorkflowFile],
     filter_editor: &crate::composer::Editor,
     theme: &Theme,
     hit_map: &mut HitMap,
@@ -319,7 +319,7 @@ fn draw_select(
 }
 
 fn dynamic_workflow_line(
-    file: &lh_core::DynamicWorkflowFile,
+    file: &lh_core::api::dynamic_workflows::DynamicWorkflowFile,
     focused: bool,
     width: usize,
     theme: &Theme,
@@ -330,9 +330,9 @@ fn dynamic_workflow_line(
         glyphs::EMPTY_GUTTER
     };
     let (origin, origin_color) = match file.origin {
-        lh_core::DynamicWorkflowOrigin::Project => (tr(strings::ORIGIN_PROJECT), theme.accent),
-        lh_core::DynamicWorkflowOrigin::User => (tr(strings::ORIGIN_USER), theme.text_muted),
-        lh_core::DynamicWorkflowOrigin::Model => (tr(strings::ORIGIN_BUILTIN), theme.success),
+        lh_core::api::dynamic_workflows::DynamicWorkflowOrigin::Project => (tr(strings::ORIGIN_PROJECT), theme.accent),
+        lh_core::api::dynamic_workflows::DynamicWorkflowOrigin::User => (tr(strings::ORIGIN_USER), theme.text_muted),
+        lh_core::api::dynamic_workflows::DynamicWorkflowOrigin::Model => (tr(strings::ORIGIN_BUILTIN), theme.success),
     };
     let origin_text = format!(" {origin} ");
     let name_budget = width

@@ -44,7 +44,7 @@ fn child_view_refresh(state: &mut AppState) -> Vec<Effect> {
         .is_some_and(|root| {
             root.children.iter().any(|child| {
                 child.child_id.as_str() == state.active_id
-                    && child.state == lh_core::TaskState::Running
+                    && child.state == lh_core::api::session::TaskState::Running
             })
         });
     if !running {

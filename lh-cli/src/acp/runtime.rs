@@ -8,13 +8,13 @@ use std::{
 };
 
 use agent_client_protocol::{Agent, ConnectTo, Error, ErrorCode, Result, Stdio};
-use lh_core::{
-    ApplyModelKey, ApprovalMode, ConfigurationKey, EditModeKey, EventSink, FailClosedTrust,
-    MessageEntry, ModelKey, ModelReference, ModelRequest, ModelResponse, ModelReviewer, PlanEntry,
-    ProtocolKey, Provider, ProviderError, QuestionError, ReviewerEffortKey, ReviewerModelKey,
-    SessionCapabilities, SessionId, SessionListing, SessionRunner, ThinkingKey, ToolRegistry,
-    TurnLoopError, bootstrap,
-};
+use lh_core::bootstrap;
+use lh_core::api::config::ConfigurationKey;
+use lh_core::api::extensions::FailClosedTrust;
+use lh_core::api::models::{ModelKey, ModelReference, ModelRequest, ModelResponse, ProtocolKey, Provider, ProviderError, ThinkingKey};
+use lh_core::api::session::{EventSink, MessageEntry, PlanEntry, SessionCapabilities, SessionListing, SessionRunner, TurnLoopError};
+use lh_core::api::storage::SessionId;
+use lh_core::api::tools::{ApplyModelKey, ApprovalMode, EditModeKey, ModelReviewer, QuestionError, ReviewerEffortKey, ReviewerModelKey, ToolRegistry};
 use tokio::sync::{Mutex, Notify, RwLock, mpsc};
 
 use crate::{engine::now_ms, ext::ensure_auto_installed, paths};
@@ -153,13 +153,13 @@ impl AcpHost {
             return Err(Error::invalid_params()
                 .data(rust_i18n::t!(strings::ERROR_CWD_ABSOLUTE).to_string()));
         }
-        let root = lh_core::resolve_workspace_root(cwd)
+        let root = lh_core::api::project_state::resolve_workspace_root(cwd)
             .map_err(|error| Error::invalid_params().data(error.to_string()))?;
         if !root.is_dir() {
             return Err(Error::invalid_params()
                 .data(rust_i18n::t!(strings::ERROR_WORKSPACE_MISSING).to_string()));
         }
-        lh_core::ensure_state_tree(&root)
+        lh_core::api::project_state::ensure_state_tree(&root)
             .map_err(|error| Error::internal_error().data(error.to_string()))?;
         {
             let guard = self.state.lock().await;
@@ -179,17 +179,17 @@ impl AcpHost {
                     return Err(Error::invalid_params()
                         .data(rust_i18n::t!(strings::ERROR_CWD_ABSOLUTE).to_string()));
                 }
-                lh_core::resolve_workspace_root(path)
+                lh_core::api::project_state::resolve_workspace_root(path)
                     .map_err(|error| Error::invalid_params().data(error.to_string()))?
             }
             None => {
                 let current = std::env::current_dir()
                     .map_err(|error| Error::internal_error().data(error.to_string()))?;
-                lh_core::resolve_workspace_root(&current)
+                lh_core::api::project_state::resolve_workspace_root(&current)
                     .map_err(|error| Error::invalid_params().data(error.to_string()))?
             }
         };
-        if !lh_core::sessions_directory(&dir).is_dir() {
+        if !lh_core::api::project_state::sessions_directory(&dir).is_dir() {
             return Ok(Vec::new());
         }
         Ok(bootstrap::list_sessions(&dir).await)
@@ -482,7 +482,7 @@ impl AcpHost {
 }
 
 impl AcpSession {
-    pub async fn skill_catalog(&self) -> lh_core::SkillCatalog {
+    pub async fn skill_catalog(&self) -> lh_core::api::skills::SkillCatalog {
         let root = self.workspace.root.clone();
         let cwd = self.cwd.clone();
         let home = self.workspace.home.clone();
@@ -538,7 +538,7 @@ impl AcpSession {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take()
             {
-                let _ = tx.send(Err(lh_core::AnswerError::new(
+                let _ = tx.send(Err(lh_core::api::tools::AnswerError::new(
                     rust_i18n::t!(strings::ERROR_CANCELLED).as_ref(),
                 )));
             }
@@ -1015,7 +1015,7 @@ struct ResolvedRuntimeProviders {
 
 fn resolve_runtime_providers(
     runtime: &bootstrap::WorkspaceRuntime,
-    configuration: &lh_core::Configuration,
+    configuration: &lh_core::api::config::Configuration,
     default_model: Option<&str>,
 ) -> ResolvedRuntimeProviders {
     let Some(reference) = default_model.and_then(ModelReference::parse) else {
@@ -1107,7 +1107,7 @@ fn build_session_control_parts(
             answerer,
             asker,
             tools: ToolRegistry::new(),
-            extensions: Some(lh_core::ExtensionRequest {
+            extensions: Some(lh_core::api::session::ExtensionRequest {
                 home: runtime.home().to_path_buf(),
                 explicit_paths: Vec::new(),
                 trust: Arc::new(FailClosedTrust),

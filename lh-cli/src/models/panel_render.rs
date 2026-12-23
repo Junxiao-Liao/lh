@@ -185,7 +185,7 @@ pub(crate) fn render_model_list_panel_at(
                         if !entry.thinking_levels.is_empty() {
                             parts.push(entry.thinking_levels.join("/"));
                         } else if entry.thinking_style.is_some()
-                            || !lh_core::infer_thinking(&format!("{provider}/{}", entry.id), None)
+                            || !lh_core::api::models::infer_thinking(&format!("{provider}/{}", entry.id), None)
                                 .0
                                 .is_empty()
                         {
@@ -400,7 +400,7 @@ fn render_inherit_row(
 fn render_model_row(
     picker: &ModelEffortPicker,
     provider: &str,
-    entry: &lh_core::ModelEntry,
+    entry: &lh_core::api::models::ModelEntry,
     is_selected: bool,
     width: usize,
     theme: &Theme,
@@ -409,7 +409,7 @@ fn render_model_row(
     let is_active = picker.active_model.as_deref() == Some(reference.as_str());
     let has_reasoning = !entry.thinking_levels.is_empty()
         || entry.thinking_style.is_some()
-        || !lh_core::infer_thinking(&reference, None).0.is_empty();
+        || !lh_core::api::models::infer_thinking(&reference, None).0.is_empty();
 
     let gutter = row_gutter(
         is_selected,

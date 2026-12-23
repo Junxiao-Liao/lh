@@ -10,7 +10,10 @@ use std::{
     time::Duration,
 };
 
-use lh_core::{Credential, Secret, TimestampMs, WriteScope, bootstrap};
+use lh_core::bootstrap;
+use lh_core::api::config::WriteScope;
+use lh_core::api::models::{Credential, Secret};
+use lh_core::api::storage::TimestampMs;
 
 pub struct StubServer {
     pub port: u16,

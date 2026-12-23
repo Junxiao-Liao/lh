@@ -1,4 +1,4 @@
-use lh_core::SessionListing;
+use lh_core::api::session::SessionListing;
 
 use crate::{composer::Editor, selection::Selection};
 

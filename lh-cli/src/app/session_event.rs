@@ -1,4 +1,4 @@
-use lh_core::{SessionEvent, ToolOutcome};
+use lh_core::api::session::{SessionEvent, ToolOutcome};
 use rust_i18n::t;
 
 use super::{
@@ -136,7 +136,7 @@ pub(super) fn apply_session_event(
         }
         SessionEvent::ChildStarted { child } | SessionEvent::ChildUpdated { child } => {
             let finished_viewing = child.child_id.as_str() == active_id
-                && child.state != lh_core::TaskState::Running
+                && child.state != lh_core::api::session::TaskState::Running
                 && viewing_child;
             upsert_child(&mut session_state.children, child);
             state.footer.clamp(footer_count(session_state));
@@ -240,7 +240,7 @@ pub(super) fn apply_session_event(
     effects
 }
 
-fn upsert_child(children: &mut Vec<lh_core::ChildSummary>, child: lh_core::ChildSummary) {
+fn upsert_child(children: &mut Vec<lh_core::api::session::ChildSummary>, child: lh_core::api::session::ChildSummary) {
     if let Some(existing) = children
         .iter_mut()
         .find(|existing| existing.child_id == child.child_id)
@@ -255,7 +255,7 @@ pub fn footer_count(session: &SessionState) -> usize {
     session.tasks.len() + session.children.len()
 }
 
-fn upsert_task(tasks: &mut Vec<lh_core::TaskSummary>, task: lh_core::TaskSummary) {
+fn upsert_task(tasks: &mut Vec<lh_core::api::session::TaskSummary>, task: lh_core::api::session::TaskSummary) {
     if let Some(existing) = tasks
         .iter_mut()
         .find(|existing| existing.task_id == task.task_id)

@@ -5,10 +5,9 @@ use std::sync::{
 
 use agent_client_protocol::{v1, v2};
 use base64::Engine;
-use lh_core::{
-    EntryPayload, EventSink, ExecutionOutcome, MessageEntry, PlanEntry, PlanEntryPriority,
-    PlanEntryStatus, SessionEvent, TaskState, ToolOutcome, decode_entry, render_subtask_report,
-};
+use lh_core::api::agents::render_subtask_report;
+use lh_core::api::session::{EntryPayload, EventSink, MessageEntry, PlanEntry, PlanEntryPriority, PlanEntryStatus, SessionEvent, TaskState, ToolOutcome, decode_entry};
+use lh_core::api::tools::ExecutionOutcome;
 use tokio::sync::mpsc;
 
 use super::{

@@ -86,8 +86,8 @@ pub fn render_scrollable_panels(
 
     lines.push(Line::default());
     let tone = match view.location {
-        lh_core::ExecutionLocation::Sandbox => PanelTone::Success,
-        lh_core::ExecutionLocation::Host => PanelTone::Warning,
+        lh_core::api::tools::ExecutionLocation::Sandbox => PanelTone::Success,
+        lh_core::api::tools::ExecutionLocation::Host => PanelTone::Warning,
     };
     let reason_lines = wrap_line(&view.reason_line, inner)
         .into_iter()

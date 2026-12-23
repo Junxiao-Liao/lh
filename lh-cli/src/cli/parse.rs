@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use lh_core::InstallScope;
+use lh_core::api::extensions::InstallScope;
 
 use crate::{
     exec::{ExecOptions, ExecOutputMode},
@@ -573,7 +573,7 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
 }
 
 fn parse_ext_enable(args: &[String]) -> Result<CliCommand, CliParseError> {
-    let mut scope = lh_core::WriteScope::Global;
+    let mut scope = lh_core::api::config::WriteScope::Global;
     let mut name: Option<String> = None;
     let mut sets = Vec::new();
     let mut index = 0;
@@ -582,11 +582,11 @@ fn parse_ext_enable(args: &[String]) -> Result<CliCommand, CliParseError> {
         match arg {
             "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtEnable)),
             "--project" | "-l" | "--local" => {
-                scope = lh_core::WriteScope::Project;
+                scope = lh_core::api::config::WriteScope::Project;
                 index += 1;
             }
             "--global" => {
-                scope = lh_core::WriteScope::Global;
+                scope = lh_core::api::config::WriteScope::Global;
                 index += 1;
             }
             "--set" => {
@@ -620,13 +620,13 @@ fn parse_ext_enable(args: &[String]) -> Result<CliCommand, CliParseError> {
 }
 
 fn parse_ext_disable(args: &[String]) -> Result<CliCommand, CliParseError> {
-    let mut scope = lh_core::WriteScope::Global;
+    let mut scope = lh_core::api::config::WriteScope::Global;
     let mut name: Option<String> = None;
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtDisable)),
-            "--project" | "-l" | "--local" => scope = lh_core::WriteScope::Project,
-            "--global" => scope = lh_core::WriteScope::Global,
+            "--project" | "-l" | "--local" => scope = lh_core::api::config::WriteScope::Project,
+            "--global" => scope = lh_core::api::config::WriteScope::Global,
             other if other.starts_with('-') => {
                 return Err(CliParseError::UnknownOption(other.to_owned()));
             }
@@ -647,7 +647,7 @@ fn parse_ext_disable(args: &[String]) -> Result<CliCommand, CliParseError> {
 }
 
 fn parse_ext_config(args: &[String]) -> Result<CliCommand, CliParseError> {
-    let mut scope = lh_core::WriteScope::Global;
+    let mut scope = lh_core::api::config::WriteScope::Global;
     let mut name: Option<String> = None;
     let mut sets = Vec::new();
     let mut unsets = Vec::new();
@@ -657,11 +657,11 @@ fn parse_ext_config(args: &[String]) -> Result<CliCommand, CliParseError> {
         match arg {
             "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtConfig)),
             "--project" | "-l" | "--local" => {
-                scope = lh_core::WriteScope::Project;
+                scope = lh_core::api::config::WriteScope::Project;
                 index += 1;
             }
             "--global" => {
-                scope = lh_core::WriteScope::Global;
+                scope = lh_core::api::config::WriteScope::Global;
                 index += 1;
             }
             "--set" => {
@@ -751,15 +751,15 @@ fn parse_ext_mcp(args: &[String]) -> Result<CliCommand, CliParseError> {
 
 fn parse_ext_mcp_named(
     args: &[String],
-    build: impl FnOnce(String, lh_core::WriteScope) -> crate::ext::McpSubcommand,
+    build: impl FnOnce(String, lh_core::api::config::WriteScope) -> crate::ext::McpSubcommand,
 ) -> Result<CliCommand, CliParseError> {
-    let mut scope = lh_core::WriteScope::Global;
+    let mut scope = lh_core::api::config::WriteScope::Global;
     let mut target: Option<String> = None;
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtMcp)),
-            "--project" | "-l" | "--local" => scope = lh_core::WriteScope::Project,
-            "--global" => scope = lh_core::WriteScope::Global,
+            "--project" | "-l" | "--local" => scope = lh_core::api::config::WriteScope::Project,
+            "--global" => scope = lh_core::api::config::WriteScope::Global,
             other if other.starts_with('-') => {
                 return Err(CliParseError::UnknownOption(other.to_owned()));
             }
@@ -781,8 +781,8 @@ fn parse_ext_mcp_named(
 
 fn parse_ext_mcp_add(args: &[String]) -> Result<CliCommand, CliParseError> {
     let mut name: Option<String> = None;
-    let mut scope = lh_core::WriteScope::Global;
-    let mut transport: Option<lh_core::McpTransportKind> = None;
+    let mut scope = lh_core::api::config::WriteScope::Global;
+    let mut transport: Option<lh_core::api::mcp::McpTransportKind> = None;
     let mut command: Option<String> = None;
     let mut cmd_args: Vec<String> = Vec::new();
     let mut env = std::collections::BTreeMap::new();
@@ -790,7 +790,7 @@ fn parse_ext_mcp_add(args: &[String]) -> Result<CliCommand, CliParseError> {
     let mut url: Option<String> = None;
     let mut headers = std::collections::BTreeMap::new();
     let mut enabled = true;
-    let mut idle_timeout_secs = lh_core::DEFAULT_IDLE_TIMEOUT_SECS;
+    let mut idle_timeout_secs = lh_core::api::mcp::DEFAULT_IDLE_TIMEOUT_SECS;
     let mut description: Option<String> = None;
     let mut index = 0;
     while index < args.len() {
@@ -798,11 +798,11 @@ fn parse_ext_mcp_add(args: &[String]) -> Result<CliCommand, CliParseError> {
         match arg {
             "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtMcp)),
             "--project" | "-l" | "--local" => {
-                scope = lh_core::WriteScope::Project;
+                scope = lh_core::api::config::WriteScope::Project;
                 index += 1;
             }
             "--global" => {
-                scope = lh_core::WriteScope::Global;
+                scope = lh_core::api::config::WriteScope::Global;
                 index += 1;
             }
             "--disabled" => {
@@ -811,7 +811,7 @@ fn parse_ext_mcp_add(args: &[String]) -> Result<CliCommand, CliParseError> {
             }
             "--transport" => {
                 let raw = take_option_value(args, index, "--transport")?;
-                transport = Some(lh_core::McpTransportKind::parse(&raw).ok_or_else(|| {
+                transport = Some(lh_core::api::mcp::McpTransportKind::parse(&raw).ok_or_else(|| {
                     CliParseError::UnexpectedArgument(raw.clone())
                 })?);
                 index += 2;

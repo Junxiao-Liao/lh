@@ -1,9 +1,7 @@
 use rust_i18n::t;
 
-use lh_core::{
-    GrantColumns, GrantId, GrantKind, ProjectGrantStore, SessionGrants, StoredGrantScope,
-    TrustRecord, TrustStore,
-};
+use lh_core::api::extensions::{TrustRecord, TrustStore};
+use lh_core::api::tools::{GrantColumns, GrantId, GrantKind, ProjectGrantStore, SessionGrants, StoredGrantScope};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GrantTarget {

@@ -1,4 +1,4 @@
-use lh_core::EntryOrdinal;
+use lh_core::api::session::EntryOrdinal;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeFilterMode {

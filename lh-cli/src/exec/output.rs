@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use lh_core::UsageTotals;
+use lh_core::api::session::UsageTotals;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

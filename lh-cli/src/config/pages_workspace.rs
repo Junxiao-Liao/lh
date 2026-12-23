@@ -72,11 +72,11 @@ fn classify_extension(ext: &ExtensionSummary) -> ExtensionSection {
     let has_search = ext
         .tools
         .iter()
-        .any(|tool| tool.role == lh_core::ToolRole::WebSearch);
+        .any(|tool| tool.role == lh_core::api::tools::ToolRole::WebSearch);
     let has_fetch = ext
         .tools
         .iter()
-        .any(|tool| tool.role == lh_core::ToolRole::WebFetch);
+        .any(|tool| tool.role == lh_core::api::tools::ToolRole::WebFetch);
     if has_search && has_fetch {
         ExtensionSection::AllInOne
     } else if has_search {
@@ -190,9 +190,9 @@ fn extension_summary_row(ext: &ExtensionSummary) -> ConfigItem {
 
 fn tool_role_suffix(tool: &super::extension_view::ExtensionToolInfo) -> String {
     match tool.role {
-        lh_core::ToolRole::WebSearch => " [web_search]".to_owned(),
-        lh_core::ToolRole::WebFetch => " [web_fetch]".to_owned(),
-        lh_core::ToolRole::General => String::new(),
+        lh_core::api::tools::ToolRole::WebSearch => " [web_search]".to_owned(),
+        lh_core::api::tools::ToolRole::WebFetch => " [web_fetch]".to_owned(),
+        lh_core::api::tools::ToolRole::General => String::new(),
     }
 }
 
@@ -319,7 +319,7 @@ fn is_declared_extension_key(snapshot: &ConfigSnapshot, full_key: &str) -> bool 
     snapshot.extensions.iter().any(|ext| {
         ext.config_keys
             .iter()
-            .any(|decl| lh_core::extension_config_key_name(&ext.name, &decl.name) == full_key)
+            .any(|decl| lh_core::api::extensions::extension_config_key_name(&ext.name, &decl.name) == full_key)
     })
 }
 

@@ -1,4 +1,4 @@
-use lh_core::ApprovalMode;
+use lh_core::api::tools::ApprovalMode;
 
 pub fn next(current: ApprovalMode, bundled: bool) -> ApprovalMode {
     match current {

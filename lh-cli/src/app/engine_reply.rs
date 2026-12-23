@@ -191,19 +191,19 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
                 session_state.active_slash_runs = session_state.active_slash_runs.saturating_sub(1);
             }
             match result.map(|outcome| *outcome) {
-                Ok(lh_core::SubtaskOutcome::Pending) => {
+                Ok(lh_core::api::session::SubtaskOutcome::Pending) => {
                     state.set_toast(t!("app.subtask_pending"), ToastKind::Info);
                 }
-                Ok(lh_core::SubtaskOutcome::Recorded(_)) => {
+                Ok(lh_core::api::session::SubtaskOutcome::Recorded(_)) => {
                     state.set_toast(t!("app.subtask_done"), ToastKind::Success);
                 }
-                Ok(lh_core::SubtaskOutcome::Detached(child)) => {
+                Ok(lh_core::api::session::SubtaskOutcome::Detached(child)) => {
                     state.set_toast(
                         t!("app.subtask_detached", child_id = child.child_id.as_str()),
                         ToastKind::Info,
                     );
                 }
-                Ok(lh_core::SubtaskOutcome::Refused(reason)) => {
+                Ok(lh_core::api::session::SubtaskOutcome::Refused(reason)) => {
                     state.set_toast(reason, ToastKind::Warning);
                 }
                 Err(error) => state.set_toast(error, ToastKind::Error),
@@ -848,16 +848,16 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
         }
         EngineMessage::CompactionRequested { result, .. } => {
             match result {
-                Ok(lh_core::CompactionOutcome::Pending) => {
+                Ok(lh_core::api::session::CompactionOutcome::Pending) => {
                     state.set_toast(t!("app.compaction_pending"), ToastKind::Info);
                 }
-                Ok(lh_core::CompactionOutcome::NothingToCompact) => {
+                Ok(lh_core::api::session::CompactionOutcome::NothingToCompact) => {
                     state.set_toast(t!("app.nothing_to_compact"), ToastKind::Info);
                 }
-                Ok(lh_core::CompactionOutcome::Failed { reason }) => {
+                Ok(lh_core::api::session::CompactionOutcome::Failed { reason }) => {
                     state.set_toast(reason, ToastKind::Error);
                 }
-                Ok(lh_core::CompactionOutcome::Compacted { .. }) => {}
+                Ok(lh_core::api::session::CompactionOutcome::Compacted { .. }) => {}
                 Err(error) => state.set_toast(error, ToastKind::Error),
             }
             Vec::new()
@@ -890,7 +890,7 @@ pub(super) fn handle_engine(state: &mut AppState, message: EngineMessage) -> Vec
     }
 }
 
-pub fn provider_choices(declarations: &[lh_core::ProviderDeclaration]) -> Vec<ProviderChoice> {
+pub fn provider_choices(declarations: &[lh_core::api::models::ProviderDeclaration]) -> Vec<ProviderChoice> {
     let mut choices: Vec<ProviderChoice> = declarations
         .iter()
         .map(|declaration| ProviderChoice {

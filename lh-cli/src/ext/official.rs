@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, fs, io::IsTerminal, path::Path};
 
 use fs4::fs_std::FileExt;
-use lh_core::InstallScope;
+use lh_core::api::extensions::InstallScope;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -52,7 +52,7 @@ struct OfficialExtensionRecord {
 }
 
 pub fn ensure_auto_installed(home: &Path) -> Result<OfficialSyncReport, String> {
-    let roots = lh_core::user_state_roots(home);
+    let roots = lh_core::api::project_state::user_state_roots(home);
     let sentinel = roots.official_extensions_state_file();
     let extensions_dir = roots.global_extensions_dir();
     let version = crate::update::current_version();
@@ -84,7 +84,7 @@ pub fn reconcile_official_extensions_with_progress(
     home: &Path,
     on_progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Result<OfficialSyncReport, String> {
-    let roots = lh_core::user_state_roots(home);
+    let roots = lh_core::api::project_state::user_state_roots(home);
     let global_dir = roots.global_dir();
     let sentinel = roots.official_extensions_state_file();
     let extensions_dir = roots.global_extensions_dir();
@@ -269,8 +269,8 @@ pub fn install_official(
     name: Option<&str>,
 ) -> Result<String, String> {
     let target_root = match scope {
-        InstallScope::User => lh_core::user_extensions_directory(home),
-        InstallScope::Project => lh_core::project_extensions_directory(workspace_root),
+        InstallScope::User => lh_core::api::project_state::user_extensions_directory(home),
+        InstallScope::Project => lh_core::api::project_state::project_extensions_directory(workspace_root),
     };
     fs::create_dir_all(&target_root).map_err(|error| error.to_string())?;
     let selected: Vec<&OfficialExtension> = match name {
@@ -328,7 +328,7 @@ pub fn install_official(
         lines.push(cli_ui::format_ok(&line, styled));
     }
     if scope == InstallScope::User {
-        let roots = lh_core::user_state_roots(home);
+        let roots = lh_core::api::project_state::user_state_roots(home);
         let global_dir = roots.global_dir();
         let sentinel = roots.official_extensions_state_file();
         let (mut state, _, _) = read_official_state(&sentinel);

@@ -1,4 +1,4 @@
-use lh_core::WriteScope;
+use lh_core::api::config::WriteScope;
 
 use crate::{
     config::GrantEntry,
@@ -51,7 +51,7 @@ pub enum Effect {
     },
     SetModelProtocol {
         model_ref: String,
-        protocol: lh_core::WireProtocol,
+        protocol: lh_core::api::models::WireProtocol,
         scope: WriteScope,
     },
     ClearModelProtocol {
@@ -73,12 +73,12 @@ pub enum Effect {
     },
     CreateCustomProvider(CustomProviderSpec),
     CreateStarterExtension {
-        spec: lh_core::StarterExtensionSpec,
-        scope: lh_core::InstallScope,
+        spec: lh_core::api::extensions::StarterExtensionSpec,
+        scope: lh_core::api::extensions::InstallScope,
     },
     InstallExtension {
         source: String,
-        scope: lh_core::InstallScope,
+        scope: lh_core::api::extensions::InstallScope,
     },
     ApplyExtensionConfig(crate::config::ExtensionConfigApply),
     RefreshProviders,
@@ -110,7 +110,7 @@ pub enum Effect {
     },
     Rewind {
         session: String,
-        ordinal: Option<lh_core::EntryOrdinal>,
+        ordinal: Option<lh_core::api::session::EntryOrdinal>,
         prefill: Option<String>,
     },
     LoadPlan {
@@ -118,7 +118,7 @@ pub enum Effect {
     },
     WritePlan {
         session: String,
-        entries: Vec<lh_core::PlanEntry>,
+        entries: Vec<lh_core::api::session::PlanEntry>,
     },
     SideRequest {
         session: String,
@@ -137,7 +137,7 @@ pub enum Effect {
     },
     LoadTaskOutput {
         session: String,
-        task_id: lh_core::TaskId,
+        task_id: lh_core::api::session::TaskId,
     },
     EnsureTurn {
         session: String,
@@ -175,19 +175,19 @@ pub enum Effect {
         session: String,
         name: String,
         path: std::path::PathBuf,
-        origin: lh_core::DynamicWorkflowOrigin,
+        origin: lh_core::api::dynamic_workflows::DynamicWorkflowOrigin,
         arguments: String,
     },
     RunDeepResearch {
         session: String,
-        launch: Box<lh_core::DeepResearchLaunch>,
+        launch: Box<lh_core::api::deep_research::DeepResearchLaunch>,
     },
     OpenChildSession {
         id: String,
     },
     ResumeChild {
         session: String,
-        child_id: lh_core::SessionId,
+        child_id: lh_core::api::storage::SessionId,
     },
     ReloadExtensions,
     Quit,

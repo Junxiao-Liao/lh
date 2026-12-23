@@ -1,4 +1,4 @@
-use lh_core::WriteScope;
+use lh_core::api::config::WriteScope;
 use rust_i18n::t;
 
 use super::{

@@ -7,11 +7,12 @@ use std::{
     },
 };
 
-use lh_core::{
-    ApplyModelKey, Credential, CredentialStore, FailClosedTrust, ModelKey, ModelReference,
-    ModelReviewer, Provider, ReviewerEffortKey, ReviewerModelKey, SessionCapabilities, SessionId,
-    SessionRunner, ThinkingKey, ToolRegistry, bootstrap, resolve_credential,
-};
+use lh_core::bootstrap;
+use lh_core::api::extensions::FailClosedTrust;
+use lh_core::api::models::{Credential, CredentialStore, ModelKey, ModelReference, Provider, ThinkingKey, resolve_credential};
+use lh_core::api::session::{SessionCapabilities, SessionRunner};
+use lh_core::api::storage::SessionId;
+use lh_core::api::tools::{ApplyModelKey, ModelReviewer, ReviewerEffortKey, ReviewerModelKey, ToolRegistry};
 use rust_i18n::t;
 
 use crate::{engine::now_ms, ext::ensure_auto_installed, paths, strings};
@@ -36,7 +37,7 @@ pub(super) struct PreparedExec {
 pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecFailure> {
     let prompt = resolve_prompt(options.prompt.clone()).await?;
     let start = std::env::current_dir().map_err(|error| ExecFailure::invalid(error.to_string()))?;
-    let workspace_root = lh_core::resolve_workspace_root(&start)
+    let workspace_root = lh_core::api::project_state::resolve_workspace_root(&start)
         .map_err(|error| ExecFailure::invalid(error.to_string()))?;
     if !workspace_root.is_dir() {
         return Err(ExecFailure::invalid(
@@ -47,7 +48,7 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
             .to_string(),
         ));
     }
-    lh_core::ensure_state_tree(&workspace_root)
+    lh_core::api::project_state::ensure_state_tree(&workspace_root)
         .map_err(|error| ExecFailure::invalid(error.to_string()))?;
 
     let home = paths::home();
@@ -162,16 +163,16 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
     let capabilities = SessionCapabilities {
         provider,
         reviewer,
-        answerer: Arc::clone(&answerer) as Arc<dyn lh_core::Answerer>,
-        asker: Arc::new(lh_core::UnavailableAsker),
+        answerer: Arc::clone(&answerer) as Arc<dyn lh_core::api::tools::Answerer>,
+        asker: Arc::new(lh_core::api::tools::UnavailableAsker),
         tools: ToolRegistry::new(),
-        extensions: Some(lh_core::ExtensionRequest {
+        extensions: Some(lh_core::api::session::ExtensionRequest {
             home,
             explicit_paths: options.explicit_extensions.clone(),
             trust: Arc::new(FailClosedTrust),
         }),
         current_dir: Some(start),
-        events: Arc::clone(&events) as Arc<dyn lh_core::EventSink>,
+        events: Arc::clone(&events) as Arc<dyn lh_core::api::session::EventSink>,
         model: model.clone(),
         thinking: ThinkingKey::resolve(&configuration).as_f64(),
         configuration: runtime.shared_configuration(),
@@ -276,7 +277,7 @@ async fn resolve_target_session(
 }
 
 async fn preflight_credential(
-    declaration: &lh_core::ProviderDeclaration,
+    declaration: &lh_core::api::models::ProviderDeclaration,
     credentials: &CredentialStore,
     secret_list: &mut Vec<String>,
 ) -> Result<(), String> {

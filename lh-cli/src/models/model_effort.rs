@@ -1,4 +1,5 @@
-use lh_core::{ModelEntry, ThinkingValue, WriteScope, infer_thinking, select_level};
+use lh_core::api::config::WriteScope;
+use lh_core::api::models::{ModelEntry, ThinkingValue, infer_thinking, select_level};
 use rust_i18n::t;
 
 use super::{

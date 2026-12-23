@@ -57,11 +57,11 @@ pub fn needs_animation(state: &AppState) -> bool {
             || session
                 .tasks
                 .iter()
-                .any(|task| task.state == lh_core::TaskState::Running)
+                .any(|task| task.state == lh_core::api::session::TaskState::Running)
             || session
                 .children
                 .iter()
-                .any(|child| child.state == lh_core::TaskState::Running)
+                .any(|child| child.state == lh_core::api::session::TaskState::Running)
     });
     let btw_streaming = matches!(
         state.active_overlay(),

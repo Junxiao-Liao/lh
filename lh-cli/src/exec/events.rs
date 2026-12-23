@@ -1,6 +1,8 @@
 use std::sync::{Arc, Mutex};
 
-use lh_core::{EventSink, ExecutionLocation, SessionEvent, ToolOutcome, Usage};
+use lh_core::api::models::Usage;
+use lh_core::api::session::{EventSink, SessionEvent, ToolOutcome};
+use lh_core::api::tools::ExecutionLocation;
 
 use super::{
     args::ExecOutputMode,
@@ -228,12 +230,12 @@ fn tool_outcome_name(outcome: ToolOutcome) -> &'static str {
     }
 }
 
-fn request_kind_name(kind: lh_core::RequestKind) -> &'static str {
+fn request_kind_name(kind: lh_core::api::session::RequestKind) -> &'static str {
     match kind {
-        lh_core::RequestKind::Turn => "turn",
-        lh_core::RequestKind::Side => "side",
-        lh_core::RequestKind::Summary => "summary",
-        lh_core::RequestKind::DeepResearch => "deep_research",
-        lh_core::RequestKind::Child => "child",
+        lh_core::api::session::RequestKind::Turn => "turn",
+        lh_core::api::session::RequestKind::Side => "side",
+        lh_core::api::session::RequestKind::Summary => "summary",
+        lh_core::api::session::RequestKind::DeepResearch => "deep_research",
+        lh_core::api::session::RequestKind::Child => "child",
     }
 }

@@ -11,8 +11,8 @@ use rust_i18n::t;
 use serde_json::{Value as Json, json};
 
 use crate::{
-    configuration::SharedConfiguration,
-    extensions::{FailClosedTrust, TrustDecider, extension_config_key_name},
+    configuration::{SharedConfiguration, extension_config_key_name},
+    extension_trust::{FailClosedTrust, TrustDecider},
     provider::ToolCall,
     tools::{
         DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionLocation, ExecutionOutcome, OutputFileId,

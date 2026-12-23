@@ -1,4 +1,4 @@
-use lh_core::QuestionAnswer;
+use lh_core::api::tools::QuestionAnswer;
 
 use super::view::{QuestionFocus, QuestionInputOutcome, QuestionView};
 use crate::{composer::Editor, keymap::Action, terminal::Key, ui::is_approval_in_grace};

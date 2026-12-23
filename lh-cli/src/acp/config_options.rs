@@ -1,5 +1,6 @@
 use agent_client_protocol::{v1, v2};
-use lh_core::{ApprovalMode, ModelEntry, ThinkingValue, select_level};
+use lh_core::api::models::{ModelEntry, ThinkingValue, select_level};
+use lh_core::api::tools::ApprovalMode;
 
 use crate::models::{effort_label, level_to_effort_value};
 

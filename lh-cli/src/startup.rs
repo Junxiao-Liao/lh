@@ -4,12 +4,13 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use lh_core::{
-    ApplyModelKey, ApprovalModeKey, ConfigurationWriter, CredentialStore, EditModeKey,
-    FailClosedTrust, KeyEntry, ModelKey, ModelProtocolStore, ModelReference, ModelReviewer,
-    OpenAiLogin, ProviderSet, ReviewerEffortKey, ReviewerModelKey, SessionId, SharedConfiguration,
-    SkillCatalog, ThinkingKey, ToolRegistry, bootstrap,
-};
+use lh_core::bootstrap;
+use lh_core::api::config::{ConfigurationWriter, KeyEntry, SharedConfiguration};
+use lh_core::api::extensions::FailClosedTrust;
+use lh_core::api::models::{CredentialStore, ModelKey, ModelProtocolStore, ModelReference, OpenAiLogin, ProviderSet, ThinkingKey};
+use lh_core::api::skills::SkillCatalog;
+use lh_core::api::storage::SessionId;
+use lh_core::api::tools::{ApplyModelKey, ApprovalModeKey, EditModeKey, ModelReviewer, ReviewerEffortKey, ReviewerModelKey, ToolRegistry};
 use tokio::sync::mpsc;
 
 use crate::{
@@ -30,7 +31,7 @@ pub struct PendingSessionOpen {
     pub workspace_root: PathBuf,
     pub project: bootstrap::ProjectDatabase,
     pub session_id: SessionId,
-    pub capabilities: lh_core::SessionCapabilities,
+    pub capabilities: lh_core::api::session::SessionCapabilities,
     pub engine_tx: mpsc::UnboundedSender<EngineMessage>,
 }
 
@@ -87,11 +88,11 @@ impl Handles {
         self.runtime.sync_shared_configuration();
     }
 
-    pub fn project_grants(&self) -> &lh_core::ProjectGrantStore {
+    pub fn project_grants(&self) -> &lh_core::api::tools::ProjectGrantStore {
         self.runtime.project_grants()
     }
 
-    pub fn project_trust(&self) -> &lh_core::TrustStore {
+    pub fn project_trust(&self) -> &lh_core::api::extensions::TrustStore {
         self.runtime.trust_store()
     }
 
@@ -103,11 +104,11 @@ impl Handles {
         self.runtime.credentials()
     }
 
-    pub fn catalog(&self) -> &lh_core::CatalogFetcher {
+    pub fn catalog(&self) -> &lh_core::api::models::CatalogFetcher {
         self.runtime.catalog_fetcher()
     }
 
-    pub fn catalog_store(&self) -> &lh_core::CatalogStore {
+    pub fn catalog_store(&self) -> &lh_core::api::models::CatalogStore {
         self.runtime.catalog_store()
     }
 
@@ -189,7 +190,7 @@ impl Handles {
             bridge.close().await;
         }
 
-        let declarations: Vec<lh_core::ProviderDeclaration> =
+        let declarations: Vec<lh_core::api::models::ProviderDeclaration> =
             self.providers().declarations().cloned().collect();
         let provider_count = declarations.len();
         let provider_choices = resolve_provider_choices(&declarations, self.credentials()).await;
@@ -205,7 +206,7 @@ impl Handles {
         &self,
         id: &SessionId,
         model: &str,
-    ) -> Result<lh_core::SessionCapabilities, String> {
+    ) -> Result<lh_core::api::session::SessionCapabilities, String> {
         let reference = ModelReference::parse(model)
             .ok_or_else(|| rust_i18n::t!("app.invalid_model", model = model).to_string())?;
         let factory = self.runtime.provider_factory();
@@ -240,13 +241,13 @@ impl Handles {
             }
             None => (None, None),
         };
-        Ok(lh_core::SessionCapabilities {
+        Ok(lh_core::api::session::SessionCapabilities {
             provider,
             reviewer: Arc::new(reviewer),
             answerer: Arc::new(InteractiveAnswerer::new(self.engine_tx.clone())),
             asker: Arc::new(InteractiveAsker::new(self.engine_tx.clone())),
             tools,
-            extensions: Some(lh_core::ExtensionRequest {
+            extensions: Some(lh_core::api::session::ExtensionRequest {
                 home: self.home().to_path_buf(),
                 explicit_paths: self.explicit_extensions.clone(),
                 trust: Arc::new(crate::engine::InteractiveTrustDecider {
@@ -273,8 +274,8 @@ pub async fn initialize(
 ) -> Result<(AppState, Handles), String> {
     let start = std::env::current_dir().map_err(|error| error.to_string())?;
     let workspace_root =
-        lh_core::resolve_workspace_root(&start).map_err(|error| error.to_string())?;
-    lh_core::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
+        lh_core::api::project_state::resolve_workspace_root(&start).map_err(|error| error.to_string())?;
+    lh_core::api::project_state::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
     let home = paths::home();
     let official_sync = crate::ext::ensure_auto_installed(&home).ok();
 
@@ -307,12 +308,12 @@ pub async fn initialize(
     let reviewer_model_configured = reviewer_model.is_some() || default_model.is_some();
     let edit_mode = EditModeKey::resolve(configuration).as_str().to_owned();
     let edit_apply_model = ApplyModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
-    let subagent_general_enabled = lh_core::SubagentsGeneralEnabledKey::resolve(configuration);
+    let subagent_general_enabled = lh_core::api::agents::SubagentsGeneralEnabledKey::resolve(configuration);
     let (theme, theme_diagnostic) =
         active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults();
 
-    let declarations: Vec<lh_core::ProviderDeclaration> =
+    let declarations: Vec<lh_core::api::models::ProviderDeclaration> =
         runtime.providers().declarations().cloned().collect();
     let (initial_ctx_window, providers_choices) = tokio::join!(
         async {
@@ -442,7 +443,7 @@ fn is_bundled_variant() -> bool {
 }
 
 pub async fn lookup_cached_window(
-    catalog_store: &lh_core::CatalogStore,
+    catalog_store: &lh_core::api::models::CatalogStore,
     reference: &str,
 ) -> Option<u64> {
     let (provider_id, model_id) = reference.split_once('/')?;
@@ -455,7 +456,7 @@ pub async fn lookup_cached_window(
 }
 
 pub fn summarize_extensions(
-    loaded: &lh_core::LoadedExtensions,
+    loaded: &lh_core::api::extensions::LoadedExtensions,
 ) -> Vec<crate::config::ExtensionSummary> {
     let mut items: Vec<crate::config::ExtensionSummary> = loaded
         .extensions

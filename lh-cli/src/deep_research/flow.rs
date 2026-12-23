@@ -1,4 +1,4 @@
-use lh_core::DeepResearchDepth;
+use lh_core::api::deep_research::DeepResearchDepth;
 
 use crate::{composer::Editor, selection::Selection};
 

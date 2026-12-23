@@ -1,4 +1,4 @@
-use lh_core::{QuestionAnswer, QuestionAsker, QuestionError, QuestionPrompt};
+use lh_core::api::tools::{QuestionAnswer, QuestionAsker, QuestionError, QuestionPrompt};
 use rust_i18n::t;
 use tokio::sync::{mpsc, oneshot};
 

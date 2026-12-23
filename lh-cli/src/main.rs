@@ -180,7 +180,7 @@ fn run_tui(
     alt_screen: bool,
     initial_prompt: Option<String>,
 ) -> Result<(), String> {
-    lh_core::verify_platform_shell().map_err(|error| error.to_string())?;
+    lh_core::api::tools::verify_platform_shell().map_err(|error| error.to_string())?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

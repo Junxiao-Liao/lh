@@ -1,10 +1,8 @@
 use std::collections::HashMap;
 use std::io::IsTerminal;
 
-use lh_core::{
-    ConfigKeyDecl, CopyResult, InstallRecord, InstallScope, InstallSourceKind, ListedExtension,
-    SecretDecl, SyncEntry, VerifyReport, WriteScope,
-};
+use lh_core::api::config::WriteScope;
+use lh_core::api::extensions::{ConfigKeyDecl, CopyResult, InstallRecord, InstallScope, InstallSourceKind, ListedExtension, SecretDecl, SyncEntry, VerifyReport};
 use rust_i18n::t;
 
 use crate::cli_ui;
@@ -54,7 +52,7 @@ pub fn format_installed(record: &InstallRecord) -> String {
     cli_ui::format_ok(&text, stdout_styled())
 }
 
-pub fn format_created(plan: &lh_core::ScaffoldPlan, scope: InstallScope) -> String {
+pub fn format_created(plan: &lh_core::api::extensions::ScaffoldPlan, scope: InstallScope) -> String {
     let text = t!(
         CREATED,
         name = plan.name.as_str(),

@@ -103,7 +103,7 @@ impl TestFixture {
     }
 
     pub async fn configure_key_async(&self, key: &str, value: &str) {
-        lh_core::ensure_state_tree(&self.root)
+        lh_core::api::project_state::ensure_state_tree(&self.root)
             .unwrap_or_else(|error| panic!("failed to initialize state tree: {error}"));
         let project = lh_core::bootstrap::open_project_database(&self.root);
         let user = lh_core::bootstrap::open_user_database(&self.home);
@@ -114,8 +114,8 @@ impl TestFixture {
             .set(
                 key,
                 value,
-                lh_core::WriteScope::Project,
-                lh_core::TimestampMs(1),
+                lh_core::api::config::WriteScope::Project,
+                lh_core::api::storage::TimestampMs(1),
             )
             .await
             .unwrap_or_else(|error| panic!("failed to write configuration key {key}: {error}"));
@@ -159,7 +159,7 @@ impl TestFixture {
         let runtime = tokio::runtime::Runtime::new()
             .unwrap_or_else(|error| panic!("failed to create fixture runtime: {error}"));
         runtime.block_on(async {
-            lh_core::ensure_state_tree(&self.root)
+            lh_core::api::project_state::ensure_state_tree(&self.root)
                 .unwrap_or_else(|error| panic!("failed to initialize state tree: {error}"));
             let project = lh_core::bootstrap::open_project_database(&self.root);
             let user = lh_core::bootstrap::open_user_database(&self.home);

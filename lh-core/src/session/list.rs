@@ -1,9 +1,24 @@
-use std::{fs, path::Path};
+use std::{
+    fs,
+    future::Future,
+    path::{Path, PathBuf},
+};
 
 use super::listing::SessionListing;
-use crate::{entry_tree::EntryTree, session::Session, store::SessionId};
+use crate::{
+    entry_tree::EntryTree,
+    session::Session,
+    store::{DatabaseError, SessionDatabase, SessionId},
+};
 
-pub async fn list_sessions(sessions_directory: &Path) -> Vec<SessionListing> {
+pub async fn list_sessions<F, Fut>(
+    sessions_directory: &Path,
+    open_database: F,
+) -> Vec<SessionListing>
+where
+    F: Fn(PathBuf, SessionId) -> Fut,
+    Fut: Future<Output = Result<SessionDatabase, DatabaseError>>,
+{
     let Ok(entries) = fs::read_dir(sessions_directory) else {
         return Vec::new();
     };
@@ -20,7 +35,7 @@ pub async fn list_sessions(sessions_directory: &Path) -> Vec<SessionListing> {
         else {
             continue;
         };
-        if let Some(listing) = read_listing(&path, id).await {
+        if let Some(listing) = read_listing(&path, id, &open_database).await {
             listings.push(listing);
         }
     }
@@ -28,10 +43,16 @@ pub async fn list_sessions(sessions_directory: &Path) -> Vec<SessionListing> {
     listings
 }
 
-async fn read_listing(path: &Path, id: SessionId) -> Option<SessionListing> {
-    let database = crate::bootstrap::open_shared_session_database(path, &id)
-        .await
-        .ok()?;
+async fn read_listing<F, Fut>(
+    path: &Path,
+    id: SessionId,
+    open_database: &F,
+) -> Option<SessionListing>
+where
+    F: Fn(PathBuf, SessionId) -> Fut,
+    Fut: Future<Output = Result<SessionDatabase, DatabaseError>>,
+{
+    let database = open_database(path.to_path_buf(), id).await.ok()?;
     let metadata = Session::new(&database).metadata().await.ok()?;
     if metadata.parent.is_some() {
         return None;

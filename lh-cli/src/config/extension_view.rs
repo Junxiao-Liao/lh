@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 
-use lh_core::{
-    ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, LoadedExtension, WriteScope,
-};
+use lh_core::api::config::WriteScope;
+use lh_core::api::extensions::{ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, LoadedExtension};
 
 #[derive(Clone, Debug)]
 pub struct ExtensionSummary {
@@ -68,7 +67,7 @@ impl ExtensionSummary {
                     label: secret.label.clone(),
                     required: secret.required,
                     env_var: secret.env_var.clone().unwrap_or_else(|| {
-                        lh_core::default_secret_env_var(&ext.name, &secret.name)
+                        lh_core::api::extensions::default_secret_env_var(&ext.name, &secret.name)
                     }),
                     description: secret.description.clone(),
                     configured: false,
@@ -107,13 +106,13 @@ pub struct ExtensionSecretSummary {
 pub struct ExtensionToolInfo {
     pub name: String,
     pub description: String,
-    pub role: lh_core::ToolRole,
+    pub role: lh_core::api::tools::ToolRole,
 }
 
 #[derive(Clone)]
 pub struct ConfigSnapshot {
     pub keys: Vec<super::model::KeyRow>,
-    pub model_protocols: Vec<lh_core::ModelProtocolOverride>,
+    pub model_protocols: Vec<lh_core::api::models::ModelProtocolOverride>,
     pub grants: Vec<super::grants::GrantEntry>,
     pub sandbox_range: Option<Vec<String>>,
     pub extensions: Vec<ExtensionSummary>,

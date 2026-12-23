@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use agent_client_protocol::{v1, v2};
-use lh_core::{QuestionAnswer, QuestionError, QuestionItem, QuestionPrompt};
+use lh_core::api::tools::{QuestionAnswer, QuestionError, QuestionItem, QuestionPrompt};
 use rust_i18n::t;
 
 use super::question_form::question_fields;

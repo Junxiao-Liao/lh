@@ -7,7 +7,7 @@ pub struct InteractiveTrustDecider {
 }
 
 #[async_trait::async_trait]
-impl lh_core::TrustDecider for InteractiveTrustDecider {
+impl lh_core::api::extensions::TrustDecider for InteractiveTrustDecider {
     async fn decide(&self, name: &str, summary: &str) -> bool {
         let (answer, response) = oneshot::channel();
         if self

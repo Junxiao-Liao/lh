@@ -1,4 +1,5 @@
-use lh_core::{Answer, QuestionAnswer, QuestionPrompt, SessionEvent};
+use lh_core::api::session::SessionEvent;
+use lh_core::api::tools::{Answer, QuestionAnswer, QuestionPrompt};
 use tokio::sync::oneshot;
 
 use crate::{
@@ -10,7 +11,7 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct ConfigOpenTarget {
     pub route: crate::config::ConfigRoute,
-    pub scope: lh_core::WriteScope,
+    pub scope: lh_core::api::config::WriteScope,
     pub onboarding_entry_page: Option<crate::config::ConfigPageId>,
     pub status_message: Option<String>,
 }
@@ -52,20 +53,20 @@ pub enum EngineMessage {
         prompt: QuestionPrompt,
         answer: oneshot::Sender<QuestionAnswer>,
     },
-    SessionsLoaded(Vec<lh_core::SessionListing>),
+    SessionsLoaded(Vec<lh_core::api::session::SessionListing>),
     ModelsLoaded {
         target: ModelPickerTarget,
-        scope: lh_core::WriteScope,
+        scope: lh_core::api::config::WriteScope,
         focus_effort: bool,
         catalog: LoadedModelCatalog,
     },
     ConfigModelSlotLoaded {
         slot: ModelSlot,
-        scope: lh_core::WriteScope,
+        scope: lh_core::api::config::WriteScope,
         catalog: LoadedModelCatalog,
     },
     OnboardingModelsLoaded {
-        scope: lh_core::WriteScope,
+        scope: lh_core::api::config::WriteScope,
         catalog: LoadedModelCatalog,
     },
     ConfigLoaded {
@@ -106,7 +107,7 @@ pub enum EngineMessage {
     GrantRevoked(Result<(), String>),
     ModelSet {
         reference: String,
-        scope: lh_core::WriteScope,
+        scope: lh_core::api::config::WriteScope,
         result: Result<(), String>,
     },
     ModelWindowLoaded {
@@ -115,8 +116,8 @@ pub enum EngineMessage {
     },
     TreeLoaded {
         session: String,
-        entries: Vec<lh_core::MessageEntry>,
-        active_leaf: Option<lh_core::EntryOrdinal>,
+        entries: Vec<lh_core::api::session::MessageEntry>,
+        active_leaf: Option<lh_core::api::session::EntryOrdinal>,
     },
     Rewound {
         session: String,
@@ -125,7 +126,7 @@ pub enum EngineMessage {
     },
     PlanLoaded {
         session: String,
-        entries: Vec<lh_core::PlanEntry>,
+        entries: Vec<lh_core::api::session::PlanEntry>,
     },
     PlanWritten(Result<(), String>),
     BtwDelta {
@@ -134,12 +135,12 @@ pub enum EngineMessage {
     },
     BtwFinished {
         session: String,
-        result: Result<lh_core::SideAnswer, String>,
+        result: Result<lh_core::api::session::SideAnswer, String>,
     },
     ContextLoaded {
         session: String,
-        report: Result<Box<lh_core::ContextReport>, String>,
-        totals: Option<Box<lh_core::UsageTotals>>,
+        report: Result<Box<lh_core::api::session::ContextReport>, String>,
+        totals: Option<Box<lh_core::api::session::UsageTotals>>,
     },
     TaskOutputLoaded {
         session: String,
@@ -147,7 +148,7 @@ pub enum EngineMessage {
     },
     CompactionRequested {
         session: String,
-        result: Result<lh_core::CompactionOutcome, String>,
+        result: Result<lh_core::api::session::CompactionOutcome, String>,
     },
     FilesLoaded {
         request_id: u64,
@@ -156,32 +157,32 @@ pub enum EngineMessage {
         files: Vec<String>,
     },
     AgentsLoaded {
-        agents: Vec<lh_core::CatalogEntry>,
+        agents: Vec<lh_core::api::agents::CatalogEntry>,
         direct_args: Option<String>,
     },
     DynamicWorkflowsLoaded {
-        files: Vec<lh_core::DynamicWorkflowFile>,
+        files: Vec<lh_core::api::dynamic_workflows::DynamicWorkflowFile>,
         direct_args: Option<String>,
     },
-    SkillsLoaded(lh_core::SkillCatalog),
+    SkillsLoaded(lh_core::api::skills::SkillCatalog),
     SkillLoaded {
         session: String,
         name: String,
         args: String,
         typed: Option<String>,
-        skill: Option<lh_core::SkillDocument>,
+        skill: Option<lh_core::api::skills::SkillDocument>,
     },
     SubtaskFinished {
         session: String,
-        result: Result<Box<lh_core::SubtaskOutcome>, String>,
+        result: Result<Box<lh_core::api::session::SubtaskOutcome>, String>,
     },
     DynamicWorkflowFinished {
         session: String,
-        result: Result<lh_core::DynamicWorkflowOutcome, String>,
+        result: Result<lh_core::api::dynamic_workflows::DynamicWorkflowOutcome, String>,
     },
     DeepResearchFinished {
         session: String,
-        result: Result<Box<lh_core::DeepResearchOutcome>, String>,
+        result: Result<Box<lh_core::api::deep_research::DeepResearchOutcome>, String>,
     },
     ReadOnlyLoaded {
         session: String,
@@ -208,7 +209,7 @@ pub enum EngineMessage {
 pub struct RewoundTranscript {
     pub blocks: Vec<crate::transcript::Block>,
     pub rewound_to_start: bool,
-    pub plan: Vec<lh_core::PlanEntry>,
+    pub plan: Vec<lh_core::api::session::PlanEntry>,
 }
 
 pub struct SessionOpened {
@@ -233,11 +234,11 @@ pub enum PendingSessionAction {
     RunDynamicWorkflow {
         name: String,
         path: std::path::PathBuf,
-        origin: lh_core::DynamicWorkflowOrigin,
+        origin: lh_core::api::dynamic_workflows::DynamicWorkflowOrigin,
         arguments: String,
     },
     RunDeepResearch {
-        launch: Box<lh_core::DeepResearchLaunch>,
+        launch: Box<lh_core::api::deep_research::DeepResearchLaunch>,
     },
     Reloaded,
 }

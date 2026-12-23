@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use lh_core::{Action, Answer, ExecutionLocation, GrantScope, StoredGrantScope};
+use lh_core::api::tools::{Action, Answer, ExecutionLocation, GrantScope, StoredGrantScope};
 use rust_i18n::t;
 
 use super::{

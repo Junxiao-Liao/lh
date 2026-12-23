@@ -4,7 +4,7 @@ use std::path::Path;
 use std::io::IsTerminal;
 
 #[cfg(feature = "bundled")]
-use lh_core::ConfigurationKey;
+use lh_core::api::config::ConfigurationKey;
 
 #[cfg(feature = "bundled")]
 use crate::cli_ui;
@@ -12,9 +12,9 @@ use crate::cli_ui;
 #[cfg(feature = "bundled")]
 pub fn run_sandbox_setup(image: Option<&str>, home: &Path) -> Result<String, String> {
     let resolved_image = match image {
-        Some(raw) => lh_core::SandboxImageKey::parse(raw)
+        Some(raw) => lh_core::api::sandbox::SandboxImageKey::parse(raw)
             .ok_or_else(|| rust_i18n::t!("cli.sandbox_invalid_image", image = raw).to_string())?,
-        None => lh_core::DEFAULT_SANDBOX_IMAGE.to_owned(),
+        None => lh_core::api::sandbox::DEFAULT_SANDBOX_IMAGE.to_owned(),
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -25,10 +25,8 @@ pub fn run_sandbox_setup(image: Option<&str>, home: &Path) -> Result<String, Str
 
 #[cfg(feature = "bundled")]
 async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, String> {
-    use lh_core::{
-        SandboxProgress, SandboxProgressStage, kvm_accessible, sandbox_cache_directory,
-        setup_sandbox,
-    };
+    use lh_core::api::project_state::sandbox_cache_directory;
+    use lh_core::api::sandbox::{SandboxProgress, SandboxProgressStage, kvm_accessible, setup_sandbox};
     use std::sync::Mutex;
     use tokio_util::sync::CancellationToken;
 

@@ -1,4 +1,4 @@
-use lh_core::{EventSink, SessionEvent};
+use lh_core::api::session::{EventSink, SessionEvent};
 use tokio::sync::mpsc;
 
 use crate::app::state::EngineMessage;

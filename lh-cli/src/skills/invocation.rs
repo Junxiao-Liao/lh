@@ -13,7 +13,7 @@ fn valid_slash_name(name: &str) -> bool {
     !name.is_empty() && !name.chars().any(|ch| ch.is_whitespace() || ch.is_control())
 }
 
-pub fn expand_skill(skill: &lh_core::SkillDocument, args: &str) -> String {
+pub fn expand_skill(skill: &lh_core::api::skills::SkillDocument, args: &str) -> String {
     let mut text = format!(
         "{HEADER_PREFIX}{} ({})\n\n{MARKER_PREFIX}{}{MARKER_SUFFIX}{}",
         skill.summary.name,
@@ -67,7 +67,7 @@ pub fn display_text(text: &str) -> Cow<'_, str> {
     }
 }
 
-pub fn completion_items(catalog: &lh_core::SkillCatalog) -> Vec<String> {
+pub fn completion_items(catalog: &lh_core::api::skills::SkillCatalog) -> Vec<String> {
     let mut items = crate::commands::names();
     items.extend(
         catalog

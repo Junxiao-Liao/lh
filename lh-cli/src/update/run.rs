@@ -4,7 +4,7 @@ use std::{
     path::Path,
 };
 
-use lh_core::user_data_directory;
+use lh_core::api::project_state::user_data_directory;
 
 use rust_i18n::t;
 
@@ -369,7 +369,7 @@ fn ensure_sandbox_after_update(
 
 pub fn run_uninstall(options: &UninstallOptions, home: &Path) -> Result<String, UpdateError> {
     let binary_path = resolve_target_executable()?;
-    let roots = lh_core::user_state_roots(home);
+    let roots = lh_core::api::project_state::user_state_roots(home);
     let user_data_dir = roots.data_dir().to_path_buf();
     let config_dir = roots.config_dir().to_path_buf();
     let cache_dir = roots.cache_dir().to_path_buf();

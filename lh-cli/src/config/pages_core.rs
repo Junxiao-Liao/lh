@@ -1,4 +1,5 @@
-use lh_core::{ThinkingValue, WriteScope, infer_thinking, select_level};
+use lh_core::api::config::WriteScope;
+use lh_core::api::models::{ThinkingValue, infer_thinking, select_level};
 
 use super::{
     extension_view::ConfigSnapshot,

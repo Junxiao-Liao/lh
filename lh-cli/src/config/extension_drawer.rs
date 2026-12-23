@@ -1,9 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use lh_core::{
-    ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, SecretDecl, WriteScope,
-    validate_config_field_value, validate_extension_config,
-};
+use lh_core::api::config::WriteScope;
+use lh_core::api::extensions::{ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, SecretDecl, validate_config_field_value, validate_extension_config};
 use rust_i18n::t;
 
 use super::extension_view::{ExtensionSecretSummary, ExtensionSummary};

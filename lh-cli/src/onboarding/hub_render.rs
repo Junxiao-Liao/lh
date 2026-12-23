@@ -470,8 +470,8 @@ fn draw_setup_hub(
         .collect::<Vec<_>>();
     let action_bar = render_action_bar_with_hits(&hints, width, theme);
     let scope_text = match flow.scope {
-        lh_core::WriteScope::Project => rust_i18n::t!("onboarding.scope_project").to_string(),
-        lh_core::WriteScope::Global => rust_i18n::t!("onboarding.scope_global").to_string(),
+        lh_core::api::config::WriteScope::Project => rust_i18n::t!("onboarding.scope_project").to_string(),
+        lh_core::api::config::WriteScope::Global => rust_i18n::t!("onboarding.scope_global").to_string(),
     };
     let breadcrumb_setup = rust_i18n::t!("onboarding.breadcrumb_setup").to_string();
     let breadcrumbs = ["lh", breadcrumb_setup.as_str()];
@@ -880,8 +880,8 @@ fn draw_page_header(
         theme.text_muted
     };
     let scope_index = match flow.scope {
-        lh_core::WriteScope::Project => 0,
-        lh_core::WriteScope::Global => 1,
+        lh_core::api::config::WriteScope::Project => 0,
+        lh_core::api::config::WriteScope::Global => 1,
     };
     let chips = render_chip_group_with_hits(
         "scope",

@@ -70,8 +70,8 @@ pub fn render_model_effort_dock(
         Span::styled(step_name, Style::default().fg(theme.text_muted)),
     ];
     let scope_idx = match picker.scope {
-        lh_core::WriteScope::Project => 0,
-        lh_core::WriteScope::Global => 1,
+        lh_core::api::config::WriteScope::Project => 0,
+        lh_core::api::config::WriteScope::Global => 1,
     };
     let scope_label = t!(SCOPE).to_string();
     let scope_project = t!(SCOPE_PROJECT).to_string();

@@ -240,7 +240,7 @@ fn draw_depths(
     area: Rect,
     flow: &DeepResearchFlow,
     selected: usize,
-    depths: &[lh_core::DeepResearchDepth],
+    depths: &[lh_core::api::deep_research::DeepResearchDepth],
     theme: &Theme,
     hit_map: &mut HitMap,
     dragging: bool,
@@ -294,12 +294,12 @@ fn draw_depths(
 }
 
 fn depth_line(
-    depth: lh_core::DeepResearchDepth,
+    depth: lh_core::api::deep_research::DeepResearchDepth,
     focused: bool,
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let profile = lh_core::DepthProfile::for_depth(depth);
+    let profile = lh_core::api::deep_research::DepthProfile::for_depth(depth);
     let name_width = (width / 4).clamp(6, 12);
     let shape_width = (width / 3).clamp(8, 20);
     let name = truncate_ellipsis(depth.as_str(), name_width);

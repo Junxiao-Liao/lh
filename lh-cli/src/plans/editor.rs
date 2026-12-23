@@ -1,4 +1,4 @@
-use lh_core::{PlanEntry, PlanEntryPriority, PlanEntryStatus};
+use lh_core::api::session::{PlanEntry, PlanEntryPriority, PlanEntryStatus};
 use rust_i18n::t;
 
 use super::strings::EMPTY_CONTENT;

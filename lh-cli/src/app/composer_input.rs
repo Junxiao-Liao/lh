@@ -124,7 +124,7 @@ pub(super) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
                     (child.resumable
                         && matches!(
                             child.state,
-                            lh_core::TaskState::Interrupted | lh_core::TaskState::Failed
+                            lh_core::api::session::TaskState::Interrupted | lh_core::api::session::TaskState::Failed
                         ))
                     .then(|| Effect::ResumeChild {
                         session: session.clone(),

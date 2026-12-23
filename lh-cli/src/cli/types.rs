@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use lh_core::InstallScope;
+use lh_core::api::extensions::InstallScope;
 use rust_i18n::t;
 
 use crate::{
@@ -78,16 +78,16 @@ pub enum CliCommand {
     ExtList,
     ExtEnable {
         name: String,
-        scope: lh_core::WriteScope,
+        scope: lh_core::api::config::WriteScope,
         sets: Vec<(String, String)>,
     },
     ExtDisable {
         name: String,
-        scope: lh_core::WriteScope,
+        scope: lh_core::api::config::WriteScope,
     },
     ExtConfig {
         name: String,
-        scope: lh_core::WriteScope,
+        scope: lh_core::api::config::WriteScope,
         sets: Vec<(String, String)>,
         unsets: Vec<String>,
     },

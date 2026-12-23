@@ -1,4 +1,5 @@
-use lh_core::{InstallScope, StarterExtensionSpec, WriteScope};
+use lh_core::api::config::WriteScope;
+use lh_core::api::extensions::{InstallScope, StarterExtensionSpec};
 
 use crate::{
     login::{CustomProviderForm, CustomProviderSpec},

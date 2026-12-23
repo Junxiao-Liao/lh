@@ -1,4 +1,4 @@
-use lh_core::PlanEntry;
+use lh_core::api::session::PlanEntry;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlockId(pub u64);

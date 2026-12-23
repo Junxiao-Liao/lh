@@ -99,7 +99,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
     set_crash_session_directory(
         state
             .active_session()
-            .map(|session| lh_core::session_directory(&state.workspace_root, &session.id)),
+            .map(|session| lh_core::api::project_state::session_directory(&state.workspace_root, &session.id)),
     );
     let area = frame.area();
     if state.theme.surface != Color::Reset {

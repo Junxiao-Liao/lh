@@ -1,7 +1,5 @@
-use lh_core::{
-    CatalogFetcher, Credential, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet,
-    TimestampMs, auth_headers,
-};
+use lh_core::api::models::{CatalogFetcher, Credential, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet, auth_headers};
+use lh_core::api::storage::TimestampMs;
 use rust_i18n::t;
 use tokio::task::JoinSet;
 
@@ -108,7 +106,7 @@ async fn resolve_catalog_headers(
         return auth_headers(
             declaration,
             &Credential::ApiKey {
-                api_key: lh_core::Secret::new(env_val),
+                api_key: lh_core::api::models::Secret::new(env_val),
             },
         );
     }

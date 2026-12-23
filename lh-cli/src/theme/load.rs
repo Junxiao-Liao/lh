@@ -6,14 +6,14 @@ use std::{
 use super::{builtin, file::parse_theme, tokens::Theme};
 
 pub fn themes_directory(workspace_root: &Path) -> PathBuf {
-    lh_core::project_themes_directory(workspace_root)
+    lh_core::api::project_state::project_themes_directory(workspace_root)
 }
 
 fn theme_directories(workspace_root: &Path) -> [PathBuf; 3] {
     [
-        lh_core::project_themes_directory(workspace_root),
-        lh_core::read_only_project_themes_directory(workspace_root),
-        lh_core::global_themes_directory(&crate::paths::home()),
+        lh_core::api::project_state::project_themes_directory(workspace_root),
+        lh_core::api::project_state::read_only_project_themes_directory(workspace_root),
+        lh_core::api::project_state::global_themes_directory(&crate::paths::home()),
     ]
 }
 

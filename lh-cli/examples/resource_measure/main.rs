@@ -326,9 +326,9 @@ fn push(
 #[cfg(unix)]
 fn share_sandbox_cache(home: &Path) {
     let user_home = PathBuf::from(std::env::var("HOME").expect("HOME"));
-    let shared = lh_core::sandbox_cache_directory(&user_home);
+    let shared = lh_core::api::project_state::sandbox_cache_directory(&user_home);
     std::fs::create_dir_all(&shared).unwrap();
-    let trial = lh_core::sandbox_cache_directory(home);
+    let trial = lh_core::api::project_state::sandbox_cache_directory(home);
     std::fs::create_dir_all(trial.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&shared, &trial).unwrap();
 }

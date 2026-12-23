@@ -117,10 +117,10 @@ impl Fixture {
         self.install_no_auth_provider_with_model_count_and_url(model_count, "http://127.0.0.1:9");
     }
 
-    fn configure_scoped_value(&self, key: &str, value: &str, scope: lh_core::WriteScope) {
+    fn configure_scoped_value(&self, key: &str, value: &str, scope: lh_core::api::config::WriteScope) {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            lh_core::ensure_state_tree(&self.root).unwrap();
+            lh_core::api::project_state::ensure_state_tree(&self.root).unwrap();
             let project = lh_core::bootstrap::open_project_database(&self.root);
             let user = lh_core::bootstrap::open_user_database(&self.home);
             let mut writer =
@@ -128,14 +128,14 @@ impl Fixture {
                     .await
                     .unwrap();
             writer
-                .set(key, value, scope, lh_core::TimestampMs(1))
+                .set(key, value, scope, lh_core::api::storage::TimestampMs(1))
                 .await
                 .unwrap();
         });
     }
 
     fn configure_project_value(&self, key: &str, value: &str) {
-        self.configure_scoped_value(key, value, lh_core::WriteScope::Project);
+        self.configure_scoped_value(key, value, lh_core::api::config::WriteScope::Project);
     }
 
     fn configure_mock_model(&self) {
@@ -225,7 +225,7 @@ end, "web_fetch")
     fn project_config_value(&self, key: &str) -> Option<String> {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            lh_core::ensure_state_tree(&self.root).unwrap();
+            lh_core::api::project_state::ensure_state_tree(&self.root).unwrap();
             let project = lh_core::bootstrap::open_project_database(&self.root);
             let user = lh_core::bootstrap::open_user_database(&self.home);
             let writer = lh_core::bootstrap::open_configuration_writer(project, user, Vec::new())
@@ -244,13 +244,13 @@ end, "web_fetch")
     fn project_config_value_with_keys(&self, key: &str, extra_keys: &[&str]) -> Option<String> {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            lh_core::ensure_state_tree(&self.root).unwrap();
+            lh_core::api::project_state::ensure_state_tree(&self.root).unwrap();
             let project = lh_core::bootstrap::open_project_database(&self.root);
             let user = lh_core::bootstrap::open_user_database(&self.home);
-            let entries: Vec<lh_core::KeyEntry> = extra_keys
+            let entries: Vec<lh_core::api::config::KeyEntry> = extra_keys
                 .iter()
                 .map(|name| {
-                    lh_core::KeyEntry::dynamic(
+                    lh_core::api::config::KeyEntry::dynamic(
                         (*name).to_owned(),
                         None,
                         |_| true,
@@ -325,9 +325,9 @@ fn line_containing<'a>(screen: &'a str, needle: &str) -> Option<&'a str> {
 }
 
 struct SessionSnapshot {
-    all: Vec<lh_core::MessageEntry>,
-    active: Vec<lh_core::MessageEntry>,
-    metadata: lh_core::SessionMetadata,
+    all: Vec<lh_core::api::session::MessageEntry>,
+    active: Vec<lh_core::api::session::MessageEntry>,
+    metadata: lh_core::api::session::SessionMetadata,
 }
 
 fn session_ids(root: &std::path::Path) -> std::collections::BTreeSet<String> {
@@ -381,7 +381,7 @@ fn try_snapshot_session(root: &std::path::Path, id: &str) -> Result<SessionSnaps
     let id = id.to_owned();
     let runtime = tokio::runtime::Runtime::new().map_err(|error| error.to_string())?;
     runtime.block_on(async move {
-        let session_id = lh_core::SessionId::new(id).map_err(|error| error.to_string())?;
+        let session_id = lh_core::api::storage::SessionId::new(id).map_err(|error| error.to_string())?;
         let view = lh_core::bootstrap::open_read_only_existing_session(&root, &session_id)
             .await
             .map_err(|error| error.to_string())?
@@ -435,13 +435,13 @@ fn wait_for_session_snapshot(
     }
 }
 
-fn turn_boundaries(entries: &[lh_core::MessageEntry]) -> usize {
+fn turn_boundaries(entries: &[lh_core::api::session::MessageEntry]) -> usize {
     entries
         .iter()
         .filter(|entry| {
             matches!(
-                lh_core::decode_entry(entry),
-                lh_core::EntryPayload::TurnBoundary
+                lh_core::api::session::decode_entry(entry),
+                lh_core::api::session::EntryPayload::TurnBoundary
             )
         })
         .count()
@@ -476,19 +476,19 @@ fn write_command_once_input_settles(
     }
 }
 
-fn user_texts(entries: &[lh_core::MessageEntry]) -> Vec<String> {
+fn user_texts(entries: &[lh_core::api::session::MessageEntry]) -> Vec<String> {
     entries
         .iter()
-        .filter_map(|entry| match lh_core::decode_entry(entry) {
-            lh_core::EntryPayload::UserMessage(text) => Some(text),
+        .filter_map(|entry| match lh_core::api::session::decode_entry(entry) {
+            lh_core::api::session::EntryPayload::UserMessage(text) => Some(text),
             _ => None,
         })
         .collect()
 }
 
 fn graph_signature(
-    entries: &[lh_core::MessageEntry],
-) -> Vec<(lh_core::EntryKind, Option<usize>, String)> {
+    entries: &[lh_core::api::session::MessageEntry],
+) -> Vec<(lh_core::api::session::EntryKind, Option<usize>, String)> {
     let positions: std::collections::HashMap<i64, usize> = entries
         .iter()
         .enumerate()
@@ -566,15 +566,15 @@ fn session_grant_count(root: &std::path::Path, id: &str) -> usize {
     let id = id.to_owned();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async move {
-        let session_id = lh_core::SessionId::new(id).unwrap();
+        let session_id = lh_core::api::storage::SessionId::new(id).unwrap();
         let database = lh_core::bootstrap::open_session(
             &root.join(".agents/sessions"),
             &session_id,
-            lh_core::TimestampMs(1),
+            lh_core::api::storage::TimestampMs(1),
         )
         .await
         .unwrap();
-        lh_core::SessionGrants::new(&database)
+        lh_core::api::tools::SessionGrants::new(&database)
             .grants()
             .await
             .unwrap()
@@ -587,18 +587,18 @@ fn record_session_grant(root: &std::path::Path, id: &str) {
     let id = id.to_owned();
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async move {
-        let session_id = lh_core::SessionId::new(id).unwrap();
+        let session_id = lh_core::api::storage::SessionId::new(id).unwrap();
         let database = lh_core::bootstrap::open_session(
             &root.join(".agents/sessions"),
             &session_id,
-            lh_core::TimestampMs(1),
+            lh_core::api::storage::TimestampMs(1),
         )
         .await
         .unwrap();
-        lh_core::SessionGrants::new(&database)
+        lh_core::api::tools::SessionGrants::new(&database)
             .record(
-                &lh_core::GrantColumns::command("bash", "echo isolated", "."),
-                lh_core::TimestampMs(1),
+                &lh_core::api::tools::GrantColumns::command("bash", "echo isolated", "."),
+                lh_core::api::storage::TimestampMs(1),
             )
             .await
             .unwrap();
@@ -1737,7 +1737,7 @@ fn config_deep_research_use_all_overrides_shadowed_global_custom() {
     fixture.configure_scoped_value(
         "deep_research.search_tools",
         "none",
-        lh_core::WriteScope::Global,
+        lh_core::api::config::WriteScope::Global,
     );
     fixture.configure_project_value("deep_research.search_tools", "none");
     let mut pty = fixture.spawn_sized(80, 34);
@@ -2592,14 +2592,14 @@ fn fork_preserves_compaction_boundaries_and_plan_entries() {
             snapshot
                 .active
                 .iter()
-                .any(|entry| entry.kind == lh_core::EntryKind::CompactionSummary)
+                .any(|entry| entry.kind == lh_core::api::session::EntryKind::CompactionSummary)
         },
         "forked compaction summary copy",
     );
     assert!(
         fork.active
             .iter()
-            .any(|entry| entry.kind == lh_core::EntryKind::CompactionSummary),
+            .any(|entry| entry.kind == lh_core::api::session::EntryKind::CompactionSummary),
         "fork copies the compaction summary entry"
     );
 
@@ -2906,13 +2906,13 @@ fn clone_read_only_child_session_creates_writable_top_level_copy() {
         |snapshot| {
             snapshot.all.iter().any(|entry| {
                 matches!(
-                    lh_core::decode_entry(entry),
-                    lh_core::EntryPayload::AssistantMessage(text) if text.contains("CHILD_REPLY")
+                    lh_core::api::session::decode_entry(entry),
+                    lh_core::api::session::EntryPayload::AssistantMessage(text) if text.contains("CHILD_REPLY")
                 )
             }) && snapshot.all.iter().any(|entry| {
                 matches!(
-                    lh_core::decode_entry(entry),
-                    lh_core::EntryPayload::TurnBoundary
+                    lh_core::api::session::decode_entry(entry),
+                    lh_core::api::session::EntryPayload::TurnBoundary
                 )
             })
         },
@@ -3331,19 +3331,19 @@ end, "web_search")
     }
 }
 
-fn seed_model_protocol(fixture: &Fixture, model_ref: &str, protocol: lh_core::WireProtocol) {
+fn seed_model_protocol(fixture: &Fixture, model_ref: &str, protocol: lh_core::api::models::WireProtocol) {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        lh_core::ensure_state_tree(&fixture.root).unwrap();
+        lh_core::api::project_state::ensure_state_tree(&fixture.root).unwrap();
         let project = lh_core::bootstrap::open_project_database(&fixture.root);
         let user = lh_core::bootstrap::open_user_database(&fixture.home);
         let store = lh_core::bootstrap::open_model_protocol_store(&project, &user);
         store
             .set(
-                lh_core::WriteScope::Project,
+                lh_core::api::config::WriteScope::Project,
                 model_ref,
                 protocol,
-                lh_core::TimestampMs(1),
+                lh_core::api::storage::TimestampMs(1),
             )
             .await
             .unwrap();
@@ -3353,7 +3353,7 @@ fn seed_model_protocol(fixture: &Fixture, model_ref: &str, protocol: lh_core::Wi
 fn read_model_protocol(fixture: &Fixture, model_ref: &str) -> Option<String> {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        lh_core::ensure_state_tree(&fixture.root).unwrap();
+        lh_core::api::project_state::ensure_state_tree(&fixture.root).unwrap();
         let project = lh_core::bootstrap::open_project_database(&fixture.root);
         let user = lh_core::bootstrap::open_user_database(&fixture.home);
         let store = lh_core::bootstrap::open_model_protocol_store(&project, &user);
@@ -3369,7 +3369,7 @@ fn read_model_protocol(fixture: &Fixture, model_ref: &str) -> Option<String> {
 fn config_model_protocol_override_steps_and_picks_inline() {
     let fixture = Fixture::new("config-model-protocol-inline");
     fixture.configured_mock();
-    seed_model_protocol(&fixture, "mock/m1", lh_core::WireProtocol::ChatCompletions);
+    seed_model_protocol(&fixture, "mock/m1", lh_core::api::models::WireProtocol::ChatCompletions);
     let mut pty = fixture.spawn_sized(120, 35);
     wait_for(&mut pty, "Quick Start");
     pty.write("/config\r").unwrap();

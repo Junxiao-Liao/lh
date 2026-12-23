@@ -7,10 +7,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use lh_core::{
-    Interrupt, SessionCapabilities, SessionId, SessionRunner, SubmitHandle, TimestampMs,
-    TurnLoopError, bootstrap,
-};
+use lh_core::bootstrap;
+use lh_core::api::session::{Interrupt, SessionCapabilities, SessionRunner, SubmitHandle, TurnLoopError};
+use lh_core::api::storage::{SessionId, TimestampMs};
 use tokio::sync::mpsc;
 
 use crate::app::state::{EngineMessage, TurnOutcome};

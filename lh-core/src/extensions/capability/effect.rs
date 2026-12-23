@@ -139,18 +139,18 @@ impl EffectHandler for EffectDispatcher<'_> {
             return Err(t!(EFFECT_UNDECLARED, name = primitive).to_string());
         }
         let items = arguments.as_array().map(Vec::as_slice).unwrap_or(&[]);
-        if parsed == Primitive::Log {
-            return self.log(items);
-        }
-        let context = self
-            .context
-            .as_ref()
-            .ok_or_else(|| t!(EFFECT_UNAVAILABLE, name = primitive).to_string())?;
+        let context = match parsed {
+            Primitive::Log => return self.log(items),
+            _ => self
+                .context
+                .as_ref()
+                .ok_or_else(|| t!(EFFECT_UNAVAILABLE, name = primitive).to_string())?,
+        };
         let result = match parsed {
+            Primitive::Log => return self.log(items),
             Primitive::Exec => self.exec(context, items).await,
             Primitive::ReadFile => self.read_file(context, items).await,
             Primitive::WriteFile => self.write_file(context, items).await,
-            Primitive::Log => unreachable!("log handled above"),
             Primitive::Time => Ok(json!(context.now.0)),
             Primitive::Fetch => {
                 execute_fetch(

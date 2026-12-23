@@ -1,4 +1,4 @@
-use lh_core::CatalogEntry;
+use lh_core::api::agents::CatalogEntry;
 
 use crate::{composer::Editor, selection::Selection};
 

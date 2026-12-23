@@ -359,7 +359,7 @@ fn draw_empty(frame: &mut Frame, area: Rect, text: String, theme: &Theme) {
 }
 
 fn session_row(
-    listing: &lh_core::SessionListing,
+    listing: &lh_core::api::session::SessionListing,
     open: bool,
     focused: bool,
     width: usize,

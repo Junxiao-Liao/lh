@@ -1,4 +1,4 @@
-use lh_core::{TaskState, TaskSummary};
+use lh_core::api::session::{TaskState, TaskSummary};
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -135,7 +135,7 @@ pub struct RenderedFooter {
 #[allow(clippy::too_many_arguments)]
 pub fn footer_lines(
     tasks: &[TaskSummary],
-    children: &[lh_core::ChildSummary],
+    children: &[lh_core::api::session::ChildSummary],
     footer: &FooterState,
     width: usize,
     max_height: usize,
@@ -184,7 +184,7 @@ pub fn footer_lines(
                 row_width,
                 theme,
                 tick,
-                matches!(task.disposition, lh_core::TaskDisposition::Background),
+                matches!(task.disposition, lh_core::api::session::TaskDisposition::Background),
             ),
         ));
     }
@@ -224,7 +224,7 @@ pub fn footer_lines(
                 row_width,
                 theme,
                 tick,
-                matches!(child.disposition, lh_core::ChildDisposition::Background),
+                matches!(child.disposition, lh_core::api::session::ChildDisposition::Background),
             ),
         ));
     }
@@ -404,7 +404,7 @@ pub fn output_lines(
         .collect();
     let mut details = vec![
         Span::styled(
-            if summary.state == lh_core::TaskState::Running {
+            if summary.state == lh_core::api::session::TaskState::Running {
                 let spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
                     [((crate::engine::now_ms().0 / 120) % 10) as usize];
                 format!("{spinner} {}", summary.state.as_str())

@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     entry_tree::EntryOrdinal,
-    extensions::{TrustDecider, manifest::TrustStore},
+    extension_trust::{TrustDecider, TrustStore},
     provider::CredentialStore,
     store::TimestampMs,
     tools::{Action, Approver, Decision, McpToolCallAction},

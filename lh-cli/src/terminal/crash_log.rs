@@ -180,7 +180,7 @@ pub(crate) fn set_crash_session_directory(path: Option<PathBuf>) {
 fn write_crash_logs(context: &Arc<Mutex<CrashContext>>, line: &str) -> Vec<PathBuf> {
     let session_directory = lock_context(context).session_directory.clone();
     let mut written = Vec::new();
-    let global = lh_core::user_crash_log_path(&crate::paths::home());
+    let global = lh_core::api::project_state::user_crash_log_path(&crate::paths::home());
     if append_crash_log(&global, line).is_ok() {
         written.push(global);
     }

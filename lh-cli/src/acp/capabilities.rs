@@ -116,7 +116,7 @@ pub fn v1_supports_compaction(client_caps: &v1::schema::ClientCapabilities) -> b
         .is_some_and(|session| session.compaction.is_some())
 }
 
-pub fn v1_available_commands(catalog: &lh_core::SkillCatalog) -> Vec<v1::schema::AvailableCommand> {
+pub fn v1_available_commands(catalog: &lh_core::api::skills::SkillCatalog) -> Vec<v1::schema::AvailableCommand> {
     available_commands(catalog)
         .into_iter()
         .map(|command| {
@@ -131,7 +131,7 @@ pub fn v1_available_commands(catalog: &lh_core::SkillCatalog) -> Vec<v1::schema:
         .collect()
 }
 
-pub fn v2_available_commands(catalog: &lh_core::SkillCatalog) -> Vec<v2::schema::AvailableCommand> {
+pub fn v2_available_commands(catalog: &lh_core::api::skills::SkillCatalog) -> Vec<v2::schema::AvailableCommand> {
     available_commands(catalog)
         .into_iter()
         .map(|command| {

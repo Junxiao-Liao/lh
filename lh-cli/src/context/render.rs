@@ -1,4 +1,4 @@
-use lh_core::{ContextReport, ContextSectionKind, UsageTotals};
+use lh_core::api::session::{ContextReport, ContextSectionKind, UsageTotals};
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},

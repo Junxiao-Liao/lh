@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use agent_client_protocol::v2::{ConnectionTo, Responder, schema};
 use agent_client_protocol::{Agent, Client, ConnectTo, Error, Result};
-use lh_core::QuestionAnswer;
+use lh_core::api::tools::QuestionAnswer;
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
 use super::{
@@ -780,11 +780,11 @@ fn spawn_session_bridges(
                                 ))
                             }
                             schema::RequestPermissionOutcome::Cancelled(_) => {
-                                Ok(lh_core::Answer::Reject)
+                                Ok(lh_core::api::tools::Answer::Reject)
                             }
-                            _ => Ok(lh_core::Answer::Reject),
+                            _ => Ok(lh_core::api::tools::Answer::Reject),
                         },
-                        Err(error) => Err(lh_core::AnswerError::new(error.to_string())),
+                        Err(error) => Err(lh_core::api::tools::AnswerError::new(error.to_string())),
                     };
                     if let Some(tx) = slot
                         .lock()
@@ -850,7 +850,7 @@ fn spawn_session_bridges(
                                 schema::ElicitationAction::Cancel => Ok(QuestionAnswer::Cancelled),
                                 _ => Ok(QuestionAnswer::Cancelled),
                             },
-                            Err(error) => Err(lh_core::QuestionError::new(error.to_string())),
+                            Err(error) => Err(lh_core::api::tools::QuestionError::new(error.to_string())),
                         };
                         if let Some(tx) = slot
                             .lock()

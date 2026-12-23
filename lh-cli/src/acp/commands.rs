@@ -1,9 +1,8 @@
 use std::{num::NonZeroU16, path::PathBuf};
 
-use lh_core::{
-    DeepResearchDepth, DeepResearchLaunch, EntryOrdinal, EntryPayload, SubtaskOutcome,
-    SubtaskRequest, TimestampMs, decode_entry,
-};
+use lh_core::api::deep_research::{DeepResearchDepth, DeepResearchLaunch};
+use lh_core::api::session::{EntryOrdinal, EntryPayload, SubtaskOutcome, SubtaskRequest, decode_entry};
+use lh_core::api::storage::TimestampMs;
 use rust_i18n::t;
 
 use crate::{
@@ -37,7 +36,7 @@ pub enum SlashDisposition {
     ForwardPrompt { text: String },
 }
 
-pub fn available_commands(catalog: &lh_core::SkillCatalog) -> Vec<CommandDescriptor> {
+pub fn available_commands(catalog: &lh_core::api::skills::SkillCatalog) -> Vec<CommandDescriptor> {
     let mut items = Vec::new();
     let registered = registry();
     for &name in ACP_COMMANDS {
@@ -483,7 +482,7 @@ async fn export_session_markdown(session: &AcpSession, raw_path: &str) -> SlashD
                         super::strings::EXPORT_SUBTASK_HEADING,
                         agent = report.agent.as_str()
                     ),
-                    lh_core::render_subtask_report(&report)
+                    lh_core::api::agents::render_subtask_report(&report)
                 ));
             }
             _ => {}
@@ -514,16 +513,16 @@ async fn export_session_markdown(session: &AcpSession, raw_path: &str) -> SlashD
     }
 }
 
-fn format_compaction_outcome(outcome: lh_core::CompactionOutcome) -> String {
+fn format_compaction_outcome(outcome: lh_core::api::session::CompactionOutcome) -> String {
     match outcome {
-        lh_core::CompactionOutcome::Pending => t!(super::strings::COMPACTION_PENDING).to_string(),
-        lh_core::CompactionOutcome::NothingToCompact => {
+        lh_core::api::session::CompactionOutcome::Pending => t!(super::strings::COMPACTION_PENDING).to_string(),
+        lh_core::api::session::CompactionOutcome::NothingToCompact => {
             t!(super::strings::COMPACTION_NOOP).to_string()
         }
-        lh_core::CompactionOutcome::Compacted { .. } => {
+        lh_core::api::session::CompactionOutcome::Compacted { .. } => {
             t!(super::strings::COMPACTION_DONE).to_string()
         }
-        lh_core::CompactionOutcome::Failed { reason } => {
+        lh_core::api::session::CompactionOutcome::Failed { reason } => {
             t!(super::strings::COMPACTION_FAILED, reason = reason.as_str()).to_string()
         }
     }

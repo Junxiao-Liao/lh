@@ -1,4 +1,4 @@
-use lh_core::DeepResearchToolSelection;
+use lh_core::api::deep_research::DeepResearchToolSelection;
 
 use super::{
     extension_view::ConfigSnapshot,

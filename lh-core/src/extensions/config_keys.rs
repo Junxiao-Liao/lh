@@ -15,9 +15,7 @@ pub struct ConfigValidationIssue {
     pub message: String,
 }
 
-pub fn extension_config_key_name(extension_name: &str, key_name: &str) -> String {
-    format!("ext.{extension_name}.{key_name}")
-}
+pub use crate::configuration::extension_config_key_name;
 
 pub fn config_keys(loaded: &LoadedExtensions) -> Vec<KeyEntry> {
     let mut keys = Vec::new();

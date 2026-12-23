@@ -107,7 +107,7 @@ pub struct OnboardingFlow {
     pub current: OnboardingStep,
     pub statuses: [StepStatus; 6],
     pub scroll: usize,
-    pub scope: lh_core::WriteScope,
+    pub scope: lh_core::api::config::WriteScope,
     pub status_message: Option<(String, bool)>,
     pub focus: SetupFocus,
     pub content_index: usize,
@@ -141,7 +141,7 @@ impl OnboardingFlow {
             confirm_quit: false,
             in_hub: true,
             scroll: 0,
-            scope: lh_core::WriteScope::Project,
+            scope: lh_core::api::config::WriteScope::Project,
             status_message: None,
         }
     }

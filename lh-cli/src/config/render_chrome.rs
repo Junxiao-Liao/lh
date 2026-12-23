@@ -47,8 +47,8 @@ pub fn draw_config_screen(
     let breadcrumbs_owned = breadcrumbs(surface, is_split);
     let breadcrumbs: Vec<&str> = breadcrumbs_owned.iter().map(String::as_str).collect();
     let scope_index = match surface.target_scope {
-        lh_core::WriteScope::Project => 0,
-        lh_core::WriteScope::Global => 1,
+        lh_core::api::config::WriteScope::Project => 0,
+        lh_core::api::config::WriteScope::Global => 1,
     };
     let scope_label = tr(super::strings::ACTION_SCOPE);
     let scope_chips = render_chip_group_with_hits(

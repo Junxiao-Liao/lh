@@ -143,7 +143,7 @@ fn draw_select(
     area: Rect,
     flow: &SubtaskFlow,
     selection: &crate::selection::Selection,
-    agents: &[lh_core::CatalogEntry],
+    agents: &[lh_core::api::agents::CatalogEntry],
     filter_editor: &crate::composer::Editor,
     theme: &Theme,
     hit_map: &mut HitMap,
@@ -362,7 +362,7 @@ fn agent_description_line(
 }
 
 fn agent_header_line(
-    agent: &lh_core::CatalogEntry,
+    agent: &lh_core::api::agents::CatalogEntry,
     focused: bool,
     width: usize,
     theme: &Theme,

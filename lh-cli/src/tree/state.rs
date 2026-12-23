@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
-use lh_core::{EntryOrdinal, MessageEntry};
+use lh_core::api::session::{EntryOrdinal, MessageEntry};
 
 use super::{
     build::{build_tree, flatten_visible},

@@ -674,7 +674,7 @@ fn render_thinking(
     lines
 }
 
-fn render_plan(entries: &[lh_core::PlanEntry], width: usize, theme: &Theme) -> Vec<RenderedLine> {
+fn render_plan(entries: &[lh_core::api::session::PlanEntry], width: usize, theme: &Theme) -> Vec<RenderedLine> {
     let box_width = width.max(12);
     let inner_width = box_width.saturating_sub(4).max(1);
     let header_text = format!(

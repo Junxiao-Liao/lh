@@ -1,10 +1,10 @@
 use rust_i18n::t;
 
-use super::orm::ExtensionTrustRow;
-use crate::{
-    extensions::strings::{TRUST_LIST, TRUST_RECORD, TRUST_REVOKE},
-    store::{DatabaseError, LazyDatabase, TimestampMs, begin_write_tx, failure},
+use super::{
+    orm::ExtensionTrustRow,
+    strings::{TRUST_LIST, TRUST_RECORD, TRUST_REVOKE},
 };
+use crate::store::{DatabaseError, LazyDatabase, TimestampMs, begin_write_tx, failure};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TrustRecord {

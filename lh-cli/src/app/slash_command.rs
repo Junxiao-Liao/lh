@@ -1,4 +1,5 @@
-use lh_core::{ApprovalMode, WriteScope};
+use lh_core::api::config::WriteScope;
+use lh_core::api::tools::ApprovalMode;
 use rust_i18n::t;
 
 use super::{
@@ -272,7 +273,7 @@ pub(super) fn execute_command_with_typed(
                     extension.tools.iter().any(|tool| {
                         matches!(
                             tool.role,
-                            lh_core::ToolRole::WebSearch | lh_core::ToolRole::WebFetch
+                            lh_core::api::tools::ToolRole::WebSearch | lh_core::api::tools::ToolRole::WebFetch
                         )
                     })
                 });
@@ -292,12 +293,12 @@ pub(super) fn execute_command_with_typed(
                 Vec::new()
             }
             crate::deep_research::DirectDeepResearchArgs::Resume(raw_id) => {
-                match lh_core::DeepResearchRunId::new(raw_id.clone()) {
+                match lh_core::api::deep_research::DeepResearchRunId::new(raw_id.clone()) {
                     Ok(run_id) => {
                         let session = state.active_id.clone();
                         vec![Effect::RunDeepResearch {
                             session,
-                            launch: Box::new(lh_core::DeepResearchLaunch {
+                            launch: Box::new(lh_core::api::deep_research::DeepResearchLaunch {
                                 resume: Some(run_id),
                                 question: None,
                                 depth: None,
@@ -327,7 +328,7 @@ pub(super) fn execute_command_with_typed(
                     .map(str::to_owned);
                 vec![Effect::RunDeepResearch {
                     session,
-                    launch: Box::new(lh_core::DeepResearchLaunch {
+                    launch: Box::new(lh_core::api::deep_research::DeepResearchLaunch {
                         resume: None,
                         question: Some(question),
                         depth,
@@ -381,7 +382,7 @@ pub(super) fn finish_skill_command(
     name: &str,
     args: &str,
     typed: Option<&str>,
-    skill: Option<lh_core::SkillDocument>,
+    skill: Option<lh_core::api::skills::SkillDocument>,
 ) -> Vec<Effect> {
     let Some(skill) = skill else {
         return unknown_skill_command(state, name);

@@ -12,7 +12,7 @@ use super::{
     editor::PlanEditor,
     strings,
 };
-use lh_core::{PlanEntry, PlanEntryPriority};
+use lh_core::api::session::{PlanEntry, PlanEntryPriority};
 
 use crate::{
     theme::Theme,
@@ -504,7 +504,7 @@ fn plan_row_line(
         Style::default()
             .fg(theme.text_strong)
             .add_modifier(Modifier::BOLD)
-    } else if entry.status == lh_core::PlanEntryStatus::Completed {
+    } else if entry.status == lh_core::api::session::PlanEntryStatus::Completed {
         Style::default().fg(theme.text_faint)
     } else {
         Style::default().fg(theme.text)

@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use lh_core::{Answer, AnswerError, Answerer, ApprovalPrompt};
+use lh_core::api::tools::{Answer, AnswerError, Answerer, ApprovalPrompt};
 use tokio_util::sync::CancellationToken;
 
 use super::output::{PendingApproval, redact_text};
@@ -38,8 +38,8 @@ impl Answerer for HeadlessAnswerer {
             action_kind: prompt.action.kind().to_owned(),
             resource: redact_text(&prompt.action.resource(), &self.secrets),
             location: match prompt.location {
-                lh_core::ExecutionLocation::Host => "host",
-                lh_core::ExecutionLocation::Sandbox => "sandbox",
+                lh_core::api::tools::ExecutionLocation::Host => "host",
+                lh_core::api::tools::ExecutionLocation::Sandbox => "sandbox",
             },
             reason: redact_text(prompt.verdict.reason(), &self.secrets),
         };

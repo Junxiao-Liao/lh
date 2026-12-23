@@ -3567,7 +3567,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "lh-core",
- "nix 0.28.0",
+ "nix 0.31.3",
  "portable-pty",
  "process-wrap",
  "regex",

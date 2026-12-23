@@ -91,7 +91,7 @@ impl Fixture {
         );
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            lh_core::ensure_state_tree(&self.root).unwrap();
+            lh_core::api::project_state::ensure_state_tree(&self.root).unwrap();
             let project = lh_core::bootstrap::open_project_database(&self.root);
             let user = lh_core::bootstrap::open_user_database(&self.home);
             let mut writer =
@@ -102,8 +102,8 @@ impl Fixture {
                 .set(
                     "model",
                     "mock/m1",
-                    lh_core::WriteScope::Project,
-                    lh_core::TimestampMs(1),
+                    lh_core::api::config::WriteScope::Project,
+                    lh_core::api::storage::TimestampMs(1),
                 )
                 .await
                 .unwrap();
@@ -285,7 +285,7 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
         tools[0].1
     );
 
-    let sessions_dir = lh_core::sessions_directory(&fixture.root);
+    let sessions_dir = lh_core::api::project_state::sessions_directory(&fixture.root);
     let debug_logs: Vec<PathBuf> = std::fs::read_dir(&sessions_dir)
         .unwrap()
         .filter_map(Result::ok)

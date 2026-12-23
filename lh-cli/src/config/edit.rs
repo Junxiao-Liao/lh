@@ -1,4 +1,6 @@
-use lh_core::{DeepResearchToolSelection, WireProtocol, WriteScope};
+use lh_core::api::config::WriteScope;
+use lh_core::api::deep_research::DeepResearchToolSelection;
+use lh_core::api::models::WireProtocol;
 
 use super::{
     key_catalog::wire_protocol_options,

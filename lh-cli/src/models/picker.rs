@@ -1,4 +1,4 @@
-use lh_core::WriteScope;
+use lh_core::api::config::WriteScope;
 
 use super::cascade::ModelSlot;
 use crate::config::{ConfigPageId, ConfigRoute};

@@ -1,4 +1,4 @@
-use lh_core::{Configuration, ConfigurationKey};
+use lh_core::api::config::{Configuration, ConfigurationKey};
 use rust_i18n::t;
 
 use super::strings::INVALID_NAME;

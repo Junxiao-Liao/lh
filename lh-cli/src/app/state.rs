@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
 };
 
-use lh_core::{Answer, QuestionAnswer};
+use lh_core::api::tools::{Answer, QuestionAnswer};
 use tokio::sync::oneshot;
 
 pub use super::event::{
@@ -76,8 +76,8 @@ pub struct SessionState {
     pub ctx_window: Option<u64>,
     pub last_cache_hit: Option<f64>,
     pub has_request: bool,
-    pub tasks: Vec<lh_core::TaskSummary>,
-    pub children: Vec<lh_core::ChildSummary>,
+    pub tasks: Vec<lh_core::api::session::TaskSummary>,
+    pub children: Vec<lh_core::api::session::ChildSummary>,
     pub sandbox_summary: Option<String>,
 }
 
@@ -106,7 +106,7 @@ impl SessionState {
         }
     }
 
-    pub fn record_request_usage(&mut self, usage: Option<lh_core::Usage>, duration_ms: u64) {
+    pub fn record_request_usage(&mut self, usage: Option<lh_core::api::models::Usage>, duration_ms: u64) {
         self.has_request = true;
         if let Some(usage) = usage {
             self.generation.record(usage.output, duration_ms);
@@ -149,8 +149,8 @@ pub enum Overlay {
     Plan(Box<crate::plans::PlanEditor>),
     Btw(Box<crate::btw::BtwOverlay>),
     Context {
-        report: Box<lh_core::ContextReport>,
-        totals: Option<lh_core::UsageTotals>,
+        report: Box<lh_core::api::session::ContextReport>,
+        totals: Option<lh_core::api::session::UsageTotals>,
         scroll: usize,
     },
     TaskOutput {
@@ -201,7 +201,7 @@ impl GenerationStats {
         self.total_duration_ms += duration_ms;
     }
 
-    pub fn from_totals(totals: lh_core::UsageTotals) -> Self {
+    pub fn from_totals(totals: lh_core::api::session::UsageTotals) -> Self {
         Self {
             total_output: totals.total_output(),
             total_duration_ms: totals.turn.generation_ms
@@ -250,7 +250,7 @@ pub struct AppState {
     pub thinking: f64,
     pub workspace_root: PathBuf,
     pub home: PathBuf,
-    pub skills: lh_core::SkillCatalog,
+    pub skills: lh_core::api::skills::SkillCatalog,
     pub file_completion_request_id: u64,
     pub child_view_refreshed_ms: u64,
     pub child_view_generation: u64,
@@ -375,11 +375,11 @@ impl AppState {
                 || session
                     .tasks
                     .iter()
-                    .any(|task| task.state == lh_core::TaskState::Running)
+                    .any(|task| task.state == lh_core::api::session::TaskState::Running)
                 || session
                     .children
                     .iter()
-                    .any(|child| child.state == lh_core::TaskState::Running)
+                    .any(|child| child.state == lh_core::api::session::TaskState::Running)
         })
     }
 

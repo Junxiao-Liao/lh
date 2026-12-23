@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use lh_core::SkillSource;
+use lh_core::api::skills::SkillSource;
 use ratatui::{
     Frame,
     layout::Rect,

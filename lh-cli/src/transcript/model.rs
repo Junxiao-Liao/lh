@@ -3,7 +3,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-use lh_core::PlanEntry;
+use lh_core::api::session::PlanEntry;
 
 use super::block::{Block, BlockId, SystemVisibility, ToolStatus};
 

@@ -11,15 +11,14 @@ use super::error::TurnLoopError;
 
 pub struct SubmitHandle {
     input_admission: InputAdmission,
-    #[expect(dead_code)]
-    ownership: Arc<SessionOwnership>,
+    _ownership: Arc<SessionOwnership>,
 }
 
 impl SubmitHandle {
     pub(super) fn open(input_admission: InputAdmission, ownership: Arc<SessionOwnership>) -> Self {
         Self {
             input_admission,
-            ownership,
+            _ownership: ownership,
         }
     }
 

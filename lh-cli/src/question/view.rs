@@ -1,4 +1,4 @@
-use lh_core::{QuestionAnswer, QuestionItem, QuestionPrompt};
+use lh_core::api::tools::{QuestionAnswer, QuestionItem, QuestionPrompt};
 use rust_i18n::t;
 
 use super::strings::{

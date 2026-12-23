@@ -1,9 +1,8 @@
 use std::{collections::BTreeMap, path::Path};
 
-use lh_core::{
-    DEFAULT_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, WriteScope, bootstrap,
-    parse_mcp_json_servers,
-};
+use lh_core::bootstrap;
+use lh_core::api::config::WriteScope;
+use lh_core::api::mcp::{DEFAULT_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, parse_mcp_json_servers};
 use rust_i18n::t;
 
 use crate::engine::now_ms;
@@ -53,7 +52,7 @@ pub async fn run_mcp_subcommand(
     cwd: &Path,
     home: &Path,
 ) -> Result<String, String> {
-    let workspace_root = lh_core::resolve_workspace_root(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let workspace_root = lh_core::api::project_state::resolve_workspace_root(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let project = bootstrap::open_project_database(&workspace_root);
     let user = bootstrap::open_user_database(home);
     let store = bootstrap::open_mcp_server_store(&project, &user);
@@ -106,7 +105,7 @@ pub async fn run_mcp_subcommand(
             description,
         } => {
             if scope == WriteScope::Project {
-                lh_core::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
+                lh_core::api::project_state::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
             }
             let resolved_transport = match transport {
                 Some(kind) => kind,
@@ -176,7 +175,7 @@ pub async fn run_mcp_subcommand(
         }
         McpSubcommand::Import { path, scope } => {
             if scope == WriteScope::Project {
-                lh_core::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
+                lh_core::api::project_state::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
             }
             let content = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
             let now = now_ms();

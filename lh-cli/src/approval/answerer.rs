@@ -1,6 +1,4 @@
-use lh_core::{
-    Action, Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope,
-};
+use lh_core::api::tools::{Action, Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope};
 use rust_i18n::t;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;

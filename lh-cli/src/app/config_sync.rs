@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use lh_core::WriteScope;
+use lh_core::api::config::WriteScope;
 
 use super::state::{AppState, ToastKind};
 use crate::{engine::now_ms, startup::Handles, theme};
@@ -16,12 +16,12 @@ fn is_bundled_variant() -> bool {
 }
 
 pub async fn write_config_key(
-    writer: &mut lh_core::ConfigurationWriter,
+    writer: &mut lh_core::api::config::ConfigurationWriter,
     workspace_root: &Path,
     key: &str,
     value: &str,
     scope: WriteScope,
-    now: lh_core::TimestampMs,
+    now: lh_core::api::storage::TimestampMs,
 ) -> Result<String, String> {
     if key == "theme" {
         theme::load_theme(workspace_root, value)?;
@@ -36,7 +36,7 @@ pub async fn write_config_key(
 pub fn refresh_theme_from_config(
     state: &mut AppState,
     workspace_root: &Path,
-    configuration: &lh_core::Configuration,
+    configuration: &lh_core::api::config::Configuration,
 ) {
     let configured = theme::ThemeKey::resolve(configuration);
     let (new_theme, diagnostic) = theme::active_theme(workspace_root, &configured);
@@ -53,28 +53,28 @@ pub fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
     for bridge in handles.bridges.values() {
         bridge.runner().observe_mode(now);
     }
-    state.mode = lh_core::ApprovalModeKey::resolve(&configuration)
+    state.mode = lh_core::api::tools::ApprovalModeKey::resolve(&configuration)
         .resolved_for_variant(is_bundled_variant())
         .as_str()
         .to_owned();
     state.reviewer_model =
-        lh_core::ReviewerModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
-    let primary_model = lh_core::ModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
+        lh_core::api::tools::ReviewerModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
+    let primary_model = lh_core::api::models::ModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
     state.reviewer_model_configured = state.reviewer_model.is_some() || primary_model.is_some();
-    state.edit_mode = lh_core::EditModeKey::resolve(&configuration)
+    state.edit_mode = lh_core::api::tools::EditModeKey::resolve(&configuration)
         .as_str()
         .to_owned();
     state.edit_apply_model =
-        lh_core::ApplyModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
-    state.subagent_general_enabled = lh_core::SubagentsGeneralEnabledKey::resolve(&configuration);
+        lh_core::api::tools::ApplyModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
+    state.subagent_general_enabled = lh_core::api::agents::SubagentsGeneralEnabledKey::resolve(&configuration);
     state.extensions = handles.loaded_extensions.clone();
     let workspace_root = handles.workspace_root().to_path_buf();
     refresh_theme_from_config(state, &workspace_root, &configuration);
     state.keymap = crate::keymap::Keymap::defaults();
-    if let Some(reference) = lh_core::ModelKey::resolve(&configuration) {
+    if let Some(reference) = lh_core::api::models::ModelKey::resolve(&configuration) {
         handles.default_model = Some(reference.as_str().to_owned());
     }
-    let thinking = lh_core::ThinkingKey::resolve(&configuration).as_f64();
+    let thinking = lh_core::api::models::ThinkingKey::resolve(&configuration).as_f64();
     handles.thinking = thinking;
     state.thinking = thinking;
     for bridge in handles.bridges.values() {

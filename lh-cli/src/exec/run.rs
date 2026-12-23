@@ -3,10 +3,9 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use lh_core::{
-    EntryKind, EntryPayload, ExecutionOutcome, MessageEntry, TurnLoopError, decode_entry,
-    render_subtask_report,
-};
+use lh_core::api::agents::render_subtask_report;
+use lh_core::api::session::{EntryKind, EntryPayload, MessageEntry, TurnLoopError, decode_entry};
+use lh_core::api::tools::ExecutionOutcome;
 
 use crate::engine::now_ms;
 

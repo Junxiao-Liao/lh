@@ -1,4 +1,5 @@
-use lh_core::{TaskState, TaskSummary, TimestampMs};
+use lh_core::api::session::{TaskState, TaskSummary};
+use lh_core::api::storage::TimestampMs;
 
 #[derive(Clone, Debug)]
 pub struct TaskOutput {

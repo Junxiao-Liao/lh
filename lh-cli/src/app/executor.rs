@@ -464,7 +464,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
         Effect::ForkSession { session } => {
             let workspace_root = handles.workspace_root().to_path_buf();
             let copied =
-                lh_core::SessionId::new(session.clone()).map_err(|error| error.to_string());
+                lh_core::api::storage::SessionId::new(session.clone()).map_err(|error| error.to_string());
             let result = match copied {
                 Ok(id) => lh_core::bootstrap::fork_session(&workspace_root, &id, now_ms())
                     .await
@@ -561,12 +561,12 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             };
             let runner = std::sync::Arc::clone(bridge.runner());
             let engine_tx = handles.engine_tx.clone();
-            let (delta_tx, mut delta_rx) = mpsc::unbounded_channel::<lh_core::ModelStreamEvent>();
+            let (delta_tx, mut delta_rx) = mpsc::unbounded_channel::<lh_core::api::models::ModelStreamEvent>();
             let forward_session = session.clone();
             let forward_tx = engine_tx.clone();
             tokio::spawn(async move {
                 while let Some(event) = delta_rx.recv().await {
-                    if let lh_core::ModelStreamEvent::TextDelta(text) = event {
+                    if let lh_core::api::models::ModelStreamEvent::TextDelta(text) = event {
                         let _ = forward_tx.send(EngineMessage::BtwDelta {
                             session: forward_session.clone(),
                             text,
@@ -634,7 +634,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             spawn_export_transcript(state, handles, session);
         }
         Effect::LoadAgents { direct_args } => {
-            let agents = lh_core::catalog_entries(&handles.shared_configuration().get());
+            let agents = lh_core::api::agents::catalog_entries(&handles.shared_configuration().get());
             let _ = handles.engine_tx.send(EngineMessage::AgentsLoaded {
                 agents,
                 direct_args,
@@ -645,7 +645,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             let workspace_root = handles.workspace_root().to_path_buf();
             let tx = handles.engine_tx.clone();
             tokio::task::spawn_blocking(move || {
-                let files = lh_core::discover_dynamic_workflows(&home, &workspace_root);
+                let files = lh_core::api::dynamic_workflows::discover_dynamic_workflows(&home, &workspace_root);
                 let _ = tx.send(EngineMessage::DynamicWorkflowsLoaded { files, direct_args });
             });
         }
@@ -673,7 +673,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             tokio::spawn(async move {
                 let result = runner
                     .request_subtask(
-                        lh_core::SubtaskRequest {
+                        lh_core::api::session::SubtaskRequest {
                             agent,
                             task,
                             label: None,
@@ -726,13 +726,13 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                 ToastKind::Info,
             );
             tokio::spawn(async move {
-                let file = lh_core::DynamicWorkflowFile {
+                let file = lh_core::api::dynamic_workflows::DynamicWorkflowFile {
                     name: name.clone(),
                     path,
                     origin,
                 };
                 let source = match tokio::task::spawn_blocking(move || {
-                    lh_core::read_dynamic_workflow_source(&file)
+                    lh_core::api::dynamic_workflows::read_dynamic_workflow_source(&file)
                 })
                 .await
                 {
@@ -752,11 +752,11 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                         return;
                     }
                 };
-                if origin == lh_core::DynamicWorkflowOrigin::Project {
+                if origin == lh_core::api::dynamic_workflows::DynamicWorkflowOrigin::Project {
                     let decider = crate::engine::InteractiveTrustDecider {
                         engine_tx: tx.clone(),
                     };
-                    match lh_core::ensure_dynamic_workflow_trusted(
+                    match lh_core::api::dynamic_workflows::ensure_dynamic_workflow_trusted(
                         &trust_store,
                         &decider,
                         &name,
@@ -842,7 +842,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                 if let Err(error) = runner.resume_child(&child_id, None, true, now_ms()).await {
                     let _ = tx.send(EngineMessage::Session {
                         session,
-                        event: lh_core::SessionEvent::SystemNotice {
+                        event: lh_core::api::session::SessionEvent::SystemNotice {
                             message: error.to_string(),
                         },
                     });
@@ -856,7 +856,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                 || !apply.config_changes.is_empty()
                 || !apply.secret_changes.is_empty();
             for (key, value) in apply.config_changes {
-                let full_key = lh_core::extension_config_key_name(&apply.name, &key);
+                let full_key = lh_core::api::extensions::extension_config_key_name(&apply.name, &key);
                 let result = match value {
                     Some(text) => {
                         handles
@@ -872,10 +872,10 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
                 }
             }
             if error_message.is_none() {
-                let provider_id = lh_core::extension_secret_provider_id(&apply.name);
+                let provider_id = lh_core::api::extensions::extension_secret_provider_id(&apply.name);
                 for (secret_name, secret_value) in apply.secret_changes {
-                    let credential = lh_core::Credential::ApiKey {
-                        api_key: lh_core::Secret::new(secret_value),
+                    let credential = lh_core::api::models::Credential::ApiKey {
+                        api_key: lh_core::api::models::Secret::new(secret_value),
                     };
                     if let Err(error) = handles
                         .credentials()
@@ -1048,7 +1048,7 @@ fn parse_dynamic_workflow_arguments(text: &str) -> (serde_json::Value, Option<u6
     (serde_json::json!({ "text": trimmed }), None)
 }
 
-fn active_session_grants(handles: &Handles, state: &AppState) -> Option<lh_core::SessionGrants> {
+fn active_session_grants(handles: &Handles, state: &AppState) -> Option<lh_core::api::tools::SessionGrants> {
     handles
         .bridges
         .get(&state.active_id)

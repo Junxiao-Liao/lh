@@ -1,4 +1,4 @@
-use lh_core::{Answer, QuestionAnswer};
+use lh_core::api::tools::{Answer, QuestionAnswer};
 use tokio::sync::oneshot;
 
 use super::{

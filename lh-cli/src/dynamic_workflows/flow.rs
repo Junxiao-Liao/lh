@@ -1,4 +1,4 @@
-use lh_core::DynamicWorkflowFile;
+use lh_core::api::dynamic_workflows::DynamicWorkflowFile;
 
 use crate::{composer::Editor, selection::Selection};
 

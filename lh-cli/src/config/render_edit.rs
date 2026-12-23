@@ -480,7 +480,7 @@ fn extension_drawer_window(
 
 fn push_field_details(
     content: &mut Vec<Line<'static>>,
-    decl: &lh_core::ConfigKeyDecl,
+    decl: &lh_core::api::extensions::ConfigKeyDecl,
     error: Option<&str>,
     content_width: usize,
     theme: &Theme,

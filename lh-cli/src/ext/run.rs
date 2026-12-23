@@ -4,11 +4,9 @@ use std::{
     path::Path,
 };
 
-use lh_core::{
-    ExtensionActivationSource, ExtensionManifest, InstallScope, WriteScope, bootstrap,
-    default_secret_env_var, extension_config_key_name, extension_secret_provider_id,
-    parse_extension_manifest, validate_config_field_value, validate_extension_config,
-};
+use lh_core::bootstrap;
+use lh_core::api::config::WriteScope;
+use lh_core::api::extensions::{ExtensionActivationSource, ExtensionManifest, InstallScope, default_secret_env_var, extension_config_key_name, extension_secret_provider_id, parse_extension_manifest, validate_config_field_value, validate_extension_config};
 use rust_i18n::t;
 
 use crate::{cli::CliCommand, engine::now_ms};
@@ -44,7 +42,7 @@ pub fn try_run_sync_cli_command(
         }
         CliCommand::ExtNew { name, scope } => Some((|| {
             let workspace_root = workspace_for_scope(cwd, *scope)?;
-            let spec = lh_core::StarterExtensionSpec::named(name.clone());
+            let spec = lh_core::api::extensions::StarterExtensionSpec::named(name.clone());
             let plan = bootstrap::scaffold_starter_extension(&workspace_root, home, *scope, &spec)
                 .map_err(|error| error.to_string())?;
             Ok(format_created(&plan, *scope))
@@ -275,7 +273,7 @@ pub async fn run_cli_command(
 }
 
 async fn run_list(cwd: &Path, home: &Path) -> Result<String, String> {
-    let workspace_root = lh_core::resolve_workspace_root(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let workspace_root = lh_core::api::project_state::resolve_workspace_root(cwd).unwrap_or_else(|_| cwd.to_path_buf());
     let user = bootstrap::open_user_database(home);
     let project = bootstrap::open_project_database(&workspace_root);
     let listed = bootstrap::list_extensions(&workspace_root, home, &user, &project)
@@ -598,7 +596,7 @@ fn validate_requested_sets(
 
 fn read_manifest_config_values(
     manifest: &ExtensionManifest,
-    configuration: &lh_core::Configuration,
+    configuration: &lh_core::api::config::Configuration,
 ) -> BTreeMap<String, String> {
     let mut values = BTreeMap::new();
     for decl in &manifest.config_keys {
@@ -614,14 +612,14 @@ fn read_manifest_config_values(
 
 async fn resolve_configured_secrets(
     manifest: &ExtensionManifest,
-    credentials: &lh_core::CredentialStore,
+    credentials: &lh_core::api::models::CredentialStore,
 ) -> BTreeSet<String> {
     let mut configured = BTreeSet::new();
     let provider_id = extension_secret_provider_id(&manifest.name);
     for secret in &manifest.secrets {
         let stored = matches!(
             credentials.get(&provider_id, &secret.name).await,
-            Ok(Some(lh_core::Credential::ApiKey { .. }))
+            Ok(Some(lh_core::api::models::Credential::ApiKey { .. }))
         );
         let env_var = secret
             .env_var
@@ -713,12 +711,12 @@ fn read_manifest(directory: &Path) -> Option<String> {
 fn workspace_for_scope(cwd: &Path, scope: InstallScope) -> Result<std::path::PathBuf, String> {
     match scope {
         InstallScope::Project => {
-            let root = lh_core::resolve_workspace_root(cwd).map_err(|error| error.to_string())?;
-            lh_core::ensure_state_tree(&root).map_err(|error| error.to_string())?;
+            let root = lh_core::api::project_state::resolve_workspace_root(cwd).map_err(|error| error.to_string())?;
+            lh_core::api::project_state::ensure_state_tree(&root).map_err(|error| error.to_string())?;
             Ok(root)
         }
         InstallScope::User => {
-            Ok(lh_core::resolve_workspace_root(cwd).unwrap_or_else(|_| cwd.to_path_buf()))
+            Ok(lh_core::api::project_state::resolve_workspace_root(cwd).unwrap_or_else(|_| cwd.to_path_buf()))
         }
     }
 }

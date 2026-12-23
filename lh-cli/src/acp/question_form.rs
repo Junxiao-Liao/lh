@@ -1,5 +1,5 @@
 use agent_client_protocol::{v1, v2};
-use lh_core::QuestionPrompt;
+use lh_core::api::tools::QuestionPrompt;
 use rust_i18n::t;
 
 pub(super) fn form_message(prompt: &QuestionPrompt) -> String {

@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 
-use lh_core::{MessageEntry, WriteScope};
+use lh_core::api::config::WriteScope;
+use lh_core::api::session::MessageEntry;
 
 use super::state::{AppState, ConfigOpenTarget, EngineMessage};
 use crate::{
@@ -76,7 +77,7 @@ pub fn spawn_load_onboarding_models(handles: &Handles, scope: WriteScope) {
 }
 
 async fn lookup_model_levels(
-    catalog_store: &lh_core::CatalogStore,
+    catalog_store: &lh_core::api::models::CatalogStore,
     reference: &str,
 ) -> Vec<String> {
     if let Some((provider_id, model_id)) = reference.split_once('/')
@@ -86,7 +87,7 @@ async fn lookup_model_levels(
     {
         return entry.thinking_levels.clone();
     }
-    lh_core::infer_thinking(reference, None).0
+    lh_core::api::models::infer_thinking(reference, None).0
 }
 
 pub fn spawn_load_sessions(handles: &Handles) {
@@ -180,12 +181,12 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
         let (search_tools, fetch_tools) = collect_deep_research_tools(&extensions);
 
         for extension in &mut extensions {
-            let provider = lh_core::extension_secret_provider_id(&extension.name);
+            let provider = lh_core::api::extensions::extension_secret_provider_id(&extension.name);
             let mut configured_secrets = std::collections::BTreeSet::new();
             for secret in &mut extension.secrets {
                 let stored = matches!(
                     credentials.get(&provider, &secret.name).await,
-                    Ok(Some(lh_core::Credential::ApiKey { .. }))
+                    Ok(Some(lh_core::api::models::Credential::ApiKey { .. }))
                 );
                 secret.configured =
                     stored || std::env::var(&secret.env_var).is_ok_and(|value| !value.is_empty());
@@ -195,15 +196,15 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
             }
             let mut config_values = std::collections::BTreeMap::new();
             for decl in &extension.config_keys {
-                let full_key = lh_core::extension_config_key_name(&extension.name, &decl.name);
+                let full_key = lh_core::api::extensions::extension_config_key_name(&extension.name, &decl.name);
                 if let Some(row) = keys.iter().find(|row| row.name == full_key) {
                     config_values.insert(decl.name.clone(), row.value.clone());
                 }
             }
-            let secret_decls: Vec<lh_core::SecretDecl> = extension
+            let secret_decls: Vec<lh_core::api::extensions::SecretDecl> = extension
                 .secrets
                 .iter()
-                .map(|secret| lh_core::SecretDecl {
+                .map(|secret| lh_core::api::extensions::SecretDecl {
                     name: secret.name.clone(),
                     label: secret.label.clone(),
                     required: secret.required,
@@ -212,7 +213,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
                     description: secret.description.clone(),
                 })
                 .collect();
-            extension.validation_issues = lh_core::validate_extension_config(
+            extension.validation_issues = lh_core::api::extensions::validate_extension_config(
                 &extension.config_keys,
                 &secret_decls,
                 &config_values,
@@ -246,7 +247,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
 
 #[cfg(feature = "bundled")]
 async fn load_sandbox_range(
-    active_runner: Option<std::sync::Arc<lh_core::SessionRunner>>,
+    active_runner: Option<std::sync::Arc<lh_core::api::session::SessionRunner>>,
 ) -> Option<Vec<String>> {
     match active_runner {
         Some(runner) => Some(runner.sandbox_range().await.full_lines()),
@@ -256,7 +257,7 @@ async fn load_sandbox_range(
 
 #[cfg(not(feature = "bundled"))]
 async fn load_sandbox_range(
-    _active_runner: Option<std::sync::Arc<lh_core::SessionRunner>>,
+    _active_runner: Option<std::sync::Arc<lh_core::api::session::SessionRunner>>,
 ) -> Option<Vec<String>> {
     None
 }
@@ -269,13 +270,13 @@ fn collect_deep_research_tools(
     for ext in extensions {
         for tool in &ext.tools {
             match tool.role {
-                lh_core::ToolRole::WebSearch => {
+                lh_core::api::tools::ToolRole::WebSearch => {
                     search.insert(tool.name.clone());
                 }
-                lh_core::ToolRole::WebFetch => {
+                lh_core::api::tools::ToolRole::WebFetch => {
                     fetch.insert(tool.name.clone());
                 }
-                lh_core::ToolRole::General => {}
+                lh_core::api::tools::ToolRole::General => {}
             }
         }
     }
@@ -391,7 +392,7 @@ pub fn spawn_request_compaction(handles: &Handles, session: String, instructions
     });
 }
 
-pub fn spawn_load_task_output(handles: &Handles, session: String, task_id: lh_core::TaskId) {
+pub fn spawn_load_task_output(handles: &Handles, session: String, task_id: lh_core::api::session::TaskId) {
     let runner = handles
         .bridges
         .get(&session)
@@ -435,7 +436,7 @@ pub fn spawn_remove_credential(handles: &Handles, provider: String, method: Stri
 }
 
 pub fn spawn_refresh_providers(handles: &Handles) {
-    let declarations: Vec<lh_core::ProviderDeclaration> =
+    let declarations: Vec<lh_core::api::models::ProviderDeclaration> =
         handles.providers().declarations().cloned().collect();
     let credentials = handles.credentials().clone();
     let tx = handles.engine_tx.clone();
@@ -446,8 +447,8 @@ pub fn spawn_refresh_providers(handles: &Handles) {
 }
 
 pub async fn resolve_provider_choices(
-    declarations: &[lh_core::ProviderDeclaration],
-    credentials: &lh_core::CredentialStore,
+    declarations: &[lh_core::api::models::ProviderDeclaration],
+    credentials: &lh_core::api::models::CredentialStore,
 ) -> Vec<crate::login::ProviderChoice> {
     let mut choices = Vec::with_capacity(declarations.len());
     for declaration in declarations {
@@ -469,7 +470,7 @@ pub async fn resolve_provider_choices(
     choices
 }
 
-pub async fn load_active_branch(runner: &lh_core::SessionRunner) -> LoadedBranch {
+pub async fn load_active_branch(runner: &lh_core::api::session::SessionRunner) -> LoadedBranch {
     let entries = runner.active_branch_entries().await.unwrap_or_default();
     let rewound_to_start = entries.is_empty()
         && runner
@@ -482,14 +483,14 @@ pub async fn load_active_branch(runner: &lh_core::SessionRunner) -> LoadedBranch
     }
 }
 
-pub async fn load_history_blocks(runner: &lh_core::SessionRunner) -> Vec<Block> {
+pub async fn load_history_blocks(runner: &lh_core::api::session::SessionRunner) -> Vec<Block> {
     let entries = runner.active_branch_entries().await.unwrap_or_default();
     entries_to_blocks(&entries)
 }
 
 async fn load_tree_entries(
-    runner: &lh_core::SessionRunner,
-) -> (Vec<MessageEntry>, Option<lh_core::EntryOrdinal>) {
+    runner: &lh_core::api::session::SessionRunner,
+) -> (Vec<MessageEntry>, Option<lh_core::api::session::EntryOrdinal>) {
     let mut entries = Vec::new();
     let mut after = None;
     loop {

@@ -4,9 +4,7 @@ use std::sync::{
 };
 
 use agent_client_protocol::{v1, v2};
-use lh_core::{
-    Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope, StoredGrantScope,
-};
+use lh_core::api::tools::{Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope, StoredGrantScope};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -134,8 +132,8 @@ impl Answerer for AcpAnswerer {
         }
         let (answer_tx, answer_rx) = oneshot::channel();
         let command = match prompt.action {
-            lh_core::Action::Command(command) => Some(command.command.clone()),
-            lh_core::Action::Egress(egress) => egress.command.clone(),
+            lh_core::api::tools::Action::Command(command) => Some(command.command.clone()),
+            lh_core::api::tools::Action::Egress(egress) => egress.command.clone(),
             _ => None,
         };
         let description = if prompt.verdict.reason().is_empty() {
@@ -162,13 +160,13 @@ impl Answerer for AcpAnswerer {
             object.insert("command".to_owned(), serde_json::json!(command_text));
         }
         let (kind, locations) = match prompt.action {
-            lh_core::Action::PathWrite(action) => {
+            lh_core::api::tools::Action::PathWrite(action) => {
                 (super::domain::ToolKindIr::Edit, vec![action.path.clone()])
             }
-            lh_core::Action::PathRead(action) => {
+            lh_core::api::tools::Action::PathRead(action) => {
                 (super::domain::ToolKindIr::Read, vec![action.path.clone()])
             }
-            lh_core::Action::Command(_) | lh_core::Action::Egress(_) => {
+            lh_core::api::tools::Action::Command(_) | lh_core::api::tools::Action::Egress(_) => {
                 (super::domain::ToolKindIr::Execute, Vec::new())
             }
             _ => (super::domain::ToolKindIr::Other, Vec::new()),

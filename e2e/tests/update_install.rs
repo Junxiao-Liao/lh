@@ -275,7 +275,7 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
         String::from_utf8_lossy(&purged.stderr)
     );
     assert!(!target_bin.exists());
-    assert!(!lh_core::user_data_directory(&fixture.home).exists());
+    assert!(!lh_core::api::project_state::user_data_directory(&fixture.home).exists());
 }
 
 #[cfg(unix)]
@@ -520,7 +520,7 @@ fn seed_legacy_tools(ext_dir: &Path) {
 #[test]
 fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
     let fixture_a = UpdateFixture::new("official-current");
-    let data_dir_a = lh_core::user_data_directory(&fixture_a.home);
+    let data_dir_a = lh_core::api::project_state::user_data_directory(&fixture_a.home);
     let ext_dir_a = data_dir_a.join("extensions");
     fs::create_dir_all(&ext_dir_a).unwrap();
     let sentinel_a = data_dir_a.join(".official-extensions-seeded");
@@ -609,7 +609,7 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
     );
 
     let fixture_b = UpdateFixture::new("official-upgrade");
-    let data_dir_b = lh_core::user_data_directory(&fixture_b.home);
+    let data_dir_b = lh_core::api::project_state::user_data_directory(&fixture_b.home);
     let ext_dir_b = data_dir_b.join("extensions");
     fs::create_dir_all(&ext_dir_b).unwrap();
     fs::write(

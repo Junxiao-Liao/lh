@@ -24,8 +24,8 @@ pub fn empty_question() -> String {
     rust_i18n::t!("deep_research.empty_question").to_string()
 }
 
-pub fn depth_label(depth: lh_core::DeepResearchDepth) -> String {
-    let profile = lh_core::DepthProfile::for_depth(depth);
+pub fn depth_label(depth: lh_core::api::deep_research::DeepResearchDepth) -> String {
+    let profile = lh_core::api::deep_research::DepthProfile::for_depth(depth);
     rust_i18n::t!(
         "deep_research.depth_label",
         depth = depth.as_str(),

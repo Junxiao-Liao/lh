@@ -1,4 +1,5 @@
-use lh_core::{WireProtocol, WriteScope};
+use lh_core::api::config::WriteScope;
+use lh_core::api::models::WireProtocol;
 
 use super::grants::GrantEntry;
 use crate::{

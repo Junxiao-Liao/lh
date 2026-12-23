@@ -1,12 +1,11 @@
-use lh_core::{
-    EntryPayload, ExecutionOutcome, MessageEntry, ReasoningBlock, Termination, ToolResult,
-    decode_entry,
-};
+use lh_core::api::models::ReasoningBlock;
+use lh_core::api::session::{EntryPayload, MessageEntry, decode_entry};
+use lh_core::api::tools::{ExecutionOutcome, Termination, ToolResult};
 
 use super::block::{Block, SystemVisibility, ToolStatus};
 
 pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
-    let mask = lh_core::plan_mask(entries);
+    let mask = lh_core::api::session::plan_mask(entries);
     let mut blocks: Vec<Block> = Vec::new();
     let mut pending_thinking: Option<String> = None;
     for entry in entries {
@@ -47,7 +46,7 @@ pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
             }
             EntryPayload::UserMessage(text) => {
                 flush_pending_thinking(&mut pending_thinking, &mut blocks);
-                if lh_core::is_task_notification(&text) {
+                if lh_core::api::tools::is_task_notification(&text) {
                     blocks.push(Block::System {
                         text,
                         visibility: SystemVisibility::SentToModel,
@@ -94,7 +93,7 @@ pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
             EntryPayload::SubtaskReport(report) => {
                 flush_pending_thinking(&mut pending_thinking, &mut blocks);
                 blocks.push(Block::System {
-                    text: lh_core::render_subtask_report(&report),
+                    text: lh_core::api::agents::render_subtask_report(&report),
                     visibility: SystemVisibility::SentToModel,
                 });
             }

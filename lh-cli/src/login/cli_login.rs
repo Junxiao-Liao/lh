@@ -3,7 +3,9 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use lh_core::{FailClosedTrust, ProviderDeclaration, bootstrap};
+use lh_core::bootstrap;
+use lh_core::api::extensions::FailClosedTrust;
+use lh_core::api::models::ProviderDeclaration;
 
 use rust_i18n::t;
 
@@ -29,7 +31,7 @@ pub async fn run_cli_login(provider_filter: Option<&str>) -> i32 {
             return 1;
         }
     };
-    let workspace_root = lh_core::resolve_workspace_root(&cwd).unwrap_or(cwd);
+    let workspace_root = lh_core::api::project_state::resolve_workspace_root(&cwd).unwrap_or(cwd);
     let runtime = match bootstrap::WorkspaceRuntime::open(
         workspace_root,
         home,

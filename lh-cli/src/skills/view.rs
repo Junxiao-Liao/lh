@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use lh_core::{SkillDiagnostic, SkillSource};
+use lh_core::api::skills::{SkillDiagnostic, SkillSource};
 use rust_i18n::t;
 
 use super::{slash_available, strings};
@@ -24,7 +24,7 @@ pub struct SkillsView {
 }
 
 impl SkillsView {
-    pub fn new(catalog: &lh_core::SkillCatalog) -> Self {
+    pub fn new(catalog: &lh_core::api::skills::SkillCatalog) -> Self {
         let mut rows: Vec<SkillRow> = catalog
             .summaries
             .iter()
@@ -61,7 +61,7 @@ impl SkillsView {
         }
     }
 
-    pub fn refresh(&mut self, catalog: &lh_core::SkillCatalog) {
+    pub fn refresh(&mut self, catalog: &lh_core::api::skills::SkillCatalog) {
         let selected_name = self.selected_row().map(|row| row.name.clone());
         let scroll_offset = self.scroll_offset;
         let refreshing = matches!(&self.notice, Some((_, true)));

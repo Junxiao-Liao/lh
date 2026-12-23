@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use lh_core::{Configuration, WireProtocol};
+use lh_core::api::config::Configuration;
+use lh_core::api::models::WireProtocol;
 
 use super::model::KeyRow;
 use crate::theme;

@@ -1,4 +1,5 @@
-use lh_core::{ApprovalMode, WriteScope};
+use lh_core::api::config::WriteScope;
+use lh_core::api::tools::ApprovalMode;
 
 pub(crate) use super::overlay_onboarding::maybe_load_onboarding_step_models;
 pub use super::overlay_pointer::{
@@ -522,7 +523,7 @@ pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
                                 .map(str::to_owned);
                             vec![Effect::RunDeepResearch {
                                 session,
-                                launch: Box::new(lh_core::DeepResearchLaunch {
+                                launch: Box::new(lh_core::api::deep_research::DeepResearchLaunch {
                                     resume: None,
                                     question: Some(question),
                                     depth: Some(depth),
