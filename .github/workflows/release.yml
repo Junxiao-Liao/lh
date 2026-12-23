@@ -200,16 +200,23 @@ jobs:
         if: matrix.phase == 'verify'
         run: cargo clippy --locked --profile ci -p lh-core -p lh-cli -p lh-e2e --no-default-features --features lh-cli/${{ matrix.variant }},lh-e2e/${{ matrix.variant }} --all-targets -- -D warnings
       - name: Install cargo-nextest
-        if: matrix.phase == 'verify' && matrix.variant == 'slim' && matrix.runner == 'ubuntu-latest'
+        if: matrix.phase == 'verify' && matrix.variant == 'slim'
         uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       - name: Build lh for E2E tests
-        if: matrix.phase == 'verify' && matrix.variant == 'slim' && matrix.runner == 'ubuntu-latest'
+        if: matrix.phase == 'verify' && matrix.variant == 'slim'
         run: cargo build --locked --profile ci -p lh-cli --no-default-features --features ${{ matrix.variant }}
       - name: lh-e2e nextest tests
-        if: matrix.phase == 'verify' && matrix.variant == 'slim' && matrix.runner == 'ubuntu-latest'
-        run: cargo nextest run --locked --cargo-profile ci -p lh-e2e --no-default-features --features ${{ matrix.variant }} --no-fail-fast
+        if: matrix.phase == 'verify' && matrix.variant == 'slim'
+        run: cargo nextest run --locked --cargo-profile ci --profile ci -p lh-e2e --no-default-features --features ${{ matrix.variant }} --no-fail-fast --failure-output immediate-final --status-level fail
+      - name: Upload nextest JUnit XML on failure
+        if: failure() && matrix.phase == 'verify' && matrix.variant == 'slim'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-junit-${{ matrix.variant }}-${{ matrix.target }}
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
       - name: Set release version
         if: matrix.phase == 'build'
         shell: bash
