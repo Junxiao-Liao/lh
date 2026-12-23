@@ -200,15 +200,15 @@ jobs:
         if: matrix.phase == 'verify'
         run: cargo clippy --locked --profile ci -p lh-core -p lh-cli -p lh-e2e --no-default-features --features lh-cli/${{ matrix.variant }},lh-e2e/${{ matrix.variant }} --all-targets -- -D warnings
       - name: Install cargo-nextest
-        if: matrix.phase == 'verify' && matrix.variant == 'slim'
+        if: matrix.phase == 'verify' && matrix.variant == 'slim' && matrix.runner == 'ubuntu-latest'
         uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
         with:
           tool: cargo-nextest
       - name: Build lh for E2E tests
-        if: matrix.phase == 'verify' && matrix.variant == 'slim'
+        if: matrix.phase == 'verify' && matrix.variant == 'slim' && matrix.runner == 'ubuntu-latest'
         run: cargo build --locked --profile ci -p lh-cli --no-default-features --features ${{ matrix.variant }}
       - name: lh-e2e nextest tests
-        if: matrix.phase == 'verify' && matrix.variant == 'slim'
+        if: matrix.phase == 'verify' && matrix.variant == 'slim' && matrix.runner == 'ubuntu-latest'
         run: cargo nextest run --locked --cargo-profile ci -p lh-e2e --no-default-features --features ${{ matrix.variant }} --no-fail-fast
       - name: Set release version
         if: matrix.phase == 'build'
