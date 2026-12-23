@@ -28,16 +28,20 @@ pub enum SpecialFileKind {
 }
 
 impl SpecialFileKind {
+    #[cfg(unix)]
     pub fn as_str(&self) -> std::borrow::Cow<'static, str> {
         match self {
-            #[cfg(unix)]
             Self::Fifo => t!(super::super::strings::KIND_NAMED_PIPE),
-            #[cfg(unix)]
             Self::Socket => t!(super::super::strings::KIND_SOCKET),
-            #[cfg(unix)]
             Self::CharacterDevice => t!(super::super::strings::KIND_CHARACTER_DEVICE),
-            #[cfg(unix)]
             Self::BlockDevice => t!(super::super::strings::KIND_BLOCK_DEVICE),
+            Self::Other => t!(super::super::strings::KIND_SPECIAL_FILE),
+        }
+    }
+
+    #[cfg(not(unix))]
+    pub fn as_str(&self) -> std::borrow::Cow<'static, str> {
+        match self {
             Self::Other => t!(super::super::strings::KIND_SPECIAL_FILE),
         }
     }
