@@ -4,7 +4,7 @@
 
 - Keep only `README.md` and `AGENTS.md` in this repository; do not add a `docs/` directory.
 - Keep both files brief and synchronized with implemented behavior.
-- Every CLI command and subcommand must have thorough `-h`/`--help`
+- Every CLI command and subcommand must have thorough `-h`/`--help`.
 - User-facing text lives in domain-split files under `lh-cli/locales/en/`.
 
 ## TUI Keyboard Navigation
@@ -12,8 +12,10 @@
 - In overlays, pickers, and full-page setup, `Tab` / `Shift+Tab` switch top-level sections; they must not move list rows or enter/exit an inner pane.
 - `Up` / `Down`, `PageUp` / `PageDown`, `Home`, and `End` navigate rows in the focused list; they must not switch top-level sections.
 - `Left` / `Right` switch inner panes or step inline values; they must not switch top-level sections.
-- `Enter` selects, edits, confirms, or activates the focused item. `Esc` cancels, unwinds one layer, or closes without saving; it must never silently persist or overwrite settings.
-- Do not use `[` / `]`, `Ctrl+Tab`, `Alt+1..3`, or `Ctrl+Enter` for overlay navigation. Inside text inputs and forms, `Up` / `Down` move between fields, `Left` / `Right` move the text cursor or action-button focus, `Enter` submits or advances, and `Esc` cancels without saving.
+- `Enter` selects, edits, confirms, or activates the focused item. `Esc` cancels an active text edit, unwinds one layer, or closes the overlay.
+- Settings and configuration overlays must not use explicit `Save` buttons or `"Discard unsaved changes?"` prompts: atomic toggles apply immediately, and multi-field or process-restarting overlays persist and apply valid edits together automatically on exit.
+- Avoid meaningless `…` truncation in menus, popups, headers, forms, and status bars: size columns dynamically, wrap cleanly, or provide an explicit detail/expansion path.
+- Do not use `[` / `]`, `Ctrl+Tab`, `Alt+1..3`, or `Ctrl+Enter` for overlay navigation. Inside text inputs and forms, `Up` / `Down` move between fields, `Left` / `Right` move the text cursor or action-button focus, `Enter` submits or advances, and `Esc` cancels the active edit or closes one layer.
 - Keep keyboard footers short enough for an 80-column terminal, using the form `tab sections · ↑↓ move · ←→ pane/value · enter select · esc close` where those actions apply.
 
 ## Comments
@@ -23,7 +25,8 @@
 ## Testing and verification
 
 - Do not write unit tests (`#[cfg(test)]`, `#[test]` under `src/`, or non-E2E test targets).
-- Keep only core-feature binary E2E tests under `e2e/tests/`; build `lh` first and drive the resolved binary through the shared `lh-e2e` harness.
+- Keep only core-feature binary E2E tests organized by feature under `e2e/tests/<feature>/` (with shared harness modules under `e2e/src/`); build `lh` first and drive the resolved binary through `lh-e2e`.
+- Keep `e2e/tests/code_rules.rs` green alongside `cargo fmt --all -- --check` and strict `cargo clippy --locked --profile ci ... --all-targets -- -D warnings`.
 
 ## Architecture and style
 
@@ -33,7 +36,13 @@
 - Keep model-facing text (system prompts, compaction/reviewer/apply templates, and tool plus parameter descriptions) in dedicated single-locale readable files under `lh-core/prompts/` (`*.md` for prompts, `tools/*.toml` for tool descriptions and parameter descriptions), embedded via `include_str!`. Never scatter prompt prose across `.rs` string literals or mix model-facing prompts into user-translatable locale tables: prompt prefixes must remain locale-invariant for prompt-cache stability.
 - Tool argument validation rejects unknown keys by name, uses `ExecutionOutcome::Rejected` with exact plain-language reasons, and renders schema integer fields as `"type": "integer"`.
 
-- **Crates:** `lh-core` owns the engine (`pub(crate)` feature modules behind `lh-core/src/lib.rs` and `bootstrap.rs`); `lh-cli` owns the TUI, `exec`, `acp`, and CLI. VM-only Rust code lives under `#[cfg(feature = "sandbox")]`.
-- **Layout:** organize by feature (`mod.rs` as thin facade, job-named files, pure planning/validation separate from I/O, `strings.rs` key constants + ASCII domain-split `locales/en/<domain>.en.toml`). Avoid generic `utils`/`helpers`/`common` modules.
-- **Coding style:** prefer functional style (pure boundaries, small total transforms, enums/newtypes, message-passing parallelism), minimal orthogonal files/functions (avoid unnecessary macros), and explicit plain-word names with no invented one-word domain terms. For cross-platform code, prefer crates, use `cfg!(...)` where portable, and put `#[cfg(...)]` only on whole items (never inside function bodies). Workspace lints forbid `unsafe_code` across all targets and deny `unwrap_used` and `expect_used` in production code.
+### Crates, Layering & Boundaries
+
+- **Crates:** `lh-core` owns the engine (`pub(crate)` feature modules behind `lh-core/src/lib.rs` exposing `api::*` and `bootstrap`); `lh-cli` owns the TUI, `exec`, `acp`, and CLI (importing only `lh_core::api::*` and `lh_core::bootstrap`). VM-only Rust code lives under `#[cfg(feature = "sandbox")]`.
+- **Acyclic downward layering:** `lh-core` modules follow strict downward tiers (`T0` foundation -> `T1` substrate -> `T2` capability -> `T3` session -> `T4` bootstrap) with zero upward edges and zero cycles.
+- **Storage boundary:** `lh` never writes to `<workspace>/.agents/`; all state lives in OS-standard user directories under `global/` and `projects/<slug>-<hash16>/`. Legacy `.agents` path literals live only in `lh-core/src/project_state/legacy_read_only.rs`, and `.local/share/lh` migration literals live only under `lh-core/src/project_state/roots/`.
+- **Transactions & stdout hygiene:** raw `.transaction()` / `.transaction_builder()` / `BEGIN TRANSACTION` are forbidden outside `lh-core/src/store/` (use `store::begin_write_tx`, which enforces `TransactionMode::Immediate`). `eprintln!`, `println!`, and `dbg!` are forbidden in `lh-core`.
+- **Disk safety:** direct filesystem writes (`fs::write`, `OpenOptions`, `File::create`, `tokio::fs::*`), raw `File::flush`/`sync_all`, and unmanaged `temp_dir` directory creation are restricted to explicit bounded-spool, atomic-write, rotated-sink, crash-log, and lock modules. SQLite connections must configure `journal_size_limit` and `wal_autocheckpoint`, call `wal_checkpoint(TRUNCATE)` on clean shutdown, and support `incremental_vacuum`.
+- **Layout:** organize by feature (`mod.rs` as thin facade, job-named files, pure planning/validation separate from I/O, `strings.rs` key constants + ASCII domain-split `locales/en/<domain>.en.toml`). Keep production `.rs` files `<= 500` LOC, E2E `.rs` files `<= 600` LOC, and every directory under `src/` or `e2e/tests/` at `<= 18` `.rs` files. Avoid generic `util`/`utils`/`helper`/`helpers`/`common`/`misc`/`shared` modules.
+- **Coding style & strict lints:** prefer functional style (pure boundaries, small total transforms, enums/newtypes, message-passing parallelism), minimal orthogonal files/functions (avoid unnecessary macros), and explicit plain-word names with no invented one-word domain terms. For cross-platform code, prefer crates, use `cfg!(...)` where portable, and put `#[cfg(...)]` only on whole items (never inside function bodies). `Cargo.toml`, `clippy.toml`, and `rustfmt.toml` enforce strict workspace lints (`unsafe_code = "forbid"`, `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `unreachable`, `exit`, `dbg_macro`, `print_stdout`, `print_stderr`, complexity/size caps, and FP hygiene lints). Do not add blanket `#![allow(...)]` or `#[allow(clippy::...)]` sprawl in `src/`; use narrowly scoped `#[expect(..., reason = "...")]` only when unavoidable.
 - **Database:** follow 3+ normal forms in Turso/Toasty; use the database only for storage and fetch, keeping all computation in Rust.
