@@ -8,14 +8,14 @@ use ratatui::{
 use crate::theme::Theme;
 
 use super::{
-    callout::Callout,
+    Callout, ScrollbarMetrics, ScrollbarState,
     hit_map::HitMap,
     panel::register_box_line_regions,
+    render_scrollbar,
     screen::{
         ScreenRenderMetrics, clear_surface, compose_title_row, render_hairline_row,
         render_middle_with_callout,
     },
-    scrollbar::{ScrollbarMetrics, ScrollbarState, render_scrollbar},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

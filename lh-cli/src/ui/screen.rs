@@ -9,11 +9,11 @@ use ratatui::{
 use crate::theme::Theme;
 
 use super::{
-    callout::{Callout, render_callout},
+    Callout, ScrollbarMetrics, ScrollbarState,
     glyphs::{CRUMB_SEP, HAIRLINE},
     hit_map::HitMap,
     panel::register_box_line_regions,
-    scrollbar::{ScrollbarMetrics, ScrollbarState, render_scrollbar},
+    render_callout, render_scrollbar,
     text::{display_width, truncate_spans_ellipsis},
 };
 
