@@ -1,16 +1,28 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "tui_core/composer.rs"]
 mod composer;
+#[path = "tui_core/config_extensions.rs"]
 mod config_extensions;
+#[path = "tui_core/config_overlay.rs"]
 mod config_overlay;
+#[path = "tui_core/config_split.rs"]
 mod config_split;
+#[path = "tui_core/fork_clone.rs"]
 mod fork_clone;
+#[path = "tui_core/keys.rs"]
 mod keys;
+#[path = "tui_core/live_ux.rs"]
 mod live_ux;
+#[path = "tui_core/models.rs"]
 mod models;
+#[path = "tui_core/selection.rs"]
 mod selection;
+#[path = "tui_core/smoke.rs"]
 mod smoke;
+#[path = "tui_core/streaming.rs"]
 mod streaming;
+#[path = "tui_core/tree.rs"]
 mod tree;
 
 use std::path::{Path, PathBuf};

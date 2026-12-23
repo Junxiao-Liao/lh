@@ -225,11 +225,12 @@ async fn acp_v2_cross_provider_model_switch_routes_next_turn() {
         .call("session/new", json!({ "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
         .await;
     let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
-    let groups: Vec<&str> = find_config_option(&config_options_json(&created), "model").unwrap()["options"]
+    let options = config_options_json(&created);
+    let groups: Vec<String> = find_config_option(&options, "model").unwrap()["options"]
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|group| group["groupId"].as_str())
+        .filter_map(|group| group["groupId"].as_str().map(str::to_owned))
         .collect();
     assert_eq!(groups, vec!["mocka", "mockb"]);
 

@@ -183,7 +183,7 @@ async fn gated_streaming_handler(State(state): State<Arc<GatedState>>) -> Respon
         )
     } else {
         let first = sse_chat_delta(&state.follow_up_reply);
-        let (_, immediate) = watch::channel(true);
+        let (immediate, _) = watch::channel(true);
         gated_stream_reply(first, sse_chat_finish(), immediate)
     }
 }

@@ -1,7 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "tui_question/cancel.rs"]
 mod cancel;
+#[path = "tui_question/dock.rs"]
 mod dock;
+#[path = "tui_question/navigation.rs"]
 mod navigation;
 
 use lh_e2e::fixtures::TestFixture;

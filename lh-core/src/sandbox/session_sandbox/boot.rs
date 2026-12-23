@@ -1,21 +1,19 @@
 use std::{
     fs::{self, File, OpenOptions},
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use fs4::fs_std::FileExt;
 use microsandbox::{NetworkPolicy, Sandbox};
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    sandbox::{
-        error::SandboxError,
-        guest_boot,
-        mount_plan::GuestIdentity,
-        progress::ProgressTracker,
-        settings::GuestConfig,
-    },
-    session_debug_log::SessionDebugLog,
+use crate::sandbox::{
+    error::SandboxError,
+    guest_boot,
+    progress::{ProgressTracker, SandboxProgress, TEXT_PROGRESS_INTERVAL},
+    runtime,
+    settings::{GuestConfig, SandboxSettings},
 };
 
 pub(in crate::sandbox) struct SandboxInstanceLock {
@@ -81,7 +79,7 @@ pub(super) async fn start_guest(
     cancel: &CancellationToken,
     on_progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<(Sandbox, SandboxInstanceLock), SandboxError> {
-    super::runtime::ensure_backend(cache_dir, cancel, &|progress| {
+    runtime::ensure_backend(cache_dir, cancel, &|progress| {
         on_progress(&progress.message);
     })
     .await?;

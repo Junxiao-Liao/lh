@@ -6,8 +6,16 @@ use std::{
     time::Instant,
 };
 
-use lh_core::{EffectHandler, FailClosedTrust, TimestampMs, bootstrap, ensure_state_tree};
+use lh_core::{
+    api::{
+        extensions::{EffectHandler, FailClosedTrust},
+        project_state::{ensure_state_tree, user_extensions_directory},
+        storage::TimestampMs,
+    },
+    bootstrap,
+};
 use serde_json::{Value as Json, json};
+use tokio_util::sync::CancellationToken;
 
 const MANIFEST: &str =
     "name = \"bench\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"hook\"]\n";
@@ -27,7 +35,7 @@ async fn main() {
     let base = std::env::temp_dir().join(format!("lh-ext-measure-{}", std::process::id()));
     let root = base.join("project");
     let home = base.join("home");
-    let extension = home.join(".local/share/lh/extensions/bench");
+    let extension = user_extensions_directory(&home).join("bench");
     fs::create_dir_all(&root).unwrap();
     fs::create_dir_all(&extension).unwrap();
     fs::write(extension.join("extension.toml"), MANIFEST).unwrap();
@@ -35,44 +43,48 @@ async fn main() {
     ensure_state_tree(&root).unwrap();
 
     let project = bootstrap::open_project_database(&root);
+    let user = bootstrap::open_user_database(&home);
     let interrupt = Arc::new(AtomicBool::new(false));
 
     let start = Instant::now();
-    let first = bootstrap::load_extensions(
-        &root,
-        &home,
-        &project,
-        &[],
-        &FailClosedTrust,
-        Arc::clone(&interrupt),
-        TimestampMs(1),
-    )
+    let first = bootstrap::load_extensions(bootstrap::LoadExtensionsRequest {
+        workspace_root: &root,
+        home: &home,
+        project: &project,
+        user: &user,
+        explicit: &[],
+        trust: &FailClosedTrust,
+        interrupt: Arc::clone(&interrupt),
+        now: TimestampMs(1),
+    })
     .await;
     let first_load = start.elapsed();
     assert_eq!(first.extensions.len(), 1, "first load: {:?}", first.errors);
 
     let runtime = Arc::clone(&first.extensions[0].scripted.as_ref().unwrap().runtime);
     let start = Instant::now();
-    let second = bootstrap::load_extensions(
-        &root,
-        &home,
-        &project,
-        &[],
-        &FailClosedTrust,
-        Arc::clone(&interrupt),
-        TimestampMs(1),
-    )
+    let second = bootstrap::load_extensions(bootstrap::LoadExtensionsRequest {
+        workspace_root: &root,
+        home: &home,
+        project: &project,
+        user: &user,
+        explicit: &[],
+        trust: &FailClosedTrust,
+        interrupt: Arc::clone(&interrupt),
+        now: TimestampMs(1),
+    })
     .await;
     let second_load = start.elapsed();
     assert_eq!(second.extensions.len(), 1);
 
     let payload = json!({});
+    let cancel = CancellationToken::new();
     let iterations = 200u32;
     let start = Instant::now();
     for _ in 0..iterations {
         let mut effects = NoEffects;
         runtime
-            .dispatch("turn-start", payload.clone(), &mut effects)
+            .dispatch("turn-start", payload.clone(), &mut effects, &cancel)
             .await
             .unwrap();
     }

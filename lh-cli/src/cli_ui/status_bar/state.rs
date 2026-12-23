@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{
+use crate::cli_ui::{
     format::{format_bytes, format_rate},
     render::{
         ByteBarLineSpec, ItemBarLineSpec, SpinnerLineSpec, format_plain_stage, max_line_columns,

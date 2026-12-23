@@ -80,7 +80,7 @@ pub fn draw_menu(
                 if label_clipped || desc_clipped {
                     let full = match description {
                         Some(desc) if !desc.is_empty() => format!("{label} — {desc}"),
-                        _ => label.clone(),
+                        _ => (*label).to_owned(),
                     };
                     Some(wrap_line(&full, text_width))
                 } else {

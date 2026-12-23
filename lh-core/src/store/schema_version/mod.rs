@@ -1,8 +1,9 @@
 mod migrations;
 mod sql;
 
+use std::{collections::HashSet, path::Path};
+
 use rust_i18n::t;
-use std::path::Path;
 
 use crate::store::{
     DatabaseError,
@@ -11,7 +12,7 @@ use crate::store::{
 
 use self::{
     migrations::apply_migrations,
-    sql::{execute, table_exists, value_as_i64},
+    sql::{execute, table_exists, value_as_i64, value_as_string},
 };
 
 pub(crate) const SCHEMA_VERSION: i64 = 4;

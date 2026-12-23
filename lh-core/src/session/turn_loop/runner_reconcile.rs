@@ -178,7 +178,7 @@ impl SessionRunner {
 
 }
 
-pub(super) struct TurnActiveGuard(Arc<std::sync::atomic::AtomicBool>);
+pub(super) struct TurnActiveGuard(pub(super) Arc<std::sync::atomic::AtomicBool>);
 
 impl Drop for TurnActiveGuard {
     fn drop(&mut self) {

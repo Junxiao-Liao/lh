@@ -4,8 +4,8 @@ use serde_json::Value as Json;
 use crate::{
     agents::strings::{
         ARG_AGENT_NONNULL, ARG_BACKGROUND_BOOL, ARG_CHILD_ID, ARG_CHILD_ID_REQUIRED,
-        ARG_MODEL_REFERENCE, ARG_SPAWN_WITH_CHILD_ID, ARG_TASK_REQUIRED,
-        ARG_TASK_REQUIRED_COMPLETED_RESUME, ARG_UNKNOWN_ACTION, ARG_UNKNOWN_KEYS,
+        ARG_MODEL_REFERENCE, ARG_SPAWN_WITH_CHILD_ID, ARG_TASK_REQUIRED, ARG_UNKNOWN_ACTION,
+        ARG_UNKNOWN_KEYS, BACKEND_REMOVED,
     },
     provider::ModelReference,
     store::SessionId,
@@ -200,5 +200,3 @@ pub(super) fn parse_action(text: &str) -> Result<Action, String> {
         other => Err(t!(ARG_UNKNOWN_ACTION, action = other).to_string()),
     }
 }
-
-#[async_trait::async_trait]

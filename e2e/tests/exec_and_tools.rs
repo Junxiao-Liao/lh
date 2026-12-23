@@ -1,10 +1,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "exec_and_tools/approvals.rs"]
 mod approvals;
+#[path = "exec_and_tools/exec.rs"]
 mod exec;
+#[path = "exec_and_tools/memory.rs"]
 mod memory;
+#[path = "exec_and_tools/protocols.rs"]
 mod protocols;
+#[path = "exec_and_tools/reasoning.rs"]
 mod reasoning;
+#[path = "exec_and_tools/tools.rs"]
 mod tools;
 
 use std::{fs, process::Output};

@@ -28,7 +28,7 @@ use crate::{
     store::{SessionDatabase, SessionId, TimestampMs},
     tools::{
         Answerer, DEFAULT_OUTPUT_LIMITS, OutputFiles, ProjectGrantStore, QuestionAsker, Reviewer,
-        ToolRegistry, bound_head,
+        ToolRegistry, UnavailableAsker, bound_head,
         results::{payload_tool_call, payload_tool_result},
         tasks::current_timestamp,
     },
@@ -255,6 +255,7 @@ pub async fn run(
             }),
             owns_extensions: false,
             extension_credentials: None,
+            mcp_manager: None,
             interrupt_signal: Arc::clone(&interrupt),
             child_openers: None,
         },

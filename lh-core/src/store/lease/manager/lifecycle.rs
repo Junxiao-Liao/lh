@@ -3,9 +3,18 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::Notify;
 
-use crate::store::{DatabaseError, connect::open_database};
+use crate::store::{
+    DatabaseError,
+    connect::open_database,
+    lease::{
+        file_lock::{access_lock_path, acquire_access_lock},
+        policy::LeaseMode,
+    },
+};
 
-use super::{DbFileIdentity, Generation, ManagerInner, ManagerState, lock_state};
+use super::{
+    DbFileIdentity, DriverDropSignal, Generation, ManagerInner, ManagerState, lock_state,
+};
 
 pub(super) async fn open_task(inner: Arc<ManagerInner>) {
     let result = open_generation(inner.clone()).await;
@@ -188,7 +197,7 @@ async fn open_generation(inner: Arc<ManagerInner>) -> Result<Generation, Databas
             acquire_access_lock(&inner.path, &policy, deadline)
                 .await
                 .map_err(|source| DatabaseError::Lock {
-                    path: super::file_lock::access_lock_path(&inner.path),
+                    path: access_lock_path(&inner.path),
                     source,
                 })?,
         )

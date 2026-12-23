@@ -5,12 +5,12 @@ mod session;
 
 use std::sync::Arc;
 
-use agent_client_protocol::{Agent, ConnectTo, Error, ErrorCode, Stdio};
+use agent_client_protocol::{Agent, ConnectTo, Error, Stdio};
 
 use super::{strings, v1 as acp_v1, v2 as acp_v2};
 
-pub use host::{AcpHost, OpenedSession, WorkspaceContext};
-pub use session::{AcpSession, PromptRunOutcome, PromptSlot, TurnQueueState};
+pub use host::{AcpHost, OpenedSession};
+pub use session::{AcpSession, PromptRunOutcome, PromptSlot};
 
 pub async fn run() -> i32 {
     let host = Arc::new(AcpHost::new());
@@ -41,7 +41,7 @@ pub(super) fn error_detail(error: &Error) -> String {
 }
 
 pub(super) fn internal_error_with_detail(detail: String) -> Error {
-    Error::new(i32::from(ErrorCode::InternalError), detail.clone()).data(detail)
+    Error::new(Error::internal_error().code, detail.clone()).data(detail)
 }
 
 pub(super) fn session_not_found_error(id: &str) -> Error {

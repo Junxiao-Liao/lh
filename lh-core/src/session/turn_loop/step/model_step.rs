@@ -1,17 +1,19 @@
 use std::{sync::Arc, time::Duration};
 
-use tokio::time::{Instant, MissedTickBehavior};
+use tokio::time::MissedTickBehavior;
 
 use crate::{
     entry_tree::EntryOrdinal,
     provider::{ModelResponse, ModelStreamEvent, Provider, ProviderError, ProviderErrorKind},
-    session::turn_loop::{engine::SessionEngine, error::TurnLoopError},
+    session::turn_loop::{
+        engine::SessionEngine, error::TurnLoopError, request_assembly::assemble_request,
+    },
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::SessionEvent,
     store::TimestampMs,
 };
 
-use super::draft::DraftState;
+use super::draft::{DraftState, PARTIAL_FLUSH_BYTES, PARTIAL_FLUSH_INTERVAL};
 
 const STREAM_CANCEL_GRACE: Duration = Duration::from_millis(500);
 

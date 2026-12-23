@@ -1,11 +1,18 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "acp/commands.rs"]
 mod commands;
+#[path = "acp/interop.rs"]
 mod interop;
+#[path = "acp/models.rs"]
 mod models;
+#[path = "acp/steering.rs"]
 mod steering;
+#[path = "acp/system_prompt.rs"]
 mod system_prompt;
+#[path = "acp/v1.rs"]
 mod v1;
+#[path = "acp/v2.rs"]
 mod v2;
 
 use lh_e2e::acp_client::AcpClient;

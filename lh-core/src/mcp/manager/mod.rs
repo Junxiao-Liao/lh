@@ -18,10 +18,10 @@ use crate::{
     mcp::{
         catalog::{McpCatalogCache, search_catalog},
         protocol::{McpTransport, call_remote_tool, validate_tool_arguments},
-        strings::{TRUST_SUMMARY, UNAVAILABLE, UNKNOWN_ACTION},
+        strings::{UNAVAILABLE, UNKNOWN_ACTION},
         types::{
             DEFAULT_IDLE_TIMEOUT_SECS, McpError, McpServerConfig, McpServerSummary,
-            McpToolCallResult, McpToolDescriptor,
+            McpToolCallResult, McpToolDescriptor, McpTransportKind,
         },
     },
     provider::CredentialStore,
@@ -57,19 +57,19 @@ pub struct McpClientManager {
 
 impl McpClientManager {
     pub fn new(
-        pub(super) workspace_root: PathBuf,
+        workspace_root: PathBuf,
         home: PathBuf,
-        pub(super) servers: super::store::McpServerStore,
-        pub(super) credentials: CredentialStore,
-        pub(super) trust_store: TrustStore,
+        servers: super::store::McpServerStore,
+        credentials: CredentialStore,
+        trust_store: TrustStore,
     ) -> Self {
         Self {
             workspace_root,
             servers,
-            pub(super) catalog_cache: McpCatalogCache::for_home(&home),
+            catalog_cache: McpCatalogCache::for_home(&home),
             credentials,
             trust_store,
-            pub(super) connections: Mutex::new(HashMap::new()),
+            connections: Mutex::new(HashMap::new()),
         }
     }
 

@@ -4,21 +4,16 @@ use std::{
 };
 
 use rust_i18n::t;
-use tokio_util::sync::CancellationToken;
 
-use crate::{
-    mcp::{
-        http::HttpMcpTransport,
-        protocol::{McpTransport, initialize_session, list_all_tools},
-        stdio::StdioMcpTransport,
-        strings::UNAVAILABLE,
-        types::{
-            McpError, McpServerConfig, McpToolDescriptor, McpTransportKind,
-        },
-    },
+use crate::mcp::{
+    http::HttpMcpTransport,
+    protocol::{McpTransport, initialize_session, list_all_tools},
+    stdio::StdioMcpTransport,
+    strings::TRUST_SUMMARY,
+    types::{McpError, McpServerConfig, McpToolDescriptor, McpTransportKind},
 };
 
-use super::{ActiveConnection, McpClientManager};
+use super::{ActiveConnection, McpCallContext, McpClientManager};
 
 impl McpClientManager {
     pub async fn evict_idle(&self) {

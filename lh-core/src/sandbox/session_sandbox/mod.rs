@@ -1,9 +1,8 @@
 mod boot;
 
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, RwLock},
-    time::Duration,
 };
 
 use microsandbox::Sandbox;
@@ -15,18 +14,16 @@ use crate::{
     sandbox::{
         access_grants::AccessGrants,
         error::SandboxError,
-        guest_boot,
         mount_plan::GuestIdentity,
-        progress::{ProgressTracker, SandboxProgress, TEXT_PROGRESS_INTERVAL},
         settings::{AccessRange, GuestConfig, SandboxSettings, guest_config},
     },
     session_debug_log::{DebugEventKind, SessionDebugLog},
     tools::tasks::current_timestamp,
 };
 
-use self::boot::{SandboxInstanceLock, start_guest};
+use self::boot::start_guest;
 pub(in crate::sandbox) use self::boot::{
-    active_sandboxes_dir, create_with_cancellation, is_pid_tagged_sandbox_name,
+    SandboxInstanceLock, create_with_cancellation, is_pid_tagged_sandbox_name,
     remove_sandbox_lock_file,
 };
 

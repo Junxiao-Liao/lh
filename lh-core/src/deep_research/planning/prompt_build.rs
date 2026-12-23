@@ -8,12 +8,12 @@ use crate::deep_research::{
     types::{DepthProfile, GapRecord, PassageRecord, RetainedPassage},
 };
 
-const PLAN_FILE: &str = include_str!("../../prompts/deep_research/plan.md");
-const GATHER_FILE: &str = include_str!("../../prompts/deep_research/gather.md");
-const REFLECT_FILE: &str = include_str!("../../prompts/deep_research/reflect.md");
-const SYNTHESIZE_FILE: &str = include_str!("../../prompts/deep_research/synthesize.md");
-const JUDGE_FILE: &str = include_str!("../../prompts/deep_research/judge.md");
-const REPAIR_FILE: &str = include_str!("../../prompts/deep_research/repair.md");
+const PLAN_FILE: &str = include_str!("../../../prompts/deep_research/plan.md");
+const GATHER_FILE: &str = include_str!("../../../prompts/deep_research/gather.md");
+const REFLECT_FILE: &str = include_str!("../../../prompts/deep_research/reflect.md");
+const SYNTHESIZE_FILE: &str = include_str!("../../../prompts/deep_research/synthesize.md");
+const JUDGE_FILE: &str = include_str!("../../../prompts/deep_research/judge.md");
+const REPAIR_FILE: &str = include_str!("../../../prompts/deep_research/repair.md");
 
 fn json_request(model: &str, thinking: f64, system: &str, user: String) -> ModelRequest {
     ModelRequest {

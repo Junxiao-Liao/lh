@@ -279,13 +279,18 @@ impl AcpClient {
         .await
     }
 
-    pub async fn new_session(&mut self, cwd: &Path) -> Value {
-        self.call(
-            "session/new",
-            json!({ "cwd": cwd, "mcpServers": [] }),
-            |_, _| json!({}),
-        )
-        .await
+    pub async fn new_session(&mut self, cwd: &Path) -> String {
+        let response = self
+            .call(
+                "session/new",
+                json!({ "cwd": cwd, "mcpServers": [] }),
+                |_, _| json!({}),
+            )
+            .await;
+        match response["result"]["sessionId"].as_str() {
+            Some(id) => id.to_owned(),
+            None => panic!("session/new did not return result.sessionId: {response}"),
+        }
     }
 
     pub async fn close_session(&mut self, session_id: &str) {

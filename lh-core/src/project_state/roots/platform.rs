@@ -2,11 +2,12 @@ use std::{
     ffi::OsString,
     fs,
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 use super::{
     APP_DIR, AUTH_DATABASE, CONFIG_DATABASE, LEGACY_OFFICIAL_LOCK, LEGACY_OFFICIAL_SENTINEL,
-    OFFICIAL_EXTENSIONS_LOCK_FILE, OFFICIAL_EXTENSIONS_STATE_FILE, UserStateRoots,
+    MAX_SLUG_LEN, UserStateRoots,
 };
 
 pub(crate) fn migrate_legacy_root_if_needed(roots: &UserStateRoots, home: &Path) {
@@ -106,7 +107,7 @@ pub(crate) fn migrate_legacy_global_layout(roots: &UserStateRoots) {
     }
 }
 
-fn sanitize_slug(raw: &str) -> String {
+pub(super) fn sanitize_slug(raw: &str) -> String {
     let mut slug = String::new();
     let mut last_dash = false;
     for ch in raw.chars() {
@@ -131,14 +132,17 @@ fn sanitize_slug(raw: &str) -> String {
     }
 }
 
-fn current_epoch_ms() -> i64 {
+pub(super) fn current_epoch_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis() as i64)
         .unwrap_or(0)
 }
 
-fn override_dir(get_var: &impl Fn(&str) -> Option<OsString>, key: &str) -> Option<PathBuf> {
+pub(super) fn override_dir(
+    get_var: &impl Fn(&str) -> Option<OsString>,
+    key: &str,
+) -> Option<PathBuf> {
     non_empty(get_var, key).map(PathBuf::from)
 }
 

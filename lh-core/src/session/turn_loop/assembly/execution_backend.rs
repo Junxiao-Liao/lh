@@ -136,9 +136,20 @@ pub(in crate::session::turn_loop) fn build_execution_backend(request: ExecutionB
 }
 
 #[cfg(not(feature = "sandbox"))]
-pub(in crate::session::turn_loop) fn build_execution_backend(_request: ExecutionBackendRequest<'_>) -> ExecutionBackend {
+pub(in crate::session::turn_loop) fn build_execution_backend(
+    request: ExecutionBackendRequest<'_>,
+) -> ExecutionBackend {
     use crate::tools::{HostBashExecutor, HostFileAccess};
 
+    let _ = (
+        request.workspace_root,
+        request.session_id,
+        request.database,
+        request.project_grants,
+        request.configuration,
+        request.debug_log,
+        request.child,
+    );
     ExecutionBackend {
         bash_executor: Arc::new(HostBashExecutor),
         file_access: Arc::new(HostFileAccess),
@@ -167,7 +178,10 @@ pub(in crate::session::turn_loop) fn build_child_assembly(request: ChildAssembly
 }
 
 #[cfg(not(feature = "sandbox"))]
-pub(in crate::session::turn_loop) fn build_child_assembly(request: ChildAssemblyRequest<'_>) -> ChildAssembly {
+pub(in crate::session::turn_loop) fn build_child_assembly(
+    request: ChildAssemblyRequest<'_>,
+) -> ChildAssembly {
+    let _ = request.sandbox;
     ChildAssembly {
         workspace_root: request.workspace_root.to_path_buf(),
         parent_id: request.database.id().clone(),

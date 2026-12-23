@@ -6,23 +6,26 @@ use std::{
     },
 };
 
+use rust_i18n::t;
 use serde_json::{Value as Json, json};
 
 use crate::{
     configuration::SharedConfiguration,
     extension_trust::TrustDecider,
-    mcp::manager::{McpCallContext, McpClientManager},
+    mcp::{
+        manager::{McpCallContext, McpClientManager},
+        strings::INVALID_ARGUMENTS,
+        types::McpError,
+    },
     provider::ToolCall,
     store::SpoolCap,
     tools::{
-        DEFAULT_OUTPUT_LIMITS, OutputFileId, SaveSpoolSpec, Tool, ToolCallContext, ToolResult,
-        bound_head, save_spool_with_cap,
+        DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionLocation, ExecutionOutcome, OutputFileId,
+        SaveSpoolSpec, Tool, ToolCallContext, ToolResult, bound_head, save_spool_with_cap,
     },
 };
 
-use super::{
-    completed, configured_idle_timeout, failed, parse_object_with_allowed_keys, rejected,
-};
+use super::{configured_idle_timeout, failed, parse_object_with_allowed_keys, rejected};
 
 static MCP_SPOOL_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -201,10 +204,10 @@ impl Tool for McpCallTool {
             Err(error) => {
                 let is_rejected = matches!(
                     error,
-                    super::types::McpError::SchemaMismatch { .. }
-                        | super::types::McpError::ServerNotFound { .. }
-                        | super::types::McpError::ToolNotFound { .. }
-                        | super::types::McpError::ApprovalDenied { .. }
+                    McpError::SchemaMismatch { .. }
+                        | McpError::ServerNotFound { .. }
+                        | McpError::ToolNotFound { .. }
+                        | McpError::ApprovalDenied { .. }
                 );
                 if is_rejected {
                     rejected(call, "mcp_call", error.to_string())

@@ -5,7 +5,7 @@ use std::{
 
 use agent_client_protocol::{Error, Result};
 use lh_core::api::{
-    config::{Configuration, ConfigurationKey},
+    config::Configuration,
     extensions::FailClosedTrust,
     models::{ModelKey, ModelReference, ModelRequest, ModelResponse, ProtocolKey, Provider, ProviderError, ThinkingKey},
     session::{EventSink, ExtensionRequest, SessionCapabilities},

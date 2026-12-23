@@ -7,8 +7,8 @@ use crate::tools::approval::{
 };
 use crate::prompts::{prompt_text, render_template};
 
-const REVIEWER_SYSTEM: &str = include_str!("../../../prompts/approval/reviewer_system.md");
-const REVIEWER_CONTEXT: &str = include_str!("../../../prompts/approval/reviewer_context.md");
+const REVIEWER_SYSTEM: &str = include_str!("../../../../prompts/approval/reviewer_system.md");
+const REVIEWER_CONTEXT: &str = include_str!("../../../../prompts/approval/reviewer_context.md");
 
 pub fn render_context(request: &ReviewRequest<'_>) -> String {
     let action = match request.action {

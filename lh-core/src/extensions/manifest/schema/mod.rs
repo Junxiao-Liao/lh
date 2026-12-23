@@ -1,14 +1,12 @@
 mod raw;
 mod types;
 
-use std::collections::BTreeMap;
-
 use rust_i18n::t;
 
 use crate::provider::{AuthEntry, FormatRule, ModelEntry, ProviderDeclaration, ThinkingStyle, formats};
 
 use self::raw::{
-    RawAuth, RawConfigKey, RawFormatRule, RawManifest, RawProvider, RawProviderModel, RawSecret,
+    RawConfigKey, RawFormatRule, RawManifest, RawProvider, RawProviderModel, RawSecret,
 };
 pub use self::types::{ConfigKeyDecl, Kind, Manifest, ManifestError, Primitive, SecretDecl};
 

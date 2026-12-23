@@ -41,7 +41,7 @@ pub struct AuthorizeRequest<'a> {
     pub id_token_hint: Option<&'a str>,
 }
 
-pub fn authorize_url(endpoints: &Endpoints, request: &AuthorizeRequest) -> String {
+pub fn authorize_url(endpoints: &Endpoints, request: &AuthorizeRequest<'_>) -> String {
     let mut params = vec![
         ("client_id", request.client_id),
         ("ext_agent_host_id", request.host_id),

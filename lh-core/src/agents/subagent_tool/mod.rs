@@ -12,10 +12,7 @@ use crate::{
     tools::{Tool, ToolCallContext, ToolResult},
 };
 
-use crate::agents::{
-    ChildSpawner,
-    strings::{ARG_BACKGROUND_BOOL, ARG_CHILD_ID, ARG_CHILD_ID_REQUIRED, INVALID_ARGUMENTS},
-};
+use crate::agents::{ChildSpawner, strings::INVALID_ARGUMENTS};
 
 use self::{
     actions::{ResumeActionSpec, SpawnActionSpec},
@@ -31,10 +28,10 @@ pub struct SubagentTool {
 
 impl SubagentTool {
     pub fn new(
-        pub(super) spawner: Arc<dyn ChildSpawner>,
-        pub(super) configuration: SharedConfiguration,
-        pub(super) catalog: CatalogStore,
-        pub(super) providers: ProviderSet,
+        spawner: Arc<dyn ChildSpawner>,
+        configuration: SharedConfiguration,
+        catalog: CatalogStore,
+        providers: ProviderSet,
     ) -> Self {
         Self {
             spawner,
@@ -46,6 +43,7 @@ impl SubagentTool {
 }
 
 
+#[async_trait::async_trait]
 impl Tool for SubagentTool {
     fn name(&self) -> &str {
         "subagent"

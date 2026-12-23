@@ -23,6 +23,7 @@ use super::{
     registry::session_models,
     workspace_runtime::{
         ProjectDatabase, WorkspaceRuntime, open_auth_database, open_credential_store,
+        open_user_database,
     },
 };
 
@@ -375,6 +376,7 @@ async fn assemble_and_reconcile(
         extensions,
         owns_extensions,
         extension_credentials,
+        mcp_manager: mcp_manager.clone(),
         interrupt_signal: Arc::new(turn_loop::InterruptSignal::new(interrupt)),
         child_openers: Some(child_openers),
     };

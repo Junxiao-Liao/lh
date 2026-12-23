@@ -169,6 +169,7 @@ pub(in crate::session::turn_loop) struct ExtensionToolsRequest<'a> {
     pub write_locks: &'a PathWriteLocks,
     pub configuration: &'a SharedConfiguration,
     pub extension_credentials: Option<&'a CredentialStore>,
+    pub mcp_manager: Option<&'a Arc<crate::mcp::McpClientManager>>,
     pub events: &'a Arc<dyn EventSink>,
 }
 
@@ -183,6 +184,7 @@ pub(in crate::session::turn_loop) fn register_extension_tools(
         write_locks,
         configuration,
         extension_credentials,
+        mcp_manager,
         events,
     } = request;
     for extension in &extensions.extensions {
@@ -206,6 +208,7 @@ pub(in crate::session::turn_loop) fn register_extension_tools(
                         credentials: extension_credentials.cloned(),
                     })
                     .with_role_priority(extension.role_priority.unwrap_or(0))
+                    .with_mcp_manager(mcp_manager.cloned())
                     .with_events(Arc::clone(events)),
                 ));
             }

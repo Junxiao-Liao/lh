@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use rust_i18n::t;
 use serde_json::{Value as Json, json};
 
 use crate::{
@@ -8,6 +9,7 @@ use crate::{
     mcp::{
         manager::{McpCallContext, McpClientManager},
         sandbox_lua::{DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS, run_mcp_lua},
+        strings::INVALID_ARGUMENTS,
     },
     provider::ToolCall,
     tools::{Tool, ToolCallContext, ToolResult},

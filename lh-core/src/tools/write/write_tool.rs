@@ -11,7 +11,7 @@ use crate::{
     tools::{
         Action, Decision, ExecutionLocation, PathWriteAction, Tool, ToolCallContext,
         edit::{
-            committed as file_write_committed, failed as file_write_failed,
+            CommittedEditResult, committed as file_write_committed, failed as file_write_failed,
             hashline::EditSnapshots, rejected as file_write_rejected,
         },
         files::{self, FileAccess, FileStat, FullReads, PathWriteLocks, ReadFailure},
@@ -236,17 +236,19 @@ impl WriteTool {
         }
         file_write_committed(
             call,
-            display.clone(),
-            "write",
-            vec![FileWrite {
-                path: display,
-                revision: new_revision,
-                committed: true,
-            }],
-            bounded.text,
-            bounded.omission,
-            output_file,
-            output_unavailable,
+            CommittedEditResult {
+                operation: display.clone(),
+                mode: "write",
+                files: vec![FileWrite {
+                    path: display,
+                    revision: new_revision,
+                    committed: true,
+                }],
+                diff: bounded.text,
+                omission: bounded.omission,
+                output_file,
+                output_unavailable,
+            },
         )
     }
 }

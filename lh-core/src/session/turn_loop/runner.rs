@@ -6,6 +6,7 @@ use std::{
 use tokio::sync::mpsc::UnboundedSender;
 
 use crate::{
+    agents::ChildSpawner,
     entry_tree::{EntryOrdinal, MessageEntry},
     input_admission::DurableInput,
     provider::{ModelStreamEvent, Provider},
@@ -25,7 +26,9 @@ use super::{
     error::TurnLoopError,
     hooks,
     interrupt::Interrupt,
+    recovery::reconcile_lost_results,
     request_assembly,
+    runner_reconcile::{TurnActiveGuard, TurnGuard},
     side_request::{self, SideAnswer},
     submit::{SubmitHandle, admit_input, admit_input_if_active},
     turn_step,
@@ -283,7 +286,9 @@ impl SessionRunner {
         self.engine.sandbox.cached_range()
     }
 
-    pub async fn background_tasks(&self) -> Result<Vec<crate::TaskSummary>, TurnLoopError> {
+    pub async fn background_tasks(
+        &self,
+    ) -> Result<Vec<crate::session_events::TaskSummary>, TurnLoopError> {
         self.engine
             .tasks
             .active()
@@ -293,9 +298,9 @@ impl SessionRunner {
 
     pub async fn task_output(
         &self,
-        task_id: &crate::TaskId,
+        task_id: &crate::session_events::TaskId,
         cursor: u64,
-    ) -> Result<crate::TaskQuery, TurnLoopError> {
+    ) -> Result<crate::tools::tasks::TaskQuery, TurnLoopError> {
         self.engine
             .tasks
             .query(task_id, cursor)
@@ -418,5 +423,3 @@ impl SessionRunner {
         .await
     }
 }
-
-use super::runner_reconcile::{TurnActiveGuard, TurnGuard};

@@ -2,17 +2,17 @@ mod lifecycle;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex, Weak};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use tokio::sync::Notify;
 
 use crate::store::{
-    DbSchemaKind, DatabaseError,
-    lease::{file_lock::acquire_access_lock, policy::{DbKind, LeaseMode, LeasePolicy}},
+    DatabaseError, DbSchemaKind,
+    lease::policy::{DbKind, LeasePolicy},
 };
 
-use self::lifecycle::{open_task, supervisor_loop};
+use self::lifecycle::supervisor_loop;
 
 #[derive(Clone)]
 pub(crate) struct LeaseManager {

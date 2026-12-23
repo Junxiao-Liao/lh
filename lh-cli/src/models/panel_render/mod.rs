@@ -7,7 +7,7 @@ use ratatui::{
 };
 use rust_i18n::t;
 
-pub(crate) use self::effort::{EffortHit, EffortPanelRender, render_effort_panel};
+pub(crate) use self::effort::render_effort_panel;
 use self::rows::{format_context_compact, render_inherit_row, render_input_row, render_model_row};
 use crate::{
     models::{

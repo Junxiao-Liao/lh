@@ -18,7 +18,7 @@ use crate::session::turn_loop::{
     request_assembly::{assemble_request, assemble_request_from_entries},
 };
 
-const SIDE_QUESTION: &str = include_str!("../../../prompts/sections/side_question.md");
+const SIDE_QUESTION: &str = include_str!("../../../../prompts/sections/side_question.md");
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SideAnswer {

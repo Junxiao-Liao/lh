@@ -138,7 +138,7 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
 fn set_model_protocol(
     handles: &Handles,
     model_ref: String,
-    protocol: lh_core::api::models::ModelProtocol,
+    protocol: lh_core::api::models::WireProtocol,
     scope: WriteScope,
 ) {
     let store = handles.model_protocols().clone();

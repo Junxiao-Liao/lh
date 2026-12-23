@@ -1,9 +1,9 @@
 mod platform;
 
 use std::{
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
@@ -14,11 +14,10 @@ use crate::project_state::{
     path_normalize::canonicalize_deepest_existing_ancestor,
 };
 
-pub(crate) use self::platform::{
-    migrate_legacy_global_layout, migrate_legacy_root_if_needed, resolve_home_from_env,
-};
+pub(crate) use self::platform::{migrate_legacy_root_if_needed, resolve_home_from_env};
 use self::platform::{
-    platform_cache_dir, platform_config_dir, platform_data_dir, platform_state_dir,
+    current_epoch_ms, override_dir, platform_cache_dir, platform_config_dir, platform_data_dir,
+    platform_state_dir, sanitize_slug,
 };
 
 pub(super) const APP_DIR: &str = "lh";
@@ -35,7 +34,7 @@ pub(super) const OFFICIAL_EXTENSIONS_STATE_FILE: &str = "official-extensions.jso
 pub(super) const OFFICIAL_EXTENSIONS_LOCK_FILE: &str = "official-extensions.lock";
 pub(super) const LEGACY_OFFICIAL_SENTINEL: &str = ".official-extensions-seeded";
 pub(super) const LEGACY_OFFICIAL_LOCK: &str = ".official-extensions.lock";
-const MAX_SLUG_LEN: usize = 24;
+pub(super) const MAX_SLUG_LEN: usize = 24;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UserStateRoots {

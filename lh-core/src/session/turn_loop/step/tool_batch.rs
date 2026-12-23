@@ -3,13 +3,13 @@ use std::{sync::Arc, time::Duration};
 use crate::{
     entry_tree::{EntryKind, EntryOrdinal},
     provider::ToolCall,
-    session::turn_loop::{engine::SessionEngine, error::TurnLoopError},
+    session::turn_loop::{engine::SessionEngine, error::TurnLoopError, hooks},
     session_debug_log::DebugEventKind,
     session_events::{SessionEvent, ToolOutcome, ToolProgress},
     store::TimestampMs,
     tools::{
         EffectOutcome, ExecutionLocation, ExecutionOutcome, Termination, ToolCallContext,
-        ToolResult, interrupted_tool_result, tool_result_payload,
+        ToolResult, interrupted_tool_result, tool_call_payload, tool_result_payload,
     },
 };
 

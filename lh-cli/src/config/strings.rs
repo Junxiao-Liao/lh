@@ -44,7 +44,6 @@ pub(super) const EXT_BADGE_ON: &str = "config.ext_badge_on";
 pub(super) const EXT_BADGE_OFF: &str = "config.ext_badge_off";
 pub(super) const EXT_BADGE_NEEDS_CONFIG: &str = "config.ext_badge_needs_config";
 pub(super) const EXT_LABEL_ENABLED: &str = "config.ext_label_enabled";
-pub(super) const EXT_DESC_ENABLED: &str = "config.ext_desc_enabled";
 pub(super) const EXT_SECRET_PENDING: &str = "config.ext_secret_pending";
 pub(super) const EXT_SECRET_PLACEHOLDER: &str = "config.ext_secret_placeholder";
 pub(super) const EXT_REQUIRED_MARKER: &str = "config.ext_required_marker";

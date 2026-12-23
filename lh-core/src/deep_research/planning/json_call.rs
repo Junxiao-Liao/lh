@@ -18,7 +18,7 @@ use crate::deep_research::{
 };
 
 const MAX_JSON_RETRIES: usize = 2;
-const JSON_RETRY_PROMPT: &str = include_str!("../../prompts/structured_output/json_retry.md");
+const JSON_RETRY_PROMPT: &str = include_str!("../../../prompts/structured_output/json_retry.md");
 
 pub(in crate::deep_research) struct JsonCallResult<T> {
     pub parsed: T,

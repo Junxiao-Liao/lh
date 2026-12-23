@@ -45,7 +45,7 @@ pub(super) enum RootSubcommand {
 #[derive(Debug, Args)]
 pub(super) struct HelpArgs {
     #[arg(trailing_var_arg = true)]
-    topics: Vec<String>,
+    pub(super) topics: Vec<String>,
 }
 
 #[derive(Debug, Args)]

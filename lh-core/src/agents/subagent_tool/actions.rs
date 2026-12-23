@@ -1,13 +1,14 @@
 use rust_i18n::t;
+use serde_json::{Value as Json, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     agents::{
-        BUILTIN_BACKEND, ChildCancelScope, ChildSpawnError, ChildSpawnOutcome, ChildSpawnRequest,
-        SpawnApprover, resolve_agent,
+        BUILTIN_BACKEND, ChildCancelScope, ChildRunResult, ChildSpawnError, ChildSpawnOutcome,
+        ChildSpawnRequest, SpawnApprover, resolve_agent,
         strings::{
-            BACKEND_REMOVED, LEGACY_EXTERNAL_CHILD_REMOVED, SUBAGENT_CANCELLED, SUBAGENT_NONE,
-            SUBAGENT_STARTED,
+            ARG_TASK_REQUIRED_COMPLETED_RESUME, FULL_REPORT_LINE, LEGACY_EXTERNAL_CHILD_REMOVED,
+            SUBAGENT_CANCELLED, SUBAGENT_NONE, SUBAGENT_STARTED,
         },
     },
     prompts::{prompt_text, render_template},
@@ -49,10 +50,10 @@ impl SubagentTool {
         spec: SpawnActionSpec,
     ) -> ToolResult {
         let SpawnActionSpec {
-            pub(super) requested_agent,
+            requested_agent,
             task,
             label,
-            pub(super) requested_model,
+            requested_model,
             background,
         } = spec;
         let configuration = self.configuration.get();
@@ -70,7 +71,7 @@ impl SubagentTool {
             .authorize(
                 &configuration,
                 agent,
-                pub(super) requested_model.as_ref(),
+                requested_model.as_ref(),
                 &label,
                 &self.providers,
                 &self.catalog,
@@ -95,7 +96,7 @@ impl SubagentTool {
             notify_parent: true,
             cancel_scope,
             resuming: false,
-            pub(super) child_id: None,
+            child_id: None,
             new_child_id: None,
             cancel,
             call_entry: context.call_entry,
@@ -113,10 +114,10 @@ impl SubagentTool {
     ) -> ToolResult {
         let ResumeActionSpec {
             child_id,
-            pub(super) requested_agent,
-            pub(super) requested_task,
-            pub(super) requested_label,
-            pub(super) requested_model,
+            requested_agent,
+            requested_task,
+            requested_label,
+            requested_model,
             background,
         } = spec;
         let Some(record) = self.spawner.child_record(&child_id).await else {
@@ -222,7 +223,7 @@ impl SubagentTool {
             notify_parent: true,
             cancel_scope,
             resuming: true,
-            pub(super) child_id: Some(child_id),
+            child_id: Some(child_id),
             new_child_id: None,
             cancel,
             call_entry: context.call_entry,
@@ -236,7 +237,7 @@ impl SubagentTool {
         &self,
         call: &ToolCall,
         context: &ToolCallContext<'_>,
-        pub(super) child_id: SessionId,
+        child_id: SessionId,
     ) -> ToolResult {
         match self.spawner.cancel_child(&child_id, context.now).await {
             Ok(record) => {
@@ -329,7 +330,7 @@ impl SubagentTool {
                 let mut result = self.base(call, ExecutionOutcome::Running, notice);
                 result.effect_outcome = EffectOutcome::Possible;
                 result.child = Some(ChildReport {
-                    pub(super) child_id: summary.child_id,
+                    child_id: summary.child_id,
                     agent: summary.agent,
                     access,
                     model: model_display.to_owned(),
@@ -359,14 +360,11 @@ impl SubagentTool {
         call: &ToolCall,
         access: ChildAccess,
         model: &str,
-        result: super::ChildRunResult,
+        result: ChildRunResult,
     ) -> ToolResult {
         let mut output = result.report.clone();
         if let Some(file) = &result.output_file {
-            output.push_str(&t!(
-                super::strings::FULL_REPORT_LINE,
-                path = file.path.as_str()
-            ));
+            output.push_str(&t!(FULL_REPORT_LINE, path = file.path.as_str()));
         }
         let outcome = match result.status {
             TaskState::Completed => ExecutionOutcome::Completed,
@@ -380,7 +378,7 @@ impl SubagentTool {
             tool_result.termination = Some(Termination::Interrupted);
         }
         tool_result.child = Some(ChildReport {
-            pub(super) child_id: result.summary.child_id,
+            child_id: result.summary.child_id,
             agent: result.summary.agent,
             access,
             model: model.to_owned(),
@@ -414,7 +412,7 @@ impl SubagentTool {
             files: None,
             edit_mode: None,
             image: None,
-            pub(super) task: None,
+            task: None,
             child: None,
         }
     }

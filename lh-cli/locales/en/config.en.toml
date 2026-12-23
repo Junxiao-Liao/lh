@@ -57,7 +57,6 @@
 "config.ext_badge_off" = "[off]"
 "config.ext_badge_needs_config" = "[needs-config]"
 "config.ext_label_enabled" = "Enabled"
-"config.ext_desc_enabled" = "Enable or disable this extension (changes apply when closing this panel)"
 "config.ext_secret_pending" = "pending update"
 "config.ext_secret_placeholder" = "enter secret value (hidden)"
 "config.ext_required_marker" = "required"

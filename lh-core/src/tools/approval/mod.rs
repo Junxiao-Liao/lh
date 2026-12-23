@@ -14,8 +14,8 @@ mod strings;
 
 pub(in crate::tools::approval) use classify::{command_tokens, pwsh_static_gate, pwsh_tokens, shell_kind, static_gate, static_gate_rules};
 pub(in crate::tools::approval) use grant_rules::{grant_key, grant_matching};
-pub(in crate::tools::approval) use policy::{child_policy, mode, mode_transform, policy, prepare, verdict};
-pub(in crate::tools::approval) use prompt::{answerer, approver, decision_reviewer, model_reviewer, prompt_flow, review_loop, review_prompt, review_retry, reviewer, reviewer_keys};
+pub(in crate::tools::approval) use policy::{child_policy, mode, mode_transform, prepare, verdict};
+pub(in crate::tools::approval) use prompt::{answerer, approver, decision_reviewer, model_reviewer, review_loop, review_prompt, review_retry, reviewer, reviewer_keys};
 
 pub use action::{
     Action, CommandAction, DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EgressAction,

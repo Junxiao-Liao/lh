@@ -1,7 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "storage/migration.rs"]
 mod migration;
+#[path = "storage/migration_v4.rs"]
 mod migration_v4;
+#[path = "storage/no_agents_write.rs"]
 mod no_agents_write;
+#[path = "storage/ro_agents_compat.rs"]
 mod ro_agents_compat;
+#[path = "storage/user_dirs.rs"]
 mod user_dirs;

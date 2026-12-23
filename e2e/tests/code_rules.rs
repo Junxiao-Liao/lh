@@ -1,13 +1,22 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "code_rules/boundaries.rs"]
 mod boundaries;
+#[path = "code_rules/cfg_hygiene.rs"]
 mod cfg_hygiene;
+#[path = "code_rules/comments.rs"]
 mod comments;
+#[path = "code_rules/disk_safety.rs"]
 mod disk_safety;
+#[path = "code_rules/layering.rs"]
 mod layering;
+#[path = "code_rules/locales.rs"]
 mod locales;
+#[path = "code_rules/prompts.rs"]
 mod prompts;
+#[path = "code_rules/structure.rs"]
 mod structure;
+#[path = "code_rules/tests_layout.rs"]
 mod tests_layout;
 
 use std::fs;

@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
-use serde_json::{Value, json};
+use rust_i18n::t;
+use serde_json::Value;
 
 use crate::provider::{
     FinishReason, ModelResponse, ModelStreamEvent, ProviderError, ReasoningBlock, ToolCall, Usage,
@@ -11,9 +12,8 @@ use crate::provider::{
 use super::{
     function_call, parse_usage,
     reasoning::{
-        backfill_encrypted_content, build_reasoning_block, extract_content_entries,
-        extract_message_texts, extract_summary_entries, reasoning_block_from_streamed,
-        StreamedReasoning,
+        StreamedReasoning, backfill_encrypted_content, build_reasoning_block,
+        extract_message_texts, reasoning_block_from_streamed,
     },
 };
 
@@ -24,23 +24,41 @@ struct PartialFunctionCall {
 }
 
 pub(super) struct ResponsesStreamDecoder {
-    pub(super) provider: String,
-    pub(super) format_name: &'static str,
-    pub(super) text_parts: Vec<String>,
-    pub(super) streamed_text: String,
-    pub(super) tool_calls: Vec<ToolCall>,
-    pub(super) partial_calls: Vec<PartialFunctionCall>,
-    pub(super) reasoning: Vec<ReasoningBlock>,
-    pub(super) reasoning_slots: BTreeMap<u64, StreamedReasoning>,
-    pub(super) reasoning_item_slots: HashMap<String, u64>,
-    pub(super) usage: Option<Usage>,
-    pub(super) finish_reason: Option<FinishReason>,
-    pub(super) next_call_index: usize,
-    pub(super) item_call_indices: HashMap<String, usize>,
-    pub(super) output_call_indices: HashMap<u64, usize>,
+    provider: String,
+    format_name: &'static str,
+    text_parts: Vec<String>,
+    streamed_text: String,
+    tool_calls: Vec<ToolCall>,
+    partial_calls: Vec<PartialFunctionCall>,
+    reasoning: Vec<ReasoningBlock>,
+    reasoning_slots: BTreeMap<u64, StreamedReasoning>,
+    reasoning_item_slots: HashMap<String, u64>,
+    usage: Option<Usage>,
+    finish_reason: Option<FinishReason>,
+    next_call_index: usize,
+    item_call_indices: HashMap<String, usize>,
+    output_call_indices: HashMap<u64, usize>,
 }
 
 impl ResponsesStreamDecoder {
+    pub(super) fn new(provider: &str, format_name: &'static str) -> Self {
+        Self {
+            provider: provider.to_owned(),
+            format_name,
+            text_parts: Vec::new(),
+            streamed_text: String::new(),
+            tool_calls: Vec::new(),
+            partial_calls: Vec::new(),
+            reasoning: Vec::new(),
+            reasoning_slots: BTreeMap::new(),
+            reasoning_item_slots: HashMap::new(),
+            usage: None,
+            finish_reason: None,
+            next_call_index: 0,
+            item_call_indices: HashMap::new(),
+            output_call_indices: HashMap::new(),
+        }
+    }
     fn resolve_reasoning_slot_key(&self, data: &Value) -> u64 {
         if let Some(output_index) = data.get("output_index").and_then(Value::as_u64) {
             return output_index;

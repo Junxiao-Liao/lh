@@ -2,21 +2,16 @@ mod reasoning;
 mod stream;
 
 use rust_i18n::t;
-use std::collections::BTreeMap;
-
 use serde_json::{Value, json};
 
 use crate::provider::{
-    ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ProviderError, ReasoningBlock,
-    ResponseFormat, ThinkingStyle, Usage,
+    ModelCapabilities, ModelMessage, ModelRequest, ModelResponse, ProviderError, ResponseFormat,
+    ThinkingStyle, ToolCall, Usage,
     formats::format::{StreamDecoder, WireFormat, join_base, selected_level},
     http::HttpRequest,
 };
 
-use self::{
-    reasoning::{LEGACY_REASONING_KIND, REASONING_ITEM_KIND, replay_reasoning_item},
-    stream::ResponsesStreamDecoder,
-};
+use self::{reasoning::replay_reasoning_item, stream::ResponsesStreamDecoder};
 
 pub struct Responses;
 
@@ -127,26 +122,9 @@ impl WireFormat for Responses {
     }
 
     fn new_stream_decoder(&self, provider: &str) -> Box<dyn StreamDecoder> {
-        Box::new(ResponsesStreamDecoder {
-            provider: provider.to_owned(),
-            format_name: self.name(),
-            text_parts: Vec::new(),
-            streamed_text: String::new(),
-            tool_calls: Vec::new(),
-            partial_calls: Vec::new(),
-            reasoning: Vec::new(),
-            reasoning_slots: BTreeMap::new(),
-            reasoning_item_slots: HashMap::new(),
-            usage: None,
-            finish_reason: None,
-            next_call_index: 0,
-            item_call_indices: HashMap::new(),
-            output_call_indices: HashMap::new(),
-        })
+        Box::new(ResponsesStreamDecoder::new(provider, self.name()))
     }
 }
-
-#[derive(Default)]
 
 fn item_json(message: &ModelMessage, capabilities: &ModelCapabilities) -> Vec<Value> {
     match message {

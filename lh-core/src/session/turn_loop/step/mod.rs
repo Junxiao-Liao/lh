@@ -5,30 +5,26 @@ mod tool_batch;
 mod usage;
 
 use crate::{
-    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, partial_assistant_payload, text_payload},
+    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, text_payload},
     input_admission::ClaimedInput,
     provider::ModelResponse,
     session::{
         ensure_title,
         turn_loop::{
             completed_turn::CompletedTurn,
-            context::ContextReason,
             engine::SessionEngine,
             error::TurnLoopError,
-            hooks,
-            request_assembly::assemble_request,
             subtask,
         },
     },
     session_debug_log::DebugEventKind,
     session_events::SessionEvent,
     store::TimestampMs,
-    tools::tool_call_payload,
 };
 
 use self::{
     boundary::{compact_at_boundary, context_start},
-    model_step::execute_model_step,
+    model_step::{StepResponse, execute_model_step},
     tool_batch::execute_tool_batch,
     usage::record_turn_usage_best_effort,
 };

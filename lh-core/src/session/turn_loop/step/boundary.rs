@@ -1,12 +1,12 @@
 use crate::{
-    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, text_payload},
+    entry_tree::{EntryKind, EntryOrdinal},
     session::turn_loop::{
         compaction_pass::{self, CompactionOutcome, Trigger},
+        context::ContextReason,
         engine::SessionEngine,
         error::TurnLoopError,
         request_assembly::{chain_entries, chain_root},
     },
-    session_debug_log::DebugEventKind,
     session_events::SessionEvent,
     store::TimestampMs,
 };

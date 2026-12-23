@@ -29,10 +29,7 @@ use crate::{
 
 use self::spawn::{prepare, spawn_run};
 
-use super::{
-    child_runner::{self, ChildAssembly, ChildExecutionSlots},
-    completion,
-};
+use super::child_runner::{ChildAssembly, ChildExecutionSlots};
 
 pub(super) const DETACH_POLL: Duration = Duration::from_millis(25);
 pub(super) const SHUTDOWN_GRACE: Duration = Duration::from_secs(2);

@@ -26,13 +26,18 @@ use crate::{
 
 use crate::session::turn_loop::{
     context::LiveContexts,
-    execution_backend::{SandboxHandle, build_child_assembly, build_execution_backend},
+    execution_backend::{
+        ChildAssemblyRequest, ExecutionBackendRequest, SandboxHandle, build_child_assembly,
+        build_execution_backend,
+    },
     interrupt::InterruptSignal,
     plan_updates::PlanUpdates,
     request_assembly::SessionContextCache,
     tool_wiring::{
-        register_deep_research_tool, register_delegation_tools, register_extension_tools,
-        register_primary_tools, register_workspace_tools,
+        DeepResearchToolRequest, DelegationToolsRequest, ExtensionToolsRequest,
+        PrimaryToolsRequest, WorkspaceToolsRequest, register_deep_research_tool,
+        register_delegation_tools, register_extension_tools, register_primary_tools,
+        register_workspace_tools,
     },
 };
 
@@ -157,6 +162,7 @@ pub(crate) struct SessionAssembleRequest {
     pub(crate) extensions: Arc<LoadedExtensions>,
     pub(crate) owns_extensions: bool,
     pub(crate) extension_credentials: Option<CredentialStore>,
+    pub(crate) mcp_manager: Option<Arc<crate::mcp::McpClientManager>>,
     pub(crate) interrupt_signal: Arc<InterruptSignal>,
     pub(crate) child_openers: Option<ChildDatabaseOpeners>,
 }
@@ -192,6 +198,7 @@ impl SessionEngine {
             extensions,
             owns_extensions,
             extension_credentials,
+            mcp_manager,
             interrupt_signal,
             child_openers,
         } = request;
@@ -299,6 +306,7 @@ impl SessionEngine {
                     write_locks: &write_locks,
                     configuration: &configuration,
                     extension_credentials: extension_credentials.as_ref(),
+                    mcp_manager: mcp_manager.as_ref(),
                     events: &events,
                 },
             );

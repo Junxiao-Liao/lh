@@ -13,7 +13,9 @@ use crate::{
     tools::tasks::current_timestamp,
 };
 
-use super::{ABORT_SETTLE, CLEANUP_GRACE, ChildRegistry, LiveChild, SHUTDOWN_GRACE};
+use super::{
+    ABORT_SETTLE, CLEANUP_GRACE, ChildRegistry, DETACH_POLL, LiveChild, SHUTDOWN_GRACE,
+};
 
 impl ChildRegistry {
     pub async fn terminate_foreground(&self, now: TimestampMs) {
@@ -143,7 +145,7 @@ impl ChildRegistry {
             if !entry.slots.ended.swap(true, Ordering::AcqRel)
                 && let Some(runner) = entry.slots.runner.get()
             {
-                let _ = tokio::time::timeout(CLEANUP_GRACE, runner.end_session()).await;
+                let _ = tokio::time::timeout(CLEANUP_GRACE, Box::pin(runner.end_session())).await;
             }
             let resumable = entry.slots.cached_database().is_some();
             let mut summary = entry.summary.clone();

@@ -1,5 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "resilience/orphan_cleanup.rs"]
 mod orphan_cleanup;
+#[path = "resilience/partial_stream.rs"]
 mod partial_stream;
+#[path = "resilience/session_locks.rs"]
 mod session_locks;

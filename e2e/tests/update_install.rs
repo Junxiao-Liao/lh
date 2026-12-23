@@ -1,8 +1,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+#[path = "update_install/cli_progress.rs"]
 mod cli_progress;
+#[path = "update_install/install_sh.rs"]
 mod install_sh;
+#[path = "update_install/official_refresh.rs"]
 mod official_refresh;
+#[path = "update_install/version_update.rs"]
 mod version_update;
 
 use std::{

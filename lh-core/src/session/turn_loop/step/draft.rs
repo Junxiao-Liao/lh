@@ -7,15 +7,15 @@ use crate::{
     store::TimestampMs,
 };
 
-const PARTIAL_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
-const PARTIAL_FLUSH_BYTES: usize = 4 * 1024;
+pub(super) const PARTIAL_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
+pub(super) const PARTIAL_FLUSH_BYTES: usize = 4 * 1024;
 
 pub(super) struct DraftState {
     pub(super) ordinal: Option<EntryOrdinal>,
     pub(super) text: String,
     pub(super) thinking: String,
-    last_flushed_len: usize,
-    last_flush: Instant,
+    pub(super) last_flushed_len: usize,
+    pub(super) last_flush: Instant,
 }
 
 impl DraftState {

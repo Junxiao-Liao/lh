@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use rust_i18n::t;
 
 pub(super) async fn rebuild_table_with_canonical_values(
     tx: &mut toasty::Transaction<'_>,
@@ -18,7 +18,7 @@ pub(super) async fn rebuild_table_with_canonical_values(
         .and_then(|record| record.fields.first())
         .and_then(value_as_string)
     else {
-        let message = t!(super::strings::MISSING_MIGRATION_DDL, table = table).to_string();
+        let message = t!(crate::store::strings::MISSING_MIGRATION_DDL, table = table).to_string();
         return Err(toasty::Error::from_args(format_args!("{message}")));
     };
     if !replacements

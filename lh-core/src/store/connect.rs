@@ -245,7 +245,6 @@ struct InitLockGuard {
 
 impl Drop for InitLockGuard {
     fn drop(&mut self) {
-        use fs4::fs_std::FileExt;
         let _ = std::fs::remove_file(&self.path);
         if let Some(file) = self.file.take() {
             let _ = file.unlock();

@@ -27,7 +27,7 @@ pub(super) fn handle_help(
 
 pub(super) fn handle_skills(
     state: &mut AppState,
-    mut view: crate::skills::SkillsView,
+    mut view: Box<crate::skills::SkillsView>,
     key: Key,
     is_interrupt: bool,
 ) -> Vec<Effect> {
@@ -116,7 +116,7 @@ pub(super) fn handle_task_output(
 
 pub(super) fn handle_btw(
     state: &mut AppState,
-    mut overlay: crate::btw::BtwOverlay,
+    mut overlay: Box<crate::btw::BtwOverlay>,
     key: Key,
     is_interrupt: bool,
 ) -> Vec<Effect> {

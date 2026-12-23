@@ -8,7 +8,6 @@ use std::{
 use crate::{
     bootstrap::{
         extension_ops::ExtensionInstaller,
-        registry::{configuration_families, configuration_keys},
         session_open::open_runner_from_runtime,
     },
     configuration::{ConfigurationError, ConfigurationWriter, KeyEntry, SharedConfiguration},
@@ -17,7 +16,7 @@ use crate::{
         CatalogFetcher, CatalogStore, CredentialStore, DecisionProvider, LoginRegistry,
         ModelProtocolStore, ProviderDeclaration, ProviderError, ProviderFactory, ProviderSet,
         http::HttpClient,
-        login::OpenAiLogin,
+        login::{Endpoints, OpenAiLogin},
     },
     session::turn_loop::{SessionCapabilities, SessionRunner, TurnLoopError},
     store::{LazyDatabase, SessionId, TimestampMs},

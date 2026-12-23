@@ -13,7 +13,7 @@ mod schema;
 mod search_replace;
 mod strings;
 
-pub use edit_result::{committed, failed, rejected};
+pub use edit_result::{CommittedEditResult, committed, failed, rejected};
 pub use edit_tool::{EditTool, EditToolSpec};
 pub use lazy::{ApplyEffortKey, ApplyModelKey};
 pub use mode::{EditMode, EditModeKey};

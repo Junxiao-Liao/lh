@@ -87,7 +87,10 @@ fn handle_config_model_effort(
 ) -> Vec<Effect> {
     if let Some(ConfigEdit::ModelEffort(picker)) = &mut surface.edit {
         match handle_model_effort_key(picker, key, action) {
-            ModelEffortKeyOutcome::Close => surface.cancel(),
+            ModelEffortKeyOutcome::Close => {
+                let outcome = surface.cancel();
+                return finish_config(state, surface, outcome);
+            }
             ModelEffortKeyOutcome::Commit(commit) => {
                 let outcome = match commit {
                     ModelEffortCommit::Inherit { slot } => ConfigOutcome::ResetSlot {

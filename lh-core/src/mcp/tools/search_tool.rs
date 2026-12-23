@@ -8,14 +8,16 @@ use crate::{
     extension_trust::TrustDecider,
     mcp::{
         catalog::{DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT},
-        manager::McpClientManager,
-        strings::TOOL_LIST_EMPTY,
+        manager::{McpCallContext, McpClientManager},
+        strings::{INVALID_ARGUMENTS, TOOL_LIST_EMPTY},
     },
     provider::ToolCall,
     tools::{Tool, ToolCallContext, ToolResult},
 };
 
-use super::{completed, parse_object_with_allowed_keys, rejected};
+use super::{
+    completed, configured_idle_timeout, failed, parse_object_with_allowed_keys, rejected,
+};
 
 pub struct McpSearchTool {
     manager: Arc<McpClientManager>,

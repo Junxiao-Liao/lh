@@ -4,18 +4,20 @@ use std::{
 };
 
 use crate::{
-    bootstrap::registry::{auth_models, project_models, user_models},
-    configuration::{ConfigurationError, ConfigurationWriter, KeyEntry, SharedConfiguration},
+    bootstrap::registry::{
+        auth_models, configuration_families, configuration_keys, project_models, user_models,
+    },
+    configuration::{ConfigurationError, ConfigurationWriter, KeyEntry},
     extensions, mcp,
     project_state::{project_config_database, user_auth_database, user_config_database},
     provider::{
         self, CatalogFetcher, CatalogStore, CredentialStore, DecisionProvider, DeclaredProvider,
-        LoginRegistry, ModelProtocolStore, ProviderDeclaration, ProviderFactory, ProviderSet,
+        LoginRegistry, ModelProtocolStore, ProviderError, ProviderFactory, ProviderSet,
         ReaderRegistry,
         http::HttpClient,
         login::{Endpoints, OpenAiLogin},
     },
-    store::TimestampMs,
+    store::{LazyDatabase, TimestampMs},
     tools::approval,
 };
 
