@@ -1,28 +1,33 @@
+mod boot;
+
 use std::{
-    fs::{self, File, OpenOptions},
     path::{Path, PathBuf},
     sync::{Arc, RwLock},
     time::Duration,
 };
 
-use fs4::fs_std::FileExt;
-use microsandbox::{NetworkPolicy, Sandbox};
+use microsandbox::Sandbox;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     configuration::SharedConfiguration,
+    sandbox::{
+        access_grants::AccessGrants,
+        error::SandboxError,
+        guest_boot,
+        mount_plan::GuestIdentity,
+        progress::{ProgressTracker, SandboxProgress, TEXT_PROGRESS_INTERVAL},
+        settings::{AccessRange, GuestConfig, SandboxSettings, guest_config},
+    },
     session_debug_log::{DebugEventKind, SessionDebugLog},
     tools::tasks::current_timestamp,
 };
 
-use super::{
-    access_grants::AccessGrants,
-    error::SandboxError,
-    guest_boot,
-    mount_plan::GuestIdentity,
-    progress::{ProgressTracker, SandboxProgress, TEXT_PROGRESS_INTERVAL},
-    settings::{AccessRange, GuestConfig, SandboxSettings, guest_config},
+use self::boot::{SandboxInstanceLock, start_guest};
+pub(in crate::sandbox) use self::boot::{
+    active_sandboxes_dir, create_with_cancellation, is_pid_tagged_sandbox_name,
+    remove_sandbox_lock_file,
 };
 
 struct GuestState {
@@ -32,59 +37,6 @@ struct GuestState {
     _lock: SandboxInstanceLock,
 }
 
-pub(super) struct SandboxInstanceLock {
-    path: PathBuf,
-    file: Option<File>,
-}
-
-impl SandboxInstanceLock {
-    pub(super) fn try_acquire(cache_dir: &Path, name: &str) -> Option<Self> {
-        let dir = active_sandboxes_dir(cache_dir);
-        fs::create_dir_all(&dir).ok()?;
-        let path = dir.join(format!("{name}.lock"));
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&path)
-            .ok()?;
-        match file.try_lock_exclusive() {
-            Ok(true) => Some(Self {
-                path,
-                file: Some(file),
-            }),
-            _ => None,
-        }
-    }
-}
-
-impl Drop for SandboxInstanceLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.path);
-        if let Some(file) = self.file.take() {
-            let _ = file.unlock();
-        }
-    }
-}
-
-pub(super) fn active_sandboxes_dir(cache_dir: &Path) -> PathBuf {
-    cache_dir.join("active-sandboxes")
-}
-
-pub(super) fn remove_sandbox_lock_file(cache_dir: &Path, name: &str) {
-    let _ = fs::remove_file(active_sandboxes_dir(cache_dir).join(format!("{name}.lock")));
-}
-
-pub(super) fn is_pid_tagged_sandbox_name(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix("lh-") else {
-        return false;
-    };
-    let Some((pid, tail)) = rest.split_once('-') else {
-        return false;
-    };
-    !pid.is_empty() && pid.bytes().all(|byte| byte.is_ascii_digit()) && !tail.is_empty()
-}
 
 pub struct SessionSandbox {
     workspace_root: PathBuf,
@@ -406,162 +358,3 @@ impl Drop for SessionSandbox {
     }
 }
 
-async fn start_guest(
-    cache_dir: &std::path::Path,
-    session_id: &str,
-    config: &GuestConfig,
-    settings: &SandboxSettings,
-    cancel: &CancellationToken,
-    on_progress: &(dyn Fn(&str) + Send + Sync),
-) -> Result<(Sandbox, SandboxInstanceLock), SandboxError> {
-    super::runtime::ensure_backend(cache_dir, cancel, &|progress| {
-        on_progress(&progress.message);
-    })
-    .await?;
-    let name = sandbox_name(session_id);
-    let instance_lock = SandboxInstanceLock::try_acquire(cache_dir, &name).ok_or_else(|| {
-        SandboxError::BootFailed {
-            detail: format!("sandbox lock busy for {name}"),
-        }
-    })?;
-    let sandbox = build_sandbox(&name, config, cancel, &|progress| {
-        on_progress(&progress.message);
-    })
-    .await?;
-    if let Err(error) = guest_boot::seed(&sandbox, &config.mounts.identity, settings, cancel).await
-    {
-        let _ = sandbox.destroy().await;
-        return Err(error);
-    }
-    Ok((sandbox, instance_lock))
-}
-
-fn sandbox_name(session_id: &str) -> String {
-    let pid = std::process::id();
-    let mut name = format!(
-        "lh-{pid}-{}",
-        session_id.to_ascii_lowercase().replace('_', "-")
-    );
-    name.retain(|c| c.is_ascii_alphanumeric() || c == '-');
-    name.truncate(60);
-    while name.ends_with('-') {
-        name.pop();
-    }
-    name
-}
-
-async fn build_sandbox(
-    name: &str,
-    config: &GuestConfig,
-    cancel: &CancellationToken,
-    on_progress: &(dyn Fn(&SandboxProgress) + Send + Sync),
-) -> Result<Sandbox, SandboxError> {
-    let mut builder = Sandbox::builder(name)
-        .image(config.image.as_str())
-        .cpus(config.cpus)
-        .memory(config.memory_mb)
-        .root_disk(config.disk_mb)
-        .ephemeral(true)
-        .replace();
-    if let Some(workspace) = config.mounts.binds.first() {
-        builder = builder.workdir(workspace.guest.display().to_string());
-    }
-    let (uid, gid) = (config.mounts.identity.uid, config.mounts.identity.gid);
-    for bind in &config.mounts.binds {
-        let host = bind.host.clone();
-        let read_only = bind.read_only;
-        builder = builder.volume(bind.guest.display().to_string(), move |mount| {
-            let mount = mount.bind(host).owner(uid, gid);
-            if read_only { mount.readonly() } else { mount }
-        });
-    }
-    for tmp in &config.mounts.tmpfs {
-        let size = tmp.size_mb;
-        builder = builder.volume(tmp.guest.clone(), move |mount| mount.tmpfs().size(size));
-    }
-    let egress = config.egress.clone();
-    let policy = if config.open_network {
-        NetworkPolicy::builder()
-            .default_allow()
-            .egress(|rule| {
-                rule.deny_loopback();
-                rule.deny_meta()
-            })
-            .build()
-    } else {
-        NetworkPolicy::builder()
-            .default_deny()
-            .egress(|rule| {
-                rule.deny_loopback();
-                rule.deny_private();
-                rule.deny_link_local();
-                rule.deny_meta();
-                rule.allow_domains(egress)
-            })
-            .build()
-    }
-    .map_err(|error| SandboxError::BootFailed {
-        detail: error.to_string(),
-    })?;
-    builder = builder
-        .network(|network| network.policy(policy))
-        .intercept_tls();
-    create_with_cancellation(builder, cancel, TEXT_PROGRESS_INTERVAL, on_progress).await
-}
-
-pub(super) async fn create_with_cancellation(
-    builder: microsandbox::sandbox::SandboxBuilder,
-    cancel: &CancellationToken,
-    min_interval: Duration,
-    on_progress: &(dyn Fn(&SandboxProgress) + Send + Sync),
-) -> Result<Sandbox, SandboxError> {
-    if cancel.is_cancelled() {
-        return Err(SandboxError::Interrupted);
-    }
-    let (mut progress, mut task) =
-        builder
-            .create_with_progress()
-            .map_err(|error| SandboxError::BootFailed {
-                detail: error.to_string(),
-            })?;
-    let mut tracker = ProgressTracker::new();
-    let mut progress_open = true;
-    loop {
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => {
-                match tokio::time::timeout(Duration::from_secs(5), &mut task).await {
-                    Ok(Ok(Ok(sandbox))) => {
-                        let _ = sandbox.destroy().await;
-                    }
-                    Ok(_) => {}
-                    Err(_) => {
-                        task.abort();
-                    }
-                }
-                return Err(SandboxError::Interrupted);
-            }
-            event = progress.recv(), if progress_open => {
-                match event {
-                    Some(event) => {
-                        if let Some(update) = tracker.track_event(event, min_interval) {
-                            on_progress(&update);
-                        }
-                    }
-                    None => progress_open = false,
-                }
-            }
-            result = &mut task => {
-                return match result {
-                    Ok(Ok(sandbox)) => Ok(sandbox),
-                    Ok(Err(error)) => Err(SandboxError::BootFailed {
-                        detail: error.to_string(),
-                    }),
-                    Err(error) => Err(SandboxError::BootFailed {
-                        detail: error.to_string(),
-                    }),
-                };
-            }
-        }
-    }
-}

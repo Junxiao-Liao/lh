@@ -1,3 +1,5 @@
+mod connection;
+
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -13,31 +15,26 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     entry_tree::EntryOrdinal,
     extension_trust::{TrustDecider, TrustStore},
+    mcp::{
+        catalog::{McpCatalogCache, search_catalog},
+        protocol::{McpTransport, call_remote_tool, validate_tool_arguments},
+        strings::{TRUST_SUMMARY, UNAVAILABLE, UNKNOWN_ACTION},
+        types::{
+            DEFAULT_IDLE_TIMEOUT_SECS, McpError, McpServerConfig, McpServerSummary,
+            McpToolCallResult, McpToolDescriptor,
+        },
+    },
     provider::CredentialStore,
     store::TimestampMs,
     tools::{Action, Approver, Decision, McpToolCallAction},
 };
 
-use super::{
-    catalog::{McpCatalogCache, search_catalog},
-    http::HttpMcpTransport,
-    protocol::{
-        McpTransport, call_remote_tool, initialize_session, list_all_tools, validate_tool_arguments,
-    },
-    stdio::StdioMcpTransport,
-    strings::{TRUST_SUMMARY, UNAVAILABLE, UNKNOWN_ACTION},
-    types::{
-        DEFAULT_IDLE_TIMEOUT_SECS, McpError, McpServerConfig, McpServerSummary, McpToolCallResult,
-        McpToolDescriptor, McpTransportKind,
-    },
-};
-
-struct ActiveConnection {
-    config_hash: String,
-    transport: Arc<dyn McpTransport>,
-    tools: Vec<McpToolDescriptor>,
-    idle_timeout: Duration,
-    last_used: Instant,
+pub(super) struct ActiveConnection {
+    pub(super) config_hash: String,
+    pub(super) transport: Arc<dyn McpTransport>,
+    pub(super) tools: Vec<McpToolDescriptor>,
+    pub(super) idle_timeout: Duration,
+    pub(super) last_used: Instant,
 }
 
 pub struct McpCallContext<'a> {
@@ -50,29 +47,29 @@ pub struct McpCallContext<'a> {
 }
 
 pub struct McpClientManager {
-    workspace_root: PathBuf,
-    servers: super::store::McpServerStore,
-    catalog_cache: McpCatalogCache,
-    credentials: CredentialStore,
-    trust_store: TrustStore,
-    connections: Mutex<HashMap<String, ActiveConnection>>,
+    pub(super) workspace_root: PathBuf,
+    pub(super) servers: super::store::McpServerStore,
+    pub(super) catalog_cache: McpCatalogCache,
+    pub(super) credentials: CredentialStore,
+    pub(super) trust_store: TrustStore,
+    pub(super) connections: Mutex<HashMap<String, ActiveConnection>>,
 }
 
 impl McpClientManager {
     pub fn new(
-        workspace_root: PathBuf,
+        pub(super) workspace_root: PathBuf,
         home: PathBuf,
-        servers: super::store::McpServerStore,
-        credentials: CredentialStore,
-        trust_store: TrustStore,
+        pub(super) servers: super::store::McpServerStore,
+        pub(super) credentials: CredentialStore,
+        pub(super) trust_store: TrustStore,
     ) -> Self {
         Self {
             workspace_root,
             servers,
-            catalog_cache: McpCatalogCache::for_home(&home),
+            pub(super) catalog_cache: McpCatalogCache::for_home(&home),
             credentials,
             trust_store,
-            connections: Mutex::new(HashMap::new()),
+            pub(super) connections: Mutex::new(HashMap::new()),
         }
     }
 
@@ -384,173 +381,4 @@ impl McpClientManager {
         }
     }
 
-    pub async fn evict_idle(&self) {
-        let now = Instant::now();
-        let evicted: Vec<Arc<dyn McpTransport>> = {
-            let mut active = self.connections.lock().await;
-            let stale_keys: Vec<String> = active
-                .iter()
-                .filter(|(_, conn)| {
-                    !conn.transport.is_alive()
-                        || now.saturating_duration_since(conn.last_used) >= conn.idle_timeout
-                })
-                .map(|(name, _)| name.clone())
-                .collect();
-            let mut removed = Vec::with_capacity(stale_keys.len());
-            for key in stale_keys {
-                if let Some(conn) = active.remove(&key) {
-                    removed.push(conn.transport);
-                }
-            }
-            removed
-        };
-        for transport in evicted {
-            transport.close().await;
-        }
-    }
-
-    pub async fn close_all(&self) {
-        let drained: Vec<Arc<dyn McpTransport>> = {
-            let mut active = self.connections.lock().await;
-            active
-                .drain()
-                .map(|(_, conn)| conn.transport)
-                .collect()
-        };
-        for transport in drained {
-            transport.close().await;
-        }
-    }
-
-    async fn drop_connection(&self, server_name: &str) {
-        let removed = self.connections.lock().await.remove(server_name);
-        if let Some(conn) = removed {
-            conn.transport.close().await;
-        }
-    }
-
-    async fn touch_connection(&self, server_name: &str) {
-        if let Some(conn) = self.connections.lock().await.get_mut(server_name) {
-            conn.last_used = Instant::now();
-        }
-    }
-
-    async fn ensure_connected_and_tools(
-        &self,
-        server: &McpServerConfig,
-        context: &McpCallContext<'_>,
-    ) -> Result<Vec<McpToolDescriptor>, McpError> {
-        let (_, tools) = self.ensure_connection(server, context).await?;
-        Ok(tools)
-    }
-
-    async fn connect_and_find_tool(
-        &self,
-        server: &McpServerConfig,
-        tool_name: &str,
-        context: &McpCallContext<'_>,
-    ) -> Result<(Arc<dyn McpTransport>, McpToolDescriptor), McpError> {
-        let (transport, tools) = self.ensure_connection(server, context).await?;
-        let descriptor = tools
-            .into_iter()
-            .find(|tool| tool.tool == tool_name)
-            .ok_or_else(|| McpError::ToolNotFound {
-                server: server.name.clone(),
-                tool: tool_name.to_owned(),
-            })?;
-        Ok((transport, descriptor))
-    }
-
-    async fn ensure_connection(
-        &self,
-        server: &McpServerConfig,
-        context: &McpCallContext<'_>,
-    ) -> Result<(Arc<dyn McpTransport>, Vec<McpToolDescriptor>), McpError> {
-        server.validate()?;
-        let hash = server.trust_hash();
-        let existing_stale = {
-            let mut active = self.connections.lock().await;
-            if let Some(conn) = active.get_mut(&server.name) {
-                if conn.config_hash == hash && conn.transport.is_alive() {
-                    conn.last_used = Instant::now();
-                    return Ok((Arc::clone(&conn.transport), conn.tools.clone()));
-                }
-                active.remove(&server.name).map(|stale| stale.transport)
-            } else {
-                None
-            }
-        };
-        if let Some(stale) = existing_stale {
-            stale.close().await;
-        }
-        if server.scope == crate::configuration::WriteScope::Project
-            && server.transport == McpTransportKind::Stdio
-        {
-            let trust_key = server.trust_key();
-            let trusted = self
-                .trust_store
-                .is_trusted(&trust_key, &hash)
-                .await
-                .unwrap_or(false);
-            if !trusted {
-                let command = server.command.as_deref().unwrap_or("");
-                let summary = t!(
-                    TRUST_SUMMARY,
-                    name = server.name.as_str(),
-                    command = command
-                )
-                .to_string();
-                if !context.trust.decide(&server.name, &summary).await {
-                    return Err(McpError::TrustRequired {
-                        name: server.name.clone(),
-                    });
-                }
-                let _ = self.trust_store.trust(&trust_key, &hash, context.now).await;
-            }
-        }
-        let transport: Arc<dyn McpTransport> = match server.transport {
-            McpTransportKind::Stdio => {
-                Arc::new(StdioMcpTransport::connect(server, &self.workspace_root)?)
-            }
-            McpTransportKind::Http => Arc::new(
-                HttpMcpTransport::connect(
-                    server,
-                    &self.credentials,
-                    Some(context.approver),
-                    context.call_entry,
-                    context.now,
-                    context.cancel,
-                )
-                .await?,
-            ),
-        };
-        if let Err(error) = initialize_session(transport.as_ref(), context.cancel).await {
-            transport.close().await;
-            return Err(error);
-        }
-        let tools = match list_all_tools(&server.name, transport.as_ref(), context.cancel).await {
-            Ok(tools) => tools,
-            Err(error) => {
-                transport.close().await;
-                return Err(error);
-            }
-        };
-        self.catalog_cache
-            .save(&server.name, &hash, &tools, context.now);
-        let idle_timeout = context
-            .idle_timeout_override
-            .unwrap_or_else(|| Duration::from_secs(server.idle_timeout_secs));
-        let mut active = self.connections.lock().await;
-        active.insert(
-            server.name.clone(),
-            ActiveConnection {
-                config_hash: hash,
-                transport: Arc::clone(&transport),
-                tools: tools.clone(),
-                idle_timeout,
-                last_used: Instant::now(),
-            },
-        );
-        Ok((transport, tools))
-    }
 }

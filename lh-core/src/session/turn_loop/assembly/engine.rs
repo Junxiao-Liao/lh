@@ -2,7 +2,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex, RwLock,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
 };
 
@@ -146,6 +146,7 @@ impl SessionEngine {
     pub(in crate::session::turn_loop) fn set_thinking_value(&self, value: f64) {
         self.thinking.store(value.to_bits(), Ordering::Relaxed);
     }
+}
 
 pub(crate) struct SessionAssembleRequest {
     pub(crate) workspace_root: PathBuf,
