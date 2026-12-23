@@ -86,6 +86,9 @@ impl ConfigSurface {
         if let Some(ConfigEdit::ModelEffort(picker)) = &mut self.edit {
             picker.scope = self.target_scope;
         }
+        if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut self.edit {
+            drawer.scope = self.target_scope;
+        }
     }
 
     pub fn open_model_effort(&mut self, picker: ModelEffortPicker) {
@@ -115,6 +118,10 @@ impl ConfigSurface {
                 picker.move_up();
                 self.editor_scroll = None;
                 self.model_list_scroll = None;
+            }
+            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
+                drawer.move_up();
+                self.editor_scroll = None;
             }
             Some(_) => {}
             None if self.pane == ConfigPane::Rail => {
@@ -146,6 +153,10 @@ impl ConfigSurface {
                 picker.move_down();
                 self.editor_scroll = None;
                 self.model_list_scroll = None;
+            }
+            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
+                drawer.move_down();
+                self.editor_scroll = None;
             }
             Some(_) => {}
             None if self.pane == ConfigPane::Rail => {
@@ -227,6 +238,11 @@ impl ConfigSurface {
     }
 
     pub fn move_home(&mut self) {
+        if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut self.edit {
+            drawer.move_home();
+            self.editor_scroll = None;
+            return;
+        }
         if self.edit.is_some() {
             return;
         }
@@ -247,6 +263,11 @@ impl ConfigSurface {
     }
 
     pub fn move_end(&mut self) {
+        if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut self.edit {
+            drawer.move_end();
+            self.editor_scroll = None;
+            return;
+        }
         if self.edit.is_some() {
             return;
         }
@@ -273,6 +294,10 @@ impl ConfigSurface {
                 picker.step_effort_left();
                 super::model::ConfigOutcome::None
             }
+            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
+                drawer.step_value(false);
+                super::model::ConfigOutcome::None
+            }
             Some(_) => super::model::ConfigOutcome::None,
             None => {
                 if self.inline_choice.is_some() {
@@ -293,6 +318,10 @@ impl ConfigSurface {
         match &mut self.edit {
             Some(ConfigEdit::ModelEffort(picker)) => {
                 picker.step_effort_right();
+                super::model::ConfigOutcome::None
+            }
+            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
+                drawer.step_value(true);
                 super::model::ConfigOutcome::None
             }
             Some(_) => super::model::ConfigOutcome::None,

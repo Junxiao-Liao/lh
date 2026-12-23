@@ -831,6 +831,121 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             let generation = state.child_view_generation;
             spawn_open_read_only(handles, id, None, true, generation);
         }
+        Effect::ApplyExtensionConfig(apply) => {
+            let now = now_ms();
+            let mut error_message: Option<String> = None;
+            let has_mutations = apply.write_enabled
+                || !apply.config_changes.is_empty()
+                || !apply.secret_changes.is_empty();
+            for (key, value) in apply.config_changes {
+                let full_key = lh_core::extension_config_key_name(&apply.name, &key);
+                let result = match value {
+                    Some(text) => {
+                        handles
+                            .writer_mut()
+                            .set(&full_key, &text, apply.scope, now)
+                            .await
+                    }
+                    None => handles.writer_mut().reset(&full_key, apply.scope).await,
+                };
+                if let Err(error) = result {
+                    error_message = Some(error.to_string());
+                    break;
+                }
+            }
+            if error_message.is_none() {
+                let provider_id = lh_core::extension_secret_provider_id(&apply.name);
+                for (secret_name, secret_value) in apply.secret_changes {
+                    let credential = lh_core::Credential::ApiKey {
+                        api_key: lh_core::Secret::new(secret_value),
+                    };
+                    if let Err(error) = handles
+                        .credentials()
+                        .put(&provider_id, &secret_name, &credential, now)
+                        .await
+                    {
+                        error_message = Some(error.to_string());
+                        break;
+                    }
+                }
+            }
+            if error_message.is_none() && apply.write_enabled {
+                if let Err(error) = handles
+                    .runtime
+                    .extension_state()
+                    .set(
+                        apply.scope,
+                        &apply.name,
+                        apply.enabled,
+                        apply.source_kind,
+                        now,
+                    )
+                    .await
+                {
+                    error_message = Some(error.to_string());
+                }
+            }
+            if let Some(detail) = error_message {
+                let message = t!(
+                    "config.ext_apply_failed",
+                    name = apply.name.as_str(),
+                    detail = detail.as_str()
+                )
+                .to_string();
+                let _ = handles
+                    .engine_tx
+                    .send(EngineMessage::ConfigWritten(Err(message)));
+                return;
+            }
+            if has_mutations {
+                let root_id = state.root_session_id().to_owned();
+                let active_id = state
+                    .sessions
+                    .get(&root_id)
+                    .filter(|session| !session.read_only)
+                    .map(|_| root_id.clone());
+                let had_active_bridge = handles.bridges.contains_key(&root_id);
+                match handles.reload_extensions().await {
+                    Ok(report) => {
+                        state.providers = report.provider_choices;
+                        state.extensions = handles.loaded_extensions.clone();
+                        refresh_config_state(state, handles);
+                        if had_active_bridge
+                            && active_id.is_some()
+                            && let Err(error) =
+                                spawn_session_open(&root_id, PendingSessionAction::Reloaded, handles)
+                        {
+                            state.set_toast(error, ToastKind::Error);
+                        }
+                    }
+                    Err(error) => {
+                        refresh_config_state(state, handles);
+                        let _ = handles
+                            .engine_tx
+                            .send(EngineMessage::ConfigWritten(Err(error)));
+                        return;
+                    }
+                }
+            }
+            let message = match apply.validation_warning {
+                Some(warning) => t!(
+                    "config.ext_applied_with_warning",
+                    name = apply.name.as_str(),
+                    scope = apply.scope.as_str(),
+                    warning = warning.as_str()
+                )
+                .to_string(),
+                None => t!(
+                    "config.ext_applied",
+                    name = apply.name.as_str(),
+                    scope = apply.scope.as_str()
+                )
+                .to_string(),
+            };
+            let _ = handles
+                .engine_tx
+                .send(EngineMessage::ConfigWritten(Ok(message)));
+        }
         Effect::ReloadExtensions => {
             background::spawn_refresh_skills(handles);
             let root_id = state.root_session_id().to_owned();

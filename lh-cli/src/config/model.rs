@@ -39,6 +39,7 @@ pub enum ConfigEdit {
         filter_editor: Editor,
     },
     ModelEffort(Box<ModelEffortPicker>),
+    ExtensionDrawer(Box<super::extension_drawer::ExtensionDrawerState>),
     ConfirmRevoke(GrantEntry),
 }
 
@@ -77,6 +78,7 @@ pub enum ConfigOutcome {
         scope: WriteScope,
     },
     OpenExtensionSetup,
+    ApplyExtensionConfig(super::extension_drawer::ExtensionConfigApply),
     OpenLogin,
     Close,
 }
@@ -212,6 +214,11 @@ pub enum ConfigItemAction {
         key: String,
     },
     AddExtension,
+    OpenExtensionConfig(String),
+    ToggleExtensionEnabled {
+        name: String,
+        current: bool,
+    },
     RevokeGrant(GrantEntry),
     InfoOnly,
 }

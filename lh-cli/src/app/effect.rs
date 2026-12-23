@@ -80,6 +80,7 @@ pub enum Effect {
         source: String,
         scope: lh_core::InstallScope,
     },
+    ApplyExtensionConfig(crate::config::ExtensionConfigApply),
     RefreshProviders,
     SetModel {
         session: String,

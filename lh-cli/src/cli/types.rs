@@ -19,6 +19,10 @@ pub enum HelpTopic {
     List,
     Remove,
     Ext,
+    ExtList,
+    ExtEnable,
+    ExtDisable,
+    ExtConfig,
     ExtNew,
     ExtCopy,
     ExtSync,
@@ -69,6 +73,22 @@ pub enum CliCommand {
     Remove {
         target: String,
         scope: InstallScope,
+    },
+    ExtList,
+    ExtEnable {
+        name: String,
+        scope: lh_core::WriteScope,
+        sets: Vec<(String, String)>,
+    },
+    ExtDisable {
+        name: String,
+        scope: lh_core::WriteScope,
+    },
+    ExtConfig {
+        name: String,
+        scope: lh_core::WriteScope,
+        sets: Vec<(String, String)>,
+        unsets: Vec<String>,
     },
     ExtNew {
         name: String,

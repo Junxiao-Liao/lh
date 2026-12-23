@@ -136,6 +136,7 @@ fn breadcrumbs(surface: &ConfigSurface, is_split: bool) -> Vec<String> {
     let active_page = surface.active_rail_page();
     let slot_label = match &surface.edit {
         Some(ConfigEdit::ModelEffort(picker)) => Some(picker.slot.label()),
+        Some(ConfigEdit::ExtensionDrawer(drawer)) => Some(drawer.extension_name.clone()),
         _ => None,
     };
     match &surface.route {
@@ -337,7 +338,7 @@ fn draw_split_content(
         dragging == Some(ScrollbarZone::ConfigModelList),
         theme,
     );
-    cursor_metrics(body_inner, &window, rendered.cursor_row)
+    cursor_metrics(body_inner, &window, rendered.cursor_row, surface)
 }
 
 fn draw_narrow_content(
@@ -411,22 +412,27 @@ fn draw_narrow_content(
         dragging == Some(ScrollbarZone::ConfigModelList),
         theme,
     );
-    cursor_metrics(inner, &window, rendered.cursor_row)
+    cursor_metrics(inner, &window, rendered.cursor_row, surface)
 }
 
 fn cursor_metrics(
     area: Rect,
     window: &LineWindow,
     cursor_row: Option<u16>,
+    surface: &ConfigSurface,
 ) -> Option<OverlayInputMetrics> {
     let cursor = window.cursor?;
     let row = cursor_row?;
+    let masked = matches!(
+        &surface.edit,
+        Some(ConfigEdit::ExtensionDrawer(drawer)) if drawer.is_editing_masked()
+    );
     Some(OverlayInputMetrics {
         row,
         start_col: area.x.saturating_add(2),
         inner_width: cursor.input_width,
         prefix_cols: cursor.prefix_cols,
-        masked: false,
+        masked,
     })
 }
 
@@ -515,6 +521,12 @@ fn build_callout(
                 picker.slot.description().to_owned(),
             ));
         }
+        Some(ConfigEdit::ExtensionDrawer(drawer)) => {
+            if let Some(note) = &drawer.validation_note {
+                return Some((CalloutTone::Info, None, note.clone()));
+            }
+            return None;
+        }
         Some(ConfigEdit::ConfirmRevoke(_)) => {
             return Some((
                 CalloutTone::Warning,
@@ -586,6 +598,23 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                 ("esc", tr(super::strings::ACTION_BACK)),
             ]
         }
+        Some(ConfigEdit::ExtensionDrawer(drawer)) => {
+            if drawer.is_editing_text() {
+                vec![
+                    ("←→", tr(super::strings::ACTION_MOVE)),
+                    ("enter", tr(super::strings::ACTION_SELECT)),
+                    ("esc", tr(super::strings::ACTION_CANCEL)),
+                ]
+            } else {
+                vec![
+                    ("↑↓", tr(super::strings::ACTION_MOVE)),
+                    ("←→", tr(super::strings::ACTION_PANE_VALUE)),
+                    ("enter", tr(super::strings::ACTION_EDIT)),
+                    ("ctrl+s", tr(super::strings::ACTION_SCOPE)),
+                    ("esc", tr(super::strings::EXT_ACTION_DONE)),
+                ]
+            }
+        }
         Some(ConfigEdit::ConfirmRevoke(_)) => {
             vec![
                 ("enter", tr(super::strings::ACTION_CONFIRM)),
@@ -631,6 +660,12 @@ fn build_action_hints(surface: &ConfigSurface, is_split: bool) -> Vec<(&'static 
                     ConfigItemAction::RevokeGrant(_) => Some(tr(super::strings::ACTION_REVOKE)),
                     ConfigItemAction::AddExtension | ConfigItemAction::AddModelProtocolOverride => {
                         Some(tr(super::strings::ACTION_ADD))
+                    }
+                    ConfigItemAction::OpenExtensionConfig(_) => {
+                        Some(tr(super::strings::EXT_ACTION_CONFIGURE))
+                    }
+                    ConfigItemAction::ToggleExtensionEnabled { .. } => {
+                        Some(tr(super::strings::ACTION_TOGGLE))
                     }
                     ConfigItemAction::EditText { .. }
                     | ConfigItemAction::PickChoice { .. }

@@ -181,6 +181,7 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
 
         for extension in &mut extensions {
             let provider = lh_core::extension_secret_provider_id(&extension.name);
+            let mut configured_secrets = std::collections::BTreeSet::new();
             for secret in &mut extension.secrets {
                 let stored = matches!(
                     credentials.get(&provider, &secret.name).await,
@@ -188,7 +189,36 @@ pub fn spawn_load_config(handles: &Handles, state: &AppState, target: Option<Con
                 );
                 secret.configured =
                     stored || std::env::var(&secret.env_var).is_ok_and(|value| !value.is_empty());
+                if secret.configured {
+                    configured_secrets.insert(secret.name.clone());
+                }
             }
+            let mut config_values = std::collections::BTreeMap::new();
+            for decl in &extension.config_keys {
+                let full_key = lh_core::extension_config_key_name(&extension.name, &decl.name);
+                if let Some(row) = keys.iter().find(|row| row.name == full_key) {
+                    config_values.insert(decl.name.clone(), row.value.clone());
+                }
+            }
+            let secret_decls: Vec<lh_core::SecretDecl> = extension
+                .secrets
+                .iter()
+                .map(|secret| lh_core::SecretDecl {
+                    name: secret.name.clone(),
+                    label: secret.label.clone(),
+                    required: secret.required,
+                    env_var: Some(secret.env_var.clone()),
+                    hosts: Vec::new(),
+                    description: secret.description.clone(),
+                })
+                .collect();
+            extension.validation_issues = lh_core::validate_extension_config(
+                &extension.config_keys,
+                &secret_decls,
+                &config_values,
+                &configured_secrets,
+            );
+            extension.config_values = config_values;
         }
 
         let mut model_levels = HashMap::new();

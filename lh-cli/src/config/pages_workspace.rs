@@ -1,20 +1,91 @@
 use super::{
     extension_view::{ConfigSnapshot, ExtensionSummary},
     model::{ConfigItem, ConfigItemAction},
-    pages_core::{bool_item, choice_item, info_item, section_header, text_item},
+    pages_core::{info_item, section_header, text_item},
 };
 use crate::ui::{tr, tr_replace};
 
 pub(super) fn build_appearance_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     vec![
         section_header(&tr(super::strings::SECTION_THEME)),
-        choice_item(
+        super::pages_core::choice_item(
             snapshot,
             "theme",
             &tr(super::strings::LABEL_COLOR_THEME),
             &tr(super::strings::DESC_THEME),
         ),
     ]
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExtensionSection {
+    CoreProviders,
+    Mcp,
+    Search,
+    FetchScrape,
+    AllInOne,
+    Custom,
+}
+
+impl ExtensionSection {
+    const ALL: &'static [Self] = &[
+        Self::CoreProviders,
+        Self::Mcp,
+        Self::Search,
+        Self::FetchScrape,
+        Self::AllInOne,
+        Self::Custom,
+    ];
+
+    fn title_key(self) -> &'static str {
+        match self {
+            Self::CoreProviders => super::strings::SECTION_CORE_PROVIDERS,
+            Self::Mcp => super::strings::SECTION_MCP,
+            Self::Search => super::strings::SECTION_SEARCH,
+            Self::FetchScrape => super::strings::SECTION_FETCH_SCRAPE,
+            Self::AllInOne => super::strings::SECTION_ALL_IN_ONE,
+            Self::Custom => super::strings::SECTION_CUSTOM,
+        }
+    }
+}
+
+fn classify_extension(ext: &ExtensionSummary) -> ExtensionSection {
+    if ext.name == "mcp" {
+        return ExtensionSection::Mcp;
+    }
+    if ext.provider_id.is_some()
+        || (ext.is_official && matches!(ext.name.as_str(), "web_fetch" | "web_search"))
+    {
+        return ExtensionSection::CoreProviders;
+    }
+    if ext.is_official {
+        if ext.name.starts_with("search_") {
+            return ExtensionSection::Search;
+        }
+        if ext.name.starts_with("fetch_") {
+            return ExtensionSection::FetchScrape;
+        }
+        if ext.name.starts_with("web_") {
+            return ExtensionSection::AllInOne;
+        }
+    }
+    let has_search = ext
+        .tools
+        .iter()
+        .any(|tool| tool.role == lh_core::ToolRole::WebSearch);
+    let has_fetch = ext
+        .tools
+        .iter()
+        .any(|tool| tool.role == lh_core::ToolRole::WebFetch);
+    if has_search && has_fetch {
+        ExtensionSection::AllInOne
+    } else if has_search {
+        ExtensionSection::Search
+    } else if has_fetch {
+        ExtensionSection::FetchScrape
+    } else {
+        ExtensionSection::Custom
+    }
 }
 
 pub(super) fn build_extensions_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
@@ -32,58 +103,40 @@ pub(super) fn build_extensions_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem
         return items;
     }
 
-    let providers: Vec<&ExtensionSummary> = snapshot
-        .extensions
-        .iter()
-        .filter(|ext| ext.provider_id.is_some())
-        .collect();
-    let tools: Vec<&ExtensionSummary> = snapshot
-        .extensions
-        .iter()
-        .filter(|ext| ext.provider_id.is_none() && !ext.tools.is_empty())
-        .collect();
-    let other: Vec<&ExtensionSummary> = snapshot
-        .extensions
-        .iter()
-        .filter(|ext| ext.provider_id.is_none() && ext.tools.is_empty())
-        .collect();
-
-    for (group, section) in [
-        (providers, super::strings::SECTION_PROVIDERS),
-        (tools, super::strings::SECTION_TOOLS),
-        (other, super::strings::SECTION_OTHER),
-    ] {
+    for &section in ExtensionSection::ALL {
+        let group: Vec<&ExtensionSummary> = snapshot
+            .extensions
+            .iter()
+            .filter(|ext| classify_extension(ext) == section)
+            .collect();
         if group.is_empty() {
             continue;
         }
-        items.push(section_header(&tr(section)));
+        items.push(section_header(&tr(section.title_key())));
         for ext in group {
             items.push(extension_summary_row(ext));
-            for decl in &ext.config_keys {
-                let full_key = lh_core::extension_config_key_name(&ext.name, &decl.name);
-                let human_desc = decl
-                    .description
-                    .clone()
-                    .unwrap_or_else(|| format!("{} ({})", full_key, decl.value_type));
-                let mut item = if matches!(decl.value_type.as_str(), "bool" | "boolean") {
-                    bool_item(snapshot, &full_key, &decl.name, &human_desc)
-                } else {
-                    text_item(snapshot, &full_key, &decl.name, &human_desc)
-                };
-                item.prefix = Some("  ".to_owned());
-                items.push(item);
-            }
         }
     }
     items
 }
 
 fn extension_summary_row(ext: &ExtensionSummary) -> ConfigItem {
-    let missing_secrets = ext
-        .secrets
-        .iter()
-        .filter(|secret| !secret.configured)
-        .count();
+    let needs_config = ext.needs_config();
+    let status_badge = if needs_config && !ext.enabled {
+        tr(super::strings::EXT_BADGE_NEEDS_CONFIG)
+    } else if ext.enabled {
+        if needs_config {
+            format!(
+                "{} {}",
+                tr(super::strings::EXT_BADGE_ON),
+                tr(super::strings::EXT_BADGE_NEEDS_CONFIG)
+            )
+        } else {
+            tr(super::strings::EXT_BADGE_ON)
+        }
+    } else {
+        tr(super::strings::EXT_BADGE_OFF)
+    };
     let role = if let Some(provider_id) = &ext.provider_id {
         tr_replace(
             super::strings::FORMAT_ROLE_PROVIDER,
@@ -100,11 +153,16 @@ fn extension_summary_row(ext: &ExtensionSummary) -> ConfigItem {
     } else {
         tr(super::strings::KIND_EXTENSION)
     };
-    let mut value = tr_replace(
+    let version_source = tr_replace(
         super::strings::FORMAT_VERSION_SOURCE,
         &[("{version}", &ext.version), ("{source}", &ext.source_label)],
     );
-    value.push_str(&format!(" · {role}"));
+    let mut value = format!("{status_badge} · {version_source} · {role}");
+    let missing_secrets = ext
+        .secrets
+        .iter()
+        .filter(|secret| !secret.configured)
+        .count();
     if missing_secrets > 0 {
         value.push_str(&format!(
             " · {} {}",
@@ -115,15 +173,18 @@ fn extension_summary_row(ext: &ExtensionSummary) -> ConfigItem {
     ConfigItem {
         label: ext.name.clone(),
         value,
-        source: None,
+        source: ext.enabled_scope,
         inherited: false,
         prefix: None,
-        meta: None,
-        warning: missing_secrets > 0,
+        meta: ext.enabled_scope.map(|scope| scope.as_str().to_owned()),
+        warning: needs_config || (ext.enabled && missing_secrets > 0),
         description: extension_detail_text(ext),
         reset_key: None,
-        action: ConfigItemAction::SelectOnly,
-        space_action: None,
+        action: ConfigItemAction::OpenExtensionConfig(ext.name.clone()),
+        space_action: Some(ConfigItemAction::ToggleExtensionEnabled {
+            name: ext.name.clone(),
+            current: ext.enabled,
+        }),
     }
 }
 
@@ -202,6 +263,15 @@ fn extension_detail_text(ext: &ExtensionSummary) -> String {
             super::strings::FORMAT_SECRETS_DETAIL,
             &[("{names}", &names)],
         ));
+    }
+    if !ext.validation_issues.is_empty() {
+        let issues = ext
+            .validation_issues
+            .iter()
+            .map(|issue| issue.message.as_str())
+            .collect::<Vec<_>>()
+            .join("; ");
+        parts.push(issues);
     }
     parts.join(" ")
 }

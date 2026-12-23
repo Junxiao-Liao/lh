@@ -73,6 +73,10 @@ pub const OFFICIAL_EXTENSIONS: &[OfficialExtension] = &[
     },
 ];
 
+pub fn is_official_extension(name: &str) -> bool {
+    OFFICIAL_EXTENSIONS.iter().any(|ext| ext.name == name)
+}
+
 pub(super) fn is_legacy_hash(name: &str, disk_hash: Option<&str>) -> bool {
     let Some(hash) = disk_hash else {
         return false;

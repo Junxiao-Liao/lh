@@ -137,6 +137,10 @@ fn parse_help(args: &[String]) -> Result<CliCommand, CliParseError> {
         "uninstall" => Ok(CliCommand::Help(HelpTopic::Uninstall)),
         "ext" => match args.get(1).map(String::as_str) {
             None => Ok(CliCommand::Help(HelpTopic::Ext)),
+            Some("list") => Ok(CliCommand::Help(HelpTopic::ExtList)),
+            Some("enable") => Ok(CliCommand::Help(HelpTopic::ExtEnable)),
+            Some("disable") => Ok(CliCommand::Help(HelpTopic::ExtDisable)),
+            Some("config") => Ok(CliCommand::Help(HelpTopic::ExtConfig)),
             Some("new") => Ok(CliCommand::Help(HelpTopic::ExtNew)),
             Some("copy") => Ok(CliCommand::Help(HelpTopic::ExtCopy)),
             Some("sync") => Ok(CliCommand::Help(HelpTopic::ExtSync)),
@@ -480,6 +484,10 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
         "-h" | "--help" => Ok(CliCommand::Help(HelpTopic::Ext)),
         "help" => match args.get(1).map(String::as_str) {
             None => Ok(CliCommand::Help(HelpTopic::Ext)),
+            Some("list") => Ok(CliCommand::Help(HelpTopic::ExtList)),
+            Some("enable") => Ok(CliCommand::Help(HelpTopic::ExtEnable)),
+            Some("disable") => Ok(CliCommand::Help(HelpTopic::ExtDisable)),
+            Some("config") => Ok(CliCommand::Help(HelpTopic::ExtConfig)),
             Some("new") => Ok(CliCommand::Help(HelpTopic::ExtNew)),
             Some("copy") => Ok(CliCommand::Help(HelpTopic::ExtCopy)),
             Some("sync") => Ok(CliCommand::Help(HelpTopic::ExtSync)),
@@ -489,6 +497,17 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
             Some("inspect") => Ok(CliCommand::Help(HelpTopic::ExtInspect)),
             Some(other) => Err(CliParseError::UnknownExtSubcommand(other.to_owned())),
         },
+        "list" => match args.get(1).map(String::as_str) {
+            None => Ok(CliCommand::ExtList),
+            Some("-h" | "--help") => Ok(CliCommand::Help(HelpTopic::ExtList)),
+            Some(other) if other.starts_with('-') => {
+                Err(CliParseError::UnknownOption(other.to_owned()))
+            }
+            Some(other) => Err(CliParseError::UnexpectedArgument(other.to_owned())),
+        },
+        "enable" => parse_ext_enable(&args[1..]),
+        "disable" => parse_ext_disable(&args[1..]),
+        "config" => parse_ext_config(&args[1..]),
         "new" => match parse_scoped_single_arg(
             &args[1..],
             HelpTopic::ExtNew,
@@ -548,6 +567,152 @@ fn parse_ext(args: &[String]) -> Result<CliCommand, CliParseError> {
         }
         other => Err(CliParseError::UnknownExtSubcommand(other.to_owned())),
     }
+}
+
+fn parse_ext_enable(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let mut scope = lh_core::WriteScope::Global;
+    let mut name: Option<String> = None;
+    let mut sets = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        match arg {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtEnable)),
+            "--project" | "-l" | "--local" => {
+                scope = lh_core::WriteScope::Project;
+                index += 1;
+            }
+            "--global" => {
+                scope = lh_core::WriteScope::Global;
+                index += 1;
+            }
+            "--set" => {
+                let raw = take_option_value(args, index, "--set")?;
+                sets.push(parse_key_value_assignment(&raw)?);
+                index += 2;
+            }
+            other if other.starts_with("--set=") => {
+                let raw = split_inline_value(other)?;
+                sets.push(parse_key_value_assignment(&raw)?);
+                index += 1;
+            }
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if name.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                name = Some(other.to_owned());
+                index += 1;
+            }
+        }
+    }
+    let Some(name) = name else {
+        return Err(CliParseError::MissingValue(
+            rust_i18n::t!("cli.usage_ext_enable").to_string(),
+        ));
+    };
+    Ok(CliCommand::ExtEnable { name, scope, sets })
+}
+
+fn parse_ext_disable(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let mut scope = lh_core::WriteScope::Global;
+    let mut name: Option<String> = None;
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtDisable)),
+            "--project" | "-l" | "--local" => scope = lh_core::WriteScope::Project,
+            "--global" => scope = lh_core::WriteScope::Global,
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if name.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                name = Some(other.to_owned());
+            }
+        }
+    }
+    let Some(name) = name else {
+        return Err(CliParseError::MissingValue(
+            rust_i18n::t!("cli.usage_ext_disable").to_string(),
+        ));
+    };
+    Ok(CliCommand::ExtDisable { name, scope })
+}
+
+fn parse_ext_config(args: &[String]) -> Result<CliCommand, CliParseError> {
+    let mut scope = lh_core::WriteScope::Global;
+    let mut name: Option<String> = None;
+    let mut sets = Vec::new();
+    let mut unsets = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        match arg {
+            "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::ExtConfig)),
+            "--project" | "-l" | "--local" => {
+                scope = lh_core::WriteScope::Project;
+                index += 1;
+            }
+            "--global" => {
+                scope = lh_core::WriteScope::Global;
+                index += 1;
+            }
+            "--set" => {
+                let raw = take_option_value(args, index, "--set")?;
+                sets.push(parse_key_value_assignment(&raw)?);
+                index += 2;
+            }
+            other if other.starts_with("--set=") => {
+                let raw = split_inline_value(other)?;
+                sets.push(parse_key_value_assignment(&raw)?);
+                index += 1;
+            }
+            "--unset" => {
+                unsets.push(take_option_value(args, index, "--unset")?);
+                index += 2;
+            }
+            other if other.starts_with("--unset=") => {
+                unsets.push(split_inline_value(other)?);
+                index += 1;
+            }
+            other if other.starts_with('-') => {
+                return Err(CliParseError::UnknownOption(other.to_owned()));
+            }
+            other => {
+                if name.is_some() {
+                    return Err(CliParseError::UnexpectedArgument(other.to_owned()));
+                }
+                name = Some(other.to_owned());
+                index += 1;
+            }
+        }
+    }
+    let Some(name) = name else {
+        return Err(CliParseError::MissingValue(
+            rust_i18n::t!("cli.usage_ext_config").to_string(),
+        ));
+    };
+    Ok(CliCommand::ExtConfig {
+        name,
+        scope,
+        sets,
+        unsets,
+    })
+}
+
+fn parse_key_value_assignment(raw: &str) -> Result<(String, String), CliParseError> {
+    let Some((key, value)) = raw.split_once('=') else {
+        return Err(CliParseError::UnexpectedArgument(raw.to_owned()));
+    };
+    let key = key.trim();
+    if key.is_empty() {
+        return Err(CliParseError::MissingValue("--set key=value".to_owned()));
+    }
+    Ok((key.to_owned(), value.to_owned()))
 }
 
 fn parse_ext_copy(args: &[String]) -> Result<CliCommand, CliParseError> {

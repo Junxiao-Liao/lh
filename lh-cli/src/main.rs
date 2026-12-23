@@ -70,6 +70,10 @@ fn main() {
         CliCommand::Install { .. }
         | CliCommand::List
         | CliCommand::Remove { .. }
+        | CliCommand::ExtList
+        | CliCommand::ExtEnable { .. }
+        | CliCommand::ExtDisable { .. }
+        | CliCommand::ExtConfig { .. }
         | CliCommand::ExtNew { .. }
         | CliCommand::ExtCopy { .. }
         | CliCommand::ExtSync { .. }

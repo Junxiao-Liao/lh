@@ -1,23 +1,36 @@
+use std::collections::HashMap;
 use std::io::IsTerminal;
 
 use lh_core::{
-    CopyResult, InstallRecord, InstallScope, InstallSourceKind, ListedExtension, SyncEntry,
-    VerifyReport,
+    ConfigKeyDecl, CopyResult, InstallRecord, InstallScope, InstallSourceKind, ListedExtension,
+    SecretDecl, SyncEntry, VerifyReport, WriteScope,
 };
 use rust_i18n::t;
 
 use crate::cli_ui;
 
 use super::strings::{
-    BADGE_INVALID_MANIFEST, BADGE_OVERRIDE, BADGE_SHADOWED, BADGE_TRUSTED, BADGE_UNTRUSTED,
-    COPIED_FORK, COPIED_OVERRIDE, CREATED, DIFF_EMPTY, INSPECT_DIRECTORY_LINE,
-    INSPECT_FILES_HEADING, INSPECT_MANIFEST_HEADING, INSPECT_SCOPE_LINE, INSTALLED,
-    LIST_EMPTY_HINT, NONE, PATH_LINE, PROJECT_HEADING, REMOVED, REVERTED, SOURCE_LINE, SYNC_EMPTY,
-    SYNC_OVERRIDE_KEPT, SYNC_STATUS_CURRENT, SYNC_STATUS_UPDATED, SYNC_SUMMARY, USER_HEADING,
-    VERIFIED_HEADER, VERIFY_LABEL_CATALOG_READERS, VERIFY_LABEL_COMMANDS, VERIFY_LABEL_CONFIG_KEYS,
+    BADGE_INVALID_MANIFEST, BADGE_NEEDS_CONFIG, BADGE_OFF, BADGE_ON, BADGE_OVERRIDE,
+    BADGE_SHADOWED, BADGE_SOURCE_OFFICIAL, BADGE_SOURCE_PROJECT_RO, BADGE_SOURCE_USER,
+    BADGE_TRUSTED, BADGE_UNTRUSTED, CONFIG_FIELDS_HEADING, CONFIG_FIELD_LINE, CONFIG_HEADING,
+    CONFIG_NO_FIELDS, CONFIG_SECRETS_HEADING, CONFIG_SECRET_LINE, CONFIG_UPDATED,
+    CONFIG_WARNING_ISSUES, COPIED_FORK, COPIED_OVERRIDE, CREATED, DIFF_EMPTY, DISABLED, ENABLED,
+    FIELD_DEFAULT_TAG, FIELD_OPTIONS_TAG, FIELD_RANGE_TAG, FIELD_REQUIRED_TAG, FIELD_UNSET,
+    INSPECT_DIRECTORY_LINE, INSPECT_FILES_HEADING, INSPECT_MANIFEST_HEADING, INSPECT_SCOPE_LINE,
+    INSTALLED, LIST_EMPTY_HINT, NONE, PATH_LINE, PROJECT_HEADING, REMOVED, REVERTED,
+    SECRET_STATE_CONFIGURED, SECRET_STATE_MISSING, SOURCE_LINE, SYNC_EMPTY, SYNC_OVERRIDE_KEPT,
+    SYNC_STATUS_CURRENT, SYNC_STATUS_UPDATED, SYNC_SUMMARY, USER_HEADING, VERIFIED_HEADER,
+    VERIFY_LABEL_CATALOG_READERS, VERIFY_LABEL_COMMANDS, VERIFY_LABEL_CONFIG_KEYS,
     VERIFY_LABEL_HOOKS, VERIFY_LABEL_KINDS, VERIFY_LABEL_PRIMITIVES, VERIFY_LABEL_SECRETS,
     VERIFY_LABEL_TOOLS, VERIFY_PROVIDER_LINE,
 };
+
+#[derive(Clone, Debug)]
+pub struct ExtensionListStatus {
+    pub enabled: bool,
+    pub needs_config: bool,
+    pub source_tag: &'static str,
+}
 
 fn stdout_styled() -> bool {
     cli_ui::colors_enabled(std::io::stdout().is_terminal())
@@ -146,11 +159,179 @@ pub fn format_reverted(name: &str, scope: InstallScope) -> String {
     cli_ui::format_ok(&text, stdout_styled())
 }
 
-pub fn format_listed(extensions: &[ListedExtension]) -> String {
-    format_listed_with_style(extensions, stdout_styled())
+pub fn format_enabled(name: &str, scope: WriteScope) -> String {
+    let text = t!(ENABLED, name = name, scope = scope.as_str()).to_string();
+    cli_ui::format_ok(&text, stdout_styled())
 }
 
-fn format_listed_with_style(extensions: &[ListedExtension], styled: bool) -> String {
+pub fn format_disabled(name: &str, scope: WriteScope) -> String {
+    let text = t!(DISABLED, name = name, scope = scope.as_str()).to_string();
+    cli_ui::format_ok(&text, stdout_styled())
+}
+
+pub fn format_config_updated(name: &str, scope: WriteScope, warning: Option<&str>) -> String {
+    let styled = stdout_styled();
+    let base = t!(CONFIG_UPDATED, name = name, scope = scope.as_str()).to_string();
+    let mut text = cli_ui::format_ok(&base, styled);
+    if let Some(issues) = warning {
+        let warn_text = t!(CONFIG_WARNING_ISSUES, name = name, issues = issues).to_string();
+        text.push('\n');
+        text.push_str(&cli_ui::format_warn(&warn_text, styled));
+    }
+    text
+}
+
+pub struct ConfigFieldDisplay<'a> {
+    pub decl: &'a ConfigKeyDecl,
+    pub value: &'a str,
+    pub source: Option<WriteScope>,
+}
+
+pub struct SecretFieldDisplay<'a> {
+    pub decl: &'a SecretDecl,
+    pub env_var: &'a str,
+    pub configured: bool,
+}
+
+pub fn format_config_summary(
+    name: &str,
+    enabled: bool,
+    needs_config: bool,
+    source_tag: &str,
+    fields: &[ConfigFieldDisplay<'_>],
+    secrets: &[SecretFieldDisplay<'_>],
+    issues: &[String],
+) -> String {
+    let styled = stdout_styled();
+    let status = if needs_config && !enabled {
+        t!(BADGE_NEEDS_CONFIG).to_string()
+    } else if enabled {
+        if needs_config {
+            format!("{} {}", t!(BADGE_ON), t!(BADGE_NEEDS_CONFIG))
+        } else {
+            t!(BADGE_ON).to_string()
+        }
+    } else {
+        t!(BADGE_OFF).to_string()
+    };
+    let mut lines = vec![cli_ui::format_heading(
+        t!(
+            CONFIG_HEADING,
+            name = name,
+            status = status.as_str(),
+            source = source_tag
+        )
+        .as_ref(),
+        styled,
+    )];
+    if fields.is_empty() && secrets.is_empty() {
+        lines.push(t!(CONFIG_NO_FIELDS).to_string());
+    }
+    if !fields.is_empty() {
+        lines.push(t!(CONFIG_FIELDS_HEADING).to_string());
+        for field in fields {
+            let required = if field.decl.required {
+                t!(FIELD_REQUIRED_TAG).to_string()
+            } else {
+                String::new()
+            };
+            let display_val = if field.value.trim().is_empty() {
+                t!(FIELD_UNSET).to_string()
+            } else {
+                field.value.to_owned()
+            };
+            let mut meta_parts = Vec::new();
+            if let Some(scope) = field.source {
+                meta_parts.push(scope.as_str().to_owned());
+            }
+            if let Some(default) = &field.decl.default
+                && !default.is_empty()
+            {
+                meta_parts.push(t!(FIELD_DEFAULT_TAG, value = default.as_str()).to_string());
+            }
+            if !field.decl.options.is_empty() {
+                let joined = field.decl.options.join("|");
+                meta_parts.push(t!(FIELD_OPTIONS_TAG, options = joined.as_str()).to_string());
+            }
+            if field.decl.min.is_some() || field.decl.max.is_some() {
+                let min_text = field.decl.min.map_or_else(String::new, |v| v.to_string());
+                let max_text = field.decl.max.map_or_else(String::new, |v| v.to_string());
+                meta_parts.push(
+                    t!(
+                        FIELD_RANGE_TAG,
+                        min = min_text.as_str(),
+                        max = max_text.as_str()
+                    )
+                    .to_string(),
+                );
+            }
+            let meta = if meta_parts.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", meta_parts.join(", "))
+            };
+            lines.push(
+                t!(
+                    CONFIG_FIELD_LINE,
+                    name = field.decl.name.as_str(),
+                    value_type = field.decl.value_type.as_str(),
+                    required = required.as_str(),
+                    value = display_val.as_str(),
+                    meta = meta.as_str()
+                )
+                .to_string(),
+            );
+        }
+    }
+    if !secrets.is_empty() {
+        lines.push(t!(CONFIG_SECRETS_HEADING).to_string());
+        for secret in secrets {
+            let state = if secret.configured {
+                t!(SECRET_STATE_CONFIGURED).to_string()
+            } else {
+                t!(SECRET_STATE_MISSING).to_string()
+            };
+            let required = if secret.decl.required {
+                t!(FIELD_REQUIRED_TAG).to_string()
+            } else {
+                String::new()
+            };
+            lines.push(
+                t!(
+                    CONFIG_SECRET_LINE,
+                    name = secret.decl.name.as_str(),
+                    env = secret.env_var,
+                    state = state.as_str(),
+                    required = required.as_str()
+                )
+                .to_string(),
+            );
+        }
+    }
+    if !issues.is_empty() {
+        let joined = issues.join("; ");
+        let warn = t!(CONFIG_WARNING_ISSUES, name = name, issues = joined.as_str()).to_string();
+        lines.push(cli_ui::format_warn(&warn, styled));
+    }
+    lines.join("\n")
+}
+
+pub fn format_listed(extensions: &[ListedExtension]) -> String {
+    format_listed_with_status(extensions, &HashMap::new())
+}
+
+pub fn format_listed_with_status(
+    extensions: &[ListedExtension],
+    statuses: &HashMap<String, ExtensionListStatus>,
+) -> String {
+    format_listed_with_style(extensions, statuses, stdout_styled())
+}
+
+fn format_listed_with_style(
+    extensions: &[ListedExtension],
+    statuses: &HashMap<String, ExtensionListStatus>,
+    styled: bool,
+) -> String {
     if extensions.is_empty() {
         let empty = t!(NONE).to_string();
         let hint = cli_ui::format_note(t!(LIST_EMPTY_HINT).as_ref(), styled);
@@ -166,18 +347,30 @@ fn format_listed_with_style(extensions: &[ListedExtension], styled: bool) -> Str
         .collect();
     let mut lines = Vec::new();
     if !user.is_empty() {
-        push_group(&mut lines, &t!(USER_HEADING), &user, styled);
+        push_group(&mut lines, &t!(USER_HEADING), &user, statuses, styled);
     }
     if !project.is_empty() {
         if !lines.is_empty() {
             lines.push(String::new());
         }
-        push_group(&mut lines, &t!(PROJECT_HEADING), &project, styled);
+        push_group(
+            &mut lines,
+            &t!(PROJECT_HEADING),
+            &project,
+            statuses,
+            styled,
+        );
     }
     lines.join("\n")
 }
 
-fn push_group(lines: &mut Vec<String>, heading: &str, entries: &[&ListedExtension], styled: bool) {
+fn push_group(
+    lines: &mut Vec<String>,
+    heading: &str,
+    entries: &[&ListedExtension],
+    statuses: &HashMap<String, ExtensionListStatus>,
+    styled: bool,
+) {
     lines.push(cli_ui::format_heading(heading, styled));
     let max_label_width = entries
         .iter()
@@ -185,7 +378,13 @@ fn push_group(lines: &mut Vec<String>, heading: &str, entries: &[&ListedExtensio
         .max()
         .unwrap_or(0);
     for entry in entries {
-        push_entry(lines, entry, max_label_width, styled);
+        push_entry(
+            lines,
+            entry,
+            statuses.get(&entry.name),
+            max_label_width,
+            styled,
+        );
     }
 }
 
@@ -200,6 +399,7 @@ fn entry_label_width(entry: &ListedExtension) -> usize {
 fn push_entry(
     lines: &mut Vec<String>,
     entry: &ListedExtension,
+    status: Option<&ExtensionListStatus>,
     max_label_width: usize,
     styled: bool,
 ) {
@@ -212,7 +412,7 @@ fn push_entry(
         None => cli_ui::format_heading(&entry.name, styled),
     };
     let mut header = format!("  {label}");
-    let badges = collect_badges(entry, styled);
+    let badges = collect_badges(entry, status, styled);
     if !badges.is_empty() {
         let pad = max_label_width.saturating_sub(entry_label_width(entry)) + 2;
         header.push_str(&" ".repeat(pad));
@@ -235,8 +435,38 @@ fn push_entry(
     lines.push(format!("    {}", cli_ui::format_muted(&meta_line, styled)));
 }
 
-fn collect_badges(entry: &ListedExtension, styled: bool) -> Vec<String> {
+fn collect_badges(
+    entry: &ListedExtension,
+    status: Option<&ExtensionListStatus>,
+    styled: bool,
+) -> Vec<String> {
     let mut badges = Vec::new();
+    if let Some(status) = status {
+        if status.needs_config && !status.enabled {
+            badges.push(cli_ui::format_tone(
+                "33",
+                t!(BADGE_NEEDS_CONFIG).as_ref(),
+                styled,
+            ));
+        } else if status.enabled {
+            badges.push(cli_ui::format_tone("32", t!(BADGE_ON).as_ref(), styled));
+            if status.needs_config {
+                badges.push(cli_ui::format_tone(
+                    "33",
+                    t!(BADGE_NEEDS_CONFIG).as_ref(),
+                    styled,
+                ));
+            }
+        } else {
+            badges.push(cli_ui::format_tone("90", t!(BADGE_OFF).as_ref(), styled));
+        }
+        let source_label = match status.source_tag {
+            "official" => t!(BADGE_SOURCE_OFFICIAL),
+            "project-ro" => t!(BADGE_SOURCE_PROJECT_RO),
+            _ => t!(BADGE_SOURCE_USER),
+        };
+        badges.push(cli_ui::format_muted(source_label.as_ref(), styled));
+    }
     if entry.is_override {
         badges.push(cli_ui::format_tone(
             "36",
@@ -337,7 +567,7 @@ pub fn format_inspected(
         None => entry.name.clone(),
     };
     let mut header = cli_ui::format_heading(&label, styled);
-    let badges = collect_badges(entry, styled);
+    let badges = collect_badges(entry, None, styled);
     if !badges.is_empty() {
         header.push(' ');
         header.push_str(&badges.join(" "));

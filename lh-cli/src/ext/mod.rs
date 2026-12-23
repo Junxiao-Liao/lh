@@ -8,7 +8,7 @@ pub use official::{
     OfficialSyncReport, ensure_auto_installed, format_official_sync_summary, install_official,
     parse_official_spec, reconcile_official_extensions,
 };
-pub use official_catalog::OFFICIAL_EXTENSIONS;
+pub use official_catalog::{OFFICIAL_EXTENSIONS, is_official_extension};
 pub use output::{
     format_copied, format_diff, format_installed, format_listed, format_removed, format_reverted,
     format_synced,

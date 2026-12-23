@@ -277,29 +277,39 @@ pub fn handle_overlay_click(
         }
         HitTarget::ConfigBodyRow(index) => {
             let mut toggle = false;
+            let mut in_drawer = false;
             if let Some(Overlay::Config(surface)) = state.active_overlay_mut() {
-                let was_selected = surface.route != crate::config::ConfigRoute::Hub
-                    && surface.selection.selected_position() == index;
-                if !was_selected {
-                    surface.close_inline_choice();
-                }
-                if surface.route == crate::config::ConfigRoute::Hub {
-                    surface.focus_body();
+                if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut surface.edit {
+                    if !drawer.is_editing_text() {
+                        let was_selected = drawer.focused_field == index;
+                        drawer.focused_field = index.min(drawer.fields.len().saturating_sub(1));
+                        activate |= was_selected;
+                    }
+                    in_drawer = true;
                 } else {
-                    surface.pane = crate::config::ConfigPane::Body;
+                    let was_selected = surface.route != crate::config::ConfigRoute::Hub
+                        && surface.selection.selected_position() == index;
+                    if !was_selected {
+                        surface.close_inline_choice();
+                    }
+                    if surface.route == crate::config::ConfigRoute::Hub {
+                        surface.focus_body();
+                    } else {
+                        surface.pane = crate::config::ConfigPane::Body;
+                    }
+                    surface.selection.select_position(index);
+                    toggle = surface.selected_item().is_some_and(|item| {
+                        let action = item.space_action.as_ref().unwrap_or(&item.action);
+                        matches!(
+                            action,
+                            crate::config::ConfigItemAction::ToggleBool { .. }
+                                | crate::config::ConfigItemAction::ToggleToolInList { .. }
+                        )
+                    });
+                    activate |= was_selected && !toggle;
                 }
-                surface.selection.select_position(index);
-                toggle = surface.selected_item().is_some_and(|item| {
-                    let action = item.space_action.as_ref().unwrap_or(&item.action);
-                    matches!(
-                        action,
-                        crate::config::ConfigItemAction::ToggleBool { .. }
-                            | crate::config::ConfigItemAction::ToggleToolInList { .. }
-                    )
-                });
-                activate |= was_selected && !toggle;
             }
-            if toggle {
+            if !in_drawer && toggle {
                 return handle_overlay(state, Key::Char(' '));
             }
         }

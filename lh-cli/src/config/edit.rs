@@ -58,6 +58,7 @@ impl ConfigSurface {
         match action {
             ConfigItemAction::ToggleBool { .. }
             | ConfigItemAction::ToggleToolInList { .. }
+            | ConfigItemAction::ToggleExtensionEnabled { .. }
             | ConfigItemAction::PickChoice { .. } => self.execute_action(action),
             _ => ConfigOutcome::None,
         }
@@ -139,6 +140,55 @@ impl ConfigSurface {
             }
             ConfigItemAction::UseAllInstalled { key } => self.use_all_installed_outcome(&key),
             ConfigItemAction::AddExtension => ConfigOutcome::OpenExtensionSetup,
+            ConfigItemAction::OpenExtensionConfig(name) => {
+                let Some(ext) = self
+                    .snapshot
+                    .extensions
+                    .iter()
+                    .find(|ext| ext.name == name)
+                else {
+                    return ConfigOutcome::None;
+                };
+                let drawer = super::extension_drawer::ExtensionDrawerState::from_summary(
+                    ext,
+                    self.target_scope,
+                );
+                self.editor_scroll = None;
+                self.edit = Some(ConfigEdit::ExtensionDrawer(Box::new(drawer)));
+                ConfigOutcome::None
+            }
+            ConfigItemAction::ToggleExtensionEnabled { name, current } => {
+                let Some(ext) = self
+                    .snapshot
+                    .extensions
+                    .iter()
+                    .find(|ext| ext.name == name)
+                else {
+                    return ConfigOutcome::None;
+                };
+                let target_enabled = !current;
+                if target_enabled && !ext.validation_issues.is_empty() {
+                    let mut drawer = super::extension_drawer::ExtensionDrawerState::from_summary(
+                        ext,
+                        self.target_scope,
+                    );
+                    drawer.enabled = true;
+                    drawer.refresh_validation_note();
+                    self.editor_scroll = None;
+                    self.edit = Some(ConfigEdit::ExtensionDrawer(Box::new(drawer)));
+                    return ConfigOutcome::None;
+                }
+                ConfigOutcome::ApplyExtensionConfig(super::extension_drawer::ExtensionConfigApply {
+                    name: ext.name.clone(),
+                    scope: self.target_scope,
+                    source_kind: ext.activation_source(),
+                    enabled: target_enabled,
+                    write_enabled: true,
+                    config_changes: Vec::new(),
+                    secret_changes: Vec::new(),
+                    validation_warning: None,
+                })
+            }
             ConfigItemAction::RevokeGrant(entry) => {
                 self.edit = Some(ConfigEdit::ConfirmRevoke(entry));
                 ConfigOutcome::None
@@ -354,6 +404,11 @@ impl ConfigSurface {
                     self.model_list_scroll = None;
                 }
             }
+            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
+                if let Some(editor) = &mut drawer.editor {
+                    editor.insert(&cleaned);
+                }
+            }
             _ => {}
         }
     }
@@ -381,6 +436,11 @@ impl ConfigSurface {
                     self.model_list_scroll = None;
                 }
             }
+            Some(ConfigEdit::ExtensionDrawer(drawer)) => {
+                if let Some(editor) = &mut drawer.editor {
+                    editor.backspace();
+                }
+            }
             _ => {}
         }
     }
@@ -397,6 +457,7 @@ impl ConfigSurface {
                     Some(&picker.search_editor)
                 }
             }
+            Some(ConfigEdit::ExtensionDrawer(drawer)) => drawer.editor.as_ref(),
             Some(ConfigEdit::ConfirmRevoke(_)) => None,
             None => None,
         }
@@ -414,6 +475,7 @@ impl ConfigSurface {
                     Some(&mut picker.search_editor)
                 }
             }
+            Some(ConfigEdit::ExtensionDrawer(drawer)) => drawer.editor.as_mut(),
             Some(ConfigEdit::ConfirmRevoke(_)) => None,
             None => None,
         }
@@ -517,6 +579,11 @@ impl ConfigSurface {
                     }
                 }
             }
+            Some(ConfigEdit::ExtensionDrawer(mut drawer)) => {
+                drawer.activate_field();
+                self.edit = Some(ConfigEdit::ExtensionDrawer(drawer));
+                ConfigOutcome::None
+            }
             Some(ConfigEdit::ConfirmRevoke(entry)) => ConfigOutcome::Revoke(entry),
             None => ConfigOutcome::None,
         }
@@ -529,6 +596,17 @@ impl ConfigSurface {
     pub fn cancel_with_split(&mut self, is_split: bool) -> ConfigOutcome {
         if matches!(self.edit, Some(ConfigEdit::ModelEffort(_))) {
             self.model_list_scroll = None;
+        }
+        if let Some(ConfigEdit::ExtensionDrawer(mut drawer)) = self.edit.take() {
+            if drawer.cancel_field_edit() {
+                self.edit = Some(ConfigEdit::ExtensionDrawer(drawer));
+                return ConfigOutcome::None;
+            }
+            self.editor_scroll = None;
+            return match drawer.finish_on_exit() {
+                Some(apply) => ConfigOutcome::ApplyExtensionConfig(apply),
+                None => ConfigOutcome::None,
+            };
         }
         if self.edit.take().is_some() {
             return ConfigOutcome::None;

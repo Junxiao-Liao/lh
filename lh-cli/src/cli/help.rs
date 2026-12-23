@@ -1,8 +1,9 @@
 use rust_i18n::t;
 
 use crate::ext::strings::{
-    COPY_USAGE, DIFF_USAGE, INSPECT_USAGE, INSTALL_USAGE, LIST_USAGE, NEW_USAGE, REMOVE_USAGE,
-    REVERT_USAGE, SYNC_USAGE, USAGE, VERIFY_USAGE,
+    CONFIG_USAGE, COPY_USAGE, DIFF_USAGE, DISABLE_USAGE, ENABLE_USAGE, INSPECT_USAGE,
+    INSTALL_USAGE, LIST_USAGE, NEW_USAGE, REMOVE_USAGE, REVERT_USAGE, SYNC_USAGE, USAGE,
+    VERIFY_USAGE,
 };
 
 use super::types::HelpTopic;
@@ -17,6 +18,10 @@ pub fn format_help(topic: HelpTopic) -> String {
         HelpTopic::List => LIST_USAGE,
         HelpTopic::Remove => REMOVE_USAGE,
         HelpTopic::Ext => USAGE,
+        HelpTopic::ExtList => LIST_USAGE,
+        HelpTopic::ExtEnable => ENABLE_USAGE,
+        HelpTopic::ExtDisable => DISABLE_USAGE,
+        HelpTopic::ExtConfig => CONFIG_USAGE,
         HelpTopic::ExtNew => NEW_USAGE,
         HelpTopic::ExtCopy => COPY_USAGE,
         HelpTopic::ExtSync => SYNC_USAGE,
@@ -59,6 +64,10 @@ pub fn error_help_topic(args: &[String]) -> HelpTopic {
             "ext" => {
                 if let Some(pos) = args.iter().position(|item| item == "ext") {
                     return match args.get(pos + 1).map(String::as_str) {
+                        Some("list") => HelpTopic::ExtList,
+                        Some("enable") => HelpTopic::ExtEnable,
+                        Some("disable") => HelpTopic::ExtDisable,
+                        Some("config") => HelpTopic::ExtConfig,
                         Some("new") => HelpTopic::ExtNew,
                         Some("copy") => HelpTopic::ExtCopy,
                         Some("sync") => HelpTopic::ExtSync,

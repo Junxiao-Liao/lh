@@ -1,4 +1,8 @@
-use lh_core::{ConfigKeyDecl, LoadedExtension};
+use std::collections::BTreeMap;
+
+use lh_core::{
+    ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, LoadedExtension, WriteScope,
+};
 
 #[derive(Clone, Debug)]
 pub struct ExtensionSummary {
@@ -7,22 +11,38 @@ pub struct ExtensionSummary {
     pub description: Option<String>,
     pub source_label: String,
     pub directory: String,
+    pub default_enabled: bool,
+    pub enabled: bool,
+    pub enabled_scope: Option<WriteScope>,
+    pub role_priority: Option<i32>,
+    pub is_official: bool,
+    pub is_project: bool,
     pub provider_id: Option<String>,
     pub provider_format: Option<String>,
     pub provider_base_url: Option<String>,
     pub tools: Vec<ExtensionToolInfo>,
     pub config_keys: Vec<ConfigKeyDecl>,
+    pub config_values: BTreeMap<String, String>,
     pub secrets: Vec<ExtensionSecretSummary>,
+    pub validation_issues: Vec<ConfigValidationIssue>,
 }
 
 impl ExtensionSummary {
     pub fn from_loaded(ext: &LoadedExtension) -> Self {
+        let is_project = ext.source.is_project();
+        let is_official = !is_project && crate::ext::is_official_extension(&ext.name);
         Self {
             name: ext.name.clone(),
             version: ext.version.clone(),
             description: ext.description.clone(),
             source_label: ext.source.label().to_owned(),
             directory: ext.directory.display().to_string(),
+            default_enabled: ext.default_enabled,
+            enabled: ext.enabled,
+            enabled_scope: ext.enabled_scope,
+            role_priority: ext.role_priority,
+            is_official,
+            is_project,
             provider_id: ext.provider.as_ref().map(|p| p.id.clone()),
             provider_format: ext.provider.as_ref().map(|p| p.format.clone()),
             provider_base_url: ext.provider.as_ref().map(|p| p.base_url.clone()),
@@ -39,11 +59,14 @@ impl ExtensionSummary {
                 })
                 .collect(),
             config_keys: ext.config_keys.clone(),
+            config_values: BTreeMap::new(),
             secrets: ext
                 .secrets
                 .iter()
                 .map(|secret| ExtensionSecretSummary {
                     name: secret.name.clone(),
+                    label: secret.label.clone(),
+                    required: secret.required,
                     env_var: secret.env_var.clone().unwrap_or_else(|| {
                         lh_core::default_secret_env_var(&ext.name, &secret.name)
                     }),
@@ -51,13 +74,30 @@ impl ExtensionSummary {
                     configured: false,
                 })
                 .collect(),
+            validation_issues: Vec::new(),
         }
+    }
+
+    pub fn activation_source(&self) -> ExtensionActivationSource {
+        if self.is_project {
+            ExtensionActivationSource::Project
+        } else if self.is_official {
+            ExtensionActivationSource::Official
+        } else {
+            ExtensionActivationSource::User
+        }
+    }
+
+    pub fn needs_config(&self) -> bool {
+        !self.validation_issues.is_empty()
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct ExtensionSecretSummary {
     pub name: String,
+    pub label: Option<String>,
+    pub required: bool,
     pub env_var: String,
     pub description: Option<String>,
     pub configured: bool,

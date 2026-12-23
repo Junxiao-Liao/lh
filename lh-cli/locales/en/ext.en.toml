@@ -2,6 +2,10 @@
 lh ext - copy/override, sync, diff, revert, verify, and inspect extensions
 
 Usage:
+  lh ext list                                        List extensions with [on]/[off]/[needs-config] status and source
+  lh ext enable <name> [--project] [--set k=v ...]   Validate config and enable an extension
+  lh ext disable <name> [--project]                  Disable an extension
+  lh ext config <name> [--project] [--set k=v ...] [--unset k ...]  Show or update extension settings
   lh ext new   <name> [--local]
   lh ext copy <name> [-l|--local] [--as <new-name>]  Copy an extension to edit without breaking upstream sync
   lh ext sync [name] [-l|--local] | --official       Re-fetch git/local extensions or refresh built-in official extensions
@@ -242,4 +246,62 @@ Examples:
 "ext.official_installed_one" = "installed official extension %{name} -> %{path}"
 "ext.error_not_directory" = "extension path is not a regular directory: %{path}"
 "ext.error_symlink" = "symlink not allowed in extension directory: %{path}"
+"ext.enable_usage" = """
+lh ext enable - validate required config and enable an extension
+
+Usage:
+  lh ext enable <name> [--project|-l|--local] [--set key=value ...]
+
+Options:
+  -l, --local, --project  Store activation and settings in project scope instead of global scope
+  --global                Store activation and settings in global scope (default)
+  --set key=value         Set a manifest config key before validating and enabling (repeatable)
+  -h, --help              Show this help message"""
+"ext.disable_usage" = """
+lh ext disable - disable an extension without removing its files
+
+Usage:
+  lh ext disable <name> [--project|-l|--local]
+
+Options:
+  -l, --local, --project  Store disabled override in project scope instead of global scope
+  --global                Store disabled state in global scope (default)
+  -h, --help              Show this help message"""
+"ext.config_usage" = """
+lh ext config - inspect or update an extension's declared configuration
+
+Usage:
+  lh ext config <name> [--project|-l|--local] [--set key=value ...] [--unset key ...]
+
+Options:
+  -l, --local, --project  Read/write project-scope overrides instead of global scope
+  --global                Read/write global scope (default)
+  --set key=value         Validate and set a declared config key (repeatable)
+  --unset key             Reset a declared config key at the chosen scope (repeatable)
+  -h, --help              Show this help message"""
+"ext.enabled" = "enabled %{name} (%{scope})"
+"ext.disabled" = "disabled %{name} (%{scope})"
+"ext.config_updated" = "updated config for %{name} (%{scope})"
+"ext.config_unknown_key" = "extension %{name} does not declare config key %{key}"
+"ext.config_invalid_for_enable" = "cannot enable %{name}: %{issues}"
+"ext.config_warning_issues" = "warning: %{name} has incomplete configuration: %{issues}"
+"ext.config_heading" = "%{name} %{status} (source: %{source})"
+"ext.config_fields_heading" = "config:"
+"ext.config_secrets_heading" = "secrets:"
+"ext.config_no_fields" = "  (no declared config keys or secrets)"
+"ext.config_secret_line" = "  %{name} (%{env}): %{state}%{required}"
+"ext.config_field_line" = "  %{name} (%{value_type}%{required}) = %{value}%{meta}"
+"ext.badge_on" = "[on]"
+"ext.badge_off" = "[off]"
+"ext.badge_needs_config" = "[needs-config]"
+"ext.badge_source_official" = "official"
+"ext.badge_source_user" = "user"
+"ext.badge_source_project_ro" = "project-ro"
+"ext.secret_state_configured" = "configured"
+"ext.secret_state_missing" = "missing"
+"ext.field_required_tag" = ", required"
+"ext.field_unset" = "(unset)"
+"ext.field_default_tag" = "default: %{value}"
+"ext.field_options_tag" = "options: %{options}"
+"ext.field_range_tag" = "range: %{min}..%{max}"
 "ext.error_unsupported_file_type" = "unsupported file type in extension directory: %{path}"

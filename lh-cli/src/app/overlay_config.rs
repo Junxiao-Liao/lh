@@ -62,6 +62,61 @@ pub(super) fn handle_config(
         return Vec::new();
     }
 
+    if matches!(surface.edit, Some(ConfigEdit::ExtensionDrawer(_))) {
+        let is_editing_text = matches!(
+            &surface.edit,
+            Some(ConfigEdit::ExtensionDrawer(drawer)) if drawer.is_editing_text()
+        );
+        if matches!(key, Key::Esc) {
+            let outcome = surface.cancel();
+            return finish_config(state, surface, outcome);
+        }
+        if matches!(key, Key::Ctrl('s')) {
+            surface.toggle_scope();
+            state.push_overlay(Overlay::Config(Box::new(surface)));
+            return Vec::new();
+        }
+        if matches!(key, Key::Enter) {
+            let outcome = surface.confirm_edit();
+            return finish_config(state, surface, outcome);
+        }
+        if is_editing_text {
+            if let Some(editor) = surface.active_editor_mut()
+                && handle_inline_editor_key(editor, key, action)
+            {
+                state.push_overlay(Overlay::Config(Box::new(surface)));
+                return Vec::new();
+            }
+            match key {
+                Key::Backspace => surface.edit_backspace(),
+                Key::Char(character) => surface.edit_input(&character.to_string()),
+                _ => {}
+            }
+            state.push_overlay(Overlay::Config(Box::new(surface)));
+            return Vec::new();
+        }
+        match key {
+            Key::Up => surface.move_up(),
+            Key::Down => surface.move_down(),
+            Key::Home => surface.move_home(),
+            Key::End => surface.move_end(),
+            Key::Left => {
+                surface.step_left();
+            }
+            Key::Right => {
+                surface.step_right();
+            }
+            Key::Char(' ') => {
+                if let Some(ConfigEdit::ExtensionDrawer(drawer)) = &mut surface.edit {
+                    drawer.toggle_space();
+                }
+            }
+            _ => {}
+        }
+        state.push_overlay(Overlay::Config(Box::new(surface)));
+        return Vec::new();
+    }
+
     if surface.edit.is_some() {
         if matches!(key, Key::Esc) {
             surface.cancel();
@@ -257,6 +312,10 @@ fn finish_config(
                 crate::extension_setup::ExtensionSetupFlow::new(continuation),
             )));
             Vec::new()
+        }
+        ConfigOutcome::ApplyExtensionConfig(apply) => {
+            state.push_overlay(Overlay::Config(Box::new(surface)));
+            vec![Effect::ApplyExtensionConfig(apply)]
         }
         ConfigOutcome::OpenLogin => {
             state.push_overlay(Overlay::Login(LoginFlow::with_continuation(

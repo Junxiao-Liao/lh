@@ -1,16 +1,26 @@
-use std::{io::IsTerminal, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    io::IsTerminal,
+    path::Path,
+};
 
-use lh_core::{InstallScope, bootstrap};
+use lh_core::{
+    ExtensionActivationSource, ExtensionManifest, InstallScope, WriteScope, bootstrap,
+    default_secret_env_var, extension_config_key_name, extension_secret_provider_id,
+    parse_extension_manifest, validate_config_field_value, validate_extension_config,
+};
 use rust_i18n::t;
 
 use crate::{cli::CliCommand, engine::now_ms};
 
 use super::{
     output::{
-        format_copied, format_created, format_diff, format_inspected, format_installed,
-        format_listed, format_removed, format_reverted, format_synced, format_verified,
+        ConfigFieldDisplay, ExtensionListStatus, SecretFieldDisplay, format_config_summary,
+        format_config_updated, format_copied, format_created, format_diff, format_disabled,
+        format_enabled, format_inspected, format_installed, format_listed_with_status,
+        format_removed, format_reverted, format_synced, format_verified,
     },
-    strings::NOT_INSTALLED,
+    strings::{CONFIG_INVALID_FOR_ENABLE, CONFIG_UNKNOWN_KEY, NOT_INSTALLED},
 };
 
 pub fn try_run_sync_cli_command(
@@ -89,16 +99,17 @@ pub async fn run_cli_command(
             .map_err(|error| error.to_string())?;
             Ok(format_installed(&record))
         }
-        CliCommand::List => {
-            let workspace_root =
-                lh_core::resolve_workspace_root(cwd).unwrap_or_else(|_| cwd.to_path_buf());
-            let user = bootstrap::open_user_database(home);
-            let project = bootstrap::open_project_database(&workspace_root);
-            let listed = bootstrap::list_extensions(&workspace_root, home, &user, &project)
-                .await
-                .map_err(|error| error.to_string())?;
-            Ok(format_listed(&listed))
+        CliCommand::List | CliCommand::ExtList => run_list(cwd, home).await,
+        CliCommand::ExtEnable { name, scope, sets } => {
+            run_enable(cwd, home, &name, scope, &sets).await
         }
+        CliCommand::ExtDisable { name, scope } => run_disable(cwd, home, &name, scope).await,
+        CliCommand::ExtConfig {
+            name,
+            scope,
+            sets,
+            unsets,
+        } => run_config(cwd, home, &name, scope, &sets, &unsets).await,
         CliCommand::Remove { target, scope } => {
             let workspace_root = workspace_for_scope(cwd, scope)?;
             let user = bootstrap::open_user_database(home);
@@ -167,6 +178,394 @@ pub async fn run_cli_command(
             ))
         }
         _ => Ok(String::new()),
+    }
+}
+
+async fn run_list(cwd: &Path, home: &Path) -> Result<String, String> {
+    let workspace_root = lh_core::resolve_workspace_root(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let user = bootstrap::open_user_database(home);
+    let project = bootstrap::open_project_database(&workspace_root);
+    let listed = bootstrap::list_extensions(&workspace_root, home, &user, &project)
+        .await
+        .map_err(|error| error.to_string())?;
+    let state_store = bootstrap::open_extension_state_store(&project, &user);
+    let state_map = state_store.list_map().await.unwrap_or_default();
+    let writer = bootstrap::open_configuration_writer(project, user, Vec::new())
+        .await
+        .map_err(|error| error.to_string())?;
+    let configuration = writer.configuration();
+    let auth = bootstrap::open_auth_database(home);
+    let credentials = bootstrap::open_credential_store(auth);
+
+    let mut statuses = HashMap::new();
+    for entry in &listed {
+        if entry.shadowed_by.is_some() || entry.manifest_error.is_some() {
+            continue;
+        }
+        let Some(manifest_text) = read_manifest(&entry.directory) else {
+            continue;
+        };
+        let Ok(manifest) = parse_extension_manifest(&manifest_text) else {
+            continue;
+        };
+        let enabled = state_map
+            .get(&entry.name)
+            .map(|record| record.enabled)
+            .unwrap_or(manifest.default_enabled);
+        let configured_secrets =
+            resolve_configured_secrets(&manifest, &credentials).await;
+        let config_values = read_manifest_config_values(&manifest, configuration);
+        let issues = validate_extension_config(
+            &manifest.config_keys,
+            &manifest.secrets,
+            &config_values,
+            &configured_secrets,
+        );
+        let source_tag = list_source_tag(&entry.name, entry.scope);
+        statuses.insert(
+            entry.name.clone(),
+            ExtensionListStatus {
+                enabled,
+                needs_config: !issues.is_empty(),
+                source_tag,
+            },
+        );
+    }
+    Ok(format_listed_with_status(&listed, &statuses))
+}
+
+async fn run_enable(
+    cwd: &Path,
+    home: &Path,
+    name: &str,
+    scope: WriteScope,
+    sets: &[(String, String)],
+) -> Result<String, String> {
+    let install_scope = write_to_install_scope(scope);
+    let workspace_root = workspace_for_scope(cwd, install_scope)?;
+    let (directory, located_scope, _) = bootstrap::locate_extension(&workspace_root, home, name, None)
+        .ok_or_else(|| t!(NOT_INSTALLED, name = name, scope = scope.as_str()).to_string())?;
+    let manifest_text = read_manifest(&directory)
+        .ok_or_else(|| t!(NOT_INSTALLED, name = name, scope = scope.as_str()).to_string())?;
+    let manifest = parse_extension_manifest(&manifest_text).map_err(|error| error.to_string())?;
+
+    validate_requested_sets(&manifest, sets)?;
+
+    let user = bootstrap::open_user_database(home);
+    let project = bootstrap::open_project_database(&workspace_root);
+    let mut writer = bootstrap::open_configuration_writer(project.clone(), user.clone(), Vec::new())
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut config_values = read_manifest_config_values(&manifest, writer.configuration());
+    for (key, value) in sets {
+        config_values.insert(key.clone(), value.clone());
+    }
+
+    let auth = bootstrap::open_auth_database(home);
+    let credentials = bootstrap::open_credential_store(auth);
+    let configured_secrets = resolve_configured_secrets(&manifest, &credentials).await;
+    let issues = validate_extension_config(
+        &manifest.config_keys,
+        &manifest.secrets,
+        &config_values,
+        &configured_secrets,
+    );
+    if !issues.is_empty() {
+        let joined = issues
+            .iter()
+            .map(|issue| issue.message.as_str())
+            .collect::<Vec<_>>()
+            .join("; ");
+        return Err(t!(
+            CONFIG_INVALID_FOR_ENABLE,
+            name = manifest.name.as_str(),
+            issues = joined.as_str()
+        )
+        .to_string());
+    }
+
+    let now = now_ms();
+    for (key, value) in sets {
+        let full_key = extension_config_key_name(&manifest.name, key);
+        writer
+            .set(&full_key, value, scope, now)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    let state_store = bootstrap::open_extension_state_store(&project, &user);
+    let source_kind = activation_source_for(&manifest.name, located_scope);
+    state_store
+        .set(scope, &manifest.name, true, source_kind, now)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(format_enabled(&manifest.name, scope))
+}
+
+async fn run_disable(
+    cwd: &Path,
+    home: &Path,
+    name: &str,
+    scope: WriteScope,
+) -> Result<String, String> {
+    let install_scope = write_to_install_scope(scope);
+    let workspace_root = workspace_for_scope(cwd, install_scope)?;
+    let located = bootstrap::locate_extension(&workspace_root, home, name, None);
+    let source_kind = match located {
+        Some((_, located_scope, _)) => activation_source_for(name, located_scope),
+        None => {
+            if super::is_official_extension(name) {
+                ExtensionActivationSource::Official
+            } else if scope == WriteScope::Project {
+                ExtensionActivationSource::Project
+            } else {
+                ExtensionActivationSource::User
+            }
+        }
+    };
+    let user = bootstrap::open_user_database(home);
+    let project = bootstrap::open_project_database(&workspace_root);
+    let state_store = bootstrap::open_extension_state_store(&project, &user);
+    state_store
+        .set(scope, name, false, source_kind, now_ms())
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(format_disabled(name, scope))
+}
+
+async fn run_config(
+    cwd: &Path,
+    home: &Path,
+    name: &str,
+    scope: WriteScope,
+    sets: &[(String, String)],
+    unsets: &[String],
+) -> Result<String, String> {
+    let install_scope = write_to_install_scope(scope);
+    let workspace_root = workspace_for_scope(cwd, install_scope)?;
+    let (directory, located_scope, _) = bootstrap::locate_extension(&workspace_root, home, name, None)
+        .ok_or_else(|| t!(NOT_INSTALLED, name = name, scope = scope.as_str()).to_string())?;
+    let manifest_text = read_manifest(&directory)
+        .ok_or_else(|| t!(NOT_INSTALLED, name = name, scope = scope.as_str()).to_string())?;
+    let manifest = parse_extension_manifest(&manifest_text).map_err(|error| error.to_string())?;
+
+    let user = bootstrap::open_user_database(home);
+    let project = bootstrap::open_project_database(&workspace_root);
+    let mut writer = bootstrap::open_configuration_writer(project.clone(), user.clone(), Vec::new())
+        .await
+        .map_err(|error| error.to_string())?;
+    let auth = bootstrap::open_auth_database(home);
+    let credentials = bootstrap::open_credential_store(auth);
+
+    if sets.is_empty() && unsets.is_empty() {
+        let state_store = bootstrap::open_extension_state_store(&project, &user);
+        let enabled = state_store
+            .resolve(&manifest.name)
+            .await
+            .map_err(|error| error.to_string())?
+            .map(|record| record.enabled)
+            .unwrap_or(manifest.default_enabled);
+        let configuration = writer.configuration();
+        let config_values = read_manifest_config_values(&manifest, configuration);
+        let configured_secrets = resolve_configured_secrets(&manifest, &credentials).await;
+        let issues = validate_extension_config(
+            &manifest.config_keys,
+            &manifest.secrets,
+            &config_values,
+            &configured_secrets,
+        );
+        let field_displays: Vec<ConfigFieldDisplay<'_>> = manifest
+            .config_keys
+            .iter()
+            .map(|decl| {
+                let full_key = extension_config_key_name(&manifest.name, &decl.name);
+                ConfigFieldDisplay {
+                    decl,
+                    value: config_values
+                        .get(&decl.name)
+                        .map(String::as_str)
+                        .unwrap_or(""),
+                    source: configuration.source(&full_key),
+                }
+            })
+            .collect();
+        let env_vars: Vec<String> = manifest
+            .secrets
+            .iter()
+            .map(|secret| {
+                secret
+                    .env_var
+                    .clone()
+                    .unwrap_or_else(|| default_secret_env_var(&manifest.name, &secret.name))
+            })
+            .collect();
+        let secret_displays: Vec<SecretFieldDisplay<'_>> = manifest
+            .secrets
+            .iter()
+            .zip(env_vars.iter())
+            .map(|(decl, env_var)| SecretFieldDisplay {
+                decl,
+                env_var: env_var.as_str(),
+                configured: configured_secrets.contains(&decl.name),
+            })
+            .collect();
+        let issue_messages: Vec<String> = issues.into_iter().map(|issue| issue.message).collect();
+        return Ok(format_config_summary(
+            &manifest.name,
+            enabled,
+            !issue_messages.is_empty(),
+            list_source_tag(&manifest.name, located_scope),
+            &field_displays,
+            &secret_displays,
+            &issue_messages,
+        ));
+    }
+
+    validate_requested_sets(&manifest, sets)?;
+    for key in unsets {
+        if !manifest.config_keys.iter().any(|decl| decl.name == *key) {
+            return Err(t!(
+                CONFIG_UNKNOWN_KEY,
+                name = manifest.name.as_str(),
+                key = key.as_str()
+            )
+            .to_string());
+        }
+    }
+
+    let now = now_ms();
+    for (key, value) in sets {
+        let full_key = extension_config_key_name(&manifest.name, key);
+        writer
+            .set(&full_key, value, scope, now)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+    for key in unsets {
+        let full_key = extension_config_key_name(&manifest.name, key);
+        writer
+            .reset(&full_key, scope)
+            .await
+            .map_err(|error| error.to_string())?;
+    }
+
+    let state_store = bootstrap::open_extension_state_store(&project, &user);
+    let enabled = state_store
+        .resolve(&manifest.name)
+        .await
+        .map_err(|error| error.to_string())?
+        .map(|record| record.enabled)
+        .unwrap_or(manifest.default_enabled);
+    let warning = if enabled {
+        let config_values = read_manifest_config_values(&manifest, writer.configuration());
+        let configured_secrets = resolve_configured_secrets(&manifest, &credentials).await;
+        let issues = validate_extension_config(
+            &manifest.config_keys,
+            &manifest.secrets,
+            &config_values,
+            &configured_secrets,
+        );
+        if issues.is_empty() {
+            None
+        } else {
+            Some(
+                issues
+                    .into_iter()
+                    .map(|issue| issue.message)
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        }
+    } else {
+        None
+    };
+    Ok(format_config_updated(
+        &manifest.name,
+        scope,
+        warning.as_deref(),
+    ))
+}
+
+fn validate_requested_sets(
+    manifest: &ExtensionManifest,
+    sets: &[(String, String)],
+) -> Result<(), String> {
+    for (key, value) in sets {
+        let Some(decl) = manifest.config_keys.iter().find(|decl| decl.name == *key) else {
+            return Err(t!(
+                CONFIG_UNKNOWN_KEY,
+                name = manifest.name.as_str(),
+                key = key.as_str()
+            )
+            .to_string());
+        };
+        validate_config_field_value(decl, value)?;
+    }
+    Ok(())
+}
+
+fn read_manifest_config_values(
+    manifest: &ExtensionManifest,
+    configuration: &lh_core::Configuration,
+) -> BTreeMap<String, String> {
+    let mut values = BTreeMap::new();
+    for decl in &manifest.config_keys {
+        let full_key = extension_config_key_name(&manifest.name, &decl.name);
+        if let Some(val) = configuration.resolved_text(&full_key) {
+            values.insert(decl.name.clone(), val.to_owned());
+        } else if let Some(default) = &decl.default {
+            values.insert(decl.name.clone(), default.clone());
+        }
+    }
+    values
+}
+
+async fn resolve_configured_secrets(
+    manifest: &ExtensionManifest,
+    credentials: &lh_core::CredentialStore,
+) -> BTreeSet<String> {
+    let mut configured = BTreeSet::new();
+    let provider_id = extension_secret_provider_id(&manifest.name);
+    for secret in &manifest.secrets {
+        let stored = matches!(
+            credentials.get(&provider_id, &secret.name).await,
+            Ok(Some(lh_core::Credential::ApiKey { .. }))
+        );
+        let env_var = secret
+            .env_var
+            .clone()
+            .unwrap_or_else(|| default_secret_env_var(&manifest.name, &secret.name));
+        let env_set = std::env::var(&env_var).is_ok_and(|value| !value.is_empty());
+        if stored || env_set {
+            configured.insert(secret.name.clone());
+        }
+    }
+    configured
+}
+
+fn activation_source_for(name: &str, scope: InstallScope) -> ExtensionActivationSource {
+    if scope == InstallScope::Project {
+        ExtensionActivationSource::Project
+    } else if super::is_official_extension(name) {
+        ExtensionActivationSource::Official
+    } else {
+        ExtensionActivationSource::User
+    }
+}
+
+fn list_source_tag(name: &str, scope: InstallScope) -> &'static str {
+    if scope == InstallScope::Project {
+        "project-ro"
+    } else if super::is_official_extension(name) {
+        "official"
+    } else {
+        "user"
+    }
+}
+
+fn write_to_install_scope(scope: WriteScope) -> InstallScope {
+    match scope {
+        WriteScope::Project => InstallScope::Project,
+        WriteScope::Global => InstallScope::User,
     }
 }
 
