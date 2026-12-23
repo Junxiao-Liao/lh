@@ -16,6 +16,7 @@ pub(super) const IN_SYSTEM_PROMPT_TAG: &str = "transcript.in_system_prompt_tag";
 pub(super) const PLAN_ITEMS: &str = "transcript.plan_items";
 pub(super) const ASK_QUESTIONS: &str = "transcript.ask_questions";
 pub(super) const SUBAGENT_CHILD: &str = "transcript.subagent_child";
+pub(super) const INTERRUPTED_TAG: &str = "transcript.interrupted_tag";
 pub(super) const EXPORT_TITLE: &str = "transcript.export_title";
 pub(super) const EXPORT_SESSION_LINE: &str = "transcript.export_session_line";
 pub(super) const EXPORT_MODEL_LINE: &str = "transcript.export_model_line";

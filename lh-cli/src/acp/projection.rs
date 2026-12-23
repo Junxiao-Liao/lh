@@ -40,6 +40,12 @@ pub fn project_entries(entries: &[MessageEntry]) -> Vec<DomainUpdate> {
             EntryPayload::AssistantMessage(text) => {
                 updates.push(DomainUpdate::AgentMessage { message_id, text });
             }
+            EntryPayload::PartialAssistant(partial) if !partial.text.trim().is_empty() => {
+                updates.push(DomainUpdate::AgentMessage {
+                    message_id,
+                    text: format!("{}\n[interrupted]", partial.text),
+                });
+            }
             EntryPayload::ToolCall(call) => {
                 let raw_input = serde_json::from_str::<serde_json::Value>(&call.arguments).ok();
                 updates.push(DomainUpdate::ToolCall {
@@ -208,6 +214,12 @@ impl EventSink for DomainEventSink {
                 self.send(DomainUpdate::Notice {
                     severity: NoticeSeverityIr::Info,
                     message,
+                });
+            }
+            SessionEvent::Diagnostic { source, message } => {
+                self.send(DomainUpdate::Notice {
+                    severity: NoticeSeverityIr::Warning,
+                    message: format!("[{source}] {message}"),
                 });
             }
             SessionEvent::MemoryRebuildFailed { message } => {

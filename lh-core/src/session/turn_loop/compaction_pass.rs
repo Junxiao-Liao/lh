@@ -170,23 +170,18 @@ pub async fn run_pass(
         }
         Err(error) => return Err(TurnLoopError::Compaction(error)),
     };
-    engine
-        .usage
-        .record(
-            RequestKind::Summary,
-            &model,
-            None,
-            call.usage,
-            call.duration_ms,
-            now(),
-        )
-        .await
-        .map_err(TurnLoopError::Session)?;
-    engine.events.emit(SessionEvent::RequestCompleted {
-        kind: RequestKind::Summary,
-        usage: call.usage,
-        duration_ms: call.duration_ms,
-    });
+    super::turn_step::record_usage_best_effort(
+        engine,
+        &engine.usage,
+        RequestKind::Summary,
+        &model,
+        None,
+        call.usage,
+        call.duration_ms,
+        now(),
+        true,
+    )
+    .await;
     let current_leaf = engine
         .entry_tree
         .active_leaf()

@@ -3,7 +3,8 @@ use std::collections::{BTreeSet, HashMap};
 
 use lh_core::{
     EntryKind, EntryOrdinal, ExecutionOutcome, MessageEntry, ReasoningBlock, TaskState,
-    Termination, ToolCall, ToolResult, payload_subtask_report, render_subtask_report,
+    Termination, ToolCall, ToolResult, payload_partial_assistant, payload_subtask_report,
+    render_subtask_report,
 };
 use serde::Deserialize;
 
@@ -11,9 +12,9 @@ use super::types::{FlatTreeRow, RewindAction, TreeFilterMode, TreeNode, TreeRowK
 use crate::transcript::summarize_tool;
 
 use super::strings::{
-    REWIND_INCOMPLETE_TOOL_REASON, REWIND_INTERMEDIATE_REASON, SUMMARY_SUBTASK_FALLBACK,
-    SUMMARY_TOOL_RESULT_FALLBACK, SUMMARY_TURN_BOUNDARY, TAG_ASSISTANT, TAG_COMPACTION, TAG_RESULT,
-    TAG_SUBTASK, TAG_THINKING, TAG_TOOL, TAG_TURN, TAG_USER,
+    INTERRUPTED_SUFFIX, REWIND_INCOMPLETE_TOOL_REASON, REWIND_INTERMEDIATE_REASON,
+    SUMMARY_SUBTASK_FALLBACK, SUMMARY_TOOL_RESULT_FALLBACK, SUMMARY_TURN_BOUNDARY, TAG_ASSISTANT,
+    TAG_COMPACTION, TAG_RESULT, TAG_SUBTASK, TAG_THINKING, TAG_TOOL, TAG_TURN, TAG_USER,
 };
 
 #[derive(Deserialize)]
@@ -63,6 +64,30 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
                     full_text: text,
                     timestamp_ms: entry.created_at.0,
                     tool_ok: None,
+                    rewind: RewindAction::RewindTo(entry.ordinal),
+                    children: Vec::new(),
+                }
+            }
+            EntryKind::PartialAssistant => {
+                let suffix = rust_i18n::t!(INTERRUPTED_SUFFIX);
+                let text = payload_partial_assistant(&entry.payload)
+                    .map(|partial| {
+                        if partial.text.trim().is_empty() {
+                            suffix.to_string()
+                        } else {
+                            format!("{}\n{suffix}", partial.text)
+                        }
+                    })
+                    .unwrap_or_else(|_| suffix.to_string());
+                TreeNode {
+                    ordinal: entry.ordinal,
+                    parent: entry.parent,
+                    kind: TreeRowKind::Assistant,
+                    summary: compact_line(&text, 120),
+                    preview: text.clone(),
+                    full_text: text,
+                    timestamp_ms: entry.created_at.0,
+                    tool_ok: Some(false),
                     rewind: RewindAction::RewindTo(entry.ordinal),
                     children: Vec::new(),
                 }

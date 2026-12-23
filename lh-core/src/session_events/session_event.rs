@@ -77,6 +77,10 @@ pub enum SessionEvent {
     SystemNotice {
         message: String,
     },
+    Diagnostic {
+        source: String,
+        message: String,
+    },
     BackgroundTaskStarted {
         task: TaskSummary,
     },

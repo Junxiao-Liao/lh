@@ -7,7 +7,7 @@ use super::{
 use crate::{
     agents::{payload_subtask_report, render_subtask_report},
     compaction::{MaskPlan, decode_summary, render_summary_message},
-    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text},
+    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, payload_partial_assistant},
     project_memory::MemoryIndex,
     provider::{ModelMessage, ModelRequest},
     session_plan::PlanEntry,
@@ -46,6 +46,16 @@ pub async fn build_from_entries(
                     serde_json::from_str(&entry.payload)
                         .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
                 ModelMessage::AssistantReasoning { blocks }
+            }
+            EntryKind::PartialAssistant => {
+                let partial = payload_partial_assistant(&entry.payload)
+                    .map_err(|_| RequestConstructionError::InvalidTranscript { ordinal })?;
+                if partial.text.trim().is_empty() {
+                    continue;
+                }
+                ModelMessage::Assistant {
+                    text: format!("{}\n[interrupted]", partial.text),
+                }
             }
             EntryKind::ToolCall => {
                 let call = payload_tool_call(&entry.payload)

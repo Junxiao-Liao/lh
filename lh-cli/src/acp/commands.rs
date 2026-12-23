@@ -234,6 +234,12 @@ async fn execute_command(
                                     let preview: String = text.chars().take(60).collect();
                                     Some(format!("#{} {preview}", entry.ordinal.0))
                                 }
+                                EntryPayload::PartialAssistant(partial)
+                                    if !partial.text.trim().is_empty() =>
+                                {
+                                    let preview: String = partial.text.chars().take(60).collect();
+                                    Some(format!("#{} {preview} [interrupted]", entry.ordinal.0))
+                                }
                                 _ => None,
                             })
                             .collect();
@@ -441,6 +447,12 @@ async fn export_session_markdown(session: &AcpSession, raw_path: &str) -> SlashD
                 markdown.push_str("\n\n");
                 markdown.push_str(&text);
                 markdown.push_str("\n\n");
+            }
+            EntryPayload::PartialAssistant(partial) if !partial.text.trim().is_empty() => {
+                markdown.push_str(t!(super::strings::EXPORT_ASSISTANT_HEADING).as_ref());
+                markdown.push_str("\n\n");
+                markdown.push_str(&partial.text);
+                markdown.push_str("\n\n[interrupted]\n\n");
             }
             EntryPayload::ToolCall(call) => {
                 markdown.push_str(&format!(

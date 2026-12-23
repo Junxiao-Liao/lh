@@ -443,6 +443,7 @@
 "login.error_write_file" = "failed to write %{path}: %{error}"
 "tree.summary_tool_result_fallback" = "tool result"
 "tree.summary_turn_boundary" = "turn boundary"
+"tree.interrupted_suffix" = "[interrupted]"
 "tree.summary_subtask_fallback" = "subtask report"
 "tree.tag_user" = "user"
 "tree.tag_assistant" = "lh assistant"

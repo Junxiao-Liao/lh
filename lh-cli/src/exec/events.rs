@@ -181,6 +181,9 @@ impl EventSink for HeadlessEventSink {
             SessionEvent::SystemNotice { message } => {
                 self.emit_diagnostic(&message);
             }
+            SessionEvent::Diagnostic { source, message } => {
+                self.emit_diagnostic(&format!("[{source}] {message}"));
+            }
             SessionEvent::MemoryRebuildFailed { message }
             | SessionEvent::CompactionFailed { message } => {
                 self.emit_diagnostic(&message);

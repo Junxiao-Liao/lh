@@ -16,6 +16,7 @@
 "transcript.plan_items" = "(%{count} items)"
 "transcript.ask_questions" = "(%{count} questions)"
 "transcript.subagent_child" = "[subagent %{agent} %{status}: child %{id}]"
+"transcript.interrupted_tag" = "[interrupted]"
 "transcript.export_title" = "# lh transcript"
 "transcript.export_session_line" = "- Session: `%{session}`"
 "transcript.export_model_line" = "- Model: `%{model}`"
@@ -121,3 +122,4 @@
 "app.no_model_configured" = "no model configured; use /login then /model"
 "app.invalid_model" = "invalid model %{model}"
 "app.official_extensions_skipped" = "skipped updating modified official extensions: %{names} (move edits to extensions-overrides/)"
+"app.diagnostic" = "[%{source}] %{message}"

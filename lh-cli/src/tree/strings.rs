@@ -28,6 +28,7 @@ pub(super) const REWIND_INTERMEDIATE_REASON: &str = "tree.rewind_intermediate_re
 pub(super) const REWIND_INCOMPLETE_TOOL_REASON: &str = "tree.rewind_incomplete_tool_reason";
 pub(super) const SUMMARY_TOOL_RESULT_FALLBACK: &str = "tree.summary_tool_result_fallback";
 pub(super) const SUMMARY_TURN_BOUNDARY: &str = "tree.summary_turn_boundary";
+pub(super) const INTERRUPTED_SUFFIX: &str = "tree.interrupted_suffix";
 pub(super) const SUMMARY_SUBTASK_FALLBACK: &str = "tree.summary_subtask_fallback";
 pub(super) const TAG_USER: &str = "tree.tag_user";
 pub(super) const TAG_ASSISTANT: &str = "tree.tag_assistant";

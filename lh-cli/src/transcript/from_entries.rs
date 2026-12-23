@@ -28,6 +28,23 @@ pub fn entries_to_blocks(entries: &[MessageEntry]) -> Vec<Block> {
                     text,
                 });
             }
+            EntryPayload::PartialAssistant(partial) => {
+                let thinking = if partial.thinking.trim().is_empty() {
+                    pending_thinking.take()
+                } else {
+                    match pending_thinking.take() {
+                        Some(existing) => Some(format!("{existing}\n\n{}", partial.thinking)),
+                        None => Some(partial.thinking),
+                    }
+                };
+                let tag = rust_i18n::t!(super::strings::INTERRUPTED_TAG);
+                let text = if partial.text.trim().is_empty() {
+                    tag.to_string()
+                } else {
+                    format!("{}\n{tag}", partial.text)
+                };
+                blocks.push(Block::Assistant { thinking, text });
+            }
             EntryPayload::UserMessage(text) => {
                 flush_pending_thinking(&mut pending_thinking, &mut blocks);
                 if lh_core::is_task_notification(&text) {

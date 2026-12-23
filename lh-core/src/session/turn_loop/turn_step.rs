@@ -1,9 +1,17 @@
-use std::sync::Arc;
+use std::{
+    sync::Arc,
+    time::Duration,
+};
+
+use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::{
-    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, text_payload},
+    entry_tree::{
+        EntryKind, EntryOrdinal, MessageEntry, PartialAssistantPayload, partial_assistant_payload,
+        text_payload,
+    },
     input_admission::ClaimedInput,
-    provider::{ModelResponse, ModelStreamEvent, Provider, ProviderErrorKind, ToolCall},
+    provider::{ModelResponse, ModelStreamEvent, Provider, ProviderError, ProviderErrorKind, ToolCall},
     session::ensure_title,
     session_debug_log::{CacheOutcome, DebugEventKind},
     session_events::{RequestKind, SessionEvent, ToolOutcome, ToolProgress},
@@ -13,6 +21,88 @@ use crate::{
         ToolResult, interrupted_tool_result, tool_call_payload, tool_result_payload,
     },
 };
+
+const PARTIAL_FLUSH_INTERVAL: Duration = Duration::from_secs(1);
+const PARTIAL_FLUSH_BYTES: usize = 4 * 1024;
+const STREAM_CANCEL_GRACE: Duration = Duration::from_millis(500);
+
+struct DraftState {
+    ordinal: Option<EntryOrdinal>,
+    text: String,
+    thinking: String,
+    last_flushed_len: usize,
+    last_flush: Instant,
+}
+
+impl DraftState {
+    fn new() -> Self {
+        Self {
+            ordinal: None,
+            text: String::new(),
+            thinking: String::new(),
+            last_flushed_len: 0,
+            last_flush: Instant::now(),
+        }
+    }
+
+    fn total_len(&self) -> usize {
+        self.text.len().saturating_add(self.thinking.len())
+    }
+
+    fn has_content(&self) -> bool {
+        !self.text.trim().is_empty() || !self.thinking.trim().is_empty()
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.total_len() > self.last_flushed_len
+    }
+
+    async fn flush(&mut self, entry_tree: &crate::entry_tree::EntryTree, now: TimestampMs) {
+        if !self.has_content() || !self.is_dirty() {
+            return;
+        }
+        let payload = PartialAssistantPayload {
+            text: self.text.clone(),
+            thinking: self.thinking.clone(),
+        };
+        let Ok(encoded) = partial_assistant_payload(&payload) else {
+            return;
+        };
+        let saved = match self.ordinal {
+            Some(ordinal) => entry_tree
+                .update_partial(ordinal, &encoded, now)
+                .await
+                .unwrap_or(false),
+            None => match entry_tree
+                .append(EntryKind::PartialAssistant, &encoded, now)
+                .await
+            {
+                Ok(entry) => {
+                    self.ordinal = Some(entry.ordinal);
+                    true
+                }
+                Err(_) => false,
+            },
+        };
+        if saved {
+            self.last_flushed_len = self.total_len();
+            self.last_flush = Instant::now();
+        }
+    }
+}
+
+struct StepResponse {
+    response: ModelResponse,
+    draft_ordinal: Option<EntryOrdinal>,
+    request_model: String,
+    request_leaf: EntryOrdinal,
+    duration_ms: u64,
+}
+
+enum StreamOutcome {
+    Completed(Result<ModelResponse, ProviderError>),
+    Cancelled,
+}
 
 use super::{
     compaction_pass::{self, CompactionOutcome, Trigger},
@@ -66,48 +156,69 @@ pub(super) async fn run_turn(
         if engine.interrupt_signal.is_requested() {
             return Ok(None);
         }
-        let Some(response) = execute_model_step(engine, leaf, start, now).await? else {
+        let Some(step) = execute_model_step(engine, leaf, start, now).await? else {
             return Ok(None);
         };
+        let StepResponse {
+            response,
+            draft_ordinal,
+            request_model,
+            request_leaf,
+            duration_ms,
+        } = step;
         let ModelResponse {
             text,
             tool_calls,
-            usage: _,
+            usage,
             finish_reason: _,
             reasoning,
             protocol: _,
             thinking_level: _,
         } = response;
-        if !reasoning.is_empty() {
-            let reasoning_payload = serde_json::to_string(&reasoning)
-                .map_err(|source| TurnLoopError::PayloadEncode { source })?;
-            let reasoning_entry = append_entry(
-                engine,
-                EntryKind::AssistantReasoning,
-                &reasoning_payload,
-                now(),
-            )
-            .await?;
-            leaf = reasoning_entry.ordinal;
-        }
         if tool_calls.is_empty() {
             let text = text.unwrap_or_default();
-            let assistant_entry = append_entry(
+            let assistant_entry = persist_assistant_completion(
                 engine,
-                EntryKind::AssistantMessage,
-                &text_payload(&text).map_err(TurnLoopError::EntryTree)?,
-                now(),
+                draft_ordinal,
+                &reasoning,
+                Some(&text),
+                true,
+                now,
             )
             .await?;
-            engine.events.emit(SessionEvent::AssistantMessage {
-                ordinal: assistant_entry.ordinal,
-                text,
-            });
+            let Some(assistant_entry) = assistant_entry else {
+                return Ok(None);
+            };
+            leaf = assistant_entry.ordinal;
+            record_turn_usage_best_effort(
+                engine,
+                &request_model,
+                request_leaf,
+                usage,
+                duration_ms,
+                now(),
+            )
+            .await;
             let boundary_entry = append_entry(engine, EntryKind::TurnBoundary, "{}", now()).await?;
             engine.events.emit(SessionEvent::TurnBoundary {
                 ordinal: boundary_entry.ordinal,
             });
-            compact_at_boundary(engine, boundary_entry.ordinal, start, now).await?;
+            if let Err(error) = compact_at_boundary(engine, boundary_entry.ordinal, start, now).await
+            {
+                let message = error.to_string();
+                engine.debug_log.record(
+                    now(),
+                    DebugEventKind::Error {
+                        operation: "compact_at_boundary".to_owned(),
+                        context: Some(format!("boundary={}", boundary_entry.ordinal.0)),
+                        message: message.clone(),
+                    },
+                );
+                engine
+                    .events
+                    .emit(SessionEvent::CompactionFailed { message });
+            }
+            let _ = leaf;
             subtask::run_pending(engine, now()).await?;
             rebuild_memory(engine).await;
             return Ok(Some(CompletedTurn {
@@ -116,20 +227,34 @@ pub(super) async fn run_turn(
                 boundary_entry,
             }));
         }
-        if let Some(text) = text.filter(|text| !text.is_empty()) {
-            let assistant_entry = append_entry(
-                engine,
-                EntryKind::AssistantMessage,
-                &text_payload(&text).map_err(TurnLoopError::EntryTree)?,
-                now(),
-            )
-            .await?;
-            engine.events.emit(SessionEvent::AssistantMessage {
-                ordinal: assistant_entry.ordinal,
-                text,
-            });
-            leaf = assistant_entry.ordinal;
+        let assistant_entry = persist_assistant_completion(
+            engine,
+            draft_ordinal,
+            &reasoning,
+            text.as_deref().filter(|value| !value.is_empty()),
+            false,
+            now,
+        )
+        .await?;
+        if let Some(entry) = assistant_entry {
+            leaf = entry.ordinal;
+        } else if !reasoning.is_empty() {
+            leaf = engine
+                .entry_tree
+                .active_leaf()
+                .await
+                .map_err(TurnLoopError::EntryTree)?
+                .unwrap_or(leaf);
         }
+        record_turn_usage_best_effort(
+            engine,
+            &request_model,
+            request_leaf,
+            usage,
+            duration_ms,
+            now(),
+        )
+        .await;
         let Some(next_leaf) = execute_tool_batch(engine, tool_calls, leaf, now).await? else {
             return Ok(None);
         };
@@ -187,12 +312,151 @@ async fn ensure_session_title(
         .map_err(TurnLoopError::Session)
 }
 
+async fn persist_assistant_completion(
+    engine: &SessionEngine,
+    draft_ordinal: Option<EntryOrdinal>,
+    reasoning: &[crate::provider::ReasoningBlock],
+    text: Option<&str>,
+    always_emit_message: bool,
+    now: &mut (dyn FnMut() -> TimestampMs + Send),
+) -> Result<Option<MessageEntry>, TurnLoopError> {
+    let can_promote_in_place = draft_ordinal.is_some()
+        && reasoning.is_empty()
+        && text.is_some_and(|value| !value.is_empty());
+    if can_promote_in_place
+        && let (Some(ordinal), Some(text)) = (draft_ordinal, text)
+    {
+        let payload = text_payload(text).map_err(TurnLoopError::EntryTree)?;
+        if let Some(entry) = engine
+            .entry_tree
+            .promote_partial(ordinal, EntryKind::AssistantMessage, &payload, now())
+            .await
+            .map_err(TurnLoopError::EntryTree)?
+        {
+            engine.context_cache.push_entry(entry.clone());
+            engine.events.emit(SessionEvent::AssistantMessage {
+                ordinal: entry.ordinal,
+                text: text.to_owned(),
+            });
+            return Ok(Some(entry));
+        }
+    }
+    if let Some(ordinal) = draft_ordinal {
+        engine
+            .entry_tree
+            .discard_partial_leaf(ordinal, now())
+            .await
+            .map_err(TurnLoopError::EntryTree)?;
+    }
+    if !reasoning.is_empty() {
+        let reasoning_payload = serde_json::to_string(reasoning)
+            .map_err(|source| TurnLoopError::PayloadEncode { source })?;
+        append_entry(
+            engine,
+            EntryKind::AssistantReasoning,
+            &reasoning_payload,
+            now(),
+        )
+        .await?;
+    }
+    if always_emit_message || text.is_some() {
+        let value = text.unwrap_or_default();
+        let entry = append_entry(
+            engine,
+            EntryKind::AssistantMessage,
+            &text_payload(value).map_err(TurnLoopError::EntryTree)?,
+            now(),
+        )
+        .await?;
+        engine.events.emit(SessionEvent::AssistantMessage {
+            ordinal: entry.ordinal,
+            text: value.to_owned(),
+        });
+        return Ok(Some(entry));
+    }
+    Ok(None)
+}
+
+pub(super) async fn record_usage_best_effort(
+    engine: &SessionEngine,
+    usage_store: &crate::session::RequestUsages,
+    kind: RequestKind,
+    model: &str,
+    leaf: Option<EntryOrdinal>,
+    usage: Option<crate::provider::Usage>,
+    duration_ms: u64,
+    now: TimestampMs,
+    emit_completed: bool,
+) {
+    if let Err(error) = usage_store
+        .record(kind, model, leaf, usage, duration_ms, now)
+        .await
+    {
+        let message = error.to_string();
+        engine.debug_log.record(
+            now,
+            DebugEventKind::Error {
+                operation: "usage_record".to_owned(),
+                context: Some(format!("{}:{model}", kind.as_str())),
+                message: message.clone(),
+            },
+        );
+        engine.events.emit(SessionEvent::Diagnostic {
+            source: "usage".to_owned(),
+            message,
+        });
+    }
+    if emit_completed {
+        engine.events.emit(SessionEvent::RequestCompleted {
+            kind,
+            usage,
+            duration_ms,
+        });
+    }
+}
+
+async fn record_turn_usage_best_effort(
+    engine: &SessionEngine,
+    model: &str,
+    leaf: EntryOrdinal,
+    usage: Option<crate::provider::Usage>,
+    duration_ms: u64,
+    now: TimestampMs,
+) {
+    record_usage_best_effort(
+        engine,
+        &engine.usage,
+        RequestKind::Turn,
+        model,
+        Some(leaf),
+        usage,
+        duration_ms,
+        now,
+        true,
+    )
+    .await;
+    if let Some(parent_usage) = &engine.parent_usage {
+        record_usage_best_effort(
+            engine,
+            parent_usage,
+            RequestKind::Child,
+            model,
+            None,
+            usage,
+            duration_ms,
+            now,
+            false,
+        )
+        .await;
+    }
+}
+
 async fn execute_model_step(
     engine: &SessionEngine,
     leaf: EntryOrdinal,
     start: EntryOrdinal,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
-) -> Result<Option<ModelResponse>, TurnLoopError> {
+) -> Result<Option<StepResponse>, TurnLoopError> {
     let plan = engine
         .plan
         .entries()
@@ -202,40 +466,79 @@ async fn execute_model_step(
     let request_start = now();
     let (stream_tx, mut stream_rx) = tokio::sync::mpsc::unbounded_channel();
     let sink = Arc::clone(&engine.events);
+    let checkpoint_tree = engine.entry_tree.clone();
     let relay = tokio::spawn(async move {
-        while let Some(event) = stream_rx.recv().await {
-            match event {
-                ModelStreamEvent::TextDelta(delta) => {
-                    sink.emit(SessionEvent::AssistantTextDelta { delta });
-                }
-                ModelStreamEvent::ThinkingDelta(delta) => {
-                    sink.emit(SessionEvent::AssistantThinkingDelta { delta });
-                }
-                ModelStreamEvent::ToolCallDelta {
-                    index,
-                    call_id,
-                    tool_name,
-                    arguments_delta,
-                } => {
-                    sink.emit(SessionEvent::ToolCallDelta {
+        let mut draft = DraftState::new();
+        let mut ticker = tokio::time::interval(PARTIAL_FLUSH_INTERVAL);
+        ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        ticker.tick().await;
+        loop {
+            tokio::select! {
+                biased;
+                event = stream_rx.recv() => match event {
+                    Some(ModelStreamEvent::TextDelta(delta)) => {
+                        draft.text.push_str(&delta);
+                        sink.emit(SessionEvent::AssistantTextDelta { delta });
+                        if draft.total_len().saturating_sub(draft.last_flushed_len) >= PARTIAL_FLUSH_BYTES
+                            || draft.last_flush.elapsed() >= PARTIAL_FLUSH_INTERVAL
+                        {
+                            draft.flush(&checkpoint_tree, crate::tools::tasks::current_timestamp()).await;
+                        }
+                    }
+                    Some(ModelStreamEvent::ThinkingDelta(delta)) => {
+                        draft.thinking.push_str(&delta);
+                        sink.emit(SessionEvent::AssistantThinkingDelta { delta });
+                        if draft.total_len().saturating_sub(draft.last_flushed_len) >= PARTIAL_FLUSH_BYTES
+                            || draft.last_flush.elapsed() >= PARTIAL_FLUSH_INTERVAL
+                        {
+                            draft.flush(&checkpoint_tree, crate::tools::tasks::current_timestamp()).await;
+                        }
+                    }
+                    Some(ModelStreamEvent::ToolCallDelta {
                         index,
                         call_id,
                         tool_name,
                         arguments_delta,
-                    });
+                    }) => {
+                        sink.emit(SessionEvent::ToolCallDelta {
+                            index,
+                            call_id,
+                            tool_name,
+                            arguments_delta,
+                        });
+                    }
+                    Some(ModelStreamEvent::Usage(_)) => {}
+                    None => break,
+                },
+                _ = ticker.tick() => {
+                    draft.flush(&checkpoint_tree, crate::tools::tasks::current_timestamp()).await;
                 }
-                ModelStreamEvent::Usage(_) => {}
             }
         }
+        draft
     });
-    let response = engine
-        .provider
-        .complete_stream(&request, stream_tx, engine.interrupt_signal.token())
-        .await;
-    let _ = relay.await;
+    let cancel = engine.interrupt_signal.token();
+    let outcome = {
+        let mut complete_future = Box::pin(engine.provider.complete_stream(
+            &request,
+            stream_tx,
+            cancel.clone(),
+        ));
+        tokio::select! {
+            biased;
+            result = &mut complete_future => StreamOutcome::Completed(result),
+            _ = cancel.cancelled() => {
+                match tokio::time::timeout(STREAM_CANCEL_GRACE, &mut complete_future).await {
+                    Ok(result) => StreamOutcome::Completed(result),
+                    Err(_) => StreamOutcome::Cancelled,
+                }
+            }
+        }
+    };
+    let mut draft = relay.await.unwrap_or_else(|_| DraftState::new());
     let duration_ms = now().0.saturating_sub(request_start.0).max(0) as u64;
-    let response = match response {
-        Ok(response) => {
+    let response = match outcome {
+        StreamOutcome::Completed(Ok(response)) => {
             let usage = response.usage;
             engine.debug_log.record(
                 now(),
@@ -260,10 +563,25 @@ async fn execute_model_step(
             );
             response
         }
-        Err(error) if error.kind == ProviderErrorKind::Cancelled => {
+        StreamOutcome::Cancelled => {
+            draft.flush(&engine.entry_tree, now()).await;
+            if draft.ordinal.is_some() {
+                engine.context_cache.invalidate_branch();
+            }
             return Ok(None);
         }
-        Err(error) => {
+        StreamOutcome::Completed(Err(error)) if error.kind == ProviderErrorKind::Cancelled => {
+            draft.flush(&engine.entry_tree, now()).await;
+            if draft.ordinal.is_some() {
+                engine.context_cache.invalidate_branch();
+            }
+            return Ok(None);
+        }
+        StreamOutcome::Completed(Err(error)) => {
+            draft.flush(&engine.entry_tree, now()).await;
+            if draft.ordinal.is_some() {
+                engine.context_cache.invalidate_branch();
+            }
             engine.debug_log.record(
                 now(),
                 DebugEventKind::ProviderRequested {
@@ -293,37 +611,13 @@ async fn execute_model_step(
             return Err(TurnLoopError::Provider(error));
         }
     };
-    engine
-        .usage
-        .record(
-            RequestKind::Turn,
-            &request.model,
-            Some(leaf),
-            response.usage,
-            duration_ms,
-            now(),
-        )
-        .await
-        .map_err(TurnLoopError::Session)?;
-    if let Some(parent_usage) = &engine.parent_usage {
-        parent_usage
-            .record(
-                RequestKind::Child,
-                &request.model,
-                None,
-                response.usage,
-                duration_ms,
-                now(),
-            )
-            .await
-            .map_err(TurnLoopError::Session)?;
-    }
-    engine.events.emit(SessionEvent::RequestCompleted {
-        kind: RequestKind::Turn,
-        usage: response.usage,
+    Ok(Some(StepResponse {
+        response,
+        draft_ordinal: draft.ordinal,
+        request_model: request.model,
+        request_leaf: leaf,
         duration_ms,
-    });
-    Ok(Some(response))
+    }))
 }
 
 async fn execute_tool_batch(

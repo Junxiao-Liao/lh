@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use super::summary::decode_summary;
 use crate::agents::payload_subtask_report;
 use crate::{
-    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text},
+    entry_tree::{EntryKind, EntryOrdinal, MessageEntry, entry_text, payload_partial_assistant},
     provider::estimate_text_tokens,
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
 };
@@ -21,6 +21,9 @@ fn entry_tokens(entry: &MessageEntry) -> u64 {
     match entry.kind {
         EntryKind::UserMessage | EntryKind::AssistantMessage => entry_text(entry)
             .map(|text| estimate_text_tokens(&text))
+            .unwrap_or(0),
+        EntryKind::PartialAssistant => payload_partial_assistant(&entry.payload)
+            .map(|partial| estimate_text_tokens(&partial.text))
             .unwrap_or(0),
         EntryKind::ToolCall => payload_tool_call(&entry.payload)
             .map(|call| {

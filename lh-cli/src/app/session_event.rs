@@ -124,6 +124,16 @@ pub(super) fn apply_session_event(
         SessionEvent::SystemNotice { message } => {
             session_state.transcript.push_local_system(message);
         }
+        SessionEvent::Diagnostic { source, message } => {
+            session_state.transcript.push_local_system(
+                t!(
+                    "app.diagnostic",
+                    source = source.as_str(),
+                    message = message.as_str()
+                )
+                .to_string(),
+            );
+        }
         SessionEvent::ChildStarted { child } | SessionEvent::ChildUpdated { child } => {
             let finished_viewing = child.child_id.as_str() == active_id
                 && child.state != lh_core::TaskState::Running

@@ -58,7 +58,10 @@ pub use dynamic_workflows::{
     discover as discover_dynamic_workflows, ensure_trusted as ensure_dynamic_workflow_trusted,
     read_source as read_dynamic_workflow_source,
 };
-pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
+pub use entry_tree::{
+    EntryKind, EntryOrdinal, EntryTreeError, MessageEntry, PartialAssistantPayload,
+    partial_assistant_payload, payload_partial_assistant,
+};
 pub use extensions::manifest::{
     Manifest as ExtensionManifest, ManifestError as ExtensionManifestError, TrustRecord,
     TrustStore, discovery::SourceKind as ExtensionSourceKind, parse as parse_extension_manifest,

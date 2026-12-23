@@ -55,6 +55,155 @@ impl EntryTree {
         Ok(entry)
     }
 
+    pub async fn update_partial(
+        &self,
+        ordinal: EntryOrdinal,
+        payload: &str,
+        now: TimestampMs,
+    ) -> Result<bool, EntryTreeError> {
+        ensure_payload(payload)?;
+        let path = self.database.path().to_path_buf();
+        let operation = t!(OPERATION_APPEND_ENTRY, kind = "PartialAssistant").to_string();
+        let mut db = self.database.db();
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        let row = MessageEntryRow::filter_by_ordinal(ordinal.0)
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?
+            .into_iter()
+            .next();
+        let Some(row) = row else {
+            tx.commit()
+                .await
+                .map_err(failure::<EntryTreeError>(&path, operation))?;
+            return Ok(false);
+        };
+        if row.kind != EntryKind::PartialAssistant {
+            tx.commit()
+                .await
+                .map_err(failure::<EntryTreeError>(&path, operation))?;
+            return Ok(false);
+        }
+        MessageEntryRow::filter_by_ordinal(ordinal.0)
+            .update()
+            .payload(payload.to_owned())
+            .created_at_ms(now)
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        tx.commit()
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation))?;
+        Ok(true)
+    }
+
+    pub async fn promote_partial(
+        &self,
+        ordinal: EntryOrdinal,
+        kind: EntryKind,
+        payload: &str,
+        now: TimestampMs,
+    ) -> Result<Option<MessageEntry>, EntryTreeError> {
+        ensure_payload(payload)?;
+        let path = self.database.path().to_path_buf();
+        let operation = t!(OPERATION_APPEND_ENTRY, kind = format!("{kind:?}")).to_string();
+        let mut db = self.database.db();
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        let row = MessageEntryRow::filter_by_ordinal(ordinal.0)
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?
+            .into_iter()
+            .next();
+        let Some(row) = row else {
+            tx.commit()
+                .await
+                .map_err(failure::<EntryTreeError>(&path, operation))?;
+            return Ok(None);
+        };
+        if row.kind != EntryKind::PartialAssistant {
+            tx.commit()
+                .await
+                .map_err(failure::<EntryTreeError>(&path, operation))?;
+            return Ok(None);
+        }
+        MessageEntryRow::filter_by_ordinal(ordinal.0)
+            .update()
+            .kind(kind)
+            .payload(payload.to_owned())
+            .created_at_ms(now)
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        tx.commit()
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation))?;
+        Ok(Some(MessageEntry {
+            ordinal: EntryOrdinal(row.ordinal),
+            parent: row.parent_ordinal,
+            kind,
+            payload: payload.to_owned(),
+            created_at: now,
+        }))
+    }
+
+    pub async fn discard_partial_leaf(
+        &self,
+        ordinal: EntryOrdinal,
+        now: TimestampMs,
+    ) -> Result<bool, EntryTreeError> {
+        let path = self.database.path().to_path_buf();
+        let id = self.database.id().clone();
+        let operation = t!(OPERATION_SET_ACTIVE_LEAF, leaf = format!("{ordinal:?}")).to_string();
+        let mut db = self.database.db();
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        let active = leaf::parent_in_tx(&mut tx, &id)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        if active != Some(ordinal) {
+            tx.commit()
+                .await
+                .map_err(failure::<EntryTreeError>(&path, operation))?;
+            return Ok(false);
+        }
+        let row = MessageEntryRow::filter_by_ordinal(ordinal.0)
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?
+            .into_iter()
+            .next();
+        let Some(row) = row else {
+            tx.commit()
+                .await
+                .map_err(failure::<EntryTreeError>(&path, operation))?;
+            return Ok(false);
+        };
+        if row.kind != EntryKind::PartialAssistant {
+            tx.commit()
+                .await
+                .map_err(failure::<EntryTreeError>(&path, operation))?;
+            return Ok(false);
+        }
+        leaf::set_active_leaf_in_tx(&mut tx, &id, row.parent_ordinal, now)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        MessageEntryRow::filter_by_ordinal(ordinal.0)
+            .delete()
+            .exec(&mut tx)
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation.clone()))?;
+        tx.commit()
+            .await
+            .map_err(failure::<EntryTreeError>(&path, operation))?;
+        Ok(true)
+    }
+
     pub async fn entry(
         &self,
         ordinal: EntryOrdinal,

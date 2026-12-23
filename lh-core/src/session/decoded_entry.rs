@@ -1,7 +1,7 @@
 use crate::{
     agents::{SubtaskReport, payload_subtask_report},
     compaction::{CompactionSummaryPayload, decode_summary},
-    entry_tree::{EntryKind, MessageEntry},
+    entry_tree::{EntryKind, MessageEntry, PartialAssistantPayload, payload_partial_assistant},
     provider::{ReasoningBlock, ToolCall},
     tools::ToolResult,
 };
@@ -11,6 +11,7 @@ pub enum EntryPayload {
     UserMessage(String),
     AssistantMessage(String),
     AssistantReasoning(Vec<ReasoningBlock>),
+    PartialAssistant(PartialAssistantPayload),
     ToolCall(ToolCall),
     ToolResult(Box<ToolResult>),
     TurnBoundary,
@@ -32,6 +33,9 @@ pub fn decode_entry(entry: &MessageEntry) -> EntryPayload {
                 .map(EntryPayload::AssistantReasoning)
                 .unwrap_or_else(|_| malformed(entry))
         }
+        EntryKind::PartialAssistant => payload_partial_assistant(&entry.payload)
+            .map(EntryPayload::PartialAssistant)
+            .unwrap_or_else(|_| malformed(entry)),
         EntryKind::ToolCall => serde_json::from_str::<ToolCall>(&entry.payload)
             .map(EntryPayload::ToolCall)
             .unwrap_or_else(|_| malformed(entry)),

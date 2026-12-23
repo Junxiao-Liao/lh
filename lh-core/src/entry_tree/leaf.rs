@@ -40,6 +40,21 @@ pub(super) async fn set_active_leaf(
     Ok(())
 }
 
+pub(super) async fn set_active_leaf_in_tx(
+    tx: &mut toasty::Transaction<'_>,
+    id: &SessionId,
+    leaf: Option<EntryOrdinal>,
+    now: TimestampMs,
+) -> toasty::Result<()> {
+    BranchRow::filter_by_session_id(id.as_str())
+        .update()
+        .active_leaf(leaf)
+        .updated_at_ms(now)
+        .exec(tx)
+        .await?;
+    Ok(())
+}
+
 pub(super) async fn parent_in_tx(
     tx: &mut toasty::Transaction<'_>,
     id: &SessionId,

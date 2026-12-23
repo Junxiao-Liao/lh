@@ -2,7 +2,7 @@ use super::summary::decode_summary;
 use crate::agents::payload_subtask_report;
 use crate::prompts::prompt_text;
 use crate::{
-    entry_tree::{EntryKind, MessageEntry, entry_text},
+    entry_tree::{EntryKind, MessageEntry, entry_text, payload_partial_assistant},
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
 };
 
@@ -32,6 +32,13 @@ pub fn summarize_input(entries: &[MessageEntry]) -> String {
             EntryKind::AssistantMessage => {
                 if let Ok(text) = entry_text(entry) {
                     lines.push(format!("[Assistant]: {text}"));
+                }
+            }
+            EntryKind::PartialAssistant => {
+                if let Ok(partial) = payload_partial_assistant(&entry.payload)
+                    && !partial.text.trim().is_empty()
+                {
+                    lines.push(format!("[Assistant (interrupted)]: {}", partial.text));
                 }
             }
             EntryKind::ToolCall => {

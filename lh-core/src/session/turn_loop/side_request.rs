@@ -164,17 +164,17 @@ pub async fn run(
             },
         );
     }
-    engine
-        .usage
-        .record(
-            RequestKind::Side,
-            &model,
-            None,
-            usage,
-            duration_ms,
-            recorded_at,
-        )
-        .await
-        .map_err(TurnLoopError::Session)?;
+    super::turn_step::record_usage_best_effort(
+        engine,
+        &engine.usage,
+        RequestKind::Side,
+        &model,
+        None,
+        usage,
+        duration_ms,
+        recorded_at,
+        false,
+    )
+    .await;
     outcome
 }
