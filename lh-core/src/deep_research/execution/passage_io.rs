@@ -12,7 +12,7 @@ use crate::deep_research::{
     types::{DeepResearchRunId, PassageId, PassageRecord, RetainedPassage},
 };
 
-pub fn write_passage_file(
+pub(crate) fn write_passage_file(
     workspace_root: &Path,
     run_id: &DeepResearchRunId,
     passage_id: &PassageId,
@@ -32,7 +32,7 @@ pub fn write_passage_file(
     Ok(())
 }
 
-pub fn read_passage_text(
+pub(crate) fn read_passage_text(
     workspace_root: &Path,
     record: &PassageRecord,
 ) -> Result<String, DeepResearchError> {
@@ -40,7 +40,7 @@ pub fn read_passage_text(
     std::fs::read_to_string(&path).map_err(|source| DeepResearchError::Io { path, source })
 }
 
-pub async fn read_retained_passage(
+pub(crate) async fn read_retained_passage(
     workspace_root: &Path,
     run_id: &DeepResearchRunId,
     passage_id: &PassageId,

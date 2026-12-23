@@ -35,12 +35,12 @@ const ENTRIES_DIRECTORY: &str = "entries";
 const INDEX_FILE: &str = "MEMORY.md";
 
 #[derive(Clone)]
-pub struct ProjectMemory {
+pub(crate) struct ProjectMemory {
     memory_root: PathBuf,
 }
 
 impl ProjectMemory {
-    pub fn new(workspace_root: &Path) -> Self {
+    pub(crate) fn new(workspace_root: &Path) -> Self {
         let memory_root = project_memory_directory(workspace_root);
         let _ = copy_directory_if_empty(
             &legacy_project_memory_directory(workspace_root),
@@ -49,7 +49,7 @@ impl ProjectMemory {
         Self { memory_root }
     }
 
-    pub async fn index(&self) -> Result<MemoryIndex, ProjectMemoryError> {
+    pub(crate) async fn index(&self) -> Result<MemoryIndex, ProjectMemoryError> {
         let store = self.clone();
         tokio::task::spawn_blocking(move || {
             let (entries, omitted) = store.scan()?;
@@ -63,12 +63,12 @@ impl ProjectMemory {
         })?
     }
 
-    pub async fn rebuild(&self) -> Result<(), ProjectMemoryError> {
+    pub(crate) async fn rebuild(&self) -> Result<(), ProjectMemoryError> {
         let _guard = locks::lock(&self.memory_root).await;
         self.rebuild_locked()
     }
 
-    pub async fn remember(
+    pub(crate) async fn remember(
         &self,
         draft: EntryDraft,
         now: TimestampMs,
@@ -100,7 +100,7 @@ impl ProjectMemory {
         Ok(entry)
     }
 
-    pub async fn update(
+    pub(crate) async fn update(
         &self,
         path: &str,
         changes: EntryUpdate,
@@ -124,7 +124,7 @@ impl ProjectMemory {
         Ok(entry)
     }
 
-    pub async fn forget(&self, path: &str) -> Result<(), ProjectMemoryError> {
+    pub(crate) async fn forget(&self, path: &str) -> Result<(), ProjectMemoryError> {
         validate_entry_path(path).map_err(|kind| ProjectMemoryError::InvalidPath {
             path: path.to_owned(),
             kind,
@@ -150,7 +150,7 @@ impl ProjectMemory {
         Ok(())
     }
 
-    pub async fn read(&self, path: &str) -> Result<MemoryEntry, ProjectMemoryError> {
+    pub(crate) async fn read(&self, path: &str) -> Result<MemoryEntry, ProjectMemoryError> {
         validate_entry_path(path).map_err(|kind| ProjectMemoryError::InvalidPath {
             path: path.to_owned(),
             kind,
@@ -158,7 +158,7 @@ impl ProjectMemory {
         self.load_entry(path)
     }
 
-    pub async fn search(
+    pub(crate) async fn search(
         &self,
         query: &str,
         limit: usize,
@@ -167,11 +167,11 @@ impl ProjectMemory {
         Ok(search::search(&entries, query, limit))
     }
 
-    pub fn entries_directory(&self) -> PathBuf {
+    pub(crate) fn entries_directory(&self) -> PathBuf {
         self.memory_root.join(ENTRIES_DIRECTORY)
     }
 
-    pub fn entry_path(&self, relative: &str) -> PathBuf {
+    pub(crate) fn entry_path(&self, relative: &str) -> PathBuf {
         self.memory_root.join(relative)
     }
 

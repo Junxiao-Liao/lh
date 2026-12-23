@@ -30,12 +30,11 @@ use super::{
     store::TaskStore, watchdog,
 };
 
-pub fn current_timestamp() -> TimestampMs {
+pub(crate) fn current_timestamp() -> TimestampMs {
     TimestampMs(
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_millis() as i64)
-            .unwrap_or(0),
+            .map_or(0, |duration| duration.as_millis() as i64),
     )
 }
 

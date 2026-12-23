@@ -10,14 +10,14 @@ const MAX_PATHS: usize = 256;
 const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
-pub struct Snapshot {
+pub(crate) struct Snapshot {
     pub text: String,
     pub tag: String,
     pub seen: Option<BTreeSet<u64>>,
 }
 
 #[derive(Clone, Default)]
-pub struct EditSnapshots {
+pub(crate) struct EditSnapshots {
     inner: Arc<Mutex<State>>,
 }
 
@@ -33,23 +33,28 @@ struct Entry {
 }
 
 impl EditSnapshots {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub fn record_read(&self, path: &Path, text: &str, seen: BTreeSet<u64>) -> String {
+    pub(crate) fn record_read(&self, path: &Path, text: &str, seen: BTreeSet<u64>) -> String {
         let value = tag(text);
         self.store(path, text, &value, Some(seen));
         value
     }
 
-    pub fn record_write(&self, path: &Path, text: &str, seen: Option<BTreeSet<u64>>) -> String {
+    pub(crate) fn record_write(
+        &self,
+        path: &Path,
+        text: &str,
+        seen: Option<BTreeSet<u64>>,
+    ) -> String {
         let value = tag(text);
         self.store(path, text, &value, seen);
         value
     }
 
-    pub fn record_seen(&self, path: &Path, expected_tag: &str, lines: &[u64]) {
+    pub(crate) fn record_seen(&self, path: &Path, expected_tag: &str, lines: &[u64]) {
         let Ok(mut state) = self.inner.lock() else {
             return;
         };
@@ -61,7 +66,7 @@ impl EditSnapshots {
         }
     }
 
-    pub fn head(&self, path: &Path) -> Option<Snapshot> {
+    pub(crate) fn head(&self, path: &Path) -> Option<Snapshot> {
         let Ok(mut state) = self.inner.lock() else {
             return None;
         };
@@ -72,7 +77,7 @@ impl EditSnapshots {
         Some(entry.snapshot.clone())
     }
 
-    pub fn invalidate(&self, path: &Path) {
+    pub(crate) fn invalidate(&self, path: &Path) {
         if let Ok(mut state) = self.inner.lock() {
             state.paths.remove(path);
         }

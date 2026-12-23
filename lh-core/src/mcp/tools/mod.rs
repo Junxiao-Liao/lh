@@ -2,10 +2,7 @@ mod call_tool;
 mod run_tool;
 mod search_tool;
 
-use std::{
-    sync::Arc,
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use rust_i18n::t;
 use serde_json::Value as Json;
@@ -42,8 +39,9 @@ pub(super) fn configured_max_sub_calls(configuration: &SharedConfiguration) -> u
         .get()
         .resolved_text(&key)
         .and_then(|text| text.trim().parse::<usize>().ok())
-        .map(|limit| limit.clamp(1, MAX_SUB_CALLS_LIMIT))
-        .unwrap_or(DEFAULT_MAX_SUB_CALLS)
+        .map_or(DEFAULT_MAX_SUB_CALLS, |limit| {
+            limit.clamp(1, MAX_SUB_CALLS_LIMIT)
+        })
 }
 
 pub(super) fn parse_object_with_allowed_keys(
@@ -88,8 +86,7 @@ pub(super) fn parse_object_with_allowed_keys(
     Ok(map)
 }
 
-
-pub fn default_trust_decider() -> Arc<dyn TrustDecider> {
+pub(crate) fn default_trust_decider() -> Arc<dyn TrustDecider> {
     Arc::new(FailClosedTrust)
 }
 
@@ -139,7 +136,12 @@ pub(super) fn rejected(call: &ToolCall, name: &str, message: String) -> ToolResu
     }
 }
 
-pub(super) fn failed(call: &ToolCall, name: &str, message: String, side_effect_possible: bool) -> ToolResult {
+pub(super) fn failed(
+    call: &ToolCall,
+    name: &str,
+    message: String,
+    side_effect_possible: bool,
+) -> ToolResult {
     ToolResult {
         execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),

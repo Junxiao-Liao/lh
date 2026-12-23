@@ -317,9 +317,9 @@ pub(super) fn build_diagnostics_page(snapshot: &ConfigSnapshot) -> Vec<ConfigIte
 
 fn is_declared_extension_key(snapshot: &ConfigSnapshot, full_key: &str) -> bool {
     snapshot.extensions.iter().any(|ext| {
-        ext.config_keys
-            .iter()
-            .any(|decl| lh_core::api::extensions::extension_config_key_name(&ext.name, &decl.name) == full_key)
+        ext.config_keys.iter().any(|decl| {
+            lh_core::api::extensions::extension_config_key_name(&ext.name, &decl.name) == full_key
+        })
     })
 }
 

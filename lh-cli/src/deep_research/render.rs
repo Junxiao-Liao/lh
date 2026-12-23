@@ -41,7 +41,7 @@ fn tr_replace(key: &str, replacements: &[(&str, String)]) -> String {
 }
 
 pub fn draw_deep_research_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &DeepResearchFlow,
     theme: &Theme,
@@ -50,7 +50,7 @@ pub fn draw_deep_research_screen(
 ) -> DeepResearchOverlayRender {
     let width = area.width as usize;
     let hint_pairs = hint_pairs(flow);
-    let hints: Vec<KeyHint> = hint_pairs
+    let hints: Vec<KeyHint<'_>> = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint {
             key,
@@ -64,17 +64,15 @@ pub fn draw_deep_research_screen(
             (tr(strings::STEP_QUESTION), Some(depth.as_str()))
         }
     };
-    let right_chips = selected_depth
-        .map(|depth| {
-            vec![Span::styled(
-                format!(" {depth} "),
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            )]
-        })
-        .unwrap_or_default();
+    let right_chips = selected_depth.map_or_default(|depth| {
+        vec![Span::styled(
+            format!(" {depth} "),
+            Style::default()
+                .fg(theme.pill_active_fg)
+                .bg(theme.pill_active_bg)
+                .add_modifier(Modifier::BOLD),
+        )]
+    });
     let title = tr(strings::DEEP_RESEARCH_TITLE);
     let no_web_tools = tr(strings::NO_WEB_TOOLS);
     let metrics = render_screen_with_metrics_hits(
@@ -136,13 +134,12 @@ pub fn draw_deep_research_screen(
                 selection
                     .selected_index()
                     .and_then(|idx| depths.get(idx))
-                    .map(|depth| {
+                    .map_or_default(|depth| {
                         wrap_line(&strings::depth_label(*depth), body.width.max(1) as usize)
                             .into_iter()
                             .take(2)
                             .collect()
                     })
-                    .unwrap_or_default()
             } else {
                 Vec::new()
             };
@@ -198,7 +195,8 @@ pub fn draw_deep_research_screen(
                     Paragraph::new(rendered_hint),
                     Rect::new(
                         body.x,
-                        body.y.saturating_add(body.height.saturating_sub(hint_height)),
+                        body.y
+                            .saturating_add(body.height.saturating_sub(hint_height)),
                         body.width,
                         hint_height,
                     ),
@@ -245,7 +243,7 @@ struct DepthListSpec<'a> {
 }
 
 fn draw_depths(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     spec: DepthListSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
@@ -382,7 +380,7 @@ fn depth_line(
 }
 
 fn draw_question(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &DeepResearchFlow,
     editor: &crate::composer::Editor,
@@ -445,7 +443,10 @@ fn draw_question(
             .map(|line| Line::from(Span::styled(line, Style::default().fg(theme.text_muted))))
             .collect();
         let height = wrapped.len() as u16;
-        frame.render_widget(Paragraph::new(wrapped), Rect::new(area.x, y, area.width, height));
+        frame.render_widget(
+            Paragraph::new(wrapped),
+            Rect::new(area.x, y, area.width, height),
+        );
     }
     input
 }

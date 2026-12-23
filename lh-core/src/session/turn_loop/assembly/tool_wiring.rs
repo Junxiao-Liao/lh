@@ -38,7 +38,10 @@ pub(in crate::session::turn_loop) struct PrimaryToolsRequest<'a> {
     pub events: &'a Arc<dyn EventSink>,
 }
 
-pub(in crate::session::turn_loop) fn register_primary_tools(tools: &mut ToolRegistry, request: PrimaryToolsRequest<'_>) {
+pub(in crate::session::turn_loop) fn register_primary_tools(
+    tools: &mut ToolRegistry,
+    request: PrimaryToolsRequest<'_>,
+) {
     let PrimaryToolsRequest {
         workspace_root,
         current_dir,
@@ -131,9 +134,8 @@ pub(in crate::session::turn_loop) fn register_workspace_tools(
         )));
     }
     if allowed("edit") {
-        let apply_model = apply_model
-            .map(|fixed| Arc::new(RwLock::new(fixed)))
-            .unwrap_or_else(|| Arc::clone(model));
+        let apply_model =
+            apply_model.map_or_else(|| Arc::clone(model), |fixed| Arc::new(RwLock::new(fixed)));
         tools.register(Arc::new(
             EditTool::new(crate::tools::edit::EditToolSpec {
                 workspace_root,

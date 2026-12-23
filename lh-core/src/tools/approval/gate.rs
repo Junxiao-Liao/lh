@@ -40,7 +40,7 @@ struct CachedSessionGrants {
     records: Vec<GrantRecord>,
 }
 
-pub struct ApprovalGate {
+pub(crate) struct ApprovalGate {
     pub(super) workspace_root: PathBuf,
     pub(super) project_grants: ProjectGrantStore,
     pub(super) session_grants: SessionGrants,
@@ -58,7 +58,7 @@ pub struct ApprovalGate {
 }
 
 impl ApprovalGate {
-    pub fn new(
+    pub(crate) fn new(
         workspace_root: &Path,
         database: &SessionDatabase,
         project_grants: ProjectGrantStore,
@@ -82,17 +82,17 @@ impl ApprovalGate {
         }
     }
 
-    pub fn with_reviewer(mut self, reviewer: Arc<dyn Reviewer>) -> Self {
+    pub(crate) fn with_reviewer(mut self, reviewer: Arc<dyn Reviewer>) -> Self {
         self.reviewer = reviewer;
         self
     }
 
-    pub fn with_answerer(mut self, answerer: Arc<dyn Answerer>) -> Self {
+    pub(crate) fn with_answerer(mut self, answerer: Arc<dyn Answerer>) -> Self {
         self.answerer = answerer;
         self
     }
 
-    pub fn with_configuration(mut self, configuration: SharedConfiguration) -> Self {
+    pub(crate) fn with_configuration(mut self, configuration: SharedConfiguration) -> Self {
         self.configuration = configuration;
         let current = self.mode();
         *self
@@ -102,21 +102,21 @@ impl ApprovalGate {
         self
     }
 
-    pub fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
+    pub(crate) fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
         self.debug_log = debug_log;
         self
     }
 
-    pub fn with_policy(mut self, policy: ToolPolicy) -> Self {
+    pub(crate) fn with_policy(mut self, policy: ToolPolicy) -> Self {
         self.policy = policy;
         self
     }
 
-    pub fn approver(&self) -> Approver<'_> {
+    pub(crate) fn approver(&self) -> Approver<'_> {
         Approver::new(self)
     }
 
-    pub fn drain_notices(&self) -> Vec<String> {
+    pub(crate) fn drain_notices(&self) -> Vec<String> {
         std::mem::take(
             &mut *self
                 .notices
@@ -139,7 +139,7 @@ impl ApprovalGate {
             .resolved_for_variant(cfg!(feature = "sandbox"))
     }
 
-    pub fn set_mode_override(
+    pub(crate) fn set_mode_override(
         &self,
         mode: ApprovalMode,
         source: &str,
@@ -153,7 +153,7 @@ impl ApprovalGate {
         self.observe_mode(source, now)
     }
 
-    pub fn observe_mode(&self, source: &str, now: TimestampMs) -> ApprovalMode {
+    pub(crate) fn observe_mode(&self, source: &str, now: TimestampMs) -> ApprovalMode {
         let current = self.mode();
         let previous = {
             let mut last = self
@@ -177,7 +177,7 @@ impl ApprovalGate {
         current
     }
 
-    pub async fn authorize(
+    pub(crate) async fn authorize(
         &self,
         action: &Action,
         call_entry: EntryOrdinal,

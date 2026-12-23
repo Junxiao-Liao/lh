@@ -1,7 +1,7 @@
-use crate::ui::{i18n::tr, strings::CANCEL};
 use crate::composer::Editor;
+use crate::ui::{i18n::tr, strings::CANCEL};
 
-pub type FormValidator = fn(&FormValues) -> Vec<FormFieldError>;
+pub(super) type FormValidator = fn(&FormValues) -> Vec<FormFieldError>;
 
 #[derive(Clone, Debug)]
 pub enum FormControl {

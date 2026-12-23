@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 
-pub const MAX_COLUMN_BYTES: usize = 512;
+pub(super) const MAX_COLUMN_BYTES: usize = 512;
 const CONTEXT_RADIUS: u64 = 3;
 const CONTEXT_CAP: usize = 40;
 
-pub fn format_body(
+pub(crate) fn format_body(
     path: &str,
     tag: &str,
     lines: &[&str],
@@ -25,7 +25,7 @@ pub fn format_body(
     (text, seen)
 }
 
-pub fn format_context(lines: &[&str], anchors: &[u64]) -> String {
+pub(super) fn format_context(lines: &[&str], anchors: &[u64]) -> String {
     let mut numbers: Vec<u64> = Vec::new();
     for anchor in anchors {
         let start = anchor.saturating_sub(CONTEXT_RADIUS).max(1);

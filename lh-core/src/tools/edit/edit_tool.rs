@@ -20,7 +20,7 @@ use crate::{
     },
 };
 
-pub struct EditTool {
+pub(crate) struct EditTool {
     pub(super) workspace_root: PathBuf,
     pub(super) session_id: String,
     pub(super) configuration: SharedConfiguration,
@@ -34,7 +34,7 @@ pub struct EditTool {
     pub(super) debug_log: Arc<SessionDebugLog>,
 }
 
-pub struct EditToolSpec<'a> {
+pub(crate) struct EditToolSpec<'a> {
     pub workspace_root: &'a Path,
     pub session_id: &'a str,
     pub configuration: SharedConfiguration,
@@ -47,7 +47,7 @@ pub struct EditToolSpec<'a> {
 }
 
 impl EditTool {
-    pub fn new(spec: EditToolSpec<'_>) -> Self {
+    pub(crate) fn new(spec: EditToolSpec<'_>) -> Self {
         Self {
             workspace_root: spec.workspace_root.to_path_buf(),
             session_id: spec.session_id.to_owned(),
@@ -63,12 +63,12 @@ impl EditTool {
         }
     }
 
-    pub fn with_thinking(mut self, thinking: f64) -> Self {
+    pub(crate) fn with_thinking(mut self, thinking: f64) -> Self {
         self.thinking = thinking;
         self
     }
 
-    pub fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
+    pub(crate) fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
         self.debug_log = debug_log;
         self
     }
@@ -154,32 +154,29 @@ fn extract_paths(mode: EditMode, arguments: &str) -> Vec<String> {
         EditMode::Exact | EditMode::SearchReplace | EditMode::Lazy => value
             .get("files")
             .and_then(serde_json::Value::as_array)
-            .map(|files| {
+            .map_or_default(|files| {
                 files
                     .iter()
                     .filter_map(|file| file.get("path").and_then(|path| path.as_str()))
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
         EditMode::Patch => value
             .get("diff")
             .and_then(serde_json::Value::as_str)
             .and_then(|diff| super::patch::parse(diff).ok())
-            .map(|files| files.into_iter().map(|file| file.path).collect())
-            .unwrap_or_default(),
+            .map_or_default(|files| files.into_iter().map(|file| file.path).collect()),
         EditMode::Hashline => value
             .get("input")
             .and_then(serde_json::Value::as_str)
             .and_then(|input| super::hashline::parse(input).ok())
-            .map(|patch| {
+            .map_or_default(|patch| {
                 patch
                     .sections
                     .into_iter()
                     .map(|section| section.path)
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
     }
 }
 

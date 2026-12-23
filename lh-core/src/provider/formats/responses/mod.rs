@@ -13,7 +13,7 @@ use crate::provider::{
 
 use self::{reasoning::replay_reasoning_item, stream::ResponsesStreamDecoder};
 
-pub struct Responses;
+pub(crate) struct Responses;
 
 impl WireFormat for Responses {
     fn name(&self) -> &'static str {
@@ -180,7 +180,6 @@ fn item_json(message: &ModelMessage, capabilities: &ModelCapabilities) -> Vec<Va
         }
     }
 }
-
 
 pub(super) fn function_call(item: &Value) -> Option<ToolCall> {
     Some(ToolCall {

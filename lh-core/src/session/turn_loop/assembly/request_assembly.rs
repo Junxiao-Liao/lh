@@ -158,7 +158,7 @@ pub(in crate::session::turn_loop) async fn chain_root(
         .branch_entries(leaf, None)
         .await
         .map_err(TurnLoopError::EntryTree)?;
-    Ok(entries.first().map(|entry| entry.ordinal).unwrap_or(leaf))
+    Ok(entries.first().map_or(leaf, |entry| entry.ordinal))
 }
 
 async fn cached_memory(engine: &SessionEngine) -> MemoryIndex {
@@ -272,8 +272,7 @@ pub(in crate::session::turn_loop) async fn build_context_report(
         .open_live_context()
         .await
         .map_err(TurnLoopError::LiveContext)?
-        .map(|open| open.start_entry)
-        .unwrap_or(EntryOrdinal(0));
+        .map_or(EntryOrdinal(0), |open| open.start_entry);
     let entries = match leaf {
         Some(leaf) => chain_entries(engine, leaf, start).await?,
         None => Vec::new(),

@@ -2,9 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
-use super::{
-    collect_rust_files, is_ident_continue, relative_path, strip_strings, workspace_root,
-};
+use super::{collect_rust_files, is_ident_continue, relative_path, strip_strings, workspace_root};
 
 fn lh_core_tier(module: &str) -> Option<u8> {
     match module {
@@ -12,8 +10,15 @@ fn lh_core_tier(module: &str) -> Option<u8> {
         | "extension_trust" | "session_plan" | "entry_tree" | "project_memory"
         | "input_admission" => Some(0),
         "provider" | "session_events" | "session_debug_log" => Some(1),
-        "tools" | "sandbox" | "mcp" | "extensions" | "agents" | "compaction"
-        | "request_construction" | "deep_research" | "dynamic_workflows" => Some(2),
+        "tools"
+        | "sandbox"
+        | "mcp"
+        | "extensions"
+        | "agents"
+        | "compaction"
+        | "request_construction"
+        | "deep_research"
+        | "dynamic_workflows" => Some(2),
         "session" => Some(3),
         "bootstrap" => Some(4),
         _ => None,
@@ -160,10 +165,8 @@ fn dfs_cycles(
                 0 => dfs_cycles(target, graph, state, stack, cycles),
                 1 => {
                     if let Some(pos) = stack.iter().position(|item| item == target) {
-                        let mut path: Vec<String> = stack
-                            .get(pos..)
-                            .map(|slice| slice.to_vec())
-                            .unwrap_or_default();
+                        let mut path: Vec<String> =
+                            stack.get(pos..).map_or_default(|slice| slice.to_vec());
                         path.push(target.clone());
                         cycles.insert(path.join(" -> "));
                     }

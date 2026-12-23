@@ -1,6 +1,6 @@
 use std::path::Path;
 
-pub fn rss_kb(pid: u32) -> Option<u64> {
+pub(crate) fn rss_kb(pid: u32) -> Option<u64> {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     status.lines().find_map(|line| {
         let rest = line.strip_prefix("VmRSS:")?;
@@ -8,7 +8,7 @@ pub fn rss_kb(pid: u32) -> Option<u64> {
     })
 }
 
-pub fn children(pid: u32) -> Vec<u32> {
+pub(crate) fn children(pid: u32) -> Vec<u32> {
     let mut result: Vec<u32> = Vec::new();
     if let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) {
         for task in tasks.flatten() {
@@ -23,7 +23,7 @@ pub fn children(pid: u32) -> Vec<u32> {
     result
 }
 
-pub fn descendants(pid: u32) -> Vec<u32> {
+pub(crate) fn descendants(pid: u32) -> Vec<u32> {
     let mut all = Vec::new();
     let mut pending = vec![pid];
     while let Some(current) = pending.pop() {
@@ -35,7 +35,7 @@ pub fn descendants(pid: u32) -> Vec<u32> {
     all
 }
 
-pub fn tree_rss_kb(pid: u32) -> u64 {
+pub(crate) fn tree_rss_kb(pid: u32) -> u64 {
     let mut total = rss_kb(pid).unwrap_or(0);
     for descendant in descendants(pid) {
         total += rss_kb(descendant).unwrap_or(0);
@@ -43,29 +43,27 @@ pub fn tree_rss_kb(pid: u32) -> u64 {
     total
 }
 
-pub fn tree_process_count(pid: u32) -> usize {
+pub(crate) fn tree_process_count(pid: u32) -> usize {
     1 + descendants(pid).len()
 }
 
-pub fn comm(pid: u32) -> Option<String> {
+pub(crate) fn comm(pid: u32) -> Option<String> {
     std::fs::read_to_string(format!("/proc/{pid}/comm"))
         .ok()
         .map(|text| text.trim().to_owned())
 }
 
-pub fn vmm_rss_kb(pid: u32) -> u64 {
+pub(crate) fn vmm_rss_kb(pid: u32) -> u64 {
     descendants(pid)
         .iter()
         .filter(|descendant| {
-            comm(**descendant)
-                .map(|name| name.contains("msb") || name.contains("libkrun"))
-                .unwrap_or(false)
+            comm(**descendant).is_some_and(|name| name.contains("msb") || name.contains("libkrun"))
         })
         .filter_map(|descendant| rss_kb(*descendant))
         .sum()
 }
 
-pub fn spool_bytes(workspace: &Path) -> u64 {
+pub(crate) fn spool_bytes(workspace: &Path) -> u64 {
     let sessions = workspace.join(".agents/sessions");
     let mut total = 0;
     if let Ok(entries) = std::fs::read_dir(&sessions) {
@@ -74,7 +72,7 @@ pub fn spool_bytes(workspace: &Path) -> u64 {
                 && let Ok(files) = std::fs::read_dir(entry.path())
             {
                 for file in files.flatten() {
-                    total += file.metadata().map(|m| m.len()).unwrap_or(0);
+                    total += file.metadata().map_or(0, |m| m.len());
                 }
             }
         }

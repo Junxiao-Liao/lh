@@ -42,18 +42,32 @@ async fn parent_cancel_does_not_kill_background_subagent() {
             json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "spawn bg child" }] }),
         )
         .await;
-    server.wait_for_requests_async(3, Duration::from_secs(8)).await;
-    client.notify("session/cancel", json!({ "sessionId": session_id })).await;
+    server
+        .wait_for_requests_async(3, Duration::from_secs(8))
+        .await;
+    client
+        .notify("session/cancel", json!({ "sessionId": session_id }))
+        .await;
     let cancelled = client
         .wait_response(prompt_id, Duration::from_secs(5), |_, _| json!({}))
         .await;
     assert_eq!(cancelled["result"]["stopReason"], "cancelled");
 
     let session_db = fixture.sessions_dir().join(format!("{session_id}.db"));
-    let states = query_strings(&session_db, "SELECT disposition || '|' || state FROM child_run").await;
+    let states = query_strings(
+        &session_db,
+        "SELECT disposition || '|' || state FROM child_run",
+    )
+    .await;
     assert_eq!(states.len(), 1, "child states: {states:?}");
-    assert!(states[0].starts_with("background|"), "expected background child: {states:?}");
-    assert!(!states[0].ends_with("|interrupted"), "parent cancel killed background subagent: {states:?}");
+    assert!(
+        states[0].starts_with("background|"),
+        "expected background child: {states:?}"
+    );
+    assert!(
+        !states[0].ends_with("|interrupted"),
+        "parent cancel killed background subagent: {states:?}"
+    );
     server.release_holds();
     client.close_session(&session_id).await;
     let _ = client.child.kill().await;

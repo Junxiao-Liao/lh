@@ -158,8 +158,8 @@ pub(super) fn lock_state(inner: &ManagerInner) -> std::sync::MutexGuard<'_, Mana
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-pub(super) fn registry() -> &'static StdMutex<std::collections::HashMap<PathBuf, std::sync::Weak<ManagerInner>>>
-{
+pub(super) fn registry()
+-> &'static StdMutex<std::collections::HashMap<PathBuf, std::sync::Weak<ManagerInner>>> {
     static REGISTRY: std::sync::OnceLock<
         StdMutex<std::collections::HashMap<PathBuf, std::sync::Weak<ManagerInner>>>,
     > = std::sync::OnceLock::new();
@@ -292,4 +292,3 @@ impl LeaseManager {
         }
     }
 }
-

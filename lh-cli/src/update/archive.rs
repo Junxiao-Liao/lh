@@ -16,7 +16,7 @@ use super::{
 
 const MAX_BINARY_BYTES: u64 = 512 * 1024 * 1024;
 
-pub fn extract_binary_to_file(
+pub(super) fn extract_binary_to_file(
     archive_path: &Path,
     format: ArchiveFormat,
     binary_name: &str,
@@ -46,8 +46,7 @@ fn extract_tar_gz_to_file(
             .map_err(|error| UpdateError::Archive(error.to_string()))?;
         let normalized = path
             .to_str()
-            .map(|value| value.trim_start_matches("./"))
-            .unwrap_or("");
+            .map_or("", |value| value.trim_start_matches("./"));
         if normalized == binary_name {
             if !entry.header().entry_type().is_file() {
                 return Err(UpdateError::Archive(

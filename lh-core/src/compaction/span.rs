@@ -8,45 +8,39 @@ use crate::{
     tools::results::{payload_tool_call, payload_tool_result, render_tool_result},
 };
 
-pub struct Cut {
+pub(crate) struct Cut {
     pub summarize_through: EntryOrdinal,
     pub keep_from: EntryOrdinal,
 }
 
-pub fn estimate_entries(entries: &[MessageEntry]) -> u64 {
+pub(crate) fn estimate_entries(entries: &[MessageEntry]) -> u64 {
     entries.iter().map(entry_tokens).sum()
 }
 
 fn entry_tokens(entry: &MessageEntry) -> u64 {
     match entry.kind {
-        EntryKind::UserMessage | EntryKind::AssistantMessage => entry_text(entry)
-            .map(|text| estimate_text_tokens(&text))
-            .unwrap_or(0),
+        EntryKind::UserMessage | EntryKind::AssistantMessage => {
+            entry_text(entry).map_or(0, |text| estimate_text_tokens(&text))
+        }
         EntryKind::PartialAssistant => payload_partial_assistant(&entry.payload)
-            .map(|partial| estimate_text_tokens(&partial.text))
-            .unwrap_or(0),
-        EntryKind::ToolCall => payload_tool_call(&entry.payload)
-            .map(|call| {
-                estimate_text_tokens(&call.tool_name) + estimate_text_tokens(&call.arguments)
-            })
-            .unwrap_or(0),
-        EntryKind::ToolResult => payload_tool_result(&entry.payload)
-            .map(|result| {
-                estimate_text_tokens(&render_tool_result(&result))
-                    + if result.image.is_some() { 1200 } else { 0 }
-            })
-            .unwrap_or(0),
+            .map_or(0, |partial| estimate_text_tokens(&partial.text)),
+        EntryKind::ToolCall => payload_tool_call(&entry.payload).map_or(0, |call| {
+            estimate_text_tokens(&call.tool_name) + estimate_text_tokens(&call.arguments)
+        }),
+        EntryKind::ToolResult => payload_tool_result(&entry.payload).map_or(0, |result| {
+            estimate_text_tokens(&render_tool_result(&result))
+                + if result.image.is_some() { 1200 } else { 0 }
+        }),
         EntryKind::CompactionSummary => decode_summary(&entry.payload)
-            .map(|payload| estimate_text_tokens(&payload.summary))
-            .unwrap_or(0),
-        EntryKind::SubtaskReport => payload_subtask_report(&entry.payload)
-            .map(|report| estimate_text_tokens(&report.task) + estimate_text_tokens(&report.report))
-            .unwrap_or(0),
+            .map_or(0, |payload| estimate_text_tokens(&payload.summary)),
+        EntryKind::SubtaskReport => payload_subtask_report(&entry.payload).map_or(0, |report| {
+            estimate_text_tokens(&report.task) + estimate_text_tokens(&report.report)
+        }),
         EntryKind::TurnBoundary | EntryKind::AssistantReasoning => 0,
     }
 }
 
-pub fn select_cut(entries: &[MessageEntry], tail_budget: u64) -> Option<Cut> {
+pub(crate) fn select_cut(entries: &[MessageEntry], tail_budget: u64) -> Option<Cut> {
     let tokens: Vec<u64> = entries.iter().map(entry_tokens).collect();
     let mut tail = 0u64;
     let mut candidate = entries.len();

@@ -17,7 +17,7 @@ use crate::{
     ui::HitTarget,
 };
 
-pub fn handle_overlay_click(
+pub(crate) fn handle_overlay_click(
     state: &mut AppState,
     target: HitTarget,
     is_double: bool,

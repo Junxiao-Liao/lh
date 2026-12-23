@@ -162,12 +162,7 @@ pub(in crate::deep_research) async fn finish_failed(
         (Ok(budget), Ok(passages)) => (budget.tokens_spent, passages.len()),
         _ => (0, 0),
     };
-    let summary = build_summary(
-        run_record,
-        Some("failed"),
-        tokens_spent,
-        passages_retained,
-    );
+    let summary = build_summary(run_record, Some("failed"), tokens_spent, passages_retained);
     events.emit(SessionEvent::DeepResearchCompleted {
         deep_research: summary,
         notification: t!(

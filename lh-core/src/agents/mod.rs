@@ -1,4 +1,4 @@
-pub mod keys;
+pub(crate) mod keys;
 
 mod backend;
 mod catalog;
@@ -14,23 +14,23 @@ mod strings;
 mod subagent_tool;
 mod subtask_report;
 
-pub use backend::{BUILTIN_BACKEND, resolve_agent};
-pub use catalog::{AgentDefinition, CatalogEntry, builtin, catalog_entries};
+pub(crate) use backend::{BUILTIN_BACKEND, resolve_agent};
+pub(crate) use catalog::{AgentDefinition, builtin};
+pub use catalog::{CatalogEntry, catalog_entries};
 pub use child_spawner::{
     ChildCancelScope, ChildCompletion, ChildInspection, ChildRunResult, ChildSpawnError,
     ChildSpawnOutcome, ChildSpawnRequest, ChildSpawner, ChildToolCallSnapshot,
 };
 pub use error::AgentsError;
-pub use policy::tool_policy;
-pub use prompts::prompt_for;
-pub use spawn_approval::SpawnApprover;
-pub use spawn_resolution::{
-    configured_effort, configured_effort_override, configured_model, resolve_with_default,
-};
-pub use store::{ChildRunRecord, ChildRuns};
-pub use subagent_tool::SubagentTool;
-pub use subtask_report::{
-    SubtaskReport, payload_subtask_report, render_subtask_report, subtask_report_payload,
-};
+pub(crate) use policy::tool_policy;
+pub(crate) use prompts::prompt_for;
+pub(crate) use spawn_approval::SpawnApprover;
+pub use spawn_resolution::{configured_effort, configured_model};
+pub(crate) use spawn_resolution::{configured_effort_override, resolve_with_default};
+pub(crate) use store::ChildRunRecord;
+pub(crate) use store::ChildRuns;
+pub(crate) use subagent_tool::SubagentTool;
+pub(crate) use subtask_report::subtask_report_payload;
+pub use subtask_report::{SubtaskReport, payload_subtask_report, render_subtask_report};
 
 pub(crate) use orm::register;

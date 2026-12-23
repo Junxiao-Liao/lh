@@ -7,7 +7,7 @@ use crate::{
 
 use super::{error::CompactionError, summary::summary_instruction};
 
-pub struct SummaryCall {
+pub(crate) struct SummaryCall {
     pub text: String,
     pub usage: Option<Usage>,
     pub protocol: Option<String>,
@@ -15,7 +15,7 @@ pub struct SummaryCall {
     pub duration_ms: u64,
 }
 
-pub async fn summarize(
+pub(crate) async fn summarize(
     provider: &dyn Provider,
     model: &str,
     thinking: f64,

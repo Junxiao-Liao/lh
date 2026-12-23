@@ -14,14 +14,14 @@ use crate::{
     },
 };
 
-pub const PRELUDE: &str = include_str!("prelude.lua");
-pub const DYNAMIC_WORKFLOW_MEMORY_LIMIT: usize = 8 << 20;
-pub const DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET: u64 = 10_000_000;
-pub const FANOUT_ASK_THRESHOLD: u64 = 10;
-pub const SCHEMA_RETRIES: usize = 5;
+pub(super) const PRELUDE: &str = include_str!("prelude.lua");
+pub(super) const DYNAMIC_WORKFLOW_MEMORY_LIMIT: usize = 8 << 20;
+pub(super) const DYNAMIC_WORKFLOW_INSTRUCTION_BUDGET: u64 = 10_000_000;
+pub(super) const FANOUT_ASK_THRESHOLD: u64 = 10;
+pub(super) const SCHEMA_RETRIES: usize = 5;
 
 #[derive(Default)]
-pub struct RunInner {
+pub(super) struct RunInner {
     pub children: Vec<crate::store::SessionId>,
     pub start_order: i64,
     pub spawned: u64,
@@ -32,7 +32,7 @@ pub struct RunInner {
     pub replay_valid: bool,
 }
 
-pub struct RunState {
+pub(super) struct RunState {
     pub run_id: DynamicWorkflowRunId,
     pub run_name: String,
     pub store: DynamicWorkflowStore,
@@ -48,13 +48,13 @@ pub struct RunState {
 }
 
 impl RunState {
-    pub fn lock(&self) -> MutexGuard<'_, RunInner> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, RunInner> {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub fn summary(&self, state: DynamicWorkflowRunState) -> DynamicWorkflowSummary {
+    pub(super) fn summary(&self, state: DynamicWorkflowRunState) -> DynamicWorkflowSummary {
         DynamicWorkflowSummary {
             run_id: self.run_id.clone(),
             name: self.run_name.clone(),
@@ -64,7 +64,7 @@ impl RunState {
     }
 }
 
-pub fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
+pub(super) fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
     let log_state = Arc::clone(&state);
     let log = lua.create_function(move |_, line: String| {
         log_state
@@ -104,7 +104,7 @@ pub fn bind(lua: &Lua, state: Arc<RunState>) -> Result<(), LuaError> {
     Ok(())
 }
 
-pub fn report_value(
+pub(super) fn report_value(
     lua: &Lua,
     report: &str,
     value: Option<&serde_json::Value>,

@@ -23,7 +23,7 @@ use crate::{
     },
 };
 
-pub struct WriteTool {
+pub(crate) struct WriteTool {
     workspace_root: PathBuf,
     session_id: String,
     full_reads: FullReads,
@@ -33,7 +33,7 @@ pub struct WriteTool {
 }
 
 impl WriteTool {
-    pub fn new(
+    pub(crate) fn new(
         workspace_root: &Path,
         session_id: &str,
         full_reads: FullReads,
@@ -105,10 +105,10 @@ impl WriteTool {
                     );
                 }
             };
-        let display = resolved
-            .strip_prefix(&self.workspace_root)
-            .map(|relative| relative.display().to_string())
-            .unwrap_or_else(|_| resolved.display().to_string());
+        let display = resolved.strip_prefix(&self.workspace_root).map_or_else(
+            |_| resolved.display().to_string(),
+            |relative| relative.display().to_string(),
+        );
         let action = Action::PathWrite(PathWriteAction {
             path: resolved.clone(),
             location: self.file_access.location(),
@@ -146,9 +146,9 @@ impl WriteTool {
         };
         let original_text = match &existing {
             Some(bytes) => match files::sniff(bytes) {
-                files::FileKind::Text => files::normalize(bytes)
-                    .map(|original| original.text)
-                    .unwrap_or_default(),
+                files::FileKind::Text => {
+                    files::normalize(bytes).map_or_default(|original| original.text)
+                }
                 _ => {
                     return file_write_rejected(
                         call,
@@ -205,8 +205,7 @@ impl WriteTool {
         let new_revision = files::revision(arguments.content.as_bytes());
         self.full_reads.record(&resolved, &new_revision);
         let normalized = files::normalize(arguments.content.as_bytes())
-            .map(|file| file.text)
-            .unwrap_or_else(|| arguments.content.clone());
+            .map_or_else(|| arguments.content.clone(), |file| file.text);
         self.snapshots.record_write(&resolved, &normalized, None);
         let diff = files::unified_diff(&display, &original_text, &arguments.content);
         let bounded = bound_head(&diff, &DEFAULT_OUTPUT_LIMITS);
@@ -215,7 +214,8 @@ impl WriteTool {
         if bounded.omission.is_some() {
             let file_stem = format!("write-{}", context.call_entry.0);
             let file_name = format!("{file_stem}.diff");
-            let spool_path = session_output_file(&self.workspace_root, &self.session_id, &file_name);
+            let spool_path =
+                session_output_file(&self.workspace_root, &self.session_id, &file_name);
             let recorded = session_output_recorded_path(&self.session_id, &file_name);
             match OutputFileId::new(&file_stem) {
                 Ok(id) => match crate::tools::results::save_spool(

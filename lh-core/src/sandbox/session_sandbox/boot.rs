@@ -70,7 +70,6 @@ pub(in crate::sandbox) fn is_pid_tagged_sandbox_name(name: &str) -> bool {
     !pid.is_empty() && pid.bytes().all(|byte| byte.is_ascii_digit()) && !tail.is_empty()
 }
 
-
 pub(super) async fn start_guest(
     cache_dir: &std::path::Path,
     session_id: &str,

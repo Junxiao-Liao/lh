@@ -1,7 +1,9 @@
 use rust_i18n::t;
 
 use lh_core::api::extensions::{TrustRecord, TrustStore};
-use lh_core::api::tools::{GrantColumns, GrantId, GrantKind, ProjectGrantStore, SessionGrants, StoredGrantScope};
+use lh_core::api::tools::{
+    GrantColumns, GrantId, GrantKind, ProjectGrantStore, SessionGrants, StoredGrantScope,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GrantTarget {
@@ -83,7 +85,7 @@ pub async fn revoke_grant(
     }
 }
 
-pub fn trust_label(record: &TrustRecord) -> String {
+pub(super) fn trust_label(record: &TrustRecord) -> String {
     let short_len = record.source_hash.len().min(12);
     t!(
         super::strings::GRANT_TRUST,

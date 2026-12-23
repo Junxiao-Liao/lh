@@ -1,7 +1,7 @@
 use serde::Serialize;
 
 #[derive(Clone, Debug, Serialize)]
-pub struct MachineTag {
+pub(crate) struct MachineTag {
     pub hostname: String,
     pub os: String,
     pub kernel: String,
@@ -11,7 +11,7 @@ pub struct MachineTag {
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub struct Sample {
+pub(crate) struct Sample {
     pub scenario: String,
     pub trial: usize,
     pub machine: MachineTag,
@@ -20,15 +20,13 @@ pub struct Sample {
     pub unit: String,
 }
 
-pub fn machine_tag() -> MachineTag {
+pub(crate) fn machine_tag() -> MachineTag {
     MachineTag {
         hostname: read_trim("/proc/sys/kernel/hostname").unwrap_or_else(|| "unknown".to_owned()),
         os: std::env::consts::OS.to_owned(),
         kernel: read_trim("/proc/sys/kernel/osrelease").unwrap_or_else(|| "unknown".to_owned()),
         cpu: cpu_model(),
-        cores: std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1),
+        cores: std::thread::available_parallelism().map_or(1, |n| n.get()),
         memory_kb: memory_total_kb(),
     }
 }

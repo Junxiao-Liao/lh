@@ -3,4 +3,4 @@ mod memory_result;
 mod memory_tool;
 mod strings;
 
-pub use memory_tool::MemoryTool;
+pub(crate) use memory_tool::MemoryTool;

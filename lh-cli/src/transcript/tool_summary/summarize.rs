@@ -12,8 +12,10 @@ pub fn summarize_tool(tool_name: &str, operation: &str) -> String {
         "bash" => object
             .get("command")
             .and_then(serde_json::Value::as_str)
-            .map(|cmd| format!("bash {}", first_line_compact(cmd, 80)))
-            .unwrap_or_else(|| "bash".to_owned()),
+            .map_or_else(
+                || "bash".to_owned(),
+                |cmd| format!("bash {}", first_line_compact(cmd, 80)),
+            ),
         "read" => {
             let path = str_field(object, &["path", "file_path"]).unwrap_or("?");
             let offset = object.get("offset").and_then(serde_json::Value::as_u64);

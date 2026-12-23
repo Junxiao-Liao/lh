@@ -11,7 +11,7 @@ use super::{
 
 const OPERATION_LIMIT: usize = 120;
 
-pub fn render_tool_result(result: &ToolResult) -> String {
+pub(crate) fn render_tool_result(result: &ToolResult) -> String {
     let mut text = header(result);
     if let Some(output) = &result.bounded_output {
         text.push_str("\n\n");

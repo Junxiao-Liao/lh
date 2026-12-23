@@ -24,7 +24,7 @@ use super::{
     types::{InstallError, InstallRecord, InstallScope, ListedExtension},
 };
 
-pub async fn list_extensions(
+pub(crate) async fn list_extensions(
     workspace_root: &Path,
     home: &Path,
     user_store: &InstallStore,
@@ -70,7 +70,7 @@ pub async fn list_extensions(
     })
 }
 
-pub fn locate_extension(
+pub(crate) fn locate_extension(
     workspace_root: &Path,
     home: &Path,
     name: &str,
@@ -206,10 +206,10 @@ fn scan_installed_extensions(
     let mut listed = Vec::new();
     for (scope, is_override, layer_label, root, records) in layers {
         for directory in extension_subdirectories(&root) {
-            let fallback_name = directory
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| directory.display().to_string());
+            let fallback_name = directory.file_name().map_or_else(
+                || directory.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            );
             let manifest_path = directory.join("extension.toml");
             let (name, version, manifest_error, trusted) = match fs::read_to_string(&manifest_path)
             {

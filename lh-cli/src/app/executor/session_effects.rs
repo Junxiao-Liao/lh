@@ -39,7 +39,9 @@ pub(super) async fn execute(effect: Effect, state: &mut AppState, handles: &mut 
             cancel,
         } => side_request(session, question, cancel, handles),
         Effect::OpenChildSession { id } => open_child_session_effect(state, handles, id),
-        Effect::ResumeChild { session, child_id } => resume_child(session, child_id, state, handles),
+        Effect::ResumeChild { session, child_id } => {
+            resume_child(session, child_id, state, handles)
+        }
         _ => {}
     }
 }
@@ -157,10 +159,8 @@ fn rewind(
         let result = match runner {
             Some(runner) => match runner.set_active_leaf(ordinal, now_ms()).await {
                 Ok(()) => {
-                    let (branch, plan) = tokio::join!(
-                        background::load_active_branch(&runner),
-                        runner.plan(),
-                    );
+                    let (branch, plan) =
+                        tokio::join!(background::load_active_branch(&runner), runner.plan(),);
                     Ok(RewoundTranscript {
                         blocks: branch.blocks,
                         rewound_to_start: branch.rewound_to_start,
@@ -179,11 +179,7 @@ fn rewind(
     });
 }
 
-fn write_plan(
-    session: String,
-    entries: Vec<lh_core::api::session::PlanEntry>,
-    handles: &Handles,
-) {
+fn write_plan(session: String, entries: Vec<lh_core::api::session::PlanEntry>, handles: &Handles) {
     let runner = handles
         .bridges
         .get(&session)

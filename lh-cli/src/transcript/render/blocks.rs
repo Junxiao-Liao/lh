@@ -45,8 +45,7 @@ pub(super) fn render_block(
             let compact = crate::skills::compact_invocation(text);
             let display = compact
                 .as_ref()
-                .map(|(compact, _)| compact.as_str())
-                .unwrap_or(text.as_str());
+                .map_or(text.as_str(), |(compact, _)| compact.as_str());
             let badge = compact.as_ref().map(|(_, name)| {
                 rust_i18n::t!(crate::skills::strings::BADGE, name = name).to_string()
             });

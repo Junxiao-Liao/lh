@@ -1,7 +1,4 @@
-use std::{
-    collections::HashMap,
-    io,
-};
+use std::{collections::HashMap, io};
 
 use axum::{
     body::{Body, Bytes},

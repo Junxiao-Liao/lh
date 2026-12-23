@@ -15,9 +15,7 @@ use crate::{
     tools::{Tool, ToolCallContext, ToolResult},
 };
 
-use super::{
-    completed, configured_idle_timeout, failed, parse_object_with_allowed_keys, rejected,
-};
+use super::{completed, configured_idle_timeout, failed, parse_object_with_allowed_keys, rejected};
 
 pub struct McpSearchTool {
     manager: Arc<McpClientManager>,
@@ -115,8 +113,9 @@ impl Tool for McpSearchTool {
         let limit = args
             .get("limit")
             .and_then(Json::as_u64)
-            .map(|n| (n as usize).clamp(1, MAX_SEARCH_LIMIT))
-            .unwrap_or(DEFAULT_SEARCH_LIMIT);
+            .map_or(DEFAULT_SEARCH_LIMIT, |n| {
+                (n as usize).clamp(1, MAX_SEARCH_LIMIT)
+            });
         let refresh = args.get("refresh").and_then(Json::as_bool).unwrap_or(false);
         let mcp_ctx = McpCallContext {
             approver: context.approval,
@@ -143,4 +142,3 @@ impl Tool for McpSearchTool {
         }
     }
 }
-

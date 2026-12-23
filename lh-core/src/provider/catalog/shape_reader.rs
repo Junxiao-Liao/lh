@@ -7,9 +7,9 @@ use super::{
 };
 use crate::provider::ModelEntry;
 
-pub const CORE_READER_NAME: &str = "openai-list";
+pub(crate) const CORE_READER_NAME: &str = "openai-list";
 
-pub struct ShapeReader;
+pub(super) struct ShapeReader;
 
 #[async_trait::async_trait]
 impl CatalogReader for ShapeReader {

@@ -272,13 +272,17 @@ async fn apply_extension_config(
 ) {
     let now = now_ms();
     let mut error_message: Option<String> = None;
-    let has_mutations = apply.write_enabled
-        || !apply.config_changes.is_empty()
-        || !apply.secret_changes.is_empty();
+    let has_mutations =
+        apply.write_enabled || !apply.config_changes.is_empty() || !apply.secret_changes.is_empty();
     for (key, value) in apply.config_changes {
         let full_key = lh_core::api::extensions::extension_config_key_name(&apply.name, &key);
         let result = match value {
-            Some(text) => handles.writer_mut().set(&full_key, &text, apply.scope, now).await,
+            Some(text) => {
+                handles
+                    .writer_mut()
+                    .set(&full_key, &text, apply.scope, now)
+                    .await
+            }
             None => handles.writer_mut().reset(&full_key, apply.scope).await,
         };
         if let Err(error) = result {
@@ -307,7 +311,13 @@ async fn apply_extension_config(
         && let Err(error) = handles
             .runtime
             .extension_state()
-            .set(apply.scope, &apply.name, apply.enabled, apply.source_kind, now)
+            .set(
+                apply.scope,
+                &apply.name,
+                apply.enabled,
+                apply.source_kind,
+                now,
+            )
             .await
     {
         error_message = Some(error.to_string());
@@ -319,12 +329,16 @@ async fn apply_extension_config(
             detail = detail.as_str()
         )
         .to_string();
-        let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(Err(message)));
+        let _ = handles
+            .engine_tx
+            .send(EngineMessage::ConfigWritten(Err(message)));
         return;
     }
     if has_mutations && let Err(error) = reload_after_extension_apply(state, handles).await {
         refresh_config_state(state, handles);
-        let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(Err(error)));
+        let _ = handles
+            .engine_tx
+            .send(EngineMessage::ConfigWritten(Err(error)));
         return;
     }
     let message = match apply.validation_warning {
@@ -342,7 +356,9 @@ async fn apply_extension_config(
         )
         .to_string(),
     };
-    let _ = handles.engine_tx.send(EngineMessage::ConfigWritten(Ok(message)));
+    let _ = handles
+        .engine_tx
+        .send(EngineMessage::ConfigWritten(Ok(message)));
 }
 
 async fn reload_after_extension_apply(

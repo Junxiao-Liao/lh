@@ -1,4 +1,6 @@
-use lh_core::api::session::{ChildDisposition, ChildSummary, TaskDisposition, TaskState, TaskSummary};
+use lh_core::api::session::{
+    ChildDisposition, ChildSummary, TaskDisposition, TaskState, TaskSummary,
+};
 use ratatui::{
     style::{Modifier, Style},
     text::{Line, Span},
@@ -71,10 +73,7 @@ fn render_task_row(spec: TaskRowSpec<'_>, theme: &Theme) -> Line<'static> {
     };
 
     let state_w = spec.state_label.width();
-    let tag_text = spec
-        .prefix_tag
-        .map(|tag| format!("{tag}  "))
-        .unwrap_or_default();
+    let tag_text = spec.prefix_tag.map_or_default(|tag| format!("{tag}  "));
     let fixed_w = marker.width() + glyph.width() + 1 + tag_text.width() + 2 + state_w;
     let label_budget = spec.width.saturating_sub(fixed_w).max(1);
     let fitted_label = truncate_ellipsis(spec.label, label_budget);

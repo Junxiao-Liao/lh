@@ -134,31 +134,28 @@ pub(super) fn spawn_run(
             };
             match wait {
                 RunWait::Finished(output) => output,
-                RunWait::Cancelled => {
-                    match tokio::time::timeout(SHUTDOWN_GRACE, &mut run).await {
-                        Ok(output) => output,
-                        Err(_) => {
-                            if !slots.ended.swap(true, Ordering::AcqRel)
-                                && let Some(runner) = slots.runner.get()
-                            {
-                                let _ =
-                                    tokio::time::timeout(CLEANUP_GRACE, runner.end_session()).await;
-                            }
-                            let database = slots.cached_database();
-                            let resumable = database.is_some() || request.resuming;
-                            child_runner::ChildRunOutput {
-                                state: TaskState::Interrupted,
-                                report: String::new(),
-                                failure_reason: Some(
-                                    t!(crate::session::strings::CHILD_CANCELLED).to_string(),
-                                ),
-                                resumable,
-                                usage: None,
-                                database,
-                            }
+                RunWait::Cancelled => match tokio::time::timeout(SHUTDOWN_GRACE, &mut run).await {
+                    Ok(output) => output,
+                    Err(_) => {
+                        if !slots.ended.swap(true, Ordering::AcqRel)
+                            && let Some(runner) = slots.runner.get()
+                        {
+                            let _ = tokio::time::timeout(CLEANUP_GRACE, runner.end_session()).await;
+                        }
+                        let database = slots.cached_database();
+                        let resumable = database.is_some() || request.resuming;
+                        child_runner::ChildRunOutput {
+                            state: TaskState::Interrupted,
+                            report: String::new(),
+                            failure_reason: Some(
+                                t!(crate::session::strings::CHILD_CANCELLED).to_string(),
+                            ),
+                            resumable,
+                            usage: None,
+                            database,
                         }
                     }
-                }
+                },
             }
         };
         completion::finish(&inner, &request, &child_id, output, now, generation).await

@@ -5,7 +5,7 @@ use super::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GuardFailure {
+pub(crate) enum GuardFailure {
     NoSnapshot {
         path: String,
     },
@@ -25,7 +25,7 @@ pub enum GuardFailure {
     },
 }
 
-pub fn check(
+pub(crate) fn check(
     path: &str,
     snapshot: Option<&Snapshot>,
     section: &Section,

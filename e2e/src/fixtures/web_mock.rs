@@ -57,8 +57,7 @@ async fn web_mock_handler(
 ) -> Response {
     let target = uri
         .path_and_query()
-        .map(|value| value.as_str().to_owned())
-        .unwrap_or_else(|| uri.path().to_owned());
+        .map_or_else(|| uri.path().to_owned(), |value| value.as_str().to_owned());
     state
         .paths
         .lock()

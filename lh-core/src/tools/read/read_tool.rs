@@ -30,7 +30,7 @@ use crate::{
     },
 };
 
-pub struct ReadTool {
+pub(crate) struct ReadTool {
     workspace_root: PathBuf,
     session_id: String,
     configuration: SharedConfiguration,
@@ -40,7 +40,7 @@ pub struct ReadTool {
 }
 
 impl ReadTool {
-    pub fn new(
+    pub(crate) fn new(
         workspace_root: &Path,
         session_id: &str,
         configuration: SharedConfiguration,
@@ -163,10 +163,10 @@ impl ReadTool {
 
 impl ReadTool {
     fn display(&self, resolved: &Path) -> String {
-        resolved
-            .strip_prefix(&self.workspace_root)
-            .map(|relative| relative.display().to_string())
-            .unwrap_or_else(|_| resolved.display().to_string())
+        resolved.strip_prefix(&self.workspace_root).map_or_else(
+            |_| resolved.display().to_string(),
+            |relative| relative.display().to_string(),
+        )
     }
 
     async fn load(&self, call: &ToolCall, resolved: &Path) -> Result<Vec<u8>, Box<ToolResult>> {

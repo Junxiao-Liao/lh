@@ -48,7 +48,11 @@ fn init_git_extension(dir: &Path, name: &str, version: &str) -> String {
 fn ext_new_scaffolds_user_and_project_extensions() {
     let fixture = TestFixture::new("new");
     let user = fixture.run_lh(&["ext", "new", "my_tool"]);
-    assert!(user.status.success(), "stderr: {}", String::from_utf8_lossy(&user.stderr));
+    assert!(
+        user.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&user.stderr)
+    );
     let user_manifest = fixture
         .roots()
         .global_extensions_dir()
@@ -66,7 +70,11 @@ fn ext_new_scaffolds_user_and_project_extensions() {
     );
 
     let project = fixture.run_lh(&["ext", "new", "project_tool", "--local"]);
-    assert!(project.status.success(), "stderr: {}", String::from_utf8_lossy(&project.stderr));
+    assert!(
+        project.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&project.stderr)
+    );
     assert!(
         fixture
             .project_paths()
@@ -96,18 +104,34 @@ fn ext_verify_and_inspect_report_extension_details() {
     );
 
     let verify_path = fixture.run_lh(&["ext", "verify", "./verify-ext"]);
-    assert!(verify_path.status.success(), "stderr: {}", String::from_utf8_lossy(&verify_path.stderr));
+    assert!(
+        verify_path.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&verify_path.stderr)
+    );
     let verified = String::from_utf8_lossy(&verify_path.stdout);
     assert!(verified.contains("verified verify-ext 0.2.0"));
 
     let install = fixture.run_lh(&["install", "./verify-ext"]);
-    assert!(install.status.success(), "stderr: {}", String::from_utf8_lossy(&install.stderr));
+    assert!(
+        install.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
 
     let verify_name = fixture.run_lh(&["ext", "verify", "verify-ext"]);
-    assert!(verify_name.status.success(), "stderr: {}", String::from_utf8_lossy(&verify_name.stderr));
+    assert!(
+        verify_name.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&verify_name.stderr)
+    );
 
     let inspect = fixture.run_lh(&["ext", "inspect", "verify-ext"]);
-    assert!(inspect.status.success(), "stderr: {}", String::from_utf8_lossy(&inspect.stderr));
+    assert!(
+        inspect.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&inspect.stderr)
+    );
     let inspected = String::from_utf8_lossy(&inspect.stdout);
     assert!(inspected.contains("verify-ext 0.2.0"));
     assert!(inspected.contains("scope: user"));
@@ -137,7 +161,11 @@ fn install_list_remove_local_and_project_work_without_sessions() {
     );
 
     let install = fixture.run_lh(&["install", "./sample-ext"]);
-    assert!(install.status.success(), "stderr: {}", String::from_utf8_lossy(&install.stderr));
+    assert!(
+        install.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
     assert!(
         fixture
             .roots()
@@ -156,7 +184,11 @@ fn install_list_remove_local_and_project_work_without_sessions() {
     assert!(listed.contains("source:"));
 
     let install_local = fixture.run_lh(&["install", "./sample-ext", "-l"]);
-    assert!(install_local.status.success(), "stderr: {}", String::from_utf8_lossy(&install_local.stderr));
+    assert!(
+        install_local.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&install_local.stderr)
+    );
     assert!(
         fixture
             .project_paths()
@@ -174,7 +206,12 @@ fn install_list_remove_local_and_project_work_without_sessions() {
     assert!(listed_both.contains("[shadowed by project]"));
 
     assert!(fixture.run_lh(&["remove", "sample-ext"]).status.success());
-    assert!(fixture.run_lh(&["remove", "sample-ext", "--local"]).status.success());
+    assert!(
+        fixture
+            .run_lh(&["remove", "sample-ext", "--local"])
+            .status
+            .success()
+    );
 
     let empty = fixture.run_lh(&["list"]);
     assert!(empty.status.success());
@@ -195,12 +232,20 @@ fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
     let spec = format!("{prefix}{repo_url}");
 
     let install = fixture.run_lh(&["install", &spec]);
-    assert!(install.status.success(), "stderr: {}", String::from_utf8_lossy(&install.stderr));
+    assert!(
+        install.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&install.stderr)
+    );
     let stdout = String::from_utf8_lossy(&install.stdout);
     assert!(stdout.contains("git-tool") && stdout.contains(&sha[..12]));
 
     let copy = fixture.run_lh(&["ext", "copy", "git-tool"]);
-    assert!(copy.status.success(), "stderr: {}", String::from_utf8_lossy(&copy.stderr));
+    assert!(
+        copy.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&copy.stderr)
+    );
     let override_lua = fixture
         .roots()
         .global_extensions_overrides_dir()
@@ -219,12 +264,20 @@ fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
         "register_tool(\"git-tool\", \"v15\", {}, function() return \"v15\" end)\n",
     );
     for args in [&["add", "."][..], &["commit", "-m", "v1.5.0"][..]] {
-        let out = Command::new("git").current_dir(&repo).args(args).output().unwrap();
+        let out = Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .output()
+            .unwrap();
         assert!(out.status.success());
     }
 
     let sync = fixture.run_lh(&["ext", "sync", "git-tool"]);
-    assert!(sync.status.success(), "stderr: {}", String::from_utf8_lossy(&sync.stderr));
+    assert!(
+        sync.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&sync.stderr)
+    );
     let sync_out = String::from_utf8_lossy(&sync.stdout);
     assert!(sync_out.contains("updated") && sync_out.contains("local override kept"));
 
@@ -235,7 +288,11 @@ fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
     assert!(diff_out.contains("+++ override/main.lua"));
 
     let fork = fixture.run_lh(&["ext", "copy", "git-tool", "--as", "git-tool-fork"]);
-    assert!(fork.status.success(), "stderr: {}", String::from_utf8_lossy(&fork.stderr));
+    assert!(
+        fork.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&fork.stderr)
+    );
     assert!(
         fixture
             .roots()
@@ -244,7 +301,12 @@ fn git_install_copy_sync_diff_revert_and_fork_work_end_to_end() {
             .is_file()
     );
 
-    assert!(fixture.run_lh(&["ext", "revert", "git-tool"]).status.success());
+    assert!(
+        fixture
+            .run_lh(&["ext", "revert", "git-tool"])
+            .status
+            .success()
+    );
     assert!(!override_lua.exists());
     assert!(fixture.run_lh(&["remove", &spec]).status.success());
 }
@@ -257,18 +319,33 @@ fn install_official_extensions_and_non_tty_tui_guard() {
     assert!(String::from_utf8_lossy(&non_tty.stderr).contains("lh exec"));
 
     let install_all = fixture.run_lh(&["install", "official"]);
-    assert!(install_all.status.success(), "stderr: {}", String::from_utf8_lossy(&install_all.stderr));
+    assert!(
+        install_all.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&install_all.stderr)
+    );
     let listed = fixture.run_lh(&["list"]);
     assert!(listed.status.success());
     let listed_out = String::from_utf8_lossy(&listed.stdout);
     let ext_root = fixture.roots().global_extensions_dir();
     for name in OFFICIAL_EXTENSION_NAMES {
-        assert!(listed_out.contains(name), "expected {name} in:\n{listed_out}");
-        assert!(ext_root.join(name).join("extension.toml").is_file(), "missing {name}");
+        assert!(
+            listed_out.contains(name),
+            "expected {name} in:\n{listed_out}"
+        );
+        assert!(
+            ext_root.join(name).join("extension.toml").is_file(),
+            "missing {name}"
+        );
     }
     assert!(fixture.run_lh(&["remove", "web_search"]).status.success());
     assert!(!ext_root.join("web_search/extension.toml").exists());
-    assert!(fixture.run_lh(&["install", "official:web_search"]).status.success());
+    assert!(
+        fixture
+            .run_lh(&["install", "official:web_search"])
+            .status
+            .success()
+    );
     assert!(ext_root.join("web_search/extension.toml").is_file());
 }
 
@@ -298,7 +375,13 @@ fn toml_only_provider_extensions_install_for_user_and_validate_entry_requirement
         String::from_utf8_lossy(&install_project.stderr)
             .contains("project extension toml-only may not declare a provider")
     );
-    assert!(!fixture.project_paths().extensions_directory().join("toml-only").exists());
+    assert!(
+        !fixture
+            .project_paths()
+            .extensions_directory()
+            .join("toml-only")
+            .exists()
+    );
 
     assert!(fixture.run_lh(&["install", "official"]).status.success());
     let ext_root = fixture.roots().global_extensions_dir();
@@ -310,8 +393,14 @@ fn toml_only_provider_extensions_install_for_user_and_validate_entry_requirement
         .into_iter()
         .chain(OPT_IN_OFFICIAL.iter().copied())
     {
-        assert!(ext_root.join(name).join("extension.toml").is_file(), "missing {name} manifest");
-        assert!(ext_root.join(name).join("main.lua").is_file(), "missing {name} main.lua");
+        assert!(
+            ext_root.join(name).join("extension.toml").is_file(),
+            "missing {name} manifest"
+        );
+        assert!(
+            ext_root.join(name).join("main.lua").is_file(),
+            "missing {name} main.lua"
+        );
     }
 
     let invalid_src = fixture.root.join("invalid-tool");

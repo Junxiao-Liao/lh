@@ -9,7 +9,10 @@ async fn concurrent_open_of_same_session_by_second_process_is_rejected_by_owners
     let fixture = TestFixture::new("session-ownership-lock");
     fixture.suppress_official_extensions();
     let server = MockLlmServer::start(
-        vec![MockTurnReply::Text { text: "owner seed".to_owned(), delay_ms: 0 }],
+        vec![MockTurnReply::Text {
+            text: "owner seed".to_owned(),
+            delay_ms: 0,
+        }],
         "ALLOW",
     );
     fixture.install_mock_provider(&server.base_url());
@@ -27,7 +30,11 @@ async fn concurrent_open_of_same_session_by_second_process_is_rejected_by_owners
         .await;
     assert_eq!(seeded["result"]["stopReason"], "end_turn");
 
-    let contender = fixture.run_exec_raw(&["--json", "--session", &session_id, "steal session"], None, &[]);
+    let contender = fixture.run_exec_raw(
+        &["--json", "--session", &session_id, "steal session"],
+        None,
+        &[],
+    );
     assert_ne!(contender.status.code(), Some(0));
     let combined = format!(
         "{}{}",
@@ -44,10 +51,16 @@ async fn concurrent_open_of_same_session_by_second_process_is_rejected_by_owners
     let _ = tokio::time::timeout(Duration::from_secs(5), owner.child.wait()).await;
 
     let server_after = MockLlmServer::start(
-        vec![MockTurnReply::Text { text: "reopened after release".to_owned(), delay_ms: 0 }],
+        vec![MockTurnReply::Text {
+            text: "reopened after release".to_owned(),
+            delay_ms: 0,
+        }],
         "ALLOW",
     );
     fixture.install_mock_provider(&server_after.base_url());
     let after = fixture.run_exec(&["--json", "--session", &session_id, "take over cleanly"]);
-    assert_eq!(serde_json::from_slice::<Value>(&after.stdout).unwrap()["final_text"], "reopened after release");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&after.stdout).unwrap()["final_text"],
+        "reopened after release"
+    );
 }

@@ -198,4 +198,3 @@ pub(super) async fn execute_model_step(
         duration_ms,
     }))
 }
-

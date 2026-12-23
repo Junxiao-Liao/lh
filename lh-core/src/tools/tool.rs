@@ -132,8 +132,7 @@ impl ToolRegistry {
     pub fn execution_location(&self, tool_name: &str) -> ExecutionLocation {
         self.tools
             .get(tool_name)
-            .map(|tool| tool.execution_location())
-            .unwrap_or(ExecutionLocation::Host)
+            .map_or(ExecutionLocation::Host, |tool| tool.execution_location())
     }
 
     pub async fn execute(&self, call: &ToolCall, context: &ToolCallContext<'_>) -> ToolResult {
@@ -167,7 +166,7 @@ fn unknown_tool_result(call: &ToolCall) -> ToolResult {
     }
 }
 
-pub fn lost_tool_result(call: &ToolCall) -> ToolResult {
+pub(crate) fn lost_tool_result(call: &ToolCall) -> ToolResult {
     ToolResult {
         execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),
@@ -190,7 +189,7 @@ pub fn lost_tool_result(call: &ToolCall) -> ToolResult {
     }
 }
 
-pub fn interrupted_tool_result(call: &ToolCall, location: ExecutionLocation) -> ToolResult {
+pub(crate) fn interrupted_tool_result(call: &ToolCall, location: ExecutionLocation) -> ToolResult {
     ToolResult {
         execution_location: location,
         call_id: call.call_id.clone(),

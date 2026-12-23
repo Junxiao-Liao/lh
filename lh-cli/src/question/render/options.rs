@@ -6,7 +6,9 @@ use rust_i18n::t;
 
 use crate::{
     question::{
-        strings::{NEXT_BUTTON, OPTIONS_TITLE, OTHER_FILLED, OTHER_LABEL, PANEL_TITLE, SELECTED_COUNT},
+        strings::{
+            NEXT_BUTTON, OPTIONS_TITLE, OTHER_FILLED, OTHER_LABEL, PANEL_TITLE, SELECTED_COUNT,
+        },
         view::QuestionEntryState,
     },
     theme::Theme,
@@ -74,7 +76,10 @@ pub(super) fn render_question_entry(
                     index,
                     label: &option.label,
                     description: option.description.as_deref(),
-                    checkbox: entry.item.allow_multiple.then(|| entry.is_option_checked(index)),
+                    checkbox: entry
+                        .item
+                        .allow_multiple
+                        .then(|| entry.is_option_checked(index)),
                     focused: options_focused && entry.cursor == index,
                     inner,
                 },

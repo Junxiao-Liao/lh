@@ -12,22 +12,22 @@ use super::{
     },
 };
 
-pub struct FileEdits {
+pub(super) struct FileEdits {
     pub path: String,
     pub edits: Vec<Replacement>,
 }
 
-pub struct FileBlocks {
+pub(super) struct FileBlocks {
     pub path: String,
     pub blocks: String,
 }
 
-pub struct FileSkeleton {
+pub(super) struct FileSkeleton {
     pub path: String,
     pub skeleton: String,
 }
 
-pub enum EditArguments {
+pub(super) enum EditArguments {
     Exact(Vec<FileEdits>),
     SearchReplace(Vec<FileBlocks>),
     Patch(String),
@@ -36,7 +36,7 @@ pub enum EditArguments {
 }
 
 #[derive(Debug)]
-pub enum ArgumentError {
+pub(super) enum ArgumentError {
     NotAnObject,
     FilesArray,
     FileObject,
@@ -53,7 +53,7 @@ pub enum ArgumentError {
 }
 
 impl ArgumentError {
-    pub fn message(&self) -> String {
+    pub(super) fn message(&self) -> String {
         match self {
             Self::NotAnObject => t!(EDIT_ARGUMENTS_OBJECT),
             Self::FilesArray => t!(EDIT_FILES_ARRAY),
@@ -73,7 +73,10 @@ impl ArgumentError {
     }
 }
 
-pub fn parse_arguments(mode: EditMode, arguments: &str) -> Result<EditArguments, ArgumentError> {
+pub(super) fn parse_arguments(
+    mode: EditMode,
+    arguments: &str,
+) -> Result<EditArguments, ArgumentError> {
     let Value::Object(object) = serde_json::from_str(arguments).unwrap_or(Value::Null) else {
         return Err(ArgumentError::NotAnObject);
     };

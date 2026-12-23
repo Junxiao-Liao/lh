@@ -12,7 +12,7 @@ use super::{
     types::{InstallError, InstallScope, VerifyReport},
 };
 
-pub async fn verify_extension_directory(
+pub(crate) async fn verify_extension_directory(
     directory: &Path,
     is_project: bool,
 ) -> Result<VerifyReport, InstallError> {

@@ -1,4 +1,6 @@
-use lh_core::api::models::{Credential, CredentialStore, LoginAttempt, LoginTokens, OpenAiLogin, Secret};
+use lh_core::api::models::{
+    Credential, CredentialStore, LoginAttempt, LoginTokens, OpenAiLogin, Secret,
+};
 use lh_core::api::storage::TimestampMs;
 
 pub async fn store_api_key(

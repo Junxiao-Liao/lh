@@ -160,10 +160,10 @@ pub(super) fn parse_action(text: &str) -> Result<Action, String> {
                 return Err(t!(ARG_SPAWN_WITH_CHILD_ID).to_string());
             }
             let agent = parse_optional_agent(&value)?;
-            let task = parse_optional_task(&value)?
-                .ok_or_else(|| t!(ARG_TASK_REQUIRED).to_string())?;
-            let label = parse_optional_label(&value)
-                .unwrap_or_else(|| task.chars().take(100).collect());
+            let task =
+                parse_optional_task(&value)?.ok_or_else(|| t!(ARG_TASK_REQUIRED).to_string())?;
+            let label =
+                parse_optional_label(&value).unwrap_or_else(|| task.chars().take(100).collect());
             let model = parse_optional_model(&value)?;
             let background = parse_background(&value)?;
             Ok(Action::Spawn {

@@ -237,7 +237,9 @@ fn parse_help_topics(topics: &[String]) -> Result<CliCommand, CliParseError> {
             Some("setup") => HelpTopic::SandboxSetup,
             Some(other) => return Err(CliParseError::UnknownSubcommand(other.to_owned())),
         },
-        "storage" => super::storage_args::parse_storage_help_topic(topics.get(1).map(String::as_str))?,
+        "storage" => {
+            super::storage_args::parse_storage_help_topic(topics.get(1).map(String::as_str))?
+        }
         "ext" => super::ext_args::parse_ext_help_topic(topics.get(1).map(String::as_str))?,
         other => return Err(CliParseError::UnknownSubcommand(other.to_owned())),
     };

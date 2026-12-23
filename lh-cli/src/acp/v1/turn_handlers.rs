@@ -205,9 +205,13 @@ pub(super) async fn handle_prompt(
     };
     let notices_supported = conn_state.lock().await.notices_supported;
     match session.admit_prompt_slot() {
-        PromptSlot::Immediate => {
-            spawn_prompt_v1(session, prompt_text, responder, &connection, notices_supported)
-        }
+        PromptSlot::Immediate => spawn_prompt_v1(
+            session,
+            prompt_text,
+            responder,
+            &connection,
+            notices_supported,
+        ),
         PromptSlot::Held {
             ticket,
             cancel_epoch,

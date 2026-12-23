@@ -26,7 +26,9 @@ pub fn run_sandbox_setup(image: Option<&str>, home: &Path) -> Result<String, Str
 #[cfg(feature = "bundled")]
 async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, String> {
     use lh_core::api::project_state::sandbox_cache_directory;
-    use lh_core::api::sandbox::{SandboxProgress, SandboxProgressStage, kvm_accessible, setup_sandbox};
+    use lh_core::api::sandbox::{
+        SandboxProgress, SandboxProgressStage, kvm_accessible, setup_sandbox,
+    };
     use std::sync::Mutex;
     use tokio_util::sync::CancellationToken;
 
@@ -129,11 +131,7 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Str
             let step = *current_step
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            status.finish_err(
-                step,
-                3,
-                rust_i18n::t!("cli.sandbox_stage_failed").as_ref(),
-            );
+            status.finish_err(step, 3, rust_i18n::t!("cli.sandbox_stage_failed").as_ref());
             return Err(error.to_string());
         }
     };
@@ -155,11 +153,7 @@ async fn run_sandbox_setup_async(image: &str, home: &Path) -> Result<String, Str
             rust_i18n::t!("cli.sandbox_stage_image_ready").as_ref(),
         );
     }
-    status.finish_ok(
-        3,
-        3,
-        rust_i18n::t!("cli.sandbox_stage_ready").as_ref(),
-    );
+    status.finish_ok(3, 3, rust_i18n::t!("cli.sandbox_stage_ready").as_ref());
 
     let runtime_status = if report.runtime_installed_now {
         rust_i18n::t!("cli.sandbox_installed").to_string()

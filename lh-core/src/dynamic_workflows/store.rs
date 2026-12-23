@@ -18,7 +18,7 @@ use crate::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DynamicWorkflowRunRecord {
+pub(crate) struct DynamicWorkflowRunRecord {
     pub run_id: DynamicWorkflowRunId,
     pub name: String,
     pub origin: DynamicWorkflowOrigin,
@@ -33,7 +33,7 @@ pub struct DynamicWorkflowRunRecord {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DynamicWorkflowChildRecord {
+pub(crate) struct DynamicWorkflowChildRecord {
     pub run_id: DynamicWorkflowRunId,
     pub start_order: i64,
     pub prompt_digest: String,
@@ -45,18 +45,18 @@ pub struct DynamicWorkflowChildRecord {
 }
 
 #[derive(Clone)]
-pub struct DynamicWorkflowStore {
+pub(crate) struct DynamicWorkflowStore {
     database: SessionDatabase,
 }
 
 impl DynamicWorkflowStore {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
         }
     }
 
-    pub async fn record_run(
+    pub(crate) async fn record_run(
         &self,
         record: &DynamicWorkflowRunRecord,
     ) -> Result<(), DynamicWorkflowsError> {
@@ -83,7 +83,7 @@ impl DynamicWorkflowStore {
         Ok(())
     }
 
-    pub async fn run(
+    pub(crate) async fn run(
         &self,
         run_id: &DynamicWorkflowRunId,
     ) -> Result<Option<DynamicWorkflowRunRecord>, DynamicWorkflowsError> {
@@ -100,7 +100,7 @@ impl DynamicWorkflowStore {
         row.map(TryInto::try_into).transpose()
     }
 
-    pub async fn set_run_state(
+    pub(crate) async fn set_run_state(
         &self,
         run_id: &DynamicWorkflowRunId,
         state: DynamicWorkflowRunState,
@@ -122,7 +122,7 @@ impl DynamicWorkflowStore {
         Ok(())
     }
 
-    pub async fn record_child(
+    pub(crate) async fn record_child(
         &self,
         record: &DynamicWorkflowChildRecord,
     ) -> Result<(), DynamicWorkflowsError> {
@@ -168,7 +168,7 @@ impl DynamicWorkflowStore {
         Ok(())
     }
 
-    pub async fn set_child_report(
+    pub(crate) async fn set_child_report(
         &self,
         run_id: &DynamicWorkflowRunId,
         start_order: i64,
@@ -187,7 +187,7 @@ impl DynamicWorkflowStore {
         Ok(())
     }
 
-    pub async fn children(
+    pub(crate) async fn children(
         &self,
         run_id: &DynamicWorkflowRunId,
     ) -> Result<Vec<DynamicWorkflowChildRecord>, DynamicWorkflowsError> {
@@ -207,7 +207,7 @@ impl DynamicWorkflowStore {
         Ok(records)
     }
 
-    pub async fn reconcile_interrupted(
+    pub(crate) async fn reconcile_interrupted(
         &self,
         now: TimestampMs,
     ) -> Result<usize, DynamicWorkflowsError> {

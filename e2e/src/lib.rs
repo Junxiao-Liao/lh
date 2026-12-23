@@ -51,8 +51,10 @@ pub fn lh_bin() -> &'static str {
 pub fn workspace_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .map(std::path::Path::to_path_buf)
-        .unwrap_or_else(|| panic!("lh-e2e manifest directory has no workspace parent"))
+        .map_or_else(
+            || panic!("lh-e2e manifest directory has no workspace parent"),
+            std::path::Path::to_path_buf,
+        )
 }
 
 pub fn workspace_version() -> String {
@@ -102,8 +104,7 @@ pub fn shell_remove_file_command(path: &str) -> String {
 pub fn unique_temp_path(prefix: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |duration| duration.as_nanos());
     static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let serial = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     std::env::temp_dir().join(format!("{prefix}-{}-{nanos}-{serial}", std::process::id()))

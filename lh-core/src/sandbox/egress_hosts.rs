@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, VecDeque};
 
-pub fn normalize_host(raw: &str) -> Option<String> {
+pub(super) fn normalize_host(raw: &str) -> Option<String> {
     let host = raw.trim().trim_end_matches('.').to_ascii_lowercase();
     let host = host.rsplit_once(':').map_or(host.as_str(), |(name, port)| {
         if port.chars().all(|c| c.is_ascii_digit()) && !port.is_empty() {
@@ -25,7 +25,7 @@ pub fn normalize_host(raw: &str) -> Option<String> {
     valid.then(|| host.to_owned())
 }
 
-pub fn extract_hosts(command: &str) -> Vec<String> {
+pub(super) fn extract_hosts(command: &str) -> Vec<String> {
     let stripped = strip_heredocs(command);
     let mut hosts = BTreeSet::new();
     for token in stripped.split(|c: char| c.is_whitespace() || "\"'`<>|;(){}[]".contains(c)) {

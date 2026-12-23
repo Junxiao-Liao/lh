@@ -10,15 +10,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::project_state::{
-    atomic_write::write_atomic,
-    path_normalize::canonicalize_deepest_existing_ancestor,
+    atomic_write::write_atomic, path_normalize::canonicalize_deepest_existing_ancestor,
 };
 
-pub(crate) use self::platform::{migrate_legacy_root_if_needed, resolve_home_from_env};
 use self::platform::{
     current_epoch_ms, override_dir, platform_cache_dir, platform_config_dir, platform_data_dir,
     platform_state_dir, sanitize_slug,
 };
+pub(crate) use self::platform::{migrate_legacy_root_if_needed, resolve_home_from_env};
 
 pub(super) const APP_DIR: &str = "lh";
 const GLOBAL_DIR: &str = "global";
@@ -263,8 +262,8 @@ pub fn resolve_user_state_roots(
     home: &Path,
     get_var: impl Fn(&str) -> Option<OsString>,
 ) -> UserStateRoots {
-    let data_dir = override_dir(&get_var, "LH_DATA_DIR")
-        .unwrap_or_else(|| platform_data_dir(home, &get_var));
+    let data_dir =
+        override_dir(&get_var, "LH_DATA_DIR").unwrap_or_else(|| platform_data_dir(home, &get_var));
     let config_dir = override_dir(&get_var, "LH_CONFIG_DIR")
         .unwrap_or_else(|| platform_config_dir(home, &get_var));
     let cache_dir = override_dir(&get_var, "LH_CACHE_DIR")
@@ -355,4 +354,3 @@ pub(crate) fn record_last_gc_ms_at(project_root: &Path, now_ms: i64) {
         let _ = write_atomic(&path, &bytes);
     }
 }
-

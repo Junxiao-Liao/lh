@@ -10,10 +10,10 @@ use lh_core::api::extensions::{
 };
 use rust_i18n::t;
 
-pub use self::{
+pub(crate) use self::{
     config_summary::{ConfigFieldDisplay, SecretFieldDisplay, format_config_summary},
     details::{format_inspected, format_verified},
-    listing::{format_listed, format_listed_with_status},
+    listing::format_listed_with_status,
 };
 use crate::{
     cli_ui,
@@ -25,7 +25,7 @@ use crate::{
 };
 
 #[derive(Clone, Debug)]
-pub struct ExtensionListStatus {
+pub(super) struct ExtensionListStatus {
     pub enabled: bool,
     pub needs_config: bool,
     pub source_tag: &'static str,
@@ -53,7 +53,7 @@ pub fn format_installed(record: &InstallRecord) -> String {
     cli_ui::format_ok(&text, stdout_styled())
 }
 
-pub fn format_created(
+pub(super) fn format_created(
     plan: &lh_core::api::extensions::ScaffoldPlan,
     scope: InstallScope,
 ) -> String {
@@ -161,17 +161,21 @@ pub fn format_reverted(name: &str, scope: InstallScope) -> String {
     cli_ui::format_ok(&text, stdout_styled())
 }
 
-pub fn format_enabled(name: &str, scope: WriteScope) -> String {
+pub(super) fn format_enabled(name: &str, scope: WriteScope) -> String {
     let text = t!(ENABLED, name = name, scope = scope.as_str()).to_string();
     cli_ui::format_ok(&text, stdout_styled())
 }
 
-pub fn format_disabled(name: &str, scope: WriteScope) -> String {
+pub(super) fn format_disabled(name: &str, scope: WriteScope) -> String {
     let text = t!(DISABLED, name = name, scope = scope.as_str()).to_string();
     cli_ui::format_ok(&text, stdout_styled())
 }
 
-pub fn format_config_updated(name: &str, scope: WriteScope, warning: Option<&str>) -> String {
+pub(super) fn format_config_updated(
+    name: &str,
+    scope: WriteScope,
+    warning: Option<&str>,
+) -> String {
     let styled = stdout_styled();
     let base = t!(CONFIG_UPDATED, name = name, scope = scope.as_str()).to_string();
     let mut text = cli_ui::format_ok(&base, styled);

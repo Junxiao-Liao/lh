@@ -8,7 +8,7 @@ use super::{error::SandboxError, mount_plan::GuestIdentity, settings::SandboxSet
 
 const BOOT_TIMEOUT: Duration = Duration::from_secs(60);
 
-pub async fn seed(
+pub(super) async fn seed(
     sandbox: &Sandbox,
     identity: &GuestIdentity,
     settings: &SandboxSettings,
@@ -23,7 +23,7 @@ pub async fn seed(
         biased;
         _ = cancel.cancelled() => return Err(SandboxError::Interrupted),
         result = sandbox.exec_with("id", |exec| exec.args([user]).timeout(BOOT_TIMEOUT)) => {
-            result.map(|output| output.status().success).unwrap_or(false)
+            result.is_ok_and(|output| output.status().success)
         }
     };
     if !exists {

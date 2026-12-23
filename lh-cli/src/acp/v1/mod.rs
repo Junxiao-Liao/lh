@@ -46,7 +46,7 @@ impl V1ConnectionState {
     }
 }
 
-pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
+pub(super) fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
     let conn_state = Arc::new(AsyncMutex::new(V1ConnectionState::default()));
     Agent
         .v1()

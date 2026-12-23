@@ -15,10 +15,13 @@ use crate::deep_research::{
     web_contract::SearchHit,
 };
 
-pub(in crate::deep_research) async fn read_tool_body(workspace_root: &Path, result: &ToolResult) -> String {
+pub(in crate::deep_research) async fn read_tool_body(
+    workspace_root: &Path,
+    result: &ToolResult,
+) -> String {
     if let Some(file_ref) = &result.output_file {
-        let full_path = crate::project_state::project_state_directory(workspace_root)
-            .join(&file_ref.path);
+        let full_path =
+            crate::project_state::project_state_directory(workspace_root).join(&file_ref.path);
         if let Ok(Ok(text)) =
             tokio::task::spawn_blocking(move || std::fs::read_to_string(&full_path)).await
         {

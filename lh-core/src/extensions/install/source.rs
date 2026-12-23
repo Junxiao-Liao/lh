@@ -6,7 +6,7 @@ use super::types::{GitSource, InstallError, InstallSource};
 
 const MAX_NAME_LEN: usize = 128;
 
-pub fn validate_extension_name(name: &str) -> Result<String, InstallError> {
+pub(super) fn validate_extension_name(name: &str) -> Result<String, InstallError> {
     if name.is_empty()
         || name.len() > MAX_NAME_LEN
         || name.starts_with('.')
@@ -20,7 +20,7 @@ pub fn validate_extension_name(name: &str) -> Result<String, InstallError> {
     Ok(name.to_owned())
 }
 
-pub fn parse_install_source(raw: &str) -> Result<InstallSource, InstallError> {
+pub(super) fn parse_install_source(raw: &str) -> Result<InstallSource, InstallError> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.contains('\0') {
         return Err(InstallError::InvalidSource(raw.to_owned()));

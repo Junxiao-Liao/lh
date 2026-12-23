@@ -70,8 +70,7 @@ pub(super) async fn prepare_child(
     let label = options["label"]
         .as_str()
         .filter(|label| !label.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| prompt.chars().take(100).collect());
+        .map_or_else(|| prompt.chars().take(100).collect(), str::to_owned);
     let requested =
         match options.get("model").filter(|value| !value.is_null()) {
             Some(value) => Some(value.as_str().and_then(ModelReference::parse).ok_or_else(

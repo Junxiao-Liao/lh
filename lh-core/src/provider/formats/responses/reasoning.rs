@@ -15,11 +15,10 @@ pub(super) struct StreamedReasoning {
     pub(super) emitted_thinking: bool,
 }
 
-
 pub(super) fn extract_message_texts(item: &Value) -> Vec<String> {
     item.get("content")
         .and_then(Value::as_array)
-        .map(|content| {
+        .map_or_default(|content| {
             content
                 .iter()
                 .filter_map(|part| match part.get("type").and_then(Value::as_str) {
@@ -34,14 +33,13 @@ pub(super) fn extract_message_texts(item: &Value) -> Vec<String> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 pub(super) fn extract_summary_entries(item: &Value) -> (Vec<Value>, Option<String>) {
     let entries: Vec<Value> = item
         .get("summary")
         .and_then(Value::as_array)
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .filter_map(|entry| {
@@ -56,8 +54,7 @@ pub(super) fn extract_summary_entries(item: &Value) -> (Vec<Value>, Option<Strin
                     Some(json!({ "type": kind, "text": text }))
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let joined = entries
         .iter()
         .filter_map(|entry| entry.get("text").and_then(Value::as_str))
@@ -71,7 +68,7 @@ pub(super) fn extract_content_entries(item: &Value) -> (Vec<Value>, Option<Strin
     let entries: Vec<Value> = item
         .get("content")
         .and_then(Value::as_array)
-        .map(|items| {
+        .map_or_default(|items| {
             items
                 .iter()
                 .filter_map(|entry| {
@@ -86,8 +83,7 @@ pub(super) fn extract_content_entries(item: &Value) -> (Vec<Value>, Option<Strin
                     Some(json!({ "type": kind, "text": text }))
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let joined = entries
         .iter()
         .filter_map(|entry| entry.get("text").and_then(Value::as_str))
@@ -224,7 +220,6 @@ pub(super) fn backfill_encrypted_content(existing: &mut ReasoningBlock, item: &V
     }
 }
 
-
 pub(super) fn replay_reasoning_item(block: &ReasoningBlock) -> Option<Value> {
     if block.kind == REASONING_ITEM_KIND {
         let raw = block.data.as_deref()?;
@@ -238,8 +233,7 @@ pub(super) fn replay_reasoning_item(block: &ReasoningBlock) -> Option<Value> {
         .text
         .as_deref()
         .filter(|text| !text.is_empty())
-        .map(|text| vec![json!({ "type": "summary_text", "text": text })])
-        .unwrap_or_default();
+        .map_or_default(|text| vec![json!({ "type": "summary_text", "text": text })]);
     let encrypted = block.data.as_deref().filter(|value| !value.is_empty());
     if encrypted.is_none() && summary.is_empty() {
         return None;
@@ -256,4 +250,3 @@ pub(super) fn replay_reasoning_item(block: &ReasoningBlock) -> Option<Value> {
     }
     Some(item)
 }
-

@@ -13,7 +13,7 @@ pub enum CheckpointFailure {
     UnbalancedPairs,
 }
 
-pub fn validate_checkpoint(
+pub(crate) fn validate_checkpoint(
     summary: &str,
     summary_tokens: u64,
     span_tokens: u64,

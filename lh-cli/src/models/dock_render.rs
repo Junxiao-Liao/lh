@@ -18,10 +18,9 @@ use super::{
 use crate::{
     theme::Theme,
     ui::{
-        HitMap, HitTarget, KeyHint, ScrollbarState, ScrollbarZone, register_action_bar_keys,
-        PinnedDockFrame, render_action_bar_with_hits, render_chip_group_with_hits,
-        render_dock_with_pinned,
-        render_scrollbar, title_row_right_start,
+        HitMap, HitTarget, KeyHint, PinnedDockFrame, ScrollbarState, ScrollbarZone,
+        register_action_bar_keys, render_action_bar_with_hits, render_chip_group_with_hits,
+        render_dock_with_pinned, render_scrollbar, title_row_right_start,
     },
 };
 
@@ -40,7 +39,7 @@ pub fn model_effort_dock_content_height(
 }
 
 pub fn render_model_effort_dock(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     picker: &ModelEffortPicker,
     theme: &Theme,

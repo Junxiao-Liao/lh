@@ -13,7 +13,9 @@ use super::{
     },
     types::{EntryKind, EntryOrdinal, MessageEntry},
 };
-use crate::store::{SessionDatabase, SessionId, TimestampMs, begin_write_tx, ensure_payload, failure};
+use crate::store::{
+    SessionDatabase, SessionId, TimestampMs, begin_write_tx, ensure_payload, failure,
+};
 
 #[derive(Clone, Debug)]
 pub(crate) struct ImportedEntries {
@@ -21,18 +23,18 @@ pub(crate) struct ImportedEntries {
 }
 
 #[derive(Clone)]
-pub struct EntryTree {
+pub(crate) struct EntryTree {
     database: SessionDatabase,
 }
 
 impl EntryTree {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
         }
     }
 
-    pub async fn append(
+    pub(crate) async fn append(
         &self,
         kind: EntryKind,
         payload: &str,
@@ -55,7 +57,7 @@ impl EntryTree {
         Ok(entry)
     }
 
-    pub async fn update_partial(
+    pub(crate) async fn update_partial(
         &self,
         ordinal: EntryOrdinal,
         payload: &str,
@@ -99,7 +101,7 @@ impl EntryTree {
         Ok(true)
     }
 
-    pub async fn promote_partial(
+    pub(crate) async fn promote_partial(
         &self,
         ordinal: EntryOrdinal,
         kind: EntryKind,
@@ -151,7 +153,7 @@ impl EntryTree {
         }))
     }
 
-    pub async fn discard_partial_leaf(
+    pub(crate) async fn discard_partial_leaf(
         &self,
         ordinal: EntryOrdinal,
         now: TimestampMs,
@@ -204,7 +206,7 @@ impl EntryTree {
         Ok(true)
     }
 
-    pub async fn entry(
+    pub(crate) async fn entry(
         &self,
         ordinal: EntryOrdinal,
     ) -> Result<Option<MessageEntry>, EntryTreeError> {
@@ -217,7 +219,7 @@ impl EntryTree {
             ))
     }
 
-    pub async fn all_entries(&self) -> Result<Vec<MessageEntry>, EntryTreeError> {
+    pub(crate) async fn all_entries(&self) -> Result<Vec<MessageEntry>, EntryTreeError> {
         let mut all = Vec::new();
         let mut after = None;
         loop {
@@ -230,7 +232,7 @@ impl EntryTree {
         }
     }
 
-    pub async fn entries_after(
+    pub(crate) async fn entries_after(
         &self,
         after: Option<EntryOrdinal>,
         limit: NonZeroU16,
@@ -244,7 +246,7 @@ impl EntryTree {
             ))
     }
 
-    pub async fn entries_in_range(
+    pub(crate) async fn entries_in_range(
         &self,
         start: Option<EntryOrdinal>,
         end: EntryOrdinal,
@@ -258,7 +260,7 @@ impl EntryTree {
             ))
     }
 
-    pub async fn branch_entries(
+    pub(crate) async fn branch_entries(
         &self,
         leaf: EntryOrdinal,
         stop_at: Option<EntryOrdinal>,
@@ -279,7 +281,7 @@ impl EntryTree {
         Ok(entries)
     }
 
-    pub async fn active_leaf(&self) -> Result<Option<EntryOrdinal>, EntryTreeError> {
+    pub(crate) async fn active_leaf(&self) -> Result<Option<EntryOrdinal>, EntryTreeError> {
         let mut db = self.database.db();
         leaf::active_leaf(&mut db, self.database.id())
             .await
@@ -289,7 +291,7 @@ impl EntryTree {
             ))
     }
 
-    pub async fn set_active_leaf(
+    pub(crate) async fn set_active_leaf(
         &self,
         leaf: Option<EntryOrdinal>,
         now: TimestampMs,
@@ -306,7 +308,7 @@ impl EntryTree {
             ))
     }
 
-    pub async fn entry_count(&self) -> Result<u64, EntryTreeError> {
+    pub(crate) async fn entry_count(&self) -> Result<u64, EntryTreeError> {
         let mut db = self.database.db();
         MessageEntryRow::all()
             .count()
@@ -318,7 +320,7 @@ impl EntryTree {
             ))
     }
 
-    pub async fn first_user_text(&self) -> Result<Option<String>, EntryTreeError> {
+    pub(crate) async fn first_user_text(&self) -> Result<Option<String>, EntryTreeError> {
         let mut after = None;
         loop {
             let entries = self.entries_after(after, page_size()).await?;

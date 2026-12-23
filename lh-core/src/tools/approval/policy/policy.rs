@@ -7,19 +7,19 @@ use crate::tools::approval::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GateOutcome {
+pub(crate) enum GateOutcome {
     Allowlisted,
     NotAllowlisted,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PolicyDecision {
+pub(crate) enum PolicyDecision {
     Allow(AllowBasis),
     AskUser(Verdict),
     Deny(String),
 }
 
-pub fn evaluate(
+pub(crate) fn evaluate(
     gate: GateOutcome,
     grant: Option<&GrantRecord>,
     reviewer: Option<&Verdict>,

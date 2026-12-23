@@ -1,8 +1,4 @@
-use std::{
-    collections::BTreeSet,
-    fs,
-    num::NonZeroU16,
-};
+use std::{collections::BTreeSet, fs, num::NonZeroU16};
 
 use lh_core::api::config::WriteScope;
 
@@ -26,8 +22,9 @@ where
         std::thread::scope(|scope| {
             scope
                 .spawn(|| {
-                    let runtime = tokio::runtime::Runtime::new()
-                        .unwrap_or_else(|error| panic!("failed to create fixture runtime: {error}"));
+                    let runtime = tokio::runtime::Runtime::new().unwrap_or_else(|error| {
+                        panic!("failed to create fixture runtime: {error}")
+                    });
                     runtime.block_on(future)
                 })
                 .join()
@@ -227,8 +224,8 @@ impl TestFixture {
                 .await
                 .map_err(|error| error.to_string())?;
             let metadata = view.metadata().await.map_err(|error| error.to_string())?;
-            let limit = NonZeroU16::new(500)
-                .unwrap_or_else(|| panic!("non-zero snapshot page limit"));
+            let limit =
+                NonZeroU16::new(500).unwrap_or_else(|| panic!("non-zero snapshot page limit"));
             let mut all = Vec::new();
             let mut after = None;
             loop {

@@ -33,7 +33,10 @@ fn sigkill_mid_tool_reconciles_session_and_leaves_no_orphan_bash_children() {
     fixture.configure_model_blocking("mock/m1");
 
     let mut command = fixture.command(&["exec", "--json", "--allow-mutations", "spawn sleep tool"]);
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = ChildGuard::spawn(command).unwrap();
     server.wait_for_requests(1, Duration::from_secs(5));
     let descendants = wait_for_descendants(child.id(), Duration::from_secs(8));
@@ -44,6 +47,10 @@ fn sigkill_mid_tool_reconciles_session_and_leaves_no_orphan_bash_children() {
     assert!(descendant_pids(child.id()).is_empty());
 
     let session_id = fixture.only_session_id();
-    let recovered = fixture.run_exec(&["--json", "--session", &session_id, "recover dangling tool"]);
-    assert_eq!(serde_json::from_slice::<Value>(&recovered.stdout).unwrap()["final_text"], "recovered after orphan kill");
+    let recovered =
+        fixture.run_exec(&["--json", "--session", &session_id, "recover dangling tool"]);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&recovered.stdout).unwrap()["final_text"],
+        "recovered after orphan kill"
+    );
 }

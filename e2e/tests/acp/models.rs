@@ -15,7 +15,11 @@ async fn acp_advertised_models_round_trip_and_current_model_set_is_idempotent() 
     let mut v2 = fixture.spawn_acp().await;
     v2.initialize_v2().await;
     let created = v2
-        .call("session/new", json!({ "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
         .await;
     let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
     let options = config_options_json(&created);
@@ -55,10 +59,14 @@ async fn acp_advertised_models_round_trip_and_current_model_set_is_idempotent() 
     let session_id = v1.new_session(&fixture.root).await;
     for value in &values {
         assert!(
-            v1.call("session/set_model", json!({ "sessionId": session_id, "modelId": value }), |_, _| json!({}))
-                .await
-                .get("error")
-                .is_none()
+            v1.call(
+                "session/set_model",
+                json!({ "sessionId": session_id, "modelId": value }),
+                |_, _| json!({})
+            )
+            .await
+            .get("error")
+            .is_none()
         );
     }
     let _ = v1.child.kill().await;
@@ -93,9 +101,16 @@ async fn acp_model_selection_survives_close_resume_and_load() {
     let mut resumed = fixture.spawn_acp().await;
     resumed.initialize_v2().await;
     let resumed_resp = resumed
-        .call("session/resume", json!({ "sessionId": session_id, "cwd": fixture.root }), |_, _| json!({}))
+        .call(
+            "session/resume",
+            json!({ "sessionId": session_id, "cwd": fixture.root }),
+            |_, _| json!({}),
+        )
         .await;
-    assert_eq!(find_config_option(&config_options_json(&resumed_resp), "model").unwrap()["currentValue"], "mock/m2");
+    assert_eq!(
+        find_config_option(&config_options_json(&resumed_resp), "model").unwrap()["currentValue"],
+        "mock/m2"
+    );
     resumed.close_session(&session_id).await;
     let _ = resumed.child.kill().await;
     let _ = resumed.child.wait().await;
@@ -103,9 +118,16 @@ async fn acp_model_selection_survives_close_resume_and_load() {
     let mut loaded = fixture.spawn_acp().await;
     loaded.initialize_v1().await;
     let loaded_resp = loaded
-        .call("session/load", json!({ "sessionId": session_id, "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .call(
+            "session/load",
+            json!({ "sessionId": session_id, "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
         .await;
-    assert_eq!(find_config_option(&config_options_json(&loaded_resp), "model").unwrap()["currentValue"], "mock/m2");
+    assert_eq!(
+        find_config_option(&config_options_json(&loaded_resp), "model").unwrap()["currentValue"],
+        "mock/m2"
+    );
     let _ = loaded.child.kill().await;
 }
 
@@ -154,15 +176,28 @@ async fn acp_v2_advertises_cached_catalog_models() {
     let mut client = fixture.spawn_acp().await;
     client.initialize_v2().await;
     let created = client
-        .call("session/new", json!({ "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
         .await;
     let options = config_options_json(&created);
     let model = find_config_option(&options, "model").unwrap();
     assert_eq!(model["currentValue"], "mock/cached-deep");
     let values = select_values(model);
     assert!(values.contains(&"mock/m1".to_owned()) && values.contains(&"mock/m2".to_owned()));
-    assert_eq!(values.iter().filter(|v| v.as_str() == "mock/cached-deep").count(), 1);
-    assert_eq!(select_values(find_config_option(&options, "thought_level").unwrap()), vec!["off", "low", "high"]);
+    assert_eq!(
+        values
+            .iter()
+            .filter(|v| v.as_str() == "mock/cached-deep")
+            .count(),
+        1
+    );
+    assert_eq!(
+        select_values(find_config_option(&options, "thought_level").unwrap()),
+        vec!["off", "low", "high"]
+    );
     let _ = client.child.kill().await;
 }
 
@@ -172,8 +207,14 @@ async fn acp_v1_unconfigured_model_config_and_legacy_set_model_reach_provider() 
     fixture.suppress_official_extensions();
     let server = MockLlmServer::start(
         vec![
-            MockTurnReply::Text { text: "first".to_owned(), delay_ms: 0 },
-            MockTurnReply::Text { text: "second".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "first".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "second".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -184,7 +225,11 @@ async fn acp_v1_unconfigured_model_config_and_legacy_set_model_reach_provider() 
     let session_id = client.new_session(&fixture.root).await;
     assert!(
         client
-            .call("session/set_config_option", json!({ "sessionId": session_id, "configId": "model", "value": "mock/m1" }), |_, _| json!({}))
+            .call(
+                "session/set_config_option",
+                json!({ "sessionId": session_id, "configId": "model", "value": "mock/m1" }),
+                |_, _| json!({})
+            )
             .await
             .get("error")
             .is_none()
@@ -195,7 +240,11 @@ async fn acp_v1_unconfigured_model_config_and_legacy_set_model_reach_provider() 
     assert_eq!(first["result"]["stopReason"], "end_turn");
     assert!(
         client
-            .call("session/set_model", json!({ "sessionId": session_id, "modelId": "mock/m2" }), |_, _| json!({}))
+            .call(
+                "session/set_model",
+                json!({ "sessionId": session_id, "modelId": "mock/m2" }),
+                |_, _| json!({})
+            )
             .await
             .get("error")
             .is_none()
@@ -212,8 +261,20 @@ async fn acp_v1_unconfigured_model_config_and_legacy_set_model_reach_provider() 
 async fn acp_v2_cross_provider_model_switch_routes_next_turn() {
     let fixture = TestFixture::new("cross-provider");
     fixture.suppress_official_extensions();
-    let server_a = MockLlmServer::start(vec![MockTurnReply::Text { text: "provider a".to_owned(), delay_ms: 0 }], "ALLOW");
-    let server_b = MockLlmServer::start(vec![MockTurnReply::Text { text: "provider b".to_owned(), delay_ms: 0 }], "ALLOW");
+    let server_a = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "provider a".to_owned(),
+            delay_ms: 0,
+        }],
+        "ALLOW",
+    );
+    let server_b = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "provider b".to_owned(),
+            delay_ms: 0,
+        }],
+        "ALLOW",
+    );
     let models = "[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\nthinking_levels = [\"low\", \"medium\", \"high\"]\n";
     fixture.install_provider("mockprov-a", "mocka", &server_a.base_url(), models, None);
     fixture.install_provider("mockprov-b", "mockb", &server_b.base_url(), models, None);
@@ -222,7 +283,11 @@ async fn acp_v2_cross_provider_model_switch_routes_next_turn() {
     let mut client = fixture.spawn_acp().await;
     client.initialize_v2().await;
     let created = client
-        .call("session/new", json!({ "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
         .await;
     let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
     let options = config_options_json(&created);
@@ -236,15 +301,30 @@ async fn acp_v2_cross_provider_model_switch_routes_next_turn() {
 
     client.call("session/prompt", json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "use provider a" }] }), |_, _| json!({})).await;
     client.wait_v2_turn_end().await;
-    assert_eq!((server_a.recorded_requests().len(), server_b.recorded_requests().len()), (1, 0));
+    assert_eq!(
+        (
+            server_a.recorded_requests().len(),
+            server_b.recorded_requests().len()
+        ),
+        (1, 0)
+    );
 
     let switched = client
         .call("session/set_config_option", json!({ "sessionId": session_id, "configId": "model", "type": "id", "value": "mockb/m1" }), |_, _| json!({}))
         .await;
-    assert_eq!(find_config_option(&config_options_json(&switched), "model").unwrap()["currentValue"], "mockb/m1");
+    assert_eq!(
+        find_config_option(&config_options_json(&switched), "model").unwrap()["currentValue"],
+        "mockb/m1"
+    );
     client.call("session/prompt", json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "use provider b" }] }), |_, _| json!({})).await;
     client.wait_v2_turn_end().await;
-    assert_eq!((server_a.recorded_requests().len(), server_b.recorded_requests().len()), (1, 1));
+    assert_eq!(
+        (
+            server_a.recorded_requests().len(),
+            server_b.recorded_requests().len()
+        ),
+        (1, 1)
+    );
     let _ = client.child.kill().await;
 }
 
@@ -259,24 +339,51 @@ async fn acp_v2_model_switch_dynamically_updates_thought_levels() {
     let mut client = fixture.spawn_acp().await;
     client.initialize_v2().await;
     let created = client
-        .call("session/new", json!({ "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
         .await;
     let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
-    assert_eq!(select_values(find_config_option(&config_options_json(&created), "thought_level").unwrap()), vec!["off", "low", "medium", "high"]);
+    assert_eq!(
+        select_values(find_config_option(&config_options_json(&created), "thought_level").unwrap()),
+        vec!["off", "low", "medium", "high"]
+    );
 
     let non_reasoning = client
         .call("session/set_config_option", json!({ "sessionId": session_id, "configId": "model", "type": "id", "value": "mock/m2" }), |_, _| json!({}))
         .await;
-    let update = client.wait_for_update(|u| u["params"]["update"]["sessionUpdate"] == "config_option_update", |_, _| json!({})).await;
+    let update = client
+        .wait_for_update(
+            |u| u["params"]["update"]["sessionUpdate"] == "config_option_update",
+            |_, _| json!({}),
+        )
+        .await;
     assert!(find_config_option(&update_config_options_json(&update), "thought_level").is_none());
     assert!(find_config_option(&config_options_json(&non_reasoning), "thought_level").is_none());
 
     let reasoning = client
         .call("session/set_config_option", json!({ "sessionId": session_id, "configId": "model", "type": "id", "value": "mock/m1" }), |_, _| json!({}))
         .await;
-    let update = client.wait_for_update(|u| u["params"]["update"]["sessionUpdate"] == "config_option_update", |_, _| json!({})).await;
-    assert_eq!(select_values(find_config_option(&update_config_options_json(&update), "thought_level").unwrap()), vec!["off", "low", "medium", "high"]);
-    assert_eq!(select_values(find_config_option(&config_options_json(&reasoning), "thought_level").unwrap()), vec!["off", "low", "medium", "high"]);
+    let update = client
+        .wait_for_update(
+            |u| u["params"]["update"]["sessionUpdate"] == "config_option_update",
+            |_, _| json!({}),
+        )
+        .await;
+    assert_eq!(
+        select_values(
+            find_config_option(&update_config_options_json(&update), "thought_level").unwrap()
+        ),
+        vec!["off", "low", "medium", "high"]
+    );
+    assert_eq!(
+        select_values(
+            find_config_option(&config_options_json(&reasoning), "thought_level").unwrap()
+        ),
+        vec!["off", "low", "medium", "high"]
+    );
     let _ = client.child.kill().await;
 }
 
@@ -307,15 +414,25 @@ async fn acp_v2_stale_catalog_refresh_pushes_updated_model_options() {
                     && update_config_options_json(u)
                         .iter()
                         .find(|opt| opt["configId"] == "model")
-                        .is_some_and(|model| select_values(model).contains(&"mock/live-reasoner".to_owned()))
+                        .is_some_and(|model| {
+                            select_values(model).contains(&"mock/live-reasoner".to_owned())
+                        })
             },
             |_, _| json!({}),
         )
         .await;
-    assert!(select_values(find_config_option(&update_config_options_json(&update), "model").unwrap()).contains(&"mock/live-reasoner".to_owned()));
+    assert!(
+        select_values(find_config_option(&update_config_options_json(&update), "model").unwrap())
+            .contains(&"mock/live-reasoner".to_owned())
+    );
     let switched = client
         .call("session/set_config_option", json!({ "sessionId": session_id, "configId": "model", "type": "id", "value": "mock/live-reasoner" }), |_, _| json!({}))
         .await;
-    assert_eq!(select_values(find_config_option(&config_options_json(&switched), "thought_level").unwrap()), vec!["off", "low", "medium", "high"]);
+    assert_eq!(
+        select_values(
+            find_config_option(&config_options_json(&switched), "thought_level").unwrap()
+        ),
+        vec!["off", "low", "medium", "high"]
+    );
     let _ = client.child.kill().await;
 }

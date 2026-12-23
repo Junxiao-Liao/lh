@@ -34,8 +34,7 @@ struct GuestState {
     _lock: SandboxInstanceLock,
 }
 
-
-pub struct SessionSandbox {
+pub(crate) struct SessionSandbox {
     workspace_root: PathBuf,
     session_id: String,
     cache_dir: PathBuf,
@@ -50,7 +49,7 @@ pub struct SessionSandbox {
 }
 
 impl SessionSandbox {
-    pub fn new(
+    pub(crate) fn new(
         workspace_root: PathBuf,
         session_id: String,
         cache_dir: PathBuf,
@@ -80,21 +79,21 @@ impl SessionSandbox {
         }
     }
 
-    pub fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
+    pub(crate) fn with_debug_log(mut self, debug_log: Arc<SessionDebugLog>) -> Self {
         self.debug_log = debug_log;
         self
     }
 
-    pub async fn begin_turn(&self) {
+    pub(crate) async fn begin_turn(&self) {
         *self.turn_settings.lock().await =
             Some(SandboxSettings::resolve(&self.configuration.get()));
     }
 
-    pub async fn end_turn(&self) {
+    pub(crate) async fn end_turn(&self) {
         *self.turn_settings.lock().await = None;
     }
 
-    pub fn end_turn_best_effort(&self) {
+    pub(crate) fn end_turn_best_effort(&self) {
         if let Ok(mut guard) = self.turn_settings.try_lock() {
             *guard = None;
         }
@@ -107,11 +106,11 @@ impl SessionSandbox {
         }
     }
 
-    pub fn host_user(&self) -> &str {
+    pub(crate) fn host_user(&self) -> &str {
         &self.identity.user
     }
 
-    pub async fn guest(
+    pub(crate) async fn guest(
         &self,
         cancel: &CancellationToken,
         on_progress: &(dyn Fn(&str) + Send + Sync),
@@ -262,7 +261,7 @@ impl SessionSandbox {
         Ok(sandbox)
     }
 
-    pub async fn grant_once_hosts(&self, hosts: &[String]) {
+    pub(crate) async fn grant_once_hosts(&self, hosts: &[String]) {
         let mut once = self.once_hosts.lock().await;
         for host in hosts {
             if !once.contains(host) {
@@ -271,7 +270,7 @@ impl SessionSandbox {
         }
     }
 
-    pub async fn invalidate(&self) {
+    pub(crate) async fn invalidate(&self) {
         let mut state = self.state.lock().await;
         if let Some(current) = state.take() {
             let _ = current.sandbox.destroy().await;
@@ -289,7 +288,7 @@ impl SessionSandbox {
         }
     }
 
-    pub async fn stop(&self) {
+    pub(crate) async fn stop(&self) {
         let mut state = self.state.lock().await;
         if let Some(current) = state.take() {
             let _ = current.sandbox.destroy().await;
@@ -308,14 +307,14 @@ impl SessionSandbox {
         self.once_hosts.lock().await.clear();
     }
 
-    pub fn cached_range(&self) -> Option<AccessRange> {
+    pub(crate) fn cached_range(&self) -> Option<AccessRange> {
         self.last_range
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
 
-    pub async fn access_range(&self) -> AccessRange {
+    pub(crate) async fn access_range(&self) -> AccessRange {
         let settings = self.settings().await;
         let stored_paths = self.grants.readable_paths().await;
         let stored_egress = self.grants.egress_hosts().await;
@@ -354,4 +353,3 @@ impl Drop for SessionSandbox {
         }
     }
 }
-

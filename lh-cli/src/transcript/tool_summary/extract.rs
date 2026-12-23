@@ -107,10 +107,9 @@ pub(super) fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolAr
             let text = object
                 .get("entries")
                 .and_then(serde_json::Value::as_array)
-                .map(|entries| {
+                .map_or_default(|entries| {
                     rust_i18n::t!(PLAN_ITEMS, count = entries.len().to_string()).to_string()
-                })
-                .unwrap_or_default();
+                });
             ToolArguments {
                 brief_single_line: text.clone(),
                 full_text: text,
@@ -191,7 +190,7 @@ pub(super) fn extract_tool_arguments(tool_name: &str, operation: &str) -> ToolAr
             let mut brief_pairs = Vec::new();
             let mut full_pairs = Vec::new();
             let mut any_multiline = false;
-            for (key, val) in object.iter() {
+            for (key, val) in object {
                 let raw = match val {
                     serde_json::Value::String(text) => text.clone(),
                     other => other.to_string(),

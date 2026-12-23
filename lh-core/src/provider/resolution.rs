@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use super::formats;
 use crate::provider::{ModelReference, ProviderDeclaration, ProviderError};
 
-pub const DECISIONS_FORMAT: &str = "decisions";
+pub(super) const DECISIONS_FORMAT: &str = "decisions";
 
 #[derive(Clone, Default)]
 pub struct ProviderSet {

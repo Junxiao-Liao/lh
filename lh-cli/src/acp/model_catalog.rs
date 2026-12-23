@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use lh_core::api::models::{CatalogFetcher, CatalogStore, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet, infer_thinking, resolve_credential};
+use lh_core::api::models::{
+    CatalogFetcher, CatalogStore, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet,
+    infer_thinking, resolve_credential,
+};
 use lh_core::api::storage::TimestampMs;
 use tokio::task::JoinSet;
 
@@ -11,7 +14,7 @@ use super::domain::ConfigChoice;
 
 const CATALOG_STALE_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
 
-pub async fn credential_present(
+pub(super) async fn credential_present(
     declaration: &ProviderDeclaration,
     credentials: &CredentialStore,
 ) -> bool {
@@ -74,7 +77,7 @@ fn ensure_current_model(
         .insert(model_id.to_owned(), empty_entry(model_id));
 }
 
-pub async fn collect_model_choices(
+pub(super) async fn collect_model_choices(
     current_model: &str,
     providers: &ProviderSet,
     store: &CatalogStore,
@@ -114,7 +117,7 @@ pub async fn collect_model_choices(
     collected
 }
 
-pub async fn thinking_levels_for_model(
+pub(super) async fn thinking_levels_for_model(
     reference: &str,
     providers: &ProviderSet,
     store: &CatalogStore,
@@ -138,7 +141,7 @@ pub async fn thinking_levels_for_model(
     infer_thinking(reference, None).0
 }
 
-pub async fn refresh_empty_provider_catalogs(
+pub(super) async fn refresh_empty_provider_catalogs(
     fetcher: &CatalogFetcher,
     providers: &ProviderSet,
     store: &CatalogStore,
@@ -168,8 +171,7 @@ pub async fn refresh_empty_provider_catalogs(
         set.spawn(async move {
             load_models(&fetcher, &declaration, &credentials, now)
                 .await
-                .map(|entries| !entries.is_empty())
-                .unwrap_or(false)
+                .is_ok_and(|entries| !entries.is_empty())
         });
     }
     let mut changed = false;
@@ -181,7 +183,7 @@ pub async fn refresh_empty_provider_catalogs(
     changed
 }
 
-pub async fn refresh_stale_provider_catalogs(
+pub(super) async fn refresh_stale_provider_catalogs(
     fetcher: &CatalogFetcher,
     providers: &ProviderSet,
     store: &CatalogStore,
@@ -207,7 +209,7 @@ pub async fn refresh_stale_provider_catalogs(
         if !needs_refresh {
             continue;
         }
-        let previous = cached.map(|catalog| catalog.entries).unwrap_or_default();
+        let previous = cached.map_or_default(|catalog| catalog.entries);
         if let Ok(entries) = load_models(fetcher, &declaration, credentials, now).await
             && entries != previous
         {

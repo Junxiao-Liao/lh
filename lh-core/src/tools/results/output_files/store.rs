@@ -10,18 +10,18 @@ use crate::{
 };
 
 #[derive(Clone)]
-pub struct OutputFiles {
+pub(crate) struct OutputFiles {
     database: SessionDatabase,
 }
 
 impl OutputFiles {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
         }
     }
 
-    pub async fn record(&self, output: &OutputFile) -> Result<(), OutputFileError> {
+    pub(crate) async fn record(&self, output: &OutputFile) -> Result<(), OutputFileError> {
         validate_path(&output.path)?;
         let mut db = self.database.db();
         record(&mut db, output)
@@ -36,7 +36,7 @@ impl OutputFiles {
             ))
     }
 
-    pub async fn output_file(
+    pub(crate) async fn output_file(
         &self,
         id: &OutputFileId,
     ) -> Result<Option<OutputFile>, OutputFileError> {
@@ -51,14 +51,18 @@ impl OutputFiles {
         ))
     }
 
-    pub async fn latest(&self) -> Result<Option<OutputFile>, OutputFileError> {
+    pub(crate) async fn latest(&self) -> Result<Option<OutputFile>, OutputFileError> {
         let mut db = self.database.db();
         let rows = OutputFileRow::all()
             .exec(&mut db)
             .await
             .map_err(failure::<OutputFileError>(
                 self.database.path(),
-                t!(super::super::strings::OPERATION_READ_OUTPUT_FILE, id = "latest").to_string(),
+                t!(
+                    super::super::strings::OPERATION_READ_OUTPUT_FILE,
+                    id = "latest"
+                )
+                .to_string(),
             ))?;
         Ok(rows
             .into_iter()
@@ -66,7 +70,7 @@ impl OutputFiles {
             .map(Into::into))
     }
 
-    pub async fn update_byte_count(
+    pub(crate) async fn update_byte_count(
         &self,
         id: &OutputFileId,
         bytes: i64,

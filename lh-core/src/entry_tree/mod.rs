@@ -7,11 +7,9 @@ mod strings;
 mod types;
 
 pub use error::EntryTreeError;
-pub use payload::{
-    PartialAssistantPayload, entry_text, partial_assistant_payload, payload_partial_assistant,
-    text_payload,
-};
-pub use store::EntryTree;
+pub use payload::{PartialAssistantPayload, partial_assistant_payload, payload_partial_assistant};
+pub(crate) use payload::{entry_text, text_payload};
+pub(crate) use store::EntryTree;
 pub use types::{EntryKind, EntryOrdinal, MessageEntry};
 
 pub(crate) use leaf::create_in_tx;

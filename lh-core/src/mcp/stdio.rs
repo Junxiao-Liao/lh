@@ -57,26 +57,32 @@ impl StdioMcpTransport {
             .as_deref()
             .map(Path::new)
             .filter(|path| !path.as_os_str().is_empty())
-            .map(|path| {
-                if path.is_absolute() {
-                    path.to_path_buf()
-                } else {
-                    workspace_root.join(path)
-                }
-            })
-            .unwrap_or_else(|| workspace_root.to_path_buf());
+            .map_or_else(
+                || workspace_root.to_path_buf(),
+                |path| {
+                    if path.is_absolute() {
+                        path.to_path_buf()
+                    } else {
+                        workspace_root.join(path)
+                    }
+                },
+            );
         builder.current_dir(working_dir);
         for (key, value) in &config.env {
             builder.env(key, value);
         }
-        let mut child = spawn_in_process_tree(builder).map_err(|error| McpError::ConnectFailed {
-            name: config.name.clone(),
-            detail: error.to_string(),
-        })?;
-        let stdin = child.stdin().take().ok_or_else(|| McpError::ConnectFailed {
-            name: config.name.clone(),
-            detail: "stdin pipe unavailable".to_owned(),
-        })?;
+        let mut child =
+            spawn_in_process_tree(builder).map_err(|error| McpError::ConnectFailed {
+                name: config.name.clone(),
+                detail: error.to_string(),
+            })?;
+        let stdin = child
+            .stdin()
+            .take()
+            .ok_or_else(|| McpError::ConnectFailed {
+                name: config.name.clone(),
+                detail: "stdin pipe unavailable".to_owned(),
+            })?;
         let stdout = child
             .stdout()
             .take()

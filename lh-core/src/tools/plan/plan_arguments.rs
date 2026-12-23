@@ -9,7 +9,7 @@ use super::super::strings::{
 };
 
 #[derive(Debug)]
-pub enum ArgumentError {
+pub(super) enum ArgumentError {
     NotAnObject,
     MissingEntries,
     EntryNotAnObject,
@@ -20,7 +20,7 @@ pub enum ArgumentError {
 }
 
 impl ArgumentError {
-    pub fn message(&self) -> String {
+    pub(super) fn message(&self) -> String {
         match self {
             Self::NotAnObject => t!(PLAN_ARGUMENTS_OBJECT),
             Self::MissingEntries => t!(PLAN_ENTRIES_ARRAY),
@@ -34,7 +34,7 @@ impl ArgumentError {
     }
 }
 
-pub fn parse_arguments(arguments: &str) -> Result<Vec<PlanEntry>, ArgumentError> {
+pub(super) fn parse_arguments(arguments: &str) -> Result<Vec<PlanEntry>, ArgumentError> {
     let Value::Object(object) = serde_json::from_str(arguments).unwrap_or(Value::Null) else {
         return Err(ArgumentError::NotAnObject);
     };

@@ -86,7 +86,11 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
     };
 
     let check = run(&["update", "--check"]);
-    assert!(check.status.success(), "stderr: {}", String::from_utf8_lossy(&check.stderr));
+    assert!(
+        check.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&check.stderr)
+    );
     let check_out = String::from_utf8_lossy(&check.stdout);
     assert!(check_out.contains("9.9.9") && check_out.contains(variant));
     assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
@@ -101,26 +105,44 @@ fn update_checks_replaces_preserves_state_and_refuses_bad_checksums_and_download
     assert_eq!(fs::read(&target_bin).unwrap(), b"original-lh-binary");
 
     let applied = run(&["update"]);
-    assert!(applied.status.success(), "stderr: {}", String::from_utf8_lossy(&applied.stderr));
+    assert!(
+        applied.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&applied.stderr)
+    );
     let applied_out = String::from_utf8_lossy(&applied.stdout);
     let applied_err = String::from_utf8_lossy(&applied.stderr);
     assert!(applied_out.contains("9.9.9") && applied_out.contains(variant));
     for stage in ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"] {
-        assert!(applied_err.contains(stage), "missing {stage}:\n{applied_err}");
+        assert!(
+            applied_err.contains(stage),
+            "missing {stage}:\n{applied_err}"
+        );
     }
-    assert!(!applied_err.contains('\r'), "non-TTY update emitted CR:\n{applied_err}");
+    assert!(
+        !applied_err.contains('\r'),
+        "non-TTY update emitted CR:\n{applied_err}"
+    );
     assert_eq!(fs::read(&target_bin).unwrap(), new_payload);
     fixture.assert_user_state_preserved(&state_files);
 
     let uninstalled = run(&["uninstall"]);
-    assert!(uninstalled.status.success(), "stderr: {}", String::from_utf8_lossy(&uninstalled.stderr));
+    assert!(
+        uninstalled.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&uninstalled.stderr)
+    );
     assert!(!target_bin.exists());
     fixture.assert_user_state_preserved(&state_files[..2]);
     assert!(!state_files[2].exists());
 
     fs::write(&target_bin, b"reinstalled-lh-binary").unwrap();
     let purged = run(&["uninstall", "--yes", "--remove-data"]);
-    assert!(purged.status.success(), "stderr: {}", String::from_utf8_lossy(&purged.stderr));
+    assert!(
+        purged.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&purged.stderr)
+    );
     assert!(!target_bin.exists());
     assert!(!fixture.roots().data_dir().exists());
 }

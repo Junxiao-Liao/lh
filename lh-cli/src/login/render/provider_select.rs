@@ -38,7 +38,7 @@ pub(super) struct ProviderSelectSpec<'a> {
 }
 
 pub(super) fn draw_provider_select(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     spec: ProviderSelectSpec<'_>,
     hit_map: &mut HitMap,
 ) -> Option<OverlayInputMetrics> {
@@ -71,12 +71,11 @@ pub(super) fn draw_provider_select(
         .message
         .as_ref()
         .filter(|_| area.height.saturating_sub(search_height) >= 7)
-        .map(|message| {
+        .map_or(0, |message| {
             (wrap_line(message, area.width.saturating_sub(4) as usize).len() + 2)
                 .min(5)
                 .min(area.height.saturating_sub(search_height + 3) as usize) as u16
-        })
-        .unwrap_or(0);
+        });
     if notice_height > 0
         && let Some(message) = &flow.message
     {
@@ -94,34 +93,33 @@ pub(super) fn draw_provider_select(
             hit_map,
         );
     }
-    let detail_lines: Vec<String> = if area.height.saturating_sub(search_height + notice_height) >= 6
-    {
-        selection
-            .selected_index()
-            .and_then(|choice_index| {
-                if let Some(choice) = choices.get(choice_index) {
-                    let configured = if choice.configured {
-                        format!("  {}", tr(strings::CONFIGURED))
+    let detail_lines: Vec<String> =
+        if area.height.saturating_sub(search_height + notice_height) >= 6 {
+            selection
+                .selected_index()
+                .and_then(|choice_index| {
+                    if let Some(choice) = choices.get(choice_index) {
+                        let configured = if choice.configured {
+                            format!("  {}", tr(strings::CONFIGURED))
+                        } else {
+                            String::new()
+                        };
+                        Some(format!("{}  {}{configured}", choice.id, choice.method))
+                    } else if !flow.logout && choice_index == choices.len() {
+                        Some(add_custom_provider_row())
                     } else {
-                        String::new()
-                    };
-                    Some(format!("{}  {}{configured}", choice.id, choice.method))
-                } else if !flow.logout && choice_index == choices.len() {
-                    Some(add_custom_provider_row())
-                } else {
-                    None
-                }
-            })
-            .map(|text| {
-                wrap_line(&text, area.width.max(1) as usize)
-                    .into_iter()
-                    .take(2)
-                    .collect()
-            })
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+                        None
+                    }
+                })
+                .map_or_default(|text| {
+                    wrap_line(&text, area.width.max(1) as usize)
+                        .into_iter()
+                        .take(2)
+                        .collect()
+                })
+        } else {
+            Vec::new()
+        };
     let detail_height = detail_lines.len() as u16;
     let list_y = area.y.saturating_add(search_height + notice_height);
     let list_height = area

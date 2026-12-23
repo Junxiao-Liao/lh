@@ -1,12 +1,12 @@
 use crate::tools::RawExit;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KillReason {
+pub(super) enum KillReason {
     Timeout { seconds: u64 },
     Interrupt,
 }
 
-pub fn outcome(
+pub(super) fn outcome(
     exit_code: Option<i32>,
     killed: Option<KillReason>,
     vm_died: bool,

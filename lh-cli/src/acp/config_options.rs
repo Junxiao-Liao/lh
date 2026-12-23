@@ -11,12 +11,12 @@ use super::{
     },
 };
 
-pub struct ProviderModelChoices {
+pub(super) struct ProviderModelChoices {
     pub provider_id: String,
     pub choices: Vec<ConfigChoice>,
 }
 
-pub fn available_modes(bundled: bool) -> Vec<ApprovalMode> {
+pub(super) fn available_modes(bundled: bool) -> Vec<ApprovalMode> {
     if bundled {
         vec![
             ApprovalMode::Manual,
@@ -35,7 +35,7 @@ pub fn available_modes(bundled: bool) -> Vec<ApprovalMode> {
     }
 }
 
-pub fn parse_mode_id(value: &str, bundled: bool) -> Option<ApprovalMode> {
+pub(super) fn parse_mode_id(value: &str, bundled: bool) -> Option<ApprovalMode> {
     let parsed = ApprovalMode::parse(value)?;
     if parsed == ApprovalMode::MoreAuto && !bundled {
         return None;
@@ -43,7 +43,7 @@ pub fn parse_mode_id(value: &str, bundled: bool) -> Option<ApprovalMode> {
     Some(parsed)
 }
 
-pub fn parse_thought_level_id(value: &str, levels: &[String]) -> Option<f64> {
+pub(super) fn parse_thought_level_id(value: &str, levels: &[String]) -> Option<f64> {
     let trimmed = value.trim();
     if let Some(parsed) = level_to_effort_value(trimmed, levels) {
         return Some(parsed);
@@ -54,7 +54,7 @@ pub fn parse_thought_level_id(value: &str, levels: &[String]) -> Option<f64> {
         .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
 }
 
-pub fn thinking_to_level_id(thinking: f64, levels: &[String]) -> String {
+pub(super) fn thinking_to_level_id(thinking: f64, levels: &[String]) -> String {
     if levels.is_empty() {
         return effort_label(thinking).to_owned();
     }
@@ -118,7 +118,10 @@ fn mode_description(mode: ApprovalMode) -> String {
     }
 }
 
-pub fn build_v1_mode_state(current: ApprovalMode, bundled: bool) -> v1::schema::SessionModeState {
+pub(super) fn build_v1_mode_state(
+    current: ApprovalMode,
+    bundled: bool,
+) -> v1::schema::SessionModeState {
     let resolved = current.resolved_for_variant(bundled);
     let modes = available_modes(bundled)
         .into_iter()
@@ -156,7 +159,7 @@ fn model_options_ir(models: &[ProviderModelChoices]) -> ConfigChoicesIr {
     )
 }
 
-pub fn build_config_options(
+pub(super) fn build_config_options(
     current_mode: ApprovalMode,
     bundled: bool,
     current_model: &str,
@@ -235,7 +238,9 @@ fn to_v1_select_options(options: &ConfigChoicesIr) -> v1::schema::SessionConfigS
     }
 }
 
-pub fn to_v1_config_options(options: &[ConfigOptionIr]) -> Vec<v1::schema::SessionConfigOption> {
+pub(super) fn to_v1_config_options(
+    options: &[ConfigOptionIr],
+) -> Vec<v1::schema::SessionConfigOption> {
     options
         .iter()
         .map(|option| {
@@ -286,7 +291,9 @@ fn to_v2_select_options(options: &ConfigChoicesIr) -> v2::schema::SessionConfigS
     }
 }
 
-pub fn to_v2_config_options(options: &[ConfigOptionIr]) -> Vec<v2::schema::SessionConfigOption> {
+pub(super) fn to_v2_config_options(
+    options: &[ConfigOptionIr],
+) -> Vec<v2::schema::SessionConfigOption> {
     options
         .iter()
         .map(|option| {

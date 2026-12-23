@@ -23,8 +23,7 @@ pub(super) async fn context_start(
         .map_err(TurnLoopError::LiveContext)?;
     let floor = open
         .as_ref()
-        .map(|context| context.start_entry)
-        .unwrap_or(EntryOrdinal(0));
+        .map_or(EntryOrdinal(0), |context| context.start_entry);
     let entries = chain_entries(engine, leaf, floor).await?;
     let latest_summary = entries
         .iter()
@@ -89,4 +88,3 @@ pub(super) async fn compact_at_boundary(
     }
     Ok(())
 }
-

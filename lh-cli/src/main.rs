@@ -235,8 +235,12 @@ fn run_tui(
     runtime.block_on(async {
         let (input_tx, input_rx) = mpsc::unbounded_channel();
         let (engine_tx, engine_rx) = mpsc::unbounded_channel();
-        let (state, handles) =
-            Box::pin(startup::initialize(engine_tx, explicit_extensions, alt_screen)).await?;
+        let (state, handles) = Box::pin(startup::initialize(
+            engine_tx,
+            explicit_extensions,
+            alt_screen,
+        ))
+        .await?;
 
         let mut raw = terminal::RawMode::enter(alt_screen).map_err(|error| error.to_string())?;
         let backend = CrosstermBackend::new(raw.stdout());

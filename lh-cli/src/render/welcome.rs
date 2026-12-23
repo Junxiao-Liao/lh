@@ -32,7 +32,12 @@ struct QuickRow {
     hits: Vec<(usize, usize, &'static str)>,
 }
 
-pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &mut HitMap) {
+pub(super) fn draw_welcome(
+    frame: &mut Frame<'_>,
+    state: &AppState,
+    area: Rect,
+    hit_map: &mut HitMap,
+) {
     if area.height == 0 || area.width == 0 {
         return;
     }
@@ -41,8 +46,7 @@ pub fn draw_welcome(frame: &mut Frame, state: &AppState, area: Rect, hit_map: &m
     let no_model = rust_i18n::t!("app.no_model").to_string();
     let model = state
         .active_session()
-        .map(|session| session.model.as_str())
-        .unwrap_or(no_model.as_str());
+        .map_or(no_model.as_str(), |session| session.model.as_str());
     let has_model = model != rust_i18n::t!("app.no_model").as_ref() && !model.is_empty();
     let has_providers = !state.providers.is_empty();
 

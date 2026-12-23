@@ -6,7 +6,7 @@ use super::{
     types::{InstallError, ScaffoldFile, ScaffoldPlan, StarterExtensionSpec},
 };
 
-pub fn plan_scaffold(
+pub(crate) fn plan_scaffold(
     target_directory: &Path,
     explicit_name: Option<&str>,
 ) -> Result<ScaffoldPlan, InstallError> {
@@ -14,8 +14,7 @@ pub fn plan_scaffold(
         Some(name) => name.to_owned(),
         None => target_directory
             .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+            .map_or_default(|name| name.to_string_lossy().into_owned()),
     };
     let name = validate_extension_name(&raw_name)?;
     let manifest = format!(
@@ -40,7 +39,7 @@ pub fn plan_scaffold(
     })
 }
 
-pub fn plan_starter_scaffold(
+pub(crate) fn plan_starter_scaffold(
     target_directory: &Path,
     spec: &StarterExtensionSpec,
 ) -> Result<ScaffoldPlan, InstallError> {

@@ -32,12 +32,12 @@ struct RawRelease {
     created_at: Option<String>,
 }
 
-pub struct UpdateHttpClient {
+pub(super) struct UpdateHttpClient {
     client: reqwest::Client,
 }
 
 impl UpdateHttpClient {
-    pub fn new() -> Result<Self, UpdateError> {
+    pub(super) fn new() -> Result<Self, UpdateError> {
         let client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(4)
@@ -47,7 +47,7 @@ impl UpdateHttpClient {
         Ok(Self { client })
     }
 
-    pub async fn fetch_latest_release_metadata(
+    pub(super) async fn fetch_latest_release_metadata(
         &self,
         url: &str,
     ) -> Result<ReleaseMetadata, UpdateError> {
@@ -80,7 +80,7 @@ impl UpdateHttpClient {
         })
     }
 
-    pub async fn fetch_tag_release_metadata(
+    pub(super) async fn fetch_tag_release_metadata(
         &self,
         url: &str,
     ) -> Result<ReleaseMetadata, UpdateError> {
@@ -112,13 +112,13 @@ impl UpdateHttpClient {
         Ok(ReleaseMetadata { tag_name })
     }
 
-    pub async fn fetch_checksums(&self, url: &str) -> Result<String, UpdateError> {
+    pub(super) async fn fetch_checksums(&self, url: &str) -> Result<String, UpdateError> {
         self.get_text(url, METADATA_TIMEOUT_SECS, MAX_CHECKSUMS_BYTES, None)
             .await
             .map_err(UpdateError::Download)
     }
 
-    pub async fn download_archive_to_file<F>(
+    pub(super) async fn download_archive_to_file<F>(
         &self,
         url: &str,
         dest_path: &Path,
@@ -247,8 +247,7 @@ impl UpdateHttpClient {
         let cap = response
             .content_length()
             .and_then(|len| usize::try_from(len).ok())
-            .map(|len| len.min(max_bytes))
-            .unwrap_or(0);
+            .map_or(0, |len| len.min(max_bytes));
         let mut bytes = Vec::with_capacity(cap);
         while let Some(chunk) = response.chunk().await.map_err(|error| {
             t!(ERR_READ_FAILED, url = url, error = error.to_string()).to_string()

@@ -10,12 +10,12 @@ const MAX_CACHED_SCHEMAS: usize = 128;
 
 static SCHEMA_CACHE: OnceLock<Mutex<HashMap<String, Arc<jsonschema::Validator>>>> = OnceLock::new();
 
-pub struct CompiledSchema {
+pub(super) struct CompiledSchema {
     validator: Arc<jsonschema::Validator>,
 }
 
 impl CompiledSchema {
-    pub fn compile(schema: &Json) -> Result<Self, String> {
+    pub(super) fn compile(schema: &Json) -> Result<Self, String> {
         let cache = SCHEMA_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
         let cache_key = serde_json::to_string(schema).ok();
         if let Some(key) = cache_key.as_deref() {
@@ -47,7 +47,7 @@ impl CompiledSchema {
         Ok(Self { validator })
     }
 
-    pub fn validate(&self, value: &Json) -> Result<(), String> {
+    pub(super) fn validate(&self, value: &Json) -> Result<(), String> {
         let errors: Vec<String> = self
             .validator
             .iter_errors(value)
@@ -61,7 +61,7 @@ impl CompiledSchema {
     }
 }
 
-pub fn parse_object(report: &str) -> Result<Json, String> {
+pub(super) fn parse_object(report: &str) -> Result<Json, String> {
     let value: Json = serde_json::from_str(report.trim()).map_err(|error| {
         t!(super::strings::REPORT_NOT_JSON, error = error.to_string()).to_string()
     })?;

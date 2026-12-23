@@ -7,9 +7,15 @@ use agent_client_protocol::{Error, Result};
 use lh_core::api::{
     config::Configuration,
     extensions::FailClosedTrust,
-    models::{ModelKey, ModelReference, ModelRequest, ModelResponse, ProtocolKey, Provider, ProviderError, ThinkingKey},
+    models::{
+        ModelKey, ModelReference, ModelRequest, ModelResponse, ProtocolKey, Provider,
+        ProviderError, ThinkingKey,
+    },
     session::{EventSink, ExtensionRequest, SessionCapabilities},
-    tools::{ApplyModelKey, ApprovalMode, EditModeKey, ModelReviewer, ReviewerEffortKey, ReviewerModelKey, ToolRegistry},
+    tools::{
+        ApplyModelKey, ApprovalMode, EditModeKey, ModelReviewer, ReviewerEffortKey,
+        ReviewerModelKey, ToolRegistry,
+    },
 };
 use lh_core::bootstrap;
 
@@ -59,7 +65,7 @@ struct ResolvedRuntimeProviders {
 }
 
 impl AcpSession {
-    pub async fn config_options(&self) -> Vec<ConfigOptionIr> {
+    pub(crate) async fn config_options(&self) -> Vec<ConfigOptionIr> {
         let mode = self.runner.approval_mode();
         let current_model = self.runner.model();
         let thinking = self.runner.thinking();
@@ -84,7 +90,7 @@ impl AcpSession {
         )
     }
 
-    pub async fn refresh_stale_catalogs(&self) -> bool {
+    pub(crate) async fn refresh_stale_catalogs(&self) -> bool {
         let (fetcher, providers, catalog, credentials) = {
             let runtime = self.workspace.runtime.read().await;
             (
@@ -98,7 +104,7 @@ impl AcpSession {
             .await
     }
 
-    pub async fn refresh_empty_catalogs(&self) -> bool {
+    pub(crate) async fn refresh_empty_catalogs(&self) -> bool {
         let (fetcher, providers, catalog, credentials) = {
             let runtime = self.workspace.runtime.read().await;
             (
@@ -112,7 +118,7 @@ impl AcpSession {
             .await
     }
 
-    pub async fn refresh_empty_catalogs_briefly(&self) {
+    pub(crate) async fn refresh_empty_catalogs_briefly(&self) {
         let _ = tokio::time::timeout(
             std::time::Duration::from_millis(1800),
             self.refresh_empty_catalogs(),
@@ -120,7 +126,7 @@ impl AcpSession {
         .await;
     }
 
-    pub async fn set_mode_id(&self, mode_id: &str) -> Result<ApprovalMode> {
+    pub(crate) async fn set_mode_id(&self, mode_id: &str) -> Result<ApprovalMode> {
         let Some(mode) = parse_mode_id(mode_id, cfg!(feature = "bundled")) else {
             return Err(Error::invalid_params()
                 .data(rust_i18n::t!(strings::ERROR_UNKNOWN_MODE, mode = mode_id).to_string()));
@@ -130,7 +136,7 @@ impl AcpSession {
         Ok(resolved)
     }
 
-    pub async fn set_model_id(&self, model_id: &str) -> Result<()> {
+    pub(crate) async fn set_model_id(&self, model_id: &str) -> Result<()> {
         let Some(reference) = ModelReference::parse(model_id) else {
             return Err(Error::invalid_params()
                 .data(rust_i18n::t!(strings::ERROR_INVALID_MODEL, model = model_id).to_string()));
@@ -171,7 +177,7 @@ impl AcpSession {
         Ok(())
     }
 
-    pub async fn set_thought_level_id(&self, level_id: &str) -> Result<()> {
+    pub(crate) async fn set_thought_level_id(&self, level_id: &str) -> Result<()> {
         let current_model = self.runner.model();
         let (providers, catalog) = {
             let runtime = self.workspace.runtime.read().await;
@@ -197,7 +203,7 @@ impl AcpSession {
         Ok(())
     }
 
-    pub async fn reload_workspace(&self) -> Result<String> {
+    pub(crate) async fn reload_workspace(&self) -> Result<String> {
         let mut runtime = self.workspace.runtime.write().await;
         runtime
             .reload_extensions(
@@ -230,7 +236,7 @@ impl AcpSession {
         }
     }
 
-    pub async fn config_summary(&self) -> String {
+    pub(crate) async fn config_summary(&self) -> String {
         let runtime = self.workspace.runtime.read().await;
         let config = runtime.shared_configuration().get();
         let model = self.runner.model();
@@ -293,8 +299,7 @@ pub(super) fn build_session_control_parts(
             let reviewer_provider = runtime
                 .provider_factory()
                 .resolve(&reference)
-                .map(|item| item.provider)
-                .unwrap_or_else(|_| Arc::clone(&resolved.provider));
+                .map_or_else(|_| Arc::clone(&resolved.provider), |item| item.provider);
             (reviewer_provider, reference.as_str().to_owned(), false)
         }
         None => (Arc::clone(&resolved.provider), resolved.model.clone(), true),

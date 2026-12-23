@@ -4,7 +4,7 @@ use crate::tools::{
 };
 
 #[derive(Debug, PartialEq)]
-pub struct ServedBody {
+pub(crate) struct ServedBody {
     pub text: String,
     pub first_line: u64,
     pub last_line: u64,
@@ -14,11 +14,11 @@ pub struct ServedBody {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RangeError {
+pub(crate) enum RangeError {
     OffsetBeyondEof { offset: u64, total: u64 },
 }
 
-pub fn serve(
+pub(crate) fn serve(
     text: &str,
     offset: Option<u64>,
     limit: Option<u64>,

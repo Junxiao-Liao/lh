@@ -48,7 +48,7 @@ pub struct PinnedDockFrame {
 }
 
 pub fn render_dock_frame(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     dock: DockFrame<'_>,
     theme: &Theme,
@@ -131,7 +131,7 @@ pub fn render_dock_frame(
 }
 
 pub fn render_dock_with_pinned(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     dock: PinnedDockFrame,
     theme: &Theme,

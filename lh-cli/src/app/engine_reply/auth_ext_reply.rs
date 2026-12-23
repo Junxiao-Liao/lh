@@ -68,7 +68,7 @@ fn custom_provider_created(
                     t!(
                         "login.custom_provider_saved",
                         provider = provider.as_str(),
-                        path = saved_path.clone()
+                        path = saved_path
                     )
                     .to_string(),
                     false,
@@ -114,7 +114,7 @@ fn extension_ready(
         Err(error) => t!("app.extension_failed", name = name, error = error).to_string(),
     };
     if let Some(Overlay::ExtensionSetup(flow)) = state.active_overlay_mut() {
-        flow.status_message = Some((message.clone(), !success));
+        flow.status_message = Some((message, !success));
         flow.stage = crate::extension_setup::ExtensionSetupStage::Menu;
     } else if success {
         state.set_toast(message, ToastKind::Success);

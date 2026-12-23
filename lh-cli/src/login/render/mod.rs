@@ -39,7 +39,7 @@ fn hint_text(key: &str) -> String {
 }
 
 pub fn draw_login_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &LoginFlow,
     tick: usize,
@@ -49,7 +49,7 @@ pub fn draw_login_screen(
 ) -> LoginOverlayRender {
     let width = area.width as usize;
     let hint_pairs = hint_pairs(flow);
-    let hints: Vec<KeyHint> = hint_pairs
+    let hints: Vec<KeyHint<'_>> = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint {
             key,
@@ -143,17 +143,15 @@ fn login_right_chips(flow: &LoginFlow, theme: &Theme) -> Vec<Span<'static>> {
         }
         _ => None,
     };
-    provider
-        .map(|provider| {
-            vec![Span::styled(
-                format!(" {provider} "),
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            )]
-        })
-        .unwrap_or_default()
+    provider.map_or_default(|provider| {
+        vec![Span::styled(
+            format!(" {provider} "),
+            Style::default()
+                .fg(theme.pill_active_fg)
+                .bg(theme.pill_active_bg)
+                .add_modifier(Modifier::BOLD),
+        )]
+    })
 }
 
 fn hint_pairs(flow: &LoginFlow) -> Vec<(&'static str, String)> {

@@ -1,19 +1,19 @@
 const MAX_RANGE: u64 = 100_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Patch {
+pub(crate) struct Patch {
     pub sections: Vec<Section>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Section {
+pub(crate) struct Section {
     pub path: String,
     pub tag: Option<String>,
     pub ops: Vec<Op>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Op {
+pub(crate) enum Op {
     Replace {
         start: u64,
         end: u64,
@@ -34,12 +34,12 @@ pub enum Op {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ParseError {
+pub(crate) struct ParseError {
     pub line: usize,
     pub detail: String,
 }
 
-pub fn parse(input: &str) -> Result<Patch, ParseError> {
+pub(crate) fn parse(input: &str) -> Result<Patch, ParseError> {
     let lines: Vec<&str> = input.lines().collect();
     let mut index = 0;
     let mut sections: Vec<Section> = Vec::new();

@@ -2,13 +2,13 @@ use super::patch_parse::{Op, Section};
 use crate::tools::files::lines;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ApplyError {
+pub(crate) enum ApplyError {
     AnchorOutOfRange { line: u64 },
     Overlap { line: u64 },
     NoChange,
 }
 
-pub fn apply(text: &str, section: &Section) -> Result<String, ApplyError> {
+pub(crate) fn apply(text: &str, section: &Section) -> Result<String, ApplyError> {
     let lines = lines(text);
     let total = lines.len() as u64;
     let mut spans: Vec<(u64, u64)> = Vec::new();

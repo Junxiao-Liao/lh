@@ -240,8 +240,7 @@ async fn open_runner_with_policy(
                 .await;
                 let credentials = open_credential_store(open_auth_database(&request.home));
                 let mcp_store = mcp::McpServerStore::new(project.database.clone(), user.database);
-                let trust_store =
-                    extensions::manifest::TrustStore::new(project.database.clone());
+                let trust_store = extensions::manifest::TrustStore::new(project.database.clone());
                 let manager = Arc::new(mcp::McpClientManager::new(
                     workspace_root.to_path_buf(),
                     request.home.clone(),

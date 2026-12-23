@@ -10,18 +10,18 @@ use super::{
 use crate::store::{SessionDatabase, TimestampMs, begin_write_tx, failure};
 
 #[derive(Clone)]
-pub struct SessionPlan {
+pub(crate) struct SessionPlan {
     database: SessionDatabase,
 }
 
 impl SessionPlan {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
         }
     }
 
-    pub async fn entries(&self) -> Result<Vec<PlanEntry>, SessionPlanError> {
+    pub(crate) async fn entries(&self) -> Result<Vec<PlanEntry>, SessionPlanError> {
         let mut db = self.database.db();
         let rows = PlanEntryRow::all()
             .order_by(PlanEntryRow::fields().position().asc())
@@ -34,7 +34,7 @@ impl SessionPlan {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    pub async fn replace(
+    pub(crate) async fn replace(
         &self,
         entries: Vec<PlanEntry>,
         now: TimestampMs,

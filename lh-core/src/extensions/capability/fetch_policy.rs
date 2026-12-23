@@ -107,10 +107,7 @@ pub(crate) fn extract_host(raw_url: &str) -> Result<String, String> {
         .to_string());
     }
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let host_port = authority
-        .rsplit_once('@')
-        .map(|(_, hp)| hp)
-        .unwrap_or(authority);
+    let host_port = authority.rsplit_once('@').map_or(authority, |(_, hp)| hp);
     let host = if let Some(bracketed) = host_port.strip_prefix('[') {
         bracketed.split_once(']').map(|(h, _)| h).ok_or_else(|| {
             t!(

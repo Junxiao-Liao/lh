@@ -197,9 +197,12 @@ pub async fn run_cli_command(
             let project = bootstrap::open_project_database(&workspace_root);
             let status = crate::cli_ui::CliStatusBar::stderr();
             let active_label = match name.as_deref() {
-                Some(ext_name) => {
-                    t!(PROGRESS_SYNCING_ONE, name = ext_name, scope = scope.as_str()).to_string()
-                }
+                Some(ext_name) => t!(
+                    PROGRESS_SYNCING_ONE,
+                    name = ext_name,
+                    scope = scope.as_str()
+                )
+                .to_string(),
                 None => t!(PROGRESS_SYNCING_ALL, scope = scope.as_str()).to_string(),
             };
             status.start_spinner(1, 1, &active_label);

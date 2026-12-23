@@ -11,7 +11,7 @@ use crate::provider::{
     http::{HttpRequest, SseEvent},
 };
 
-pub struct Gemini;
+pub(crate) struct Gemini;
 
 impl WireFormat for Gemini {
     fn name(&self) -> &'static str {
@@ -417,12 +417,10 @@ fn extract_parts(
             let call_id = call
                 .get("id")
                 .and_then(Value::as_str)
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("gemini-call-{index}"));
+                .map_or_else(|| format!("gemini-call-{index}"), str::to_owned);
             let arguments = call
                 .get("args")
-                .map(|args| args.to_string())
-                .unwrap_or_else(|| "{}".to_owned());
+                .map_or_else(|| "{}".to_owned(), |args| args.to_string());
             events(ModelStreamEvent::ToolCallDelta {
                 index,
                 call_id: Some(call_id.clone()),

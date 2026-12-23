@@ -59,7 +59,7 @@ struct HopOutcome {
     spool: Option<OutputSpool>,
 }
 
-pub async fn execute_fetch(
+pub(crate) async fn execute_fetch(
     extension_name: &str,
     secrets: &[SecretDecl],
     credentials: Option<&CredentialStore>,
@@ -76,10 +76,8 @@ pub async fn execute_fetch(
     let mut current_url = raw_url.trim().to_owned();
     let initial_host = extract_host(&current_url)?;
     let configured_base_host = context.configuration.as_ref().and_then(|shared| {
-        let key = crate::extensions::config_keys::extension_config_key_name(
-            extension_name,
-            "base_url",
-        );
+        let key =
+            crate::extensions::config_keys::extension_config_key_name(extension_name, "base_url");
         shared
             .get()
             .resolved_text(&key)
@@ -184,8 +182,10 @@ pub async fn execute_fetch(
 
         let seq = FETCH_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
         let spool_file_name = format!("ext-fetch-{}-{seq}.out", context.call_entry.0);
-        let spool_rel_path =
-            crate::project_state::session_output_recorded_path(&context.session_id, &spool_file_name);
+        let spool_rel_path = crate::project_state::session_output_recorded_path(
+            &context.session_id,
+            &spool_file_name,
+        );
         let spool_abs_path = crate::project_state::session_output_file(
             &context.workspace_root,
             &context.session_id,
@@ -341,7 +341,7 @@ async fn perform_single_hop(request: HopRequest<'_>) -> Result<HopOutcome, Strin
         .unwrap_or("application/octet-stream")
         .to_owned();
     let mut resp_headers = Vec::new();
-    for (name, value) in response.headers().iter() {
+    for (name, value) in response.headers() {
         if let Ok(text) = value.to_str() {
             resp_headers.push((name.as_str().to_ascii_lowercase(), text.to_owned()));
         }

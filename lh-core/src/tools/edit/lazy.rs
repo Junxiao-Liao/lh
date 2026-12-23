@@ -57,14 +57,14 @@ impl ApplyEffortKey {
     }
 }
 
-pub fn config_keys() -> Vec<KeyEntry> {
+pub(super) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<ApplyModelKey>(),
         KeyEntry::of::<ApplyEffortKey>(),
     ]
 }
 
-pub fn merged_content(response: &str) -> Option<String> {
+pub(super) fn merged_content(response: &str) -> Option<String> {
     let trimmed = response.trim();
     if trimmed.is_empty() {
         return None;

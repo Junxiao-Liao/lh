@@ -30,10 +30,7 @@ pub(crate) fn migrate_legacy_global_layout(roots: &UserStateRoots) {
     let global = roots.global_dir();
     let move_pairs = [
         (data.join(CONFIG_DATABASE), global.join(CONFIG_DATABASE)),
-        (
-            data.join("extensions"),
-            roots.global_extensions_dir(),
-        ),
+        (data.join("extensions"), roots.global_extensions_dir()),
         (
             data.join("extensions-overrides"),
             roots.global_extensions_overrides_dir(),
@@ -114,11 +111,9 @@ pub(super) fn sanitize_slug(raw: &str) -> String {
         if ch.is_ascii_alphanumeric() || ch == '_' {
             slug.push(ch);
             last_dash = false;
-        } else if ch == '-' || ch.is_whitespace() || ch == '.' {
-            if !slug.is_empty() && !last_dash {
-                slug.push('-');
-                last_dash = true;
-            }
+        } else if (ch == '-' || ch.is_whitespace() || ch == '.') && !slug.is_empty() && !last_dash {
+            slug.push('-');
+            last_dash = true;
         }
         if slug.len() >= MAX_SLUG_LEN {
             break;
@@ -135,8 +130,7 @@ pub(super) fn sanitize_slug(raw: &str) -> String {
 pub(super) fn current_epoch_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
+        .map_or(0, |duration| duration.as_millis() as i64)
 }
 
 pub(super) fn override_dir(
@@ -184,14 +178,20 @@ pub(crate) fn resolve_home_from_env(
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn platform_data_dir(home: &Path, _get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_data_dir(
+    home: &Path,
+    _get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     home.join("Library")
         .join("Application Support")
         .join(APP_DIR)
 }
 
 #[cfg(target_os = "windows")]
-pub(super) fn platform_data_dir(home: &Path, get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_data_dir(
+    home: &Path,
+    get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     non_empty(get_var, "LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join("AppData").join("Local"))
@@ -200,13 +200,19 @@ pub(super) fn platform_data_dir(home: &Path, get_var: &impl Fn(&str) -> Option<O
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub(super) fn platform_data_dir(home: &Path, get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_data_dir(
+    home: &Path,
+    get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     xdg_dir(get_var, "XDG_DATA_HOME")
         .unwrap_or_else(|| home.join(".local").join("share").join(APP_DIR))
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn platform_config_dir(home: &Path, _get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_config_dir(
+    home: &Path,
+    _get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     home.join("Library")
         .join("Application Support")
         .join(APP_DIR)
@@ -214,7 +220,10 @@ pub(super) fn platform_config_dir(home: &Path, _get_var: &impl Fn(&str) -> Optio
 }
 
 #[cfg(target_os = "windows")]
-pub(super) fn platform_config_dir(home: &Path, get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_config_dir(
+    home: &Path,
+    get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     non_empty(get_var, "APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join("AppData").join("Roaming"))
@@ -222,17 +231,26 @@ pub(super) fn platform_config_dir(home: &Path, get_var: &impl Fn(&str) -> Option
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub(super) fn platform_config_dir(home: &Path, get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_config_dir(
+    home: &Path,
+    get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     xdg_dir(get_var, "XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config").join(APP_DIR))
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn platform_cache_dir(home: &Path, _get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_cache_dir(
+    home: &Path,
+    _get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     home.join("Library").join("Caches").join(APP_DIR)
 }
 
 #[cfg(target_os = "windows")]
-pub(super) fn platform_cache_dir(home: &Path, get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_cache_dir(
+    home: &Path,
+    get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     non_empty(get_var, "LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join("AppData").join("Local"))
@@ -241,17 +259,26 @@ pub(super) fn platform_cache_dir(home: &Path, get_var: &impl Fn(&str) -> Option<
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub(super) fn platform_cache_dir(home: &Path, get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_cache_dir(
+    home: &Path,
+    get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     xdg_dir(get_var, "XDG_CACHE_HOME").unwrap_or_else(|| home.join(".cache").join(APP_DIR))
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn platform_state_dir(home: &Path, _get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_state_dir(
+    home: &Path,
+    _get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     home.join("Library").join("Logs").join(APP_DIR)
 }
 
 #[cfg(target_os = "windows")]
-pub(super) fn platform_state_dir(home: &Path, get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_state_dir(
+    home: &Path,
+    get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     non_empty(get_var, "LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| home.join("AppData").join("Local"))
@@ -260,7 +287,10 @@ pub(super) fn platform_state_dir(home: &Path, get_var: &impl Fn(&str) -> Option<
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-pub(super) fn platform_state_dir(home: &Path, get_var: &impl Fn(&str) -> Option<OsString>) -> PathBuf {
+pub(super) fn platform_state_dir(
+    home: &Path,
+    get_var: &impl Fn(&str) -> Option<OsString>,
+) -> PathBuf {
     xdg_dir(get_var, "XDG_STATE_HOME")
         .unwrap_or_else(|| home.join(".local").join("state").join(APP_DIR))
 }

@@ -2,7 +2,7 @@ use super::{error::SessionPlanError, plan_entry::PlanEntry};
 use crate::store::TimestampMs;
 
 #[async_trait::async_trait]
-pub trait PlanWriter: Send + Sync {
+pub(crate) trait PlanWriter: Send + Sync {
     async fn replace_plan(
         &self,
         entries: Vec<PlanEntry>,

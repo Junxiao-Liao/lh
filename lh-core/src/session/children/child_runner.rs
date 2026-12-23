@@ -34,7 +34,7 @@ use crate::{
     },
 };
 
-pub type ChildDatabaseOpener = Arc<
+pub(super) type ChildDatabaseOpener = Arc<
     dyn Fn(
             SessionId,
             TimestampMs,
@@ -48,7 +48,7 @@ pub type ChildDatabaseOpener = Arc<
         + Sync,
 >;
 
-pub type ChildReadOnlyOpener = Arc<
+pub(super) type ChildReadOnlyOpener = Arc<
     dyn Fn(
             SessionId,
         ) -> std::pin::Pin<
@@ -62,20 +62,20 @@ pub type ChildReadOnlyOpener = Arc<
 >;
 
 #[derive(Clone)]
-pub struct ChildDatabaseOpeners {
+pub(crate) struct ChildDatabaseOpeners {
     pub open_writable: ChildDatabaseOpener,
     pub open_read_only: ChildReadOnlyOpener,
 }
 
 #[derive(Clone)]
-pub struct ChildExecutionSlots {
+pub(super) struct ChildExecutionSlots {
     pub runner: Arc<OnceLock<Arc<SessionRunner>>>,
     pub database: Arc<Mutex<Option<SessionDatabase>>>,
     pub ended: Arc<AtomicBool>,
 }
 
 impl ChildExecutionSlots {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             runner: Arc::new(OnceLock::new()),
             database: Arc::new(Mutex::new(None)),
@@ -83,7 +83,7 @@ impl ChildExecutionSlots {
         }
     }
 
-    pub fn cached_database(&self) -> Option<SessionDatabase> {
+    pub(super) fn cached_database(&self) -> Option<SessionDatabase> {
         self.database
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -92,7 +92,7 @@ impl ChildExecutionSlots {
 }
 
 #[derive(Clone)]
-pub struct ChildAssembly {
+pub(crate) struct ChildAssembly {
     pub workspace_root: std::path::PathBuf,
     pub parent_id: SessionId,
     pub parent_database: SessionDatabase,
@@ -110,7 +110,7 @@ pub struct ChildAssembly {
     pub sandbox: Arc<crate::sandbox::SessionSandbox>,
 }
 
-pub struct ChildRunOutput {
+pub(super) struct ChildRunOutput {
     pub state: TaskState,
     pub report: String,
     pub failure_reason: Option<String>,
@@ -119,7 +119,7 @@ pub struct ChildRunOutput {
     pub database: Option<SessionDatabase>,
 }
 
-pub struct ChildDatabaseInspection {
+pub(super) struct ChildDatabaseInspection {
     pub last_assistant_summary: Option<String>,
     pub recent_tool_calls: Vec<ChildToolCallSnapshot>,
     pub last_completed_step: Option<String>,
@@ -147,7 +147,7 @@ fn build_child_context(assembly: &ChildAssembly, agent: &AgentDefinition) -> Chi
     }
 }
 
-pub async fn run(
+pub(super) async fn run(
     assembly: &ChildAssembly,
     request: &ChildSpawnRequest,
     child_id: &SessionId,
@@ -322,7 +322,7 @@ pub async fn run(
     }
 }
 
-pub async fn inspect_database(database: &SessionDatabase) -> ChildDatabaseInspection {
+pub(super) async fn inspect_database(database: &SessionDatabase) -> ChildDatabaseInspection {
     let tree = EntryTree::new(database);
     let entries = match tree.active_leaf().await.ok().flatten() {
         Some(leaf) => tree.branch_entries(leaf, None).await.unwrap_or_default(),
@@ -337,7 +337,8 @@ pub async fn inspect_database(database: &SessionDatabase) -> ChildDatabaseInspec
             EntryKind::AssistantMessage => {
                 if let Ok(text) = entry_text(entry) {
                     last_assistant = Some(text);
-                    last_completed_step = Some(format!("assistant message at entry #{}", entry.ordinal.0));
+                    last_completed_step =
+                        Some(format!("assistant message at entry #{}", entry.ordinal.0));
                 }
             }
             EntryKind::PartialAssistant => {
@@ -372,8 +373,8 @@ pub async fn inspect_database(database: &SessionDatabase) -> ChildDatabaseInspec
     }
     let keep = tool_calls.len().saturating_sub(10);
     let recent_tool_calls = tool_calls.into_iter().skip(keep).collect();
-    let last_assistant_summary = last_assistant
-        .and_then(|text| bound_head(&text, &DEFAULT_OUTPUT_LIMITS).text);
+    let last_assistant_summary =
+        last_assistant.and_then(|text| bound_head(&text, &DEFAULT_OUTPUT_LIMITS).text);
     let output_spool_path = OutputFiles::new(database)
         .latest()
         .await

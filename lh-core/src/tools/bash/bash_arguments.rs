@@ -8,14 +8,14 @@ use super::super::strings::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RunDisposition {
+pub(super) enum RunDisposition {
     Foreground,
     Background,
     Monitor,
 }
 
 impl RunDisposition {
-    pub fn parse(text: &str) -> Option<Self> {
+    pub(super) fn parse(text: &str) -> Option<Self> {
         match text {
             "foreground" => Some(Self::Foreground),
             "background" => Some(Self::Background),
@@ -26,12 +26,12 @@ impl RunDisposition {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BashAction {
+pub(super) enum BashAction {
     Run,
     Query,
 }
 
-pub struct BashArguments {
+pub(super) struct BashArguments {
     pub action: BashAction,
     pub command: String,
     pub timeout_seconds: Option<u64>,
@@ -42,7 +42,7 @@ pub struct BashArguments {
 }
 
 #[derive(Debug)]
-pub enum ArgumentError {
+pub(super) enum ArgumentError {
     NotAnObject,
     UnknownKeys(Vec<String>),
     MissingCommand,
@@ -55,7 +55,7 @@ pub enum ArgumentError {
 }
 
 impl ArgumentError {
-    pub fn message(&self) -> String {
+    pub(super) fn message(&self) -> String {
         match self {
             Self::NotAnObject => t!(BASH_ARGUMENTS_OBJECT),
             Self::UnknownKeys(keys) => t!(
@@ -75,7 +75,7 @@ impl ArgumentError {
     }
 }
 
-pub const ALLOWED_KEYS: [&str; 7] = [
+pub(super) const ALLOWED_KEYS: [&str; 7] = [
     "action",
     "command",
     "cursor",
@@ -85,7 +85,7 @@ pub const ALLOWED_KEYS: [&str; 7] = [
     "timeout",
 ];
 
-pub fn parse_arguments(arguments: &str) -> Result<BashArguments, ArgumentError> {
+pub(super) fn parse_arguments(arguments: &str) -> Result<BashArguments, ArgumentError> {
     let Value::Object(object) = serde_json::from_str(arguments).unwrap_or(Value::Null) else {
         return Err(ArgumentError::NotAnObject);
     };

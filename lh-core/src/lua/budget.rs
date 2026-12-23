@@ -11,7 +11,7 @@ use super::error::LuaError;
 const HOOK_INTERVAL: u32 = 10_000;
 
 #[derive(Clone)]
-pub struct InstructionBudget {
+pub(crate) struct InstructionBudget {
     budget: u64,
     spent: Arc<AtomicU64>,
     exceeded: Arc<AtomicBool>,
@@ -20,7 +20,7 @@ pub struct InstructionBudget {
 }
 
 impl InstructionBudget {
-    pub fn new(budget: u64, interrupt: Arc<AtomicBool>) -> Self {
+    pub(crate) fn new(budget: u64, interrupt: Arc<AtomicBool>) -> Self {
         Self {
             budget,
             spent: Arc::new(AtomicU64::new(0)),
@@ -30,13 +30,13 @@ impl InstructionBudget {
         }
     }
 
-    pub fn reset(&self) {
+    pub(crate) fn reset(&self) {
         self.spent.store(0, Ordering::Relaxed);
         self.exceeded.store(false, Ordering::Relaxed);
         self.cancelled.store(false, Ordering::Relaxed);
     }
 
-    pub fn install(&self, lua: &Lua) -> Result<(), LuaError> {
+    pub(crate) fn install(&self, lua: &Lua) -> Result<(), LuaError> {
         let spent = Arc::clone(&self.spent);
         let exceeded = Arc::clone(&self.exceeded);
         let cancelled = Arc::clone(&self.cancelled);
@@ -47,7 +47,7 @@ impl InstructionBudget {
             move |_lua, _debug| {
                 if interrupt.load(Ordering::Relaxed) {
                     cancelled.store(true, Ordering::Relaxed);
-                    return Err(mlua::Error::RuntimeError("cancelled".to_string()));
+                    return Err(mlua::Error::RuntimeError("cancelled".to_owned()));
                 }
                 let total = spent.fetch_add(u64::from(HOOK_INTERVAL), Ordering::Relaxed)
                     + u64::from(HOOK_INTERVAL);
@@ -63,7 +63,7 @@ impl InstructionBudget {
         Ok(())
     }
 
-    pub fn failure(&self) -> Option<LuaError> {
+    pub(crate) fn failure(&self) -> Option<LuaError> {
         if self.cancelled.load(Ordering::Relaxed) || self.interrupt.load(Ordering::Relaxed) {
             return Some(LuaError::Cancelled);
         }

@@ -6,17 +6,17 @@ pub struct OutputLimits {
     pub max_bytes: u64,
 }
 
-pub const DEFAULT_OUTPUT_LIMITS: OutputLimits = OutputLimits {
+pub(crate) const DEFAULT_OUTPUT_LIMITS: OutputLimits = OutputLimits {
     max_lines: 2000,
     max_bytes: 50 * 1024,
 };
 
-pub struct BoundedOutput {
+pub(crate) struct BoundedOutput {
     pub text: Option<String>,
     pub omission: Option<Omission>,
 }
 
-pub fn bound_output(
+pub(crate) fn bound_output(
     window: &[u8],
     window_starts_mid_line: bool,
     total_bytes: u64,
@@ -74,7 +74,7 @@ fn text_of(bytes: &[u8]) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-pub fn bound_head(text: &str, limits: &OutputLimits) -> BoundedOutput {
+pub(crate) fn bound_head(text: &str, limits: &OutputLimits) -> BoundedOutput {
     let total_bytes = text.len() as u64;
     let total_lines = text.lines().count() as u64;
     if total_bytes <= limits.max_bytes && total_lines <= limits.max_lines {

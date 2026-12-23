@@ -41,7 +41,11 @@ pub(crate) fn run_tool_calls(fixture: &TestFixture, calls: Vec<(&str, &str, Valu
     let server = MockLlmServer::start(turns, "ALLOW");
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model_blocking("mock/m1");
-    let output = fixture.run_exec(&["--json", "--allow-mutations", "exercise the requested tools"]);
+    let output = fixture.run_exec(&[
+        "--json",
+        "--allow-mutations",
+        "exercise the requested tools",
+    ]);
     ToolRun { server, output }
 }
 
@@ -94,7 +98,10 @@ pub(crate) fn assert_parent_system_contract(request: &Value) {
         "think step-by-step",
         "System reminders",
     ] {
-        assert!(!system.contains(forbidden), "parent system must not contain {forbidden:?}: {system}");
+        assert!(
+            !system.contains(forbidden),
+            "parent system must not contain {forbidden:?}: {system}"
+        );
     }
 }
 
@@ -113,7 +120,12 @@ pub(crate) fn subagent_agent_enum(request: &Value) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn install_auth_provider(fixture: &TestFixture, base_url: &str, auth_toml: &str, wire_format: &str) {
+pub(crate) fn install_auth_provider(
+    fixture: &TestFixture,
+    base_url: &str,
+    auth_toml: &str,
+    wire_format: &str,
+) {
     let ext_toml = format!(
         "name = \"mockprov\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[provider]\nid = \"mock\"\nbase_url = \"{base_url}\"\nformat = \"{wire_format}\"\n{auth_toml}\n[[provider.models]]\nid = \"m1\"\ncontext_window = 32768\ninput_image = false\nthinking_levels = [\"low\", \"medium\", \"high\"]\nthinking_style = \"effort\"\n[[provider.models]]\nid = \"m2\"\ncontext_window = 32768\ninput_image = false\n"
     );

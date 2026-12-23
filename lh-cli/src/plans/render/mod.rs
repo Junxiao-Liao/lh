@@ -40,7 +40,7 @@ pub(super) fn tr_replace(key: &str, replacements: &[(&str, String)]) -> String {
 }
 
 pub fn draw_plan_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     editor: &PlanEditor,
     theme: &Theme,
@@ -49,7 +49,7 @@ pub fn draw_plan_screen(
 ) -> PlanOverlayRender {
     let width = area.width as usize;
     let hint_pairs = hint_texts(editor);
-    let hints: Vec<KeyHint> = hint_pairs
+    let hints: Vec<KeyHint<'_>> = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint {
             key,
@@ -125,7 +125,7 @@ pub fn draw_plan_screen(
 }
 
 fn draw_plan_editing_body(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     body: Rect,
     screen: ScreenRenderMetrics,
     editor: &PlanEditor,
@@ -180,7 +180,7 @@ fn draw_plan_editing_body(
 }
 
 fn draw_plan_edit(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     body: Rect,
     editor: &PlanEditor,
     theme: &Theme,
@@ -214,7 +214,7 @@ fn draw_plan_edit(
 }
 
 fn render_plan_input(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     edit: &Editor,
     theme: &Theme,
@@ -248,7 +248,7 @@ fn render_plan_input(
     Some(input)
 }
 
-fn draw_plan_header(frame: &mut Frame, area: Rect, editor: &PlanEditor, theme: &Theme) {
+fn draw_plan_header(frame: &mut Frame<'_>, area: Rect, editor: &PlanEditor, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
         return;
     }

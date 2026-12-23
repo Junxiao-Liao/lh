@@ -16,7 +16,7 @@ pub fn is_task_notification(text: &str) -> bool {
     text.starts_with(BACKGROUND_MARKER) || text.starts_with(MONITOR_MARKER)
 }
 
-pub fn bounded_tail(window: &[u8]) -> String {
+pub(super) fn bounded_tail(window: &[u8]) -> String {
     let text = String::from_utf8_lossy(window);
     let lines: Vec<&str> = text.lines().collect();
     let start = lines.len().saturating_sub(TAIL_LINES);
@@ -42,7 +42,7 @@ fn status_clause(exit: &RawExit) -> String {
     }
 }
 
-pub fn completion_notification(
+pub(super) fn completion_notification(
     task_id: &str,
     label: &str,
     disposition: TaskDisposition,
@@ -79,7 +79,7 @@ pub fn completion_notification(
     text
 }
 
-pub fn stall_notification(task_id: &str, label: &str, window: &[u8]) -> String {
+pub(super) fn stall_notification(task_id: &str, label: &str, window: &[u8]) -> String {
     let header = t!(NOTIFICATION_STALLED, task_id = task_id, label = label).to_string();
     let tail = bounded_tail(window);
     let body = if tail.is_empty() {

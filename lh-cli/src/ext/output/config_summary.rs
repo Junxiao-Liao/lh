@@ -6,26 +6,26 @@ use super::stdout_styled;
 use crate::{
     cli_ui,
     ext::strings::{
-        BADGE_NEEDS_CONFIG, BADGE_OFF, BADGE_ON, CONFIG_FIELDS_HEADING, CONFIG_FIELD_LINE,
-        CONFIG_HEADING, CONFIG_NO_FIELDS, CONFIG_SECRETS_HEADING, CONFIG_SECRET_LINE,
+        BADGE_NEEDS_CONFIG, BADGE_OFF, BADGE_ON, CONFIG_FIELD_LINE, CONFIG_FIELDS_HEADING,
+        CONFIG_HEADING, CONFIG_NO_FIELDS, CONFIG_SECRET_LINE, CONFIG_SECRETS_HEADING,
         CONFIG_WARNING_ISSUES, FIELD_DEFAULT_TAG, FIELD_OPTIONS_TAG, FIELD_RANGE_TAG,
         FIELD_REQUIRED_TAG, FIELD_UNSET, SECRET_STATE_CONFIGURED, SECRET_STATE_MISSING,
     },
 };
 
-pub struct ConfigFieldDisplay<'a> {
+pub(crate) struct ConfigFieldDisplay<'a> {
     pub decl: &'a ConfigKeyDecl,
     pub value: &'a str,
     pub source: Option<WriteScope>,
 }
 
-pub struct SecretFieldDisplay<'a> {
+pub(crate) struct SecretFieldDisplay<'a> {
     pub decl: &'a SecretDecl,
     pub env_var: &'a str,
     pub configured: bool,
 }
 
-pub fn format_config_summary(
+pub(crate) fn format_config_summary(
     name: &str,
     enabled: bool,
     needs_config: bool,

@@ -53,7 +53,7 @@ fn tool_list(tools: &[String]) -> String {
     }
 }
 
-pub fn build_plan_request(
+pub(crate) fn build_plan_request(
     model: &str,
     thinking: f64,
     question: &str,
@@ -81,7 +81,7 @@ pub fn build_plan_request(
     json_request(model, thinking, section(PLAN_FILE, "System"), user)
 }
 
-pub struct GatherRequestInput<'a> {
+pub(crate) struct GatherRequestInput<'a> {
     pub model: &'a str,
     pub thinking: f64,
     pub question: &'a str,
@@ -95,7 +95,7 @@ pub struct GatherRequestInput<'a> {
     pub max_fetches: usize,
 }
 
-pub fn build_gather_request(input: GatherRequestInput<'_>) -> ModelRequest {
+pub(crate) fn build_gather_request(input: GatherRequestInput<'_>) -> ModelRequest {
     let GatherRequestInput {
         model,
         thinking,
@@ -149,7 +149,7 @@ pub fn build_gather_request(input: GatherRequestInput<'_>) -> ModelRequest {
     json_request(model, thinking, section(GATHER_FILE, "System"), user)
 }
 
-pub fn build_reflect_request(
+pub(crate) fn build_reflect_request(
     model: &str,
     thinking: f64,
     question: &str,
@@ -205,7 +205,7 @@ pub fn build_reflect_request(
     json_request(model, thinking, section(REFLECT_FILE, "System"), user)
 }
 
-pub struct SynthesizeRequestInput<'a> {
+pub(crate) struct SynthesizeRequestInput<'a> {
     pub model: &'a str,
     pub thinking: f64,
     pub question: &'a str,
@@ -216,7 +216,7 @@ pub struct SynthesizeRequestInput<'a> {
     pub stop_reason: &'a str,
 }
 
-pub fn build_synthesize_request(input: SynthesizeRequestInput<'_>) -> ModelRequest {
+pub(crate) fn build_synthesize_request(input: SynthesizeRequestInput<'_>) -> ModelRequest {
     let SynthesizeRequestInput {
         model,
         thinking,
@@ -264,7 +264,7 @@ pub fn build_synthesize_request(input: SynthesizeRequestInput<'_>) -> ModelReque
     json_request(model, thinking, section(SYNTHESIZE_FILE, "System"), user)
 }
 
-pub fn build_judge_request(
+pub(crate) fn build_judge_request(
     model: &str,
     thinking: f64,
     checks: &[PendingAttributionCheck],
@@ -289,7 +289,7 @@ pub fn build_judge_request(
     json_request(model, thinking, section(JUDGE_FILE, "System"), user)
 }
 
-pub fn build_repair_request(
+pub(crate) fn build_repair_request(
     model: &str,
     thinking: f64,
     question: &str,

@@ -34,7 +34,7 @@ pub(super) fn populate_transcript(
     }
 }
 
-pub async fn apply_startup_resume(
+pub(super) async fn apply_startup_resume(
     target: crate::cli::ResumeTarget,
     state: &mut AppState,
     handles: &mut Handles,
@@ -70,7 +70,7 @@ pub async fn apply_startup_resume(
     }
 }
 
-pub fn spawn_session_open(
+pub(super) fn spawn_session_open(
     id: &str,
     after: PendingSessionAction,
     handles: &Handles,
@@ -97,7 +97,7 @@ pub fn spawn_session_open(
     Ok(())
 }
 
-pub async fn finish_session_open(
+pub(super) async fn finish_session_open(
     id: String,
     result: Result<crate::engine::SessionBridge, String>,
     after: PendingSessionAction,
@@ -167,7 +167,7 @@ pub async fn finish_session_open(
     }
 }
 
-pub async fn open_loaded_session(id: String, state: &mut AppState, handles: &Handles) {
+pub(super) async fn open_loaded_session(id: String, state: &mut AppState, handles: &Handles) {
     let branch = match handles.bridges.get(&id) {
         Some(bridge) => background::load_active_branch(bridge.runner()).await,
         None => background::LoadedBranch {
@@ -230,7 +230,7 @@ pub async fn open_loaded_session(id: String, state: &mut AppState, handles: &Han
     state.clear_overlays();
 }
 
-pub fn spawn_open_read_only(
+pub(super) fn spawn_open_read_only(
     handles: &Handles,
     id: String,
     fallback_error: Option<String>,
@@ -261,7 +261,7 @@ pub fn spawn_open_read_only(
     });
 }
 
-pub fn spawn_export_transcript(
+pub(super) fn spawn_export_transcript(
     state: &AppState,
     handles: &Handles,
     session: String,
@@ -328,7 +328,11 @@ async fn export_transcript_inner(request: ExportTranscriptRequest) -> Result<Pat
         }
     };
     let markdown = crate::transcript::transcript_markdown(&session, &model, &blocks);
-    let path = match raw_path.as_deref().map(str::trim).filter(|raw| !raw.is_empty()) {
+    let path = match raw_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|raw| !raw.is_empty())
+    {
         Some(raw) => {
             let candidate = PathBuf::from(raw);
             if candidate.is_absolute() {
@@ -362,12 +366,13 @@ async fn export_transcript_inner(request: ExportTranscriptRequest) -> Result<Pat
     Ok(path)
 }
 
-pub async fn open_read_only_inner(
+pub(super) async fn open_read_only_inner(
     workspace_root: &std::path::Path,
     default_model: Option<&str>,
     id: &str,
 ) -> Result<(background::LoadedBranch, String), String> {
-    let session_id = lh_core::api::storage::SessionId::new(id).map_err(|error| error.to_string())?;
+    let session_id =
+        lh_core::api::storage::SessionId::new(id).map_err(|error| error.to_string())?;
     let sessions_dir = lh_core::api::project_state::sessions_directory(workspace_root);
     let view = lh_core::bootstrap::open_read_only_session(&sessions_dir, &session_id)
         .await

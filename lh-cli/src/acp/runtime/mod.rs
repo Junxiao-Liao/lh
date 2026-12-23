@@ -9,8 +9,8 @@ use agent_client_protocol::{Agent, ConnectTo, Error, Stdio};
 
 use super::{strings, v1 as acp_v1, v2 as acp_v2};
 
-pub use host::{AcpHost, OpenedSession};
-pub use session::{AcpSession, PromptRunOutcome, PromptSlot};
+pub(crate) use host::{AcpHost, OpenedSession};
+pub(crate) use session::{AcpSession, PromptRunOutcome, PromptSlot};
 
 pub async fn run() -> i32 {
     let host = Arc::new(AcpHost::new());

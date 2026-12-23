@@ -1,6 +1,8 @@
 use crate::{
     config::{
-        model::{ConfigEdit, ConfigItemAction, ConfigOutcome, ConfigPageId, ConfigPane, ConfigRoute},
+        model::{
+            ConfigEdit, ConfigItemAction, ConfigOutcome, ConfigPageId, ConfigPane, ConfigRoute,
+        },
         strings,
         surface::ConfigSurface,
     },
@@ -21,11 +23,7 @@ pub(super) fn build_callout(
     }
     match &surface.edit {
         Some(ConfigEdit::ModelEffort(picker)) => {
-            return Some((
-                CalloutTone::Info,
-                None,
-                picker.slot.description().to_owned(),
-            ));
+            return Some((CalloutTone::Info, None, picker.slot.description().clone()));
         }
         Some(ConfigEdit::ExtensionDrawer(drawer)) => {
             if let Some(note) = &drawer.validation_note {
@@ -56,7 +54,8 @@ pub(super) fn build_callout(
     let mut body = selected.description.clone();
     match &selected.action {
         ConfigItemAction::PickModelSlot(slot) => {
-            if let Some(model_ref) = crate::models::resolve_slot(*slot, &surface.snapshot.keys).model
+            if let Some(model_ref) =
+                crate::models::resolve_slot(*slot, &surface.snapshot.keys).model
             {
                 if !body.is_empty() {
                     body.push('\n');

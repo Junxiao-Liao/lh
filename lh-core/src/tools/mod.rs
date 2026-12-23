@@ -1,59 +1,65 @@
-pub mod approval;
-pub mod ask;
-pub mod bash;
-pub mod edit;
-pub mod files;
-pub mod memory;
-pub mod plan;
-pub mod read;
-pub mod results;
-pub mod skill;
-pub mod tasks;
-pub mod write;
+pub(crate) mod approval;
+pub(crate) mod ask;
+pub(crate) mod bash;
+pub(crate) mod edit;
+pub(crate) mod files;
+pub(crate) mod memory;
+pub(crate) mod plan;
+pub(crate) mod read;
+pub(crate) mod results;
+pub(crate) mod skill;
+pub(crate) mod tasks;
+pub(crate) mod write;
 
 mod strings;
 mod tool;
 
+pub(crate) use approval::ApprovalGate;
+pub(crate) use approval::Approver;
 pub use approval::{
-    Action, Answer, AnswerError, Answerer, ApprovalError, ApprovalGate, ApprovalMode,
-    ApprovalModeKey, ApprovalPrompt, Approver, CommandAction, Decision, DecisionReviewer,
-    DynamicWorkflowFanoutAction, DynamicWorkflowScriptAction, EgressAction, ExecutionLocation,
-    FailClosedReviewer, GrantColumns, GrantId, GrantKind, GrantRecord, GrantRow, GrantScope,
-    McpToolCallAction, MemoryWriteAction, ModelReviewer, PathReadAction, PathWriteAction, ProjectGrantError,
-    ProjectGrantStore, ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey,
-    SessionGrants, StoredGrantScope, SubagentSpawnAction, SubagentWriteAction, ToolPolicy,
-    UnavailableAnswerer, Verdict, VerdictKind,
+    Action, Answer, AnswerError, Answerer, ApprovalError, ApprovalMode, ApprovalModeKey,
+    ApprovalPrompt, CommandAction, Decision, DecisionReviewer, DynamicWorkflowFanoutAction,
+    DynamicWorkflowScriptAction, EgressAction, ExecutionLocation, FailClosedReviewer, GrantColumns,
+    GrantId, GrantKind, GrantRecord, GrantRow, GrantScope, McpToolCallAction, MemoryWriteAction,
+    ModelReviewer, PathReadAction, PathWriteAction, ProjectGrantError, ProjectGrantStore,
+    ReviewError, ReviewRequest, Reviewer, ReviewerEffortKey, ReviewerModelKey, SessionGrants,
+    StoredGrantScope, SubagentSpawnAction, SubagentWriteAction, ToolPolicy, UnavailableAnswerer,
+    Verdict, VerdictKind,
 };
 #[cfg(feature = "sandbox")]
-pub use approval::{AllowBasis, GrantKey};
+pub(crate) use approval::{AllowBasis, GrantKey};
 pub use ask::{
     AskTool, QuestionAnswer, QuestionAsker, QuestionError, QuestionItem, QuestionOption,
     QuestionPrompt, UnavailableAsker,
 };
 #[cfg(not(feature = "sandbox"))]
-pub use bash::HostBashExecutor;
+pub(crate) use bash::HostBashExecutor;
 #[cfg(feature = "sandbox")]
-pub use bash::OutputCapture;
-pub use bash::{
-    BashExecutor, BashRequest, BashTool, CommandEnvironment, CommandStart, DEFAULT_TIMEOUT_SECONDS,
-    OwnedBashRequest, PlatformShellError, RawExit, RawRun, RunCommandSpec, RunProgramSpec,
-    TaskControl, run_command, run_program, verify_platform_shell,
+pub(crate) use bash::OutputCapture;
+pub(crate) use bash::{
+    BashExecutor, BashRequest, CommandEnvironment, CommandStart, OwnedBashRequest, RawExit, RawRun,
+    TaskControl,
 };
-pub use edit::{
-    ApplyEffortKey, ApplyModelKey, EditMode, EditModeKey, EditTool, hashline::EditSnapshots,
+pub use bash::{BashTool, PlatformShellError, verify_platform_shell};
+pub(crate) use bash::{
+    DEFAULT_TIMEOUT_SECONDS, RunCommandSpec, RunProgramSpec, run_command, run_program,
 };
-pub use files::{FileAccess, FullReads, HostFileAccess, PathWriteLocks};
-pub use memory::MemoryTool;
-pub use plan::PlanTool;
-pub use read::ReadTool;
+pub use edit::{ApplyEffortKey, ApplyModelKey, EditMode, EditModeKey};
+pub(crate) use edit::{EditTool, hashline::EditSnapshots};
+pub(crate) use files::{FileAccess, FullReads, HostFileAccess, PathWriteLocks};
+pub(crate) use memory::MemoryTool;
+pub(crate) use plan::PlanTool;
+pub(crate) use read::ReadTool;
+pub(crate) use results::{ByteCount, OutputFile, OutputFileId, OutputRecorder, OutputSpool};
 pub use results::{
-    ByteCount, ChildReport, DEFAULT_OUTPUT_LIMITS, EffectOutcome, ExecutionOutcome, OutputFile,
-    OutputFileError, OutputFileId, OutputFileReference, OutputFiles, OutputRecorder, OutputSpool,
-    SaveSpoolSpec, TaskReport, Termination, ToolResult, bound_head, save_spool_with_cap,
+    ChildReport, EffectOutcome, ExecutionOutcome, OutputFileError, OutputFileReference, TaskReport,
+    Termination, ToolResult,
+};
+pub(crate) use results::{
+    DEFAULT_OUTPUT_LIMITS, OutputFiles, SaveSpoolSpec, bound_head, save_spool_with_cap,
     tool_call_payload, tool_result_payload,
 };
-pub use skill::SkillTool;
-pub use tool::{
-    Tool, ToolCallContext, ToolRegistry, ToolRole, interrupted_tool_result, lost_tool_result,
-};
-pub use write::WriteTool;
+pub(crate) use skill::SkillTool;
+pub use tool::{Tool, ToolCallContext, ToolRegistry, ToolRole};
+pub(crate) use tool::{interrupted_tool_result, lost_tool_result};
+pub(crate) use write::WriteTool;

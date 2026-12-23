@@ -25,7 +25,7 @@ impl CacheOutcome {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DebugEvent {
+pub(crate) struct DebugEvent {
     pub timestamp_ms: i64,
     pub session_id: String,
     #[serde(flatten)]
@@ -167,7 +167,7 @@ impl DebugEventKind {
     }
 }
 
-pub fn encode_event_line(event: &DebugEvent) -> Option<String> {
+pub(crate) fn encode_event_line(event: &DebugEvent) -> Option<String> {
     let mut line = serde_json::to_string(event).ok()?;
     line.push('\n');
     Some(line)

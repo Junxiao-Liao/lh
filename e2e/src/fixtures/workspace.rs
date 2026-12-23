@@ -76,7 +76,10 @@ pub fn user_state_roots_for_home(home: &Path) -> UserStateRoots {
 }
 
 pub fn isolated_env_removals() -> Vec<String> {
-    REMOVED_ENV_VARS.iter().map(|key| (*key).to_owned()).collect()
+    REMOVED_ENV_VARS
+        .iter()
+        .map(|key| (*key).to_owned())
+        .collect()
 }
 
 pub fn isolated_env_pairs(home: &Path) -> Vec<(&'static str, String)> {
@@ -217,7 +220,12 @@ impl TestFixture {
         output
     }
 
-    pub fn run_exec_raw(&self, args: &[&str], stdin_data: Option<&str>, envs: &[(&str, &str)]) -> Output {
+    pub fn run_exec_raw(
+        &self,
+        args: &[&str],
+        stdin_data: Option<&str>,
+        envs: &[(&str, &str)],
+    ) -> Output {
         let mut command = self.command(&[]);
         command.arg("exec").args(args);
         for (key, value) in envs {
@@ -372,9 +380,8 @@ end, "web_fetch")
         models_toml: &str,
         catalog_path: Option<&str>,
     ) {
-        let catalog_url = catalog_path
-            .map(|path| format!("catalog_url = \"{base_url}{path}\"\n"))
-            .unwrap_or_default();
+        let catalog_url =
+            catalog_path.map_or_default(|path| format!("catalog_url = \"{base_url}{path}\"\n"));
         let extension_toml = format!(
             "name = \"{extension_name}\"\nversion = \"0.1.0\"\nentry = \"main.lua\"\nkinds = [\"tool\"]\n\n[provider]\nid = \"{provider_id}\"\nbase_url = \"{base_url}\"\n{catalog_url}format = \"chat-completions\"\n[provider.auth]\nkind = \"none\"\n{models_toml}"
         );

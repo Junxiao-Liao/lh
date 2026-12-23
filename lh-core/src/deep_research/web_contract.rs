@@ -35,28 +35,28 @@ pub struct FetchResponse {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReadExtraction {
+pub(super) struct ReadExtraction {
     pub path: String,
     pub revision: Option<String>,
     pub first_line: Option<u64>,
     pub text: String,
 }
 
-pub fn build_search_arguments(query: &str, limit: usize, scope: Option<&str>) -> Json {
+pub(super) fn build_search_arguments(query: &str, limit: usize, scope: Option<&str>) -> Json {
     match scope {
         Some(scope) => json!({ "query": query, "limit": limit, "scope": scope }),
         None => json!({ "query": query, "limit": limit }),
     }
 }
 
-pub fn build_fetch_arguments(url: &str, max_bytes: Option<usize>) -> Json {
+pub(super) fn build_fetch_arguments(url: &str, max_bytes: Option<usize>) -> Json {
     match max_bytes {
         Some(max_bytes) => json!({ "url": url, "max_bytes": max_bytes }),
         None => json!({ "url": url }),
     }
 }
 
-pub fn build_read_arguments(path: &str, offset: Option<u64>, limit: Option<u64>) -> Json {
+pub(super) fn build_read_arguments(path: &str, offset: Option<u64>, limit: Option<u64>) -> Json {
     let mut object = serde_json::Map::new();
     object.insert("path".to_owned(), Json::String(path.to_owned()));
     if let Some(offset) = offset {
@@ -68,7 +68,7 @@ pub fn build_read_arguments(path: &str, offset: Option<u64>, limit: Option<u64>)
     Json::Object(object)
 }
 
-pub fn parse_search_response(
+pub(super) fn parse_search_response(
     tool_name: &str,
     body: &str,
 ) -> Result<SearchResponse, DeepResearchError> {
@@ -94,7 +94,7 @@ pub fn parse_search_response(
     Ok(response)
 }
 
-pub fn parse_fetch_response(
+pub(super) fn parse_fetch_response(
     tool_name: &str,
     body: &str,
 ) -> Result<FetchResponse, DeepResearchError> {
@@ -118,7 +118,7 @@ pub fn parse_fetch_response(
     Ok(response)
 }
 
-pub fn extract_read_result(
+pub(super) fn extract_read_result(
     requested_path: &str,
     result: &ToolResult,
     body: String,

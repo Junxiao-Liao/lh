@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub(super) fn draw_arguments(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &DynamicWorkflowFlow,
     name: &str,
@@ -84,7 +84,7 @@ pub(super) fn draw_arguments(
 }
 
 pub(super) fn draw_notice_box(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     message: &str,
     theme: &Theme,
@@ -111,7 +111,7 @@ pub(super) fn draw_notice_box(
 }
 
 pub(super) fn render_wrapped_lines(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     text: &str,
     color: ratatui::style::Color,

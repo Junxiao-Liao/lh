@@ -12,7 +12,7 @@ use crate::deep_research::{
 };
 
 #[derive(Clone)]
-pub struct DeepResearchDatabase {
+pub(crate) struct DeepResearchDatabase {
     db: toasty::Db,
     path: PathBuf,
     run_id: DeepResearchRunId,
@@ -23,11 +23,11 @@ impl DeepResearchDatabase {
         Self { db, path, run_id }
     }
 
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.path
     }
 
-    pub fn run_id(&self) -> &DeepResearchRunId {
+    pub(crate) fn run_id(&self) -> &DeepResearchRunId {
         &self.run_id
     }
 
@@ -36,13 +36,13 @@ impl DeepResearchDatabase {
     }
 }
 
-pub fn deep_research_models() -> toasty::ModelSet {
+pub(crate) fn deep_research_models() -> toasty::ModelSet {
     let mut set = toasty::ModelSet::new();
     orm::register(&mut set);
     set
 }
 
-pub async fn open_deep_research_database(
+pub(crate) async fn open_deep_research_database(
     workspace_root: &Path,
     run_id: &DeepResearchRunId,
 ) -> Result<DeepResearchDatabase, DeepResearchError> {
@@ -57,7 +57,7 @@ pub async fn open_deep_research_database(
     Ok(DeepResearchDatabase::new(db, path, run_id.clone()))
 }
 
-pub async fn open_existing_deep_research_database(
+pub(crate) async fn open_existing_deep_research_database(
     workspace_root: &Path,
     run_id: &DeepResearchRunId,
 ) -> Result<Option<DeepResearchDatabase>, DeepResearchError> {
@@ -82,7 +82,7 @@ async fn ensure_schema(db: &mut toasty::Db, path: &Path) -> Result<(), DeepResea
     Ok(())
 }
 
-pub fn generate_run_id(now: TimestampMs) -> DeepResearchRunId {
+pub(crate) fn generate_run_id(now: TimestampMs) -> DeepResearchRunId {
     let suffix = &uuid::Uuid::new_v4().simple().to_string()[..8];
     let candidate = format!("deep-research-{}-{suffix}", now.0.max(0));
     match DeepResearchRunId::new(candidate) {

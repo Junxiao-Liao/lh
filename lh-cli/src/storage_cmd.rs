@@ -3,7 +3,9 @@ use std::{io::IsTerminal, path::Path};
 use lh_core::{
     api::{
         project_state::{resolve_workspace_root, user_state_roots},
-        storage::{PruneOptions, StoragePolicy, prune_storage, resolve_storage_policy, storage_status},
+        storage::{
+            PruneOptions, StoragePolicy, prune_storage, resolve_storage_policy, storage_status,
+        },
     },
     bootstrap,
 };
@@ -56,10 +58,10 @@ pub fn run_storage_status(cwd: &Path, home: &Path, all_projects: bool) -> Result
         lines.push(t!(strings::STORAGE_STATUS_NO_PROJECTS).to_string());
     } else {
         for project in &status.projects {
-            let last_gc = project
-                .last_gc_ms
-                .map(|ms| ms.to_string())
-                .unwrap_or_else(|| t!(strings::STORAGE_STATUS_NEVER).to_string());
+            let last_gc = project.last_gc_ms.map_or_else(
+                || t!(strings::STORAGE_STATUS_NEVER).to_string(),
+                |ms| ms.to_string(),
+            );
             lines.push(
                 t!(
                     strings::STORAGE_STATUS_PROJECT,
@@ -125,9 +127,8 @@ pub async fn run_storage_prune(
 async fn load_storage_policy(home: &Path, workspace_root: Option<&Path>) -> StoragePolicy {
     let roots = user_state_roots(home);
     let has_user_db = roots.global_config_db().is_file();
-    let has_project_db = workspace_root
-        .map(|root| roots.project(root).config_database().is_file())
-        .unwrap_or(false);
+    let has_project_db =
+        workspace_root.is_some_and(|root| roots.project(root).config_database().is_file());
     if !has_user_db && !has_project_db {
         return StoragePolicy::default();
     }

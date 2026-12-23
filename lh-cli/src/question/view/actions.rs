@@ -153,7 +153,7 @@ impl QuestionView {
             }
             QuestionFocus::CustomAnswer => self.confirm_custom_answer(),
             QuestionFocus::Options => {
-                let cursor = self.current_entry().map(|entry| entry.cursor).unwrap_or(0);
+                let cursor = self.current_entry().map_or(0, |entry| entry.cursor);
                 self.activate_row(cursor)
             }
         }
@@ -179,8 +179,7 @@ impl QuestionView {
         }
         let choice_count = self
             .current_entry()
-            .map(QuestionEntryState::choice_count)
-            .unwrap_or(0);
+            .map_or(0, QuestionEntryState::choice_count);
         if index < choice_count {
             return self.activate_row(index);
         }
@@ -373,7 +372,9 @@ impl QuestionView {
             .map(|entry| {
                 let mut block = format!("Q: {}\n", entry.item.question);
                 match entry.formatted_base_answer() {
-                    Some(answer) if answer.contains('\n') => block.push_str(&format!("A:\n{answer}")),
+                    Some(answer) if answer.contains('\n') => {
+                        block.push_str(&format!("A:\n{answer}"))
+                    }
                     Some(answer) => block.push_str(&format!("A: {answer}")),
                     None => block.push_str(&format!("A: {unanswered}")),
                 }

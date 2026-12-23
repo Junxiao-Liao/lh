@@ -6,16 +6,16 @@ use super::state::{AppState, Overlay};
 
 const ANIMATION_INTERVAL: Duration = Duration::from_millis(120);
 
-pub struct FrameScheduler {
+pub(super) struct FrameScheduler {
     animation: Option<Interval>,
 }
 
 impl FrameScheduler {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self { animation: None }
     }
 
-    pub fn sync_animation(&mut self, state: &AppState) {
+    pub(super) fn sync_animation(&mut self, state: &AppState) {
         if needs_animation(state) {
             if self.animation.is_none() {
                 let mut ticker =
@@ -28,7 +28,7 @@ impl FrameScheduler {
         }
     }
 
-    pub async fn next_wakeup(&mut self, state: &AppState) {
+    pub(super) async fn next_wakeup(&mut self, state: &AppState) {
         self.sync_animation(state);
         let deadline = next_deadline_instant(state);
         match (&mut self.animation, deadline) {
@@ -51,7 +51,7 @@ impl FrameScheduler {
     }
 }
 
-pub fn needs_animation(state: &AppState) -> bool {
+pub(super) fn needs_animation(state: &AppState) -> bool {
     let session_busy = state.sessions.values().any(|session| {
         session.running_turn
             || session
@@ -70,7 +70,7 @@ pub fn needs_animation(state: &AppState) -> bool {
     session_busy || btw_streaming
 }
 
-pub fn next_deadline_ms(state: &AppState, now_ms: u64) -> Option<u64> {
+pub(super) fn next_deadline_ms(state: &AppState, now_ms: u64) -> Option<u64> {
     let toast_deadline = state.toast.as_ref().and_then(|toast| toast.expires_at_ms);
     let approval_deadline = state.approval_grace_deadline_ms(now_ms);
     match (toast_deadline, approval_deadline) {

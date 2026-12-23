@@ -18,9 +18,10 @@ pub(in crate::tools::approval) async fn review_with_retries(
     request: &ReviewRequest<'_>,
     now: TimestampMs,
 ) -> Option<Verdict> {
-    let model = ReviewerModelKey::resolve_with_fallback(&configuration.get())
-        .map(|reference| reference.as_str().to_owned())
-        .unwrap_or_else(|| "unavailable".to_owned());
+    let model = ReviewerModelKey::resolve_with_fallback(&configuration.get()).map_or_else(
+        || "unavailable".to_owned(),
+        |reference| reference.as_str().to_owned(),
+    );
     let mut retry = 0;
     loop {
         let started = std::time::Instant::now();

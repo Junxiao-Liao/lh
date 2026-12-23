@@ -33,7 +33,10 @@ pub fn wait_for_child_session_id(fixture: &TestFixture) -> String {
                 return id;
             }
         }
-        assert!(Instant::now() < deadline, "child session metadata never appeared");
+        assert!(
+            Instant::now() < deadline,
+            "child session metadata never appeared"
+        );
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -244,7 +247,9 @@ async fn connect_turso(db_path: &Path) -> turso::Connection {
             Ok(db) => break db,
             Err(error)
                 if attempt < 30
-                    && (error.to_string().contains("duplicate same-process shared WAL")
+                    && (error
+                        .to_string()
+                        .contains("duplicate same-process shared WAL")
                         || error.to_string().contains("database is locked")
                         || error.to_string().contains("busy")) =>
             {

@@ -11,22 +11,22 @@ use super::ask_schema::MAX_QUESTIONS;
 use super::asker::{QuestionItem, QuestionOption};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AskArguments {
+pub(super) struct AskArguments {
     pub questions: Vec<QuestionItem>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AskArgumentError {
+pub(super) struct AskArgumentError {
     message: String,
 }
 
 impl AskArgumentError {
-    pub fn message(&self) -> String {
+    pub(super) fn message(&self) -> String {
         self.message.clone()
     }
 }
 
-pub fn parse_arguments(raw: &str) -> Result<AskArguments, AskArgumentError> {
+pub(super) fn parse_arguments(raw: &str) -> Result<AskArguments, AskArgumentError> {
     let value: serde_json::Value = serde_json::from_str(raw).map_err(|_| AskArgumentError {
         message: t!(ASK_ARGUMENTS_OBJECT).to_string(),
     })?;

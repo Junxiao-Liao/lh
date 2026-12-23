@@ -43,7 +43,9 @@ impl SandboxHandle {
         self.0.access_range().await
     }
 
-    pub(in crate::session::turn_loop) fn cached_range(&self) -> Option<crate::sandbox::AccessRange> {
+    pub(in crate::session::turn_loop) fn cached_range(
+        &self,
+    ) -> Option<crate::sandbox::AccessRange> {
         self.0.cached_range()
     }
 }
@@ -92,7 +94,9 @@ pub(in crate::session::turn_loop) struct ChildAssemblyRequest<'a> {
 }
 
 #[cfg(feature = "sandbox")]
-pub(in crate::session::turn_loop) fn build_execution_backend(request: ExecutionBackendRequest<'_>) -> ExecutionBackend {
+pub(in crate::session::turn_loop) fn build_execution_backend(
+    request: ExecutionBackendRequest<'_>,
+) -> ExecutionBackend {
     use crate::{
         project_state::current_user_state_roots,
         sandbox::{GuestBashExecutor, SessionSandbox},
@@ -111,10 +115,12 @@ pub(in crate::session::turn_loop) fn build_execution_backend(request: ExecutionB
     let supervisor = match child {
         Some(child) => Arc::clone(&child.sandbox),
         None => {
-            let grants = Arc::new(crate::session::turn_loop::sandbox_grants::SandboxGrantReader::new(
-                SessionGrants::new(database),
-                project_grants.clone(),
-            ));
+            let grants = Arc::new(
+                crate::session::turn_loop::sandbox_grants::SandboxGrantReader::new(
+                    SessionGrants::new(database),
+                    project_grants.clone(),
+                ),
+            );
             let cache_dir = current_user_state_roots().sandbox_cache_dir();
             Arc::new(
                 SessionSandbox::new(
@@ -158,7 +164,9 @@ pub(in crate::session::turn_loop) fn build_execution_backend(
 }
 
 #[cfg(feature = "sandbox")]
-pub(in crate::session::turn_loop) fn build_child_assembly(request: ChildAssemblyRequest<'_>) -> ChildAssembly {
+pub(in crate::session::turn_loop) fn build_child_assembly(
+    request: ChildAssemblyRequest<'_>,
+) -> ChildAssembly {
     ChildAssembly {
         workspace_root: request.workspace_root.to_path_buf(),
         parent_id: request.database.id().clone(),

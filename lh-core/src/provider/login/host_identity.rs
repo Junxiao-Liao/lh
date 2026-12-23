@@ -1,6 +1,6 @@
 use crate::provider::{ProviderError, credentials::CredentialStore};
 
-pub async fn ensure_host_id(store: &CredentialStore) -> Result<String, ProviderError> {
+pub(super) async fn ensure_host_id(store: &CredentialStore) -> Result<String, ProviderError> {
     if let Some(host_id) = store
         .read_host_id()
         .await

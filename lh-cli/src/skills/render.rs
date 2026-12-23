@@ -29,7 +29,7 @@ struct SkillLayout {
 }
 
 pub fn draw_skills_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     view: &SkillsView,
     workspace_root: &Path,
@@ -48,8 +48,7 @@ pub fn draw_skills_screen(
     let max_scroll = layout.lines.len().saturating_sub(viewport_height);
     let follow = layout
         .selected_line
-        .map(|line| line.saturating_sub(viewport_height / 2))
-        .unwrap_or(0)
+        .map_or(0, |line| line.saturating_sub(viewport_height / 2))
         .min(max_scroll);
     let scroll = view.scroll_offset.unwrap_or(follow).min(max_scroll);
 
@@ -65,7 +64,7 @@ pub fn draw_skills_screen(
     }
     hint_pairs.push(("r", refresh_label));
     hint_pairs.push(("esc", close_label));
-    let hints: Vec<KeyHint> = hint_pairs
+    let hints: Vec<KeyHint<'_>> = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint {
             key,

@@ -32,19 +32,24 @@ pub(crate) use roots::{
 };
 pub use staging::{StagingDirectory, move_dir_or_copy, move_file_or_copy, sweep_stale_staging};
 pub use state_error::StateError;
-pub use state_paths::{
+pub(crate) use state_paths::{
     deep_research_directory, deep_research_passage_recorded_path, deep_research_run_database,
     deep_research_run_passages_directory, project_config_database,
-    project_dynamic_workflows_directory, project_extensions_directory,
-    project_extensions_overrides_directory, project_memory_directory, project_skills_directory,
-    project_state_directory, project_themes_directory, session_directory, session_output_directory,
-    session_output_file, session_output_recorded_path, sessions_directory,
+    project_dynamic_workflows_directory, project_extensions_overrides_directory,
+    project_memory_directory, project_skills_directory,
+};
+pub use state_paths::{
+    project_extensions_directory, project_state_directory, project_themes_directory,
+    session_directory, session_output_directory, session_output_file, session_output_recorded_path,
+    sessions_directory,
+};
+pub(crate) use user_paths::{
+    global_dynamic_workflows_directory, user_agents_skills_directory, user_auth_database,
+    user_config_database, user_extensions_overrides_directory, user_skills_directory,
 };
 pub use user_paths::{
-    global_dynamic_workflows_directory, global_themes_directory, sandbox_cache_directory,
-    user_agents_skills_directory, user_auth_database, user_config_database, user_crash_log_path,
-    user_data_directory, user_exports_directory, user_extensions_directory,
-    user_extensions_overrides_directory, user_skills_directory, user_staging_directory,
+    global_themes_directory, sandbox_cache_directory, user_crash_log_path, user_data_directory,
+    user_exports_directory, user_extensions_directory, user_staging_directory,
 };
 pub use workspace_root::resolve_workspace_root;
 

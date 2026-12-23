@@ -5,7 +5,7 @@ use crate::deep_research::{
     types::{DeepResearchDepth, DeepResearchRunId, PassageRecord, StopReason},
 };
 
-pub struct ReportRenderContext<'a> {
+pub(crate) struct ReportRenderContext<'a> {
     pub run_id: &'a DeepResearchRunId,
     pub question: &'a str,
     pub depth: DeepResearchDepth,
@@ -17,7 +17,7 @@ pub struct ReportRenderContext<'a> {
     pub passages: &'a HashMap<String, PassageRecord>,
 }
 
-pub fn render_markdown(context: &ReportRenderContext<'_>) -> String {
+pub(crate) fn render_markdown(context: &ReportRenderContext<'_>) -> String {
     let ReportRenderContext {
         run_id,
         question,
@@ -58,8 +58,7 @@ pub fn render_markdown(context: &ReportRenderContext<'_>) -> String {
             let verdict = verification
                 .claims
                 .get(flat_index)
-                .map(|entry| entry.verdict)
-                .unwrap_or(CitationVerdictKind::UncitedClaim);
+                .map_or(CitationVerdictKind::UncitedClaim, |entry| entry.verdict);
             flat_index += 1;
             let markers: Vec<String> = claim
                 .citations

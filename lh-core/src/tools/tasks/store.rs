@@ -47,18 +47,18 @@ impl TaskRecord {
 }
 
 #[derive(Clone)]
-pub struct TaskStore {
+pub(crate) struct TaskStore {
     database: SessionDatabase,
 }
 
 impl TaskStore {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
         }
     }
 
-    pub async fn record(&self, record: &TaskRecord) -> Result<(), BackgroundTaskError> {
+    pub(crate) async fn record(&self, record: &TaskRecord) -> Result<(), BackgroundTaskError> {
         let mut db = self.database.db();
         toasty::create!(BackgroundTaskRow {
             task_id: record.task_id.as_str(),
@@ -82,7 +82,10 @@ impl TaskStore {
         Ok(())
     }
 
-    pub async fn task(&self, task_id: &TaskId) -> Result<Option<TaskRecord>, BackgroundTaskError> {
+    pub(crate) async fn task(
+        &self,
+        task_id: &TaskId,
+    ) -> Result<Option<TaskRecord>, BackgroundTaskError> {
         let mut db = self.database.db();
         let row = BackgroundTaskRow::filter_by_task_id(task_id.as_str())
             .exec(&mut db)
@@ -96,7 +99,7 @@ impl TaskStore {
         Ok(row.map(Into::into))
     }
 
-    pub async fn active(&self) -> Result<Vec<TaskRecord>, BackgroundTaskError> {
+    pub(crate) async fn active(&self) -> Result<Vec<TaskRecord>, BackgroundTaskError> {
         let mut db = self.database.db();
         let queued = BackgroundTaskRow::filter_by_state(TaskStateRow::Queued)
             .exec(&mut db)
@@ -118,7 +121,7 @@ impl TaskStore {
         Ok(records)
     }
 
-    pub async fn set_state(
+    pub(crate) async fn set_state(
         &self,
         task_id: &TaskId,
         state: TaskState,
@@ -164,7 +167,10 @@ impl TaskStore {
         Ok(())
     }
 
-    pub async fn mark_stall_notified(&self, task_id: &TaskId) -> Result<(), BackgroundTaskError> {
+    pub(crate) async fn mark_stall_notified(
+        &self,
+        task_id: &TaskId,
+    ) -> Result<(), BackgroundTaskError> {
         let mut db = self.database.db();
         BackgroundTaskRow::filter_by_task_id(task_id.as_str())
             .update()
@@ -178,7 +184,7 @@ impl TaskStore {
         Ok(())
     }
 
-    pub async fn reconcile_interrupted(
+    pub(crate) async fn reconcile_interrupted(
         &self,
         now: TimestampMs,
     ) -> Result<usize, BackgroundTaskError> {

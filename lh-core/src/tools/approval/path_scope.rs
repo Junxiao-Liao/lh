@@ -1,6 +1,6 @@
 use std::path::{Component, Path, PathBuf, Prefix};
 
-pub fn is_within(scope: &Path, path: &Path) -> bool {
+pub(super) fn is_within(scope: &Path, path: &Path) -> bool {
     let scope_components: Vec<Component<'_>> = scope.components().collect();
     let path_components: Vec<Component<'_>> = path.components().collect();
     if path_components.len() < scope_components.len() {
@@ -12,7 +12,7 @@ pub fn is_within(scope: &Path, path: &Path) -> bool {
         .all(|(left, right)| components_equal(*left, *right))
 }
 
-pub fn common_scope(paths: &[PathBuf]) -> Option<PathBuf> {
+pub(super) fn common_scope(paths: &[PathBuf]) -> Option<PathBuf> {
     let first = paths.first()?;
     let mut common: Vec<Component<'_>> = first.components().collect();
     for path in &paths[1..] {

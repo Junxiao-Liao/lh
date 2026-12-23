@@ -6,8 +6,8 @@ mod store;
 mod strings;
 mod types;
 
-pub use error::LiveContextError;
-pub use reason::ContextReason;
-pub use store::LiveContexts;
+pub(super) use error::LiveContextError;
+pub(crate) use reason::ContextReason;
+pub(crate) use store::LiveContexts;
 
 pub(crate) use orm::register;

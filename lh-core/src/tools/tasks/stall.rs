@@ -15,7 +15,7 @@ const PROMPT_MARKERS: &[&str] = &[
 
 const QUESTION_STARTERS: &[&str] = &["do you", "would you", "shall i", "are you sure", "ready to"];
 
-pub fn looks_like_prompt(tail: &str) -> bool {
+pub(super) fn looks_like_prompt(tail: &str) -> bool {
     let last_line = tail
         .trim_end()
         .lines()
@@ -38,12 +38,12 @@ pub fn looks_like_prompt(tail: &str) -> bool {
             .any(|starter| last_line.contains(starter))
 }
 
-pub fn watchdog_interval(threshold: Duration) -> Duration {
+pub(super) fn watchdog_interval(threshold: Duration) -> Duration {
     let ninth = threshold / 9;
     ninth.clamp(Duration::from_millis(100), Duration::from_secs(5))
 }
 
-pub fn earns_stall_notice(
+pub(super) fn earns_stall_notice(
     disposition: TaskDisposition,
     idle: Duration,
     threshold: Duration,

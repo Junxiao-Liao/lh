@@ -2,13 +2,13 @@ use crate::store::TimestampMs;
 
 const MS_PER_DAY: i64 = 86_400_000;
 
-pub fn calendar_date(now: TimestampMs) -> String {
+pub(crate) fn calendar_date(now: TimestampMs) -> String {
     let days = now.0.div_euclid(MS_PER_DAY);
     let (year, month, day) = civil_from_days(days);
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-pub fn valid_date(value: &str) -> bool {
+pub(super) fn valid_date(value: &str) -> bool {
     let bytes = value.as_bytes();
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
         return false;

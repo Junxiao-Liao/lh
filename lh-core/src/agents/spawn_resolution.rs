@@ -12,7 +12,7 @@ use super::keys::{
     SubagentsModelsGeneralKey,
 };
 
-pub struct ResolvedModel {
+pub(crate) struct ResolvedModel {
     pub model: Option<ModelReference>,
     pub needs_approval: bool,
 }
@@ -28,7 +28,7 @@ pub fn configured_model(configuration: &Configuration, agent: &str) -> Option<Mo
         .or_else(|| ModelKey::resolve(configuration))
 }
 
-pub fn configured_effort_override(
+pub(crate) fn configured_effort_override(
     configuration: &Configuration,
     agent: &str,
 ) -> Option<ThinkingValue> {
@@ -45,7 +45,7 @@ pub fn configured_effort(configuration: &Configuration, agent: &str) -> Thinking
         .unwrap_or_else(|| ThinkingKey::resolve(configuration))
 }
 
-pub fn resolve_model(
+pub(super) fn resolve_model(
     configuration: &Configuration,
     agent: &str,
     requested: Option<&ModelReference>,
@@ -59,7 +59,7 @@ pub fn resolve_model(
     )
 }
 
-pub fn resolve_with_default(
+pub(crate) fn resolve_with_default(
     configuration: &Configuration,
     agent: &str,
     requested: Option<&ModelReference>,
@@ -83,7 +83,7 @@ pub fn resolve_with_default(
     }
 }
 
-pub fn enabled(configuration: &Configuration, agent: &str) -> bool {
+pub(super) fn enabled(configuration: &Configuration, agent: &str) -> bool {
     match agent {
         "general" => SubagentsGeneralEnabledKey::resolve(configuration),
         _ => true,

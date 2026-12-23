@@ -9,13 +9,13 @@ use super::super::strings::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlatformShell {
+pub(super) enum PlatformShell {
     Bash,
     Pwsh,
 }
 
 impl PlatformShell {
-    pub fn current() -> Self {
+    pub(super) fn current() -> Self {
         if cfg!(windows) {
             Self::Pwsh
         } else {
@@ -24,7 +24,7 @@ impl PlatformShell {
     }
 }
 
-pub fn shell_invocation(shell: PlatformShell, command: &str) -> (&'static str, Vec<&str>) {
+pub(super) fn shell_invocation(shell: PlatformShell, command: &str) -> (&'static str, Vec<&str>) {
     match shell {
         PlatformShell::Bash => ("bash", vec!["-c", command]),
         PlatformShell::Pwsh => (
@@ -40,7 +40,7 @@ pub fn shell_invocation(shell: PlatformShell, command: &str) -> (&'static str, V
     }
 }
 
-pub fn minimal_environment_keys(shell: PlatformShell) -> &'static [&'static str] {
+pub(super) fn minimal_environment_keys(shell: PlatformShell) -> &'static [&'static str] {
     match shell {
         PlatformShell::Bash => &["PATH", "HOME", "LANG", "LC_ALL"],
         PlatformShell::Pwsh => &[
@@ -86,7 +86,7 @@ impl PlatformShellError {
     }
 }
 
-pub fn pwsh_missing_error_io() -> std::io::Error {
+pub(super) fn pwsh_missing_error_io() -> std::io::Error {
     std::io::Error::new(
         std::io::ErrorKind::NotFound,
         PlatformShellError::pwsh_missing().to_string(),
@@ -127,6 +127,6 @@ pub fn evaluate_pwsh_probe(probe: PwshProbeResult) -> Result<(), PlatformShellEr
     }
 }
 
-pub fn is_missing_pwsh_spawn(shell: PlatformShell, error: &std::io::Error) -> bool {
+pub(super) fn is_missing_pwsh_spawn(shell: PlatformShell, error: &std::io::Error) -> bool {
     shell == PlatformShell::Pwsh && error.kind() == std::io::ErrorKind::NotFound
 }

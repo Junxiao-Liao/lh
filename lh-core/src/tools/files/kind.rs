@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageFormat {
+pub(crate) enum ImageFormat {
     Png,
     Jpeg,
     Gif,
@@ -8,13 +8,13 @@ pub enum ImageFormat {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FileKind {
+pub(crate) enum FileKind {
     Text,
     Image(ImageFormat),
     Binary,
 }
 
-pub fn sniff(bytes: &[u8]) -> FileKind {
+pub(crate) fn sniff(bytes: &[u8]) -> FileKind {
     if let Some(format) = image_format(bytes) {
         return FileKind::Image(format);
     }

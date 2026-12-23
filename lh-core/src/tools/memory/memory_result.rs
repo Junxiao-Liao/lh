@@ -13,7 +13,7 @@ use crate::{
 
 use super::strings::{MEMORY_FORGOTTEN, MEMORY_NO_MATCHES, MEMORY_SAVED, MEMORY_UPDATED};
 
-pub fn saved(call: &ToolCall, entry: &MemoryEntry) -> ToolResult {
+pub(super) fn saved(call: &ToolCall, entry: &MemoryEntry) -> ToolResult {
     committed(
         call,
         entry.path.clone(),
@@ -21,7 +21,7 @@ pub fn saved(call: &ToolCall, entry: &MemoryEntry) -> ToolResult {
     )
 }
 
-pub fn updated(call: &ToolCall, entry: &MemoryEntry) -> ToolResult {
+pub(super) fn updated(call: &ToolCall, entry: &MemoryEntry) -> ToolResult {
     committed(
         call,
         entry.path.clone(),
@@ -29,7 +29,7 @@ pub fn updated(call: &ToolCall, entry: &MemoryEntry) -> ToolResult {
     )
 }
 
-pub fn forgotten(call: &ToolCall, path: &str) -> ToolResult {
+pub(super) fn forgotten(call: &ToolCall, path: &str) -> ToolResult {
     committed(
         call,
         path.to_owned(),
@@ -60,7 +60,7 @@ fn committed(call: &ToolCall, operation: String, message: String) -> ToolResult 
     }
 }
 
-pub fn partial(call: &ToolCall, operation: String, message: String) -> ToolResult {
+pub(super) fn partial(call: &ToolCall, operation: String, message: String) -> ToolResult {
     base(
         call,
         operation,
@@ -70,7 +70,7 @@ pub fn partial(call: &ToolCall, operation: String, message: String) -> ToolResul
     )
 }
 
-pub fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResult {
+pub(super) fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResult {
     base(
         call,
         operation,
@@ -80,7 +80,7 @@ pub fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResu
     )
 }
 
-pub fn failed(call: &ToolCall, operation: String, message: String) -> ToolResult {
+pub(super) fn failed(call: &ToolCall, operation: String, message: String) -> ToolResult {
     base(
         call,
         operation,
@@ -119,7 +119,7 @@ fn base(
     }
 }
 
-pub fn search_results(call: &ToolCall, query: &str, matches: &[SearchMatch]) -> ToolResult {
+pub(super) fn search_results(call: &ToolCall, query: &str, matches: &[SearchMatch]) -> ToolResult {
     let text = if matches.is_empty() {
         t!(MEMORY_NO_MATCHES, query = query).to_string()
     } else {
@@ -161,7 +161,7 @@ pub fn search_results(call: &ToolCall, query: &str, matches: &[SearchMatch]) -> 
     }
 }
 
-pub struct MemoryReadBody<'a> {
+pub(super) struct MemoryReadBody<'a> {
     pub entry: &'a MemoryEntry,
     pub text: String,
     pub served: ServedFile,
@@ -170,7 +170,7 @@ pub struct MemoryReadBody<'a> {
     pub output_unavailable: bool,
 }
 
-pub fn read_body(call: &ToolCall, spec: MemoryReadBody<'_>) -> ToolResult {
+pub(super) fn read_body(call: &ToolCall, spec: MemoryReadBody<'_>) -> ToolResult {
     let MemoryReadBody {
         entry,
         text,

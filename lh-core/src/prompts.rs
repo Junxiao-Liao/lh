@@ -3,13 +3,13 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
-pub struct ToolDefinition {
+pub(crate) struct ToolDefinition {
     description: Option<String>,
     params: BTreeMap<String, String>,
     modes: BTreeMap<String, ToolMode>,
 }
 
-pub struct ToolMode {
+pub(crate) struct ToolMode {
     description: String,
     params: BTreeMap<String, String>,
 }
@@ -30,7 +30,7 @@ struct RawMode {
 }
 
 impl ToolDefinition {
-    pub fn parse(source: &str) -> ToolDefinition {
+    pub(crate) fn parse(source: &str) -> ToolDefinition {
         let raw: RawDefinition = toml::from_str(source)
             .unwrap_or_else(|error| panic!("embedded prompts/tools TOML failed to parse: {error}"));
         ToolDefinition {
@@ -53,19 +53,20 @@ impl ToolDefinition {
         }
     }
 
-    pub fn description(&self) -> &str {
+    pub(crate) fn description(&self) -> &str {
         self.description.as_deref().unwrap_or_else(|| {
             panic!("embedded prompts/tools TOML is missing its tool description")
         })
     }
 
-    pub fn param(&self, key: &str) -> &str {
-        self.params.get(key).map(String::as_str).unwrap_or_else(|| {
-            panic!("embedded prompts/tools TOML is missing the {key} parameter description")
-        })
+    pub(crate) fn param(&self, key: &str) -> &str {
+        self.params.get(key).map_or_else(
+            || panic!("embedded prompts/tools TOML is missing the {key} parameter description"),
+            String::as_str,
+        )
     }
 
-    pub fn mode(&self, name: &str) -> &ToolMode {
+    pub(crate) fn mode(&self, name: &str) -> &ToolMode {
         self.modes
             .get(name)
             .unwrap_or_else(|| panic!("embedded prompts/tools TOML is missing the {name} mode"))
@@ -73,14 +74,15 @@ impl ToolDefinition {
 }
 
 impl ToolMode {
-    pub fn description(&self) -> &str {
+    pub(crate) fn description(&self) -> &str {
         &self.description
     }
 
-    pub fn param(&self, key: &str) -> &str {
-        self.params.get(key).map(String::as_str).unwrap_or_else(|| {
-            panic!("embedded prompts/tools TOML is missing the {key} parameter description")
-        })
+    pub(crate) fn param(&self, key: &str) -> &str {
+        self.params.get(key).map_or_else(
+            || panic!("embedded prompts/tools TOML is missing the {key} parameter description"),
+            String::as_str,
+        )
     }
 }
 
@@ -96,81 +98,81 @@ fn normalize_prose(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub fn read_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn read_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/read.toml")))
 }
 
-pub fn bash_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn bash_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/bash.toml")))
 }
 
-pub fn write_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn write_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/write.toml")))
 }
 
-pub fn edit_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn edit_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/edit.toml")))
 }
 
-pub fn plan_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn plan_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/plan.toml")))
 }
 
-pub fn ask_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn ask_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/ask.toml")))
 }
 
-pub fn memory_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn memory_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/memory.toml")))
 }
 
-pub fn skill_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn skill_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/skill.toml")))
 }
 
-pub fn subagent_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn subagent_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/subagent.toml")))
 }
 
-pub fn deep_research_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn deep_research_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION
         .get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/deep_research.toml")))
 }
 
-pub fn dynamic_workflow_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn dynamic_workflow_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| {
         ToolDefinition::parse(include_str!("../prompts/tools/dynamic_workflow.toml"))
     })
 }
 
-pub fn mcp_search_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn mcp_search_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION
         .get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/mcp_search.toml")))
 }
 
-pub fn mcp_call_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn mcp_call_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/mcp_call.toml")))
 }
 
-pub fn mcp_run_tool_definition() -> &'static ToolDefinition {
+pub(crate) fn mcp_run_tool_definition() -> &'static ToolDefinition {
     static DEFINITION: OnceLock<ToolDefinition> = OnceLock::new();
     DEFINITION.get_or_init(|| ToolDefinition::parse(include_str!("../prompts/tools/mcp_run.toml")))
 }
 
-pub fn render_template(template: &str, values: &[(&str, &str)]) -> String {
+pub(crate) fn render_template(template: &str, values: &[(&str, &str)]) -> String {
     let mut rendered = String::with_capacity(template.len());
     let mut rest = template;
     while let Some((text, placeholder)) = rest.split_once("{{") {
@@ -191,11 +193,11 @@ pub fn render_template(template: &str, values: &[(&str, &str)]) -> String {
     rendered
 }
 
-pub fn prompt_text(file: &str) -> &str {
+pub(crate) fn prompt_text(file: &str) -> &str {
     file.strip_suffix('\n').unwrap_or(file)
 }
 
-pub fn section<'a>(file: &'a str, name: &str) -> &'a str {
+pub(crate) fn section<'a>(file: &'a str, name: &str) -> &'a str {
     let header = format!("# {name}");
     let mut inside = false;
     let mut start = 0;

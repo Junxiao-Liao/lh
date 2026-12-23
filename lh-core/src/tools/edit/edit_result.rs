@@ -7,7 +7,7 @@ use crate::{
     },
 };
 
-pub fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResult {
+pub(crate) fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResult {
     result(
         call,
         EditResultSpec {
@@ -24,7 +24,7 @@ pub fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResu
     )
 }
 
-pub fn failed(call: &ToolCall, operation: String, message: String) -> ToolResult {
+pub(crate) fn failed(call: &ToolCall, operation: String, message: String) -> ToolResult {
     result(
         call,
         EditResultSpec {
@@ -41,7 +41,7 @@ pub fn failed(call: &ToolCall, operation: String, message: String) -> ToolResult
     )
 }
 
-pub struct CommittedEditResult<'a> {
+pub(crate) struct CommittedEditResult<'a> {
     pub operation: String,
     pub mode: &'a str,
     pub files: Vec<FileWrite>,
@@ -51,7 +51,7 @@ pub struct CommittedEditResult<'a> {
     pub output_unavailable: bool,
 }
 
-pub fn committed(call: &ToolCall, spec: CommittedEditResult<'_>) -> ToolResult {
+pub(crate) fn committed(call: &ToolCall, spec: CommittedEditResult<'_>) -> ToolResult {
     let CommittedEditResult {
         operation,
         mode,

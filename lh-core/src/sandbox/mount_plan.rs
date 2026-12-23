@@ -28,7 +28,7 @@ pub struct MountPlan {
     pub identity: GuestIdentity,
 }
 
-pub fn plan(
+pub(super) fn plan(
     workspace_root: &Path,
     granted_paths: &[PathBuf],
     memory_mb: u32,

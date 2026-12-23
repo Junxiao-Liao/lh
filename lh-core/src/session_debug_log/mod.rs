@@ -1,10 +1,11 @@
-pub mod file_rotation;
-pub mod keys;
-pub mod log_events;
-pub mod log_writer;
-pub mod secret_scrubbing;
+pub(crate) mod file_rotation;
+pub(crate) mod keys;
+pub(crate) mod log_events;
+pub(crate) mod log_writer;
+pub(crate) mod secret_scrubbing;
 mod strings;
 
-pub use keys::{DebugLogMaxBytesKey, DebugLogMaxFilesKey, config_keys};
-pub use log_events::{CacheOutcome, DebugEventKind};
-pub use log_writer::SessionDebugLog;
+pub(crate) use keys::config_keys;
+pub use keys::{DebugLogMaxBytesKey, DebugLogMaxFilesKey};
+pub(crate) use log_events::{CacheOutcome, DebugEventKind};
+pub(crate) use log_writer::SessionDebugLog;

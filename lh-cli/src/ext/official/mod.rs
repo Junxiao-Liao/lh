@@ -7,12 +7,12 @@ use std::{fs, path::Path};
 use fs4::fs_std::FileExt;
 use rust_i18n::t;
 
+pub use self::install::install_official;
 use self::{
     hash::{directory_content_hash, official_content_hash},
     install::replace_extension_directory,
     state::{read_official_state, set_record, write_official_state},
 };
-pub use self::install::install_official;
 use crate::{
     cli_ui,
     ext::{

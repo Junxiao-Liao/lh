@@ -23,7 +23,7 @@ use super::{
     types::{CopyResult, InstallError, InstallRecord, InstallScope},
 };
 
-pub struct InstallExtensionParams<'a> {
+pub(crate) struct InstallExtensionParams<'a> {
     pub workspace_root: &'a Path,
     pub home: &'a Path,
     pub cwd: &'a Path,
@@ -33,7 +33,7 @@ pub struct InstallExtensionParams<'a> {
     pub now: TimestampMs,
 }
 
-pub async fn install_extension(
+pub(crate) async fn install_extension(
     params: InstallExtensionParams<'_>,
 ) -> Result<InstallRecord, InstallError> {
     let InstallExtensionParams {
@@ -75,10 +75,12 @@ pub async fn install_extension(
         if target_directory.exists() {
             return Err(InstallError::AlreadyInstalled { name, scope });
         }
-        move_dir_or_copy(&validate_staging, &target_directory).map_err(|error| InstallError::Io {
-            operation: t!(crate::extensions::strings::INSTALL_OP_INSTALL_EXTENSION_DIRECTORY),
-            path: target_directory.clone(),
-            detail: error.to_string(),
+        move_dir_or_copy(&validate_staging, &target_directory).map_err(|error| {
+            InstallError::Io {
+                operation: t!(crate::extensions::strings::INSTALL_OP_INSTALL_EXTENSION_DIRECTORY),
+                path: target_directory.clone(),
+                detail: error.to_string(),
+            }
         })?;
         Ok((name, target_directory))
     })
@@ -107,7 +109,7 @@ pub async fn install_extension(
     Ok(record)
 }
 
-pub async fn remove_extension(
+pub(crate) async fn remove_extension(
     workspace_root: &Path,
     home: &Path,
     scope: InstallScope,
@@ -168,7 +170,7 @@ pub async fn remove_extension(
     Ok(name)
 }
 
-pub fn copy_extension(
+pub(crate) fn copy_extension(
     workspace_root: &Path,
     home: &Path,
     scope: InstallScope,

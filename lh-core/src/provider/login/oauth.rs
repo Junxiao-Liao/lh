@@ -1,13 +1,13 @@
 use url::form_urlencoded;
 
-pub const ISSUER: &str = "https://auth.openai.com";
-pub const RESOURCE: &str = "https://api.openai.com/v1";
-pub const SCOPES: &str =
+pub(super) const ISSUER: &str = "https://auth.openai.com";
+pub(super) const RESOURCE: &str = "https://api.openai.com/v1";
+pub(super) const SCOPES: &str =
     "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
-pub const PLAN_SCOPE: &str = "chatgpt.tokens.use.direct";
-pub const DYNAMIC_CLIENT: &str = "dynamic_agent_client";
-pub const AGENT_NAME: &str = "lh";
-pub const CALLBACK_PATH: &str = "/auth/callback";
+pub(super) const PLAN_SCOPE: &str = "chatgpt.tokens.use.direct";
+pub(super) const DYNAMIC_CLIENT: &str = "dynamic_agent_client";
+pub(super) const AGENT_NAME: &str = "lh";
+pub(super) const CALLBACK_PATH: &str = "/auth/callback";
 
 #[derive(Clone, Debug)]
 pub struct Endpoints {
@@ -30,7 +30,7 @@ impl Default for Endpoints {
     }
 }
 
-pub struct AuthorizeRequest<'a> {
+pub(super) struct AuthorizeRequest<'a> {
     pub client_id: &'a str,
     pub host_id: &'a str,
     pub redirect_uri: &'a str,
@@ -41,7 +41,7 @@ pub struct AuthorizeRequest<'a> {
     pub id_token_hint: Option<&'a str>,
 }
 
-pub fn authorize_url(endpoints: &Endpoints, request: &AuthorizeRequest<'_>) -> String {
+pub(super) fn authorize_url(endpoints: &Endpoints, request: &AuthorizeRequest<'_>) -> String {
     let mut params = vec![
         ("client_id", request.client_id),
         ("ext_agent_host_id", request.host_id),
@@ -66,7 +66,7 @@ pub fn authorize_url(endpoints: &Endpoints, request: &AuthorizeRequest<'_>) -> S
     format!("{}?{query}", endpoints.authorize)
 }
 
-pub fn exchange_form(
+pub(super) fn exchange_form(
     client_id: &str,
     code: &str,
     verifier: &str,
@@ -83,7 +83,7 @@ pub fn exchange_form(
         .finish()
 }
 
-pub fn refresh_form(client_id: &str, refresh_token: &str, resource: &str) -> String {
+pub(super) fn refresh_form(client_id: &str, refresh_token: &str, resource: &str) -> String {
     form_urlencoded::Serializer::new(String::new())
         .append_pair("grant_type", "refresh_token")
         .append_pair("client_id", client_id)
@@ -92,7 +92,7 @@ pub fn refresh_form(client_id: &str, refresh_token: &str, resource: &str) -> Str
         .finish()
 }
 
-pub fn revocation_form(client_id: &str, refresh_token: &str) -> String {
+pub(super) fn revocation_form(client_id: &str, refresh_token: &str) -> String {
     form_urlencoded::Serializer::new(String::new())
         .append_pair("token", refresh_token)
         .append_pair("token_type_hint", "refresh_token")
@@ -100,6 +100,6 @@ pub fn revocation_form(client_id: &str, refresh_token: &str) -> String {
         .finish()
 }
 
-pub fn redirect_uri(port: u16) -> String {
+pub(super) fn redirect_uri(port: u16) -> String {
     format!("http://127.0.0.1:{port}{CALLBACK_PATH}")
 }

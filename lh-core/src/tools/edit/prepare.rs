@@ -99,10 +99,10 @@ impl EditTool {
     }
 
     fn display(&self, resolved: &Path) -> String {
-        resolved
-            .strip_prefix(&self.workspace_root)
-            .map(|relative| relative.display().to_string())
-            .unwrap_or_else(|_| resolved.display().to_string())
+        resolved.strip_prefix(&self.workspace_root).map_or_else(
+            |_| resolved.display().to_string(),
+            |relative| relative.display().to_string(),
+        )
     }
 
     pub(super) async fn prepare(
@@ -263,15 +263,16 @@ impl EditTool {
         now: TimestampMs,
     ) -> Result<String, Box<ToolResult>> {
         let config = self.configuration.get();
-        let apply_effort = lazy::ApplyEffortKey::resolve(&config)
-            .map(ThinkingValue::as_f64)
-            .unwrap_or_else(|| {
+        let apply_effort = lazy::ApplyEffortKey::resolve(&config).map_or_else(
+            || {
                 if config.source(ThinkingKey::NAME).is_some() {
                     ThinkingKey::resolve(&config).as_f64()
                 } else {
                     self.thinking
                 }
-            });
+            },
+            ThinkingValue::as_f64,
+        );
         let apply_model = self
             .apply_model
             .read()

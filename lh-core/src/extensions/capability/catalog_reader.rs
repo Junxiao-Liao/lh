@@ -8,13 +8,13 @@ use crate::{
     provider::{CatalogRead, CatalogReader, ModelEntry, ThinkingStyle},
 };
 
-pub struct ExtensionCatalogReader {
+pub(crate) struct ExtensionCatalogReader {
     runtime: Arc<ExtensionRuntime>,
     name: String,
 }
 
 impl ExtensionCatalogReader {
-    pub fn new(runtime: Arc<ExtensionRuntime>, name: impl Into<String>) -> Self {
+    pub(crate) fn new(runtime: Arc<ExtensionRuntime>, name: impl Into<String>) -> Self {
         Self {
             runtime,
             name: name.into(),
@@ -66,16 +66,13 @@ fn parse_entries(value: &Json) -> Result<CatalogRead, String> {
             );
             continue;
         };
-        let thinking_levels = item["thinking_levels"]
-            .as_array()
-            .map(|levels| {
-                levels
-                    .iter()
-                    .filter_map(Json::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let thinking_levels = item["thinking_levels"].as_array().map_or_default(|levels| {
+            levels
+                .iter()
+                .filter_map(Json::as_str)
+                .map(str::to_owned)
+                .collect()
+        });
         read.entries.push(ModelEntry {
             id: id.to_owned(),
             display_name: item["display_name"].as_str().map(str::to_owned),

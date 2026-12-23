@@ -38,7 +38,11 @@ fn find_only_db(dir: &Path, label: &str) -> PathBuf {
         .unwrap_or_else(|| panic!("missing {label} database in {}", dir.display()))
 }
 
-async fn downgrade_project_and_user_v1(project_db_path: &Path, user_db_path: &Path, auth_db_path: &Path) {
+async fn downgrade_project_and_user_v1(
+    project_db_path: &Path,
+    user_db_path: &Path,
+    auth_db_path: &Path,
+) {
     recreate_table_with_legacy_variants(
         project_db_path,
         "project_grant",
@@ -135,7 +139,11 @@ async fn downgrade_deep_research_v1(
 ) {
     let canonical_passage_dir = canonical_deep_dir.join(legacy_run_id).join("passages");
     fs::create_dir_all(&canonical_passage_dir).unwrap();
-    fs::write(canonical_passage_dir.join(format!("{passage_id}.txt")), passage_text).unwrap();
+    fs::write(
+        canonical_passage_dir.join(format!("{passage_id}.txt")),
+        passage_text,
+    )
+    .unwrap();
     execute_statements(
         original_deep_db,
         &[
@@ -212,8 +220,16 @@ async fn assert_migrated_session_and_deep_research(
         "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
     )
     .await;
-    assert!(session_tables.iter().any(|name| name == "dynamic_workflow_run"));
-    assert!(session_tables.iter().any(|name| name == "dynamic_workflow_child"));
+    assert!(
+        session_tables
+            .iter()
+            .any(|name| name == "dynamic_workflow_run")
+    );
+    assert!(
+        session_tables
+            .iter()
+            .any(|name| name == "dynamic_workflow_child")
+    );
     assert!(!session_tables.iter().any(|name| name == "workflow_run"));
     assert!(!session_tables.iter().any(|name| name == "workflow_child"));
     assert_eq!(
@@ -233,8 +249,11 @@ async fn assert_migrated_session_and_deep_research(
         vec!["wf-legacy-run|child-legacy|legacy child report".to_owned()]
     );
     assert_eq!(
-        query_strings(session_db_path, "SELECT kind FROM request_usage WHERE created_at_ms = 404")
-            .await,
+        query_strings(
+            session_db_path,
+            "SELECT kind FROM request_usage WHERE created_at_ms = 404"
+        )
+        .await,
         vec!["deep_research".to_owned()]
     );
     assert_eq!(
@@ -253,7 +272,11 @@ async fn assert_migrated_session_and_deep_research(
         .await,
         vec!["dynamic-workflow-script".to_owned()]
     );
-    let child_columns = query_strings(session_db_path, "SELECT name FROM pragma_table_info('child_run')").await;
+    let child_columns = query_strings(
+        session_db_path,
+        "SELECT name FROM pragma_table_info('child_run')",
+    )
+    .await;
     for expected in ["attempt", "failure_reason", "resumable"] {
         assert!(
             child_columns.iter().any(|col| col == expected),
@@ -265,8 +288,16 @@ async fn assert_migrated_session_and_deep_research(
         "SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name",
     )
     .await;
-    assert!(session_indexes.iter().any(|name| name == "index_dynamic_workflow_run_by_state"));
-    assert!(!session_indexes.iter().any(|name| name == "index_workflow_run_by_state"));
+    assert!(
+        session_indexes
+            .iter()
+            .any(|name| name == "index_dynamic_workflow_run_by_state")
+    );
+    assert!(
+        !session_indexes
+            .iter()
+            .any(|name| name == "index_workflow_run_by_state")
+    );
 
     let deep_tables = query_strings(
         migrated_deep_db,
@@ -283,7 +314,10 @@ async fn assert_migrated_session_and_deep_research(
         "deep_research_verification",
         "deep_research_verification_citation",
     ] {
-        assert!(deep_tables.iter().any(|name| name == table), "missing {table}: {deep_tables:?}");
+        assert!(
+            deep_tables.iter().any(|name| name == table),
+            "missing {table}: {deep_tables:?}"
+        );
     }
     assert_eq!(
         query_strings(
@@ -291,10 +325,15 @@ async fn assert_migrated_session_and_deep_research(
             "SELECT file_rel_path FROM deep_research_passage WHERE passage_id = 'p-deadbeef'",
         )
         .await,
-        vec![format!("deep_research/{legacy_run_id}/passages/{passage_id}.txt")]
+        vec![format!(
+            "deep_research/{legacy_run_id}/passages/{passage_id}.txt"
+        )]
     );
-    let deep_columns =
-        query_strings(migrated_deep_db, "SELECT name FROM pragma_table_info('deep_research_run')").await;
+    let deep_columns = query_strings(
+        migrated_deep_db,
+        "SELECT name FROM pragma_table_info('deep_research_run')",
+    )
+    .await;
     assert!(
         deep_columns.iter().any(|col| col == "failure_reason"),
         "missing v4 deep_research_run.failure_reason: {deep_columns:?}"
@@ -308,19 +347,43 @@ async fn assert_migrated_project_user_and_auth(
 ) {
     for db in [project_db_path, user_db_path] {
         let tables = query_strings(db, "SELECT name FROM sqlite_master WHERE type = 'table'").await;
-        assert!(tables.iter().any(|name| name == "extension_state"), "missing extension_state in {}", db.display());
-        assert!(tables.iter().any(|name| name == "mcp_servers"), "missing mcp_servers in {}", db.display());
+        assert!(
+            tables.iter().any(|name| name == "extension_state"),
+            "missing extension_state in {}",
+            db.display()
+        );
+        assert!(
+            tables.iter().any(|name| name == "mcp_servers"),
+            "missing mcp_servers in {}",
+            db.display()
+        );
     }
     let project_rows = query_strings(
         project_db_path,
         "SELECT key || '=' || value || '@' || updated_at_ms FROM configuration ORDER BY key",
     )
     .await;
-    assert!(project_rows.iter().any(|row| row == "deep_research.default_depth=very_deep@102"));
-    assert!(project_rows.iter().any(|row| row == "deep_research.parallel=false@103"));
-    assert!(project_rows.iter().any(|row| row == "approval.mode=yolo@104"));
+    assert!(
+        project_rows
+            .iter()
+            .any(|row| row == "deep_research.default_depth=very_deep@102")
+    );
+    assert!(
+        project_rows
+            .iter()
+            .any(|row| row == "deep_research.parallel=false@103")
+    );
+    assert!(
+        project_rows
+            .iter()
+            .any(|row| row == "approval.mode=yolo@104")
+    );
     assert_eq!(
-        query_count(project_db_path, "SELECT COUNT(*) FROM configuration WHERE substr(key, 1, 9) = 'research.'").await,
+        query_count(
+            project_db_path,
+            "SELECT COUNT(*) FROM configuration WHERE substr(key, 1, 9) = 'research.'"
+        )
+        .await,
         0
     );
     let user_rows = query_strings(
@@ -328,23 +391,51 @@ async fn assert_migrated_project_user_and_auth(
         "SELECT key || '=' || value || '@' || updated_at_ms FROM configuration ORDER BY key",
     )
     .await;
-    assert!(user_rows.iter().any(|row| row == "deep_research.search_tools=canonicalsearch@202"));
-    assert!(user_rows.iter().any(|row| row == "deep_research.fetch_tools=legacyfetch@203"));
-    assert!(user_rows.iter().any(|row| row == "debug_log.max_files=7@204"));
+    assert!(
+        user_rows
+            .iter()
+            .any(|row| row == "deep_research.search_tools=canonicalsearch@202")
+    );
+    assert!(
+        user_rows
+            .iter()
+            .any(|row| row == "deep_research.fetch_tools=legacyfetch@203")
+    );
+    assert!(
+        user_rows
+            .iter()
+            .any(|row| row == "debug_log.max_files=7@204")
+    );
     let grant_rows = query_strings(
         project_db_path,
         "SELECT kind || ':' || COALESCE(digest, '-') FROM project_grant ORDER BY created_at_ms",
     )
     .await;
-    assert!(grant_rows.iter().any(|row| row == "dynamic-workflow-script:legacy-script-digest"));
-    assert!(grant_rows.iter().any(|row| row == "dynamic-workflow-fanout:-"));
+    assert!(
+        grant_rows
+            .iter()
+            .any(|row| row == "dynamic-workflow-script:legacy-script-digest")
+    );
+    assert!(
+        grant_rows
+            .iter()
+            .any(|row| row == "dynamic-workflow-fanout:-")
+    );
     let trust_rows = query_strings(
         project_db_path,
         "SELECT extension_name || '=' || source_hash FROM extension_trust ORDER BY extension_name",
     )
     .await;
-    assert!(trust_rows.iter().any(|row| row == "dynamic-workflow:flow=canonical-flow-hash"));
-    assert!(trust_rows.iter().any(|row| row == "dynamic-workflow:solo=legacy-solo-hash"));
+    assert!(
+        trust_rows
+            .iter()
+            .any(|row| row == "dynamic-workflow:flow=canonical-flow-hash")
+    );
+    assert!(
+        trust_rows
+            .iter()
+            .any(|row| row == "dynamic-workflow:solo=legacy-solo-hash")
+    );
     assert!(!trust_rows.iter().any(|row| row.starts_with("workflow:")));
     assert_eq!(
         query_strings(
@@ -382,13 +473,19 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
                 name: "deep_research".to_owned(),
                 args: json!({ "action": "read_passage", "run_id": legacy_run_id, "passage_id": passage_id }),
             },
-            MockTurnReply::Text { text: "migration complete".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "migration complete".to_owned(),
+                delay_ms: 0,
+            },
             MockTurnReply::ToolCall {
                 call_id: "migration-read-2".to_owned(),
                 name: "deep_research".to_owned(),
                 args: json!({ "action": "read_passage", "run_id": legacy_run_id, "passage_id": passage_id }),
             },
-            MockTurnReply::Text { text: "migration complete".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "migration complete".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -404,20 +501,32 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
     fixture.configure_model("mock/m1").await;
 
     let mut cmd = tokio::process::Command::new(lh_e2e::lh_bin());
-    cmd.args(["exec", "--json", "--allow-mutations", "create the migration schema fixture"])
-        .current_dir(&fixture.root)
-        .env("LH_API_KEY_MOCK", "fixture-key")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    cmd.args([
+        "exec",
+        "--json",
+        "--allow-mutations",
+        "create the migration schema fixture",
+    ])
+    .current_dir(&fixture.root)
+    .env("LH_API_KEY_MOCK", "fixture-key")
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
     apply_isolated_env_tokio(&mut cmd, &fixture.home);
     let mut seed = cmd.spawn().unwrap();
-    server.wait_for_requests_async(2, Duration::from_secs(8)).await;
+    server
+        .wait_for_requests_async(2, Duration::from_secs(8))
+        .await;
     seed.kill().await.unwrap();
     let _ = seed.wait().await;
 
     let session_db_path = find_only_db(&fixture.sessions_dir(), "session");
-    let session_id = session_db_path.file_stem().unwrap().to_str().unwrap().to_owned();
+    let session_id = session_db_path
+        .file_stem()
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_owned();
     let canonical_deep_dir = fixture.deep_research_dir();
     let original_deep_db = find_only_db(&canonical_deep_dir, "deep_research");
     seed_mock_auth_credential(&fixture).await;
@@ -427,25 +536,62 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
     let auth_db_path = fixture.auth_db();
     downgrade_project_and_user_v1(&project_db_path, &user_db_path, &auth_db_path).await;
     downgrade_session_v1(&session_db_path).await;
-    downgrade_deep_research_v1(&canonical_deep_dir, &original_deep_db, legacy_run_id, passage_id, passage_text).await;
+    downgrade_deep_research_v1(
+        &canonical_deep_dir,
+        &original_deep_db,
+        legacy_run_id,
+        passage_id,
+        passage_text,
+    )
+    .await;
 
     for _ in 0..2 {
         let mut run = tokio::process::Command::new(lh_e2e::lh_bin());
-        run.args(["exec", "--json", "--allow-mutations", "--session", &session_id, "verify the migrated state"])
-            .current_dir(&fixture.root)
-            .stdin(Stdio::null());
+        run.args([
+            "exec",
+            "--json",
+            "--allow-mutations",
+            "--session",
+            &session_id,
+            "verify the migrated state",
+        ])
+        .current_dir(&fixture.root)
+        .stdin(Stdio::null());
         apply_isolated_env_tokio(&mut run, &fixture.home);
         let output = run.output().await.unwrap();
-        assert_eq!(output.status.code(), Some(0), "stdout={} stderr={}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
         let parsed: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(parsed["final_text"], "migration complete");
     }
 
     let migrated_deep_db = canonical_deep_dir.join(format!("{legacy_run_id}.db"));
-    for path in [&project_db_path, &user_db_path, &auth_db_path, &session_db_path, &migrated_deep_db] {
-        assert_eq!(user_version(path).await, 4, "schema version for {}", path.display());
+    for path in [
+        &project_db_path,
+        &user_db_path,
+        &auth_db_path,
+        &session_db_path,
+        &migrated_deep_db,
+    ] {
+        assert_eq!(
+            user_version(path).await,
+            4,
+            "schema version for {}",
+            path.display()
+        );
     }
-    assert_migrated_session_and_deep_research(&session_db_path, &migrated_deep_db, legacy_run_id, passage_id).await;
+    assert_migrated_session_and_deep_research(
+        &session_db_path,
+        &migrated_deep_db,
+        legacy_run_id,
+        passage_id,
+    )
+    .await;
     assert_migrated_project_user_and_auth(&project_db_path, &user_db_path, &auth_db_path).await;
     assert!(server.captured_requests().join("\n").contains(passage_text));
 
@@ -461,15 +607,37 @@ async fn exec_v1_migration_preserves_schema_data_and_directories() {
     )
     .await;
     let mut conflict = tokio::process::Command::new(lh_e2e::lh_bin());
-    conflict.args(["exec", "--json", "--allow-mutations", "--session", &session_id, "refuse conflicting migration"])
+    conflict
+        .args([
+            "exec",
+            "--json",
+            "--allow-mutations",
+            "--session",
+            &session_id,
+            "refuse conflicting migration",
+        ])
         .current_dir(&fixture.root)
         .stdin(Stdio::null());
     apply_isolated_env_tokio(&mut conflict, &fixture.home);
     let output = conflict.output().await.unwrap();
     assert_ne!(output.status.code(), Some(0));
     assert_eq!(user_version(&session_db_path).await, 1);
-    assert_eq!(query_strings(&session_db_path, "SELECT sentinel FROM dynamic_workflow_child").await, vec!["do not overwrite".to_owned()]);
-    assert_eq!(query_count(&session_db_path, "SELECT COUNT(*) FROM workflow_run WHERE run_id = 'wf-legacy-run'").await, 1);
+    assert_eq!(
+        query_strings(
+            &session_db_path,
+            "SELECT sentinel FROM dynamic_workflow_child"
+        )
+        .await,
+        vec!["do not overwrite".to_owned()]
+    );
+    assert_eq!(
+        query_count(
+            &session_db_path,
+            "SELECT COUNT(*) FROM workflow_run WHERE run_id = 'wf-legacy-run'"
+        )
+        .await,
+        1
+    );
 }
 
 #[tokio::test]

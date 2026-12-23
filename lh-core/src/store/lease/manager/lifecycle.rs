@@ -12,9 +12,7 @@ use crate::store::{
     },
 };
 
-use super::{
-    DbFileIdentity, DriverDropSignal, Generation, ManagerInner, ManagerState, lock_state,
-};
+use super::{DbFileIdentity, DriverDropSignal, Generation, ManagerInner, ManagerState, lock_state};
 
 pub(super) async fn open_task(inner: Arc<ManagerInner>) {
     let result = open_generation(inner.clone()).await;

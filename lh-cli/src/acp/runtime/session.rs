@@ -27,7 +27,7 @@ use crate::{
     engine::now_ms,
 };
 
-pub struct AcpSession {
+pub(crate) struct AcpSession {
     pub id: String,
     pub workspace: Arc<WorkspaceContext>,
     pub cwd: PathBuf,
@@ -44,7 +44,7 @@ pub struct AcpSession {
     pub(super) next_msg_id: AtomicU64,
 }
 
-pub struct TurnQueueState {
+pub(crate) struct TurnQueueState {
     pub active: bool,
     pub foreground_work: bool,
     pub cancelled: bool,
@@ -53,19 +53,19 @@ pub struct TurnQueueState {
     pub next_ticket: u64,
 }
 
-pub enum PromptSlot {
+pub(crate) enum PromptSlot {
     Immediate,
     Held { ticket: u64, cancel_epoch: u64 },
 }
 
-pub enum PromptRunOutcome {
+pub(crate) enum PromptRunOutcome {
     Completed,
     Cancelled,
     CommandOutput { text: String },
 }
 
 impl AcpSession {
-    pub async fn skill_catalog(&self) -> lh_core::api::skills::SkillCatalog {
+    pub(crate) async fn skill_catalog(&self) -> lh_core::api::skills::SkillCatalog {
         let root = self.workspace.root.clone();
         let cwd = self.cwd.clone();
         let home = self.workspace.home.clone();
@@ -76,7 +76,7 @@ impl AcpSession {
         .unwrap_or_default()
     }
 
-    pub fn request_cancel(&self) {
+    pub(crate) fn request_cancel(&self) {
         {
             let mut state = self
                 .turn_state
@@ -91,7 +91,7 @@ impl AcpSession {
         self.turn_notify.notify_waiters();
     }
 
-    pub async fn fail_closed_shutdown(&self) {
+    pub(crate) async fn fail_closed_shutdown(&self) {
         self.closed.store(true, Ordering::Relaxed);
         self.request_cancel();
         {
@@ -106,7 +106,7 @@ impl AcpSession {
         self.runner.end_session().await;
     }
 
-    pub fn admit_prompt_slot(&self) -> PromptSlot {
+    pub(crate) fn admit_prompt_slot(&self) -> PromptSlot {
         let mut state = self
             .turn_state
             .lock()
@@ -128,7 +128,7 @@ impl AcpSession {
         }
     }
 
-    pub async fn wait_for_turn_slot(&self, ticket: u64, cancel_epoch: u64) -> Result<()> {
+    pub(crate) async fn wait_for_turn_slot(&self, ticket: u64, cancel_epoch: u64) -> Result<()> {
         loop {
             let notified = self.turn_notify.notified();
             tokio::pin!(notified);
@@ -157,7 +157,7 @@ impl AcpSession {
         }
     }
 
-    pub fn foreground_active(&self) -> bool {
+    pub(crate) fn foreground_active(&self) -> bool {
         let state = self
             .turn_state
             .lock()
@@ -165,7 +165,7 @@ impl AcpSession {
         state.active && state.foreground_work
     }
 
-    pub async fn steer_prompt_text(&self, prompt: &str) -> Result<bool> {
+    pub(crate) async fn steer_prompt_text(&self, prompt: &str) -> Result<bool> {
         if prompt.trim().is_empty() {
             return Err(Error::invalid_params()
                 .data(rust_i18n::t!(strings::ERROR_PROMPT_EMPTY).to_string()));
@@ -180,7 +180,7 @@ impl AcpSession {
             .map(|input| input.is_some())
     }
 
-    pub fn finish_foreground_work(&self) -> bool {
+    pub(crate) fn finish_foreground_work(&self) -> bool {
         let cancelled = {
             let mut state = self
                 .turn_state
@@ -196,42 +196,34 @@ impl AcpSession {
         cancelled
     }
 
-    pub fn next_message_id(&self, prefix: &str) -> String {
+    pub(crate) fn next_message_id(&self, prefix: &str) -> String {
         let seq = self.next_msg_id.fetch_add(1, Ordering::Relaxed) + 1;
         format!("{prefix}-{seq}")
     }
 
-    pub fn current_mode(&self) -> ApprovalMode {
+    pub(crate) fn current_mode(&self) -> ApprovalMode {
         self.runner.approval_mode()
     }
 
-    pub async fn active_entries(&self) -> Result<Vec<MessageEntry>> {
+    pub(crate) async fn active_entries(&self) -> Result<Vec<MessageEntry>> {
         self.runner
             .active_branch_entries()
             .await
             .map_err(|error| Error::internal_error().data(error.to_string()))
     }
 
-    pub async fn active_plan(&self) -> Result<Vec<PlanEntry>> {
+    pub(crate) async fn active_plan(&self) -> Result<Vec<PlanEntry>> {
         self.runner
             .plan()
             .await
             .map_err(|error| Error::internal_error().data(error.to_string()))
     }
 
-    pub async fn usage_snapshot(&self) -> Option<UsageSnapshot> {
+    pub(crate) async fn usage_snapshot(&self) -> Option<UsageSnapshot> {
         let report = self.runner.context_report().await.ok()?;
         let totals = self.runner.usage_totals().await.ok()?;
-        let used = report
-            .baseline
-            .as_ref()
-            .map(|b| {
-                b.reported.uncached_input
-                    + b.reported.cache_read
-                    + b.reported.cache_write
-                    + b.reported.output
-            })
-            .unwrap_or_else(|| {
+        let used = report.baseline.as_ref().map_or_else(
+            || {
                 [
                     totals.turn,
                     totals.side,
@@ -241,12 +233,19 @@ impl AcpSession {
                 .iter()
                 .map(|k| k.reported)
                 .sum()
-            });
+            },
+            |b| {
+                b.reported.uncached_input
+                    + b.reported.cache_read
+                    + b.reported.cache_write
+                    + b.reported.output
+            },
+        );
         let size = report.window.unwrap_or(0);
         Some(UsageSnapshot { used, size })
     }
 
-    pub async fn run_prompt_text(&self, prompt: &str) -> Result<PromptRunOutcome> {
+    pub(crate) async fn run_prompt_text(&self, prompt: &str) -> Result<PromptRunOutcome> {
         if prompt.trim().is_empty() {
             return Err(Error::invalid_params()
                 .data(rust_i18n::t!(strings::ERROR_PROMPT_EMPTY).to_string()));

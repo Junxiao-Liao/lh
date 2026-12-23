@@ -3,12 +3,16 @@ use sha2::{Digest, Sha256};
 
 use super::store::DynamicWorkflowChildRecord;
 
-pub enum ReplayDecision {
+pub(super) enum ReplayDecision {
     Stored { report: String },
     Rerun,
 }
 
-pub fn decide(replay: &[DynamicWorkflowChildRecord], cursor: i64, digest: &str) -> ReplayDecision {
+pub(super) fn decide(
+    replay: &[DynamicWorkflowChildRecord],
+    cursor: i64,
+    digest: &str,
+) -> ReplayDecision {
     match replay.get(cursor as usize) {
         Some(record) if record.prompt_digest == digest => match &record.report {
             Some(report) => ReplayDecision::Stored {
@@ -20,7 +24,7 @@ pub fn decide(replay: &[DynamicWorkflowChildRecord], cursor: i64, digest: &str) 
     }
 }
 
-pub fn prompt_digest(
+pub(super) fn prompt_digest(
     backend: &str,
     agent: &str,
     prompt: &str,

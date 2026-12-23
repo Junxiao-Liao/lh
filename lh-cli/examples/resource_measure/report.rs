@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, io, path::Path};
 
 use super::sample::{MachineTag, Sample};
 
-pub fn write_samples(path: &Path, samples: &[Sample]) -> io::Result<()> {
+pub(crate) fn write_samples(path: &Path, samples: &[Sample]) -> io::Result<()> {
     let mut text = String::new();
     for sample in samples {
         text.push_str(&serde_json::to_string(sample).unwrap_or_default());
@@ -11,7 +11,11 @@ pub fn write_samples(path: &Path, samples: &[Sample]) -> io::Result<()> {
     std::fs::write(path, text)
 }
 
-pub fn write_report(path: &Path, machine: &MachineTag, samples: &[Sample]) -> io::Result<()> {
+pub(crate) fn write_report(
+    path: &Path,
+    machine: &MachineTag,
+    samples: &[Sample],
+) -> io::Result<()> {
     let mut groups: BTreeMap<(String, String), Vec<f64>> = BTreeMap::new();
     let mut units: BTreeMap<(String, String), String> = BTreeMap::new();
     for sample in samples {

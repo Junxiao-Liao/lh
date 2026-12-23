@@ -7,11 +7,11 @@ use crate::provider::{
     http::{HttpClient, HttpRequest},
 };
 
-pub struct Jwks {
+pub(super) struct Jwks {
     set: JwkSet,
 }
 
-pub async fn fetch(http: &HttpClient, uri: &str) -> Result<Jwks, ProviderError> {
+pub(super) async fn fetch(http: &HttpClient, uri: &str) -> Result<Jwks, ProviderError> {
     let response = http
         .send(&HttpRequest::get(uri.to_owned()))
         .await
@@ -32,7 +32,7 @@ pub async fn fetch(http: &HttpClient, uri: &str) -> Result<Jwks, ProviderError> 
 }
 
 impl Jwks {
-    pub fn verify(&self, token: &str) -> Result<IdClaims, String> {
+    pub(super) fn verify(&self, token: &str) -> Result<IdClaims, String> {
         let header = jsonwebtoken::decode_header(token).map_err(|error| error.to_string())?;
         let kid = header
             .kid

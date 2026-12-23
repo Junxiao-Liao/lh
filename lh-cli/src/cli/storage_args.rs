@@ -41,11 +41,9 @@ impl StorageArgs {
             None => Ok(CliCommand::StorageStatus {
                 all_projects: false,
             }),
-            Some(StorageSubcommand::Help(args)) => {
-                Ok(CliCommand::Help(parse_storage_help_topic(
-                    args.topics.first().map(String::as_str),
-                )?))
-            }
+            Some(StorageSubcommand::Help(args)) => Ok(CliCommand::Help(parse_storage_help_topic(
+                args.topics.first().map(String::as_str),
+            )?)),
             Some(StorageSubcommand::Status(args)) => Ok(CliCommand::StorageStatus {
                 all_projects: args.all_projects,
             }),

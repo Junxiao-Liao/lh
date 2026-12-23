@@ -1,11 +1,11 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShellKind {
+pub(crate) enum ShellKind {
     Bash,
     PowerShell,
 }
 
 impl ShellKind {
-    pub fn current() -> Self {
+    pub(crate) fn current() -> Self {
         if cfg!(windows) {
             Self::PowerShell
         } else {

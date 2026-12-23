@@ -16,7 +16,7 @@ use super::{
     registry::{TaskRegistry, current_timestamp},
 };
 
-pub async fn watch(
+pub(super) async fn watch(
     registry: Arc<TaskRegistry>,
     task_id: TaskId,
     completion: oneshot::Receiver<RawRun>,

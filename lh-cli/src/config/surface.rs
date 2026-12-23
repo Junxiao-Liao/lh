@@ -409,8 +409,7 @@ impl ConfigSurface {
             .keys
             .iter()
             .find(|row| row.name == key)
-            .map(|row| row.value.clone())
-            .unwrap_or_default()
+            .map_or_default(|row| row.value.clone())
     }
 
     pub(super) fn rebuild_items(&mut self, preserve_pos: usize) {

@@ -14,7 +14,7 @@ use crate::{
     tools::results::{OutputFiles, payload_tool_call, payload_tool_result, render_tool_result},
 };
 
-pub struct PrefixSections<'a> {
+pub(crate) struct PrefixSections<'a> {
     pub extra_system_sections: &'a [String],
     pub skills: Option<&'a str>,
     pub mcp: Option<&'a str>,
@@ -23,7 +23,7 @@ pub struct PrefixSections<'a> {
     pub agent_prompt: Option<&'a str>,
 }
 
-pub async fn build_from_entries(
+pub(crate) async fn build_from_entries(
     entries: &[MessageEntry],
     output_files: &OutputFiles,
     workspace_root: &Path,

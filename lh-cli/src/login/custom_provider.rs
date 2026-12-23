@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-pub const WIRE_FORMATS: &[(&str, &str)] = &[
+pub(super) const WIRE_FORMATS: &[(&str, &str)] = &[
     ("responses", super::strings::WIRE_FORMAT_RESPONSES),
     (
         "chat-completions",
@@ -10,7 +10,7 @@ pub const WIRE_FORMATS: &[(&str, &str)] = &[
     ("gemini", super::strings::WIRE_FORMAT_GEMINI),
 ];
 
-pub const AUTH_KINDS: &[(&str, &str)] = &[
+pub(super) const AUTH_KINDS: &[(&str, &str)] = &[
     ("api-key", super::strings::AUTH_KIND_API_KEY),
     ("none", super::strings::AUTH_KIND_NONE),
 ];
@@ -195,7 +195,7 @@ fn validate_custom_provider_values(
     errors
 }
 
-pub fn validate_provider_id(id: &str) -> Result<(), String> {
+pub(super) fn validate_provider_id(id: &str) -> Result<(), String> {
     if id.is_empty() {
         return Err(rust_i18n::t!(super::strings::ERROR_PROVIDER_ID_EMPTY).to_string());
     }
@@ -208,7 +208,7 @@ pub fn validate_provider_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn default_env_var(id: &str) -> String {
+pub(super) fn default_env_var(id: &str) -> String {
     let upper: String = id
         .chars()
         .map(|ch| {

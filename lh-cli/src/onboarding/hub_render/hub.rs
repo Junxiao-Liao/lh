@@ -22,7 +22,7 @@ use crate::{
 };
 
 pub(super) fn draw_setup_hub(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &OnboardingFlow,
     status: &OnboardingStatus<'_>,
@@ -128,7 +128,7 @@ pub(super) fn draw_setup_hub(
 }
 
 fn draw_hub_banner(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     body: Rect,
     flow: &OnboardingFlow,
     has_provider: bool,
@@ -234,7 +234,7 @@ struct HubRowsSpec<'a> {
 }
 
 fn draw_hub_rows(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     spec: HubRowsSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
@@ -251,11 +251,10 @@ fn draw_hub_rows(
     let connected = rust_i18n::t!(strings::PROVIDER_CONNECTED).to_string();
     let not_connected = rust_i18n::t!(strings::PROVIDER_NOT_CONNECTED).to_string();
     let not_selected = rust_i18n::t!(strings::HUB_NOT_SELECTED).to_string();
-    let provider_value = status
-        .connected_providers
-        .first()
-        .map(|provider| format!("{provider} ({connected})"))
-        .unwrap_or_else(|| not_connected.clone());
+    let provider_value = status.connected_providers.first().map_or_else(
+        || not_connected.clone(),
+        |provider| format!("{provider} ({connected})"),
+    );
     let model_value = if has_model {
         status.active_model.to_owned()
     } else {
@@ -267,7 +266,11 @@ fn draw_hub_rows(
         rust_i18n::t!("onboarding.off")
     };
     let details = [
-        (OnboardingStep::Provider.label(), provider_value, required.clone()),
+        (
+            OnboardingStep::Provider.label(),
+            provider_value,
+            required.clone(),
+        ),
         (OnboardingStep::Model.label(), model_value, required),
         (
             OnboardingStep::Permissions.label(),
@@ -310,7 +313,10 @@ fn draw_hub_rows(
             theme,
         );
         let row_y = inner.y + index as u16;
-        frame.render_widget(Paragraph::new(row), Rect::new(inner.x, row_y, inner.width, 1));
+        frame.render_widget(
+            Paragraph::new(row),
+            Rect::new(inner.x, row_y, inner.width, 1),
+        );
         hit_map.push_target(
             Rect::new(inner.x, row_y, inner.width, 1),
             HitTarget::OnboardingRow(index),
@@ -342,7 +348,10 @@ fn draw_hub_rows(
             inner.width as usize,
             theme,
         );
-        frame.render_widget(Paragraph::new(row), Rect::new(inner.x, start_y, inner.width, 1));
+        frame.render_widget(
+            Paragraph::new(row),
+            Rect::new(inner.x, start_y, inner.width, 1),
+        );
         hit_map.push_target(
             Rect::new(inner.x, start_y, inner.width, 1),
             HitTarget::OnboardingRow(start_index),

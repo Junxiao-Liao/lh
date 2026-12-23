@@ -88,7 +88,11 @@ pub(in crate::session::turn_loop) async fn turn_start(engine: &SessionEngine, tu
     }
 }
 
-pub(in crate::session::turn_loop) async fn turn_end(engine: &SessionEngine, turn_index: usize, status: TurnEndStatus) {
+pub(in crate::session::turn_loop) async fn turn_end(
+    engine: &SessionEngine,
+    turn_index: usize,
+    status: TurnEndStatus,
+) {
     engine.debug_log.flush();
     if engine.child_prompt.is_some() {
         return;

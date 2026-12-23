@@ -1,6 +1,6 @@
 use crate::tools::approval::command_tokens::{CommandTokens, TokenError};
 
-pub fn parse(command: &str) -> Result<CommandTokens, TokenError> {
+pub(crate) fn parse(command: &str) -> Result<CommandTokens, TokenError> {
     if command
         .chars()
         .any(|character| matches!(character, '‘' | '’' | '“' | '”' | '–' | '—' | '―'))

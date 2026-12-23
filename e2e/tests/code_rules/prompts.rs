@@ -51,15 +51,14 @@ fn tool_definition_files_cover_registered_tools() {
         let mode_descriptions = table
             .get("modes")
             .and_then(toml::Value::as_table)
-            .map(|modes| {
+            .is_some_and(|modes| {
                 modes.values().all(|mode| {
                     mode.as_table()
                         .and_then(|mode| mode.get("description"))
                         .and_then(toml::Value::as_str)
                         .is_some_and(|text| !text.trim().is_empty())
                 })
-            })
-            .unwrap_or(false);
+            });
         assert!(
             has_description || mode_descriptions,
             "{stem}.toml must carry a non-empty tool or per-mode description"

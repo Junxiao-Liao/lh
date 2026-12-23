@@ -12,10 +12,10 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    provider::{Credential, CredentialStore},
-    tools::{Action, Decision, EgressAction, ExecutionLocation, Approver},
     entry_tree::EntryOrdinal,
+    provider::{Credential, CredentialStore},
     store::TimestampMs,
+    tools::{Action, Approver, Decision, EgressAction, ExecutionLocation},
 };
 
 use super::{
@@ -161,7 +161,9 @@ impl HttpMcpTransport {
             *self.session_id.lock().await = Some(sid.to_owned());
         }
         if !status.is_success() {
-            let body_bytes = read_bounded_body(response, 8192, cancel).await.unwrap_or_default();
+            let body_bytes = read_bounded_body(response, 8192, cancel)
+                .await
+                .unwrap_or_default();
             let snippet = self.redact(&String::from_utf8_lossy(&body_bytes));
             return Err(McpError::Protocol {
                 name: self.server_name.clone(),

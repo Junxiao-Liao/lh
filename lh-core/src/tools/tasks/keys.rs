@@ -4,13 +4,13 @@ use crate::configuration::{ConfigurationKey, KeyEntry};
 
 use super::strings::{INVALID_CONCURRENCY, INVALID_STALL};
 
-pub const DEFAULT_MAX_CONCURRENT: u32 = 8;
-pub const DEFAULT_STALL_SECONDS: u32 = 45;
+pub(crate) const DEFAULT_MAX_CONCURRENT: u32 = 8;
+pub(crate) const DEFAULT_STALL_SECONDS: u32 = 45;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BackgroundMaxConcurrentKey;
+pub(crate) struct BackgroundMaxConcurrentKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BackgroundStallSecondsKey;
+pub(crate) struct BackgroundStallSecondsKey;
 
 impl ConfigurationKey for BackgroundMaxConcurrentKey {
     const NAME: &'static str = "bash.background.max_concurrent";
@@ -40,7 +40,7 @@ impl ConfigurationKey for BackgroundStallSecondsKey {
     }
 }
 
-pub fn config_keys() -> Vec<KeyEntry> {
+pub(crate) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<BackgroundMaxConcurrentKey>(),
         KeyEntry::of::<BackgroundStallSecondsKey>(),

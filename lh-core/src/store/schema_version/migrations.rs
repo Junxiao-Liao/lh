@@ -20,7 +20,7 @@ pub(super) async fn apply_migrations(
     from_version: i64,
     kind: DbSchemaKind,
 ) -> Result<(), DatabaseError> {
-    if !matches!(from_version, 1 | 2 | 3) {
+    if !matches!(from_version, 1..=3) {
         return Err(DatabaseError::UnsupportedSchemaVersion {
             path: path.to_path_buf(),
             found: from_version,
@@ -321,4 +321,3 @@ async fn migrate_configuration_v1(tx: &mut toasty::Transaction<'_>) -> toasty::R
     }
     Ok(())
 }
-

@@ -23,7 +23,7 @@ pub struct InlineFieldSpec<'a> {
 }
 
 pub fn draw_inline_field(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     spec: InlineFieldSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,

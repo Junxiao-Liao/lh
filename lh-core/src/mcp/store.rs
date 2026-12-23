@@ -76,35 +76,30 @@ impl McpServerStore {
             None
         } else {
             Some(
-                serde_json::to_string(&config.args)
-                    .map_err(|error| McpError::InvalidJson {
-                        detail: error.to_string(),
-                    })?,
+                serde_json::to_string(&config.args).map_err(|error| McpError::InvalidJson {
+                    detail: error.to_string(),
+                })?,
             )
         };
         let env_json = if config.env.is_empty() {
             None
         } else {
             Some(
-                serde_json::to_string(&config.env)
-                    .map_err(|error| McpError::InvalidJson {
-                        detail: error.to_string(),
-                    })?,
+                serde_json::to_string(&config.env).map_err(|error| McpError::InvalidJson {
+                    detail: error.to_string(),
+                })?,
             )
         };
         let headers_json = if config.headers.is_empty() {
             None
         } else {
             Some(
-                serde_json::to_string(&config.headers)
-                    .map_err(|error| McpError::InvalidJson {
-                        detail: error.to_string(),
-                    })?,
+                serde_json::to_string(&config.headers).map_err(|error| McpError::InvalidJson {
+                    detail: error.to_string(),
+                })?,
             )
         };
-        let idle = config
-            .idle_timeout_secs
-            .clamp(10, MAX_IDLE_TIMEOUT_SECS) as i64;
+        let idle = config.idle_timeout_secs.clamp(10, MAX_IDLE_TIMEOUT_SECS) as i64;
         McpServerRow::upsert_by_name(config.name.clone())
             .transport(config.transport.as_str().to_owned())
             .command(config.command.clone())
@@ -119,7 +114,10 @@ impl McpServerStore {
             .updated_at_ms(now)
             .exec(&mut *db)
             .await
-            .map_err(failure::<McpError>(target.path(), t!(STORE_WRITE).to_string()))?;
+            .map_err(failure::<McpError>(
+                target.path(),
+                t!(STORE_WRITE).to_string(),
+            ))?;
         Ok(())
     }
 
@@ -134,17 +132,22 @@ impl McpServerStore {
         let Some(mut db) = target.existing().await? else {
             return Ok(false);
         };
-        let mut tx = begin_write_tx(&mut db)
-            .await
-            .map_err(failure::<McpError>(target.path(), t!(STORE_WRITE).to_string()))?;
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<McpError>(
+            target.path(),
+            t!(STORE_WRITE).to_string(),
+        ))?;
         let existing = McpServerRow::filter_by_name(name.to_owned())
             .exec(&mut tx)
             .await
-            .map_err(failure::<McpError>(target.path(), t!(STORE_READ).to_string()))?;
+            .map_err(failure::<McpError>(
+                target.path(),
+                t!(STORE_READ).to_string(),
+            ))?;
         if existing.is_empty() {
-            tx.commit()
-                .await
-                .map_err(failure::<McpError>(target.path(), t!(STORE_WRITE).to_string()))?;
+            tx.commit().await.map_err(failure::<McpError>(
+                target.path(),
+                t!(STORE_WRITE).to_string(),
+            ))?;
             return Ok(false);
         }
         McpServerRow::filter_by_name(name.to_owned())
@@ -153,10 +156,14 @@ impl McpServerStore {
             .updated_at_ms(now)
             .exec(&mut tx)
             .await
-            .map_err(failure::<McpError>(target.path(), t!(STORE_WRITE).to_string()))?;
-        tx.commit()
-            .await
-            .map_err(failure::<McpError>(target.path(), t!(STORE_WRITE).to_string()))?;
+            .map_err(failure::<McpError>(
+                target.path(),
+                t!(STORE_WRITE).to_string(),
+            ))?;
+        tx.commit().await.map_err(failure::<McpError>(
+            target.path(),
+            t!(STORE_WRITE).to_string(),
+        ))?;
         Ok(true)
     }
 
@@ -165,16 +172,17 @@ impl McpServerStore {
         let Some(mut db) = target.existing().await? else {
             return Ok(false);
         };
-        let mut tx = begin_write_tx(&mut db)
-            .await
-            .map_err(failure::<McpError>(
-                target.path(),
-                t!(STORE_DELETE).to_string(),
-            ))?;
+        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<McpError>(
+            target.path(),
+            t!(STORE_DELETE).to_string(),
+        ))?;
         let existing = McpServerRow::filter_by_name(name.to_owned())
             .exec(&mut tx)
             .await
-            .map_err(failure::<McpError>(target.path(), t!(STORE_READ).to_string()))?;
+            .map_err(failure::<McpError>(
+                target.path(),
+                t!(STORE_READ).to_string(),
+            ))?;
         if existing.is_empty() {
             tx.commit().await.map_err(failure::<McpError>(
                 target.path(),
@@ -251,11 +259,10 @@ async fn read_all(
 }
 
 fn row_to_config(row: McpServerRow, scope: WriteScope) -> Result<McpServerConfig, McpError> {
-    let transport = McpTransportKind::parse(&row.transport).ok_or_else(|| {
-        McpError::InvalidTransport {
+    let transport =
+        McpTransportKind::parse(&row.transport).ok_or_else(|| McpError::InvalidTransport {
             transport: row.transport.clone(),
-        }
-    })?;
+        })?;
     let args: Vec<String> = row
         .args_json
         .as_deref()
@@ -345,11 +352,11 @@ pub fn parse_mcp_json_servers(
             .filter(|text| !text.is_empty())
             .map(str::to_owned);
         let transport = match explicit_transport {
-            Some(raw) => McpTransportKind::parse(raw).ok_or_else(|| {
-                McpError::InvalidTransport {
+            Some(raw) => {
+                McpTransportKind::parse(raw).ok_or_else(|| McpError::InvalidTransport {
                     transport: raw.to_owned(),
-                }
-            })?,
+                })?
+            }
             None if url.is_some() => McpTransportKind::Http,
             None => McpTransportKind::Stdio,
         };
@@ -368,10 +375,7 @@ pub fn parse_mcp_json_servers(
             .map(str::trim)
             .filter(|text| !text.is_empty())
             .map(str::to_owned);
-        let enabled = !obj
-            .get("disabled")
-            .and_then(Json::as_bool)
-            .unwrap_or(false)
+        let enabled = !obj.get("disabled").and_then(Json::as_bool).unwrap_or(false)
             && obj.get("enabled").and_then(Json::as_bool).unwrap_or(true);
         let idle_timeout_secs = obj
             .get("idle_timeout_secs")

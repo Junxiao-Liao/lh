@@ -126,7 +126,7 @@ pub fn question_dock_content_height(view: &QuestionView, width: usize, theme: &T
 }
 
 pub fn draw_question_dock(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     spec: QuestionDockSpec<'_>,
     hit_map: &mut HitMap,
 ) -> RenderedQuestionDock {
@@ -188,7 +188,13 @@ pub fn draw_question_dock(
             metrics.body_area.height as usize,
         );
     }
-    register_body_hits(hit_map, &body.tab_hits, &body.row_spans, &metrics, effective_scroll);
+    register_body_hits(
+        hit_map,
+        &body.tab_hits,
+        &body.row_spans,
+        &metrics,
+        effective_scroll,
+    );
     for choice in &pinned.choice_hits {
         if metrics.pinned_area.height > choice.row {
             let hit_width = choice.end_col.saturating_sub(choice.start_col);

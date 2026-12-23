@@ -15,7 +15,9 @@ pub mod strings;
 mod surface;
 
 pub use extension_drawer::{ExtensionConfigApply, ExtensionDrawerField, ExtensionDrawerState};
-pub use extension_view::{ConfigSnapshot, ExtensionSecretSummary, ExtensionSummary, ExtensionToolInfo};
+pub use extension_view::{
+    ConfigSnapshot, ExtensionSecretSummary, ExtensionSummary, ExtensionToolInfo,
+};
 pub use grants::{
     GrantEntry, GrantTarget, grant_label, load_grants, load_project_grants, revoke_grant,
     scope_label,

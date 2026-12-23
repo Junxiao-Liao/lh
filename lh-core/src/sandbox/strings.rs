@@ -1,11 +1,11 @@
-pub const INVALID_SANDBOX_IMAGE: &str = "sandbox.invalid_image";
-pub const INVALID_SANDBOX_EGRESS: &str = "sandbox.invalid_egress";
-pub const INVALID_SANDBOX_CPUS: &str = "sandbox.invalid_cpus";
-pub const INVALID_SANDBOX_COUNT: &str = "sandbox.invalid_count";
+pub(super) const INVALID_SANDBOX_IMAGE: &str = "sandbox.invalid_image";
+pub(super) const INVALID_SANDBOX_EGRESS: &str = "sandbox.invalid_egress";
+pub(super) const INVALID_SANDBOX_CPUS: &str = "sandbox.invalid_cpus";
+pub(super) const INVALID_SANDBOX_COUNT: &str = "sandbox.invalid_count";
 
-pub const RUNTIME_UNAVAILABLE: &str = "sandbox.runtime_unavailable";
-pub const BOOT_FAILED: &str = "sandbox.boot_failed";
-pub const INTERRUPTED: &str = "sandbox.interrupted";
+pub(super) const RUNTIME_UNAVAILABLE: &str = "sandbox.runtime_unavailable";
+pub(super) const BOOT_FAILED: &str = "sandbox.boot_failed";
+pub(super) const INTERRUPTED: &str = "sandbox.interrupted";
 
 pub(crate) const PROGRESS_RETRYING_IMAGE_PULL: &str = "sandbox.progress_retrying_image_pull";
 pub(crate) const IMAGE_PULL_FAILED: &str = "sandbox.image_pull_failed";

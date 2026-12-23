@@ -188,10 +188,10 @@ pub fn render_with_totals(
         let requests = totals.requests().to_string();
         let input = format_tokens(totals.total_input());
         let output = format_tokens(totals.total_output());
-        let cache = totals
-            .cache_share()
-            .map(|ratio| format!("{}%", (ratio.clamp(0.0, 1.0) * 100.0).round() as u64))
-            .unwrap_or_else(|| SKIP.to_owned());
+        let cache = totals.cache_share().map_or_else(
+            || SKIP.to_owned(),
+            |ratio| format!("{}%", (ratio.clamp(0.0, 1.0) * 100.0).round() as u64),
+        );
         let requests_label = t!("context.usage_requests").to_string();
         let input_label = t!("context.usage_input").to_string();
         let output_label = t!("context.usage_output").to_string();

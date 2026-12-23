@@ -65,7 +65,7 @@ pub struct PlanEntry {
     pub status: PlanEntryStatus,
 }
 
-pub fn validate(entries: &[PlanEntry]) -> Result<(), SessionPlanError> {
+pub(super) fn validate(entries: &[PlanEntry]) -> Result<(), SessionPlanError> {
     for (position, entry) in entries.iter().enumerate() {
         if entry.content.trim().is_empty() {
             return Err(SessionPlanError::EmptyContent { position });

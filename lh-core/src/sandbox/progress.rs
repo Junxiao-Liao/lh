@@ -101,8 +101,7 @@ impl ProgressTracker {
                     self.layer_count = layer_count;
                     self.total_download_bytes = total_download_bytes;
                     let size = total_download_bytes
-                        .map(|bytes| format!(", {}", format_bytes(bytes)))
-                        .unwrap_or_default();
+                        .map_or_default(|bytes| format!(", {}", format_bytes(bytes)));
                     (
                         SandboxProgress {
                             stage: SandboxProgressStage::ResolvingImage,

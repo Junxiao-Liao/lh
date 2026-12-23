@@ -4,13 +4,19 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use lh_core::bootstrap;
 use lh_core::api::config::{ConfigurationWriter, KeyEntry, SharedConfiguration};
 use lh_core::api::extensions::FailClosedTrust;
-use lh_core::api::models::{CredentialStore, ModelKey, ModelProtocolStore, ModelReference, OpenAiLogin, ProviderSet, ThinkingKey};
+use lh_core::api::models::{
+    CredentialStore, ModelKey, ModelProtocolStore, ModelReference, OpenAiLogin, ProviderSet,
+    ThinkingKey,
+};
 use lh_core::api::skills::SkillCatalog;
 use lh_core::api::storage::SessionId;
-use lh_core::api::tools::{ApplyModelKey, ApprovalModeKey, EditModeKey, ModelReviewer, ReviewerEffortKey, ReviewerModelKey, ToolRegistry};
+use lh_core::api::tools::{
+    ApplyModelKey, ApprovalModeKey, EditModeKey, ModelReviewer, ReviewerEffortKey,
+    ReviewerModelKey, ToolRegistry,
+};
+use lh_core::bootstrap;
 use tokio::sync::mpsc;
 
 use crate::{
@@ -273,9 +279,10 @@ pub async fn initialize(
     alt_screen: bool,
 ) -> Result<(AppState, Handles), String> {
     let start = std::env::current_dir().map_err(|error| error.to_string())?;
-    let workspace_root =
-        lh_core::api::project_state::resolve_workspace_root(&start).map_err(|error| error.to_string())?;
-    lh_core::api::project_state::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
+    let workspace_root = lh_core::api::project_state::resolve_workspace_root(&start)
+        .map_err(|error| error.to_string())?;
+    lh_core::api::project_state::ensure_state_tree(&workspace_root)
+        .map_err(|error| error.to_string())?;
     let home = paths::home();
     let official_sync = crate::ext::ensure_auto_installed(&home).ok();
 
@@ -300,13 +307,9 @@ pub async fn initialize(
     let gc_home = home.clone();
     let gc_policy = lh_core::api::storage::resolve_storage_policy(configuration);
     tokio::spawn(async move {
-        let _ = lh_core::api::storage::maybe_run_throttled_gc(
-            &gc_root,
-            &gc_home,
-            gc_policy,
-            now_ms(),
-        )
-        .await;
+        let _ =
+            lh_core::api::storage::maybe_run_throttled_gc(&gc_root, &gc_home, gc_policy, now_ms())
+                .await;
     });
     let loaded_extensions = summarize_extensions(runtime.extensions());
     let default_model =
@@ -320,7 +323,8 @@ pub async fn initialize(
     let reviewer_model_configured = reviewer_model.is_some() || default_model.is_some();
     let edit_mode = EditModeKey::resolve(configuration).as_str().to_owned();
     let edit_apply_model = ApplyModelKey::resolve(configuration).map(|r| r.as_str().to_owned());
-    let subagent_general_enabled = lh_core::api::agents::SubagentsGeneralEnabledKey::resolve(configuration);
+    let subagent_general_enabled =
+        lh_core::api::agents::SubagentsGeneralEnabledKey::resolve(configuration);
     let (theme, theme_diagnostic) =
         active_theme(&workspace_root, &ThemeKey::resolve(configuration));
     let keymap = Keymap::defaults();
@@ -343,10 +347,10 @@ pub async fn initialize(
         .or_else(|| providers_choices.first().map(|choice| choice.id.as_str()))
         .unwrap_or("")
         .to_owned();
-    let workspace_name = workspace_root
-        .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_else(|| "workspace".to_owned());
+    let workspace_name = workspace_root.file_name().map_or_else(
+        || "workspace".to_owned(),
+        |name| name.to_string_lossy().to_string(),
+    );
 
     let session_id = format!("s-{}", now_ms().0);
     let model_label = default_model

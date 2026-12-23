@@ -23,7 +23,7 @@ use super::{
     bash_result,
 };
 
-pub const DEFAULT_TIMEOUT_SECONDS: u64 = 120;
+pub(crate) const DEFAULT_TIMEOUT_SECONDS: u64 = 120;
 
 const DETACH_POLL: Duration = Duration::from_millis(25);
 

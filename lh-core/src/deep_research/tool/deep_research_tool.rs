@@ -30,7 +30,7 @@ use crate::deep_research::{
     types::{DeepResearchLaunch, PassageId},
 };
 
-pub struct DeepResearchTool {
+pub(crate) struct DeepResearchTool {
     workspace_root: PathBuf,
     parent_session_id: SessionId,
     provider: Arc<dyn Provider>,
@@ -43,7 +43,7 @@ pub struct DeepResearchTool {
     usage_recorder: Option<Arc<dyn DeepResearchUsageRecorder>>,
 }
 
-pub struct DeepResearchToolSpec {
+pub(crate) struct DeepResearchToolSpec {
     pub workspace_root: PathBuf,
     pub parent_session_id: SessionId,
     pub provider: Arc<dyn Provider>,
@@ -57,7 +57,7 @@ pub struct DeepResearchToolSpec {
 }
 
 impl DeepResearchTool {
-    pub fn new(spec: DeepResearchToolSpec) -> Self {
+    pub(crate) fn new(spec: DeepResearchToolSpec) -> Self {
         Self {
             workspace_root: spec.workspace_root,
             parent_session_id: spec.parent_session_id,
@@ -365,10 +365,7 @@ impl Tool for DeepResearchTool {
                 let lines: Vec<String> = runs
                     .into_iter()
                     .map(|run| {
-                        let stop = run
-                            .stop_reason
-                            .map(|reason| reason.as_str())
-                            .unwrap_or("active");
+                        let stop = run.stop_reason.map_or("active", |reason| reason.as_str());
                         format!(
                             "- {} [{} / {} / {}]: {}",
                             run.run_id.as_str(),

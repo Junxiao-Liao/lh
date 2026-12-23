@@ -243,8 +243,7 @@ async fn mock_llm_handler(
 ) -> Response {
     let target = uri
         .path_and_query()
-        .map(|value| value.as_str().to_owned())
-        .unwrap_or_else(|| uri.path().to_owned());
+        .map_or_else(|| uri.path().to_owned(), |value| value.as_str().to_owned());
     let body_text = String::from_utf8_lossy(&body).into_owned();
     {
         let mut entries = lock_mutex(&state.requests.entries);
@@ -301,9 +300,11 @@ async fn mock_llm_handler(
             let _ = release.wait_for(|released| *released).await;
             text_response(StatusCode::OK, "text/event-stream", "")
         }
-        MockTurnReply::GatedPartialText { prefix } => {
-            gated_stream_reply(sse_chat_delta(&prefix), String::new(), state.hold_release.clone())
-        }
+        MockTurnReply::GatedPartialText { prefix } => gated_stream_reply(
+            sse_chat_delta(&prefix),
+            String::new(),
+            state.hold_release.clone(),
+        ),
         MockTurnReply::Text { text, delay_ms } => {
             if delay_ms > 0 {
                 tokio::time::sleep(Duration::from_millis(delay_ms)).await;
@@ -379,10 +380,7 @@ impl ServerHandle {
         let listener = StdTcpListener::bind("127.0.0.1:0").unwrap_or_else(|error| {
             panic!("failed to bind mock server: {error}");
         });
-        let port = listener
-            .local_addr()
-            .map(|address| address.port())
-            .unwrap_or(0);
+        let port = listener.local_addr().map_or(0, |address| address.port());
         listener
             .set_nonblocking(true)
             .unwrap_or_else(|error| panic!("failed to make mock listener nonblocking: {error}"));

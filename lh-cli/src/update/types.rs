@@ -54,7 +54,7 @@ pub struct UninstallOptions {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReleaseMetadata {
+pub(super) struct ReleaseMetadata {
     pub tag_name: String,
 }
 

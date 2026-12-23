@@ -49,7 +49,11 @@ fn tui_ask_single_select_supports_note_via_n_key() {
 
     let requests = server.recorded_json_requests();
     let tools = tool_messages(&requests[1]);
-    assert!(tools[0].1.contains("Refactor module\nNote: keep public API stable"));
+    assert!(
+        tools[0]
+            .1
+            .contains("Refactor module\nNote: keep public API stable")
+    );
 }
 
 #[test]
@@ -95,11 +99,15 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
     pty.write("\x1b[B\x1b[B\x1b[B\x1b[B").unwrap();
     wait_for(&mut pty, "▸ [ Next → ]");
     pty.write("\r").unwrap();
-    wait_for(&mut pty, "select at least one option (space or enter to toggle)");
+    wait_for(
+        &mut pty,
+        "select at least one option (space or enter to toggle)",
+    );
 
     pty.write("\x1b[B ").unwrap();
     let one_selected = wait_for(&mut pty, "1 selected");
-    let (click_x, click_y) = text_position(&one_selected, "Docs sync").expect("Docs sync coordinates");
+    let (click_x, click_y) =
+        text_position(&one_selected, "Docs sync").expect("Docs sync coordinates");
     mouse_click(&mut pty, click_x, click_y);
     assert!(wait_for(&mut pty, "2 selected").contains("[x] [3] Docs sync"));
 
@@ -126,8 +134,16 @@ fn tui_ask_multi_select_supports_toggles_custom_other_notes_and_validation() {
 
     let requests = server.recorded_json_requests();
     let tools = tool_messages(&requests[2]);
-    assert!(tools[0].1.contains("options must not be empty when allow_multiple is true"));
-    assert!(tools[1].1.contains("- Lint\n- Docs sync\n- Release notes\nNote: run in CI only"));
+    assert!(
+        tools[0]
+            .1
+            .contains("options must not be empty when allow_multiple is true")
+    );
+    assert!(
+        tools[1]
+            .1
+            .contains("- Lint\n- Docs sync\n- Release notes\nNote: run in CI only")
+    );
 }
 
 #[test]
@@ -165,7 +181,11 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
     let mut pty = spawn_with_prompt(&fixture, "Configure auth and checks", 100, 32);
     let q1 = wait_for_screen(
         &mut pty,
-        |text| text.contains("Which auth method?") && text.contains("□ Auth") && text.contains("□ Checks"),
+        |text| {
+            text.contains("Which auth method?")
+                && text.contains("□ Auth")
+                && text.contains("□ Checks")
+        },
         "multi-question dock renders tab bar",
     );
     assert!(q1.contains("✓ Submit"));
@@ -202,6 +222,14 @@ fn tui_ask_multi_question_batch_tabs_notes_and_review_submit() {
 
     let requests = server.recorded_json_requests();
     let tools = tool_messages(&requests[1]);
-    assert!(tools[0].1.contains("Q: Which auth method?\nA: OAuth 2.0 (Recommended)\nNote: prefer PKCE"));
-    assert!(tools[0].1.contains("Q: Which checks to enable?\nA:\n- Lint\n- Tests"));
+    assert!(
+        tools[0]
+            .1
+            .contains("Q: Which auth method?\nA: OAuth 2.0 (Recommended)\nNote: prefer PKCE")
+    );
+    assert!(
+        tools[0]
+            .1
+            .contains("Q: Which checks to enable?\nA:\n- Lint\n- Tests")
+    );
 }

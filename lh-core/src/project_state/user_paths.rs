@@ -7,11 +7,11 @@ pub fn user_data_directory(home: &Path) -> PathBuf {
     user_state_roots(home).data_dir().to_path_buf()
 }
 
-pub fn user_config_database(home: &Path) -> PathBuf {
+pub(crate) fn user_config_database(home: &Path) -> PathBuf {
     user_state_roots(home).global_config_db()
 }
 
-pub fn user_auth_database(home: &Path) -> PathBuf {
+pub(crate) fn user_auth_database(home: &Path) -> PathBuf {
     user_state_roots(home).auth_db()
 }
 
@@ -19,19 +19,19 @@ pub fn user_extensions_directory(home: &Path) -> PathBuf {
     user_state_roots(home).global_extensions_dir()
 }
 
-pub fn user_extensions_overrides_directory(home: &Path) -> PathBuf {
+pub(crate) fn user_extensions_overrides_directory(home: &Path) -> PathBuf {
     user_state_roots(home).global_extensions_overrides_dir()
 }
 
-pub fn user_agents_skills_directory(home: &Path) -> PathBuf {
+pub(crate) fn user_agents_skills_directory(home: &Path) -> PathBuf {
     legacy_user_skills_directory(home)
 }
 
-pub fn user_skills_directory(home: &Path) -> PathBuf {
+pub(crate) fn user_skills_directory(home: &Path) -> PathBuf {
     user_state_roots(home).global_skills_dir()
 }
 
-pub fn global_dynamic_workflows_directory(home: &Path) -> PathBuf {
+pub(crate) fn global_dynamic_workflows_directory(home: &Path) -> PathBuf {
     user_state_roots(home).global_dynamic_workflows_dir()
 }
 

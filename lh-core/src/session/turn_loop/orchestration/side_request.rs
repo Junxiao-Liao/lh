@@ -28,7 +28,7 @@ pub struct SideAnswer {
     pub cancelled: bool,
 }
 
-pub async fn run(
+pub(crate) async fn run(
     engine: &SessionEngine,
     question: &str,
     events: UnboundedSender<ModelStreamEvent>,
@@ -52,8 +52,7 @@ pub async fn run(
                 .open_live_context()
                 .await
                 .map_err(TurnLoopError::LiveContext)?
-                .map(|open| open.start_entry)
-                .unwrap_or(EntryOrdinal(0));
+                .map_or(EntryOrdinal(0), |open| open.start_entry);
             assemble_request(engine, leaf, start, &plan).await?
         }
         None => assemble_request_from_entries(engine, &[], &plan).await?,

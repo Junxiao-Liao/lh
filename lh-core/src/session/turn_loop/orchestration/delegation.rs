@@ -181,7 +181,9 @@ pub(in crate::session::turn_loop) async fn run_deep_research(
     .map_err(TurnLoopError::DeepResearch)
 }
 
-pub(in crate::session::turn_loop) async fn list_deep_research_runs(engine: &SessionEngine) -> Vec<DeepResearchListing> {
+pub(in crate::session::turn_loop) async fn list_deep_research_runs(
+    engine: &SessionEngine,
+) -> Vec<DeepResearchListing> {
     crate::deep_research::list_deep_research_runs(&engine.workspace_root).await
 }
 

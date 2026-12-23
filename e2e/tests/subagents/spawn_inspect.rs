@@ -23,13 +23,19 @@ fn subagent_spawn_inspect_and_cancel_report_durable_state() {
                     "description": "inspect layout"
                 }),
             },
-            MockTurnReply::Text { text: "CHILD_LAYOUT_OK".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "CHILD_LAYOUT_OK".to_owned(),
+                delay_ms: 0,
+            },
             MockTurnReply::ToolCall {
                 call_id: "sub-inspect-list".to_owned(),
                 name: "subagent".to_owned(),
                 args: json!({ "action": "inspect" }),
             },
-            MockTurnReply::Text { text: "spawn and inspect complete".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "spawn and inspect complete".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -41,17 +47,27 @@ fn subagent_spawn_inspect_and_cancel_report_durable_state() {
         .unwrap()
         .to_owned();
 
-    assert!(tool_output(&server, "sub-inspect-empty").contains("No subagents recorded in this session."));
+    assert!(
+        tool_output(&server, "sub-inspect-empty")
+            .contains("No subagents recorded in this session.")
+    );
     assert!(tool_output(&server, "sub-spawn-1").contains("CHILD_LAYOUT_OK"));
     let list_out = tool_output(&server, "sub-inspect-list");
-    assert!(list_out.contains("explore") && list_out.contains("completed"), "inspect list: {list_out}");
+    assert!(
+        list_out.contains("explore") && list_out.contains("completed"),
+        "inspect list: {list_out}"
+    );
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     let child_ids = rt.block_on(query_strings(
         &fixture.sessions_dir().join(format!("{session_id}.db")),
         "SELECT child_id FROM child_run WHERE state = 'completed' AND resumable = 1",
     ));
-    assert_eq!(child_ids.len(), 1, "expected 1 resumable completed child: {child_ids:?}");
+    assert_eq!(
+        child_ids.len(),
+        1,
+        "expected 1 resumable completed child: {child_ids:?}"
+    );
 }
 
 #[test]
@@ -76,7 +92,10 @@ fn deep_research_provider_error_transitions_to_failed_with_reason() {
                 content_type: "application/json",
                 body: "{\"error\":\"upstream exploded\"}".to_owned(),
             },
-            MockTurnReply::Text { text: "handled deep_research failure".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "handled deep_research failure".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -96,5 +115,8 @@ fn deep_research_provider_error_transitions_to_failed_with_reason() {
         "SELECT state || '|' || COALESCE(failure_reason, '') FROM deep_research_run",
     ));
     assert_eq!(states.len(), 1);
-    assert!(states[0].starts_with("failed|"), "expected failed state with reason: {states:?}");
+    assert!(
+        states[0].starts_with("failed|"),
+        "expected failed state with reason: {states:?}"
+    );
 }

@@ -90,8 +90,10 @@ impl PragmaConnection {
         ] {
             self.inner.exec(&self.schema, raw_query(statement)).await?;
         }
-        let journal_limit = format!("PRAGMA journal_size_limit = {SQLITE_JOURNAL_SIZE_LIMIT_BYTES}");
-        let autocheckpoint = format!("PRAGMA wal_autocheckpoint = {SQLITE_WAL_AUTOCHECKPOINT_PAGES}");
+        let journal_limit =
+            format!("PRAGMA journal_size_limit = {SQLITE_JOURNAL_SIZE_LIMIT_BYTES}");
+        let autocheckpoint =
+            format!("PRAGMA wal_autocheckpoint = {SQLITE_WAL_AUTOCHECKPOINT_PAGES}");
         for statement in [journal_limit.as_str(), autocheckpoint.as_str()] {
             let _ = self.inner.exec(&self.schema, raw_query(statement)).await;
         }
@@ -301,7 +303,7 @@ pub(crate) async fn checkpoint_wal_truncate(db: &mut toasty::Db) {
 }
 
 pub(crate) async fn incremental_vacuum(db: &mut toasty::Db, pages: i64) {
-    let _ = toasty::sql::query(&format!("PRAGMA incremental_vacuum({pages})"))
+    let _ = toasty::sql::query(format!("PRAGMA incremental_vacuum({pages})"))
         .exec(db)
         .await;
 }

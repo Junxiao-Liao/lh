@@ -20,11 +20,10 @@ pub(super) fn render_inherit_row(
     width: usize,
     theme: &Theme,
 ) -> Line<'static> {
-    let parent_name = picker
-        .slot
-        .parent()
-        .map(|parent| parent.label().to_ascii_lowercase())
-        .unwrap_or_else(|| t!(SLOT_PRIMARY).to_ascii_lowercase());
+    let parent_name = picker.slot.parent().map_or_else(
+        || t!(SLOT_PRIMARY).to_ascii_lowercase(),
+        |parent| parent.label().to_ascii_lowercase(),
+    );
     let label = format!(
         "{}{}",
         glyphs::INHERIT,
@@ -136,10 +135,7 @@ pub(super) fn render_model_row(
         if show_ctx && used + prov_pad + 5 <= right_limit {
             spans.push(Span::raw(" ".repeat(prov_pad)));
             used += prov_pad;
-            let ctx = entry
-                .context_window
-                .map(format_context_compact)
-                .unwrap_or_default();
+            let ctx = entry.context_window.map_or_default(format_context_compact);
             let ctx_w = display_width(&ctx);
             spans.push(Span::styled(ctx, Style::default().fg(theme.text_faint)));
             used += ctx_w;

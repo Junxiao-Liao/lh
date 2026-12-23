@@ -1,10 +1,13 @@
 use crate::{
-    app::{effect::Effect, state::{AppState, Overlay}},
+    app::{
+        effect::Effect,
+        state::{AppState, Overlay},
+    },
     onboarding::OnboardingStep,
     terminal::MouseAction,
 };
 
-pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Effect> {
+pub(crate) fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Effect> {
     let step = 3usize;
     match (state.active_overlay_mut(), action) {
         (Some(Overlay::Help { scroll }), MouseAction::ScrollUp)
@@ -34,7 +37,7 @@ pub fn handle_overlay_mouse(state: &mut AppState, action: MouseAction) -> Vec<Ef
     Vec::new()
 }
 
-pub fn clamp_overlay_primary_scroll(
+pub(crate) fn clamp_overlay_primary_scroll(
     state: &mut AppState,
     effective_offset: usize,
     max_offset: usize,
@@ -53,7 +56,7 @@ pub fn clamp_overlay_primary_scroll(
     }
 }
 
-pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
+pub(crate) fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
     match state.active_overlay_mut() {
         Some(Overlay::Help { scroll })
         | Some(Overlay::Context { scroll, .. })
@@ -68,7 +71,7 @@ pub fn set_overlay_primary_scroll(state: &mut AppState, offset: usize) {
     }
 }
 
-pub fn set_overlay_list_scroll(state: &mut AppState, offset: usize) {
+pub(crate) fn set_overlay_list_scroll(state: &mut AppState, offset: usize) {
     match state.active_overlay_mut() {
         Some(Overlay::Tree(tree)) => tree.set_scroll(offset),
         Some(Overlay::Plan(editor)) => editor.set_scroll(offset),

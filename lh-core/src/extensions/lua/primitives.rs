@@ -10,15 +10,15 @@ use crate::{
     lua::{LuaError, from_lua, to_lua},
 };
 
-pub struct EffectRequest {
+pub(super) struct EffectRequest {
     pub primitive: String,
     pub arguments: Json,
     pub response: oneshot::Sender<Result<Json, String>>,
 }
 
-pub type EffectSlot = Arc<Mutex<Option<mpsc::UnboundedSender<EffectRequest>>>>;
+pub(super) type EffectSlot = Arc<Mutex<Option<mpsc::UnboundedSender<EffectRequest>>>>;
 
-pub fn bind(
+pub(super) fn bind(
     lua: &Lua,
     declared: &[Primitive],
     has_config: bool,

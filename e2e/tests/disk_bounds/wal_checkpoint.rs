@@ -9,7 +9,10 @@ fn clean_exit_truncates_session_and_config_wal_files() {
     let fixture = TestFixture::new("wal-truncate");
     fixture.suppress_official_extensions();
     let server = MockLlmServer::start(
-        vec![MockTurnReply::Text { text: "wal truncated ok".to_owned(), delay_ms: 0 }],
+        vec![MockTurnReply::Text {
+            text: "wal truncated ok".to_owned(),
+            delay_ms: 0,
+        }],
         "ALLOW",
     );
     fixture.install_mock_provider(&server.base_url());
@@ -22,13 +25,22 @@ fn clean_exit_truncates_session_and_config_wal_files() {
 
     let session_db = fixture.sessions_dir().join(format!("{session_id}.db"));
     assert!(session_db.is_file());
-    for db in [session_db, fixture.project_config_db(), fixture.global_config_db()] {
+    for db in [
+        session_db,
+        fixture.project_config_db(),
+        fixture.global_config_db(),
+    ] {
         let mut wal_name = db.as_os_str().to_os_string();
         wal_name.push("-wal");
         let wal_path = std::path::PathBuf::from(wal_name);
         if wal_path.exists() {
             let wal_len = fs::metadata(&wal_path).unwrap().len();
-            assert_eq!(wal_len, 0, "expected truncated WAL for {}, found {wal_len} bytes", db.display());
+            assert_eq!(
+                wal_len,
+                0,
+                "expected truncated WAL for {}, found {wal_len} bytes",
+                db.display()
+            );
         }
     }
 }

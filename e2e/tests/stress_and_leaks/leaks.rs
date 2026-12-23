@@ -116,7 +116,9 @@ async fn stress_deep_research_scout_saturation_cancels_without_leaking_turn() {
             }),
         )
         .await;
-    server.wait_for_requests_async(4, Duration::from_secs(8)).await;
+    server
+        .wait_for_requests_async(4, Duration::from_secs(8))
+        .await;
     let requests = server.captured_requests();
     assert!(requests.iter().any(|request| {
         request.contains("You are a deep research planner")
@@ -173,7 +175,9 @@ async fn stress_acp_cancel_reprompt_and_transport_close_stays_clean() {
             }),
         )
         .await;
-    server.wait_for_requests_async(1, Duration::from_secs(5)).await;
+    server
+        .wait_for_requests_async(1, Duration::from_secs(5))
+        .await;
     client
         .notify("session/cancel", json!({ "sessionId": session_id }))
         .await;
@@ -203,7 +207,9 @@ async fn stress_acp_cancel_reprompt_and_transport_close_stays_clean() {
             }),
         )
         .await;
-    server.wait_for_requests_async(3, Duration::from_secs(5)).await;
+    server
+        .wait_for_requests_async(3, Duration::from_secs(5))
+        .await;
     client.close_stdin();
     let exited = tokio::time::timeout(Duration::from_secs(4), client.child.wait()).await;
     match exited {
@@ -277,10 +283,16 @@ async fn stress_acp_prompt_churn_keeps_file_descriptors_bounded() {
     }
     let after = sample_process_resources(pid);
     if let (Some(before), Some(after_count)) = (warmup.fd_count, after.fd_count) {
-        assert!(after_count <= before + 3, "FD grew from {before} to {after_count}");
+        assert!(
+            after_count <= before + 3,
+            "FD grew from {before} to {after_count}"
+        );
     }
     if let (Some(before), Some(after_rss)) = (warmup.rss_bytes, after.rss_bytes) {
-        assert!(after_rss <= before.saturating_add(32 * 1024 * 1024), "RSS grew from {before} to {after_rss}");
+        assert!(
+            after_rss <= before.saturating_add(32 * 1024 * 1024),
+            "RSS grew from {before} to {after_rss}"
+        );
     }
     client.close_stdin();
     let exited = tokio::time::timeout(Duration::from_secs(3), client.child.wait()).await;

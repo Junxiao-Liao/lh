@@ -106,7 +106,11 @@ impl SessionState {
         }
     }
 
-    pub fn record_request_usage(&mut self, usage: Option<lh_core::api::models::Usage>, duration_ms: u64) {
+    pub fn record_request_usage(
+        &mut self,
+        usage: Option<lh_core::api::models::Usage>,
+        duration_ms: u64,
+    ) {
         self.has_request = true;
         if let Some(usage) = usage {
             self.generation.record(usage.output, duration_ms);

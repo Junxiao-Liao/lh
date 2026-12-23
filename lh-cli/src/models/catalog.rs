@@ -1,4 +1,7 @@
-use lh_core::api::models::{CatalogFetcher, Credential, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet, auth_headers};
+use lh_core::api::models::{
+    CatalogFetcher, Credential, CredentialStore, ModelEntry, ProviderDeclaration, ProviderSet,
+    auth_headers,
+};
 use lh_core::api::storage::TimestampMs;
 use rust_i18n::t;
 use tokio::task::JoinSet;
@@ -71,7 +74,7 @@ pub async fn load_all_models(
                     t!(
                         super::strings::CATALOG_WARNING,
                         provider = provider_id.as_str(),
-                        error = error.to_string()
+                        error = error.clone()
                     )
                     .to_string(),
                 );

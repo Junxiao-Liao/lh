@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MemoryEntryType {
+pub(crate) enum MemoryEntryType {
     Fact,
     Decision,
     Preference,
@@ -9,7 +9,7 @@ pub enum MemoryEntryType {
 }
 
 impl MemoryEntryType {
-    pub fn as_str(&self) -> &'static str {
+    pub(crate) fn as_str(&self) -> &'static str {
         match self {
             Self::Fact => "fact",
             Self::Decision => "decision",
@@ -18,7 +18,7 @@ impl MemoryEntryType {
         }
     }
 
-    pub fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         match value {
             "fact" => Some(Self::Fact),
             "decision" => Some(Self::Decision),
@@ -30,7 +30,7 @@ impl MemoryEntryType {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MemoryEntry {
+pub(crate) struct MemoryEntry {
     pub path: String,
     pub title: String,
     pub entry_type: MemoryEntryType,
@@ -42,7 +42,7 @@ pub struct MemoryEntry {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EntryDraft {
+pub(crate) struct EntryDraft {
     pub title: String,
     pub entry_type: MemoryEntryType,
     pub hook: String,
@@ -51,7 +51,7 @@ pub struct EntryDraft {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct EntryUpdate {
+pub(crate) struct EntryUpdate {
     pub title: Option<String>,
     pub hook: Option<String>,
     pub body: Option<String>,
@@ -59,11 +59,11 @@ pub struct EntryUpdate {
 }
 
 impl EntryUpdate {
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.title.is_none() && self.hook.is_none() && self.body.is_none() && self.source.is_none()
     }
 
-    pub fn apply(&self, entry: &mut MemoryEntry) {
+    pub(crate) fn apply(&self, entry: &mut MemoryEntry) {
         if let Some(title) = &self.title {
             entry.title = title.clone();
         }
@@ -80,13 +80,13 @@ impl EntryUpdate {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DraftError {
+pub(crate) enum DraftError {
     Empty { field: &'static str },
     MultiLine { field: &'static str },
     EmptyUpdate,
 }
 
-pub fn validate_draft(draft: &EntryDraft) -> Result<(), DraftError> {
+pub(super) fn validate_draft(draft: &EntryDraft) -> Result<(), DraftError> {
     validate_field("title", &draft.title)?;
     validate_field("hook", &draft.hook)?;
     validate_field("source", &draft.source)?;
@@ -96,7 +96,7 @@ pub fn validate_draft(draft: &EntryDraft) -> Result<(), DraftError> {
     Ok(())
 }
 
-pub fn validate_update(update: &EntryUpdate) -> Result<(), DraftError> {
+pub(super) fn validate_update(update: &EntryUpdate) -> Result<(), DraftError> {
     if update.is_empty() {
         return Err(DraftError::EmptyUpdate);
     }
@@ -128,7 +128,7 @@ fn validate_field(field: &'static str, value: &str) -> Result<(), DraftError> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EntryPathError {
+pub(crate) enum EntryPathError {
     OutsideEntries,
     Traversal,
     Hidden,
@@ -136,7 +136,7 @@ pub enum EntryPathError {
     Separator,
 }
 
-pub fn validate_entry_path(path: &str) -> Result<(), EntryPathError> {
+pub(super) fn validate_entry_path(path: &str) -> Result<(), EntryPathError> {
     let Some(name) = path.strip_prefix("entries/") else {
         return Err(EntryPathError::OutsideEntries);
     };
@@ -160,7 +160,7 @@ pub fn validate_entry_path(path: &str) -> Result<(), EntryPathError> {
 
 const SLUG_MAX_CHARS: usize = 60;
 
-pub fn entry_file_name(title: &str, taken: &BTreeSet<String>) -> String {
+pub(super) fn entry_file_name(title: &str, taken: &BTreeSet<String>) -> String {
     let mut slug = String::new();
     let mut pending_hyphen = false;
     for character in title.chars() {

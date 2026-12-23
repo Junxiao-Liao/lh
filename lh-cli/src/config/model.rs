@@ -257,8 +257,7 @@ impl ConfigItem {
             .meta
             .as_deref()
             .or_else(|| self.source.map(WriteScope::as_str))
-            .map(|s| format!(" ({s})"))
-            .unwrap_or_default();
+            .map_or_default(|s| format!(" ({s})"));
         if self.value.is_empty() {
             format!("{prefix}{}{scope}", self.label)
         } else {

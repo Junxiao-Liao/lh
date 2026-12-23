@@ -20,7 +20,7 @@ use crate::{
     store::TimestampMs,
 };
 
-pub const FLOW_NAME: &str = "openai-subscription";
+pub(super) const FLOW_NAME: &str = "openai-subscription";
 const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 
 #[derive(Clone)]
@@ -342,8 +342,7 @@ fn parse_tokens(
     let scopes = value
         .get("scope")
         .and_then(Value::as_str)
-        .map(|text| text.split_whitespace().map(str::to_owned).collect())
-        .unwrap_or_default();
+        .map_or_default(|text| text.split_whitespace().map(str::to_owned).collect());
     Ok(LoginTokens {
         access_token: Secret::new(field("access_token")?),
         refresh_token: Secret::new(field("refresh_token")?),

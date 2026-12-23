@@ -152,9 +152,7 @@ pub(in crate::config) fn build_edit_window(
                 theme,
             )
         }
-        Some(ConfigEdit::ExtensionDrawer(drawer)) => {
-            extension_drawer_window(drawer, width, theme)
-        }
+        Some(ConfigEdit::ExtensionDrawer(drawer)) => extension_drawer_window(drawer, width, theme),
         Some(ConfigEdit::ConfirmRevoke(entry)) => {
             let body = tr_replace(
                 strings::CONFIRM_REVOKE_BODY,

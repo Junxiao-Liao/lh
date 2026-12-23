@@ -102,4 +102,3 @@ pub(in crate::deep_research) async fn ensure_initial_plan(
         .await?;
     Ok(())
 }
-

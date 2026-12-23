@@ -92,7 +92,7 @@ pub(super) async fn execute_child(
                 result.report = t!(
                     super::strings::SCHEMA_COMPILE_SUFFIX,
                     output = result.report.as_str(),
-                    error = error.to_string()
+                    error = error.clone()
                 )
                 .to_string();
             }
@@ -114,12 +114,12 @@ pub(super) async fn execute_child(
                                     super::strings::SCHEMA_VALIDATION_FAILED,
                                     output = result.report.as_str(),
                                     retries = SCHEMA_RETRIES.to_string(),
-                                    error = error.to_string()
+                                    error = error.clone()
                                 )
                                 .to_string();
                                 break;
                             }
-                            let detail = error.to_string();
+                            let detail = error.clone();
                             let repair = render_template(
                                 prompt_text(JSON_RETRY_PROMPT),
                                 &[("subject", "reply"), ("detail", &detail)],

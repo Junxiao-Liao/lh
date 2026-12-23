@@ -3,7 +3,7 @@ use crate::provider::{ModelRequest, Usage, estimate_request_tokens, estimate_tex
 use super::types::StepRecord;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BudgetSnapshot {
+pub(super) struct BudgetSnapshot {
     pub total_budget: u64,
     pub reserve_tokens: u64,
     pub exploration_limit: u64,
@@ -13,7 +13,7 @@ pub struct BudgetSnapshot {
 }
 
 impl BudgetSnapshot {
-    pub fn from_steps(
+    pub(super) fn from_steps(
         total_budget: u64,
         reserve_percent: u8,
         max_tool_calls: u32,
@@ -38,25 +38,25 @@ impl BudgetSnapshot {
         }
     }
 
-    pub fn exploration_remaining(&self) -> u64 {
+    pub(super) fn exploration_remaining(&self) -> u64 {
         self.exploration_limit.saturating_sub(self.tokens_spent)
     }
 
-    pub fn exploration_exhausted(&self) -> bool {
+    pub(super) fn exploration_exhausted(&self) -> bool {
         self.tokens_spent >= self.exploration_limit || self.tool_calls >= self.max_tool_calls
     }
 
-    pub fn soft_warn_reached(&self) -> bool {
+    pub(super) fn soft_warn_reached(&self) -> bool {
         let warn_mark = self.exploration_limit.saturating_mul(85) / 100;
         self.tokens_spent >= warn_mark
     }
 
-    pub fn reserve_available(&self) -> bool {
+    pub(super) fn reserve_available(&self) -> bool {
         self.tokens_spent < self.total_budget
     }
 }
 
-pub fn charge_tokens(
+pub(super) fn charge_tokens(
     request: &ModelRequest,
     response_text: Option<&str>,
     usage: Option<Usage>,
@@ -65,7 +65,7 @@ pub fn charge_tokens(
         Some(usage) => (usage.total_input().saturating_add(usage.output), false),
         None => {
             let input_est = estimate_request_tokens(request);
-            let output_est = response_text.map(estimate_text_tokens).unwrap_or(0);
+            let output_est = response_text.map_or(0, estimate_text_tokens);
             (input_est.saturating_add(output_est).max(1), true)
         }
     }

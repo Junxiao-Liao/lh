@@ -5,13 +5,13 @@ use crate::{
     tools::{GrantKey, ProjectGrantStore, SessionGrants, StoredGrantScope},
 };
 
-pub struct SandboxGrantReader {
+pub(crate) struct SandboxGrantReader {
     session: SessionGrants,
     project: ProjectGrantStore,
 }
 
 impl SandboxGrantReader {
-    pub fn new(session: SessionGrants, project: ProjectGrantStore) -> Self {
+    pub(crate) fn new(session: SessionGrants, project: ProjectGrantStore) -> Self {
         Self { session, project }
     }
 

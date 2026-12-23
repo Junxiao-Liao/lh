@@ -50,7 +50,13 @@ fn legacy_word_delete_fallbacks_and_config_popup_keep_full_labels() {
     let cases = [
         ("alpha beta gamma", "\x17", "X", "alpha beta X", "gammaX"),
         ("alpha beta gamma", "\x08", "X", "alpha beta X", "gammaX"),
-        ("alpha beta gamma", "\x1b[1;5D\x1bd", "X", "alpha beta X", "Xgamma"),
+        (
+            "alpha beta gamma",
+            "\x1b[1;5D\x1bd",
+            "X",
+            "alpha beta X",
+            "Xgamma",
+        ),
     ];
     for (initial, keys, inserted, expected, rejected) in cases {
         let mut pty = fixture.open_workspace();
@@ -59,7 +65,10 @@ fn legacy_word_delete_fallbacks_and_config_popup_keep_full_labels() {
         pty.write(keys).unwrap();
         pty.write(inserted).unwrap();
         let screen = wait_for(&mut pty, expected);
-        assert!(!screen.contains(rejected), "legacy fallback failed: {screen:?}");
+        assert!(
+            !screen.contains(rejected),
+            "legacy fallback failed: {screen:?}"
+        );
     }
 
     let mut pty = fixture.spawn_tui(120, 34);
@@ -67,6 +76,9 @@ fn legacy_word_delete_fallbacks_and_config_popup_keep_full_labels() {
     pty.write("/config\r").unwrap();
     let config_screen = wait_for(&mut pty, "Model & Effort Cascade");
     for line in config_screen.lines() {
-        assert!(!line.contains("…"), "unexpected ellipsis truncation in config: {line:?}");
+        assert!(
+            !line.contains("…"),
+            "unexpected ellipsis truncation in config: {line:?}"
+        );
     }
 }

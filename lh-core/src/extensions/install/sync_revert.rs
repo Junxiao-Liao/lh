@@ -21,7 +21,7 @@ use super::{
     types::{InstallError, InstallRecord, InstallScope, SyncEntry},
 };
 
-pub async fn sync_extensions(
+pub(crate) async fn sync_extensions(
     workspace_root: &Path,
     home: &Path,
     scope: InstallScope,
@@ -146,7 +146,7 @@ pub async fn sync_extensions(
     Ok(results)
 }
 
-pub fn diff_extension(
+pub(crate) fn diff_extension(
     workspace_root: &Path,
     home: &Path,
     scope: InstallScope,
@@ -165,7 +165,7 @@ pub fn diff_extension(
     diff_directories(&base_dir, &override_dir)
 }
 
-pub async fn revert_extension(
+pub(crate) async fn revert_extension(
     workspace_root: &Path,
     home: &Path,
     scope: InstallScope,

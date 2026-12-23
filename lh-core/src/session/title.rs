@@ -2,13 +2,13 @@ use crate::store::TimestampMs;
 
 use super::{error::SessionError, store::Session};
 
-pub const TITLE_LIMIT: usize = 100;
+pub(crate) const TITLE_LIMIT: usize = 100;
 
-pub fn derived_title(text: &str) -> String {
+pub(super) fn derived_title(text: &str) -> String {
     text.chars().take(TITLE_LIMIT).collect()
 }
 
-pub async fn ensure_title(
+pub(crate) async fn ensure_title(
     session: &Session,
     first_user_text: Option<&str>,
     now: TimestampMs,

@@ -75,15 +75,16 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
             }
             EntryKind::PartialAssistant => {
                 let suffix = t!(INTERRUPTED_SUFFIX);
-                let text = payload_partial_assistant(&entry.payload)
-                    .map(|partial| {
+                let text = payload_partial_assistant(&entry.payload).map_or_else(
+                    |_| suffix.to_string(),
+                    |partial| {
                         if partial.text.trim().is_empty() {
                             suffix.to_string()
                         } else {
                             format!("{}\n{suffix}", partial.text)
                         }
-                    })
-                    .unwrap_or_else(|_| suffix.to_string());
+                    },
+                );
                 TreeNode {
                     ordinal: entry.ordinal,
                     parent: entry.parent,
@@ -99,14 +100,13 @@ pub fn build_tree(entries: &[MessageEntry]) -> (Vec<TreeNode>, Vec<usize>) {
             }
             EntryKind::AssistantReasoning => {
                 let text = serde_json::from_str::<Vec<ReasoningBlock>>(&entry.payload)
-                    .map(|blocks| {
+                    .map_or_default(|blocks| {
                         blocks
                             .into_iter()
                             .filter_map(|block| block.text)
                             .collect::<Vec<_>>()
                             .join("\n")
-                    })
-                    .unwrap_or_default();
+                    });
                 let summary = if text.trim().is_empty() {
                     "(reasoning)".to_owned()
                 } else {

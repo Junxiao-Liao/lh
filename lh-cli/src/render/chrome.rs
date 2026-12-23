@@ -17,7 +17,7 @@ use crate::{
     },
 };
 
-pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect) {
+pub(super) fn draw_header(frame: &mut Frame<'_>, state: &AppState, area: Rect) {
     if area.height == 0 || area.width == 0 {
         return;
     }
@@ -28,8 +28,7 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect) {
     } else {
         state
             .active_session()
-            .map(|session| session.title.as_str())
-            .unwrap_or("")
+            .map_or("", |session| session.title.as_str())
             .to_owned()
     };
     let read_only = state
@@ -111,7 +110,7 @@ pub fn draw_header(frame: &mut Frame, state: &AppState, area: Rect) {
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-pub fn draw_hairline(frame: &mut Frame, area: Rect, theme: &Theme, focused: bool) {
+pub(super) fn draw_hairline(frame: &mut Frame<'_>, area: Rect, theme: &Theme, focused: bool) {
     if area.height == 0 || area.width == 0 {
         return;
     }
@@ -150,8 +149,8 @@ fn scroll_bottom_button_label(lines_below: usize, max_width: usize) -> Option<St
     }
 }
 
-pub fn draw_composer_top_rule(
-    frame: &mut Frame,
+pub(super) fn draw_composer_top_rule(
+    frame: &mut Frame<'_>,
     area: Rect,
     theme: &Theme,
     focused: bool,
@@ -203,8 +202,8 @@ pub fn draw_composer_top_rule(
     );
 }
 
-pub fn draw_scroll_bottom_button_overlay(
-    frame: &mut Frame,
+pub(super) fn draw_scroll_bottom_button_overlay(
+    frame: &mut Frame<'_>,
     transcript_area: Rect,
     theme: &Theme,
     lines_below: usize,
@@ -236,8 +235,8 @@ pub fn draw_scroll_bottom_button_overlay(
     hit_map.push_target(button_rect, HitTarget::ScrollBottomButton);
 }
 
-pub fn draw_toast(
-    frame: &mut Frame,
+pub(super) fn draw_toast(
+    frame: &mut Frame<'_>,
     text: &str,
     kind: ToastKind,
     area: Rect,

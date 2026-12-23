@@ -11,13 +11,13 @@ use nix::{
     pty::{Winsize, openpty},
 };
 
-pub struct Pty {
+pub(crate) struct Pty {
     master: File,
     child: Child,
 }
 
 impl Pty {
-    pub fn spawn(program: &str, envs: &[(&str, &str)], cwd: &Path) -> io::Result<Pty> {
+    pub(crate) fn spawn(program: &str, envs: &[(&str, &str)], cwd: &Path) -> io::Result<Pty> {
         let winsize = Winsize {
             ws_row: 24,
             ws_col: 80,
@@ -52,11 +52,11 @@ impl Pty {
         })
     }
 
-    pub fn pid(&self) -> u32 {
+    pub(crate) fn pid(&self) -> u32 {
         self.child.id()
     }
 
-    pub fn write(&mut self, data: &str) {
+    pub(crate) fn write(&mut self, data: &str) {
         let _ = self.master.write_all(data.as_bytes());
     }
 
@@ -72,7 +72,7 @@ impl Pty {
         output
     }
 
-    pub fn read_until_text(&mut self, marker: &str, timeout: Duration) -> (String, bool) {
+    pub(crate) fn read_until_text(&mut self, marker: &str, timeout: Duration) -> (String, bool) {
         let start = Instant::now();
         let mut accumulated = Vec::new();
         while start.elapsed() < timeout {
@@ -86,7 +86,7 @@ impl Pty {
         (String::from_utf8_lossy(&accumulated).to_string(), false)
     }
 
-    pub fn drain(&mut self, window: Duration) {
+    pub(crate) fn drain(&mut self, window: Duration) {
         let deadline = Instant::now() + window;
         while Instant::now() < deadline {
             self.read_available();
@@ -94,7 +94,7 @@ impl Pty {
         }
     }
 
-    pub fn kill(&mut self) {
+    pub(crate) fn kill(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
@@ -106,7 +106,7 @@ impl Drop for Pty {
     }
 }
 
-pub fn strip_ansi(text: &str) -> String {
+pub(crate) fn strip_ansi(text: &str) -> String {
     let mut result = String::new();
     let mut chars = text.chars().peekable();
     while let Some(character) = chars.next() {

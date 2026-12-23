@@ -35,7 +35,7 @@ pub(super) fn tr(key: &str) -> String {
 }
 
 pub fn draw_subtask_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &SubtaskFlow,
     theme: &Theme,
@@ -44,7 +44,7 @@ pub fn draw_subtask_screen(
 ) -> SubtaskOverlayRender {
     let width = area.width as usize;
     let hint_pairs = hint_pairs(flow);
-    let hints: Vec<KeyHint> = hint_pairs
+    let hints: Vec<KeyHint<'_>> = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint {
             key,
@@ -56,17 +56,15 @@ pub fn draw_subtask_screen(
         SubtaskStage::SelectAgent { .. } => (tr(strings::STEP_SELECT), None),
         SubtaskStage::EnterTask { agent, .. } => (tr(strings::STEP_TASK), Some(agent.clone())),
     };
-    let right_chips = selected_agent
-        .map(|agent| {
-            vec![Span::styled(
-                format!(" {agent} "),
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            )]
-        })
-        .unwrap_or_default();
+    let right_chips = selected_agent.map_or_default(|agent| {
+        vec![Span::styled(
+            format!(" {agent} "),
+            Style::default()
+                .fg(theme.pill_active_fg)
+                .bg(theme.pill_active_bg)
+                .add_modifier(Modifier::BOLD),
+        )]
+    });
     let title = tr(strings::SUBTASK_TITLE);
     let metrics = render_screen_with_metrics_hits(
         frame,

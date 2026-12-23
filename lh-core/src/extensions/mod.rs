@@ -1,16 +1,17 @@
-pub mod capability;
-pub mod config_keys;
-pub mod install;
-pub mod lua;
-pub mod manifest;
-pub mod state;
+pub(crate) mod capability;
+pub(crate) mod config_keys;
+pub(crate) mod install;
+pub(crate) mod lua;
+pub(crate) mod manifest;
+pub(crate) mod state;
 
 mod error;
 mod loader;
 mod strings;
 
+pub(crate) use config_keys::config_keys;
 pub use config_keys::{
-    ConfigValidationIssue, config_keys, extension_config_key_name, validate_config_field_value,
+    ConfigValidationIssue, extension_config_key_name, validate_config_field_value,
     validate_extension_config,
 };
 pub use error::ExtensionError;

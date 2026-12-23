@@ -97,8 +97,7 @@ pub async fn run(options: ExecOptions) -> i32 {
         Ok(_) if pending_approval.is_some() => {
             let approval_desc = pending_approval
                 .as_ref()
-                .map(|a| format!("{}: {}", a.action_kind, a.resource))
-                .unwrap_or_default();
+                .map_or_default(|a| format!("{}: {}", a.action_kind, a.resource));
             let msg = rust_i18n::t!(
                 crate::strings::EXEC_APPROVAL_REQUIRED,
                 detail = approval_desc.as_str()

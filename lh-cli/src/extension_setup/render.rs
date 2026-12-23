@@ -17,7 +17,7 @@ use crate::{
 };
 
 pub fn draw_extension_setup_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &ExtensionSetupFlow,
     theme: &Theme,
@@ -29,7 +29,7 @@ pub fn draw_extension_setup_screen(
     let back_label = rust_i18n::t!(strings::HINT_BACK).to_string();
     let move_label = rust_i18n::t!(strings::HINT_MOVE).to_string();
     let open_label = rust_i18n::t!(strings::HINT_OPEN).to_string();
-    let hints: Vec<KeyHint> = if flow.form_dialog().is_some() {
+    let hints: Vec<KeyHint<'_>> = if flow.form_dialog().is_some() {
         vec![
             KeyHint {
                 key: "↑↓",

@@ -137,7 +137,11 @@ impl Tool for McpCallTool {
             cancel: &context.cancel,
             idle_timeout_override: configured_idle_timeout(&self.configuration),
         };
-        match self.manager.call_tool(server, tool, arguments, &mcp_ctx).await {
+        match self
+            .manager
+            .call_tool(server, tool, arguments, &mcp_ctx)
+            .await
+        {
             Ok(outcome) => {
                 let bounded = bound_head(&outcome.text, &DEFAULT_OUTPUT_LIMITS);
                 let (bounded_output, omission, output_file, output_unavailable) =
@@ -145,8 +149,10 @@ impl Tool for McpCallTool {
                         let seq = MCP_SPOOL_SEQ.fetch_add(1, Ordering::Relaxed);
                         let stem = format!("mcp-call-{}-{seq}", context.call_entry.0);
                         let file_name = format!("{stem}.out");
-                        let rel =
-                            crate::project_state::session_output_recorded_path(&self.session_id, &file_name);
+                        let rel = crate::project_state::session_output_recorded_path(
+                            &self.session_id,
+                            &file_name,
+                        );
                         let abs = crate::project_state::session_output_file(
                             &self.workspace_root,
                             &self.session_id,
@@ -218,4 +224,3 @@ impl Tool for McpCallTool {
         }
     }
 }
-

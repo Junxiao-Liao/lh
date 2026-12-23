@@ -179,7 +179,7 @@ impl DeclaredProvider {
                     .iter()
                     .find(|entry| entry.id == wire_model)
             });
-        let capabilities = entry.map(|entry| entry.capabilities()).unwrap_or_default();
+        let capabilities = entry.map_or_default(|entry| entry.capabilities());
         let format = entry.and_then(|entry| entry.format.clone());
         Ok((wire_model, capabilities, format))
     }
@@ -192,8 +192,9 @@ impl DeclaredProvider {
         let global = self
             .configuration
             .as_ref()
-            .map(|config| ProtocolKey::resolve(&config.get()))
-            .unwrap_or(WireProtocol::Auto);
+            .map_or(WireProtocol::Auto, |config| {
+                ProtocolKey::resolve(&config.get())
+            });
         let Some(store) = &self.protocols else {
             return (None, global);
         };
@@ -377,7 +378,7 @@ pub fn auth_headers(
     auth_headers_for_format(declaration, credential, &declaration.format)
 }
 
-pub fn auth_headers_for_format(
+pub(super) fn auth_headers_for_format(
     declaration: &ProviderDeclaration,
     credential: &Credential,
     format_name: &str,
@@ -436,7 +437,6 @@ pub(crate) fn wall_clock_ms() -> TimestampMs {
     TimestampMs(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_millis() as i64)
-            .unwrap_or(0),
+            .map_or(0, |duration| duration.as_millis() as i64),
     )
 }

@@ -2,7 +2,7 @@ use rust_i18n::t;
 use serde::Deserialize;
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct IdClaims {
+pub(super) struct IdClaims {
     pub sub: String,
     pub iss: String,
     pub aud: Audience,
@@ -13,7 +13,7 @@ pub struct IdClaims {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(untagged)]
-pub enum Audience {
+pub(super) enum Audience {
     One(String),
     Many(Vec<String>),
 }
@@ -27,7 +27,7 @@ impl Audience {
     }
 }
 
-pub fn validate_claims(
+pub(super) fn validate_claims(
     claims: &IdClaims,
     issuer: &str,
     audience: &str,

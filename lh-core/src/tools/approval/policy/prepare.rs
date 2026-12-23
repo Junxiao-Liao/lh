@@ -27,7 +27,11 @@ pub(in crate::tools::approval) enum GrantPaths {
     Unresolved,
 }
 
-pub(in crate::tools::approval) fn prepare(action: &Action, workspace_root: &Path, shell: ShellKind) -> PreparedAction {
+pub(in crate::tools::approval) fn prepare(
+    action: &Action,
+    workspace_root: &Path,
+    shell: ShellKind,
+) -> PreparedAction {
     match action {
         Action::Command(command) => {
             let working_directory =
@@ -179,7 +183,10 @@ pub(in crate::tools::approval) fn headless_verdict_effect(
     }
 }
 
-pub(in crate::tools::approval) fn is_credential_boundary(action: &Action, prepared: &PreparedAction) -> bool {
+pub(in crate::tools::approval) fn is_credential_boundary(
+    action: &Action,
+    prepared: &PreparedAction,
+) -> bool {
     let roots = crate::project_state::current_user_state_roots();
     let auth_db = path_resolution::canonicalize_or_keep(&roots.auth_db());
     let data_dir = path_resolution::canonicalize_or_keep(roots.data_dir());
@@ -213,13 +220,16 @@ fn command_touches_credential_path(command: &str, auth_db: &Path, data_dir: &Pat
         if token.is_empty() {
             return false;
         }
-        if token == auth_text.as_ref() || token.starts_with(data_text.as_ref()) && token.ends_with("auth.db") {
+        if token == auth_text.as_ref()
+            || token.starts_with(data_text.as_ref()) && token.ends_with("auth.db")
+        {
             return true;
         }
         let path = Path::new(token);
         path.file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| name == "auth.db")
-            && (token == "auth.db" || is_within(data_dir, &path_resolution::canonicalize_or_keep(path)))
+            && (token == "auth.db"
+                || is_within(data_dir, &path_resolution::canonicalize_or_keep(path)))
     })
 }

@@ -1,7 +1,9 @@
 use std::fs;
 
 use lh_e2e::fixtures::TestFixture;
-use lh_e2e::mock_llm::{MockLlmServer, MockTurnReply, captured_json_requests, request_system_text, request_tool_names};
+use lh_e2e::mock_llm::{
+    MockLlmServer, MockTurnReply, captured_json_requests, request_system_text, request_tool_names,
+};
 use serde_json::json;
 
 use super::{assert_parent_system_contract, subagent_agent_enum};
@@ -32,14 +34,23 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
                     "script": "local r = agent{agent = 'explore', prompt = 'Check workspace', label = 'step1'}; return { summary = r }"
                 }),
             },
-            MockTurnReply::Text { text: "dynamic workflow child ok.".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "dynamic workflow child ok.".to_owned(),
+                delay_ms: 0,
+            },
             MockTurnReply::ToolCall {
                 call_id: "general1".to_owned(),
                 name: "subagent".to_owned(),
                 args: json!({ "agent": "general", "task": "Inspect the workspace", "description": "Verify default general agent" }),
             },
-            MockTurnReply::Text { text: "Default general child completed.".to_owned(), delay_ms: 0 },
-            MockTurnReply::Text { text: "Memory and dynamic_workflow completed.".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "Default general child completed.".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "Memory and dynamic_workflow completed.".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -68,8 +79,16 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
     assert!(approved_permissions >= 2);
 
     let index_path = fixture.memory_dir().join("MEMORY.md");
-    assert!(index_path.is_file(), "expected rebuilt memory at {}", index_path.display());
-    assert!(fs::read_to_string(&index_path).unwrap().contains("Build note"));
+    assert!(
+        index_path.is_file(),
+        "expected rebuilt memory at {}",
+        index_path.display()
+    );
+    assert!(
+        fs::read_to_string(&index_path)
+            .unwrap()
+            .contains("Build note")
+    );
 
     let all_requests = server.captured_requests().join("\n");
     assert!(all_requests.contains("dynamic workflow child ok."));
@@ -77,13 +96,25 @@ async fn acp_core_memory_and_lua_dynamic_workflow_end_to_end() {
 
     let requests = captured_json_requests(&server);
     assert_parent_system_contract(&requests[0]);
-    assert_eq!(subagent_agent_enum(&requests[0]), vec!["explore".to_owned(), "general".to_owned()]);
-    let general_child = requests.iter().find(|r| request_system_text(r).contains("You are general")).unwrap();
+    assert_eq!(
+        subagent_agent_enum(&requests[0]),
+        vec!["explore".to_owned(), "general".to_owned()]
+    );
+    let general_child = requests
+        .iter()
+        .find(|r| request_system_text(r).contains("You are general"))
+        .unwrap();
     let mut general_tools = request_tool_names(general_child);
     general_tools.sort();
     assert_eq!(
         general_tools,
-        vec!["bash".to_owned(), "edit".to_owned(), "memory".to_owned(), "read".to_owned(), "write".to_owned()]
+        vec![
+            "bash".to_owned(),
+            "edit".to_owned(),
+            "memory".to_owned(),
+            "read".to_owned(),
+            "write".to_owned()
+        ]
     );
     let _ = client.child.kill().await;
 }

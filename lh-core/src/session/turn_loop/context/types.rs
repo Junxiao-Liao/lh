@@ -3,7 +3,7 @@ use crate::{entry_tree::EntryOrdinal, store::TimestampMs};
 use super::{reason::ContextReason, sequence::ContextSeq};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LiveContext {
+pub(crate) struct LiveContext {
     pub sequence: ContextSeq,
     pub start_entry: EntryOrdinal,
     pub reason: ContextReason,

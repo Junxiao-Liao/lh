@@ -36,10 +36,9 @@ impl TaskRegistry {
             output_file_id: OutputFileId::trusted(task_id.as_str().to_owned()),
             path: path.clone(),
         });
-        let spool_path = record
-            .output_path
-            .as_ref()
-            .map(|path| crate::project_state::project_state_directory(&self.workspace_root).join(path));
+        let spool_path = record.output_path.as_ref().map(|path| {
+            crate::project_state::project_state_directory(&self.workspace_root).join(path)
+        });
         let spool_slice = match spool_path {
             Some(path) => {
                 let limit = DEFAULT_OUTPUT_LIMITS.max_bytes;
@@ -96,7 +95,7 @@ fn read_spool_slice(path: &Path, cursor: u64, max_bytes: u64) -> Option<(String,
             return None;
         }
     };
-    let file_len = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    let file_len = file.metadata().map_or(0, |meta| meta.len());
     let start = cursor.min(file_len);
     if start >= file_len {
         return Some((String::new(), file_len));

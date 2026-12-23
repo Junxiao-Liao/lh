@@ -21,12 +21,12 @@ use super::{
 
 const POLL: Duration = Duration::from_millis(25);
 
-pub struct GuestBashExecutor {
+pub(crate) struct GuestBashExecutor {
     sandbox: Arc<SessionSandbox>,
 }
 
 impl GuestBashExecutor {
-    pub fn new(sandbox: Arc<SessionSandbox>) -> Self {
+    pub(crate) fn new(sandbox: Arc<SessionSandbox>) -> Self {
         Self { sandbox }
     }
 }
@@ -193,10 +193,7 @@ async fn wait_guest(
             } else if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 let _ = control.kill().await;
                 killed = Some(KillReason::Timeout {
-                    seconds: request
-                        .timeout
-                        .map(|timeout| timeout.as_secs())
-                        .unwrap_or(0),
+                    seconds: request.timeout.map_or(0, |timeout| timeout.as_secs()),
                 });
             }
         }

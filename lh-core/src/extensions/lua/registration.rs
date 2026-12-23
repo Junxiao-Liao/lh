@@ -20,21 +20,21 @@ use crate::{
 };
 
 #[derive(Default)]
-pub struct Handlers {
+pub(super) struct Handlers {
     pub tools: HashMap<String, Arc<RegistryKey>>,
     pub commands: HashMap<String, Arc<RegistryKey>>,
     pub hooks: HashMap<HookKind, Arc<RegistryKey>>,
     pub readers: HashMap<String, Arc<RegistryKey>>,
 }
 
-pub struct RegistrationCollector {
+pub(super) struct RegistrationCollector {
     kinds: Vec<Kind>,
     registrations: Mutex<Vec<Registration>>,
     handlers: Arc<Mutex<Handlers>>,
 }
 
 impl RegistrationCollector {
-    pub fn new(kinds: Vec<Kind>, handlers: Arc<Mutex<Handlers>>) -> Self {
+    pub(super) fn new(kinds: Vec<Kind>, handlers: Arc<Mutex<Handlers>>) -> Self {
         Self {
             kinds,
             registrations: Mutex::new(Vec::new()),
@@ -42,7 +42,7 @@ impl RegistrationCollector {
         }
     }
 
-    pub fn take_registrations(&self) -> Vec<Registration> {
+    pub(super) fn take_registrations(&self) -> Vec<Registration> {
         std::mem::take(
             &mut *self
                 .registrations
@@ -73,7 +73,7 @@ impl RegistrationCollector {
     }
 }
 
-pub fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(), LuaError> {
+pub(super) fn bind(lua: &Lua, collector: Arc<RegistrationCollector>) -> Result<(), LuaError> {
     let register_tool = lua.create_function({
         let collector = Arc::clone(&collector);
         move |lua,

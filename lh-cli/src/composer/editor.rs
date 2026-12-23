@@ -95,7 +95,7 @@ impl Editor {
         };
         self.cursor = (
             self.lines.len() - 1,
-            self.lines.last().map(|l| l.chars().count()).unwrap_or(0),
+            self.lines.last().map_or(0, |l| l.chars().count()),
         );
     }
 

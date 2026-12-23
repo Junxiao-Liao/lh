@@ -26,7 +26,7 @@ pub struct SubtaskReport {
     pub output_file: Option<OutputFileReference>,
 }
 
-pub fn subtask_report_payload(report: &SubtaskReport) -> Result<String, serde_json::Error> {
+pub(crate) fn subtask_report_payload(report: &SubtaskReport) -> Result<String, serde_json::Error> {
     serde_json::to_string(report)
 }
 

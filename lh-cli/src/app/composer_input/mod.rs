@@ -82,7 +82,7 @@ pub(crate) fn handle_composer(state: &mut AppState, key: Key) -> Vec<Effect> {
 
     if state.footer.focused {
         state.last_empty_esc_ms = None;
-        let count = state.active_session().map(footer_count).unwrap_or(0);
+        let count = state.active_session().map_or(0, footer_count);
         if let Some(effects) = handle_footer_key(state, key, count) {
             return effects;
         }

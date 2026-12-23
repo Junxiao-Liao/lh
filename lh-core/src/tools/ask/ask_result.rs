@@ -10,11 +10,11 @@ use crate::{
 
 use super::super::strings::{ASK_CANCELLED, ASK_DECLINED};
 
-pub fn answered(call: &ToolCall, answer: String) -> ToolResult {
+pub(super) fn answered(call: &ToolCall, answer: String) -> ToolResult {
     build(call, ExecutionOutcome::Completed, answer)
 }
 
-pub fn declined(call: &ToolCall) -> ToolResult {
+pub(super) fn declined(call: &ToolCall) -> ToolResult {
     build(
         call,
         ExecutionOutcome::Rejected,
@@ -22,7 +22,7 @@ pub fn declined(call: &ToolCall) -> ToolResult {
     )
 }
 
-pub fn cancelled(call: &ToolCall) -> ToolResult {
+pub(super) fn cancelled(call: &ToolCall) -> ToolResult {
     build(
         call,
         ExecutionOutcome::Rejected,
@@ -30,7 +30,7 @@ pub fn cancelled(call: &ToolCall) -> ToolResult {
     )
 }
 
-pub fn rejected(call: &ToolCall, message: String) -> ToolResult {
+pub(super) fn rejected(call: &ToolCall, message: String) -> ToolResult {
     build(call, ExecutionOutcome::Rejected, message)
 }
 

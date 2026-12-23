@@ -61,7 +61,11 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
         .env("LH_UPDATE_TARGET_BIN", &target_bin_a)
         .output()
         .unwrap();
-    assert!(check.status.success(), "stderr: {}", String::from_utf8_lossy(&check.stderr));
+    assert!(
+        check.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&check.stderr)
+    );
     let migrated_ext_dir_a = roots_a.global_extensions_dir();
     assert!(
         migrated_ext_dir_a.join("legacy-tools/main.lua").is_file()
@@ -75,7 +79,11 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
         .env("LH_UPDATE_TARGET_BIN", &target_bin_a)
         .output()
         .unwrap();
-    assert!(current_update.status.success(), "stderr: {}", String::from_utf8_lossy(&current_update.stderr));
+    assert!(
+        current_update.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&current_update.stderr)
+    );
     let current_out = String::from_utf8_lossy(&current_update.stdout);
     assert!(
         fs::read_to_string(migrated_ext_dir_a.join("legacy-tools/extension.toml"))
@@ -87,7 +95,10 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
         fs::read_to_string(migrated_ext_dir_a.join("openai/extension.toml")).unwrap(),
         edited_openai
     );
-    assert!(current_out.contains("openai"), "expected skipped openai notice in:\n{current_out}");
+    assert!(
+        current_out.contains("openai"),
+        "expected skipped openai notice in:\n{current_out}"
+    );
     assert!(
         fs::read_to_string(roots_a.official_extensions_state_file())
             .unwrap()
@@ -100,7 +111,11 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
     let data_dir_b = roots_b.data_dir().to_path_buf();
     let legacy_ext_dir_b = data_dir_b.join("extensions");
     fs::create_dir_all(&legacy_ext_dir_b).unwrap();
-    fs::write(data_dir_b.join(".official-extensions-seeded"), "legacy-tools\n").unwrap();
+    fs::write(
+        data_dir_b.join(".official-extensions-seeded"),
+        "legacy-tools\n",
+    )
+    .unwrap();
     seed_legacy_tools(&legacy_ext_dir_b);
 
     let target_bin_b = fixture_b.bin_dir.join(target_binary_name());
@@ -113,23 +128,41 @@ fn update_refreshes_official_extensions_and_respects_removals_and_edits() {
     let mut routes_b = HashMap::new();
     routes_b.insert(
         "/api".to_owned(),
-        (200, br#"[{"tag_name":"9.9.9","draft":false,"published_at":"2026-11-29T01:00:00Z"}]"#.to_vec()),
+        (
+            200,
+            br#"[{"tag_name":"9.9.9","draft":false,"published_at":"2026-11-29T01:00:00Z"}]"#
+                .to_vec(),
+        ),
     );
-    routes_b.insert("/dl/9.9.9/SHA256SUMS.txt".to_owned(), (200, format!("{sha}  {asset}\n").into_bytes()));
+    routes_b.insert(
+        "/dl/9.9.9/SHA256SUMS.txt".to_owned(),
+        (200, format!("{sha}  {asset}\n").into_bytes()),
+    );
     routes_b.insert(format!("/dl/9.9.9/{asset}"), (200, archive));
     let server_b = lh_e2e::mock_llm::StaticReleaseServer::start(routes_b);
     let upgrade = fixture_b
         .command(&["update"])
         .env("LH_RELEASE_API_URL", format!("{}/api", server_b.base_url()))
-        .env("LH_RELEASE_DOWNLOAD_URL", format!("{}/dl", server_b.base_url()))
+        .env(
+            "LH_RELEASE_DOWNLOAD_URL",
+            format!("{}/dl", server_b.base_url()),
+        )
         .env("LH_UPDATE_TARGET_BIN", &target_bin_b)
         .output()
         .unwrap();
-    assert!(upgrade.status.success(), "stderr: {}", String::from_utf8_lossy(&upgrade.stderr));
+    assert!(
+        upgrade.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&upgrade.stderr)
+    );
     assert!(String::from_utf8_lossy(&upgrade.stderr).contains("[5/5]"));
     assert!(
-        fs::read_to_string(roots_b.global_extensions_dir().join("legacy-tools/extension.toml"))
-            .unwrap()
-            .contains("entry = \"main.lua\"")
+        fs::read_to_string(
+            roots_b
+                .global_extensions_dir()
+                .join("legacy-tools/extension.toml")
+        )
+        .unwrap()
+        .contains("entry = \"main.lua\"")
     );
 }

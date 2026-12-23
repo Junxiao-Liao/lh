@@ -47,8 +47,7 @@ pub(super) async fn run_list(cwd: &Path, home: &Path) -> Result<String, String> 
         };
         let enabled = state_map
             .get(&entry.name)
-            .map(|record| record.enabled)
-            .unwrap_or(manifest.default_enabled);
+            .map_or(manifest.default_enabled, |record| record.enabled);
         let configured_secrets = resolve_configured_secrets(&manifest, &credentials).await;
         let config_values = read_manifest_config_values(&manifest, configuration);
         let issues = validate_extension_config(

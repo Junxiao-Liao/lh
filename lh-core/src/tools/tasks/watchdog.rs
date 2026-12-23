@@ -4,7 +4,7 @@ use crate::{session_debug_log::DebugEventKind, session_events::SessionEvent};
 
 use super::{registry::TaskRegistry, stall};
 
-pub async fn run(weak: Weak<TaskRegistry>) {
+pub(super) async fn run(weak: Weak<TaskRegistry>) {
     loop {
         let Some(registry) = weak.upgrade() else {
             break;

@@ -13,29 +13,29 @@ use super::{
     types::{ReleaseVariant, UninstallOutcome, UpdateError, UpdateOutcome},
 };
 
-pub const DEFAULT_GITHUB_REPO: &str = "Junxiao-Liao/lh";
+pub(super) const DEFAULT_GITHUB_REPO: &str = "Junxiao-Liao/lh";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ArchiveFormat {
+pub(super) enum ArchiveFormat {
     TarGz,
     Zip,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlatformTarget {
+pub(super) struct PlatformTarget {
     pub triple: &'static str,
     pub format: ArchiveFormat,
     pub binary_name: &'static str,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReleaseEndpoints {
+pub(super) struct ReleaseEndpoints {
     pub api_base: String,
     pub download_base: String,
 }
 
 impl ReleaseEndpoints {
-    pub fn resolve(
+    pub(super) fn resolve(
         repo: Option<&str>,
         api_override: Option<&str>,
         download_override: Option<&str>,
@@ -47,37 +47,41 @@ impl ReleaseEndpoints {
         let api_base = api_override
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(|value| value.trim_end_matches('/').to_owned())
-            .unwrap_or_else(|| format!("https://api.github.com/repos/{repo}/releases"));
+            .map_or_else(
+                || format!("https://api.github.com/repos/{repo}/releases"),
+                |value| value.trim_end_matches('/').to_owned(),
+            );
         let download_base = download_override
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .map(|value| value.trim_end_matches('/').to_owned())
-            .unwrap_or_else(|| format!("https://github.com/{repo}/releases/download"));
+            .map_or_else(
+                || format!("https://github.com/{repo}/releases/download"),
+                |value| value.trim_end_matches('/').to_owned(),
+            );
         Self {
             api_base,
             download_base,
         }
     }
 
-    pub fn releases_url(&self) -> String {
+    pub(super) fn releases_url(&self) -> String {
         self.api_base.clone()
     }
 
-    pub fn tag_metadata_url(&self, tag: &str) -> String {
+    pub(super) fn tag_metadata_url(&self, tag: &str) -> String {
         format!("{}/tags/{tag}", self.api_base)
     }
 
-    pub fn checksums_url(&self, tag: &str) -> String {
+    pub(super) fn checksums_url(&self, tag: &str) -> String {
         format!("{}/{tag}/SHA256SUMS.txt", self.download_base)
     }
 
-    pub fn asset_url(&self, tag: &str, asset_name: &str) -> String {
+    pub(super) fn asset_url(&self, tag: &str, asset_name: &str) -> String {
         format!("{}/{tag}/{asset_name}", self.download_base)
     }
 }
 
-pub fn platform_target(os: &str, arch: &str) -> Result<PlatformTarget, UpdateError> {
+pub(super) fn platform_target(os: &str, arch: &str) -> Result<PlatformTarget, UpdateError> {
     match (os, arch) {
         ("linux", "x86_64") => Ok(PlatformTarget {
             triple: "x86_64-unknown-linux-gnu",
@@ -98,7 +102,7 @@ pub fn platform_target(os: &str, arch: &str) -> Result<PlatformTarget, UpdateErr
     }
 }
 
-pub fn asset_name(variant: ReleaseVariant, target: PlatformTarget) -> String {
+pub(super) fn asset_name(variant: ReleaseVariant, target: PlatformTarget) -> String {
     let ext = match target.format {
         ArchiveFormat::TarGz => "tar.gz",
         ArchiveFormat::Zip => "zip",
@@ -106,7 +110,7 @@ pub fn asset_name(variant: ReleaseVariant, target: PlatformTarget) -> String {
     format!("lh-{}-{}.{ext}", variant.as_str(), target.triple)
 }
 
-pub fn validate_tag(raw: &str) -> Result<String, UpdateError> {
+pub(super) fn validate_tag(raw: &str) -> Result<String, UpdateError> {
     let trimmed = raw.trim();
     if trimmed.is_empty()
         || trimmed.contains('/')
@@ -119,11 +123,11 @@ pub fn validate_tag(raw: &str) -> Result<String, UpdateError> {
     Ok(trimmed.to_owned())
 }
 
-pub fn same_release(current_version: &str, target_tag: &str) -> bool {
+pub(super) fn same_release(current_version: &str, target_tag: &str) -> bool {
     current_version.trim() == target_tag.trim()
 }
 
-pub fn is_up_to_date(current_version: &str, target_tag: &str) -> bool {
+pub(super) fn is_up_to_date(current_version: &str, target_tag: &str) -> bool {
     if same_release(current_version, target_tag) {
         return true;
     }
@@ -133,7 +137,7 @@ pub fn is_up_to_date(current_version: &str, target_tag: &str) -> bool {
     }
 }
 
-pub fn parse_rfc3339_timestamp(raw: &str) -> Option<(i64, u32)> {
+pub(super) fn parse_rfc3339_timestamp(raw: &str) -> Option<(i64, u32)> {
     let trimmed = raw.trim();
     let bytes = trimmed.as_bytes();
     if bytes.len() < 20 {
@@ -287,11 +291,14 @@ fn parse_semver(raw: &str) -> Option<(u64, u64, u64, bool, Vec<PrereleaseToken>)
         return None;
     }
     let is_stable = pre.is_none();
-    let pre_tokens = pre.map(parse_prerelease_tokens).unwrap_or_default();
+    let pre_tokens = pre.map_or_default(parse_prerelease_tokens);
     Some((major, minor, patch, is_stable, pre_tokens))
 }
 
-pub fn find_expected_checksum(checksums_text: &str, asset: &str) -> Result<String, UpdateError> {
+pub(super) fn find_expected_checksum(
+    checksums_text: &str,
+    asset: &str,
+) -> Result<String, UpdateError> {
     for line in checksums_text.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -315,7 +322,7 @@ pub fn find_expected_checksum(checksums_text: &str, asset: &str) -> Result<Strin
     Err(UpdateError::ChecksumMissing(asset.to_owned()))
 }
 
-pub fn format_update_outcome(
+pub(super) fn format_update_outcome(
     outcome: &UpdateOutcome,
     user_data_dir: &Path,
     styled: bool,
@@ -360,7 +367,7 @@ pub fn format_update_outcome(
     format_first_line_ok(&text, styled)
 }
 
-pub fn format_uninstall_plan(
+pub(super) fn format_uninstall_plan(
     binary_path: &Path,
     user_data_dir: &Path,
     user_data_bytes: Option<u64>,
@@ -395,7 +402,7 @@ pub fn format_uninstall_plan(
     lines.join("\n")
 }
 
-pub fn format_uninstall_outcome(outcome: &UninstallOutcome, styled: bool) -> String {
+pub(super) fn format_uninstall_outcome(outcome: &UninstallOutcome, styled: bool) -> String {
     let key = if outcome.removed_user_data {
         UNINSTALLED_PURGED
     } else {

@@ -1,6 +1,6 @@
 use crate::provider::{ProviderDeclaration, WireProtocol};
 
-pub fn resolve_effective_format_name<'a>(
+pub(crate) fn resolve_effective_format_name<'a>(
     declaration: &'a ProviderDeclaration,
     wire_model: &str,
     entry_format: Option<&'a str>,
@@ -20,8 +20,7 @@ pub fn resolve_effective_format_name<'a>(
         .format_rules
         .iter()
         .find(|rule| pattern_matches(&rule.pattern, wire_model))
-        .map(|rule| rule.format.as_str())
-        .unwrap_or(declaration.format.as_str())
+        .map_or(declaration.format.as_str(), |rule| rule.format.as_str())
 }
 
 fn pattern_matches(pattern: &str, value: &str) -> bool {

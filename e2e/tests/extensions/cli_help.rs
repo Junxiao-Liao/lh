@@ -26,7 +26,14 @@ fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
         (&["-h"], &["Usage:", "Options:"]),
         (
             &["help"],
-            &["Usage:", "resume", "install", "storage", "update", "uninstall"],
+            &[
+                "Usage:",
+                "resume",
+                "install",
+                "storage",
+                "update",
+                "uninstall",
+            ],
         ),
         (&["help", "resume"], &["lh resume", "--last", "--extension"]),
         (
@@ -37,10 +44,7 @@ fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
             &["update", "--help"],
             &["lh update", "--version", "--check", "SHA256SUMS.txt"],
         ),
-        (
-            &["uninstall", "-h"],
-            &["lh uninstall", "--yes", "--purge"],
-        ),
+        (&["uninstall", "-h"], &["lh uninstall", "--yes", "--purge"]),
         (
             &["install", "--help"],
             &["lh install", "--local", "official", "Examples:"],
@@ -66,13 +70,16 @@ fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
             &["acp", "-h"],
             &["lh acp", "Agent Client Protocol", "--help"],
         ),
-        (
-            &["sandbox", "--help"],
-            &["lh sandbox", "setup", "--image"],
-        ),
+        (&["sandbox", "--help"], &["lh sandbox", "setup", "--image"]),
         (
             &["storage", "--help"],
-            &["lh storage", "status", "prune", "--all-projects", "--dry-run"],
+            &[
+                "lh storage",
+                "status",
+                "prune",
+                "--all-projects",
+                "--dry-run",
+            ],
         ),
         (
             &["storage", "status", "--help"],
@@ -80,7 +87,12 @@ fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
         ),
         (
             &["storage", "prune", "--help"],
-            &["lh storage prune", "--caches", "--all-projects", "--dry-run"],
+            &[
+                "lh storage prune",
+                "--caches",
+                "--all-projects",
+                "--dry-run",
+            ],
         ),
         (
             &["ext", "--help"],
@@ -104,10 +116,7 @@ fn every_command_and_subcommand_has_thorough_help_without_creating_sessions() {
             &["ext", "enable", "-h"],
             &["lh ext enable", "--project", "--set"],
         ),
-        (
-            &["ext", "disable", "-h"],
-            &["lh ext disable", "--project"],
-        ),
+        (&["ext", "disable", "-h"], &["lh ext disable", "--project"]),
         (
             &["ext", "config", "-h"],
             &["lh ext config", "--set", "--unset"],

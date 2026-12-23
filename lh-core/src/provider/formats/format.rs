@@ -22,7 +22,7 @@ pub(crate) fn data_url(part: &ImagePart) -> String {
     format!("data:{};base64,{}", part.mime, STANDARD.encode(&part.bytes))
 }
 
-pub trait StreamDecoder: Send {
+pub(crate) trait StreamDecoder: Send {
     fn on_event(
         &mut self,
         event: &SseEvent,
@@ -32,7 +32,7 @@ pub trait StreamDecoder: Send {
     fn finish(self: Box<Self>) -> Result<ModelResponse, ProviderError>;
 }
 
-pub trait WireFormat: Send + Sync {
+pub(crate) trait WireFormat: Send + Sync {
     fn name(&self) -> &'static str;
 
     fn endpoint(&self, base_url: &str) -> String;

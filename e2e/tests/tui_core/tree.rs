@@ -30,17 +30,35 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
     );
 
     pty.write("/tree\r").unwrap();
-    wait_for_screen(&mut pty, |s| s.contains("Conversation Tree") && s.contains("BETA_REPLY"), "tree overlay");
+    wait_for_screen(
+        &mut pty,
+        |s| s.contains("Conversation Tree") && s.contains("BETA_REPLY"),
+        "tree overlay",
+    );
     pty.write("\x1b[A\x1b[A").unwrap();
-    wait_for_screen(&mut pty, |s| line_containing(s, "ALPHA_REPLY").is_some_and(|l| l.contains('▶')), "select ALPHA_REPLY");
+    wait_for_screen(
+        &mut pty,
+        |s| line_containing(s, "ALPHA_REPLY").is_some_and(|l| l.contains('▶')),
+        "select ALPHA_REPLY",
+    );
     pty.write("\r").unwrap();
 
     let rewound = wait_for_screen(
         &mut pty,
-        |s| !s.contains("Conversation Tree") && s.contains("conversation rewound") && s.contains("ALPHA_REPLY") && !s.contains("BETA_REPLY") && !s.contains("SECOND_PROMPT"),
+        |s| {
+            !s.contains("Conversation Tree")
+                && s.contains("conversation rewound")
+                && s.contains("ALPHA_REPLY")
+                && !s.contains("BETA_REPLY")
+                && !s.contains("SECOND_PROMPT")
+        },
         "rewound transcript",
     );
-    assert!(rewound.contains("FIRST_PROMPT") && !status_line(&rewound).contains("ctx") && !status_line(&rewound).contains("cache"));
+    assert!(
+        rewound.contains("FIRST_PROMPT")
+            && !status_line(&rewound).contains("ctx")
+            && !status_line(&rewound).contains("cache")
+    );
 
     pty.write("/export\r").unwrap();
     let exported = wait_for_exported_transcript(&mut pty, &fixture.exports_dir());
@@ -49,13 +67,25 @@ fn tree_rewind_shrinks_rendered_transcript_clears_ctx_and_exports_active_branch(
     assert!(!markdown.contains("SECOND_PROMPT") && !markdown.contains("BETA_REPLY"));
 
     pty.write("/tree\r").unwrap();
-    wait_for_screen(&mut pty, |s| s.contains("Conversation Tree") && s.contains("FIRST_PROMPT"), "reopen tree");
+    wait_for_screen(
+        &mut pty,
+        |s| s.contains("Conversation Tree") && s.contains("FIRST_PROMPT"),
+        "reopen tree",
+    );
     pty.write("\x1b[A").unwrap();
-    wait_for_screen(&mut pty, |s| line_containing(s, "FIRST_PROMPT").is_some_and(|l| l.contains('▶')), "select FIRST_PROMPT");
+    wait_for_screen(
+        &mut pty,
+        |s| line_containing(s, "FIRST_PROMPT").is_some_and(|l| l.contains('▶')),
+        "select FIRST_PROMPT",
+    );
     pty.write("\r").unwrap();
     let at_start = wait_for_screen(
         &mut pty,
-        |s| !s.contains("Conversation Tree") && s.contains("rewound to the start of the conversation") && !s.contains("ALPHA_REPLY"),
+        |s| {
+            !s.contains("Conversation Tree")
+                && s.contains("rewound to the start of the conversation")
+                && !s.contains("ALPHA_REPLY")
+        },
         "rewound to start",
     );
     assert!(!at_start.contains("Quick Start") && at_start.contains("FIRST_PROMPT"));

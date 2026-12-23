@@ -8,7 +8,7 @@ use super::{
     types::{DeepResearchListing, DeepResearchRunId},
 };
 
-pub async fn list_deep_research_runs(workspace_root: &Path) -> Vec<DeepResearchListing> {
+pub(crate) async fn list_deep_research_runs(workspace_root: &Path) -> Vec<DeepResearchListing> {
     let mut listings = Vec::new();
     let directory = deep_research_directory(workspace_root);
     let Ok(entries) = std::fs::read_dir(&directory) else {

@@ -128,7 +128,8 @@ pub(crate) fn open_config(pty: &mut Pty) -> String {
 }
 
 pub(crate) fn active_x(screen: &str) -> usize {
-    lh_e2e::pty::text_position(screen, "● active")
-        .map(|(x, _)| x)
-        .unwrap_or_else(|| panic!("missing active pane marker: {screen:?}"))
+    lh_e2e::pty::text_position(screen, "● active").map_or_else(
+        || panic!("missing active pane marker: {screen:?}"),
+        |(x, _)| x,
+    )
 }

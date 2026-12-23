@@ -5,7 +5,7 @@ use crate::project_state::write_atomic;
 use crate::tools::{ExecutionLocation, files::ReadFailure};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FileStat {
+pub(crate) enum FileStat {
     RegularFile,
     Directory,
     NotFound,
@@ -15,7 +15,7 @@ pub enum FileStat {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SpecialFileKind {
+pub(crate) enum SpecialFileKind {
     #[cfg(unix)]
     Fifo,
     #[cfg(unix)]
@@ -29,7 +29,7 @@ pub enum SpecialFileKind {
 
 impl SpecialFileKind {
     #[cfg(unix)]
-    pub fn as_str(&self) -> std::borrow::Cow<'static, str> {
+    pub(crate) fn as_str(&self) -> std::borrow::Cow<'static, str> {
         match self {
             Self::Fifo => t!(super::super::strings::KIND_NAMED_PIPE),
             Self::Socket => t!(super::super::strings::KIND_SOCKET),
@@ -48,7 +48,7 @@ impl SpecialFileKind {
 }
 
 #[async_trait::async_trait]
-pub trait FileAccess: Send + Sync {
+pub(crate) trait FileAccess: Send + Sync {
     fn location(&self) -> ExecutionLocation;
     async fn read_bytes(&self, path: &Path) -> Result<Vec<u8>, ReadFailure>;
     async fn stat(&self, path: &Path) -> Result<FileStat, String>;
@@ -56,7 +56,7 @@ pub trait FileAccess: Send + Sync {
     async fn remove(&self, path: &Path) -> Result<(), String>;
 }
 
-pub fn classify(path: &Path) -> std::io::Result<FileStat> {
+pub(crate) fn classify(path: &Path) -> std::io::Result<FileStat> {
     let metadata = std::fs::symlink_metadata(path)?;
     if metadata.file_type().is_symlink() {
         return match std::fs::metadata(path) {
@@ -117,7 +117,7 @@ fn stat_error(error: std::io::Error) -> Result<FileStat, String> {
     }
 }
 
-pub struct HostFileAccess;
+pub(crate) struct HostFileAccess;
 
 #[async_trait::async_trait]
 impl FileAccess for HostFileAccess {

@@ -88,8 +88,7 @@ impl Tool for McpRunTool {
         let timeout_ms = args
             .get("timeout_ms")
             .and_then(Json::as_u64)
-            .map(|ms| ms.clamp(100, MAX_TIMEOUT_MS))
-            .unwrap_or(DEFAULT_TIMEOUT_MS);
+            .map_or(DEFAULT_TIMEOUT_MS, |ms| ms.clamp(100, MAX_TIMEOUT_MS));
         let max_sub_calls = configured_max_sub_calls(&self.configuration);
         let mcp_ctx = McpCallContext {
             approver: context.approval,
@@ -105,4 +104,3 @@ impl Tool for McpRunTool {
         }
     }
 }
-

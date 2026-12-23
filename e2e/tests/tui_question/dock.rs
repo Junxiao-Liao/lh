@@ -75,9 +75,16 @@ fn tui_ask_prompts_options_with_descriptions_and_returns_selected_label() {
         .map(|entry| entry.path().join("debug.jsonl"))
         .filter(|path| path.is_file())
         .collect();
-    assert!(!debug_logs.is_empty(), "missing debug log under {}", sessions_dir.display());
+    assert!(
+        !debug_logs.is_empty(),
+        "missing debug log under {}",
+        sessions_dir.display()
+    );
     let debug_text = std::fs::read_to_string(&debug_logs[0]).unwrap();
-    assert!(debug_text.contains("\"tool_name\":\"ask\"") && debug_text.contains("\"outcome\":\"completed\""));
+    assert!(
+        debug_text.contains("\"tool_name\":\"ask\"")
+            && debug_text.contains("\"outcome\":\"completed\"")
+    );
     assert!(!debug_text.contains("\"outcome\":\"rejected\""));
 }
 
@@ -111,7 +118,9 @@ fn tui_ask_supports_custom_other_answer_and_freeform_only_prompts() {
     let mut pty = spawn_with_prompt(&fixture, "Start rollout", 100, 32);
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Which rollout strategy?") && text.contains("Other (type custom answer)"),
+        |text| {
+            text.contains("Which rollout strategy?") && text.contains("Other (type custom answer)")
+        },
         "question dock renders custom other option",
     );
     pty.write("\x1b[F\r").unwrap();

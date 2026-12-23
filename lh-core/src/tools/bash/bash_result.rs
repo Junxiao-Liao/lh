@@ -19,7 +19,7 @@ use super::{
     bash_execution::{RawExit, RawRun},
 };
 
-pub fn from_run(
+pub(super) fn from_run(
     call: &ToolCall,
     arguments: &BashArguments,
     run: RawRun,
@@ -95,7 +95,7 @@ pub fn from_run(
     }
 }
 
-pub struct RunningBashResult<'a> {
+pub(super) struct RunningBashResult<'a> {
     pub command: &'a str,
     pub location: ExecutionLocation,
     pub notice: String,
@@ -105,7 +105,7 @@ pub struct RunningBashResult<'a> {
     pub output_file: Option<OutputFileReference>,
 }
 
-pub fn running(call: &ToolCall, spec: RunningBashResult<'_>) -> ToolResult {
+pub(super) fn running(call: &ToolCall, spec: RunningBashResult<'_>) -> ToolResult {
     let RunningBashResult {
         command,
         location,
@@ -143,7 +143,7 @@ pub fn running(call: &ToolCall, spec: RunningBashResult<'_>) -> ToolResult {
     }
 }
 
-pub fn failed_start(
+pub(super) fn failed_start(
     call: &ToolCall,
     command: &str,
     location: ExecutionLocation,
@@ -177,7 +177,7 @@ pub fn failed_start(
     result
 }
 
-pub struct QueryBashResult {
+pub(super) struct QueryBashResult {
     pub location: ExecutionLocation,
     pub task_id: TaskId,
     pub disposition: TaskDisposition,
@@ -189,7 +189,7 @@ pub struct QueryBashResult {
     pub output_unavailable: bool,
 }
 
-pub fn query(call: &ToolCall, spec: QueryBashResult) -> ToolResult {
+pub(super) fn query(call: &ToolCall, spec: QueryBashResult) -> ToolResult {
     let QueryBashResult {
         location,
         task_id,

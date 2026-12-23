@@ -17,7 +17,7 @@ use super::{
 };
 
 #[derive(Debug)]
-pub enum SpawnFailure {
+pub(crate) enum SpawnFailure {
     Disabled { agent: String },
     Unconfigured { agent: String },
     ModelUnavailable { model: String },
@@ -42,7 +42,7 @@ impl std::fmt::Display for SpawnFailure {
     }
 }
 
-pub struct SpawnApprover<'a> {
+pub(crate) struct SpawnApprover<'a> {
     pub approver: Approver<'a>,
     pub cancel: CancellationToken,
     pub call_entry: EntryOrdinal,
@@ -50,7 +50,7 @@ pub struct SpawnApprover<'a> {
 }
 
 impl SpawnApprover<'_> {
-    pub async fn authorize(
+    pub(crate) async fn authorize(
         &self,
         configuration: &Configuration,
         agent: &AgentDefinition,
@@ -71,7 +71,7 @@ impl SpawnApprover<'_> {
         .await
     }
 
-    pub async fn authorize_resolved(
+    pub(crate) async fn authorize_resolved(
         &self,
         configuration: &Configuration,
         agent: &AgentDefinition,

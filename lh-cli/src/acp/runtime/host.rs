@@ -31,7 +31,7 @@ use crate::acp::{
     strings,
 };
 
-pub struct AcpHost {
+pub(crate) struct AcpHost {
     state: Mutex<HostState>,
 }
 
@@ -41,13 +41,13 @@ struct HostState {
     system_sections: HashMap<(PathBuf, String), Vec<String>>,
 }
 
-pub struct WorkspaceContext {
+pub(crate) struct WorkspaceContext {
     pub root: PathBuf,
     pub home: PathBuf,
     pub runtime: RwLock<bootstrap::WorkspaceRuntime>,
 }
 
-pub struct OpenedSession {
+pub(crate) struct OpenedSession {
     pub session: Arc<AcpSession>,
     pub permissions: mpsc::UnboundedReceiver<OwnedPermissionRequest>,
     pub questions: mpsc::UnboundedReceiver<OwnedQuestionRequest>,
@@ -64,7 +64,7 @@ struct OpenSessionRequest {
 }
 
 impl AcpHost {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             state: Mutex::new(HostState {
                 workspaces: HashMap::new(),
@@ -74,7 +74,7 @@ impl AcpHost {
         }
     }
 
-    pub async fn workspace_for(&self, cwd: &Path) -> Result<Arc<WorkspaceContext>> {
+    pub(crate) async fn workspace_for(&self, cwd: &Path) -> Result<Arc<WorkspaceContext>> {
         if !cwd.is_absolute() {
             return Err(Error::invalid_params()
                 .data(rust_i18n::t!(strings::ERROR_CWD_ABSOLUTE).to_string()));
@@ -98,7 +98,7 @@ impl AcpHost {
         Ok(Arc::clone(guard.workspaces.entry(root).or_insert(built)))
     }
 
-    pub async fn list_sessions(&self, cwd: Option<&Path>) -> Result<Vec<SessionListing>> {
+    pub(crate) async fn list_sessions(&self, cwd: Option<&Path>) -> Result<Vec<SessionListing>> {
         let dir = match cwd {
             Some(path) => {
                 if !path.is_absolute() {
@@ -121,7 +121,7 @@ impl AcpHost {
         Ok(bootstrap::list_sessions(&dir).await)
     }
 
-    pub async fn create_session(
+    pub(crate) async fn create_session(
         &self,
         cwd: &Path,
         elicitation_supported: bool,
@@ -142,7 +142,7 @@ impl AcpHost {
         .await
     }
 
-    pub async fn attach_existing_session(
+    pub(crate) async fn attach_existing_session(
         &self,
         raw_id: &str,
         cwd: &Path,
@@ -177,7 +177,7 @@ impl AcpHost {
         .await
     }
 
-    pub async fn fork_session(
+    pub(crate) async fn fork_session(
         &self,
         raw_id: &str,
         cwd: &Path,
@@ -309,7 +309,7 @@ impl AcpHost {
         })
     }
 
-    pub async fn get_session(&self, id: &str) -> Result<Arc<AcpSession>> {
+    pub(crate) async fn get_session(&self, id: &str) -> Result<Arc<AcpSession>> {
         let guard = self.state.lock().await;
         guard
             .sessions
@@ -318,7 +318,7 @@ impl AcpHost {
             .ok_or_else(|| session_not_found_error(id))
     }
 
-    pub async fn close_session(&self, id: &str) -> Result<bool> {
+    pub(crate) async fn close_session(&self, id: &str) -> Result<bool> {
         let removed = {
             let mut guard = self.state.lock().await;
             guard.sessions.remove(id)
@@ -339,7 +339,7 @@ impl AcpHost {
         Ok(existed)
     }
 
-    pub async fn logout_all(&self) -> Result<()> {
+    pub(crate) async fn logout_all(&self) -> Result<()> {
         let home = paths::home();
         let auth = bootstrap::open_auth_database(&home);
         let credentials = bootstrap::open_credential_store(auth);
@@ -350,7 +350,7 @@ impl AcpHost {
         Ok(())
     }
 
-    pub async fn shutdown_all(&self) {
+    pub(crate) async fn shutdown_all(&self) {
         let (sessions, workspaces): (Vec<Arc<AcpSession>>, Vec<Arc<WorkspaceContext>>) = {
             let mut guard = self.state.lock().await;
             let sessions = guard.sessions.drain().map(|(_, s)| s).collect();
@@ -386,9 +386,8 @@ async fn read_existing_metadata(
 
 fn map_open_runner_error(error: TurnLoopError, session_id: &str) -> Error {
     match error {
-        TurnLoopError::Busy { .. } => Error::invalid_params().data(
-            rust_i18n::t!(strings::ERROR_SESSION_ALREADY_OPEN, id = session_id).to_string(),
-        ),
+        TurnLoopError::Busy { .. } => Error::invalid_params()
+            .data(rust_i18n::t!(strings::ERROR_SESSION_ALREADY_OPEN, id = session_id).to_string()),
         other @ TurnLoopError::SessionLockedByAnotherProcess { .. } => {
             Error::invalid_params().data(other.to_string())
         }
@@ -413,15 +412,12 @@ async fn open_workspace_context(root: PathBuf) -> Result<WorkspaceContext> {
     .map_err(|error| Error::internal_error().data(error.to_string()))?;
     let gc_root = root.clone();
     let gc_home = home.clone();
-    let gc_policy = lh_core::api::storage::resolve_storage_policy(runtime.configuration().configuration());
+    let gc_policy =
+        lh_core::api::storage::resolve_storage_policy(runtime.configuration().configuration());
     tokio::spawn(async move {
-        let _ = lh_core::api::storage::maybe_run_throttled_gc(
-            &gc_root,
-            &gc_home,
-            gc_policy,
-            now_ms(),
-        )
-        .await;
+        let _ =
+            lh_core::api::storage::maybe_run_throttled_gc(&gc_root, &gc_home, gc_policy, now_ms())
+                .await;
     });
     Ok(WorkspaceContext {
         root,

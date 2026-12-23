@@ -275,7 +275,8 @@ pub(super) fn execute_command_with_typed(
                     extension.tools.iter().any(|tool| {
                         matches!(
                             tool.role,
-                            lh_core::api::tools::ToolRole::WebSearch | lh_core::api::tools::ToolRole::WebFetch
+                            lh_core::api::tools::ToolRole::WebSearch
+                                | lh_core::api::tools::ToolRole::WebFetch
                         )
                     })
                 });
@@ -406,15 +407,17 @@ pub(super) fn finish_skill_command(
     let compact = typed
         .map(str::trim)
         .filter(|text| !text.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            let args = args.trim();
-            if args.is_empty() {
-                format!("/{name}")
-            } else {
-                format!("/{name} {args}")
-            }
-        });
+        .map_or_else(
+            || {
+                let args = args.trim();
+                if args.is_empty() {
+                    format!("/{name}")
+                } else {
+                    format!("/{name} {args}")
+                }
+            },
+            str::to_owned,
+        );
     if let Some(session_state) = state.sessions.get_mut(session) {
         session_state.composer.record_history(&compact);
     }

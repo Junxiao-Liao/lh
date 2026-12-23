@@ -9,7 +9,7 @@ use super::{
     output::{ExecJsonlEvent, UsageOutput, redact_text, strip_ansi},
 };
 
-pub struct HeadlessEventSink {
+pub(super) struct HeadlessEventSink {
     output_mode: ExecOutputMode,
     quiet: bool,
     secrets: Arc<Vec<String>>,
@@ -18,7 +18,7 @@ pub struct HeadlessEventSink {
 }
 
 impl HeadlessEventSink {
-    pub fn new(output_mode: ExecOutputMode, quiet: bool, secrets: Arc<Vec<String>>) -> Self {
+    pub(super) fn new(output_mode: ExecOutputMode, quiet: bool, secrets: Arc<Vec<String>>) -> Self {
         Self {
             output_mode,
             quiet,
@@ -28,7 +28,7 @@ impl HeadlessEventSink {
         }
     }
 
-    pub fn emit_jsonl(&self, event: &ExecJsonlEvent) {
+    pub(super) fn emit_jsonl(&self, event: &ExecJsonlEvent) {
         if self.output_mode != ExecOutputMode::Jsonl {
             return;
         }
@@ -42,7 +42,7 @@ impl HeadlessEventSink {
         }
     }
 
-    pub fn emit_diagnostic(&self, message: &str) {
+    pub(super) fn emit_diagnostic(&self, message: &str) {
         if self.quiet {
             return;
         }
@@ -195,7 +195,7 @@ impl EventSink for HeadlessEventSink {
     }
 }
 
-pub fn current_execution_location() -> &'static str {
+pub(super) fn current_execution_location() -> &'static str {
     let location = if cfg!(feature = "bundled") {
         ExecutionLocation::Sandbox
     } else {

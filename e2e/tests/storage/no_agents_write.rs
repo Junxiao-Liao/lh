@@ -8,8 +8,14 @@ async fn fresh_repo_never_creates_dot_agents_across_exec_acp_and_tui() {
     let fixture = TestFixture::new("zero-agents-write");
     let server = MockLlmServer::start(
         vec![
-            MockTurnReply::Text { text: "exec clean".to_owned(), delay_ms: 0 },
-            MockTurnReply::Text { text: "acp clean".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "exec clean".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "acp clean".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -17,8 +23,14 @@ async fn fresh_repo_never_creates_dot_agents_across_exec_acp_and_tui() {
     assert!(!fixture.root.join(".agents").exists());
 
     let exec_out = fixture.run_exec(&["--json", "stay clean in exec"]);
-    assert_eq!(serde_json::from_slice::<Value>(&exec_out.stdout).unwrap()["final_text"], "exec clean");
-    assert!(!fixture.root.join(".agents").exists(), "lh exec created .agents/");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&exec_out.stdout).unwrap()["final_text"],
+        "exec clean"
+    );
+    assert!(
+        !fixture.root.join(".agents").exists(),
+        "lh exec created .agents/"
+    );
 
     let mut client = fixture.spawn_acp().await;
     client.initialize_v1().await;
@@ -33,12 +45,18 @@ async fn fresh_repo_never_creates_dot_agents_across_exec_acp_and_tui() {
     assert_eq!(acp_resp["result"]["stopReason"], "end_turn");
     client.close_session(&session_id).await;
     let _ = client.child.kill().await;
-    assert!(!fixture.root.join(".agents").exists(), "lh acp created .agents/");
+    assert!(
+        !fixture.root.join(".agents").exists(),
+        "lh acp created .agents/"
+    );
 
     let mut pty = fixture.spawn_tui(100, 30);
     wait_for(&mut pty, "Quick Start");
     drop(pty);
-    assert!(!fixture.root.join(".agents").exists(), "lh tui created .agents/");
+    assert!(
+        !fixture.root.join(".agents").exists(),
+        "lh tui created .agents/"
+    );
     assert!(fixture.project_config_db().is_file());
     assert!(fixture.global_config_db().is_file());
 }

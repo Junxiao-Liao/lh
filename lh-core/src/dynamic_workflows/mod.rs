@@ -16,12 +16,14 @@ mod strings;
 mod trust;
 
 pub use discovery::{DynamicWorkflowFile, discover, read_source};
-pub use dynamic_workflow_tool::DynamicWorkflowTool;
-pub use engine::{DynamicWorkflowOutcome, DynamicWorkflowRun, run};
+pub(crate) use dynamic_workflow_tool::DynamicWorkflowTool;
+pub(crate) use engine::run;
+pub use engine::{DynamicWorkflowOutcome, DynamicWorkflowRun};
 pub use error::DynamicWorkflowsError;
-pub use keys::{DynamicWorkflowsDefaultEffortKey, DynamicWorkflowsDefaultModelKey, config_keys};
+pub(crate) use keys::config_keys;
+pub use keys::{DynamicWorkflowsDefaultEffortKey, DynamicWorkflowsDefaultModelKey};
 pub use script::DynamicWorkflowOrigin;
-pub use store::DynamicWorkflowStore;
+pub(crate) use store::DynamicWorkflowStore;
 pub use trust::ensure_trusted;
 
 pub(crate) use orm::register;

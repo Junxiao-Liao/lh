@@ -45,15 +45,16 @@ pub(in crate::deep_research) async fn bootstrap_run(
 ) -> Result<LaunchResolution, DeepResearchError> {
     let config = request.configuration.get();
     let (provider, model) = resolve_provider_and_model(request, &config)?;
-    let thinking = DeepResearchEffortKey::resolve(&config)
-        .map(ThinkingValue::as_f64)
-        .unwrap_or_else(|| {
+    let thinking = DeepResearchEffortKey::resolve(&config).map_or_else(
+        || {
             if config.source(ThinkingKey::NAME).is_some() {
                 ThinkingKey::resolve(&config).as_f64()
             } else {
                 request.thinking
             }
-        });
+        },
+        ThinkingValue::as_f64,
+    );
     let search_tools = request.launch.search_tools.clone().unwrap_or_else(|| {
         DeepResearchSearchToolsKey::resolve(&config)
             .into_names(|| request.tools.tools_with_role(ToolRole::WebSearch))

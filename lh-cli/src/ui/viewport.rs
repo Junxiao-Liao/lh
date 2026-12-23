@@ -74,7 +74,7 @@ pub fn line_window_bounds(
 }
 
 pub fn draw_line_window(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     window: &LineWindow,
     view: LineWindowView,
@@ -116,7 +116,7 @@ pub fn draw_line_window(
 }
 
 pub fn draw_line_window_mapped(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     spec: LineWindowMappedSpec,
     hit_map: &mut HitMap,
@@ -130,8 +130,12 @@ pub fn draw_line_window_mapped(
         };
     }
     let viewport = area.height as usize;
-    let (offset, end) =
-        line_window_bounds(spec.total_lines, viewport, spec.follow_line, spec.view.scroll);
+    let (offset, end) = line_window_bounds(
+        spec.total_lines,
+        viewport,
+        spec.follow_line,
+        spec.view.scroll,
+    );
     let content_width = if spec.total_lines > viewport {
         area.width.saturating_sub(1)
     } else {
@@ -174,7 +178,7 @@ struct ResolvedWindowSpec<I> {
 }
 
 fn draw_resolved_line_window<'a>(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     spec: ResolvedWindowSpec<impl Iterator<Item = &'a ViewportHit>>,
     hit_map: &mut HitMap,

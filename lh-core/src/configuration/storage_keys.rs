@@ -1,9 +1,7 @@
 use rust_i18n::t;
 
 use crate::{
-    configuration::{
-        Configuration, ConfigurationKey, KeyEntry, strings::INVALID_STORAGE_SETTING,
-    },
+    configuration::{Configuration, ConfigurationKey, KeyEntry, strings::INVALID_STORAGE_SETTING},
     store::{
         DEFAULT_MAX_DEEP_RESEARCH_RUNS_PER_PROJECT, DEFAULT_MAX_PROJECT_BYTES,
         DEFAULT_MAX_SESSION_AGE_DAYS, DEFAULT_MAX_SESSIONS_PER_PROJECT, StoragePolicy,
@@ -78,7 +76,7 @@ impl ConfigurationKey for StorageMaxProjectBytesKey {
     }
 }
 
-pub fn config_keys() -> Vec<KeyEntry> {
+pub(super) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<StorageMaxSessionsPerProjectKey>(),
         KeyEntry::of::<StorageMaxSessionAgeDaysKey>(),

@@ -41,7 +41,11 @@ impl DraftState {
         self.total_len() > self.last_flushed_len
     }
 
-    pub(super) async fn flush(&mut self, entry_tree: &crate::entry_tree::EntryTree, now: TimestampMs) {
+    pub(super) async fn flush(
+        &mut self,
+        entry_tree: &crate::entry_tree::EntryTree,
+        now: TimestampMs,
+    ) {
         if !self.has_content() || !self.is_dirty() {
             return;
         }
@@ -74,4 +78,3 @@ impl DraftState {
         }
     }
 }
-

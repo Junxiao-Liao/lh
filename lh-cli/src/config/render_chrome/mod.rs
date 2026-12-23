@@ -22,7 +22,7 @@ use crate::{
 };
 
 pub fn draw_config_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     surface: &ConfigSurface,
     theme: &Theme,
@@ -49,7 +49,7 @@ pub fn draw_config_screen(
         theme,
     );
     let hint_pairs = build_action_hints(surface, is_split);
-    let hints: Vec<KeyHint> = hint_pairs
+    let hints: Vec<KeyHint<'_>> = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint {
             key,

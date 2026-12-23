@@ -88,12 +88,7 @@ impl ConfigSurface {
             ConfigItemAction::UseAllInstalled { key } => self.use_all_installed_outcome(&key),
             ConfigItemAction::AddExtension => ConfigOutcome::OpenExtensionSetup,
             ConfigItemAction::OpenExtensionConfig(name) => {
-                let Some(ext) = self
-                    .snapshot
-                    .extensions
-                    .iter()
-                    .find(|ext| ext.name == name)
-                else {
+                let Some(ext) = self.snapshot.extensions.iter().find(|ext| ext.name == name) else {
                     return ConfigOutcome::None;
                 };
                 let drawer = ExtensionDrawerState::from_summary(ext, self.target_scope);
@@ -102,12 +97,7 @@ impl ConfigSurface {
                 ConfigOutcome::None
             }
             ConfigItemAction::ToggleExtensionEnabled { name, current } => {
-                let Some(ext) = self
-                    .snapshot
-                    .extensions
-                    .iter()
-                    .find(|ext| ext.name == name)
-                else {
+                let Some(ext) = self.snapshot.extensions.iter().find(|ext| ext.name == name) else {
                     return ConfigOutcome::None;
                 };
                 let target_enabled = !current;

@@ -1,16 +1,16 @@
 use rust_i18n::t;
 
+use crate::prompts::{prompt_text, render_template};
 use crate::tools::approval::{
     reviewer::{ReviewError, ReviewRequest},
     strings::{REVIEWER_BAD_VERDICT, REVIEWER_NO_VERDICT},
     verdict::Verdict,
 };
-use crate::prompts::{prompt_text, render_template};
 
 const REVIEWER_SYSTEM: &str = include_str!("../../../../prompts/approval/reviewer_system.md");
 const REVIEWER_CONTEXT: &str = include_str!("../../../../prompts/approval/reviewer_context.md");
 
-pub fn render_context(request: &ReviewRequest<'_>) -> String {
+pub(crate) fn render_context(request: &ReviewRequest<'_>) -> String {
     let action = match request.action {
         crate::tools::approval::action::Action::Command(command) => command.command.clone(),
         crate::tools::approval::action::Action::Egress(egress) => {
@@ -72,7 +72,7 @@ pub fn render_context(request: &ReviewRequest<'_>) -> String {
     )
 }
 
-pub fn render(request: &ReviewRequest<'_>) -> String {
+pub(crate) fn render(request: &ReviewRequest<'_>) -> String {
     format!(
         "{}\n\n{}",
         prompt_text(REVIEWER_SYSTEM),
@@ -80,7 +80,7 @@ pub fn render(request: &ReviewRequest<'_>) -> String {
     )
 }
 
-pub fn parse(output: &str) -> Result<Verdict, ReviewError> {
+pub(crate) fn parse(output: &str) -> Result<Verdict, ReviewError> {
     let mut lines = output
         .lines()
         .map(str::trim)

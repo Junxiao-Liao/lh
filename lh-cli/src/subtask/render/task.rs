@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub(super) fn draw_task(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &SubtaskFlow,
     agent: &str,
@@ -84,7 +84,7 @@ pub(super) fn draw_task(
 }
 
 pub(super) fn draw_notice_box(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     message: &str,
     theme: &Theme,
@@ -111,7 +111,7 @@ pub(super) fn draw_notice_box(
 }
 
 pub(super) fn render_message_lines(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     text: &str,
     color: ratatui::style::Color,

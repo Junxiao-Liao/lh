@@ -3,7 +3,9 @@ mod types;
 
 use rust_i18n::t;
 
-use crate::provider::{AuthEntry, FormatRule, ModelEntry, ProviderDeclaration, ThinkingStyle, formats};
+use crate::provider::{
+    AuthEntry, FormatRule, ModelEntry, ProviderDeclaration, ThinkingStyle, formats,
+};
 
 use self::raw::{
     RawConfigKey, RawFormatRule, RawManifest, RawProvider, RawProviderModel, RawSecret,
@@ -272,7 +274,16 @@ fn parse_config_key(raw: &RawConfigKey) -> Result<ConfigKeyDecl, ManifestError> 
     }
     if !matches!(
         raw.value_type.as_str(),
-        "string" | "url" | "command" | "enum" | "bool" | "boolean" | "integer" | "int" | "float" | "number"
+        "string"
+            | "url"
+            | "command"
+            | "enum"
+            | "bool"
+            | "boolean"
+            | "integer"
+            | "int"
+            | "float"
+            | "number"
     ) {
         return Err(ManifestError::InvalidConfigKey(
             t!(
@@ -382,4 +393,3 @@ fn parse_secret(raw: &RawSecret) -> Result<SecretDecl, ManifestError> {
         description: raw.description.clone(),
     })
 }
-

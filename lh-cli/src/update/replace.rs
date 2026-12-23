@@ -10,7 +10,7 @@ use super::{
     types::UpdateError,
 };
 
-pub fn resolve_target_executable() -> Result<PathBuf, UpdateError> {
+pub(super) fn resolve_target_executable() -> Result<PathBuf, UpdateError> {
     if let Some(override_path) = std::env::var_os("LH_UPDATE_TARGET_BIN")
         && !override_path.is_empty()
     {
@@ -19,7 +19,10 @@ pub fn resolve_target_executable() -> Result<PathBuf, UpdateError> {
     std::env::current_exe().map_err(|error| UpdateError::Replace(error.to_string()))
 }
 
-pub fn replace_executable_from_staged(target: &Path, staged: &Path) -> Result<(), UpdateError> {
+pub(super) fn replace_executable_from_staged(
+    target: &Path,
+    staged: &Path,
+) -> Result<(), UpdateError> {
     let parent = target.parent().ok_or_else(|| {
         UpdateError::Replace(t!(ERR_NO_PARENT, path = target.display().to_string()).to_string())
     })?;
@@ -37,7 +40,7 @@ pub fn replace_executable_from_staged(target: &Path, staged: &Path) -> Result<()
     swap_into_place(staged, target)
 }
 
-pub fn remove_executable(target: &Path) -> Result<(), UpdateError> {
+pub(super) fn remove_executable(target: &Path) -> Result<(), UpdateError> {
     if !target.exists() {
         return Err(UpdateError::Uninstall(
             t!(ERR_BINARY_MISSING, path = target.display().to_string()).to_string(),
@@ -61,12 +64,12 @@ fn is_current_executable(target: &Path) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DirectoryStats {
+pub(super) struct DirectoryStats {
     pub files: u64,
     pub bytes: u64,
 }
 
-pub fn directory_stats(paths: &[&Path]) -> DirectoryStats {
+pub(super) fn directory_stats(paths: &[&Path]) -> DirectoryStats {
     let mut stats = DirectoryStats::default();
     for path in unique_paths(paths) {
         accumulate_stats(path, &mut stats);
@@ -74,7 +77,7 @@ pub fn directory_stats(paths: &[&Path]) -> DirectoryStats {
     stats
 }
 
-pub fn remove_directories_with_progress(
+pub(super) fn remove_directories_with_progress(
     directories: &[&Path],
     on_progress: &mut dyn FnMut(DirectoryStats),
 ) -> Result<bool, UpdateError> {
@@ -90,7 +93,7 @@ pub fn remove_directories_with_progress(
     Ok(removed_any)
 }
 
-pub fn directory_size_bytes(path: &Path) -> u64 {
+pub(super) fn directory_size_bytes(path: &Path) -> u64 {
     let mut stats = DirectoryStats::default();
     accumulate_stats(path, &mut stats);
     stats.bytes

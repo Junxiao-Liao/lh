@@ -10,16 +10,17 @@ mod strings;
 mod tools;
 mod types;
 
+pub(crate) use catalog::COMPACT_TOOL_THRESHOLD;
 pub use catalog::{
-    COMPACT_TOOL_THRESHOLD, CachedServerCatalog, DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT,
-    McpCatalogCache, search_catalog,
+    CachedServerCatalog, DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT, McpCatalogCache, search_catalog,
 };
 pub use manager::{McpCallContext, McpClientManager};
 pub use sandbox_lua::{
     MAX_OUTPUT_BYTES, MAX_TIMEOUT_MS, MCP_LUA_INSTRUCTION_BUDGET, MCP_LUA_MEMORY_LIMIT,
 };
 pub use store::{McpServerStore, parse_mcp_json_servers};
-pub use tools::{McpCallTool, McpRunTool, McpSearchTool, default_trust_decider};
+pub(crate) use tools::default_trust_decider;
+pub use tools::{McpCallTool, McpRunTool, McpSearchTool};
 pub use types::{
     DEFAULT_IDLE_TIMEOUT_SECS, DEFAULT_MAX_SUB_CALLS, MAX_IDLE_TIMEOUT_SECS, MAX_SUB_CALLS_LIMIT,
     McpError, McpServerConfig, McpServerSummary, McpToolCallResult, McpToolDescriptor,

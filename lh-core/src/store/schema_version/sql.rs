@@ -136,7 +136,10 @@ pub(super) async fn column_exists(
         .any(|name| name == column))
 }
 
-pub(super) async fn table_exists(tx: &mut toasty::Transaction<'_>, name: &str) -> toasty::Result<bool> {
+pub(super) async fn table_exists(
+    tx: &mut toasty::Transaction<'_>,
+    name: &str,
+) -> toasty::Result<bool> {
     let statement =
         format!("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = '{name}'");
     let rows = toasty::sql::query(&statement).exec(tx).await?;
@@ -149,7 +152,10 @@ pub(super) async fn table_exists(tx: &mut toasty::Transaction<'_>, name: &str) -
     Ok(count > 0)
 }
 
-pub(super) async fn execute(tx: &mut toasty::Transaction<'_>, statement: &str) -> toasty::Result<()> {
+pub(super) async fn execute(
+    tx: &mut toasty::Transaction<'_>,
+    statement: &str,
+) -> toasty::Result<()> {
     toasty::sql::query(statement).exec(tx).await?;
     Ok(())
 }

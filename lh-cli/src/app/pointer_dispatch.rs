@@ -42,7 +42,7 @@ pub(super) fn handle_mouse_click(
         }
         HitTarget::TaskFooterRow(index) => {
             let session_id = state.active_id.clone();
-            let count = state.active_session().map(footer_count).unwrap_or(0);
+            let count = state.active_session().map_or(0, footer_count);
             state.footer.enter(count);
             state.footer.selection = index.min(count.saturating_sub(1));
             let effect = state.active_session().and_then(|session_state| {
@@ -65,7 +65,7 @@ pub(super) fn handle_mouse_click(
             effect.into_iter().collect()
         }
         HitTarget::TasksFooterFocus => {
-            let count = state.active_session().map(footer_count).unwrap_or(0);
+            let count = state.active_session().map_or(0, footer_count);
             if count > 0 {
                 state.footer.enter(count);
             }
@@ -114,7 +114,7 @@ pub(super) fn handle_mouse_scroll(
             }
         }
         Some(ScrollZone::TasksFooter) => {
-            let len = state.active_session().map(footer_count).unwrap_or(0);
+            let len = state.active_session().map_or(0, footer_count);
             if len > 0 {
                 let current = state.footer.scroll_offset.unwrap_or(0);
                 state.footer.scroll_offset = Some(if up {

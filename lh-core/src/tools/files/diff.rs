@@ -1,13 +1,13 @@
 use similar::TextDiff;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LineRun {
+pub(crate) struct LineRun {
     pub old_start: usize,
     pub new_start: usize,
     pub len: usize,
 }
 
-pub fn line_runs(old: &str, new: &str) -> Vec<LineRun> {
+pub(crate) fn line_runs(old: &str, new: &str) -> Vec<LineRun> {
     let diff = TextDiff::from_lines(old, new);
     let mut runs = Vec::new();
     for op in diff.ops() {
@@ -27,7 +27,7 @@ pub fn line_runs(old: &str, new: &str) -> Vec<LineRun> {
     runs
 }
 
-pub fn unified_diff(path: &str, old: &str, new: &str) -> String {
+pub(crate) fn unified_diff(path: &str, old: &str, new: &str) -> String {
     let diff = TextDiff::from_lines(old, new);
     let mut text = format!("--- {path}\n+++ {path}\n");
     for hunk in diff.unified_diff().context_radius(3).iter_hunks() {

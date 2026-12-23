@@ -12,11 +12,11 @@ mod writer;
 
 pub use error::ConfigurationError;
 
-pub fn config_keys() -> Vec<KeyEntry> {
+pub(crate) fn config_keys() -> Vec<KeyEntry> {
     storage_keys::config_keys()
 }
 
-pub fn config_families() -> Vec<KeyFamily> {
+pub(crate) fn config_families() -> Vec<KeyFamily> {
     Vec::new()
 }
 

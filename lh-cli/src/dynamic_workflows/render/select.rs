@@ -34,7 +34,7 @@ pub(super) struct SelectWorkflowSpec<'a> {
 }
 
 pub(super) fn draw_select(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     spec: SelectWorkflowSpec<'_>,
     theme: &Theme,
     hit_map: &mut HitMap,
@@ -67,8 +67,7 @@ pub(super) fn draw_select(
         .message
         .as_ref()
         .filter(|_| area.height.saturating_sub(search_height) >= 8)
-        .map(|_| 3)
-        .unwrap_or(0);
+        .map_or(0, |_| 3);
     if notice_height > 0
         && let Some(message) = &flow.message
     {
@@ -90,7 +89,7 @@ pub(super) fn draw_select(
             selection
                 .selected_index()
                 .and_then(|idx| files.get(idx))
-                .map(|file| {
+                .map_or_default(|file| {
                     wrap_line(
                         &format!("{}  {}", file.name, file.path.display()),
                         area.width.max(1) as usize,
@@ -99,7 +98,6 @@ pub(super) fn draw_select(
                     .take(2)
                     .collect()
                 })
-                .unwrap_or_default()
         } else {
             Vec::new()
         };
@@ -213,7 +211,8 @@ pub(super) fn draw_select(
             Paragraph::new(rendered_hint),
             Rect::new(
                 area.x,
-                area.y.saturating_add(area.height.saturating_sub(hint_height)),
+                area.y
+                    .saturating_add(area.height.saturating_sub(hint_height)),
                 area.width,
                 hint_height,
             ),

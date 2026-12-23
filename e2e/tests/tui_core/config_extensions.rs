@@ -23,11 +23,25 @@ fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present()
         pty.write("\x1b[B").unwrap();
     }
     let extensions = wait_for(&mut pty, "Add your own extension");
-    for needle in ["openai", "anthropic", "openrouter", "gemini", "web_fetch", "web_search"] {
-        assert!(extensions.contains(needle), "missing {needle}: {extensions:?}");
+    for needle in [
+        "openai",
+        "anthropic",
+        "openrouter",
+        "gemini",
+        "web_fetch",
+        "web_search",
+    ] {
+        assert!(
+            extensions.contains(needle),
+            "missing {needle}: {extensions:?}"
+        );
     }
     pty.write("\x1b[C").unwrap();
-    wait_for_screen(&mut pty, |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24), "extensions body");
+    wait_for_screen(
+        &mut pty,
+        |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24),
+        "extensions body",
+    );
     for _ in 0..6 {
         pty.write("\x1b[B").unwrap();
     }
@@ -37,10 +51,17 @@ fn config_extensions_are_inline_and_diagnostics_only_show_orphans_when_present()
     pty.write("\x1b").unwrap();
     wait_for(&mut pty, "Add your own extension");
     pty.write("\x1b[D").unwrap();
-    wait_for_screen(&mut pty, |s| text_position(s, "● active").is_some_and(|(x, _)| x < 24), "sidebar active");
+    wait_for_screen(
+        &mut pty,
+        |s| text_position(s, "● active").is_some_and(|(x, _)| x < 24),
+        "sidebar active",
+    );
     pty.write("\x1b[F").unwrap();
     let diagnostics = wait_for(&mut pty, "Debug Log");
-    assert!(diagnostics.contains("Orphaned Extension Settings") && diagnostics.contains("ext.ghost.flag"));
+    assert!(
+        diagnostics.contains("Orphaned Extension Settings")
+            && diagnostics.contains("ext.ghost.flag")
+    );
     assert!(!diagnostics.contains("Custom Keys"));
 }
 
@@ -53,9 +74,17 @@ fn config_diagnostics_orphaned_extension_keys_appear_only_when_present() {
     pty.write("/config\r").unwrap();
     wait_for(&mut pty, "Model + effort cascade");
     pty.write("\x1b[F").unwrap();
-    wait_for_screen(&mut pty, |s| s.contains("Orphaned Extension Settings") && s.contains("ext.ghost.flag"), "orphaned key shown");
+    wait_for_screen(
+        &mut pty,
+        |s| s.contains("Orphaned Extension Settings") && s.contains("ext.ghost.flag"),
+        "orphaned key shown",
+    );
     pty.write("\x1b[C").unwrap();
-    wait_for_screen(&mut pty, |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24), "diagnostics body");
+    wait_for_screen(
+        &mut pty,
+        |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24),
+        "diagnostics body",
+    );
     pty.write("\x1b[F").unwrap();
     assert!(wait_for(&mut pty, "not declared by any loaded extension").contains("ext.ghost.flag"));
     pty.write("\x12").unwrap();
@@ -64,10 +93,17 @@ fn config_diagnostics_orphaned_extension_keys_appear_only_when_present() {
         if fixture.project_config_value("ext.ghost.flag").is_none() {
             break;
         }
-        assert!(std::time::Instant::now() < deadline, "ctrl+r did not clear orphaned key");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "ctrl+r did not clear orphaned key"
+        );
         std::thread::sleep(Duration::from_millis(30));
     }
-    let cleaned = wait_for_screen(&mut pty, |s| s.contains("Debug Log") && !s.contains("Orphaned Extension Settings"), "orphan section hidden");
+    let cleaned = wait_for_screen(
+        &mut pty,
+        |s| s.contains("Debug Log") && !s.contains("Orphaned Extension Settings"),
+        "orphan section hidden",
+    );
     assert!(cleaned.contains("Max bytes"));
 }
 
@@ -87,14 +123,33 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
     for _ in 0..4 {
         pty.write("\t").unwrap();
     }
-    let page = wait_for_screen(&mut pty, |s| s.contains("Core & Providers") && s.contains("mockconf"), "extensions page");
+    let page = wait_for_screen(
+        &mut pty,
+        |s| s.contains("Core & Providers") && s.contains("mockconf"),
+        "extensions page",
+    );
     assert!(page.contains("provider (mock)") && page.contains("mockprov"));
     pty.write("\x1b[C").unwrap();
-    wait_for_screen(&mut pty, |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24), "extensions body");
+    wait_for_screen(
+        &mut pty,
+        |s| text_position(s, "● active").is_some_and(|(x, _)| x > 24),
+        "extensions body",
+    );
     pty.write("\x1b[B").unwrap();
-    assert!(wait_for_screen(&mut pty, |s| compact_screen(s).contains("Provider:mock(chat-completions)"), "provider callout").contains("mockprov"));
+    assert!(
+        wait_for_screen(
+            &mut pty,
+            |s| compact_screen(s).contains("Provider:mock(chat-completions)"),
+            "provider callout"
+        )
+        .contains("mockprov")
+    );
     pty.write("\x1b[B\r").unwrap();
-    let drawer = wait_for_screen(&mut pty, |s| s.contains("flag") && s.contains("endpoint"), "extension drawer");
+    let drawer = wait_for_screen(
+        &mut pty,
+        |s| s.contains("flag") && s.contains("endpoint"),
+        "extension drawer",
+    );
     assert!(drawer.contains("mockconf"));
     pty.write("\x1b[B\r\x1b").unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(4);
@@ -102,7 +157,10 @@ fn config_extensions_single_page_with_inline_keys_and_callout() {
         if fixture.project_config_value("ext.mockconf.flag").as_deref() == Some("true") {
             break;
         }
-        assert!(std::time::Instant::now() < deadline, "inline bool key did not toggle to true");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "inline bool key did not toggle to true"
+        );
         std::thread::sleep(Duration::from_millis(30));
     }
 }

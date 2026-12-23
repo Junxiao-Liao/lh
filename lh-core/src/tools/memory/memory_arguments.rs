@@ -9,7 +9,7 @@ use super::strings::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum MemoryAction {
+pub(super) enum MemoryAction {
     Remember(EntryDraft),
     Update {
         path: String,
@@ -29,7 +29,7 @@ pub enum MemoryAction {
 }
 
 #[derive(Debug)]
-pub enum ArgumentError {
+pub(super) enum ArgumentError {
     NotAnObject,
     MissingAction,
     InvalidAction { value: String },
@@ -41,7 +41,7 @@ pub enum ArgumentError {
 }
 
 impl ArgumentError {
-    pub fn message(&self) -> String {
+    pub(super) fn message(&self) -> String {
         match self {
             Self::NotAnObject => t!(ARGUMENTS_OBJECT),
             Self::MissingAction => t!(ACTION_REQUIRED),
@@ -60,7 +60,7 @@ const KEYS: [&str; 10] = [
     "action", "title", "type", "hook", "body", "source", "path", "query", "offset", "limit",
 ];
 
-pub fn parse_arguments(arguments: &str) -> Result<MemoryAction, ArgumentError> {
+pub(super) fn parse_arguments(arguments: &str) -> Result<MemoryAction, ArgumentError> {
     let Value::Object(object) = serde_json::from_str(arguments).unwrap_or(Value::Null) else {
         return Err(ArgumentError::NotAnObject);
     };

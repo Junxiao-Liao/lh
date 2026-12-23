@@ -86,11 +86,7 @@ pub fn sweep_stale_staging(cache_staging_root: &Path) -> u64 {
         }
         let lock_path = path.join(STAGING_LOCK_FILE);
         let is_stale = if lock_path.is_file() {
-            match OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&lock_path)
-            {
+            match OpenOptions::new().read(true).write(true).open(&lock_path) {
                 Ok(file) => match file.try_lock_exclusive() {
                     Ok(true) => {
                         let _ = file.unlock();
@@ -166,11 +162,14 @@ pub fn move_dir_or_copy(source: &Path, destination: &Path) -> io::Result<()> {
 }
 
 fn temp_sibling(destination: &Path) -> PathBuf {
-    let file_name = destination
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "item".to_owned());
-    destination.with_file_name(format!(".{file_name}.lh-tmp-{}", uuid::Uuid::new_v4().simple()))
+    let file_name = destination.file_name().map_or_else(
+        || "item".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    destination.with_file_name(format!(
+        ".{file_name}.lh-tmp-{}",
+        uuid::Uuid::new_v4().simple()
+    ))
 }
 
 fn copy_dir_no_symlinks(source: &Path, destination: &Path) -> io::Result<()> {

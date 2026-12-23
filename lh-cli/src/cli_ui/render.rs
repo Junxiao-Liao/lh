@@ -128,7 +128,11 @@ pub(super) fn render_byte_bar_line(spec: ByteBarLineSpec<'_>) -> String {
     } else {
         0.0
     };
-    let detail = format!("{} / {}", format_bytes(clamped), format_bytes(spec.total_bytes));
+    let detail = format!(
+        "{} / {}",
+        format_bytes(clamped),
+        format_bytes(spec.total_bytes)
+    );
     let rate = spec.rate_bps.map(|bps| format!("({})", format_rate(bps)));
     render_determinate_line(DeterminateLineSpec {
         step: spec.step,
@@ -192,7 +196,8 @@ fn render_determinate_line(spec: DeterminateLineSpec<'_>) -> String {
     let pct_text = format!("{pct:>3}%");
 
     let suffix_candidates = [
-        spec.rate.map(|r| format!("  {pct_text}  {}  {r}", spec.detail)),
+        spec.rate
+            .map(|r| format!("  {pct_text}  {}  {r}", spec.detail)),
         Some(format!("  {pct_text}  {}", spec.detail)),
         Some(format!("  {pct_text}")),
     ];
@@ -222,7 +227,10 @@ fn render_determinate_line(spec: DeterminateLineSpec<'_>) -> String {
         let clamped_label = truncate_to_width(spec.label, spec.max_cols - fixed_width);
         return format!("{prefix_styled}{clamped_label}{pct_suffix}");
     }
-    truncate_to_width(&format!("{prefix_plain}{}{pct_suffix}", spec.label), spec.max_cols)
+    truncate_to_width(
+        &format!("{prefix_plain}{}{pct_suffix}", spec.label),
+        spec.max_cols,
+    )
 }
 
 fn truncate_to_width(text: &str, max_width: usize) -> String {

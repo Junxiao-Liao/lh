@@ -11,7 +11,7 @@ use crate::{
 
 use super::{domain::CommandDescriptor, runtime::AcpSession};
 
-pub const ACP_COMMANDS: &[&str] = &[
+pub(super) const ACP_COMMANDS: &[&str] = &[
     "session",
     "plan",
     "context",
@@ -27,14 +27,16 @@ pub const ACP_COMMANDS: &[&str] = &[
     "help",
 ];
 
-pub enum SlashDisposition {
+pub(super) enum SlashDisposition {
     NotSlash,
     Handled { output: String },
     Failed { message: String },
     ForwardPrompt { text: String },
 }
 
-pub fn available_commands(catalog: &lh_core::api::skills::SkillCatalog) -> Vec<CommandDescriptor> {
+pub(super) fn available_commands(
+    catalog: &lh_core::api::skills::SkillCatalog,
+) -> Vec<CommandDescriptor> {
     let mut items = Vec::new();
     let registered = registry();
     for &name in ACP_COMMANDS {
@@ -74,7 +76,7 @@ pub fn available_commands(catalog: &lh_core::api::skills::SkillCatalog) -> Vec<C
     items
 }
 
-pub async fn try_execute_slash(
+pub(super) async fn try_execute_slash(
     input: &str,
     session: &AcpSession,
     now: TimestampMs,

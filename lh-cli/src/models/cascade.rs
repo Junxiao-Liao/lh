@@ -160,8 +160,7 @@ pub fn resolve_slot(slot: ModelSlot, rows: &[KeyRow]) -> ResolvedSlot {
             .map(str::to_owned);
         let fallback_effort = effort_row
             .and_then(|row| row.value.trim().parse::<f64>().ok())
-            .map(clamp_effort)
-            .unwrap_or(0.0);
+            .map_or(0.0, clamp_effort);
         return ResolvedSlot {
             model,
             effort: explicit_effort.unwrap_or(fallback_effort),
@@ -176,8 +175,7 @@ pub fn resolve_slot(slot: ModelSlot, rows: &[KeyRow]) -> ResolvedSlot {
     {
         let parent_effort = slot
             .parent()
-            .map(|parent| resolve_slot(parent, rows).effort)
-            .unwrap_or(0.0);
+            .map_or(0.0, |parent| resolve_slot(parent, rows).effort);
         return ResolvedSlot {
             model: Some(row.value.trim().to_owned()),
             effort: explicit_effort.unwrap_or(parent_effort),

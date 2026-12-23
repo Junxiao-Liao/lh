@@ -7,12 +7,17 @@ use std::{
     },
 };
 
-use lh_core::bootstrap;
 use lh_core::api::extensions::FailClosedTrust;
-use lh_core::api::models::{Credential, CredentialStore, ModelKey, ModelReference, Provider, ThinkingKey, resolve_credential};
+use lh_core::api::models::{
+    Credential, CredentialStore, ModelKey, ModelReference, Provider, ThinkingKey,
+    resolve_credential,
+};
 use lh_core::api::session::{SessionCapabilities, SessionRunner};
 use lh_core::api::storage::SessionId;
-use lh_core::api::tools::{ApplyModelKey, ModelReviewer, ReviewerEffortKey, ReviewerModelKey, ToolRegistry};
+use lh_core::api::tools::{
+    ApplyModelKey, ModelReviewer, ReviewerEffortKey, ReviewerModelKey, ToolRegistry,
+};
+use lh_core::bootstrap;
 use rust_i18n::t;
 
 use crate::{engine::now_ms, ext::ensure_auto_installed, paths, strings};
@@ -72,13 +77,9 @@ pub(super) async fn prepare(options: &ExecOptions) -> Result<PreparedExec, ExecF
     let gc_home = home.clone();
     let gc_policy = lh_core::api::storage::resolve_storage_policy(&configuration);
     tokio::spawn(async move {
-        let _ = lh_core::api::storage::maybe_run_throttled_gc(
-            &gc_root,
-            &gc_home,
-            gc_policy,
-            now_ms(),
-        )
-        .await;
+        let _ =
+            lh_core::api::storage::maybe_run_throttled_gc(&gc_root, &gc_home, gc_policy, now_ms())
+                .await;
     });
     let model = options
         .model

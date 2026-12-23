@@ -141,9 +141,7 @@ pub(super) fn apply_session_event(
             upsert_child(&mut session_state.children, child);
             state.footer.clamp(footer_count(session_state));
             if finished_viewing {
-                effects.push(Effect::OpenChildSession {
-                    id: active_id.clone(),
-                });
+                effects.push(Effect::OpenChildSession { id: active_id });
             }
         }
         SessionEvent::ChildCompleted {
@@ -161,9 +159,7 @@ pub(super) fn apply_session_event(
             }
             state.footer.clamp(footer_count(session_state));
             if viewing_completed {
-                effects.push(Effect::OpenChildSession {
-                    id: active_id.clone(),
-                });
+                effects.push(Effect::OpenChildSession { id: active_id });
             }
             if !notification.is_empty() {
                 session_state.transcript.push_model_system(notification);
@@ -240,7 +236,10 @@ pub(super) fn apply_session_event(
     effects
 }
 
-fn upsert_child(children: &mut Vec<lh_core::api::session::ChildSummary>, child: lh_core::api::session::ChildSummary) {
+fn upsert_child(
+    children: &mut Vec<lh_core::api::session::ChildSummary>,
+    child: lh_core::api::session::ChildSummary,
+) {
     if let Some(existing) = children
         .iter_mut()
         .find(|existing| existing.child_id == child.child_id)
@@ -255,7 +254,10 @@ pub fn footer_count(session: &SessionState) -> usize {
     session.tasks.len() + session.children.len()
 }
 
-fn upsert_task(tasks: &mut Vec<lh_core::api::session::TaskSummary>, task: lh_core::api::session::TaskSummary) {
+fn upsert_task(
+    tasks: &mut Vec<lh_core::api::session::TaskSummary>,
+    task: lh_core::api::session::TaskSummary,
+) {
     if let Some(existing) = tasks
         .iter_mut()
         .find(|existing| existing.task_id == task.task_id)

@@ -15,8 +15,8 @@ use crate::{
 use super::{
     inspect::{directory_usage, path_modified_time},
     items::{
-        ItemEntry, clear_directory_contents, collect_items, collect_project_dirs,
-        compact_database, expand_children, refresh_session_timestamps, remove_item,
+        ItemEntry, clear_directory_contents, collect_items, collect_project_dirs, compact_database,
+        expand_children, refresh_session_timestamps, remove_item,
     },
     keys::{GC_INTERVAL_MS, StoragePolicy},
 };
@@ -180,8 +180,14 @@ pub async fn prune_project(
             seeds.push_back(item.id.clone());
         }
     }
-    let child_ids =
-        expand_children(seeds, &sessions, &session_by_id, &mut pruned_sessions, dry_run).await;
+    let child_ids = expand_children(
+        seeds,
+        &sessions,
+        &session_by_id,
+        &mut pruned_sessions,
+        dry_run,
+    )
+    .await;
     for item in &sessions {
         if !pruned_sessions.contains(&item.id) {
             continue;
@@ -321,8 +327,7 @@ async fn prune_over_budget_items(ctx: BudgetPruneContext<'_>) {
                 };
                 *ctx.current_bytes = ctx.current_bytes.saturating_sub(child_bytes);
                 ctx.report.child_sessions_removed += 1;
-                ctx.report.bytes_reclaimed =
-                    ctx.report.bytes_reclaimed.saturating_add(child_bytes);
+                ctx.report.bytes_reclaimed = ctx.report.bytes_reclaimed.saturating_add(child_bytes);
             }
         }
     }

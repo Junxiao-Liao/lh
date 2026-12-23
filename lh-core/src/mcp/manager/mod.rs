@@ -169,7 +169,11 @@ impl McpClientManager {
             }
         }
         summaries.sort_by(|left, right| left.name.cmp(&right.name));
-        tools.sort_by(|left, right| left.server.cmp(&right.server).then(left.tool.cmp(&right.tool)));
+        tools.sort_by(|left, right| {
+            left.server
+                .cmp(&right.server)
+                .then(left.tool.cmp(&right.tool))
+        });
         (summaries, tools)
     }
 
@@ -231,7 +235,9 @@ impl McpClientManager {
             .ok_or_else(|| McpError::ServerNotFound {
                 name: server_name.to_owned(),
             })?;
-        let (transport, descriptor) = self.connect_and_find_tool(&server, tool_name, context).await?;
+        let (transport, descriptor) = self
+            .connect_and_find_tool(&server, tool_name, context)
+            .await?;
         validate_tool_arguments(server_name, tool_name, &descriptor.input_schema, &arguments)?;
         let action = Action::McpToolCall(McpToolCallAction {
             server: server_name.to_owned(),
@@ -269,7 +275,9 @@ impl McpClientManager {
                 if server.transport == McpTransportKind::Stdio =>
             {
                 self.drop_connection(&server.name).await;
-                let (reconnected, _) = self.connect_and_find_tool(&server, tool_name, context).await?;
+                let (reconnected, _) = self
+                    .connect_and_find_tool(&server, tool_name, context)
+                    .await?;
                 let outcome = call_remote_tool(
                     reconnected.as_ref(),
                     tool_name,
@@ -311,22 +319,20 @@ impl McpClientManager {
                 let query = obj.get("query").and_then(Json::as_str).unwrap_or("");
                 let server = obj.get("server").and_then(Json::as_str);
                 let tool = obj.get("tool").and_then(Json::as_str);
-                let names: Vec<String> = obj
-                    .get("names")
-                    .and_then(Json::as_array)
-                    .map(|items| {
-                        items
-                            .iter()
-                            .filter_map(Json::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let names: Vec<String> =
+                    obj.get("names")
+                        .and_then(Json::as_array)
+                        .map_or_default(|items| {
+                            items
+                                .iter()
+                                .filter_map(Json::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        });
                 let limit = obj
                     .get("limit")
                     .and_then(Json::as_u64)
-                    .map(|n| n as usize)
-                    .unwrap_or(super::catalog::DEFAULT_SEARCH_LIMIT);
+                    .map_or(super::catalog::DEFAULT_SEARCH_LIMIT, |n| n as usize);
                 let refresh = obj.get("refresh").and_then(Json::as_bool).unwrap_or(false);
                 let tools = self
                     .search_tools(query, server, tool, &names, limit, refresh, context)
@@ -343,10 +349,7 @@ impl McpClientManager {
                     .get("tool")
                     .and_then(Json::as_str)
                     .ok_or_else(|| t!(UNAVAILABLE).to_string())?;
-                let arguments = obj
-                    .get("arguments")
-                    .cloned()
-                    .unwrap_or_else(|| json!({}));
+                let arguments = obj.get("arguments").cloned().unwrap_or_else(|| json!({}));
                 let result = self
                     .call_tool(server, tool, arguments, context)
                     .await
@@ -380,5 +383,4 @@ impl McpClientManager {
             other => Err(t!(UNKNOWN_ACTION, action = other).to_string()),
         }
     }
-
 }

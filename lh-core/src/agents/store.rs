@@ -48,18 +48,18 @@ impl ChildRunRecord {
 }
 
 #[derive(Clone)]
-pub struct ChildRuns {
+pub(crate) struct ChildRuns {
     database: SessionDatabase,
 }
 
 impl ChildRuns {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
         }
     }
 
-    pub async fn record(&self, record: &ChildRunRecord) -> Result<(), AgentsError> {
+    pub(crate) async fn record(&self, record: &ChildRunRecord) -> Result<(), AgentsError> {
         let mut db = self.database.db();
         toasty::create!(ChildRunRow {
             child_id: record.child_id.as_str(),
@@ -86,7 +86,10 @@ impl ChildRuns {
         Ok(())
     }
 
-    pub async fn child(&self, child_id: &SessionId) -> Result<Option<ChildRunRecord>, AgentsError> {
+    pub(crate) async fn child(
+        &self,
+        child_id: &SessionId,
+    ) -> Result<Option<ChildRunRecord>, AgentsError> {
         let mut db = self.database.db();
         let row = ChildRunRow::filter_by_child_id(child_id.as_str())
             .exec(&mut db)
@@ -100,7 +103,7 @@ impl ChildRuns {
         row.map(TryInto::try_into).transpose()
     }
 
-    pub async fn all(&self) -> Result<Vec<ChildRunRecord>, AgentsError> {
+    pub(crate) async fn all(&self) -> Result<Vec<ChildRunRecord>, AgentsError> {
         let mut db = self.database.db();
         let rows = ChildRunRow::all()
             .exec(&mut db)
@@ -117,7 +120,7 @@ impl ChildRuns {
         Ok(records)
     }
 
-    pub async fn active(&self) -> Result<Vec<ChildRunRecord>, AgentsError> {
+    pub(crate) async fn active(&self) -> Result<Vec<ChildRunRecord>, AgentsError> {
         let mut db = self.database.db();
         let queued = ChildRunRow::filter_by_state(ChildTaskStateRow::Queued)
             .exec(&mut db)
@@ -141,7 +144,7 @@ impl ChildRuns {
         Ok(records)
     }
 
-    pub async fn set_state(
+    pub(crate) async fn set_state(
         &self,
         child_id: &SessionId,
         state: TaskState,
@@ -149,10 +152,12 @@ impl ChildRuns {
         ended_at: Option<TimestampMs>,
     ) -> Result<(), AgentsError> {
         let mut db = self.database.db();
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<AgentsError>(
-            self.database.path(),
-            t!(OPERATION_UPDATE_CHILD).to_string(),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<AgentsError>(
+                self.database.path(),
+                t!(OPERATION_UPDATE_CHILD).to_string(),
+            ))?;
         let existing = ChildRunRow::filter_by_child_id(child_id.as_str())
             .exec(&mut tx)
             .await
@@ -183,7 +188,7 @@ impl ChildRuns {
         Ok(())
     }
 
-    pub async fn restart(
+    pub(crate) async fn restart(
         &self,
         child_id: &SessionId,
         label: &str,
@@ -191,10 +196,12 @@ impl ChildRuns {
         model: &str,
     ) -> Result<u32, AgentsError> {
         let mut db = self.database.db();
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<AgentsError>(
-            self.database.path(),
-            t!(OPERATION_UPDATE_CHILD).to_string(),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<AgentsError>(
+                self.database.path(),
+                t!(OPERATION_UPDATE_CHILD).to_string(),
+            ))?;
         let existing = ChildRunRow::filter_by_child_id(child_id.as_str())
             .exec(&mut tx)
             .await
@@ -204,10 +211,7 @@ impl ChildRuns {
             ))?
             .into_iter()
             .next();
-        let next_attempt = existing
-            .as_ref()
-            .map(|row| row.attempt.max(1) + 1)
-            .unwrap_or(1);
+        let next_attempt = existing.as_ref().map_or(1, |row| row.attempt.max(1) + 1);
         ChildRunRow::filter_by_child_id(child_id.as_str())
             .update()
             .label(label)
@@ -232,7 +236,7 @@ impl ChildRuns {
         Ok(next_attempt as u32)
     }
 
-    pub async fn set_end(
+    pub(crate) async fn set_end(
         &self,
         child_id: &SessionId,
         state: TaskState,
@@ -258,16 +262,18 @@ impl ChildRuns {
         Ok(())
     }
 
-    pub async fn reconcile_interrupted(
+    pub(crate) async fn reconcile_interrupted(
         &self,
         now: TimestampMs,
         failure_reason: &str,
     ) -> Result<Vec<ChildRunRecord>, AgentsError> {
         let mut db = self.database.db();
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<AgentsError>(
-            self.database.path(),
-            t!(OPERATION_RECONCILE_CHILDREN).to_string(),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<AgentsError>(
+                self.database.path(),
+                t!(OPERATION_RECONCILE_CHILDREN).to_string(),
+            ))?;
         let queued = ChildRunRow::filter_by_state(ChildTaskStateRow::Queued)
             .exec(&mut tx)
             .await

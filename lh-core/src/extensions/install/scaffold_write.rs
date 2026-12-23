@@ -3,7 +3,7 @@ use std::fs;
 
 use super::types::{InstallError, ScaffoldPlan};
 
-pub fn write_scaffold(plan: &ScaffoldPlan) -> Result<(), InstallError> {
+pub(crate) fn write_scaffold(plan: &ScaffoldPlan) -> Result<(), InstallError> {
     if plan.directory.exists() {
         return Err(InstallError::TargetExists(plan.directory.clone()));
     }

@@ -102,16 +102,14 @@ impl McpServerConfig {
             return truncate_chars(description, 80);
         }
         match self.transport {
-            McpTransportKind::Stdio => self
-                .command
-                .as_deref()
-                .map(|command| truncate_chars(command, 80))
-                .unwrap_or_else(|| t!(super::strings::DEFAULT_SERVER_SUMMARY).to_string()),
-            McpTransportKind::Http => self
-                .url
-                .as_deref()
-                .map(|url| truncate_chars(url, 80))
-                .unwrap_or_else(|| t!(super::strings::DEFAULT_SERVER_SUMMARY).to_string()),
+            McpTransportKind::Stdio => self.command.as_deref().map_or_else(
+                || t!(super::strings::DEFAULT_SERVER_SUMMARY).to_string(),
+                |command| truncate_chars(command, 80),
+            ),
+            McpTransportKind::Http => self.url.as_deref().map_or_else(
+                || t!(super::strings::DEFAULT_SERVER_SUMMARY).to_string(),
+                |url| truncate_chars(url, 80),
+            ),
         }
     }
 
@@ -198,47 +196,104 @@ pub struct McpToolCallResult {
 
 #[derive(Debug)]
 pub enum McpError {
-    InvalidServerName { name: String },
-    InvalidTransport { transport: String },
-    MissingCommand { name: String },
-    InvalidUrl { name: String },
-    ServerNotFound { name: String },
-    ToolNotFound { server: String, tool: String },
+    InvalidServerName {
+        name: String,
+    },
+    InvalidTransport {
+        transport: String,
+    },
+    MissingCommand {
+        name: String,
+    },
+    InvalidUrl {
+        name: String,
+    },
+    ServerNotFound {
+        name: String,
+    },
+    ToolNotFound {
+        server: String,
+        tool: String,
+    },
     SchemaMismatch {
         server: String,
         tool: String,
         error: String,
         schema: String,
     },
-    TrustRequired { name: String },
-    ApprovalDenied { reason: String },
-    EgressDenied { host: String, reason: String },
-    ConnectFailed { name: String, detail: String },
-    Protocol { name: String, detail: String },
-    TransportClosed { name: String },
-    Timeout { name: String, seconds: u64 },
+    TrustRequired {
+        name: String,
+    },
+    ApprovalDenied {
+        reason: String,
+    },
+    EgressDenied {
+        host: String,
+        reason: String,
+    },
+    ConnectFailed {
+        name: String,
+        detail: String,
+    },
+    Protocol {
+        name: String,
+        detail: String,
+    },
+    TransportClosed {
+        name: String,
+    },
+    Timeout {
+        name: String,
+        seconds: u64,
+    },
     Interrupted,
     Database(DatabaseError),
-    InvalidJson { detail: String },
-    InvalidField { field: String, detail: String },
+    InvalidJson {
+        detail: String,
+    },
+    InvalidField {
+        field: String,
+        detail: String,
+    },
     SecretNotConfigured {
         server: String,
         secret: String,
         env: String,
     },
     SecretUnclosed,
-    SecretInvalidEnv { env: String },
-    ResponseTooLarge { name: String, limit: usize },
-    LuaCallLimit { limit: usize },
+    SecretInvalidEnv {
+        env: String,
+    },
+    ResponseTooLarge {
+        name: String,
+        limit: usize,
+    },
+    LuaCallLimit {
+        limit: usize,
+    },
     LuaMemory,
     LuaBudget,
     LuaCancelled,
-    LuaTimeout { ms: u64 },
-    LuaRuntime { detail: String },
-    LuaInvalidArgs { function: String, detail: String },
-    JsonParse { name: String, detail: String },
-    MissingResult { name: String },
-    PaginationLimit { name: String },
+    LuaTimeout {
+        ms: u64,
+    },
+    LuaRuntime {
+        detail: String,
+    },
+    LuaInvalidArgs {
+        function: String,
+        detail: String,
+    },
+    JsonParse {
+        name: String,
+        detail: String,
+    },
+    MissingResult {
+        name: String,
+    },
+    PaginationLimit {
+        name: String,
+    },
 }
 
 impl From<DatabaseError> for McpError {
@@ -256,13 +311,9 @@ impl std::fmt::Display for McpError {
             Self::InvalidTransport { transport } => {
                 t!(INVALID_TRANSPORT, transport = transport.as_str()).to_string()
             }
-            Self::MissingCommand { name } => {
-                t!(MISSING_COMMAND, name = name.as_str()).to_string()
-            }
+            Self::MissingCommand { name } => t!(MISSING_COMMAND, name = name.as_str()).to_string(),
             Self::InvalidUrl { name } => t!(INVALID_URL, name = name.as_str()).to_string(),
-            Self::ServerNotFound { name } => {
-                t!(SERVER_NOT_FOUND, name = name.as_str()).to_string()
-            }
+            Self::ServerNotFound { name } => t!(SERVER_NOT_FOUND, name = name.as_str()).to_string(),
             Self::ToolNotFound { server, tool } => t!(
                 TOOL_NOT_FOUND,
                 server = server.as_str(),
@@ -307,17 +358,12 @@ impl std::fmt::Display for McpError {
             Self::TransportClosed { name } => {
                 t!(TRANSPORT_CLOSED, name = name.as_str()).to_string()
             }
-            Self::Timeout { name, seconds } => t!(
-                TIMEOUT,
-                name = name.as_str(),
-                seconds = seconds.to_string()
-            )
-            .to_string(),
+            Self::Timeout { name, seconds } => {
+                t!(TIMEOUT, name = name.as_str(), seconds = seconds.to_string()).to_string()
+            }
             Self::Interrupted => t!(INTERRUPTED).to_string(),
             Self::Database(source) => source.to_string(),
-            Self::InvalidJson { detail } => {
-                t!(INVALID_JSON, detail = detail.as_str()).to_string()
-            }
+            Self::InvalidJson { detail } => t!(INVALID_JSON, detail = detail.as_str()).to_string(),
             Self::InvalidField { field, detail } => t!(
                 INVALID_FIELD,
                 field = field.as_str(),
@@ -352,9 +398,7 @@ impl std::fmt::Display for McpError {
             Self::LuaBudget => t!(LUA_BUDGET).to_string(),
             Self::LuaCancelled => t!(LUA_CANCELLED).to_string(),
             Self::LuaTimeout { ms } => t!(LUA_TIMEOUT, ms = ms.to_string()).to_string(),
-            Self::LuaRuntime { detail } => {
-                t!(LUA_RUNTIME, detail = detail.as_str()).to_string()
-            }
+            Self::LuaRuntime { detail } => t!(LUA_RUNTIME, detail = detail.as_str()).to_string(),
             Self::LuaInvalidArgs { function, detail } => t!(
                 LUA_INVALID_ARGS,
                 function = function.as_str(),
@@ -367,9 +411,7 @@ impl std::fmt::Display for McpError {
                 detail = detail.as_str()
             )
             .to_string(),
-            Self::MissingResult { name } => {
-                t!(MISSING_RESULT, name = name.as_str()).to_string()
-            }
+            Self::MissingResult { name } => t!(MISSING_RESULT, name = name.as_str()).to_string(),
             Self::PaginationLimit { name } => {
                 t!(PAGINATION_LIMIT, name = name.as_str()).to_string()
             }
@@ -402,19 +444,19 @@ pub fn validate_server_name(name: &str) -> Result<(), McpError> {
     Ok(())
 }
 
-pub fn is_valid_http_url(text: &str) -> bool {
+pub(super) fn is_valid_http_url(text: &str) -> bool {
     let Ok(parsed) = url::Url::parse(text.trim()) else {
         return false;
     };
     matches!(parsed.scheme(), "http" | "https") && parsed.has_host()
 }
 
-pub fn summarize_one_line(text: &str, max_chars: usize) -> String {
+pub(super) fn summarize_one_line(text: &str, max_chars: usize) -> String {
     let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
     truncate_chars(&normalized, max_chars)
 }
 
-pub fn truncate_chars(text: &str, max_chars: usize) -> String {
+pub(super) fn truncate_chars(text: &str, max_chars: usize) -> String {
     let mut chars = text.chars();
     let collected: String = chars.by_ref().take(max_chars).collect();
     if chars.next().is_some() {
@@ -428,7 +470,7 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     }
 }
 
-pub fn hash_json(value: &Json) -> String {
+pub(super) fn hash_json(value: &Json) -> String {
     let serialized = serde_json::to_string(value).unwrap_or_default();
     let mut hasher = Sha256::new();
     hasher.update(serialized.as_bytes());

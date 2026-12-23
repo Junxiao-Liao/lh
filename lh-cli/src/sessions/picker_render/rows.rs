@@ -23,7 +23,7 @@ use crate::{
 };
 
 pub(super) fn draw_session_list(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     picker: &SessionPicker,
     active_id: &str,
@@ -130,7 +130,7 @@ pub(super) fn draw_session_list(
     );
 }
 
-fn draw_empty(frame: &mut Frame, area: Rect, text: String, theme: &Theme) {
+fn draw_empty(frame: &mut Frame<'_>, area: Rect, text: String, theme: &Theme) {
     frame.render_widget(
         Paragraph::new(Line::from(vec![
             Span::raw(glyphs::EMPTY_GUTTER),

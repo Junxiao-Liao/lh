@@ -63,11 +63,16 @@ pub(super) async fn handle_list_sessions(
     request: schema::ListSessionsRequest,
     responder: Responder<schema::ListSessionsResponse>,
 ) -> Result<()> {
-    let (cwd, listings) =
-        match list_sessions_with_cwd(host, request.cursor.is_some(), request.cwd.as_deref()).await {
-            Ok(result) => result,
-            Err(error) => return responder.respond_with_error(error),
-        };
+    let (cwd, listings) = match list_sessions_with_cwd(
+        host,
+        request.cursor.is_some(),
+        request.cwd.as_deref(),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(error) => return responder.respond_with_error(error),
+    };
     let sessions = listings
         .into_iter()
         .map(|item| {

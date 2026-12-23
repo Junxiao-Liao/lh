@@ -9,7 +9,7 @@ use fs4::fs_std::FileExt;
 use crate::project_state::{read_last_gc_ms_at, user_state_roots};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AreaUsage {
+pub(super) struct AreaUsage {
     pub files: u64,
     pub bytes: u64,
 }
@@ -269,8 +269,7 @@ pub(super) fn path_modified_ms(path: &Path) -> i64 {
         .ok()
         .and_then(|meta| meta.modified().ok())
         .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
-        .map(|duration| duration.as_millis() as i64)
-        .unwrap_or(0)
+        .map_or(0, |duration| duration.as_millis() as i64)
 }
 
 pub(super) fn path_modified_time(path: &Path) -> SystemTime {

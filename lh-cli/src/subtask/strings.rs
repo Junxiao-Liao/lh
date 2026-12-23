@@ -1,39 +1,39 @@
 use rust_i18n::t;
 
-pub const SUBTASK_TITLE: &str = "subtask.title";
-pub const AGENT_HINT: &str = "subtask.agent_hint";
-pub const TASK_HINT: &str = "subtask.task_hint";
-pub const DISABLED: &str = "subtask.disabled";
-pub const EMPTY_TASK: &str = "subtask.empty_task";
-pub const STEP_SELECT: &str = "subtask.step_select";
-pub const STEP_TASK: &str = "subtask.step_task";
-pub const SEARCH_TITLE: &str = "subtask.search_title";
-pub const SEARCH_PLACEHOLDER: &str = "subtask.search_placeholder";
-pub const LIST_TITLE: &str = "subtask.list_title";
-pub const TASK_TITLE: &str = "subtask.task_title";
-pub const TASK_PLACEHOLDER: &str = "subtask.task_placeholder";
-pub const EMPTY_FILTERED: &str = "subtask.empty_filtered";
-pub const WARNING_TITLE: &str = "subtask.warning_title";
-pub const HINT_CHOOSE: &str = "subtask.hint_choose";
-pub const HINT_SELECT: &str = "subtask.hint_select";
-pub const HINT_CLOSE: &str = "subtask.hint_close";
-pub const HINT_LAUNCH: &str = "subtask.hint_launch";
-pub const HINT_BACK: &str = "subtask.hint_back";
-pub const NO_MODEL: &str = "subtask.no_model";
-pub const DISABLED_BADGE: &str = "subtask.disabled_badge";
+pub(super) const SUBTASK_TITLE: &str = "subtask.title";
+pub(super) const AGENT_HINT: &str = "subtask.agent_hint";
+pub(super) const TASK_HINT: &str = "subtask.task_hint";
+pub(super) const DISABLED: &str = "subtask.disabled";
+pub(super) const EMPTY_TASK: &str = "subtask.empty_task";
+pub(super) const STEP_SELECT: &str = "subtask.step_select";
+pub(super) const STEP_TASK: &str = "subtask.step_task";
+pub(super) const SEARCH_TITLE: &str = "subtask.search_title";
+pub(super) const SEARCH_PLACEHOLDER: &str = "subtask.search_placeholder";
+pub(super) const LIST_TITLE: &str = "subtask.list_title";
+pub(super) const TASK_TITLE: &str = "subtask.task_title";
+pub(super) const TASK_PLACEHOLDER: &str = "subtask.task_placeholder";
+pub(super) const EMPTY_FILTERED: &str = "subtask.empty_filtered";
+pub(super) const WARNING_TITLE: &str = "subtask.warning_title";
+pub(super) const HINT_CHOOSE: &str = "subtask.hint_choose";
+pub(super) const HINT_SELECT: &str = "subtask.hint_select";
+pub(super) const HINT_CLOSE: &str = "subtask.hint_close";
+pub(super) const HINT_LAUNCH: &str = "subtask.hint_launch";
+pub(super) const HINT_BACK: &str = "subtask.hint_back";
+pub(super) const NO_MODEL: &str = "subtask.no_model";
+pub(super) const DISABLED_BADGE: &str = "subtask.disabled_badge";
 
-pub fn agent_hint() -> String {
+pub(super) fn agent_hint() -> String {
     t!(AGENT_HINT).to_string()
 }
 
-pub fn task_hint(agent: &str) -> String {
+pub(super) fn task_hint(agent: &str) -> String {
     t!(TASK_HINT, agent = agent).to_string()
 }
 
-pub fn disabled_message(agent: &str) -> String {
+pub(super) fn disabled_message(agent: &str) -> String {
     t!(DISABLED, agent = agent).to_string()
 }
 
-pub fn empty_task_message() -> String {
+pub(super) fn empty_task_message() -> String {
     t!(EMPTY_TASK).to_string()
 }

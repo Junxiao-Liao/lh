@@ -1,23 +1,23 @@
 use super::entry::MemoryEntry;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MemoryIndex {
+pub(crate) struct MemoryIndex {
     pub text: String,
 }
 
 impl MemoryIndex {
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.text.is_empty()
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OmittedEntry {
+pub(super) struct OmittedEntry {
     pub path: String,
     pub reason: String,
 }
 
-pub fn render_index(entries: &[MemoryEntry], omitted: &[OmittedEntry]) -> MemoryIndex {
+pub(super) fn render_index(entries: &[MemoryEntry], omitted: &[OmittedEntry]) -> MemoryIndex {
     let mut ordered: Vec<&MemoryEntry> = entries.iter().collect();
     ordered.sort_by(|a, b| a.path.cmp(&b.path));
     let mut lines: Vec<String> = ordered

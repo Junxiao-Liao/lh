@@ -10,13 +10,13 @@ const SPAN_LINE_CAP: usize = 40;
 const SPAN_BYTE_CAP: usize = 2000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Replacement {
+pub(super) struct Replacement {
     pub old_text: String,
     pub new_text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ExactError {
+pub(super) enum ExactError {
     NotFound { index: usize, span: FreshSpan },
     Duplicate { index: usize, count: usize },
     Overlap { first: usize, second: usize },
@@ -25,7 +25,7 @@ pub enum ExactError {
 }
 
 impl ExactError {
-    pub fn message(&self, path: &str) -> String {
+    pub(super) fn message(&self, path: &str) -> String {
         match self {
             Self::NotFound { index, span } => t!(
                 EDIT_NOT_FOUND,
@@ -57,7 +57,7 @@ impl ExactError {
     }
 }
 
-pub fn resolve(
+pub(super) fn resolve(
     text: &str,
     replacements: &[Replacement],
     whole_file_read: bool,
@@ -87,7 +87,7 @@ pub fn resolve(
                 if positions[0] == 0 && end == text.len() && !whole_file_read {
                     return Err(ExactError::WholeFileUnread);
                 }
-                spans.push((positions[0], end, index))
+                spans.push((positions[0], end, index));
             }
             count => return Err(ExactError::Duplicate { index, count }),
         }
@@ -113,7 +113,7 @@ pub fn resolve(
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FreshSpan {
+pub(super) struct FreshSpan {
     pub start: u64,
     pub end: u64,
     pub total: u64,
@@ -121,7 +121,7 @@ pub struct FreshSpan {
     pub anchored: bool,
 }
 
-pub fn span_label(span: &FreshSpan) -> String {
+pub(super) fn span_label(span: &FreshSpan) -> String {
     if span.anchored {
         t!(
             EDIT_SPAN_RANGE,
@@ -141,7 +141,7 @@ pub fn span_label(span: &FreshSpan) -> String {
     }
 }
 
-pub fn fresh_span(text: &str, needle: Option<&str>, line_hint: Option<usize>) -> FreshSpan {
+pub(super) fn fresh_span(text: &str, needle: Option<&str>, line_hint: Option<usize>) -> FreshSpan {
     let all = lines(text);
     let total = all.len();
     if total == 0 {
@@ -187,7 +187,7 @@ pub fn fresh_span(text: &str, needle: Option<&str>, line_hint: Option<usize>) ->
     }
 }
 
-pub fn first_non_empty_line(text: &str) -> Option<&str> {
+pub(super) fn first_non_empty_line(text: &str) -> Option<&str> {
     text.lines().find(|line| !line.trim().is_empty())
 }
 

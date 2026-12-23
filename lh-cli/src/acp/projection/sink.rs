@@ -18,7 +18,7 @@ use crate::acp::domain::{
     ToolStatusIr,
 };
 
-pub fn project_entries(entries: &[MessageEntry]) -> Vec<DomainUpdate> {
+pub(crate) fn project_entries(entries: &[MessageEntry]) -> Vec<DomainUpdate> {
     let mut updates = Vec::new();
     for entry in entries {
         let message_id = format!("entry-{}", entry.ordinal.0);
@@ -86,13 +86,13 @@ pub fn project_entries(entries: &[MessageEntry]) -> Vec<DomainUpdate> {
     updates
 }
 
-pub fn plan_to_domain(entries: &[PlanEntry]) -> DomainUpdate {
+pub(crate) fn plan_to_domain(entries: &[PlanEntry]) -> DomainUpdate {
     DomainUpdate::Plan {
         entries: entries.iter().map(plan_item_ir).collect(),
     }
 }
 
-pub struct DomainEventSink {
+pub(crate) struct DomainEventSink {
     tx: mpsc::UnboundedSender<DomainUpdate>,
     next_msg: AtomicU64,
     current_assistant_id: Mutex<Option<String>>,
@@ -101,7 +101,7 @@ pub struct DomainEventSink {
 }
 
 impl DomainEventSink {
-    pub fn new(tx: mpsc::UnboundedSender<DomainUpdate>) -> Self {
+    pub(crate) fn new(tx: mpsc::UnboundedSender<DomainUpdate>) -> Self {
         Self {
             tx,
             next_msg: AtomicU64::new(0),

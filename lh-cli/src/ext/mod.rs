@@ -14,7 +14,6 @@ pub use official::{
 };
 pub use official_catalog::{OFFICIAL_EXTENSIONS, is_official_extension};
 pub use output::{
-    format_copied, format_diff, format_installed, format_listed, format_removed, format_reverted,
-    format_synced,
+    format_copied, format_diff, format_installed, format_removed, format_reverted, format_synced,
 };
 pub use run::{run_cli_command, try_run_sync_cli_command};

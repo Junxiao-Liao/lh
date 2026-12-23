@@ -59,7 +59,12 @@ enum ExtSubcommand {
 
 #[derive(Debug, Args)]
 struct ExtScopeFlags {
-    #[arg(short = 'l', long = "project", alias = "local", overrides_with = "global")]
+    #[arg(
+        short = 'l',
+        long = "project",
+        alias = "local",
+        overrides_with = "global"
+    )]
     project: bool,
     #[arg(long, overrides_with = "project")]
     global: bool,
@@ -292,10 +297,9 @@ impl ExtMcpAddArgs {
     fn into_subcommand(self) -> Result<McpSubcommand, CliParseError> {
         let name = require_name(self.name, t!("cli.usage_ext_mcp").as_ref())?;
         let transport = match self.transport {
-            Some(raw) => Some(
-                McpTransportKind::parse(&raw)
-                    .ok_or(CliParseError::UnexpectedArgument(raw))?,
-            ),
+            Some(raw) => {
+                Some(McpTransportKind::parse(&raw).ok_or(CliParseError::UnexpectedArgument(raw))?)
+            }
             None => None,
         };
         let env: BTreeMap<String, String> = parse_assignments(&self.env)?.into_iter().collect();

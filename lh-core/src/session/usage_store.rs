@@ -13,7 +13,7 @@ use crate::{
 };
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct RequestUsage {
+pub(crate) struct RequestUsage {
     pub kind: RequestKind,
     pub model: String,
     pub leaf: Option<EntryOrdinal>,
@@ -23,18 +23,18 @@ pub struct RequestUsage {
 }
 
 #[derive(Clone)]
-pub struct RequestUsages {
+pub(crate) struct RequestUsages {
     database: SessionDatabase,
 }
 
 impl RequestUsages {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
         }
     }
 
-    pub async fn record(
+    pub(crate) async fn record(
         &self,
         kind: RequestKind,
         model: &str,
@@ -72,7 +72,7 @@ impl RequestUsages {
         Ok(())
     }
 
-    pub async fn all(&self) -> Result<Vec<RequestUsage>, SessionError> {
+    pub(crate) async fn all(&self) -> Result<Vec<RequestUsage>, SessionError> {
         let mut db = self.database.db();
         let rows = RequestUsageRow::all()
             .order_by(RequestUsageRow::fields().usage_seq().asc())
@@ -85,7 +85,7 @@ impl RequestUsages {
         Ok(rows.into_iter().map(RequestUsage::from).collect())
     }
 
-    pub async fn last_turn(&self) -> Result<Option<RequestUsage>, SessionError> {
+    pub(crate) async fn last_turn(&self) -> Result<Option<RequestUsage>, SessionError> {
         let mut db = self.database.db();
         let row = RequestUsageRow::filter(RequestUsageRow::fields().kind().eq(RequestKind::Turn))
             .order_by(RequestUsageRow::fields().usage_seq().desc())

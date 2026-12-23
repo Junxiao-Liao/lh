@@ -27,7 +27,7 @@ use super::{
 
 const SEARCH_LIMIT: usize = 20;
 
-pub struct MemoryTool {
+pub(crate) struct MemoryTool {
     memory: ProjectMemory,
     workspace_root: PathBuf,
     session_id: String,
@@ -35,7 +35,7 @@ pub struct MemoryTool {
 }
 
 impl MemoryTool {
-    pub fn new(memory: ProjectMemory, workspace_root: &Path, session_id: &str) -> Self {
+    pub(crate) fn new(memory: ProjectMemory, workspace_root: &Path, session_id: &str) -> Self {
         Self {
             memory,
             workspace_root: workspace_root.to_path_buf(),
@@ -44,7 +44,11 @@ impl MemoryTool {
         }
     }
 
-    pub fn read_only(memory: ProjectMemory, workspace_root: &Path, session_id: &str) -> Self {
+    pub(crate) fn read_only(
+        memory: ProjectMemory,
+        workspace_root: &Path,
+        session_id: &str,
+    ) -> Self {
         Self {
             memory,
             workspace_root: workspace_root.to_path_buf(),

@@ -10,7 +10,7 @@ use crate::{
 
 use crate::session::turn_loop::error::TurnLoopError;
 
-pub async fn reconcile_lost_results(
+pub(crate) async fn reconcile_lost_results(
     entry_tree: &EntryTree,
     now: &mut (dyn FnMut() -> TimestampMs + Send),
 ) -> Result<(), TurnLoopError> {

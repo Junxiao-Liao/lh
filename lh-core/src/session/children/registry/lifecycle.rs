@@ -13,12 +13,10 @@ use crate::{
     tools::tasks::current_timestamp,
 };
 
-use super::{
-    ABORT_SETTLE, CLEANUP_GRACE, ChildRegistry, DETACH_POLL, LiveChild, SHUTDOWN_GRACE,
-};
+use super::{ABORT_SETTLE, CLEANUP_GRACE, ChildRegistry, DETACH_POLL, LiveChild, SHUTDOWN_GRACE};
 
 impl ChildRegistry {
-    pub async fn terminate_foreground(&self, now: TimestampMs) {
+    pub(crate) async fn terminate_foreground(&self, now: TimestampMs) {
         let targets: Vec<(SessionId, u64)> = {
             let mut live = self
                 .inner
@@ -58,7 +56,7 @@ impl ChildRegistry {
         }
     }
 
-    pub async fn terminate_all(&self, now: TimestampMs) {
+    pub(crate) async fn terminate_all(&self, now: TimestampMs) {
         self.inner.session_cancel.cancel();
         let targets: Vec<(SessionId, u64)> = {
             let mut live = self
@@ -178,7 +176,6 @@ impl ChildRegistry {
         }
     }
 
-
     pub(super) fn detach_foreground_impl(&self) -> bool {
         let mut live = self
             .inner
@@ -244,18 +241,17 @@ impl ChildRegistry {
             })
         };
         if let Some((generation, mut receiver)) = live_target {
-            let wait_result =
-                tokio::time::timeout(SHUTDOWN_GRACE + CLEANUP_GRACE, async move {
-                    loop {
-                        if receiver.borrow_and_update().is_some() {
-                            return;
-                        }
-                        if receiver.changed().await.is_err() {
-                            return;
-                        }
+            let wait_result = tokio::time::timeout(SHUTDOWN_GRACE + CLEANUP_GRACE, async move {
+                loop {
+                    if receiver.borrow_and_update().is_some() {
+                        return;
                     }
-                })
-                .await;
+                    if receiver.changed().await.is_err() {
+                        return;
+                    }
+                }
+            })
+            .await;
             if wait_result.is_err() {
                 let stragglers = self.drain_stragglers(&[(child_id.clone(), generation)]);
                 if !stragglers.is_empty() {
@@ -350,8 +346,7 @@ impl ChildRegistry {
                 .and_then(|info| info.last_assistant_summary.clone()),
             recent_tool_calls: inspected
                 .as_ref()
-                .map(|info| info.recent_tool_calls.clone())
-                .unwrap_or_default(),
+                .map_or_default(|info| info.recent_tool_calls.clone()),
             output_spool_path: inspected
                 .as_ref()
                 .and_then(|info| info.output_spool_path.clone()),
@@ -363,8 +358,7 @@ impl ChildRegistry {
             .runs
             .active()
             .await
-            .map(|records| records.iter().map(ChildRunRecord::summary).collect())
-            .unwrap_or_default()
+            .map_or_default(|records| records.iter().map(ChildRunRecord::summary).collect())
     }
 
     pub(super) async fn all_children_impl(&self) -> Vec<ChildRunRecord> {

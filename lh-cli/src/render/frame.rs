@@ -43,7 +43,7 @@ pub struct RenderMetrics {
 
 fn register_overlay_hits(hit_map: &mut HitMap, area: Rect, result: &OverlayRenderResult) {
     if !result.manages_scroll_zones {
-        let scroll_area = result.screen.map(|screen| screen.body_area).unwrap_or(area);
+        let scroll_area = result.screen.map_or(area, |screen| screen.body_area);
         hit_map.push_scroll_zone(scroll_area, ScrollZone::OverlayPrimary);
     }
     if let Some(screen) = result.screen
@@ -95,12 +95,10 @@ fn has_backgroundable_running(session: &SessionState) -> bool {
     })
 }
 
-pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> RenderMetrics {
-    set_crash_session_directory(
-        state
-            .active_session()
-            .map(|session| lh_core::api::project_state::session_directory(&state.workspace_root, &session.id)),
-    );
+pub fn draw(frame: &mut Frame<'_>, state: &AppState, cache: &mut RenderCache) -> RenderMetrics {
+    set_crash_session_directory(state.active_session().map(|session| {
+        lh_core::api::project_state::session_directory(&state.workspace_root, &session.id)
+    }));
     let area = frame.area();
     if state.theme.surface != Color::Reset {
         frame.render_widget(
@@ -140,14 +138,12 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
         return metrics;
     }
 
-    let composer_lines = state
-        .active_session()
-        .map(|session| composer::visual_line_count(&session.composer, area.width as usize))
-        .unwrap_or(1);
+    let composer_lines = state.active_session().map_or(1, |session| {
+        composer::visual_line_count(&session.composer, area.width as usize)
+    });
     let task_count = state
         .active_session()
-        .map(crate::app::update::footer_count)
-        .unwrap_or(0);
+        .map_or(0, crate::app::update::footer_count);
     let dock_lines = overlay::dock_height(
         state.active_overlay(),
         area.width,
@@ -337,10 +333,9 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
             generation_rate: session.generation.rate(),
             running: session.running_turn,
             backgroundable_running: has_backgroundable_running(session),
-            elapsed_ms: session
-                .turn_started_ms
-                .map(|start| crate::engine::now_ms().0.saturating_sub(start) as u64)
-                .unwrap_or(0),
+            elapsed_ms: session.turn_started_ms.map_or(0, |start| {
+                crate::engine::now_ms().0.saturating_sub(start) as u64
+            }),
             queued: session.queued,
             sandbox: sandbox_status_label(session),
             scroll_offset: metrics.clamped_scroll_offset,
@@ -391,7 +386,7 @@ pub fn draw(frame: &mut Frame, state: &AppState, cache: &mut RenderCache) -> Ren
 }
 
 fn draw_tasks_footer(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     state: &AppState,
     session: &SessionState,
     tasks_area: Rect,

@@ -21,12 +21,12 @@ const SECRET_KEYS: &[&str] = &[
     "key",
 ];
 
-pub fn scrub_secrets(input: &str) -> String {
+pub(crate) fn scrub_secrets(input: &str) -> String {
     let pass_one = scrub_auth_headers_and_tokens(input);
     scrub_key_value_assignments(&pass_one)
 }
 
-pub fn bound_diagnostic(input: &str, max_chars: usize) -> String {
+pub(crate) fn bound_diagnostic(input: &str, max_chars: usize) -> String {
     let scrubbed = scrub_secrets(input);
     let normalized: String = scrubbed
         .chars()

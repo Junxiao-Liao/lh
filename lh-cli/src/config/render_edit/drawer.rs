@@ -28,7 +28,9 @@ pub(super) fn extension_drawer_window(
         .fields
         .iter()
         .map(|field| match field {
-            ExtensionDrawerField::Enabled => crate::ui::display_width(&tr(strings::EXT_LABEL_ENABLED)),
+            ExtensionDrawerField::Enabled => {
+                crate::ui::display_width(&tr(strings::EXT_LABEL_ENABLED))
+            }
             ExtensionDrawerField::ConfigBool { decl }
             | ExtensionDrawerField::ConfigEnum { decl }
             | ExtensionDrawerField::ConfigText { decl } => {
@@ -130,8 +132,7 @@ pub(super) fn extension_drawer_window(
                 let value = drawer
                     .config_values
                     .get(&decl.name)
-                    .map(String::as_str)
-                    .unwrap_or("");
+                    .map_or("", String::as_str);
                 let error = drawer.field_error(&decl.name);
                 let value_style = if error.is_some() {
                     Style::default().fg(theme.warning)
@@ -180,8 +181,7 @@ pub(super) fn extension_drawer_window(
                     let raw = drawer
                         .config_values
                         .get(&decl.name)
-                        .map(String::as_str)
-                        .unwrap_or("");
+                        .map_or("", String::as_str);
                     let error = drawer.field_error(&decl.name);
                     let display = if raw.trim().is_empty() {
                         decl.placeholder
@@ -282,7 +282,8 @@ pub(super) fn extension_drawer_window(
                     content.push(Line::from(spans));
                 }
                 if focused && let Some(description) = &secret.description {
-                    for wrapped in crate::ui::wrap_line(description, content_width.saturating_sub(4))
+                    for wrapped in
+                        crate::ui::wrap_line(description, content_width.saturating_sub(4))
                     {
                         content.push(Line::from(Span::styled(
                             format!("    {wrapped}"),
@@ -405,10 +406,7 @@ fn render_drawer_input_line(
                 .fg(theme.accent)
                 .add_modifier(Modifier::BOLD),
         ),
-        Span::styled(
-            format!("{label}  "),
-            Style::default().fg(theme.text_strong),
-        ),
+        Span::styled(format!("{label}  "), Style::default().fg(theme.text_strong)),
     ];
     if editor.is_empty() {
         spans.push(Span::styled(

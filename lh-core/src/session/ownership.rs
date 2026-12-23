@@ -17,9 +17,16 @@ static RELEASE_NOTIFY: LazyLock<Notify> = LazyLock::new(Notify::new);
 
 #[derive(Debug)]
 pub enum SessionOwnershipError {
-    InProcess { lock_file: PathBuf },
-    AnotherProcess { lock_file: PathBuf },
-    Io { lock_file: PathBuf, source: io::Error },
+    InProcess {
+        lock_file: PathBuf,
+    },
+    AnotherProcess {
+        lock_file: PathBuf,
+    },
+    Io {
+        lock_file: PathBuf,
+        source: io::Error,
+    },
 }
 
 impl fmt::Display for SessionOwnershipError {

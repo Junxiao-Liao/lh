@@ -5,4 +5,4 @@ mod read_result;
 mod read_tool;
 pub(crate) mod strings;
 
-pub use read_tool::ReadTool;
+pub(crate) use read_tool::ReadTool;

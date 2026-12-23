@@ -7,14 +7,14 @@ use crate::tools::files::ImageFormat;
 const MAX_EDGE: u32 = 2000;
 const MAX_BASE64_BYTES: usize = 4_500_000;
 
-pub struct PreparedImage {
+pub(super) struct PreparedImage {
     pub bytes: Vec<u8>,
     pub mime: String,
     pub width: u32,
     pub height: u32,
 }
 
-pub fn prepare(bytes: &[u8], format: ImageFormat) -> Result<PreparedImage, String> {
+pub(super) fn prepare(bytes: &[u8], format: ImageFormat) -> Result<PreparedImage, String> {
     let wire_format = match format {
         ImageFormat::Png => WireImageFormat::Png,
         ImageFormat::Jpeg => WireImageFormat::Jpeg,

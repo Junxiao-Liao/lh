@@ -10,7 +10,7 @@ use super::{
     tool_result::{EffectOutcome, ExecutionOutcome, ToolResult},
 };
 
-pub fn status_clauses(result: &ToolResult) -> Vec<String> {
+pub(super) fn status_clauses(result: &ToolResult) -> Vec<String> {
     let mut clauses = Vec::new();
     if let Some(clause) = outcome_clause(result) {
         clauses.push(clause);

@@ -10,7 +10,7 @@ use crate::{
 
 use super::super::strings::PLAN_UPDATED;
 
-pub fn updated(call: &ToolCall, entries: &[PlanEntry]) -> ToolResult {
+pub(super) fn updated(call: &ToolCall, entries: &[PlanEntry]) -> ToolResult {
     let completed = entries
         .iter()
         .filter(|entry| entry.status == PlanEntryStatus::Completed)
@@ -49,7 +49,7 @@ pub fn updated(call: &ToolCall, entries: &[PlanEntry]) -> ToolResult {
     }
 }
 
-pub fn rejected(call: &ToolCall, message: String) -> ToolResult {
+pub(super) fn rejected(call: &ToolCall, message: String) -> ToolResult {
     ToolResult {
         execution_location: ExecutionLocation::Host,
         call_id: call.call_id.clone(),

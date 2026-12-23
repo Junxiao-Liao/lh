@@ -34,12 +34,12 @@ pub struct ScreenRenderMetrics {
     pub bottom_row_y: u16,
 }
 
-pub fn render_screen(frame: &mut Frame, area: Rect, screen: ScreenFrame<'_>, theme: &Theme) {
+pub fn render_screen(frame: &mut Frame<'_>, area: Rect, screen: ScreenFrame<'_>, theme: &Theme) {
     render_screen_with_metrics(frame, area, screen, theme);
 }
 
 pub fn render_screen_with_metrics(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     screen: ScreenFrame<'_>,
     theme: &Theme,
@@ -48,7 +48,7 @@ pub fn render_screen_with_metrics(
 }
 
 pub fn render_screen_with_metrics_hits(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     screen: ScreenFrame<'_>,
     theme: &Theme,
@@ -58,7 +58,7 @@ pub fn render_screen_with_metrics_hits(
 }
 
 pub fn render_screen_with_metrics_drag(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     screen: ScreenFrame<'_>,
     theme: &Theme,
@@ -68,7 +68,7 @@ pub fn render_screen_with_metrics_drag(
 }
 
 pub fn render_screen_with_metrics_drag_hits(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     screen: ScreenFrame<'_>,
     theme: &Theme,
@@ -86,7 +86,7 @@ pub fn render_screen_with_metrics_drag_hits(
 }
 
 fn render_screen_inner(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     screen: ScreenFrame<'_>,
     theme: &Theme,
@@ -195,7 +195,7 @@ fn render_screen_inner(
     }
 }
 
-pub(super) fn clear_surface(frame: &mut Frame, area: Rect, theme: &Theme) {
+pub(super) fn clear_surface(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
     frame.render_widget(Clear, area);
     if theme.surface != Color::Reset {
         frame.render_widget(
@@ -205,7 +205,7 @@ pub(super) fn clear_surface(frame: &mut Frame, area: Rect, theme: &Theme) {
     }
 }
 
-pub(super) fn render_hairline_row(frame: &mut Frame, area: Rect, theme: &Theme) {
+pub(super) fn render_hairline_row(frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
     let line = Line::from(Span::styled(
         HAIRLINE.repeat(area.width as usize),
         Style::default().fg(theme.border),
@@ -309,7 +309,7 @@ pub(super) struct MiddleAreaSpec<'a> {
 }
 
 pub(super) fn render_middle_with_callout(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     spec: MiddleAreaSpec<'_>,
     theme: &Theme,
@@ -325,9 +325,7 @@ pub(super) fn render_middle_with_callout(
         return None;
     }
     let middle_height = area.height as usize;
-    let callout_lines = callout
-        .map(|c| render_callout(c, area.width as usize, theme))
-        .unwrap_or_default();
+    let callout_lines = callout.map_or_default(|c| render_callout(c, area.width as usize, theme));
 
     let (body_height, callout_start_offset) = if callout_lines.is_empty() {
         (middle_height, None)

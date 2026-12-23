@@ -7,8 +7,8 @@ use super::{
     strings::{INVALID_MAX_BYTES, INVALID_MAX_FILES},
 };
 
-pub const DEFAULT_MAX_BYTES: u64 = 1_048_576;
-pub const DEFAULT_MAX_FILES: u32 = 4;
+pub(crate) const DEFAULT_MAX_BYTES: u64 = 1_048_576;
+pub(crate) const DEFAULT_MAX_FILES: u32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DebugLogMaxBytesKey;
@@ -44,7 +44,7 @@ impl ConfigurationKey for DebugLogMaxFilesKey {
     }
 }
 
-pub fn config_keys() -> Vec<KeyEntry> {
+pub(crate) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<DebugLogMaxBytesKey>(),
         KeyEntry::of::<DebugLogMaxFilesKey>(),

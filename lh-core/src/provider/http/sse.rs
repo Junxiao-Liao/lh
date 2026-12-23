@@ -7,7 +7,7 @@ pub struct SseEvent {
 }
 
 #[derive(Default)]
-pub struct SseParser {
+pub(super) struct SseParser {
     event: Option<String>,
     data: String,
     has_data: bool,
@@ -16,7 +16,7 @@ pub struct SseParser {
 }
 
 impl SseParser {
-    pub fn push_bytes(&mut self, bytes: &[u8], out: &mut VecDeque<SseEvent>) {
+    pub(super) fn push_bytes(&mut self, bytes: &[u8], out: &mut VecDeque<SseEvent>) {
         if self.utf8_tail.is_empty() {
             self.push_utf8_slice(bytes, out);
             return;
@@ -26,7 +26,7 @@ impl SseParser {
         self.push_utf8_slice(&combined, out);
     }
 
-    pub fn finish_eof(&mut self, out: &mut VecDeque<SseEvent>) {
+    pub(super) fn finish_eof(&mut self, out: &mut VecDeque<SseEvent>) {
         if !self.utf8_tail.is_empty() {
             let tail = std::mem::take(&mut self.utf8_tail);
             self.pending.push_str(&String::from_utf8_lossy(&tail));

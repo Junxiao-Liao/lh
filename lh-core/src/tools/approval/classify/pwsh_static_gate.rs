@@ -1,4 +1,6 @@
-use crate::tools::approval::{command_tokens::CommandTokens, static_gate::native_search_path_arguments};
+use crate::tools::approval::{
+    command_tokens::CommandTokens, static_gate::native_search_path_arguments,
+};
 
 #[derive(Clone, Copy)]
 struct PwshRule {
@@ -10,7 +12,7 @@ struct PwshRule {
     pattern_flags: &'static [&'static str],
 }
 
-pub fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
+pub(crate) fn path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
     let lower = tokens.program.to_ascii_lowercase();
     if matches!(
         lower.as_str(),

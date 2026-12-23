@@ -84,7 +84,7 @@ impl ProtocolKey {
     }
 }
 
-pub fn config_keys() -> Vec<KeyEntry> {
+pub(crate) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<ModelKey>(),
         KeyEntry::of::<ThinkingKey>(),

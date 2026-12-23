@@ -34,8 +34,10 @@ pub(crate) fn render_effort_panel(
     let model_name = picker
         .highlighted_reference()
         .or_else(|| picker.active_model.clone())
-        .map(|reference| short_model_name(&reference).to_owned())
-        .unwrap_or_else(|| t!(SELECTED_MODEL).to_string());
+        .map_or_else(
+            || t!(SELECTED_MODEL).to_string(),
+            |reference| short_model_name(&reference).to_owned(),
+        );
     let title = t!(EFFORT_TITLE, model = model_name).to_string();
     let lines = box_lines(
         Some(&title),

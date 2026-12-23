@@ -19,7 +19,11 @@ async fn acp_parallel_startup_creates_distinct_sessions_without_internal_errors(
     let mut warm = fixture.spawn_acp().await;
     warm.initialize_v2().await;
     let warm_created = warm
-        .call("session/new", json!({ "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
         .await;
     assert!(warm_created.get("error").is_none());
     let _ = warm.child.kill().await;
@@ -38,14 +42,21 @@ async fn acp_parallel_startup_creates_distinct_sessions_without_internal_errors(
         let root = fixture.root.clone();
         async move {
             client
-                .call("session/new", json!({ "cwd": root, "mcpServers": [] }), |_, _| json!({}))
+                .call(
+                    "session/new",
+                    json!({ "cwd": root, "mcpServers": [] }),
+                    |_, _| json!({}),
+                )
                 .await
         }
     }))
     .await;
     let mut ids = std::collections::BTreeSet::new();
     for response in &created {
-        assert!(response.get("error").is_none(), "parallel session/new: {response:?}");
+        assert!(
+            response.get("error").is_none(),
+            "parallel session/new: {response:?}"
+        );
         let id = response["result"]["sessionId"].as_str().unwrap().to_owned();
         assert!(ids.insert(id.clone()));
         assert!(
@@ -81,11 +92,20 @@ async fn acp_without_provider_credentials_omits_default_model_choice() {
     let mut client = AcpClient::from_child(child, stdin, stdout);
     client.initialize_v2().await;
     let created = client
-        .call("session/new", json!({ "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
         .await;
     assert!(created.get("error").is_none());
     let options = config_options_json(&created);
     assert!(find_config_option(&options, "model").is_none());
-    assert!(!options.iter().flat_map(select_values).any(|value| value == "default"));
+    assert!(
+        !options
+            .iter()
+            .flat_map(select_values)
+            .any(|value| value == "default")
+    );
     let _ = client.child.kill().await;
 }

@@ -1,7 +1,7 @@
 use ratatui::{Frame, layout::Rect, style::Style};
 
-use crate::ui::glyphs::BOX_VERTICAL;
 use crate::theme::Theme;
+use crate::ui::glyphs::BOX_VERTICAL;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SplitResult {
@@ -11,7 +11,7 @@ pub struct SplitResult {
 }
 
 pub fn render_split_panes(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     left_width: u16,
     divider_focused: bool,

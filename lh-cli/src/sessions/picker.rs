@@ -76,8 +76,10 @@ pub(super) fn listing_title(listing: &SessionListing) -> String {
         .title
         .as_deref()
         .filter(|text| !text.trim().is_empty())
-        .map(|text| crate::skills::display_text(text).into_owned())
-        .unwrap_or_else(|| rust_i18n::t!(super::strings::UNTITLED).to_string())
+        .map_or_else(
+            || rust_i18n::t!(super::strings::UNTITLED).to_string(),
+            |text| crate::skills::display_text(text).into_owned(),
+        )
 }
 
 pub(super) fn listing_preview(listing: &SessionListing) -> Option<String> {

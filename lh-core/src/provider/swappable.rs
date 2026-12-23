@@ -5,18 +5,18 @@ use tokio_util::sync::CancellationToken;
 
 use super::{ModelRequest, ModelResponse, ModelStreamEvent, Provider, ProviderError};
 
-pub struct SwappableProvider {
+pub(crate) struct SwappableProvider {
     current: RwLock<Arc<dyn Provider>>,
 }
 
 impl SwappableProvider {
-    pub fn new(provider: Arc<dyn Provider>) -> Self {
+    pub(crate) fn new(provider: Arc<dyn Provider>) -> Self {
         Self {
             current: RwLock::new(provider),
         }
     }
 
-    pub fn current(&self) -> Arc<dyn Provider> {
+    pub(crate) fn current(&self) -> Arc<dyn Provider> {
         Arc::clone(
             &self
                 .current
@@ -25,7 +25,7 @@ impl SwappableProvider {
         )
     }
 
-    pub fn replace(&self, provider: Arc<dyn Provider>) {
+    pub(crate) fn replace(&self, provider: Arc<dyn Provider>) {
         *self
             .current
             .write()

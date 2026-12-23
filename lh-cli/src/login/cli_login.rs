@@ -3,9 +3,9 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use lh_core::bootstrap;
 use lh_core::api::extensions::FailClosedTrust;
 use lh_core::api::models::ProviderDeclaration;
+use lh_core::bootstrap;
 
 use rust_i18n::t;
 
@@ -144,7 +144,7 @@ async fn run_api_key_login(
             0
         }
         Err(error) => {
-            eprintln!("{}", t!(CLI_ERROR, error = error.to_string()));
+            eprintln!("{}", t!(CLI_ERROR, error = error.clone()));
             1
         }
     }
@@ -163,7 +163,7 @@ async fn run_subscription_login(
     let attempt = match begin_subscription(runtime.openai_login(), saved.as_ref()).await {
         Ok(attempt) => attempt,
         Err(error) => {
-            eprintln!("{}", t!(CLI_ERROR, error = error.to_string()));
+            eprintln!("{}", t!(CLI_ERROR, error = error.clone()));
             return 1;
         }
     };
@@ -175,7 +175,7 @@ async fn run_subscription_login(
             0
         }
         Err(error) => {
-            eprintln!("{}", t!(CLI_ERROR, error = error.to_string()));
+            eprintln!("{}", t!(CLI_ERROR, error = error.clone()));
             1
         }
     }

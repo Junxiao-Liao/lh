@@ -14,11 +14,7 @@ use crate::{
     },
 };
 
-pub fn format_listed(extensions: &[ListedExtension]) -> String {
-    format_listed_with_status(extensions, &HashMap::new())
-}
-
-pub fn format_listed_with_status(
+pub(crate) fn format_listed_with_status(
     extensions: &[ListedExtension],
     statuses: &HashMap<String, ExtensionListStatus>,
 ) -> String {
@@ -51,13 +47,7 @@ fn format_listed_with_style(
         if !lines.is_empty() {
             lines.push(String::new());
         }
-        push_group(
-            &mut lines,
-            &t!(PROJECT_HEADING),
-            &project,
-            statuses,
-            styled,
-        );
+        push_group(&mut lines, &t!(PROJECT_HEADING), &project, statuses, styled);
     }
     lines.join("\n")
 }

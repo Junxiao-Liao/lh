@@ -21,14 +21,23 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
                 name: "ask".to_owned(),
                 args: json!({ "questions": [{ "question": "Missing elicitation?" }] }),
             },
-            MockTurnReply::Text { text: "First reply.".to_owned(), delay_ms: 250 },
-            MockTurnReply::Text { text: "Held reply.".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "First reply.".to_owned(),
+                delay_ms: 250,
+            },
+            MockTurnReply::Text {
+                text: "Held reply.".to_owned(),
+                delay_ms: 0,
+            },
             MockTurnReply::ToolCall {
                 call_id: "w-drop".to_owned(),
                 name: "write".to_owned(),
                 args: json!({ "path": "dropped.txt", "content": "must not commit\n" }),
             },
-            MockTurnReply::Text { text: "slow-cancel".to_owned(), delay_ms: 3000 },
+            MockTurnReply::Text {
+                text: "slow-cancel".to_owned(),
+                delay_ms: 3000,
+            },
         ],
         "ALLOW",
     );
@@ -41,11 +50,19 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
     assert!(init["result"]["capabilities"]["session"].is_object());
 
     let created = client
-        .call("session/new", json!({ "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .call(
+            "session/new",
+            json!({ "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
         .await;
     let session_id = created["result"]["sessionId"].as_str().unwrap().to_owned();
     let config_options = created["result"]["configOptions"].as_array().unwrap();
-    assert!(config_options.iter().any(|opt| opt["configId"] == "thought_level"));
+    assert!(
+        config_options
+            .iter()
+            .any(|opt| opt["configId"] == "thought_level")
+    );
 
     let thought_cfg = client
         .call(
@@ -54,11 +71,20 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
             |_, _| json!({}),
         )
         .await;
-    assert!(thought_cfg["result"]["configOptions"].as_array().unwrap().iter().any(|opt| opt["configId"] == "thought_level" && opt["currentValue"] == "high"));
+    assert!(
+        thought_cfg["result"]["configOptions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|opt| opt["configId"] == "thought_level" && opt["currentValue"] == "high")
+    );
 
     for slash in ["/config", "/skills", "/reload"] {
         let id = client
-            .send_request("session/prompt", json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": slash }] }))
+            .send_request(
+                "session/prompt",
+                json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": slash }] }),
+            )
             .await;
         client.wait_for_id(id, &mut |_, _| json!({})).await;
         client.wait_v2_turn_end().await;
@@ -71,7 +97,13 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
     client.wait_v2_turn_end().await;
     assert!(export_path.is_file());
 
-    assert!(client.call("auth/logout", json!({}), |_, _| json!({})).await.get("error").is_none());
+    assert!(
+        client
+            .call("auth/logout", json!({}), |_, _| json!({}))
+            .await
+            .get("error")
+            .is_none()
+    );
     let cfg = client
         .call(
             "session/set_config_option",
@@ -79,7 +111,13 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
             |_, _| json!({}),
         )
         .await;
-    assert!(cfg["result"]["configOptions"].as_array().unwrap().iter().any(|opt| opt["configId"] == "model" && opt["currentValue"] == "mock/m2"));
+    assert!(
+        cfg["result"]["configOptions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|opt| opt["configId"] == "model" && opt["currentValue"] == "mock/m2")
+    );
 
     let mut elicitation_sent = false;
     let first_id = client
@@ -113,11 +151,11 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
             let tool_call = &msg["params"]["subject"]["toolCall"];
             assert_eq!(msg["params"]["subject"]["type"].as_str(), Some("tool_call"));
             assert_eq!(tool_call["kind"].as_str(), Some("edit"));
-            assert!(
-                tool_call["locations"].as_array().is_some_and(|locs| {
-                    locs.iter().filter_map(|l| l["path"].as_str()).any(|p| p.ends_with("dropped.txt") && std::path::Path::new(p).is_absolute())
-                })
-            );
+            assert!(tool_call["locations"].as_array().is_some_and(|locs| {
+                locs.iter()
+                    .filter_map(|l| l["path"].as_str())
+                    .any(|p| p.ends_with("dropped.txt") && std::path::Path::new(p).is_absolute())
+            }));
             client.close_stdin();
             let _ = client.child.wait().await;
             break;
@@ -132,15 +170,29 @@ async fn acp_v2_baseline_held_prompts_cancel_elicitation_fail_closed_and_transpo
         .call("session/resume", json!({ "sessionId": session_id, "cwd": fixture.root, "replayFrom": { "type": "start" } }), |_, _| json!({}))
         .await;
     assert!(res.get("error").is_none());
-    assert!(resumed.notifications.iter().any(|u| u["params"]["update"]["sessionUpdate"] == "replay_complete"));
+    assert!(
+        resumed
+            .notifications
+            .iter()
+            .any(|u| u["params"]["update"]["sessionUpdate"] == "replay_complete")
+    );
     let cancel_id = resumed
-        .send_request("session/prompt", json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "Slow work" }] }))
+        .send_request(
+            "session/prompt",
+            json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "Slow work" }] }),
+        )
         .await;
     resumed.wait_for_id(cancel_id, &mut |_, _| json!({})).await;
-    resumed.send_notification("session/cancel", json!({ "sessionId": session_id })).await;
+    resumed
+        .send_notification("session/cancel", json!({ "sessionId": session_id }))
+        .await;
     resumed
         .wait_for_update(
-            |u| u["params"]["update"]["sessionUpdate"] == "state_update" && u["params"]["update"]["state"] == "idle" && u["params"]["update"]["stopReason"] == "cancelled",
+            |u| {
+                u["params"]["update"]["sessionUpdate"] == "state_update"
+                    && u["params"]["update"]["state"] == "idle"
+                    && u["params"]["update"]["stopReason"] == "cancelled"
+            },
             |_, _| json!({}),
         )
         .await;
@@ -201,7 +253,10 @@ async fn acp_v2_delivers_question_batch_in_one_form() {
                     ]
                 }),
             },
-            MockTurnReply::Text { text: "Batch answers received.".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "Batch answers received.".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -222,13 +277,27 @@ async fn acp_v2_delivers_question_batch_in_one_form() {
     let update_forms = Arc::clone(&form_count);
     client
         .wait_for_update(
-            |u| u["params"]["update"]["sessionUpdate"] == "state_update" && u["params"]["update"]["state"] == "idle" && u["params"]["update"]["stopReason"] == "end_turn",
+            |u| {
+                u["params"]["update"]["sessionUpdate"] == "state_update"
+                    && u["params"]["update"]["state"] == "idle"
+                    && u["params"]["update"]["stopReason"] == "end_turn"
+            },
             move |method, params| handle_v2_batch_form(method, params, &update_forms),
         )
         .await;
     assert_eq!(form_count.load(Ordering::Relaxed), 1);
-    assert!(client.notifications.iter().any(|u| u["params"]["update"]["state"] == "requires_action"));
-    assert!(client.notifications.iter().any(|u| u["params"]["update"]["state"] == "running"));
+    assert!(
+        client
+            .notifications
+            .iter()
+            .any(|u| u["params"]["update"]["state"] == "requires_action")
+    );
+    assert!(
+        client
+            .notifications
+            .iter()
+            .any(|u| u["params"]["update"]["state"] == "running")
+    );
     let answer_output = lh_e2e::mock_llm::tool_output(&server, "ask-v2-batch");
     assert!(answer_output.contains("Q: Name the release?\nA: v1 rollout"));
     assert!(answer_output.contains("Q: Which validations?\nA:\n- lint\n- manual audit"));

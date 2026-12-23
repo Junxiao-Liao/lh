@@ -165,10 +165,10 @@ pub(super) fn build_selection_items(
         items.push(t!(SKIP_AUTO_ROW).to_string());
     }
     if has_inherit_row {
-        let parent_name = slot
-            .parent()
-            .map(|parent| parent.label().to_ascii_lowercase())
-            .unwrap_or_else(|| t!(SLOT_PRIMARY).to_ascii_lowercase());
+        let parent_name = slot.parent().map_or_else(
+            || t!(SLOT_PRIMARY).to_ascii_lowercase(),
+            |parent| parent.label().to_ascii_lowercase(),
+        );
         let unset = t!(UNSET).to_string();
         let summary = inherited_summary.unwrap_or(&unset);
         items.push(t!(INHERIT_ITEM, parent = parent_name, summary = summary).to_string());

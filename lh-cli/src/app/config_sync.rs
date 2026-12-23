@@ -15,7 +15,7 @@ fn is_bundled_variant() -> bool {
     false
 }
 
-pub async fn write_config_key(
+pub(super) async fn write_config_key(
     writer: &mut lh_core::api::config::ConfigurationWriter,
     workspace_root: &Path,
     key: &str,
@@ -33,7 +33,7 @@ pub async fn write_config_key(
         .map_err(|error| error.to_string())
 }
 
-pub fn refresh_theme_from_config(
+pub(super) fn refresh_theme_from_config(
     state: &mut AppState,
     workspace_root: &Path,
     configuration: &lh_core::api::config::Configuration,
@@ -46,7 +46,7 @@ pub fn refresh_theme_from_config(
     }
 }
 
-pub fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
+pub(super) fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
     handles.sync_shared_configuration();
     let configuration = handles.writer().configuration().clone();
     let now = now_ms();
@@ -57,16 +57,18 @@ pub fn refresh_config_state(state: &mut AppState, handles: &mut Handles) {
         .resolved_for_variant(is_bundled_variant())
         .as_str()
         .to_owned();
-    state.reviewer_model =
-        lh_core::api::tools::ReviewerModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
-    let primary_model = lh_core::api::models::ModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
+    state.reviewer_model = lh_core::api::tools::ReviewerModelKey::resolve(&configuration)
+        .map(|r| r.as_str().to_owned());
+    let primary_model =
+        lh_core::api::models::ModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
     state.reviewer_model_configured = state.reviewer_model.is_some() || primary_model.is_some();
     state.edit_mode = lh_core::api::tools::EditModeKey::resolve(&configuration)
         .as_str()
         .to_owned();
     state.edit_apply_model =
         lh_core::api::tools::ApplyModelKey::resolve(&configuration).map(|r| r.as_str().to_owned());
-    state.subagent_general_enabled = lh_core::api::agents::SubagentsGeneralEnabledKey::resolve(&configuration);
+    state.subagent_general_enabled =
+        lh_core::api::agents::SubagentsGeneralEnabledKey::resolve(&configuration);
     state.extensions = handles.loaded_extensions.clone();
     let workspace_root = handles.workspace_root().to_path_buf();
     refresh_theme_from_config(state, &workspace_root, &configuration);

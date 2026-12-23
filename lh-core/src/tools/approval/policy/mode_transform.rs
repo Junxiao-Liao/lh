@@ -11,7 +11,11 @@ pub(in crate::tools::approval) enum Coverage {
     IgnoreGrants,
 }
 
-pub(in crate::tools::approval) fn coverage(mode: ApprovalMode, action: &Action, harness_state_write: bool) -> Coverage {
+pub(in crate::tools::approval) fn coverage(
+    mode: ApprovalMode,
+    action: &Action,
+    harness_state_write: bool,
+) -> Coverage {
     match mode {
         ApprovalMode::Manual => Coverage::IgnoreGrants,
         ApprovalMode::Yolo => {

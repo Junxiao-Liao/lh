@@ -275,9 +275,7 @@ pub struct LoadExtensionsRequest<'a> {
     pub now: TimestampMs,
 }
 
-pub async fn load_extensions(
-    request: LoadExtensionsRequest<'_>,
-) -> extensions::LoadedExtensions {
+pub async fn load_extensions(request: LoadExtensionsRequest<'_>) -> extensions::LoadedExtensions {
     extensions::load(extensions::LoadRequest {
         workspace_root: request.workspace_root,
         home: request.home,

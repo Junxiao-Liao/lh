@@ -4,7 +4,7 @@ use serde_json::{Map, Number, Value as Json};
 
 use super::error::LuaError;
 
-pub fn to_lua(lua: &Lua, value: &Json) -> Result<Value, LuaError> {
+pub(crate) fn to_lua(lua: &Lua, value: &Json) -> Result<Value, LuaError> {
     Ok(match value {
         Json::Null => Value::Nil,
         Json::Bool(flag) => Value::Boolean(*flag),
@@ -43,7 +43,7 @@ pub fn to_lua(lua: &Lua, value: &Json) -> Result<Value, LuaError> {
     })
 }
 
-pub fn from_lua(value: Value) -> Result<Json, LuaError> {
+pub(crate) fn from_lua(value: Value) -> Result<Json, LuaError> {
     Ok(match value {
         Value::Nil => Json::Null,
         Value::Boolean(flag) => Json::Bool(flag),

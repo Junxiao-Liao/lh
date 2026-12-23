@@ -4,14 +4,16 @@ use crate::tools::approval::{
     static_gate_rules::{native_search_rule, rule_for},
 };
 
-pub fn path_arguments_for(shell: ShellKind, tokens: &CommandTokens) -> Option<Vec<&str>> {
+pub(crate) fn path_arguments_for(shell: ShellKind, tokens: &CommandTokens) -> Option<Vec<&str>> {
     match shell {
         ShellKind::Bash => bash_path_arguments(tokens, false),
         ShellKind::PowerShell => crate::tools::approval::pwsh_static_gate::path_arguments(tokens),
     }
 }
 
-pub(in crate::tools::approval) fn native_search_path_arguments(tokens: &CommandTokens) -> Option<Vec<&str>> {
+pub(in crate::tools::approval) fn native_search_path_arguments(
+    tokens: &CommandTokens,
+) -> Option<Vec<&str>> {
     bash_path_arguments(tokens, true)
 }
 

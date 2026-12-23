@@ -37,7 +37,7 @@ impl PlanRows {
 }
 
 pub(super) fn draw_plan_list(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     editor: &PlanEditor,
     theme: &Theme,
@@ -62,14 +62,10 @@ pub(super) fn draw_plan_list(
         })
         .min(max_offset);
     let end_line = (offset + viewport).min(total_lines);
-    let start_entry = row_data
-        .entry_at_line(offset)
-        .map(|entry| entry + 1)
-        .unwrap_or(0);
+    let start_entry = row_data.entry_at_line(offset).map_or(0, |entry| entry + 1);
     let end_entry = row_data
         .entry_at_line(end_line.saturating_sub(1))
-        .map(|entry| entry + 1)
-        .unwrap_or(0);
+        .map_or(0, |entry| entry + 1);
     let badge = if editor.entries.is_empty() {
         String::new()
     } else {

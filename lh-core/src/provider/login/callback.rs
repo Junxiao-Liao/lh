@@ -9,20 +9,20 @@ use std::{
 use url::form_urlencoded;
 
 #[derive(Clone, Debug, Default)]
-pub struct Callback {
+pub(super) struct Callback {
     pub code: String,
     pub state: String,
     pub client_id: Option<String>,
     pub error: Option<String>,
 }
 
-pub struct CallbackServer {
+pub(super) struct CallbackServer {
     listener: TcpListener,
     port: u16,
 }
 
 impl CallbackServer {
-    pub fn bind() -> Result<Self, String> {
+    pub(super) fn bind() -> Result<Self, String> {
         let listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
         let port = listener
             .local_addr()
@@ -31,11 +31,11 @@ impl CallbackServer {
         Ok(Self { listener, port })
     }
 
-    pub fn port(&self) -> u16 {
+    pub(super) fn port(&self) -> u16 {
         self.port
     }
 
-    pub fn wait(self, timeout: Duration) -> Result<Callback, String> {
+    pub(super) fn wait(self, timeout: Duration) -> Result<Callback, String> {
         self.listener
             .set_nonblocking(true)
             .map_err(|error| error.to_string())?;
@@ -67,7 +67,7 @@ impl CallbackServer {
             .split_whitespace()
             .nth(1)
             .ok_or_else(|| t!(crate::provider::strings::LOGIN_CALLBACK_MALFORMED).to_string())?;
-        let query = path.split_once('?').map(|(_, query)| query).unwrap_or("");
+        let query = path.split_once('?').map_or("", |(_, query)| query);
         let params: std::collections::HashMap<String, String> =
             form_urlencoded::parse(query.as_bytes())
                 .into_owned()

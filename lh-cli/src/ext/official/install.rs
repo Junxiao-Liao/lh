@@ -54,7 +54,12 @@ pub fn install_official(
         let label = t!(PROGRESS_INSTALLING_OFFICIAL_ONE, name = selected[0].name).to_string();
         status.start_spinner(1, 1, &label);
     } else {
-        status.start_items(1, 1, t!(PROGRESS_INSTALLING_OFFICIAL).as_ref(), total as u64);
+        status.start_items(
+            1,
+            1,
+            t!(PROGRESS_INSTALLING_OFFICIAL).as_ref(),
+            total as u64,
+        );
     }
     let mut lines = Vec::new();
     for (index, extension) in selected.iter().enumerate() {
@@ -158,11 +163,8 @@ pub(super) fn replace_extension_directory(
         )
         .map_err(|error| error.to_string())?;
         if let Some(entry) = extension.entry {
-            lh_core::api::project_state::write_atomic(
-                &staging.join("main.lua"),
-                entry.as_bytes(),
-            )
-            .map_err(|error| error.to_string())?;
+            lh_core::api::project_state::write_atomic(&staging.join("main.lua"), entry.as_bytes())
+                .map_err(|error| error.to_string())?;
         }
         Ok(())
     })();

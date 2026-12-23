@@ -148,18 +148,23 @@ pub(super) fn build_step_body(
 }
 
 pub(super) fn draw_step_scrollbar(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     spec: StepScrollbarSpec,
     theme: &Theme,
     hit_map: &mut HitMap,
 ) -> Option<ScrollbarMetrics> {
     if spec.model_page {
         if let Some(scroll) = spec.model_scroll {
-            let visible_rows = scroll
-                .list_height
-                .min(scroll.model_list_height.saturating_sub(scroll.list_start_line));
+            let visible_rows = scroll.list_height.min(
+                scroll
+                    .model_list_height
+                    .saturating_sub(scroll.list_start_line),
+            );
             if scroll.total_items > visible_rows && visible_rows > 0 {
-                let row_y = spec.content_area.y.saturating_add(scroll.list_start_line as u16);
+                let row_y = spec
+                    .content_area
+                    .y
+                    .saturating_add(scroll.list_start_line as u16);
                 hit_map.push_scroll_zone(
                     Rect::new(
                         spec.content_area.x,

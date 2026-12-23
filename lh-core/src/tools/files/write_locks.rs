@@ -7,16 +7,16 @@ use std::{
 use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 #[derive(Clone, Default)]
-pub struct PathWriteLocks {
+pub(crate) struct PathWriteLocks {
     locks: Arc<Mutex<HashMap<PathBuf, Arc<AsyncMutex<()>>>>>,
 }
 
 impl PathWriteLocks {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    pub async fn lock(&self, path: &Path) -> OwnedMutexGuard<()> {
+    pub(crate) async fn lock(&self, path: &Path) -> OwnedMutexGuard<()> {
         let lock = {
             let mut locks = match self.locks.lock() {
                 Ok(locks) => locks,

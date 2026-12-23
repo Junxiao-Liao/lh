@@ -1,13 +1,13 @@
 use crate::tools::approval::shell_kind::ShellKind;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CommandTokens {
+pub(crate) struct CommandTokens {
     pub program: String,
     pub arguments: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TokenError {
+pub(crate) enum TokenError {
     Empty,
     UnsupportedSyntax,
     UnterminatedQuote,
@@ -15,7 +15,7 @@ pub enum TokenError {
     SeparatorInToken,
 }
 
-pub fn parse_for(shell: ShellKind, command: &str) -> Result<CommandTokens, TokenError> {
+pub(crate) fn parse_for(shell: ShellKind, command: &str) -> Result<CommandTokens, TokenError> {
     match shell {
         ShellKind::Bash => parse_bash(command),
         ShellKind::PowerShell => crate::tools::approval::pwsh_tokens::parse(command),

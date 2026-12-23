@@ -4,7 +4,9 @@ use std::sync::{
 };
 
 use agent_client_protocol::{v1, v2};
-use lh_core::api::tools::{Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope, StoredGrantScope};
+use lh_core::api::tools::{
+    Answer, AnswerError, Answerer, ApprovalPrompt, ExecutionLocation, GrantScope, StoredGrantScope,
+};
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
@@ -12,10 +14,11 @@ use super::capabilities::{
     OPTION_ALLOW_ONCE, OPTION_ALLOW_PROJECT, OPTION_ALLOW_SESSION, OPTION_REJECT_ONCE,
 };
 
-pub type AnswerReplySender = Arc<Mutex<Option<oneshot::Sender<Result<Answer, AnswerError>>>>>;
+pub(super) type AnswerReplySender =
+    Arc<Mutex<Option<oneshot::Sender<Result<Answer, AnswerError>>>>>;
 
 #[derive(Clone, Debug)]
-pub struct OwnedPermissionRequest {
+pub(super) struct OwnedPermissionRequest {
     pub title: String,
     pub description: String,
     pub scopes: Vec<GrantScope>,
@@ -26,7 +29,7 @@ pub struct OwnedPermissionRequest {
     pub responder: AnswerReplySender,
 }
 
-pub fn answer_from_option_id(offered: &[GrantScope], option_id: &str) -> Answer {
+pub(super) fn answer_from_option_id(offered: &[GrantScope], option_id: &str) -> Answer {
     match option_id {
         OPTION_ALLOW_ONCE if offered.contains(&GrantScope::Once) => Answer::Once,
         OPTION_ALLOW_SESSION if offered.contains(&GrantScope::Session) => {
@@ -39,7 +42,7 @@ pub fn answer_from_option_id(offered: &[GrantScope], option_id: &str) -> Answer 
     }
 }
 
-pub fn v1_permission_options(scopes: &[GrantScope]) -> Vec<v1::schema::PermissionOption> {
+pub(super) fn v1_permission_options(scopes: &[GrantScope]) -> Vec<v1::schema::PermissionOption> {
     let mut options = Vec::with_capacity(scopes.len() + 1);
     for &scope in scopes {
         let (id, name, kind) = scope_descriptor(scope);
@@ -60,7 +63,7 @@ pub fn v1_permission_options(scopes: &[GrantScope]) -> Vec<v1::schema::Permissio
     options
 }
 
-pub fn v2_permission_options(scopes: &[GrantScope]) -> Vec<v2::schema::PermissionOption> {
+pub(super) fn v2_permission_options(scopes: &[GrantScope]) -> Vec<v2::schema::PermissionOption> {
     let mut options = Vec::with_capacity(scopes.len() + 1);
     for &scope in scopes {
         let (id, name, kind) = scope_descriptor(scope);
@@ -107,13 +110,16 @@ fn scope_descriptor(scope: GrantScope) -> (&'static str, String, OptionKind) {
     }
 }
 
-pub struct AcpAnswerer {
+pub(super) struct AcpAnswerer {
     tx: mpsc::UnboundedSender<OwnedPermissionRequest>,
     closed: Arc<AtomicBool>,
 }
 
 impl AcpAnswerer {
-    pub fn new(tx: mpsc::UnboundedSender<OwnedPermissionRequest>, closed: Arc<AtomicBool>) -> Self {
+    pub(super) fn new(
+        tx: mpsc::UnboundedSender<OwnedPermissionRequest>,
+        closed: Arc<AtomicBool>,
+    ) -> Self {
         Self { tx, closed }
     }
 }

@@ -11,7 +11,7 @@ use crate::{
     store::{DatabaseError, SessionDatabase, SessionId},
 };
 
-pub async fn list_sessions<F, Fut>(
+pub(crate) async fn list_sessions<F, Fut>(
     sessions_directory: &Path,
     open_database: F,
 ) -> Vec<SessionListing>

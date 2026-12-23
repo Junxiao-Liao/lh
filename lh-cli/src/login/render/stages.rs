@@ -20,7 +20,7 @@ use crate::{
 };
 
 pub(super) fn draw_credential(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &LoginFlow,
     provider_id: &str,
@@ -49,7 +49,7 @@ pub(super) fn draw_credential(
 }
 
 pub(super) fn draw_subscription(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &LoginFlow,
     url: &str,
@@ -106,7 +106,7 @@ pub(super) fn draw_subscription(
 }
 
 pub(super) fn draw_custom_provider(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &LoginFlow,
     form: &CustomProviderForm,
@@ -132,7 +132,7 @@ pub(super) fn draw_custom_provider(
 }
 
 pub(super) fn draw_notice_box(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     message: &str,
     is_error: bool,
@@ -177,7 +177,7 @@ pub(super) fn draw_notice_box(
     );
 }
 
-fn draw_flow_message(frame: &mut Frame, area: Rect, flow: &LoginFlow, top: u16, theme: &Theme) {
+fn draw_flow_message(frame: &mut Frame<'_>, area: Rect, flow: &LoginFlow, top: u16, theme: &Theme) {
     let Some(message) = &flow.message else {
         return;
     };
@@ -199,7 +199,7 @@ fn draw_flow_message(frame: &mut Frame, area: Rect, flow: &LoginFlow, top: u16, 
 }
 
 pub(super) fn render_text_lines(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     text: &str,
     color: ratatui::style::Color,

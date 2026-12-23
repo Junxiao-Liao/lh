@@ -30,7 +30,7 @@ use crate::{
 
 static TOOL_SPOOL_SEQ: AtomicU64 = AtomicU64::new(1);
 
-pub struct ExtensionTool {
+pub(crate) struct ExtensionTool {
     extension_name: String,
     runtime: Arc<ExtensionRuntime>,
     registration: ToolRegistration,
@@ -47,7 +47,7 @@ pub struct ExtensionTool {
     events: Option<Arc<dyn EventSink>>,
 }
 
-pub struct ExtensionToolSpec {
+pub(crate) struct ExtensionToolSpec {
     pub extension_name: String,
     pub runtime: Arc<ExtensionRuntime>,
     pub registration: ToolRegistration,
@@ -62,7 +62,7 @@ pub struct ExtensionToolSpec {
 }
 
 impl ExtensionTool {
-    pub fn new(spec: ExtensionToolSpec) -> Self {
+    pub(crate) fn new(spec: ExtensionToolSpec) -> Self {
         Self {
             extension_name: spec.extension_name,
             runtime: spec.runtime,
@@ -81,17 +81,20 @@ impl ExtensionTool {
         }
     }
 
-    pub fn with_role_priority(mut self, role_priority: i32) -> Self {
+    pub(crate) fn with_role_priority(mut self, role_priority: i32) -> Self {
         self.role_priority = role_priority;
         self
     }
 
-    pub fn with_events(mut self, events: Arc<dyn EventSink>) -> Self {
+    pub(crate) fn with_events(mut self, events: Arc<dyn EventSink>) -> Self {
         self.events = Some(events);
         self
     }
 
-    pub fn with_mcp_manager(mut self, mcp_manager: Option<Arc<crate::mcp::McpClientManager>>) -> Self {
+    pub(crate) fn with_mcp_manager(
+        mut self,
+        mcp_manager: Option<Arc<crate::mcp::McpClientManager>>,
+    ) -> Self {
         self.mcp_manager = mcp_manager;
         self
     }

@@ -1,4 +1,4 @@
 mod skill_tool;
 mod strings;
 
-pub use skill_tool::SkillTool;
+pub(crate) use skill_tool::SkillTool;

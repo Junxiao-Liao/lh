@@ -1,17 +1,17 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Newline {
+pub(crate) enum Newline {
     Lf,
     Crlf,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileText {
+pub(crate) struct FileText {
     pub bom: bool,
     pub newline: Newline,
     pub text: String,
 }
 
-pub fn normalize(bytes: &[u8]) -> Option<FileText> {
+pub(crate) fn normalize(bytes: &[u8]) -> Option<FileText> {
     let (bom, body) = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
         (true, &bytes[3..])
     } else {
@@ -31,7 +31,7 @@ pub fn normalize(bytes: &[u8]) -> Option<FileText> {
     })
 }
 
-pub fn encode(file: &FileText, text: &str) -> Vec<u8> {
+pub(crate) fn encode(file: &FileText, text: &str) -> Vec<u8> {
     let mut body = match file.newline {
         Newline::Lf => text.to_owned(),
         Newline::Crlf => text.replace('\n', "\r\n"),
@@ -42,7 +42,7 @@ pub fn encode(file: &FileText, text: &str) -> Vec<u8> {
     body.into_bytes()
 }
 
-pub fn lines(text: &str) -> Vec<&str> {
+pub(crate) fn lines(text: &str) -> Vec<&str> {
     if text.is_empty() {
         return Vec::new();
     }

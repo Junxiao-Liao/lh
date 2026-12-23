@@ -26,12 +26,12 @@ pub enum CompactionOutcome {
     Failed { reason: String },
 }
 
-pub enum Trigger {
+pub(crate) enum Trigger {
     Auto,
     Manual(Option<String>),
 }
 
-pub async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option<u64>) {
+pub(crate) async fn model_window(engine: &SessionEngine) -> (Option<u64>, Option<u64>) {
     let model = engine
         .model
         .read()
@@ -71,7 +71,7 @@ async fn resolve_context_tokens(
     Ok(estimate_request_tokens(&request))
 }
 
-pub async fn run_pass(
+pub(crate) async fn run_pass(
     engine: &SessionEngine,
     leaf: EntryOrdinal,
     start: EntryOrdinal,

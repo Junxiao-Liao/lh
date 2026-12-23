@@ -1,7 +1,7 @@
-pub const DEFAULT_MEMORY_MB: u32 = 8192;
-pub const MIN_DEFAULT_MEMORY_MB: u32 = 2048;
+pub(super) const DEFAULT_MEMORY_MB: u32 = 8192;
+pub(super) const MIN_DEFAULT_MEMORY_MB: u32 = 2048;
 
-pub fn clamped_default_memory_mb(host_total_mb: Option<u64>) -> u32 {
+pub(super) fn clamped_default_memory_mb(host_total_mb: Option<u64>) -> u32 {
     match host_total_mb {
         Some(total_mb) => {
             let half = total_mb / 2;
@@ -14,7 +14,7 @@ pub fn clamped_default_memory_mb(host_total_mb: Option<u64>) -> u32 {
     }
 }
 
-pub fn parse_meminfo_total_mb(contents: &str) -> Option<u64> {
+pub(super) fn parse_meminfo_total_mb(contents: &str) -> Option<u64> {
     for line in contents.lines() {
         let Some(rest) = line.strip_prefix("MemTotal:") else {
             continue;

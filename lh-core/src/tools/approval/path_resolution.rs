@@ -9,9 +9,9 @@ use crate::project_state::{
 };
 
 #[derive(Debug)]
-pub struct PathError;
+pub(crate) struct PathError;
 
-pub fn resolve(working_directory: &Path, raw: &str) -> Result<PathBuf, PathError> {
+pub(crate) fn resolve(working_directory: &Path, raw: &str) -> Result<PathBuf, PathError> {
     let raw_path = Path::new(raw);
     if !raw_path.is_absolute()
         && raw_path
@@ -35,6 +35,6 @@ pub fn resolve(working_directory: &Path, raw: &str) -> Result<PathBuf, PathError
     }
 }
 
-pub fn canonicalize_or_keep(path: &Path) -> PathBuf {
+pub(super) fn canonicalize_or_keep(path: &Path) -> PathBuf {
     canonicalize_deepest_existing_ancestor(path)
 }

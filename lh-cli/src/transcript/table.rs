@@ -145,7 +145,7 @@ pub(super) fn render_table(rows: &[&str], width: usize, theme: &Theme) -> Vec<Re
             };
             let rendered_cells = (0..col_count)
                 .map(|col| {
-                    let cell = cells.get(col).map(String::as_str).unwrap_or("");
+                    let cell = cells.get(col).map_or("", String::as_str);
                     render_inline_line(cell, cell, "", cell_style, 0, None, theme)
                         .line
                         .spans

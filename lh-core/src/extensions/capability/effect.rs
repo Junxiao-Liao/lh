@@ -32,7 +32,7 @@ use crate::{
 
 use super::fetch::execute_fetch;
 
-pub struct EffectContext<'a> {
+pub(crate) struct EffectContext<'a> {
     pub approver: Approver<'a>,
     pub call_entry: EntryOrdinal,
     pub workspace_root: PathBuf,
@@ -49,7 +49,7 @@ pub struct EffectContext<'a> {
     pub events: Option<Arc<dyn EventSink>>,
 }
 
-pub struct EffectDispatcher<'a> {
+pub(crate) struct EffectDispatcher<'a> {
     extension_name: String,
     declared: Vec<Primitive>,
     config_keys: Vec<ConfigKeyDecl>,
@@ -61,7 +61,7 @@ pub struct EffectDispatcher<'a> {
 }
 
 impl<'a> EffectDispatcher<'a> {
-    pub fn new(declared: Vec<Primitive>, context: Option<EffectContext<'a>>) -> Self {
+    pub(crate) fn new(declared: Vec<Primitive>, context: Option<EffectContext<'a>>) -> Self {
         Self {
             extension_name: String::new(),
             declared,
@@ -74,7 +74,7 @@ impl<'a> EffectDispatcher<'a> {
         }
     }
 
-    pub fn new_for_hook(
+    pub(crate) fn new_for_hook(
         extension_name: String,
         declared: Vec<Primitive>,
         config_keys: Vec<ConfigKeyDecl>,
@@ -96,11 +96,11 @@ impl<'a> EffectDispatcher<'a> {
         }
     }
 
-    pub fn side_effect_ran(&self) -> bool {
+    pub(crate) fn side_effect_ran(&self) -> bool {
         self.side_effect_ran
     }
 
-    pub fn with_metadata(
+    pub(crate) fn with_metadata(
         mut self,
         extension_name: String,
         config_keys: Vec<ConfigKeyDecl>,
@@ -227,8 +227,9 @@ impl EffectDispatcher<'_> {
                     .resolved_text(&key)
                     .and_then(|text| text.trim().parse::<usize>().ok())
             })
-            .map(|limit| limit.clamp(1, crate::mcp::MAX_SUB_CALLS_LIMIT))
-            .unwrap_or(crate::mcp::DEFAULT_MAX_SUB_CALLS);
+            .map_or(crate::mcp::DEFAULT_MAX_SUB_CALLS, |limit| {
+                limit.clamp(1, crate::mcp::MAX_SUB_CALLS_LIMIT)
+            });
         let trust = crate::mcp::default_trust_decider();
         let mcp_ctx = crate::mcp::McpCallContext {
             approver: context.approver,
@@ -304,20 +305,21 @@ impl EffectDispatcher<'_> {
                     .get("timeout_secs")
                     .or_else(|| spec.get("timeout_seconds"))
                     .and_then(Json::as_u64)
-                    .map(|secs| secs.clamp(1, 120))
-                    .unwrap_or(DEFAULT_TIMEOUT_SECONDS);
+                    .map_or(DEFAULT_TIMEOUT_SECONDS, |secs| secs.clamp(1, 120));
                 let working_directory = spec
                     .get("cwd")
                     .and_then(Json::as_str)
                     .map(PathBuf::from)
-                    .map(|path| {
-                        if path.is_absolute() {
-                            path
-                        } else {
-                            context.workspace_root.join(path)
-                        }
-                    })
-                    .unwrap_or_else(|| context.workspace_root.clone());
+                    .map_or_else(
+                        || context.workspace_root.clone(),
+                        |path| {
+                            if path.is_absolute() {
+                                path
+                            } else {
+                                context.workspace_root.join(path)
+                            }
+                        },
+                    );
                 let action = Action::Command(CommandAction {
                     command: display_argv(&program, &args),
                     working_directory: working_directory.clone(),
@@ -458,9 +460,10 @@ fn display_argv(program: &str, args: &[String]) -> String {
 
 fn quote_display_token(token: &str) -> String {
     if !token.is_empty()
-        && token
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'=' | b'@'))
+        && token.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'-' | b'_' | b'.' | b'/' | b':' | b'=' | b'@')
+        })
     {
         return token.to_owned();
     }

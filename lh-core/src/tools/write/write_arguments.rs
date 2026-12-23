@@ -5,13 +5,13 @@ use super::strings::{
     WRITE_ARGUMENTS_OBJECT, WRITE_CONTENT_STRING, WRITE_PATH_STRING, WRITE_UNKNOWN_KEY,
 };
 
-pub struct WriteArguments {
+pub(super) struct WriteArguments {
     pub path: String,
     pub content: String,
 }
 
 #[derive(Debug)]
-pub enum ArgumentError {
+pub(super) enum ArgumentError {
     NotAnObject,
     PathString,
     ContentString,
@@ -19,7 +19,7 @@ pub enum ArgumentError {
 }
 
 impl ArgumentError {
-    pub fn message(&self) -> String {
+    pub(super) fn message(&self) -> String {
         match self {
             Self::NotAnObject => t!(WRITE_ARGUMENTS_OBJECT),
             Self::PathString => t!(WRITE_PATH_STRING),
@@ -30,7 +30,7 @@ impl ArgumentError {
     }
 }
 
-pub fn parse_arguments(arguments: &str) -> Result<WriteArguments, ArgumentError> {
+pub(super) fn parse_arguments(arguments: &str) -> Result<WriteArguments, ArgumentError> {
     let Value::Object(object) = serde_json::from_str(arguments).unwrap_or(Value::Null) else {
         return Err(ArgumentError::NotAnObject);
     };

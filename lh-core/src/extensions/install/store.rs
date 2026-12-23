@@ -56,10 +56,12 @@ impl InstallStore {
             .writable()
             .await
             .map_err(InstallError::Database)?;
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<InstallError>(
-            self.database.path(),
-            t!(INSTALL_OPERATION_RECORD),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<InstallError>(
+                self.database.path(),
+                t!(INSTALL_OPERATION_RECORD),
+            ))?;
         ExtensionInstallRow::filter_by_extension_name(record.extension_name.clone())
             .delete()
             .exec(&mut tx)
@@ -112,10 +114,12 @@ impl InstallStore {
         else {
             return Ok(false);
         };
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<InstallError>(
-            self.database.path(),
-            t!(INSTALL_OPERATION_REMOVE),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<InstallError>(
+                self.database.path(),
+                t!(INSTALL_OPERATION_REMOVE),
+            ))?;
         let existing = ExtensionInstallRow::filter_by_extension_name(extension_name.to_owned())
             .exec(&mut tx)
             .await

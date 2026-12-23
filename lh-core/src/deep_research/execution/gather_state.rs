@@ -70,7 +70,10 @@ impl SharedGatherState {
         self.fetches_this_round.store(0, Ordering::Relaxed);
     }
 
-    pub(in crate::deep_research) fn active_search_tools(&self, configured: &[String]) -> Vec<String> {
+    pub(in crate::deep_research) fn active_search_tools(
+        &self,
+        configured: &[String],
+    ) -> Vec<String> {
         let disabled = self
             .unavailable_search
             .lock()
@@ -82,7 +85,10 @@ impl SharedGatherState {
             .collect()
     }
 
-    pub(in crate::deep_research) fn active_fetch_tools(&self, configured: &[String]) -> Vec<String> {
+    pub(in crate::deep_research) fn active_fetch_tools(
+        &self,
+        configured: &[String],
+    ) -> Vec<String> {
         let disabled = self
             .unavailable_fetch
             .lock()
@@ -184,7 +190,11 @@ impl SharedGatherState {
         }
     }
 
-    pub(in crate::deep_research) fn next_call_id(&self, run_id: &DeepResearchRunId, prefix: &str) -> String {
+    pub(in crate::deep_research) fn next_call_id(
+        &self,
+        run_id: &DeepResearchRunId,
+        prefix: &str,
+    ) -> String {
         let seq = self.call_counter.fetch_add(1, Ordering::Relaxed);
         format!("{}-{prefix}-{seq}", run_id.as_str())
     }

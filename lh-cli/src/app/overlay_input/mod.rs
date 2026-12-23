@@ -9,11 +9,11 @@ mod prompt;
 mod workflow_flows;
 
 pub(crate) use onboarding::maybe_load_onboarding_step_models;
-pub use pointer::{
+pub(crate) use pointer::{
     clamp_overlay_primary_scroll, handle_overlay_mouse, set_overlay_list_scroll,
     set_overlay_primary_scroll,
 };
-pub use pointer_click::handle_overlay_click;
+pub(crate) use pointer_click::handle_overlay_click;
 pub(crate) use prompt::prune_closed_interactions;
 
 use crate::{
@@ -29,7 +29,7 @@ use crate::{
     terminal::Key,
 };
 
-pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
+pub(super) fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     let cleaned = text.replace("\r\n", "\n").replace('\r', "\n");
     let single_line = cleaned.replace('\n', " ");
     match state.active_overlay_mut() {
@@ -70,7 +70,7 @@ pub fn handle_overlay_paste(state: &mut AppState, text: &str) -> Vec<Effect> {
     Vec::new()
 }
 
-pub fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
+pub(super) fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
     match overlay {
         Overlay::Question { view, .. } => view.active_editor_mut(),
         Overlay::Config(surface) => surface.active_editor_mut(),
@@ -105,7 +105,7 @@ pub fn active_overlay_editor_mut(overlay: &mut Overlay) -> Option<&mut Editor> {
     }
 }
 
-pub fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
+pub(super) fn handle_overlay(state: &mut AppState, key: Key) -> Vec<Effect> {
     let action = state.keymap.resolve(key);
     let is_interrupt = matches!(action, Some(Action::Interrupt));
 

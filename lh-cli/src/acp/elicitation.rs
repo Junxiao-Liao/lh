@@ -6,23 +6,23 @@ use std::sync::{
 use lh_core::api::tools::{QuestionAnswer, QuestionAsker, QuestionError, QuestionPrompt};
 use tokio::sync::{mpsc, oneshot};
 
-pub type QuestionReplySender =
+pub(super) type QuestionReplySender =
     Arc<Mutex<Option<oneshot::Sender<Result<QuestionAnswer, QuestionError>>>>>;
 
 #[derive(Clone, Debug)]
-pub struct OwnedQuestionRequest {
+pub(super) struct OwnedQuestionRequest {
     pub prompt: QuestionPrompt,
     pub responder: QuestionReplySender,
 }
 
-pub struct AcpAsker {
+pub(super) struct AcpAsker {
     supported: bool,
     tx: mpsc::UnboundedSender<OwnedQuestionRequest>,
     closed: Arc<AtomicBool>,
 }
 
 impl AcpAsker {
-    pub fn new(
+    pub(super) fn new(
         supported: bool,
         tx: mpsc::UnboundedSender<OwnedQuestionRequest>,
         closed: Arc<AtomicBool>,

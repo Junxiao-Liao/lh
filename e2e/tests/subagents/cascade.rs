@@ -117,7 +117,9 @@ async fn run_cascade_cancel_fixture(kind: &str, tool_args: Value) {
             }),
         )
         .await;
-    server.wait_for_requests_async(2, Duration::from_secs(5)).await;
+    server
+        .wait_for_requests_async(2, Duration::from_secs(5))
+        .await;
     let started = tokio::time::Instant::now();
     client
         .notify("session/cancel", json!({ "sessionId": session_id }))

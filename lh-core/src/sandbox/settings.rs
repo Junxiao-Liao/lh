@@ -12,7 +12,7 @@ use super::keys::{
 use super::mount_plan::{GuestIdentity, MountPlan, plan};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SandboxSettings {
+pub(super) struct SandboxSettings {
     pub image: String,
     pub egress: Vec<String>,
     pub cpus: u8,
@@ -24,7 +24,7 @@ pub struct SandboxSettings {
 }
 
 impl SandboxSettings {
-    pub fn resolve(configuration: &Configuration) -> Self {
+    pub(super) fn resolve(configuration: &Configuration) -> Self {
         Self {
             image: configuration
                 .resolved_text(SandboxImageKey::NAME)
@@ -71,7 +71,7 @@ pub struct GuestConfig {
     pub open_network: bool,
 }
 
-pub fn guest_config(
+pub(super) fn guest_config(
     settings: &SandboxSettings,
     workspace_root: &Path,
     granted_paths: &[PathBuf],

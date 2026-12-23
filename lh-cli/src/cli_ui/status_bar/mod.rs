@@ -10,7 +10,10 @@ use std::{
 use self::state::{BarMode, StatusBarState};
 use super::{
     format::{ansi_wrap, colors_enabled},
-    render::{fit_simple_line, format_plain_stage, max_line_columns, sanitize_single_line, write_plain_line},
+    render::{
+        fit_simple_line, format_plain_stage, max_line_columns, sanitize_single_line,
+        write_plain_line,
+    },
 };
 
 const PROGRESS_REDRAW_INTERVAL: Duration = Duration::from_millis(50);
@@ -300,25 +303,27 @@ impl CliStatusBar {
         }
         let (stop_tx, stop_rx) = mpsc::channel();
         let state = Arc::clone(&self.state);
-        let handle = thread::spawn(move || loop {
-            match stop_rx.recv_timeout(SPINNER_TICK_INTERVAL) {
-                Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let mut guard = lock_unpoisoned(&state);
-                    let should_tick = matches!(
-                        guard.mode,
-                        BarMode::Spinner
-                            | BarMode::Bytes {
-                                total_bytes: None,
-                                ..
-                            }
-                            | BarMode::Items { total_items: 0, .. }
-                    );
-                    if !guard.interactive || !should_tick {
-                        continue;
+        let handle = thread::spawn(move || {
+            loop {
+                match stop_rx.recv_timeout(SPINNER_TICK_INTERVAL) {
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        let mut guard = lock_unpoisoned(&state);
+                        let should_tick = matches!(
+                            guard.mode,
+                            BarMode::Spinner
+                                | BarMode::Bytes {
+                                    total_bytes: None,
+                                    ..
+                                }
+                                | BarMode::Items { total_items: 0, .. }
+                        );
+                        if !guard.interactive || !should_tick {
+                            continue;
+                        }
+                        guard.frame_index = guard.frame_index.wrapping_add(1);
+                        guard.draw_active(Instant::now());
                     }
-                    guard.frame_index = guard.frame_index.wrapping_add(1);
-                    guard.draw_active(Instant::now());
                 }
             }
         });

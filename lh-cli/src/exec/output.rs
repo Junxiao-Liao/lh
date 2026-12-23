@@ -4,7 +4,7 @@ use lh_core::api::session::UsageTotals;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ExecStatus {
+pub(super) enum ExecStatus {
     Completed,
     Failed,
     Invalid,
@@ -14,7 +14,7 @@ pub enum ExecStatus {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ExecErrorKind {
+pub(super) enum ExecErrorKind {
     ApprovalRequired,
     Configuration,
     Provider,
@@ -23,13 +23,13 @@ pub enum ExecErrorKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct TypedExecError {
+pub(super) struct TypedExecError {
     pub kind: ExecErrorKind,
     pub message: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct PendingApproval {
+pub(super) struct PendingApproval {
     pub action_kind: String,
     pub resource: String,
     pub location: &'static str,
@@ -37,7 +37,7 @@ pub struct PendingApproval {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct UsageOutput {
+pub(super) struct UsageOutput {
     pub uncached_input: u64,
     pub cache_read: u64,
     pub cache_write: u64,
@@ -47,7 +47,7 @@ pub struct UsageOutput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct UsageSummary {
+pub(super) struct UsageSummary {
     pub reported_tokens: u64,
     pub uncached_input: u64,
     pub cache_read: u64,
@@ -81,7 +81,7 @@ impl From<UsageTotals> for UsageSummary {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct BoundedChildOutput {
+pub(super) struct BoundedChildOutput {
     pub child_id: String,
     pub agent: String,
     pub state: String,
@@ -92,7 +92,7 @@ pub struct BoundedChildOutput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct BoundedTaskOutput {
+pub(super) struct BoundedTaskOutput {
     pub task_id: String,
     pub disposition: &'static str,
     pub state: String,
@@ -102,7 +102,7 @@ pub struct BoundedTaskOutput {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct ExecJsonResult {
+pub(super) struct ExecJsonResult {
     pub session_id: String,
     pub status: ExecStatus,
     pub final_text: String,
@@ -124,7 +124,7 @@ pub struct ExecJsonResult {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum ExecJsonlEvent {
+pub(super) enum ExecJsonlEvent {
     Start {
         session_id: String,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -184,7 +184,7 @@ pub enum ExecJsonlEvent {
     },
 }
 
-pub fn redact_text(input: &str, secrets: &[String]) -> String {
+pub(super) fn redact_text(input: &str, secrets: &[String]) -> String {
     let mut cleaned = input.to_owned();
     for secret in secrets {
         if !secret.is_empty() && cleaned.contains(secret) {
@@ -194,6 +194,6 @@ pub fn redact_text(input: &str, secrets: &[String]) -> String {
     cleaned
 }
 
-pub fn strip_ansi(input: &str) -> String {
+pub(super) fn strip_ansi(input: &str) -> String {
     strip_ansi_escapes::strip_str(input)
 }

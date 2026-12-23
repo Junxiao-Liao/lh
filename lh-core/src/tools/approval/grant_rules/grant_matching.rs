@@ -5,7 +5,7 @@ use crate::tools::approval::{
     shell_kind::ShellKind,
 };
 
-pub fn matches_for(
+pub(crate) fn matches_for(
     shell: ShellKind,
     key: &GrantKey,
     action: &Action,

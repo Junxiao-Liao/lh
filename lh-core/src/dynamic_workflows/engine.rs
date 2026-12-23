@@ -57,7 +57,7 @@ pub struct DynamicWorkflowOutcome {
     pub result: Option<String>,
 }
 
-pub async fn run(
+pub(crate) async fn run(
     request: DynamicWorkflowRun<'_>,
 ) -> Result<DynamicWorkflowOutcome, DynamicWorkflowsError> {
     let store = DynamicWorkflowStore::new(&request.database);

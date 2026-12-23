@@ -13,17 +13,17 @@ pub const DEFAULT_IMAGE: &str = "mcr.microsoft.com/devcontainers/python:3.12-boo
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SandboxImageKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SandboxEgressKey;
+pub(crate) struct SandboxEgressKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SandboxCpusKey;
+pub(crate) struct SandboxCpusKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SandboxMemoryMbKey;
+pub(crate) struct SandboxMemoryMbKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SandboxDiskMbKey;
+pub(crate) struct SandboxDiskMbKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SandboxGitNameKey;
+pub(crate) struct SandboxGitNameKey;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SandboxGitEmailKey;
+pub(crate) struct SandboxGitEmailKey;
 
 impl ConfigurationKey for SandboxImageKey {
     const NAME: &'static str = "sandbox.image";
@@ -127,7 +127,7 @@ impl ConfigurationKey for SandboxGitEmailKey {
     }
 }
 
-pub fn config_keys() -> Vec<KeyEntry> {
+pub(crate) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<SandboxImageKey>(),
         KeyEntry::of::<SandboxEgressKey>(),

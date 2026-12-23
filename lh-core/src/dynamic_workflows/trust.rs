@@ -5,11 +5,11 @@ use crate::{extensions::TrustDecider, store::TimestampMs};
 
 use super::error::DynamicWorkflowsError;
 
-pub fn trust_key(name: &str) -> String {
+pub(super) fn trust_key(name: &str) -> String {
     format!("dynamic-workflow:{name}")
 }
 
-pub fn source_hash(source: &str) -> String {
+pub(super) fn source_hash(source: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(source.as_bytes());
     format!("{:x}", hasher.finalize())

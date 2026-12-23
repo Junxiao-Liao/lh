@@ -23,7 +23,7 @@ pub struct FormRenderMetrics {
 }
 
 pub fn render_form_dialog(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     form: &FormDialog,
     theme: &Theme,
@@ -172,11 +172,6 @@ pub fn render_form_dialog(
                         remaining,
                         theme,
                     );
-                    column += input
-                        .spans
-                        .iter()
-                        .map(|span| display_width(span.content.as_ref()))
-                        .sum::<usize>();
                     spans.extend(input.spans);
                 } else {
                     let text = editor.text();
@@ -200,7 +195,6 @@ pub fn render_form_dialog(
                     } else {
                         (text, Style::default().fg(theme.text))
                     };
-                    column += display_width(&shown);
                     spans.push(Span::styled(shown, style));
                 }
             }
@@ -219,11 +213,6 @@ pub fn render_form_dialog(
                         },
                     ));
                 }
-                column += rendered
-                    .spans
-                    .iter()
-                    .map(|span| display_width(span.content.as_ref()))
-                    .sum::<usize>();
                 spans.extend(rendered.spans);
             }
             (

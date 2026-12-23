@@ -116,8 +116,14 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         .await;
     assert_eq!(init["result"]["protocolVersion"], 1);
     assert_eq!(init["result"]["agentCapabilities"]["loadSession"], true);
-    assert_eq!(init["result"]["agentCapabilities"]["mcpCapabilities"]["http"], false);
-    assert_eq!(init["result"]["agentCapabilities"]["mcpCapabilities"]["sse"], false);
+    assert_eq!(
+        init["result"]["agentCapabilities"]["mcpCapabilities"]["http"],
+        false
+    );
+    assert_eq!(
+        init["result"]["agentCapabilities"]["mcpCapabilities"]["sse"],
+        false
+    );
     assert_eq!(init["result"]["authMethods"][0]["id"], "login");
     assert_eq!(init["result"]["authMethods"][0]["args"], json!(["--login"]));
 
@@ -147,10 +153,16 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
         .filter_map(|cmd| cmd["name"].as_str())
         .collect();
     for expected in ["session", "reload", "skills", "config", "export"] {
-        assert!(advertised_names.contains(&expected), "missing {expected}: {advertised_names:?}");
+        assert!(
+            advertised_names.contains(&expected),
+            "missing {expected}: {advertised_names:?}"
+        );
     }
     for excluded in ["setup", "login", "resume", "new", "model", "effort"] {
-        assert!(!advertised_names.contains(&excluded), "unexpected {excluded}: {advertised_names:?}");
+        assert!(
+            !advertised_names.contains(&excluded),
+            "unexpected {excluded}: {advertised_names:?}"
+        );
     }
 
     let mut saw_perm_options = Vec::new();
@@ -178,8 +190,7 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
                         params["toolCall"]["kind"].as_str().unwrap_or("").to_owned(),
                         params["toolCall"]["locations"]
                             .as_array()
-                            .map(|locs| locs.iter().filter_map(|l| l["path"].as_str().map(str::to_owned)).collect::<Vec<_>>())
-                            .unwrap_or_default(),
+                            .map_or_default(|locs| locs.iter().filter_map(|l| l["path"].as_str().map(str::to_owned)).collect::<Vec<_>>()),
                     ));
                     if raw.contains("v1-denied") {
                         json!({ "outcome": { "outcome": "selected", "optionId": "reject_once" } })
@@ -197,17 +208,37 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     assert!(answer_output.contains("Q: Which color?\nA: blue"));
     assert!(answer_output.contains("Q: Which checks?\nA: lint"));
     assert!(answer_output.contains("Note: run lint first"));
-    let write_shape = saw_perm_shapes.iter().find(|(res, _, _)| res.contains("v1.txt")).unwrap();
+    let write_shape = saw_perm_shapes
+        .iter()
+        .find(|(res, _, _)| res.contains("v1.txt"))
+        .unwrap();
     assert_eq!(write_shape.1, "edit");
-    assert!(write_shape.2.iter().any(|p| p.ends_with("v1.txt") && std::path::Path::new(p).is_absolute()));
-    for option in ["allow_once", "allow_session", "allow_project", "reject_once"] {
+    assert!(
+        write_shape
+            .2
+            .iter()
+            .any(|p| p.ends_with("v1.txt") && std::path::Path::new(p).is_absolute())
+    );
+    for option in [
+        "allow_once",
+        "allow_session",
+        "allow_project",
+        "reject_once",
+    ] {
         assert!(saw_perm_options.contains(&option.to_owned()));
     }
-    assert_eq!(fs::read_to_string(fixture.root.join("v1.txt")).unwrap(), "blue\n");
+    assert_eq!(
+        fs::read_to_string(fixture.root.join("v1.txt")).unwrap(),
+        "blue\n"
+    );
     assert!(!fixture.root.join("v1-denied.txt").exists());
 
     let set_mode = client
-        .call("session/set_mode", json!({ "sessionId": session_id, "modeId": "allow_edits" }), |_, _| json!({}))
+        .call(
+            "session/set_mode",
+            json!({ "sessionId": session_id, "modeId": "allow_edits" }),
+            |_, _| json!({}),
+        )
         .await;
     assert!(set_mode.get("error").is_none());
     let mut perm_count = 0usize;
@@ -232,24 +263,61 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     }));
     assert!(fixture.root.join("flag").exists());
 
-    let listed = client.call("session/list", json!({ "cwd": fixture.root }), |_, _| json!({})).await;
-    assert!(listed["result"]["sessions"].as_array().unwrap().iter().any(|s| s["sessionId"] == session_id));
-    let occupied = client.call("session/load", json!({ "sessionId": session_id, "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({})).await;
+    let listed = client
+        .call("session/list", json!({ "cwd": fixture.root }), |_, _| {
+            json!({})
+        })
+        .await;
+    assert!(
+        listed["result"]["sessions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["sessionId"] == session_id)
+    );
+    let occupied = client
+        .call(
+            "session/load",
+            json!({ "sessionId": session_id, "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
+        .await;
     assert!(occupied.get("error").is_some());
 
     client.close_session(&session_id).await;
     client.close_stdin();
     let _ = client.child.wait().await;
-    assert!(query_count(&fixture.project_config_db(), "SELECT COUNT(*) FROM project_grant").await > 0);
+    assert!(
+        query_count(
+            &fixture.project_config_db(),
+            "SELECT COUNT(*) FROM project_grant"
+        )
+        .await
+            > 0
+    );
 
     let mut reattached = fixture.spawn_acp().await;
     reattached.initialize_v1().await;
     let loaded = reattached
-        .call("session/load", json!({ "sessionId": session_id, "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .call(
+            "session/load",
+            json!({ "sessionId": session_id, "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
         .await;
     assert_eq!(loaded["result"]["modes"]["currentModeId"], "manual");
-    assert!(reattached.notifications.iter().any(|u| u["params"]["update"]["sessionUpdate"] == "plan"));
-    assert!(reattached.notifications.iter().any(|u| u["params"]["update"]["sessionUpdate"] == "agent_message_chunk"));
+    assert!(
+        reattached
+            .notifications
+            .iter()
+            .any(|u| u["params"]["update"]["sessionUpdate"] == "plan")
+    );
+    assert!(
+        reattached
+            .notifications
+            .iter()
+            .any(|u| u["params"]["update"]["sessionUpdate"] == "agent_message_chunk")
+    );
 
     let child_id = "acp-child-1";
     let dir = fixture.sessions_dir();
@@ -257,18 +325,32 @@ async fn acp_v1_lifecycle_permissions_elicitation_modes_plan_and_load_replay() {
     std::thread::spawn(move || {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            drop(lh_core::bootstrap::open_session(&dir_clone, &lh_core::api::storage::SessionId::new(child_id).unwrap(), lh_core::api::storage::TimestampMs(1)).await.unwrap());
+            drop(
+                lh_core::bootstrap::open_session(
+                    &dir_clone,
+                    &lh_core::api::storage::SessionId::new(child_id).unwrap(),
+                    lh_core::api::storage::TimestampMs(1),
+                )
+                .await
+                .unwrap(),
+            );
         });
     })
     .join()
     .unwrap();
     execute_statements(
         &dir.join(format!("{child_id}.db")),
-        &[&format!("UPDATE session_metadata SET parent_session_id = '{session_id}'")],
+        &[&format!(
+            "UPDATE session_metadata SET parent_session_id = '{session_id}'"
+        )],
     )
     .await;
     let child_refused = reattached
-        .call("session/load", json!({ "sessionId": child_id, "cwd": fixture.root, "mcpServers": [] }), |_, _| json!({}))
+        .call(
+            "session/load",
+            json!({ "sessionId": child_id, "cwd": fixture.root, "mcpServers": [] }),
+            |_, _| json!({}),
+        )
         .await;
     assert!(child_refused.get("error").is_some());
     let _ = reattached.child.kill().await;

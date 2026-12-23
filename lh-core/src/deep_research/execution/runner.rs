@@ -38,7 +38,7 @@ pub trait DeepResearchUsageRecorder: Send + Sync {
     async fn record(&self, model: &str, usage: Option<Usage>, duration_ms: u64, now: TimestampMs);
 }
 
-pub struct DeepResearchRunRequest<'a> {
+pub(crate) struct DeepResearchRunRequest<'a> {
     pub workspace_root: PathBuf,
     pub launch: DeepResearchLaunch,
     pub provider: Arc<dyn Provider>,
@@ -57,7 +57,7 @@ pub struct DeepResearchRunRequest<'a> {
     pub now: TimestampMs,
 }
 
-pub async fn run(
+pub(crate) async fn run(
     request: DeepResearchRunRequest<'_>,
 ) -> Result<DeepResearchOutcome, DeepResearchError> {
     let BootstrappedRun {
@@ -107,7 +107,14 @@ pub async fn run(
         }
         Err(error) => {
             run_cancel.cancel();
-            finish_failed(&request.events, &store, &mut run_record, &error, request.now).await;
+            finish_failed(
+                &request.events,
+                &store,
+                &mut run_record,
+                &error,
+                request.now,
+            )
+            .await;
             Err(error)
         }
     }

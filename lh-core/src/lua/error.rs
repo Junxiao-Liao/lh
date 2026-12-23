@@ -2,7 +2,7 @@ use rust_i18n::t;
 use std::fmt;
 
 #[derive(Debug)]
-pub enum LuaError {
+pub(crate) enum LuaError {
     Budget,
     Cancelled,
     Memory,

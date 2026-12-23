@@ -44,14 +44,14 @@ pub(super) struct StagedSource {
     pub(super) git_commit: Option<String>,
 }
 
-pub fn scope_directory(workspace_root: &Path, home: &Path, scope: InstallScope) -> PathBuf {
+pub(crate) fn scope_directory(workspace_root: &Path, home: &Path, scope: InstallScope) -> PathBuf {
     match scope {
         InstallScope::User => user_extensions_directory(home),
         InstallScope::Project => project_extensions_directory(workspace_root),
     }
 }
 
-pub fn scope_overrides_directory(
+pub(super) fn scope_overrides_directory(
     workspace_root: &Path,
     home: &Path,
     scope: InstallScope,

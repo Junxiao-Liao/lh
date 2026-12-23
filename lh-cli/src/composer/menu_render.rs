@@ -18,7 +18,7 @@ use crate::{
 use super::{Menu, MenuKind, strings};
 
 pub fn draw_menu(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     menu: &Menu,
     composer_area: Rect,
     state: &AppState,
@@ -30,7 +30,10 @@ pub fn draw_menu(
     }
     let frame_area = frame.area();
     let available_right = frame_area.right().saturating_sub(composer_area.x);
-    let max_terminal_width = frame_area.width.saturating_sub(4).max(composer_area.width.min(4));
+    let max_terminal_width = frame_area
+        .width
+        .saturating_sub(4)
+        .max(composer_area.width.min(4));
     let width = available_right.min(max_terminal_width.max(composer_area.width));
     if width < 4 {
         return;
@@ -183,7 +186,8 @@ pub fn draw_menu(
     frame.render_widget(Paragraph::new(lines), rows_area);
     let detail_height = detail_lines
         .len()
-        .min(content.height.saturating_sub(rows_height + 1) as usize) as u16;
+        .min(content.height.saturating_sub(rows_height + 1) as usize)
+        as u16;
     if detail_height > 0 {
         let detail_area = Rect::new(
             content.x,

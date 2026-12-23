@@ -11,9 +11,12 @@ use crate::{
 };
 use rust_i18n::t;
 
-use super::{child_runner::{self, ChildRunOutput}, registry::Inner};
+use super::{
+    child_runner::{self, ChildRunOutput},
+    registry::Inner,
+};
 
-pub async fn finish(
+pub(super) async fn finish(
     inner: &Inner,
     request: &ChildSpawnRequest,
     child_id: &SessionId,
@@ -88,45 +91,44 @@ pub async fn finish(
             )
             .await;
     }
-    let notification = if summary.disposition == ChildDisposition::Background
-        && request.notify_parent
-    {
-        match state {
-            TaskState::Failed => {
-                let last_step = match &output.database {
-                    Some(database) => child_runner::inspect_database(database)
-                        .await
-                        .last_completed_step
-                        .unwrap_or_else(|| "none".to_owned()),
-                    None => "none".to_owned(),
-                };
-                let reason = failure_reason
-                    .as_deref()
-                    .filter(|text| !text.is_empty())
-                    .unwrap_or_else(|| report.as_str());
-                t!(
-                    crate::session::strings::CHILD_FAILURE_NOTIFICATION,
-                    agent = summary.agent.as_str(),
-                    label = summary.label.as_str(),
-                    child_id = child_id.as_str(),
-                    reason = reason,
-                    last_step = last_step.as_str()
-                )
-                .to_string()
+    let notification =
+        if summary.disposition == ChildDisposition::Background && request.notify_parent {
+            match state {
+                TaskState::Failed => {
+                    let last_step = match &output.database {
+                        Some(database) => child_runner::inspect_database(database)
+                            .await
+                            .last_completed_step
+                            .unwrap_or_else(|| "none".to_owned()),
+                        None => "none".to_owned(),
+                    };
+                    let reason = failure_reason
+                        .as_deref()
+                        .filter(|text| !text.is_empty())
+                        .unwrap_or(report.as_str());
+                    t!(
+                        crate::session::strings::CHILD_FAILURE_NOTIFICATION,
+                        agent = summary.agent.as_str(),
+                        label = summary.label.as_str(),
+                        child_id = child_id.as_str(),
+                        reason = reason,
+                        last_step = last_step.as_str()
+                    )
+                    .to_string()
+                }
+                TaskState::Interrupted => String::new(),
+                _ => child_notification(
+                    &summary.agent,
+                    &summary.label,
+                    child_id.as_str(),
+                    state,
+                    &report,
+                    output_file.as_ref().map(|file| file.path.as_str()),
+                ),
             }
-            TaskState::Interrupted => String::new(),
-            _ => child_notification(
-                &summary.agent,
-                &summary.label,
-                child_id.as_str(),
-                state,
-                &report,
-                output_file.as_ref().map(|file| file.path.as_str()),
-            ),
-        }
-    } else {
-        String::new()
-    };
+        } else {
+            String::new()
+        };
     if owns_live
         && !notification.is_empty()
         && let Ok(payload) = serde_json::to_string(&notification)
@@ -200,7 +202,7 @@ async fn spool_report(
     })
 }
 
-pub fn child_notification(
+pub(super) fn child_notification(
     agent: &str,
     label: &str,
     child_id: &str,

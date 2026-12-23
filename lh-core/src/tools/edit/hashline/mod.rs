@@ -6,10 +6,10 @@ mod read_format;
 mod snapshots;
 mod tag;
 
-pub use guards::{GuardFailure, check};
-pub use mismatch::{apply_message, guard_message};
-pub use patch_apply::apply;
-pub use patch_parse::{Section, parse};
-pub use read_format::format_body;
-pub use snapshots::EditSnapshots;
-pub use tag::tag;
+pub(crate) use guards::{GuardFailure, check};
+pub(crate) use mismatch::{apply_message, guard_message};
+pub(crate) use patch_apply::apply;
+pub(crate) use patch_parse::{Section, parse};
+pub(crate) use read_format::format_body;
+pub(crate) use snapshots::EditSnapshots;
+pub(crate) use tag::tag;

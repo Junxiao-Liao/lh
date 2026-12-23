@@ -57,7 +57,7 @@ impl DynamicWorkflowsDefaultEffortKey {
     }
 }
 
-pub fn config_keys() -> Vec<KeyEntry> {
+pub(crate) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<DynamicWorkflowsDefaultModelKey>(),
         KeyEntry::of::<DynamicWorkflowsDefaultEffortKey>(),

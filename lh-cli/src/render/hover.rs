@@ -8,7 +8,7 @@ use crate::{
     ui::{HitMap, HitTarget},
 };
 
-pub fn apply_hover_highlight(
+pub(super) fn apply_hover_highlight(
     buffer: &mut Buffer,
     hit_map: &HitMap,
     target: Option<&HitTarget>,

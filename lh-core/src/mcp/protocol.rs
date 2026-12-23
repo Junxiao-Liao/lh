@@ -5,10 +5,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::types::{McpError, McpToolCallResult, McpToolDescriptor};
 
-pub const PROTOCOL_VERSION: &str = "2025-03-26";
-pub const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const PROTOCOL_VERSION: &str = "2025-03-26";
+pub(super) const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_TOOL_LIST_PAGES: usize = 20;
-pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+pub(super) const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[async_trait::async_trait]
 pub(super) trait McpTransport: Send + Sync {
@@ -42,7 +42,9 @@ pub(super) async fn initialize_session(
     let _ = transport
         .request("initialize", params, DEFAULT_REQUEST_TIMEOUT, cancel)
         .await?;
-    let _ = transport.notify("notifications/initialized", json!({})).await;
+    let _ = transport
+        .notify("notifications/initialized", json!({}))
+        .await;
     Ok(())
 }
 
@@ -187,8 +189,7 @@ pub(super) fn extract_jsonrpc_result(server_name: &str, message: &Json) -> Resul
         let detail = error
             .get("message")
             .and_then(Json::as_str)
-            .map(str::to_owned)
-            .unwrap_or_else(|| error.to_string());
+            .map_or_else(|| error.to_string(), str::to_owned);
         return Err(McpError::Protocol {
             name: server_name.to_owned(),
             detail,

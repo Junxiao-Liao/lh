@@ -46,9 +46,10 @@ pub(super) async fn run_enable(
 
     let user = bootstrap::open_user_database(home);
     let project = bootstrap::open_project_database(&workspace_root);
-    let mut writer = bootstrap::open_configuration_writer(project.clone(), user.clone(), Vec::new())
-        .await
-        .map_err(|error| error.to_string())?;
+    let mut writer =
+        bootstrap::open_configuration_writer(project.clone(), user.clone(), Vec::new())
+            .await
+            .map_err(|error| error.to_string())?;
     let mut config_values = read_manifest_config_values(&manifest, writer.configuration());
     for (key, value) in sets {
         config_values.insert(key.clone(), value.clone());
@@ -144,9 +145,10 @@ pub(super) async fn run_config(
 
     let user = bootstrap::open_user_database(home);
     let project = bootstrap::open_project_database(&workspace_root);
-    let mut writer = bootstrap::open_configuration_writer(project.clone(), user.clone(), Vec::new())
-        .await
-        .map_err(|error| error.to_string())?;
+    let mut writer =
+        bootstrap::open_configuration_writer(project.clone(), user.clone(), Vec::new())
+            .await
+            .map_err(|error| error.to_string())?;
     let auth = bootstrap::open_auth_database(home);
     let credentials = bootstrap::open_credential_store(auth);
 
@@ -156,8 +158,7 @@ pub(super) async fn run_config(
             .resolve(&manifest.name)
             .await
             .map_err(|error| error.to_string())?
-            .map(|record| record.enabled)
-            .unwrap_or(manifest.default_enabled);
+            .map_or(manifest.default_enabled, |record| record.enabled);
         let configuration = writer.configuration();
         let config_values = read_manifest_config_values(&manifest, configuration);
         let configured_secrets = resolve_configured_secrets(&manifest, &credentials).await;
@@ -174,10 +175,7 @@ pub(super) async fn run_config(
                 let full_key = extension_config_key_name(&manifest.name, &decl.name);
                 ConfigFieldDisplay {
                     decl,
-                    value: config_values
-                        .get(&decl.name)
-                        .map(String::as_str)
-                        .unwrap_or(""),
+                    value: config_values.get(&decl.name).map_or("", String::as_str),
                     source: configuration.source(&full_key),
                 }
             })
@@ -247,8 +245,7 @@ pub(super) async fn run_config(
         .resolve(&manifest.name)
         .await
         .map_err(|error| error.to_string())?
-        .map(|record| record.enabled)
-        .unwrap_or(manifest.default_enabled);
+        .map_or(manifest.default_enabled, |record| record.enabled);
     let warning = if enabled {
         let config_values = read_manifest_config_values(&manifest, writer.configuration());
         let configured_secrets = resolve_configured_secrets(&manifest, &credentials).await;

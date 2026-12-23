@@ -19,9 +19,16 @@ fn cli_progress_respects_no_color_and_pipe_fallbacks_and_completes_cleanly_in_pt
     let mut routes = HashMap::new();
     routes.insert(
         "/api".to_owned(),
-        (200, br#"[{"tag_name":"9.9.9","draft":false,"published_at":"2026-11-29T01:00:00Z"}]"#.to_vec()),
+        (
+            200,
+            br#"[{"tag_name":"9.9.9","draft":false,"published_at":"2026-11-29T01:00:00Z"}]"#
+                .to_vec(),
+        ),
     );
-    routes.insert("/dl/9.9.9/SHA256SUMS.txt".to_owned(), (200, format!("{sha}  {asset}\n").into_bytes()));
+    routes.insert(
+        "/dl/9.9.9/SHA256SUMS.txt".to_owned(),
+        (200, format!("{sha}  {asset}\n").into_bytes()),
+    );
     routes.insert(format!("/dl/9.9.9/{asset}"), (200, archive));
     let server = lh_e2e::mock_llm::StaticReleaseServer::start(routes);
     let api_url = format!("{}/api", server.base_url());
@@ -35,16 +42,28 @@ fn cli_progress_respects_no_color_and_pipe_fallbacks_and_completes_cleanly_in_pt
         .env("LH_UPDATE_TARGET_BIN", &target_bin)
         .output()
         .unwrap();
-    assert!(no_color.status.success(), "stderr={}", String::from_utf8_lossy(&no_color.stderr));
+    assert!(
+        no_color.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&no_color.stderr)
+    );
     let err = String::from_utf8_lossy(&no_color.stderr);
-    assert!(!err.contains('\r') && !err.contains('\x1b'), "NO_COLOR update leaked CR/ANSI: {err:?}");
+    assert!(
+        !err.contains('\r') && !err.contains('\x1b'),
+        "NO_COLOR update leaked CR/ANSI: {err:?}"
+    );
     let total_stages = if cfg!(feature = "bundled") { 6 } else { 5 };
     assert!(
-        err.contains(&format!("[1/{total_stages}]")) && err.contains(&format!("[5/{total_stages}]")),
+        err.contains(&format!("[1/{total_stages}]"))
+            && err.contains(&format!("[5/{total_stages}]")),
         "missing expected stage lines: {err:?}"
     );
 
-    let sandbox_out = fixture.command(&["sandbox", "setup"]).env("NO_COLOR", "1").output().unwrap();
+    let sandbox_out = fixture
+        .command(&["sandbox", "setup"])
+        .env("NO_COLOR", "1")
+        .output()
+        .unwrap();
     assert!(sandbox_out.status.success() || cfg!(feature = "bundled"));
 
     let owned = isolated_env_pairs(&fixture.home);
@@ -70,5 +89,8 @@ fn cli_progress_respects_no_color_and_pipe_fallbacks_and_completes_cleanly_in_pt
     let status = pty.wait_for_exit(Duration::from_secs(10)).unwrap();
     assert!(status.success(), "PTY install official failed: {status:?}");
     let screen = pty.screen_text();
-    assert!(screen.contains("installed") || screen.contains("official"), "PTY screen: {screen:?}");
+    assert!(
+        screen.contains("installed") || screen.contains("official"),
+        "PTY screen: {screen:?}"
+    );
 }

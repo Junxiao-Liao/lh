@@ -59,7 +59,9 @@ impl RateTracker {
     pub(super) fn bytes_per_second(&self) -> Option<f64> {
         let &(first_time, first_bytes) = self.samples.front()?;
         let &(last_time, last_bytes) = self.samples.back()?;
-        let elapsed = last_time.saturating_duration_since(first_time).as_secs_f64();
+        let elapsed = last_time
+            .saturating_duration_since(first_time)
+            .as_secs_f64();
         let delta = last_bytes.saturating_sub(first_bytes);
         if elapsed < RATE_MIN_ELAPSED_SECS || delta == 0 {
             return None;

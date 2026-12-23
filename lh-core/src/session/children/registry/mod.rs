@@ -74,7 +74,11 @@ impl Inner {
             .map(|entry| (entry.summary.clone(), entry.terminating))
     }
 
-    pub(in crate::session::children) fn take_live(&self, child_id: &SessionId, generation: u64) -> Option<LiveChild> {
+    pub(in crate::session::children) fn take_live(
+        &self,
+        child_id: &SessionId,
+        generation: u64,
+    ) -> Option<LiveChild> {
         let mut live = self
             .live
             .lock()
@@ -97,12 +101,12 @@ impl Inner {
     }
 }
 
-pub struct ChildRegistry {
+pub(crate) struct ChildRegistry {
     pub(super) inner: Arc<Inner>,
 }
 
 impl ChildRegistry {
-    pub fn with_debug_log(
+    pub(crate) fn with_debug_log(
         parent_database: &SessionDatabase,
         assembly: ChildAssembly,
         debug_log: Arc<SessionDebugLog>,
@@ -122,7 +126,7 @@ impl ChildRegistry {
         }
     }
 
-    pub fn has_live_children(&self) -> bool {
+    pub(crate) fn has_live_children(&self) -> bool {
         !self
             .inner
             .live
@@ -131,7 +135,7 @@ impl ChildRegistry {
             .is_empty()
     }
 
-    pub async fn visible_children(&self) -> Vec<ChildSummary> {
+    pub(crate) async fn visible_children(&self) -> Vec<ChildSummary> {
         let Ok(records) = self.inner.runs.all().await else {
             return Vec::new();
         };
@@ -146,7 +150,7 @@ impl ChildRegistry {
             .collect()
     }
 
-    pub async fn reconcile(
+    pub(crate) async fn reconcile(
         &self,
         now: TimestampMs,
     ) -> Result<Vec<ChildRunRecord>, crate::agents::AgentsError> {
@@ -270,8 +274,12 @@ impl ChildSpawner for ChildRegistry {
         }
     }
 
-    fn detach_foreground(&self) -> bool { self.detach_foreground_impl() }
-    fn interrupt_child(&self, child_id: &SessionId) -> bool { self.interrupt_child_impl(child_id) }
+    fn detach_foreground(&self) -> bool {
+        self.detach_foreground_impl()
+    }
+    fn interrupt_child(&self, child_id: &SessionId) -> bool {
+        self.interrupt_child_impl(child_id)
+    }
     async fn cancel_child(
         &self,
         child_id: &SessionId,
@@ -285,7 +293,13 @@ impl ChildSpawner for ChildRegistry {
     ) -> Result<ChildInspection, ChildSpawnError> {
         self.inspect_child_impl(child_id).await
     }
-    async fn active(&self) -> Vec<ChildSummary> { self.active_impl().await }
-    async fn all_children(&self) -> Vec<ChildRunRecord> { self.all_children_impl().await }
-    async fn child_record(&self, child_id: &SessionId) -> Option<ChildRunRecord> { self.child_record_impl(child_id).await }
+    async fn active(&self) -> Vec<ChildSummary> {
+        self.active_impl().await
+    }
+    async fn all_children(&self) -> Vec<ChildRunRecord> {
+        self.all_children_impl().await
+    }
+    async fn child_record(&self, child_id: &SessionId) -> Option<ChildRunRecord> {
+        self.child_record_impl(child_id).await
+    }
 }

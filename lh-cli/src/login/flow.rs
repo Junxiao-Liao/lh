@@ -8,7 +8,7 @@ use crate::{
 
 use super::custom_provider::{CustomProviderForm, CustomProviderSpec};
 
-pub fn add_custom_provider_row() -> String {
+pub(super) fn add_custom_provider_row() -> String {
     rust_i18n::t!(super::strings::ADD_CUSTOM_PROVIDER).to_string()
 }
 

@@ -12,8 +12,8 @@ use crate::{
     },
 };
 
-pub fn draw_screen(
-    frame: &mut Frame,
+pub(crate) fn draw_screen(
+    frame: &mut Frame<'_>,
     state: &AppState,
     overlay: &Overlay,
     area: Rect,
@@ -38,8 +38,7 @@ pub fn draw_screen(
             let no_model = t!("app.no_model").to_string();
             let active_model = state
                 .active_session()
-                .map(|s| s.model.as_str())
-                .unwrap_or(no_model.as_str());
+                .map_or(no_model.as_str(), |s| s.model.as_str());
             let status = OnboardingStatus {
                 connected_providers,
                 available_providers,

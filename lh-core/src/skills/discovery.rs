@@ -15,7 +15,7 @@ use super::{
     types::{SkillCatalog, SkillDiagnostic, SkillDocument, SkillSource, SkillSummary},
 };
 
-pub fn discover(
+pub(crate) fn discover(
     workspace_root: &Path,
     current_dir: Option<&Path>,
     home: Option<&Path>,
@@ -67,7 +67,7 @@ pub fn discover(
     }
 }
 
-pub fn load_skill(
+pub(crate) fn load_skill(
     workspace_root: &Path,
     current_dir: Option<&Path>,
     home: Option<&Path>,
@@ -189,10 +189,10 @@ fn scan_directory(
         if !skill_file.is_file() {
             continue;
         }
-        let dir_name = directory
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| directory.display().to_string());
+        let dir_name = directory.file_name().map_or_else(
+            || directory.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
         let text = match fs::read_to_string(&skill_file) {
             Ok(text) => text,
             Err(error) => {

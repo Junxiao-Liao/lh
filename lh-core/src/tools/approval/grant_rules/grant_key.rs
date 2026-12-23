@@ -302,7 +302,7 @@ impl GrantKey {
     }
 }
 
-pub fn path_arguments(tokens: &CommandTokens) -> Vec<&str> {
+pub(crate) fn path_arguments(tokens: &CommandTokens) -> Vec<&str> {
     let mut paths = Vec::new();
     let mut after_separator = false;
     for argument in &tokens.arguments {

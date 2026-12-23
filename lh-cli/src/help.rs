@@ -89,7 +89,13 @@ pub fn render(width: usize, theme: &Theme) -> RenderedHelp {
     for command in registry {
         let label = command.display_label();
         let description = t!(command.description_key).to_string();
-        command_lines.extend(aligned_rows(&label, &description, cmd_col, inner_width, theme));
+        command_lines.extend(aligned_rows(
+            &label,
+            &description,
+            cmd_col,
+            inner_width,
+            theme,
+        ));
     }
 
     let mut lines = Vec::new();

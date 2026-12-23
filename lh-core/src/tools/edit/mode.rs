@@ -63,6 +63,6 @@ impl EditModeKey {
     }
 }
 
-pub fn config_keys() -> Vec<KeyEntry> {
+pub(super) fn config_keys() -> Vec<KeyEntry> {
     vec![KeyEntry::of::<EditModeKey>()]
 }

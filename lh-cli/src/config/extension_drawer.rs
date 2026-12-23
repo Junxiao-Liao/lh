@@ -1,7 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use lh_core::api::config::WriteScope;
-use lh_core::api::extensions::{ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, SecretDecl, validate_config_field_value, validate_extension_config};
+use lh_core::api::extensions::{
+    ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, SecretDecl,
+    validate_config_field_value, validate_extension_config,
+};
 use rust_i18n::t;
 
 use super::extension_view::{ExtensionSecretSummary, ExtensionSummary};
@@ -157,10 +160,8 @@ impl ExtensionDrawerState {
             }
             ExtensionDrawerField::ConfigBool { decl } => {
                 let current = self.is_bool_on(&decl.name);
-                self.config_values.insert(
-                    decl.name,
-                    if current { "false" } else { "true" }.to_owned(),
-                );
+                self.config_values
+                    .insert(decl.name, if current { "false" } else { "true" }.to_owned());
                 self.refresh_validation_note();
                 true
             }
@@ -171,8 +172,7 @@ impl ExtensionDrawerState {
                 let current = self
                     .config_values
                     .get(&decl.name)
-                    .map(String::as_str)
-                    .unwrap_or("");
+                    .map_or("", String::as_str);
                 let position = decl
                     .options
                     .iter()
@@ -181,9 +181,7 @@ impl ExtensionDrawerState {
                 let next = if forward {
                     (position + 1) % decl.options.len()
                 } else {
-                    position
-                        .checked_sub(1)
-                        .unwrap_or(decl.options.len() - 1)
+                    position.checked_sub(1).unwrap_or(decl.options.len() - 1)
                 };
                 self.config_values
                     .insert(decl.name, decl.options[next].clone());
@@ -263,11 +261,7 @@ impl ExtensionDrawerState {
 
     pub fn field_error(&self, key: &str) -> Option<String> {
         let decl = self.config_keys.iter().find(|decl| decl.name == key)?;
-        let value = self
-            .config_values
-            .get(key)
-            .map(String::as_str)
-            .unwrap_or("");
+        let value = self.config_values.get(key).map_or("", String::as_str);
         validate_config_field_value(decl, value).err()
     }
 
@@ -346,16 +340,12 @@ impl ExtensionDrawerState {
             let initial = self
                 .initial_config_values
                 .get(&decl.name)
-                .map(String::as_str)
-                .unwrap_or("");
+                .map_or("", String::as_str);
             let current = self
                 .config_values
                 .get(&decl.name)
-                .map(String::as_str)
-                .unwrap_or("");
-            if current != initial
-                && validate_config_field_value(decl, current).is_ok()
-            {
+                .map_or("", String::as_str);
+            if current != initial && validate_config_field_value(decl, current).is_ok() {
                 let value = if current.trim().is_empty() && decl.default.is_none() {
                     None
                 } else {

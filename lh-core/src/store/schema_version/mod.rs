@@ -161,4 +161,3 @@ pub(crate) async fn ensure_initial_schema_tables(
     }
     Ok(())
 }
-

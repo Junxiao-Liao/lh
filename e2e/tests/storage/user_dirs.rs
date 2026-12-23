@@ -11,8 +11,14 @@ fn separate_workspaces_isolate_project_state_under_projects_key() {
     fixture_a.suppress_official_extensions();
     let server = MockLlmServer::start(
         vec![
-            MockTurnReply::Text { text: "workspace a done".to_owned(), delay_ms: 0 },
-            MockTurnReply::Text { text: "workspace b done".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "workspace a done".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "workspace b done".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -27,11 +33,19 @@ fn separate_workspaces_isolate_project_state_under_projects_key() {
     assert_ne!(paths_a.workspace_key(), paths_b.workspace_key());
 
     let run_a = fixture_a.run_exec(&["--json", "hello from a"]);
-    assert_eq!(serde_json::from_slice::<Value>(&run_a.stdout).unwrap()["final_text"], "workspace a done");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&run_a.stdout).unwrap()["final_text"],
+        "workspace a done"
+    );
     let mut cmd_b = fixture_a.command(&["exec", "--json", "--model", "mock/m1", "hello from b"]);
     cmd_b.current_dir(&ws_b);
     let run_b = cmd_b.output().unwrap();
-    assert_eq!(run_b.status.code(), Some(0), "stderr={}", String::from_utf8_lossy(&run_b.stderr));
+    assert_eq!(
+        run_b.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&run_b.stderr)
+    );
 
     assert!(paths_a.config_database().is_file());
     assert!(paths_a.workspace_metadata_file().is_file());
@@ -66,7 +80,10 @@ async fn protected_harness_state_writes_require_explicit_approval_without_projec
                     }]
                 }),
             },
-            MockTurnReply::Text { text: "protected check done".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "protected check done".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -101,11 +118,24 @@ async fn protected_harness_state_writes_require_explicit_approval_without_projec
         )
         .await;
     assert_eq!(response["result"]["stopReason"], "end_turn");
-    assert!(!permission_options.is_empty(), "protected write must prompt even in yolo mode");
+    assert!(
+        !permission_options.is_empty(),
+        "protected write must prompt even in yolo mode"
+    );
     for opts in &permission_options {
-        assert!(!opts.iter().any(|opt| opt == "allow_project"), "protected write must not offer allow_project: {opts:?}");
+        assert!(
+            !opts.iter().any(|opt| opt == "allow_project"),
+            "protected write must not offer allow_project: {opts:?}"
+        );
     }
     assert!(!target_data.exists());
-    assert_eq!(query_count(&fixture.project_config_db(), "SELECT COUNT(*) FROM project_grant").await, 0);
+    assert_eq!(
+        query_count(
+            &fixture.project_config_db(),
+            "SELECT COUNT(*) FROM project_grant"
+        )
+        .await,
+        0
+    );
     let _ = client.child.kill().await;
 }

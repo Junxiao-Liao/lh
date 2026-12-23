@@ -13,12 +13,12 @@ use crate::{
 
 use super::types::McpToolDescriptor;
 
-pub const CATALOG_TTL_MS: i64 = 60 * 60 * 1000;
+pub(super) const CATALOG_TTL_MS: i64 = 60 * 60 * 1000;
 const MAX_CACHE_FILES: usize = 64;
 const MAX_CACHE_FILE_BYTES: u64 = 2 * 1024 * 1024;
 pub const DEFAULT_SEARCH_LIMIT: usize = 5;
 pub const MAX_SEARCH_LIMIT: usize = 15;
-pub const COMPACT_TOOL_THRESHOLD: usize = 40;
+pub(crate) const COMPACT_TOOL_THRESHOLD: usize = 40;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct CachedServerCatalog {
@@ -150,9 +150,7 @@ pub fn search_catalog(
     let filtered: Vec<&McpToolDescriptor> = tools
         .iter()
         .filter(|entry| {
-            server_filter
-                .map(|server| entry.server.eq_ignore_ascii_case(server))
-                .unwrap_or(true)
+            server_filter.map_or(true, |server| entry.server.eq_ignore_ascii_case(server))
         })
         .collect();
 
@@ -166,7 +164,11 @@ pub fn search_catalog(
             })
             .cloned()
             .collect();
-        hits.sort_by(|left, right| left.server.cmp(&right.server).then(left.tool.cmp(&right.tool)));
+        hits.sort_by(|left, right| {
+            left.server
+                .cmp(&right.server)
+                .then(left.tool.cmp(&right.tool))
+        });
         hits.truncate(effective_limit);
         return hits;
     }
@@ -188,7 +190,11 @@ pub fn search_catalog(
             })
             .cloned()
             .collect();
-        hits.sort_by(|left, right| left.server.cmp(&right.server).then(left.tool.cmp(&right.tool)));
+        hits.sort_by(|left, right| {
+            left.server
+                .cmp(&right.server)
+                .then(left.tool.cmp(&right.tool))
+        });
         hits.truncate(effective_limit);
         return hits;
     }
@@ -196,7 +202,11 @@ pub fn search_catalog(
     let trimmed = query.trim().to_ascii_lowercase();
     if trimmed.is_empty() {
         let mut all: Vec<McpToolDescriptor> = filtered.into_iter().cloned().collect();
-        all.sort_by(|left, right| left.server.cmp(&right.server).then(left.tool.cmp(&right.tool)));
+        all.sort_by(|left, right| {
+            left.server
+                .cmp(&right.server)
+                .then(left.tool.cmp(&right.tool))
+        });
         all.truncate(effective_limit);
         return all;
     }

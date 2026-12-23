@@ -1,8 +1,10 @@
 use std::{collections::BTreeMap, path::Path};
 
-use lh_core::bootstrap;
 use lh_core::api::config::WriteScope;
-use lh_core::api::mcp::{DEFAULT_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, parse_mcp_json_servers};
+use lh_core::api::mcp::{
+    DEFAULT_IDLE_TIMEOUT_SECS, McpServerConfig, McpTransportKind, parse_mcp_json_servers,
+};
+use lh_core::bootstrap;
 use rust_i18n::t;
 
 use crate::engine::now_ms;
@@ -47,18 +49,22 @@ pub enum McpSubcommand {
     },
 }
 
-pub async fn run_mcp_subcommand(
+pub(super) async fn run_mcp_subcommand(
     subcommand: McpSubcommand,
     cwd: &Path,
     home: &Path,
 ) -> Result<String, String> {
-    let workspace_root = lh_core::api::project_state::resolve_workspace_root(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let workspace_root = lh_core::api::project_state::resolve_workspace_root(cwd)
+        .unwrap_or_else(|_| cwd.to_path_buf());
     let project = bootstrap::open_project_database(&workspace_root);
     let user = bootstrap::open_user_database(home);
     let store = bootstrap::open_mcp_server_store(&project, &user);
     match subcommand {
         McpSubcommand::List => {
-            let servers = store.list_merged().await.map_err(|error| error.to_string())?;
+            let servers = store
+                .list_merged()
+                .await
+                .map_err(|error| error.to_string())?;
             if servers.is_empty() {
                 return Ok(t!(MCP_EMPTY).to_string());
             }
@@ -105,7 +111,8 @@ pub async fn run_mcp_subcommand(
             description,
         } => {
             if scope == WriteScope::Project {
-                lh_core::api::project_state::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
+                lh_core::api::project_state::ensure_state_tree(&workspace_root)
+                    .map_err(|error| error.to_string())?;
             }
             let resolved_transport = match transport {
                 Some(kind) => kind,
@@ -149,7 +156,9 @@ pub async fn run_mcp_subcommand(
                 .await
                 .map_err(|error| error.to_string())?;
             if !removed {
-                return Err(t!(MCP_NOT_FOUND, name = name.as_str(), scope = scope.as_str()).to_string());
+                return Err(
+                    t!(MCP_NOT_FOUND, name = name.as_str(), scope = scope.as_str()).to_string(),
+                );
             }
             Ok(t!(MCP_REMOVED, name = name.as_str(), scope = scope.as_str()).to_string())
         }
@@ -159,7 +168,9 @@ pub async fn run_mcp_subcommand(
                 .await
                 .map_err(|error| error.to_string())?;
             if !updated {
-                return Err(t!(MCP_NOT_FOUND, name = name.as_str(), scope = scope.as_str()).to_string());
+                return Err(
+                    t!(MCP_NOT_FOUND, name = name.as_str(), scope = scope.as_str()).to_string(),
+                );
             }
             Ok(t!(MCP_ENABLED, name = name.as_str(), scope = scope.as_str()).to_string())
         }
@@ -169,13 +180,16 @@ pub async fn run_mcp_subcommand(
                 .await
                 .map_err(|error| error.to_string())?;
             if !updated {
-                return Err(t!(MCP_NOT_FOUND, name = name.as_str(), scope = scope.as_str()).to_string());
+                return Err(
+                    t!(MCP_NOT_FOUND, name = name.as_str(), scope = scope.as_str()).to_string(),
+                );
             }
             Ok(t!(MCP_DISABLED, name = name.as_str(), scope = scope.as_str()).to_string())
         }
         McpSubcommand::Import { path, scope } => {
             if scope == WriteScope::Project {
-                lh_core::api::project_state::ensure_state_tree(&workspace_root).map_err(|error| error.to_string())?;
+                lh_core::api::project_state::ensure_state_tree(&workspace_root)
+                    .map_err(|error| error.to_string())?;
             }
             let content = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
             let now = now_ms();

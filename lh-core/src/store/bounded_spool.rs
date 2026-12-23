@@ -142,8 +142,9 @@ impl BoundedSpool {
                 file.write_all(&bytes[..to_write])?;
             }
             self.bytes_written = self.bytes_written.saturating_add(to_write as u64);
-            self.bytes_since_budget_check =
-                self.bytes_since_budget_check.saturating_add(to_write as u64);
+            self.bytes_since_budget_check = self
+                .bytes_since_budget_check
+                .saturating_add(to_write as u64);
         }
         if to_write < bytes.len() {
             self.truncated = true;
@@ -270,10 +271,10 @@ pub fn write_bounded_file(
     cap: SpoolCap,
 ) -> io::Result<BoundedWriteSummary> {
     let reserve = (bytes.len() as u64).min(cap.file_bytes);
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "spool".to_owned());
+    let file_name = path.file_name().map_or_else(
+        || "spool".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    );
     let suffix = uuid::Uuid::new_v4().simple();
     let temp_path = path.with_file_name(format!(".{file_name}.lh-tmp-{suffix}"));
     let result = (|| {
@@ -350,9 +351,9 @@ pub fn enforce_directory_budget(
 fn format_limit_label(bytes: u64) -> String {
     const MIB: u64 = 1024 * 1024;
     const KIB: u64 = 1024;
-    if bytes >= MIB && bytes % MIB == 0 {
+    if bytes >= MIB && bytes.is_multiple_of(MIB) {
         format!("{} MiB", bytes / MIB)
-    } else if bytes >= KIB && bytes % KIB == 0 {
+    } else if bytes >= KIB && bytes.is_multiple_of(KIB) {
         format!("{} KiB", bytes / KIB)
     } else {
         format!("{bytes} B")

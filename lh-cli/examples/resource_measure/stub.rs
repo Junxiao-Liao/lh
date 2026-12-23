@@ -10,18 +10,18 @@ use std::{
     time::Duration,
 };
 
-use lh_core::bootstrap;
 use lh_core::api::config::WriteScope;
 use lh_core::api::models::{Credential, Secret};
 use lh_core::api::storage::TimestampMs;
+use lh_core::bootstrap;
 
-pub struct StubServer {
+pub(crate) struct StubServer {
     pub port: u16,
     shutdown: Arc<AtomicBool>,
 }
 
 impl StubServer {
-    pub fn start() -> StubServer {
+    pub(crate) fn start() -> StubServer {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind stub");
         let port = listener.local_addr().unwrap().port();
         listener.set_nonblocking(true).unwrap();
@@ -106,7 +106,7 @@ fn serve(mut stream: std::net::TcpStream) {
     let _ = stream.flush();
 }
 
-pub async fn setup(home: &Path, workspace: &Path, port: u16) {
+pub(crate) async fn setup(home: &Path, workspace: &Path, port: u16) {
     let extension_dir = home.join(".local/share/lh/extensions/aaa-stub");
     std::fs::create_dir_all(&extension_dir).unwrap();
     let manifest = format!(

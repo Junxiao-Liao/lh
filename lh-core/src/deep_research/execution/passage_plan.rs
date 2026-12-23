@@ -8,7 +8,7 @@ use crate::deep_research::types::PassageId;
 const MAX_PASSAGE_CHARS: usize = 2_400;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlannedPassage {
+pub(crate) struct PlannedPassage {
     pub passage_id: PassageId,
     pub excerpt_span: String,
     pub text: String,
@@ -16,7 +16,7 @@ pub struct PlannedPassage {
     pub file_rel_path: String,
 }
 
-pub fn canonicalize_url(raw: &str) -> String {
+pub(crate) fn canonicalize_url(raw: &str) -> String {
     let trimmed = raw.trim();
     let Ok(mut parsed) = Url::parse(trimmed) else {
         return trimmed.to_owned();
@@ -58,7 +58,7 @@ pub fn canonicalize_url(raw: &str) -> String {
     parsed.into()
 }
 
-pub fn canonicalize_workspace_locator(path: &str, revision: Option<&str>) -> String {
+pub(crate) fn canonicalize_workspace_locator(path: &str, revision: Option<&str>) -> String {
     let normalized = path.trim().replace('\\', "/");
     let trimmed = normalized.trim_start_matches("./");
     match revision {
@@ -67,14 +67,14 @@ pub fn canonicalize_workspace_locator(path: &str, revision: Option<&str>) -> Str
     }
 }
 
-pub fn normalize_for_match(text: &str) -> String {
+pub(crate) fn normalize_for_match(text: &str) -> String {
     text.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .to_ascii_lowercase()
 }
 
-pub fn derive_passage_id(canonical_locator: &str, text: &str) -> PassageId {
+pub(crate) fn derive_passage_id(canonical_locator: &str, text: &str) -> PassageId {
     let normalized = normalize_for_match(text);
     let mut hasher = Sha256::new();
     hasher.update(canonical_locator.as_bytes());
@@ -91,7 +91,7 @@ pub fn derive_passage_id(canonical_locator: &str, text: &str) -> PassageId {
     }
 }
 
-pub fn plan_passages(
+pub(crate) fn plan_passages(
     run_id: &str,
     canonical_locator: &str,
     text: &str,

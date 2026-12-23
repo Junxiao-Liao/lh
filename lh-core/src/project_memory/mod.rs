@@ -8,10 +8,10 @@ mod search;
 mod store;
 mod strings;
 
-pub use date::calendar_date;
-pub use entry::{EntryDraft, EntryUpdate, MemoryEntry, MemoryEntryType};
-pub use entry_format::render as render_entry;
-pub use error::ProjectMemoryError;
-pub use index::MemoryIndex;
-pub use search::SearchMatch;
-pub use store::ProjectMemory;
+pub(crate) use date::calendar_date;
+pub(crate) use entry::{EntryDraft, EntryUpdate, MemoryEntry, MemoryEntryType};
+pub(crate) use entry_format::render as render_entry;
+pub(crate) use error::ProjectMemoryError;
+pub(crate) use index::MemoryIndex;
+pub(crate) use search::SearchMatch;
+pub(crate) use store::ProjectMemory;

@@ -46,7 +46,10 @@ fn assert_nested_cancel_reaps_process_tree(
     let mut child = ChildGuard::spawn(command).unwrap();
     let root_pid = child.id();
     let descendants = wait_for_descendants(root_pid, Duration::from_secs(8));
-    assert!(!descendants.is_empty(), "nested bash descendants never appeared");
+    assert!(
+        !descendants.is_empty(),
+        "nested bash descendants never appeared"
+    );
     for _ in 0..signal_count {
         nix::sys::signal::kill(nix::unistd::Pid::from_raw(root_pid as i32), signal).unwrap();
     }

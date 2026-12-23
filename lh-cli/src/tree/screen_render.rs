@@ -33,7 +33,7 @@ pub struct TreeOverlayRender {
 }
 
 pub fn draw_tree_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     state: &TreeState,
     theme: &Theme,
@@ -50,7 +50,7 @@ pub fn draw_tree_screen(
     let chips =
         render_chip_group_with_hits("", &filter_refs, state.filter.index(), Some("tab"), theme);
     let hint_pairs = tree_hint_pairs(state);
-    let hints: Vec<KeyHint> = hint_pairs
+    let hints: Vec<KeyHint<'_>> = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint {
             key,
@@ -185,7 +185,10 @@ pub fn draw_tree_screen(
             .enumerate()
             .map(|(index, segment)| {
                 let prefix = if index == 0 {
-                    Span::styled(format!("{} ", glyphs::WARN), Style::default().fg(theme.warning))
+                    Span::styled(
+                        format!("{} ", glyphs::WARN),
+                        Style::default().fg(theme.warning),
+                    )
                 } else {
                     Span::raw("  ")
                 };
@@ -311,7 +314,7 @@ fn register_filter_hits(
 }
 
 fn draw_tree_list(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     state: &TreeState,
     theme: &Theme,

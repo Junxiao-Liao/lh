@@ -24,7 +24,7 @@ use crate::{
 };
 
 #[derive(Clone)]
-pub struct InputAdmission {
+pub(crate) struct InputAdmission {
     database: SessionDatabase,
     control: Arc<InputAdmissionControl>,
 }
@@ -45,7 +45,7 @@ impl Drop for InputAdmissionActivity {
 }
 
 impl InputAdmission {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
             control: Arc::new(InputAdmissionControl {
@@ -62,7 +62,7 @@ impl InputAdmission {
         }
     }
 
-    pub async fn admit(
+    pub(crate) async fn admit(
         &self,
         payload: &str,
         now: TimestampMs,
@@ -72,7 +72,7 @@ impl InputAdmission {
         self.admit_unlocked(payload, now).await
     }
 
-    pub async fn admit_if_active(
+    pub(crate) async fn admit_if_active(
         &self,
         payload: &str,
         now: TimestampMs,
@@ -99,7 +99,7 @@ impl InputAdmission {
             ))
     }
 
-    pub async fn pending_inputs_after(
+    pub(crate) async fn pending_inputs_after(
         &self,
         after: Option<AdmissionSeq>,
         limit: NonZeroU16,
@@ -113,7 +113,7 @@ impl InputAdmission {
             ))
     }
 
-    pub async fn claim_pending_inputs(
+    pub(crate) async fn claim_pending_inputs(
         &self,
         now: TimestampMs,
     ) -> Result<Vec<ClaimedInput>, InputAdmissionError> {

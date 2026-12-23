@@ -65,7 +65,7 @@ impl OutputSpool {
     }
 }
 
-pub struct SaveSpoolSpec<'a> {
+pub(crate) struct SaveSpoolSpec<'a> {
     pub spool_path: &'a Path,
     pub bytes: &'a [u8],
     pub cap: SpoolCap,
@@ -75,7 +75,7 @@ pub struct SaveSpoolSpec<'a> {
     pub created_at: TimestampMs,
 }
 
-pub async fn save_spool(
+pub(crate) async fn save_spool(
     spool_path: &Path,
     bytes: &[u8],
     recorder: &OutputRecorder,
@@ -95,7 +95,7 @@ pub async fn save_spool(
     .await
 }
 
-pub async fn save_spool_with_cap(
+pub(crate) async fn save_spool_with_cap(
     spec: SaveSpoolSpec<'_>,
 ) -> Result<OutputFileReference, OutputFileError> {
     let mut spool =

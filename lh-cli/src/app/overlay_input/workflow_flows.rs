@@ -240,13 +240,22 @@ fn apply_model_effort_commit(
     let mut effects = Vec::new();
     match commit {
         ModelEffortCommit::Inherit { slot } => {
-            let msg = t!(crate::models::strings::INHERIT_RESTORED, slot = slot.label()).to_string();
+            let msg = t!(
+                crate::models::strings::INHERIT_RESTORED,
+                slot = slot.label()
+            )
+            .to_string();
             state.set_toast(msg.clone(), ToastKind::Success);
             effects.push(Effect::ResetSettingMany {
                 keys: vec![slot.model_key().to_owned(), slot.effort_key().to_owned()],
                 scope,
             });
-            effects.extend(finish_picker_continuation(state, continuation, true, Some(msg)));
+            effects.extend(finish_picker_continuation(
+                state,
+                continuation,
+                true,
+                Some(msg),
+            ));
         }
         ModelEffortCommit::Set {
             slot,
@@ -288,7 +297,12 @@ fn apply_model_effort_commit(
                     scope,
                 });
             }
-            effects.extend(finish_picker_continuation(state, continuation, true, Some(msg)));
+            effects.extend(finish_picker_continuation(
+                state,
+                continuation,
+                true,
+                Some(msg),
+            ));
         }
     }
     effects

@@ -10,7 +10,7 @@ pub struct PartialAssistantPayload {
     pub thinking: String,
 }
 
-pub fn text_payload(text: &str) -> Result<String, EntryTreeError> {
+pub(crate) fn text_payload(text: &str) -> Result<String, EntryTreeError> {
     serde_json::to_string(text).map_err(|source| EntryTreeError::PayloadEncode { source })
 }
 
@@ -20,11 +20,13 @@ pub fn partial_assistant_payload(
     serde_json::to_string(payload).map_err(|source| EntryTreeError::PayloadEncode { source })
 }
 
-pub fn payload_partial_assistant(payload: &str) -> Result<PartialAssistantPayload, serde_json::Error> {
+pub fn payload_partial_assistant(
+    payload: &str,
+) -> Result<PartialAssistantPayload, serde_json::Error> {
     serde_json::from_str::<PartialAssistantPayload>(payload)
 }
 
-pub fn entry_text(entry: &MessageEntry) -> Result<String, EntryTreeError> {
+pub(crate) fn entry_text(entry: &MessageEntry) -> Result<String, EntryTreeError> {
     serde_json::from_str::<String>(&entry.payload).map_err(|_| EntryTreeError::InvalidTranscript {
         ordinal: entry.ordinal,
     })

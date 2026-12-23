@@ -19,7 +19,7 @@ use self::{
     parse::{Action, parse_action},
 };
 
-pub struct SubagentTool {
+pub(crate) struct SubagentTool {
     pub(super) spawner: Arc<dyn ChildSpawner>,
     pub(super) configuration: SharedConfiguration,
     pub(super) catalog: CatalogStore,
@@ -27,7 +27,7 @@ pub struct SubagentTool {
 }
 
 impl SubagentTool {
-    pub fn new(
+    pub(crate) fn new(
         spawner: Arc<dyn ChildSpawner>,
         configuration: SharedConfiguration,
         catalog: CatalogStore,
@@ -41,7 +41,6 @@ impl SubagentTool {
         }
     }
 }
-
 
 #[async_trait::async_trait]
 impl Tool for SubagentTool {
@@ -162,4 +161,3 @@ impl Tool for SubagentTool {
         }
     }
 }
-

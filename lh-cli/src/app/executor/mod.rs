@@ -11,13 +11,13 @@ use super::{
 };
 use crate::{startup::Handles, terminal};
 
-pub async fn execute(effects: Vec<Effect>, state: &mut AppState, handles: &mut Handles) {
+pub(super) async fn execute(effects: Vec<Effect>, state: &mut AppState, handles: &mut Handles) {
     for effect in effects {
         execute_one(effect, state, handles).await;
     }
 }
 
-pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles) {
+pub(super) async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Handles) {
     match effect {
         Effect::Submit { .. }
         | Effect::Interrupt { .. }
@@ -120,7 +120,7 @@ pub async fn execute_one(effect: Effect, state: &mut AppState, handles: &mut Han
             let _ = terminal::copy_text(&text);
         }
         Effect::ExportTranscript { session, path } => {
-            spawn_export_transcript(state, handles, session, path)
+            spawn_export_transcript(state, handles, session, path);
         }
         Effect::LoadAgents { direct_args } => {
             let agents =

@@ -164,9 +164,7 @@ pub(super) fn collect_project_dirs(
     workspace_root: Option<&Path>,
     all_projects: bool,
 ) -> Vec<PathBuf> {
-    if !all_projects
-        && let Some(workspace) = workspace_root
-    {
+    if !all_projects && let Some(workspace) = workspace_root {
         let dir = roots.project(workspace).root().to_path_buf();
         return if dir.is_dir() { vec![dir] } else { Vec::new() };
     }

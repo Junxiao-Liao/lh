@@ -2,7 +2,10 @@ use mlua::{Lua, LuaOptions, StdLib, Value};
 
 use super::{budget::InstructionBudget, error::LuaError};
 
-pub fn sandboxed_state(memory_limit: usize, budget: &InstructionBudget) -> Result<Lua, LuaError> {
+pub(crate) fn sandboxed_state(
+    memory_limit: usize,
+    budget: &InstructionBudget,
+) -> Result<Lua, LuaError> {
     let lua = Lua::new_with(
         StdLib::COROUTINE | StdLib::TABLE | StdLib::STRING | StdLib::MATH | StdLib::UTF8,
         LuaOptions::new().catch_rust_panics(false),

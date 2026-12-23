@@ -7,7 +7,9 @@ use rust_i18n::t;
 use super::options::{RowSpan, render_question_entry};
 use crate::{
     question::{
-        strings::{NOTE_DISPLAY, REVIEW_TITLE, REVIEW_UNANSWERED, REVIEW_UNANSWERED_WARNING, SUBMIT_TAB},
+        strings::{
+            NOTE_DISPLAY, REVIEW_TITLE, REVIEW_UNANSWERED, REVIEW_UNANSWERED_WARNING, SUBMIT_TAB,
+        },
         view::{QuestionFocus, QuestionView},
     },
     theme::Theme,

@@ -21,11 +21,11 @@ use crate::deep_research::{
     types::{PassageRecord, SourceRecord, StepRecord, StepState},
 };
 
-pub struct JudgeOutcome {
+pub(crate) struct JudgeOutcome {
     pub report: VerificationReport,
 }
 
-pub struct VerifyReportRequest<'a> {
+pub(crate) struct VerifyReportRequest<'a> {
     pub workspace_root: &'a Path,
     pub store: &'a DeepResearchStore,
     pub provider: &'a dyn Provider,
@@ -42,7 +42,7 @@ pub struct VerifyReportRequest<'a> {
     pub now: TimestampMs,
 }
 
-pub async fn verify_report(
+pub(crate) async fn verify_report(
     input: VerifyReportRequest<'_>,
 ) -> Result<JudgeOutcome, DeepResearchError> {
     let VerifyReportRequest {

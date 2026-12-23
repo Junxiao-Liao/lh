@@ -49,14 +49,14 @@ impl SourceKind {
 }
 
 #[derive(Clone, Debug)]
-pub struct DiscoveredExtension {
+pub(crate) struct DiscoveredExtension {
     pub directory: PathBuf,
     pub manifest: Manifest,
     pub raw_manifest: String,
     pub source: SourceKind,
 }
 
-pub fn discover(
+pub(crate) fn discover(
     workspace_root: &Path,
     home: &Path,
     explicit: &[PathBuf],
@@ -83,9 +83,9 @@ pub fn discover(
     for directory in extension_directories(&project_extensions_directory(workspace_root)) {
         push_one(directory, SourceKind::Project);
     }
-    for directory in
-        extension_directories(&legacy_project_extensions_overrides_directory(workspace_root))
-    {
+    for directory in extension_directories(&legacy_project_extensions_overrides_directory(
+        workspace_root,
+    )) {
         push_one(directory, SourceKind::ProjectOverride);
     }
     for directory in extension_directories(&legacy_project_extensions_directory(workspace_root)) {
@@ -118,10 +118,10 @@ fn extension_directories(root: &Path) -> Vec<PathBuf> {
 }
 
 fn load_one(directory: PathBuf, source: SourceKind) -> Result<DiscoveredExtension, ExtensionError> {
-    let name = directory
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| directory.display().to_string());
+    let name = directory.file_name().map_or_else(
+        || directory.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
     let manifest_path = directory.join("extension.toml");
     let text =
         fs::read_to_string(&manifest_path).map_err(|error| ExtensionError::DiscoveryRead {

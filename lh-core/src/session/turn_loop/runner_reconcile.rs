@@ -3,17 +3,10 @@ use std::{
     sync::{Arc, atomic::Ordering},
 };
 
-use crate::{
-    agents::ChildSpawner,
-    entry_tree::EntryOrdinal,
-    store::TimestampMs,
-};
+use crate::{agents::ChildSpawner, entry_tree::EntryOrdinal, store::TimestampMs};
 
 use super::{
-    engine::SessionEngine,
-    error::TurnLoopError,
-    hooks,
-    recovery::reconcile_lost_results,
+    engine::SessionEngine, error::TurnLoopError, hooks, recovery::reconcile_lost_results,
     runner::SessionRunner,
 };
 
@@ -33,21 +26,21 @@ impl SessionRunner {
         now: TimestampMs,
     ) -> Result<crate::session_events::ChildSummary, TurnLoopError> {
         let Some(children) = &self.engine.children else {
-            return Err(TurnLoopError::Agents(crate::agents::AgentsError::InvalidState {
-                value: rust_i18n::t!(crate::session::strings::DELEGATION_UNAVAILABLE).to_string(),
-            }));
+            return Err(TurnLoopError::Agents(
+                crate::agents::AgentsError::InvalidState {
+                    value: rust_i18n::t!(crate::session::strings::DELEGATION_UNAVAILABLE)
+                        .to_string(),
+                },
+            ));
         };
-        let record = children
-            .child_record(child_id)
-            .await
-            .ok_or_else(|| {
-                TurnLoopError::Agents(crate::agents::AgentsError::InvalidState {
-                    value: crate::agents::ChildSpawnError::NotAChild {
-                        child_id: child_id.clone(),
-                    }
-                    .to_string(),
-                })
-            })?;
+        let record = children.child_record(child_id).await.ok_or_else(|| {
+            TurnLoopError::Agents(crate::agents::AgentsError::InvalidState {
+                value: crate::agents::ChildSpawnError::NotAChild {
+                    child_id: child_id.clone(),
+                }
+                .to_string(),
+            })
+        })?;
         let prompt = match task {
             Some(text) if !text.trim().is_empty() => text,
             _ if matches!(
@@ -160,8 +153,7 @@ impl SessionRunner {
             .input_admission
             .pending_inputs_after(None, NonZeroU16::MIN)
             .await
-            .map(|inputs| !inputs.is_empty())
-            .unwrap_or(false)
+            .is_ok_and(|inputs| !inputs.is_empty())
     }
 
     pub(crate) async fn reconcile_background_tasks(
@@ -175,7 +167,6 @@ impl SessionRunner {
             .map_err(TurnLoopError::BackgroundTask)?;
         Ok(())
     }
-
 }
 
 pub(super) struct TurnActiveGuard(pub(super) Arc<std::sync::atomic::AtomicBool>);

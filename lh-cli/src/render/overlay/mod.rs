@@ -5,8 +5,8 @@ use ratatui::text::Line;
 
 use crate::ui::{KeyHint, OverlayInputMetrics, ScreenRenderMetrics};
 
-pub use dock::{dock_height, draw_dock};
-pub use screen::draw_screen;
+pub(crate) use dock::{dock_height, draw_dock};
+pub(crate) use screen::draw_screen;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct OverlayRenderResult {

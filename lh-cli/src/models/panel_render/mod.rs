@@ -21,7 +21,7 @@ use crate::{
     ui::{PanelTone, box_lines, glyphs, wrap_line},
 };
 
-pub struct ModelListRender {
+pub(crate) struct ModelListRender {
     pub lines: Vec<Line<'static>>,
     pub cursor: Option<(usize, usize)>,
     pub row_hits: Vec<(usize, usize)>,
@@ -149,11 +149,10 @@ pub(crate) fn render_model_list_panel_at(
         let is_selected = position == focused_pos && content_focused;
         let row = if picker.has_inherit_row && orig_idx == 0 {
             if is_selected {
-                let parent_name = picker
-                    .slot
-                    .parent()
-                    .map(|parent| parent.label().to_ascii_lowercase())
-                    .unwrap_or_else(|| t!(SLOT_PRIMARY).to_ascii_lowercase());
+                let parent_name = picker.slot.parent().map_or_else(
+                    || t!(SLOT_PRIMARY).to_ascii_lowercase(),
+                    |parent| parent.label().to_ascii_lowercase(),
+                );
                 let unset = t!(UNSET).to_string();
                 let summary = picker.inherited_summary.as_deref().unwrap_or(&unset);
                 selected_detail = Some(format!(
@@ -171,7 +170,7 @@ pub(crate) fn render_model_list_panel_at(
             picker
                 .models
                 .get(model_idx)
-                .map(|(provider, entry)| {
+                .map_or_default(|(provider, entry)| {
                     if is_selected {
                         let mut parts = vec![format!("{provider}/{}", entry.id)];
                         if let Some(ctx) = entry.context_window {
@@ -193,7 +192,6 @@ pub(crate) fn render_model_list_panel_at(
                     }
                     render_model_row(picker, provider, entry, is_selected, content_width, theme)
                 })
-                .unwrap_or_default()
         };
         row_hits.push((list_content_start + offset + 1, position));
         content.push(row);

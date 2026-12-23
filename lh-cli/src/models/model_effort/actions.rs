@@ -120,8 +120,7 @@ impl ModelEffortPicker {
             let selected = ThinkingValue::new(self.effort)
                 .filter(|value| !value.is_off())
                 .and_then(|value| select_level(value, &levels))
-                .map(|index| index + 1)
-                .unwrap_or(0);
+                .map_or(0, |index| index + 1);
             return (options, selected);
         }
         (Vec::new(), 0)

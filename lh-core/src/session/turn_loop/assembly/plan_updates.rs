@@ -12,7 +12,10 @@ pub(in crate::session::turn_loop) struct PlanUpdates {
 }
 
 impl PlanUpdates {
-    pub(in crate::session::turn_loop) fn new(plan: SessionPlan, events: Arc<dyn EventSink>) -> Self {
+    pub(in crate::session::turn_loop) fn new(
+        plan: SessionPlan,
+        events: Arc<dyn EventSink>,
+    ) -> Self {
         Self { plan, events }
     }
 }

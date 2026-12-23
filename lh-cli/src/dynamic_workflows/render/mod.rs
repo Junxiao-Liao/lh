@@ -35,7 +35,7 @@ pub(super) fn tr(key: &str) -> String {
 }
 
 pub fn draw_dynamic_workflow_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &DynamicWorkflowFlow,
     theme: &Theme,
@@ -44,7 +44,7 @@ pub fn draw_dynamic_workflow_screen(
 ) -> DynamicWorkflowOverlayRender {
     let width = area.width as usize;
     let hint_pairs = hint_pairs(flow);
-    let hints: Vec<KeyHint> = hint_pairs
+    let hints: Vec<KeyHint<'_>> = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint {
             key,
@@ -58,17 +58,15 @@ pub fn draw_dynamic_workflow_screen(
             (tr(strings::STEP_ARGUMENTS), Some(file.name.clone()))
         }
     };
-    let right_chips = selected_name
-        .map(|name| {
-            vec![Span::styled(
-                format!(" {name} "),
-                Style::default()
-                    .fg(theme.pill_active_fg)
-                    .bg(theme.pill_active_bg)
-                    .add_modifier(Modifier::BOLD),
-            )]
-        })
-        .unwrap_or_default();
+    let right_chips = selected_name.map_or_default(|name| {
+        vec![Span::styled(
+            format!(" {name} "),
+            Style::default()
+                .fg(theme.pill_active_fg)
+                .bg(theme.pill_active_bg)
+                .add_modifier(Modifier::BOLD),
+        )]
+    });
     let title = tr(strings::DYNAMIC_WORKFLOW_TITLE);
     let metrics = render_screen_with_metrics_hits(
         frame,

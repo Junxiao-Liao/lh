@@ -6,10 +6,10 @@ use crate::deep_research::{
     types::{PassageRecord, SourceRecord, SourceStatus},
 };
 
-pub const ATTRIBUTION_NOTE: &str = "Citation verification checks that each claim resolves to a stored retained passage and is entailed by that passage; attribution validity does not establish independent factual truth.";
+pub(crate) const ATTRIBUTION_NOTE: &str = "Citation verification checks that each claim resolves to a stored retained passage and is entailed by that passage; attribution validity does not establish independent factual truth.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PendingAttributionCheck {
+pub(crate) struct PendingAttributionCheck {
     pub claim_index: usize,
     pub section_heading: String,
     pub claim_text: String,
@@ -17,12 +17,12 @@ pub struct PendingAttributionCheck {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StructuralCheckOutcome {
+pub(crate) struct StructuralCheckOutcome {
     pub claims: Vec<ClaimVerification>,
     pub pending_judge: Vec<PendingAttributionCheck>,
 }
 
-pub fn check_structure(
+pub(crate) fn check_structure(
     report: &StructuredReport,
     passages: &HashMap<String, PassageRecord>,
     passage_texts: &HashMap<String, String>,

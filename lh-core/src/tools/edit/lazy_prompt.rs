@@ -4,7 +4,7 @@ use crate::provider::{ModelMessage, ModelRequest};
 const APPLY_SYSTEM: &str = include_str!("../../../prompts/edit/lazy_apply_system.md");
 const APPLY_USER: &str = include_str!("../../../prompts/edit/lazy_apply_user.md");
 
-pub fn request(
+pub(super) fn request(
     model: &str,
     path: &str,
     original: &str,

@@ -16,7 +16,7 @@ use crate::{
 };
 
 pub(super) fn draw_step_progress(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &OnboardingFlow,
     theme: &Theme,
@@ -94,7 +94,10 @@ pub(super) fn draw_step_progress(
     let mut column = right_start;
     for (position, item) in items.iter().enumerate() {
         if position > 0 {
-            spans.push(Span::styled(separator, Style::default().fg(theme.text_faint)));
+            spans.push(Span::styled(
+                separator,
+                Style::default().fg(theme.text_faint),
+            ));
             column += separator_width;
         }
         let index = step_indexes[position];
@@ -135,7 +138,7 @@ pub(super) fn draw_step_progress(
 }
 
 pub(super) fn draw_page_header(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &OnboardingFlow,
     description_lines: &[String],

@@ -7,11 +7,11 @@ use ratatui::{
     text::{Line, Span},
 };
 
+pub use self::summarize::summarize_tool;
 use self::{
     extract::extract_tool_arguments,
     format::{format_duration, status_glyph, truncate, truncate_with_ellipsis},
 };
-pub use self::summarize::summarize_tool;
 use crate::{
     diff,
     theme::Theme,
@@ -32,7 +32,7 @@ use crate::{
 
 const RUNNING_TAIL_BRIEF: usize = 3;
 
-pub struct ToolRenderSpec<'a> {
+pub(super) struct ToolRenderSpec<'a> {
     pub tool_name: &'a str,
     pub operation: &'a str,
     pub status: ToolStatus,
@@ -48,7 +48,7 @@ pub fn backgroundable_tool(tool_name: &str, _operation: &str) -> bool {
     matches!(tool_name, "bash" | "subagent")
 }
 
-pub fn render_tool(
+pub(super) fn render_tool(
     spec: ToolRenderSpec<'_>,
     width: usize,
     theme: &Theme,
@@ -68,7 +68,7 @@ pub fn render_tool(
     let (glyph, color) = status_glyph(status, theme, tick);
     let args = extract_tool_arguments(tool_name, operation);
     let duration = format_duration(duration_ms);
-    let line_count = output.map(|text| text.lines().count()).unwrap_or(0);
+    let line_count = output.map_or(0, |text| text.lines().count());
     let masked_tag = if masked {
         rust_i18n::t!(MASKED_TAG).to_string()
     } else {

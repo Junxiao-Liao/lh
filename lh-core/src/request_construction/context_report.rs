@@ -43,7 +43,7 @@ pub struct ContextReport {
     pub free_space: Option<u64>,
 }
 
-pub struct ContextReportInput<'a> {
+pub(crate) struct ContextReportInput<'a> {
     pub request: &'a crate::provider::ModelRequest,
     pub acp_system_section_count: usize,
     pub skills_present: bool,
@@ -55,7 +55,7 @@ pub struct ContextReportInput<'a> {
     pub window: Option<u64>,
 }
 
-pub fn assemble_context_report(input: ContextReportInput<'_>) -> ContextReport {
+pub(crate) fn assemble_context_report(input: ContextReportInput<'_>) -> ContextReport {
     let ContextReportInput {
         request,
         acp_system_section_count,
@@ -78,8 +78,7 @@ pub fn assemble_context_report(input: ContextReportInput<'_>) -> ContextReport {
         if present {
             system
                 .next()
-                .map(|section| estimate_text_tokens(section))
-                .unwrap_or(0)
+                .map_or(0, |section| estimate_text_tokens(section))
         } else {
             0
         }

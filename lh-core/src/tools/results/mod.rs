@@ -17,20 +17,21 @@ mod tool_result_status;
 pub use error::OutputFileError;
 
 pub use child_report::ChildReport;
-pub use file_results::{FileWrite, ImageRecord, ServedFile};
-pub use output_bounds::{
-    BoundedOutput, DEFAULT_OUTPUT_LIMITS, OutputLimits, bound_head, bound_output,
-};
-pub use output_files::{ByteCount, OutputFile, OutputFileId, OutputFiles, OutputRecorder};
-pub use output_spool::{OutputSpool, SaveSpoolSpec, save_spool, save_spool_with_cap};
-pub use output_tail::OutputTail;
+pub(crate) use file_results::{FileWrite, ImageRecord, ServedFile};
+pub(crate) use output_bounds::OutputLimits;
+pub(crate) use output_bounds::{BoundedOutput, DEFAULT_OUTPUT_LIMITS, bound_head, bound_output};
+pub(crate) use output_files::OutputFiles;
+pub(crate) use output_files::{ByteCount, OutputFile, OutputFileId, OutputRecorder};
+pub(crate) use output_spool::OutputSpool;
+pub(crate) use output_spool::{SaveSpoolSpec, save_spool, save_spool_with_cap};
+pub(crate) use output_tail::OutputTail;
 pub use task_report::TaskReport;
 pub use termination::Termination;
-pub use tool_call_payload::{payload_tool_call, tool_call_payload};
+pub(crate) use tool_call_payload::{payload_tool_call, tool_call_payload};
 pub use tool_result::{
     EffectOutcome, ExecutionOutcome, Omission, OutputFileReference, ReachedLimit, ToolResult,
 };
-pub use tool_result_payload::{payload_tool_result, tool_result_payload};
-pub use tool_result_rendering::render_tool_result;
+pub(crate) use tool_result_payload::{payload_tool_result, tool_result_payload};
+pub(crate) use tool_result_rendering::render_tool_result;
 
 pub(crate) use output_files::register;

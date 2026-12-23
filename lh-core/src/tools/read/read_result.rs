@@ -8,7 +8,7 @@ use crate::{
     },
 };
 
-pub fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResult {
+pub(super) fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResult {
     base(
         call,
         ReadResultBase {
@@ -24,7 +24,7 @@ pub fn rejected(call: &ToolCall, operation: String, message: String) -> ToolResu
     )
 }
 
-pub fn failed(call: &ToolCall, operation: String, message: String) -> ToolResult {
+pub(super) fn failed(call: &ToolCall, operation: String, message: String) -> ToolResult {
     base(
         call,
         ReadResultBase {
@@ -40,7 +40,7 @@ pub fn failed(call: &ToolCall, operation: String, message: String) -> ToolResult
     )
 }
 
-pub fn record(call: &ToolCall, operation: String, message: String) -> ToolResult {
+pub(super) fn record(call: &ToolCall, operation: String, message: String) -> ToolResult {
     base(
         call,
         ReadResultBase {
@@ -56,7 +56,7 @@ pub fn record(call: &ToolCall, operation: String, message: String) -> ToolResult
     )
 }
 
-pub struct ReadBody {
+pub(super) struct ReadBody {
     pub operation: String,
     pub text: String,
     pub served: ServedFile,
@@ -65,7 +65,7 @@ pub struct ReadBody {
     pub output_unavailable: bool,
 }
 
-pub fn body(call: &ToolCall, spec: ReadBody) -> ToolResult {
+pub(super) fn body(call: &ToolCall, spec: ReadBody) -> ToolResult {
     let ReadBody {
         operation,
         text,
@@ -89,7 +89,7 @@ pub fn body(call: &ToolCall, spec: ReadBody) -> ToolResult {
     )
 }
 
-pub fn image(
+pub(super) fn image(
     call: &ToolCall,
     operation: String,
     message: String,

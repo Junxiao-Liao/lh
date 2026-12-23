@@ -71,9 +71,9 @@ impl Reviewer for ModelReviewer {
             .complete(&model_request)
             .await
             .map_err(|error| ReviewError::new(error.to_string()))?;
-        let text = response
-            .text
-            .ok_or_else(|| ReviewError::new(t!(crate::tools::approval::strings::REVIEWER_NO_TEXT).as_ref()))?;
+        let text = response.text.ok_or_else(|| {
+            ReviewError::new(t!(crate::tools::approval::strings::REVIEWER_NO_TEXT).as_ref())
+        })?;
         review_prompt::parse(&text)
     }
 }

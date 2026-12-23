@@ -104,7 +104,7 @@ impl UsageTotals {
     }
 }
 
-pub fn usage_totals(rows: &[RequestUsage]) -> UsageTotals {
+pub(crate) fn usage_totals(rows: &[RequestUsage]) -> UsageTotals {
     let mut totals = UsageTotals::default();
     for row in rows {
         match row.kind {

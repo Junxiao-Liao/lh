@@ -1,5 +1,5 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq, toasty::Embed)]
-pub enum ContextReason {
+pub(crate) enum ContextReason {
     Creation,
     Compaction,
 }

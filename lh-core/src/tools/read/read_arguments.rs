@@ -6,14 +6,14 @@ use super::strings::{
     READ_UNKNOWN_KEY,
 };
 
-pub struct ReadArguments {
+pub(super) struct ReadArguments {
     pub path: String,
     pub offset: Option<u64>,
     pub limit: Option<u64>,
 }
 
 #[derive(Debug)]
-pub enum ArgumentError {
+pub(super) enum ArgumentError {
     NotAnObject,
     PathString,
     OffsetPositive,
@@ -22,7 +22,7 @@ pub enum ArgumentError {
 }
 
 impl ArgumentError {
-    pub fn message(&self) -> String {
+    pub(super) fn message(&self) -> String {
         match self {
             Self::NotAnObject => t!(READ_ARGUMENTS_OBJECT),
             Self::PathString => t!(READ_PATH_STRING),
@@ -34,7 +34,7 @@ impl ArgumentError {
     }
 }
 
-pub fn parse_arguments(arguments: &str) -> Result<ReadArguments, ArgumentError> {
+pub(super) fn parse_arguments(arguments: &str) -> Result<ReadArguments, ArgumentError> {
     let Value::Object(object) = serde_json::from_str(arguments).unwrap_or(Value::Null) else {
         return Err(ArgumentError::NotAnObject);
     };

@@ -7,16 +7,16 @@ mod messages;
 mod responses;
 mod stream_driver;
 
-pub use chat_completions::ChatCompletions;
-pub use format::{StreamDecoder, WireFormat};
-pub use gemini::Gemini;
-pub use messages::Messages;
-pub use responses::Responses;
+pub(crate) use chat_completions::ChatCompletions;
+pub(crate) use format::{StreamDecoder, WireFormat};
+pub(crate) use gemini::Gemini;
+pub(crate) use messages::Messages;
+pub(crate) use responses::Responses;
 
 pub(crate) use format::{classify_status, selected_level};
 pub(crate) use stream_driver::drive_stream;
 
-pub fn resolve(name: &str) -> Option<Box<dyn WireFormat>> {
+pub(crate) fn resolve(name: &str) -> Option<Box<dyn WireFormat>> {
     match name {
         "chat-completions" => Some(Box::new(ChatCompletions)),
         "responses" => Some(Box::new(Responses)),

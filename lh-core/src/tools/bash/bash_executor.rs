@@ -121,7 +121,7 @@ pub trait BashExecutor: Send + Sync {
 }
 
 #[cfg(not(feature = "sandbox"))]
-pub struct HostBashExecutor;
+pub(crate) struct HostBashExecutor;
 
 #[cfg(not(feature = "sandbox"))]
 #[async_trait::async_trait]

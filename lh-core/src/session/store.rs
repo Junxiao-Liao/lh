@@ -29,18 +29,18 @@ pub struct SessionMetadata {
 }
 
 #[derive(Clone)]
-pub struct Session {
+pub(crate) struct Session {
     database: SessionDatabase,
 }
 
 impl Session {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
         }
     }
 
-    pub async fn metadata(&self) -> Result<SessionMetadata, SessionError> {
+    pub(crate) async fn metadata(&self) -> Result<SessionMetadata, SessionError> {
         let mut db = self.database.db();
         read(&mut db, self.database.id().as_str())
             .await
@@ -50,7 +50,11 @@ impl Session {
             ))
     }
 
-    pub async fn set_title(&self, title: &str, now: TimestampMs) -> Result<(), SessionError> {
+    pub(crate) async fn set_title(
+        &self,
+        title: &str,
+        now: TimestampMs,
+    ) -> Result<(), SessionError> {
         if title.is_empty() {
             return Err(SessionError::InvalidTitle);
         }
@@ -81,7 +85,11 @@ impl Session {
             ))
     }
 
-    pub async fn set_model(&self, model: &str, now: TimestampMs) -> Result<(), SessionError> {
+    pub(crate) async fn set_model(
+        &self,
+        model: &str,
+        now: TimestampMs,
+    ) -> Result<(), SessionError> {
         let mut db = self.database.db();
         set_model(&mut db, self.database.id().as_str(), model, now)
             .await
@@ -126,7 +134,7 @@ pub(crate) async fn initialize(
                 .await?;
                 create_in_tx(&mut tx, id, now).await?;
             }
-            toasty::sql::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
+            toasty::sql::query(format!("PRAGMA user_version = {SCHEMA_VERSION}"))
                 .exec(&mut tx)
                 .await?;
             Ok::<(), toasty::Error>(())

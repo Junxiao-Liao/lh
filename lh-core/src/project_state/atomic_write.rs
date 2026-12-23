@@ -15,10 +15,10 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut suffix_bytes = [0u8; 8];
     rand::rng().fill_bytes(&mut suffix_bytes);
     let suffix = u64::from_le_bytes(suffix_bytes);
-    let file_name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".to_owned());
+    let file_name = path.file_name().map_or_else(
+        || "file".to_owned(),
+        |name| name.to_string_lossy().into_owned(),
+    );
     let temp = path.with_file_name(format!(".{file_name}.lh-tmp-{suffix:016x}"));
     let result = (|| {
         fs::write(&temp, bytes)?;

@@ -72,11 +72,7 @@ pub(super) fn first_user_title(blocks: &[Block]) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn set_onboarding_status_message(
-    state: &mut AppState,
-    message: String,
-    is_error: bool,
-) {
+pub(super) fn set_onboarding_status_message(state: &mut AppState, message: String, is_error: bool) {
     if let Some(flow) = state.find_onboarding_mut() {
         flow.status_message = Some((message, is_error));
     }

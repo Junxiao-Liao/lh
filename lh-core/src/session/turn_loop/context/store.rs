@@ -19,20 +19,20 @@ use crate::{
 };
 
 #[derive(Clone)]
-pub struct LiveContexts {
+pub(crate) struct LiveContexts {
     database: SessionDatabase,
     entry_tree: EntryTree,
 }
 
 impl LiveContexts {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
             entry_tree: EntryTree::new(database),
         }
     }
 
-    pub async fn start(
+    pub(crate) async fn start(
         &self,
         entry: EntryOrdinal,
         reason: ContextReason,
@@ -60,7 +60,7 @@ impl LiveContexts {
             ))
     }
 
-    pub async fn complete(
+    pub(crate) async fn complete(
         &self,
         sequence: ContextSeq,
         now: TimestampMs,
@@ -128,7 +128,7 @@ impl LiveContexts {
         Ok(())
     }
 
-    pub async fn open_live_context(&self) -> Result<Option<LiveContext>, LiveContextError> {
+    pub(crate) async fn open_live_context(&self) -> Result<Option<LiveContext>, LiveContextError> {
         let mut db = self.database.db();
         open(&mut db).await.map_err(failure::<LiveContextError>(
             self.database.path(),

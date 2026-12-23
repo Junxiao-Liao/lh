@@ -177,7 +177,7 @@ impl SubagentsGeneralEnabledKey {
     }
 }
 
-pub fn config_keys() -> Vec<KeyEntry> {
+pub(crate) fn config_keys() -> Vec<KeyEntry> {
     vec![
         KeyEntry::of::<SubagentsDefaultModelKey>(),
         KeyEntry::of::<SubagentsDefaultEffortKey>(),

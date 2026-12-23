@@ -121,10 +121,12 @@ impl CatalogStore {
             .writable()
             .await
             .map_err(CatalogError::Database)?;
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<CatalogError>(
-            self.database.path(),
-            t!(CATALOG_WRITE),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<CatalogError>(
+                self.database.path(),
+                t!(CATALOG_WRITE),
+            ))?;
         ModelThinkingLevelRow::filter_by_provider_id(provider_id.to_owned())
             .delete()
             .exec(&mut tx)
@@ -208,10 +210,12 @@ impl CatalogStore {
         else {
             return Ok(());
         };
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<CatalogError>(
-            self.database.path(),
-            t!(CATALOG_DROP),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<CatalogError>(
+                self.database.path(),
+                t!(CATALOG_DROP),
+            ))?;
         ModelThinkingLevelRow::filter_by_provider_id(provider_id.to_owned())
             .delete()
             .exec(&mut tx)

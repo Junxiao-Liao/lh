@@ -1,7 +1,7 @@
 use super::entry::{MemoryEntry, MemoryEntryType};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SearchMatch {
+pub(crate) struct SearchMatch {
     pub path: String,
     pub title: String,
     pub entry_type: MemoryEntryType,
@@ -9,7 +9,7 @@ pub struct SearchMatch {
     pub hook: String,
 }
 
-pub fn search(entries: &[MemoryEntry], query: &str, limit: usize) -> Vec<SearchMatch> {
+pub(super) fn search(entries: &[MemoryEntry], query: &str, limit: usize) -> Vec<SearchMatch> {
     let needle = query.to_lowercase();
     let mut ordered: Vec<&MemoryEntry> = entries.iter().collect();
     ordered.sort_by(|a, b| a.path.cmp(&b.path));

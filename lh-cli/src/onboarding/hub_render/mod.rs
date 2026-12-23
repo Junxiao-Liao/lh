@@ -44,7 +44,7 @@ fn subpage_hint_pairs(flow: &OnboardingFlow) -> Vec<(&'static str, String)> {
         ],
         OnboardingStep::Model => {
             let mut enter_label = tr(strings::HINT_OPEN);
-            let mut esc_label = back.clone();
+            let mut esc_label = back;
             if let Some(picker) = &flow.model_picker {
                 if picker.in_effort_stage() {
                     enter_label = tr(strings::HINT_SAVE);
@@ -82,7 +82,7 @@ fn subpage_hint_pairs(flow: &OnboardingFlow) -> Vec<(&'static str, String)> {
 }
 
 pub fn draw_onboarding_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     flow: &OnboardingFlow,
     status: &OnboardingStatus<'_>,
@@ -152,7 +152,10 @@ pub fn draw_onboarding_screen(
         let lines = box_lines(
             Some(&title),
             None,
-            vec![Line::from(Span::styled(body, Style::default().fg(theme.text)))],
+            vec![Line::from(Span::styled(
+                body,
+                Style::default().fg(theme.text),
+            ))],
             width,
             false,
             PanelTone::Warning,
@@ -166,7 +169,11 @@ pub fn draw_onboarding_screen(
     }
     if let Some((message, is_error)) = &flow.status_message {
         let glyph = if *is_error { glyphs::OFF } else { glyphs::ON };
-        let color = if *is_error { theme.error } else { theme.success };
+        let color = if *is_error {
+            theme.error
+        } else {
+            theme.success
+        };
         frame.render_widget(
             Paragraph::new(Line::from(vec![
                 Span::raw(glyphs::EMPTY_GUTTER),

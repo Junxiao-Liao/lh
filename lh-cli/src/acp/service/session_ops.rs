@@ -23,9 +23,10 @@ pub(crate) async fn list_sessions_with_cwd(
         );
     }
     let listings = host.list_sessions(cwd).await?;
-    let resolved_cwd = cwd
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let resolved_cwd = cwd.map_or_else(
+        || std::env::current_dir().unwrap_or_default(),
+        Path::to_path_buf,
+    );
     Ok((resolved_cwd, listings))
 }
 
@@ -38,9 +39,8 @@ pub(crate) async fn apply_config_option(
         CONFIG_MODE_ID => session.set_mode_id(value).await.map(Some),
         CONFIG_MODEL_ID => session.set_model_id(value).await.map(|()| None),
         CONFIG_THOUGHT_LEVEL_ID => session.set_thought_level_id(value).await.map(|()| None),
-        other => Err(Error::invalid_params().data(
-            rust_i18n::t!(strings::ERROR_UNKNOWN_CONFIG_OPTION, option = other).to_string(),
-        )),
+        other => Err(Error::invalid_params()
+            .data(rust_i18n::t!(strings::ERROR_UNKNOWN_CONFIG_OPTION, option = other).to_string())),
     }
 }
 

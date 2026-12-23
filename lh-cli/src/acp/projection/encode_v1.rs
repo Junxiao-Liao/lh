@@ -6,7 +6,7 @@ use crate::acp::domain::{
     ToolStatusIr, UsageSnapshot,
 };
 
-pub fn encode_v1_update(
+pub(crate) fn encode_v1_update(
     update: DomainUpdate,
     options: &ReplayOptions,
     is_replay: bool,

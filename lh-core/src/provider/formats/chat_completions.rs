@@ -11,7 +11,7 @@ use crate::provider::{
     http::{HttpRequest, SseEvent},
 };
 
-pub struct ChatCompletions;
+pub(crate) struct ChatCompletions;
 
 impl WireFormat for ChatCompletions {
     fn name(&self) -> &'static str {
@@ -81,8 +81,7 @@ impl WireFormat for ChatCompletions {
         let tool_calls: Vec<_> = message
             .get("tool_calls")
             .and_then(Value::as_array)
-            .map(|calls| calls.iter().filter_map(tool_call_json).collect())
-            .unwrap_or_default();
+            .map_or_default(|calls| calls.iter().filter_map(tool_call_json).collect());
         let reasoning = reasoning.finish(&tool_calls);
         let finish_reason = choice
             .get("finish_reason")

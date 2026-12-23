@@ -7,7 +7,7 @@ mod writer;
 
 pub use error::SessionPlanError;
 pub use plan_entry::{PlanEntry, PlanEntryPriority, PlanEntryStatus};
-pub use store::SessionPlan;
-pub use writer::PlanWriter;
+pub(crate) use store::SessionPlan;
+pub(crate) use writer::PlanWriter;
 
 pub(crate) use orm::register;

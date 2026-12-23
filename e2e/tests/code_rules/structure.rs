@@ -1,9 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use super::{
-    collect_rust_files, is_ident_continue, relative_path, strip_strings, workspace_root,
-};
+use super::{collect_rust_files, is_ident_continue, relative_path, strip_strings, workspace_root};
 
 const MAX_PROD_LOC: usize = 500;
 const MAX_E2E_LOC: usize = 600;

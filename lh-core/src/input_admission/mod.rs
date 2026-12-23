@@ -5,7 +5,8 @@ mod strings;
 mod types;
 
 pub use error::InputAdmissionError;
-pub use store::InputAdmission;
-pub use types::{ClaimedInput, DurableInput};
+pub(crate) use store::InputAdmission;
+pub(crate) use types::ClaimedInput;
+pub(crate) use types::DurableInput;
 
 pub(crate) use orm::register;

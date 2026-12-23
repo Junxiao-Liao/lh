@@ -114,7 +114,10 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
     let mut pty = spawn_with_prompt(&fixture, "Run paste and interrupt", 100, 32);
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Provide deployment notes or pick a preset.") && text.contains("Use default notes"),
+        |text| {
+            text.contains("Provide deployment notes or pick a preset.")
+                && text.contains("Use default notes")
+        },
         "paste question dock renders options",
     );
     pty.write("\x1b[200~ship after green ci\x1b[201~").unwrap();
@@ -123,7 +126,10 @@ fn tui_ask_supports_bracketed_paste_and_ctrl_c_cancel() {
 
     wait_for_screen(
         &mut pty,
-        |text| text.contains("Interrupt this prompt with Ctrl+C?") && text.contains("type your answer..."),
+        |text| {
+            text.contains("Interrupt this prompt with Ctrl+C?")
+                && text.contains("type your answer...")
+        },
         "ctrl+c question dock opens in input mode",
     );
     pty.write("\x03").unwrap();

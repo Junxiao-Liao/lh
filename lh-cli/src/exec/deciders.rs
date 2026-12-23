@@ -6,20 +6,20 @@ use tokio_util::sync::CancellationToken;
 use super::output::{PendingApproval, redact_text};
 
 #[derive(Clone)]
-pub struct HeadlessAnswerer {
+pub(super) struct HeadlessAnswerer {
     pending: Arc<Mutex<Option<PendingApproval>>>,
     secrets: Arc<Vec<String>>,
 }
 
 impl HeadlessAnswerer {
-    pub fn new(secrets: Arc<Vec<String>>) -> Self {
+    pub(super) fn new(secrets: Arc<Vec<String>>) -> Self {
         Self {
             pending: Arc::new(Mutex::new(None)),
             secrets,
         }
     }
 
-    pub fn take_pending(&self) -> Option<PendingApproval> {
+    pub(super) fn take_pending(&self) -> Option<PendingApproval> {
         self.pending
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

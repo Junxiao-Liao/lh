@@ -9,7 +9,7 @@ use super::{
     patch_apply::ApplyError,
 };
 
-pub fn guard_message(failure: &GuardFailure) -> String {
+pub(crate) fn guard_message(failure: &GuardFailure) -> String {
     match failure {
         GuardFailure::NoSnapshot { path } => t!(HASHLINE_NO_SNAPSHOT, path = path.as_str()),
         GuardFailure::MissingTag { path } => t!(HASHLINE_MISSING_TAG, path = path.as_str()),
@@ -39,7 +39,7 @@ pub fn guard_message(failure: &GuardFailure) -> String {
     .to_string()
 }
 
-pub fn apply_message(path: &str, error: &ApplyError) -> String {
+pub(crate) fn apply_message(path: &str, error: &ApplyError) -> String {
     match error {
         ApplyError::AnchorOutOfRange { line } => {
             t!(HASHLINE_RANGE, path = path, start = line, end = line)

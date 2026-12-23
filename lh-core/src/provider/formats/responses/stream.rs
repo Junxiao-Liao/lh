@@ -5,8 +5,7 @@ use serde_json::Value;
 
 use crate::provider::{
     FinishReason, ModelResponse, ModelStreamEvent, ProviderError, ReasoningBlock, ToolCall, Usage,
-    formats::format::StreamDecoder,
-    http::SseEvent,
+    formats::format::StreamDecoder, http::SseEvent,
 };
 
 use super::{
@@ -450,4 +449,3 @@ impl StreamDecoder for ResponsesStreamDecoder {
         })
     }
 }
-

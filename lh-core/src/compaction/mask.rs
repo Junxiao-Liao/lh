@@ -9,8 +9,8 @@ use crate::{
 const MASKED_OUTPUT: &str = include_str!("../../prompts/compaction/masked_output.md");
 const MASKED_OUTPUT_FILE: &str = include_str!("../../prompts/compaction/masked_output_file.md");
 
-pub const KEEP_BOUNDARIES: usize = 2;
-pub const MASK_MIN_CHARS: usize = 2000;
+pub(super) const KEEP_BOUNDARIES: usize = 2;
+pub(super) const MASK_MIN_CHARS: usize = 2000;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MaskPlan {
@@ -60,7 +60,7 @@ pub fn plan_mask(entries: &[MessageEntry]) -> MaskPlan {
     MaskPlan { call_ids, headers }
 }
 
-pub fn masked_text(result: &ToolResult) -> String {
+pub(super) fn masked_text(result: &ToolResult) -> String {
     let rendered = render_tool_result(result);
     let header = rendered.lines().next().unwrap_or_default();
     format_masked(header, result)

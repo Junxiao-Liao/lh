@@ -3,19 +3,19 @@ mod compaction;
 mod completed_turn;
 mod context;
 mod error;
-mod orchestration;
 mod interrupt;
+mod orchestration;
 mod runner;
 mod runner_reconcile;
 mod step;
 mod strings;
 mod submit;
 
+#[cfg(feature = "sandbox")]
+pub(in crate::session::turn_loop) use assembly::sandbox_grants;
 pub(in crate::session::turn_loop) use assembly::{
     engine, execution_backend, plan_updates, request_assembly, tool_wiring,
 };
-#[cfg(feature = "sandbox")]
-pub(in crate::session::turn_loop) use assembly::sandbox_grants;
 pub(in crate::session::turn_loop) use compaction::{compaction_pass, compaction_plan, recovery};
 pub(in crate::session::turn_loop) use orchestration::{delegation, hooks, side_request, subtask};
 pub(in crate::session::turn_loop) use step as turn_step;

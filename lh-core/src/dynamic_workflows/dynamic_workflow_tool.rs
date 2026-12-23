@@ -26,7 +26,7 @@ use super::{
     trust,
 };
 
-pub struct DynamicWorkflowTool {
+pub(crate) struct DynamicWorkflowTool {
     spawner: Arc<dyn ChildSpawner>,
     configuration: SharedConfiguration,
     catalog: CatalogStore,
@@ -36,7 +36,7 @@ pub struct DynamicWorkflowTool {
 }
 
 impl DynamicWorkflowTool {
-    pub fn new(
+    pub(crate) fn new(
         spawner: Arc<dyn ChildSpawner>,
         configuration: SharedConfiguration,
         catalog: CatalogStore,

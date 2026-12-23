@@ -11,20 +11,20 @@ use crate::{
 };
 
 #[derive(Clone)]
-pub struct ApprovalDecisions {
+pub(crate) struct ApprovalDecisions {
     database: SessionDatabase,
     entry_tree: EntryTree,
 }
 
 impl ApprovalDecisions {
-    pub fn new(database: &SessionDatabase) -> Self {
+    pub(crate) fn new(database: &SessionDatabase) -> Self {
         Self {
             database: database.clone(),
             entry_tree: EntryTree::new(database),
         }
     }
 
-    pub async fn record(
+    pub(crate) async fn record(
         &self,
         decision: &NewApprovalDecision,
         now: TimestampMs,

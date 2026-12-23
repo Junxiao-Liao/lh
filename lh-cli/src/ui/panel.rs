@@ -36,7 +36,12 @@ pub struct PanelSpec<'a> {
     pub fill_bg: Option<Color>,
 }
 
-pub fn render_panel(frame: &mut Frame, area: Rect, spec: &PanelSpec<'_>, theme: &Theme) -> Rect {
+pub fn render_panel(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    spec: &PanelSpec<'_>,
+    theme: &Theme,
+) -> Rect {
     let border_color = if spec.focused {
         theme.border_focus
     } else {
@@ -92,7 +97,7 @@ pub fn render_panel(frame: &mut Frame, area: Rect, spec: &PanelSpec<'_>, theme: 
 }
 
 pub fn render_section_box(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     spec: &PanelSpec<'_>,
     reserve_scrollbar: bool,
@@ -273,8 +278,8 @@ pub fn box_lines(
         .filter(|badge| !badge.is_empty())
         .map(|badge| format!(" {badge} "));
     let (title_text, badge_text) = fit_top_labels(title_text, badge_text, inner_width);
-    let title_width = title_text.as_deref().map(display_width).unwrap_or(0);
-    let badge_width = badge_text.as_deref().map(display_width).unwrap_or(0);
+    let title_width = title_text.as_deref().map_or(0, display_width);
+    let badge_width = badge_text.as_deref().map_or(0, display_width);
     let title_edge = usize::from(title_width > 0);
     let badge_edge = usize::from(badge_width > 0);
     let filler_width =

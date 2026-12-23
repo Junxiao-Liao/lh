@@ -42,7 +42,7 @@ pub(super) fn tr_replace(key: &str, replacements: &[(&str, String)]) -> String {
 }
 
 pub fn draw_session_picker_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     picker: &SessionPicker,
     active_id: &str,
@@ -56,7 +56,7 @@ pub fn draw_session_picker_screen(
         hint_pairs.push(("enter", tr(strings::HINT_OPEN)));
     }
     hint_pairs.push(("esc", tr(strings::HINT_CLOSE)));
-    let hints: Vec<KeyHint> = hint_pairs
+    let hints: Vec<KeyHint<'_>> = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint {
             key,
@@ -110,15 +110,12 @@ pub fn draw_session_picker_screen(
         text
     });
     let detail_lines: Vec<String> = if remaining_height >= 8 {
-        selected_detail
-            .as_deref()
-            .map(|text| {
-                wrap_line(text, body.width.saturating_sub(4).max(1) as usize)
-                    .into_iter()
-                    .take(3)
-                    .collect()
-            })
-            .unwrap_or_default()
+        selected_detail.as_deref().map_or_default(|text| {
+            wrap_line(text, body.width.saturating_sub(4).max(1) as usize)
+                .into_iter()
+                .take(3)
+                .collect()
+        })
     } else {
         Vec::new()
     };
@@ -172,7 +169,7 @@ pub fn draw_session_picker_screen(
 }
 
 fn draw_search(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     picker: &SessionPicker,
     theme: &Theme,

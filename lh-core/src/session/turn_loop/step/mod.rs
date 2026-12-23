@@ -11,10 +11,7 @@ use crate::{
     session::{
         ensure_title,
         turn_loop::{
-            completed_turn::CompletedTurn,
-            engine::SessionEngine,
-            error::TurnLoopError,
-            subtask,
+            completed_turn::CompletedTurn, engine::SessionEngine, error::TurnLoopError, subtask,
         },
     },
     session_debug_log::DebugEventKind,
@@ -119,7 +116,8 @@ pub(in crate::session::turn_loop) async fn run_turn(
             engine.events.emit(SessionEvent::TurnBoundary {
                 ordinal: boundary_entry.ordinal,
             });
-            if let Err(error) = compact_at_boundary(engine, boundary_entry.ordinal, start, now).await
+            if let Err(error) =
+                compact_at_boundary(engine, boundary_entry.ordinal, start, now).await
             {
                 let message = error.to_string();
                 engine.debug_log.record(
@@ -239,9 +237,7 @@ async fn persist_assistant_completion(
     let can_promote_in_place = draft_ordinal.is_some()
         && reasoning.is_empty()
         && text.is_some_and(|value| !value.is_empty());
-    if can_promote_in_place
-        && let (Some(ordinal), Some(text)) = (draft_ordinal, text)
-    {
+    if can_promote_in_place && let (Some(ordinal), Some(text)) = (draft_ordinal, text) {
         let payload = text_payload(text).map_err(TurnLoopError::EntryTree)?;
         if let Some(entry) = engine
             .entry_tree
@@ -292,4 +288,3 @@ async fn persist_assistant_completion(
     }
     Ok(None)
 }
-

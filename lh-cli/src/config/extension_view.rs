@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
 use lh_core::api::config::WriteScope;
-use lh_core::api::extensions::{ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, LoadedExtension};
+use lh_core::api::extensions::{
+    ConfigKeyDecl, ConfigValidationIssue, ExtensionActivationSource, LoadedExtension,
+};
 
 #[derive(Clone, Debug)]
 pub struct ExtensionSummary {
@@ -34,7 +36,7 @@ impl ExtensionSummary {
             name: ext.name.clone(),
             version: ext.version.clone(),
             description: ext.description.clone(),
-            source_label: ext.source.label().to_owned(),
+            source_label: ext.source.label().clone(),
             directory: ext.directory.display().to_string(),
             default_enabled: ext.default_enabled,
             enabled: ext.enabled,

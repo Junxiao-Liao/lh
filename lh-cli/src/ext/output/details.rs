@@ -12,7 +12,7 @@ use crate::{
     },
 };
 
-pub fn format_verified(report: &VerifyReport) -> String {
+pub(crate) fn format_verified(report: &VerifyReport) -> String {
     let styled = stdout_styled();
     let mut lines = vec![cli_ui::format_ok(
         t!(
@@ -68,7 +68,7 @@ fn push_named_list(lines: &mut Vec<String>, label: &str, values: &[String]) {
     lines.push(format!("  {label}: {}", values.join(", ")));
 }
 
-pub fn format_inspected(
+pub(crate) fn format_inspected(
     entry: &ListedExtension,
     files: &[String],
     manifest: Option<&str>,

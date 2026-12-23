@@ -10,8 +10,14 @@ async fn acp_v1_mid_turn_steer_reaches_next_model_step_without_cancel() {
     fixture.suppress_official_extensions();
     let server = MockLlmServer::start(
         vec![
-            MockTurnReply::Text { text: "first".to_owned(), delay_ms: 1200 },
-            MockTurnReply::Text { text: "steered".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "first".to_owned(),
+                delay_ms: 1200,
+            },
+            MockTurnReply::Text {
+                text: "steered".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -20,12 +26,17 @@ async fn acp_v1_mid_turn_steer_reaches_next_model_step_without_cancel() {
 
     let mut client = fixture.spawn_acp().await;
     let init = client.initialize_v1().await;
-    assert_eq!(init["result"]["agentCapabilities"]["_meta"]["acpc/midTurnInput"], true);
+    assert_eq!(
+        init["result"]["agentCapabilities"]["_meta"]["acpc/midTurnInput"],
+        true
+    );
     let session_id = client.new_session(&fixture.root).await;
     let prompt_id = client
         .send_request("session/prompt", json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "start slowly" }] }))
         .await;
-    server.wait_for_requests_async(1, Duration::from_secs(5)).await;
+    server
+        .wait_for_requests_async(1, Duration::from_secs(5))
+        .await;
     let steered = client
         .call("session/steer", json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "mid-turn correction" }] }), |_, _| json!({}))
         .await;
@@ -44,8 +55,14 @@ async fn acp_v1_mid_turn_steer_after_completion_is_idle_not_queued() {
     fixture.suppress_official_extensions();
     let server = MockLlmServer::start(
         vec![
-            MockTurnReply::Text { text: "first".to_owned(), delay_ms: 0 },
-            MockTurnReply::Text { text: "next".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "first".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "next".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -56,7 +73,11 @@ async fn acp_v1_mid_turn_steer_after_completion_is_idle_not_queued() {
     client.initialize_v1().await;
     let session_id = client.new_session(&fixture.root).await;
     let first = client
-        .call("session/prompt", json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "start" }] }), |_, _| json!({}))
+        .call(
+            "session/prompt",
+            json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "start" }] }),
+            |_, _| json!({}),
+        )
         .await;
     assert_eq!(first["result"]["stopReason"], "end_turn");
     let late = client
@@ -79,8 +100,14 @@ async fn acp_v2_mid_turn_steer_reaches_next_model_step_without_cancel() {
     fixture.suppress_official_extensions();
     let server = MockLlmServer::start(
         vec![
-            MockTurnReply::Text { text: "first".to_owned(), delay_ms: 1200 },
-            MockTurnReply::Text { text: "steered".to_owned(), delay_ms: 0 },
+            MockTurnReply::Text {
+                text: "first".to_owned(),
+                delay_ms: 1200,
+            },
+            MockTurnReply::Text {
+                text: "steered".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
@@ -89,13 +116,18 @@ async fn acp_v2_mid_turn_steer_reaches_next_model_step_without_cancel() {
 
     let mut client = fixture.spawn_acp().await;
     let init = client.initialize_v2().await;
-    assert_eq!(init["result"]["capabilities"]["_meta"]["acpc/midTurnInput"], true);
+    assert_eq!(
+        init["result"]["capabilities"]["_meta"]["acpc/midTurnInput"],
+        true
+    );
     let session_id = client.new_session(&fixture.root).await;
     let prompt_id = client
         .send_request("session/prompt", json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "start slowly" }] }))
         .await;
     client.wait_for_id(prompt_id, &mut |_, _| json!({})).await;
-    server.wait_for_requests_async(1, Duration::from_secs(5)).await;
+    server
+        .wait_for_requests_async(1, Duration::from_secs(5))
+        .await;
     let steered = client
         .call("session/steer", json!({ "sessionId": session_id, "prompt": [{ "type": "text", "text": "mid-turn correction" }] }), |_, _| json!({}))
         .await;

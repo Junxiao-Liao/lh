@@ -97,8 +97,9 @@ pub async fn run<B: Backend>(
                 let (overlay_scroll_offset, max_overlay_scroll) = metrics
                     .hit_map
                     .scrollbar_for_zone(ScrollZone::OverlayPrimary)
-                    .map(|(scrollbar, _)| (scrollbar.offset, scrollbar.max_offset))
-                    .unwrap_or((0, 0));
+                    .map_or((0, 0), |(scrollbar, _)| {
+                        (scrollbar.offset, scrollbar.max_offset)
+                    });
                 crate::app::overlay_input::clamp_overlay_primary_scroll(
                     &mut state,
                     overlay_scroll_offset,

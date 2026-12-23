@@ -10,12 +10,12 @@ use crate::provider::{
 
 const MAX_RETRY_AFTER_MS: u64 = 60_000;
 
-pub struct StreamControl<'a> {
+pub(super) struct StreamControl<'a> {
     pub events: &'a (dyn Fn(ModelStreamEvent) + Send + Sync),
     pub cancel: &'a CancellationToken,
 }
 
-pub async fn execute_with_cancel(
+pub(crate) async fn execute_with_cancel(
     http: &HttpClient,
     format: &dyn WireFormat,
     provider: &str,
@@ -40,7 +40,7 @@ pub async fn execute_with_cancel(
     .await
 }
 
-pub async fn execute_stream(
+pub(crate) async fn execute_stream(
     http: &HttpClient,
     format: &dyn WireFormat,
     provider: &str,
@@ -78,8 +78,7 @@ async fn run_with_retry(
             Err(failure) if failure.error.is_retryable() && policy.allows(attempt) => {
                 let delay_ms = failure
                     .retry_after_ms
-                    .map(|ms| ms.min(MAX_RETRY_AFTER_MS))
-                    .unwrap_or_else(|| policy.delay_ms(attempt));
+                    .map_or_else(|| policy.delay_ms(attempt), |ms| ms.min(MAX_RETRY_AFTER_MS));
                 tokio::select! {
                     biased;
                     _ = control.cancel.cancelled() => {

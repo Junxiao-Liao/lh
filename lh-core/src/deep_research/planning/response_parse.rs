@@ -8,7 +8,7 @@ use crate::deep_research::{
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct PlannedGap {
+pub(crate) struct PlannedGap {
     pub id: String,
     pub description: String,
     #[serde(default = "default_priority")]
@@ -16,7 +16,7 @@ pub struct PlannedGap {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct PlanReply {
+pub(crate) struct PlanReply {
     #[serde(default)]
     pub outline: Vec<String>,
     #[serde(default)]
@@ -24,7 +24,7 @@ pub struct PlanReply {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct SearchAction {
+pub(crate) struct SearchAction {
     pub query: String,
     #[serde(default)]
     pub scope: Option<String>,
@@ -33,7 +33,7 @@ pub struct SearchAction {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct ReadAction {
+pub(crate) struct ReadAction {
     pub path: String,
     #[serde(default)]
     pub offset: Option<u64>,
@@ -42,7 +42,7 @@ pub struct ReadAction {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Deserialize)]
-pub struct GatherReply {
+pub(crate) struct GatherReply {
     #[serde(default)]
     pub searches: Vec<SearchAction>,
     #[serde(default)]
@@ -52,7 +52,7 @@ pub struct GatherReply {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default, Deserialize)]
-pub struct ReflectReply {
+pub(crate) struct ReflectReply {
     #[serde(default)]
     pub answered_gap_ids: Vec<String>,
     #[serde(default)]
@@ -66,7 +66,7 @@ pub struct ReflectReply {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct JudgeVerdictItem {
+pub(crate) struct JudgeVerdictItem {
     pub claim_index: usize,
     pub verdict: String,
     #[serde(default)]
@@ -74,7 +74,7 @@ pub struct JudgeVerdictItem {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct JudgeReply {
+pub(crate) struct JudgeReply {
     #[serde(default)]
     pub verdicts: Vec<JudgeVerdictItem>,
 }
@@ -90,7 +90,7 @@ fn default_search_limit() -> usize {
 fn extract_json_object(raw: &str) -> &str {
     let trimmed = raw.trim();
     if let Some(rest) = trimmed.strip_prefix("```") {
-        let after_lang = rest.find('\n').map(|idx| &rest[idx + 1..]).unwrap_or(rest);
+        let after_lang = rest.find('\n').map_or(rest, |idx| &rest[idx + 1..]);
         if let Some(end) = after_lang.rfind("```") {
             return after_lang[..end].trim();
         }
@@ -103,7 +103,7 @@ fn extract_json_object(raw: &str) -> &str {
     trimmed
 }
 
-pub fn parse_plan_reply(raw: &str) -> Result<PlanReply, DeepResearchError> {
+pub(crate) fn parse_plan_reply(raw: &str) -> Result<PlanReply, DeepResearchError> {
     let slice = extract_json_object(raw);
     let reply: PlanReply =
         serde_json::from_str(slice).map_err(|error| DeepResearchError::ModelResponse {
@@ -119,7 +119,7 @@ pub fn parse_plan_reply(raw: &str) -> Result<PlanReply, DeepResearchError> {
     Ok(reply)
 }
 
-pub fn parse_gather_reply(raw: &str) -> Result<GatherReply, DeepResearchError> {
+pub(crate) fn parse_gather_reply(raw: &str) -> Result<GatherReply, DeepResearchError> {
     let slice = extract_json_object(raw);
     serde_json::from_str(slice).map_err(|error| DeepResearchError::ModelResponse {
         stage: "gather".to_owned(),
@@ -127,7 +127,7 @@ pub fn parse_gather_reply(raw: &str) -> Result<GatherReply, DeepResearchError> {
     })
 }
 
-pub fn parse_reflect_reply(raw: &str) -> Result<ReflectReply, DeepResearchError> {
+pub(crate) fn parse_reflect_reply(raw: &str) -> Result<ReflectReply, DeepResearchError> {
     let slice = extract_json_object(raw);
     serde_json::from_str(slice).map_err(|error| DeepResearchError::ModelResponse {
         stage: "reflect".to_owned(),
@@ -135,7 +135,10 @@ pub fn parse_reflect_reply(raw: &str) -> Result<ReflectReply, DeepResearchError>
     })
 }
 
-pub fn parse_report_reply(raw: &str, stage: &str) -> Result<StructuredReport, DeepResearchError> {
+pub(crate) fn parse_report_reply(
+    raw: &str,
+    stage: &str,
+) -> Result<StructuredReport, DeepResearchError> {
     let slice = extract_json_object(raw);
     serde_json::from_str(slice).map_err(|error| DeepResearchError::ModelResponse {
         stage: stage.to_owned(),
@@ -143,7 +146,7 @@ pub fn parse_report_reply(raw: &str, stage: &str) -> Result<StructuredReport, De
     })
 }
 
-pub fn parse_judge_reply(
+pub(crate) fn parse_judge_reply(
     raw: &str,
 ) -> Result<Vec<(usize, CitationVerdictKind, String)>, DeepResearchError> {
     let slice = extract_json_object(raw);

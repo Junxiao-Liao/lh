@@ -148,12 +148,17 @@ fn trust_pinned(selection: &Selection, width: usize, theme: &Theme) -> ChoiceRen
     let labels = selection
         .visible()
         .iter()
-        .map(|entry| entry.1.to_string())
+        .map(|entry| entry.1.to_owned())
         .collect::<Vec<_>>();
     render_numbered_choices(&labels, selection.selected_index(), width, theme)
 }
 
-pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16, theme: &Theme) -> u16 {
+pub(crate) fn dock_height(
+    overlay: Option<&Overlay>,
+    width: u16,
+    max_height: u16,
+    theme: &Theme,
+) -> u16 {
     let Some(overlay) = overlay else {
         return 0;
     };
@@ -186,8 +191,8 @@ pub fn dock_height(overlay: Option<&Overlay>, width: u16, max_height: u16, theme
     (content_lines as u16).min(cap).max(6)
 }
 
-pub fn draw_dock(
-    frame: &mut Frame,
+pub(crate) fn draw_dock(
+    frame: &mut Frame<'_>,
     state: &AppState,
     overlay: &Overlay,
     area: Rect,
@@ -244,7 +249,7 @@ pub fn draw_dock(
             let scrollable =
                 lines.len() > area.height.saturating_sub(4 + pinned.len() as u16) as usize;
             let hint_pairs = crate::approval::action_hints(scrollable);
-            let hints: Vec<KeyHint> = hint_pairs
+            let hints: Vec<KeyHint<'_>> = hint_pairs
                 .iter()
                 .map(|(key, label)| KeyHint { key, label })
                 .collect();
@@ -267,7 +272,12 @@ pub fn draw_dock(
                 hit_map,
             );
             register_scroll_metrics(hit_map, metrics.body_area, metrics.scrollbar);
-            register_choice_hits(hit_map, metrics.pinned_area, hits, HitTarget::ApprovalChoice);
+            register_choice_hits(
+                hit_map,
+                metrics.pinned_area,
+                hits,
+                HitTarget::ApprovalChoice,
+            );
             register_action_bar_keys(area, metrics.bottom_row_y, &action_bar, &hints, hit_map);
         }
         Overlay::Question {

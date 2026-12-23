@@ -2,7 +2,9 @@ use std::num::NonZeroU16;
 
 use lh_core::api::{
     deep_research::{DeepResearchDepth, DeepResearchLaunch},
-    session::{CompactionOutcome, EntryOrdinal, EntryPayload, SubtaskOutcome, SubtaskRequest, decode_entry},
+    session::{
+        CompactionOutcome, EntryOrdinal, EntryPayload, SubtaskOutcome, SubtaskRequest, decode_entry,
+    },
     storage::TimestampMs,
 };
 use rust_i18n::t;
@@ -131,8 +133,7 @@ async fn cmd_context(session: &AcpSession) -> SlashDisposition {
                 tokens = report.total_estimated.to_string(),
                 window = report
                     .window
-                    .map(|w| w.to_string())
-                    .unwrap_or_else(|| t!(acp_strings::UNKNOWN).to_string())
+                    .map_or_else(|| t!(acp_strings::UNKNOWN).to_string(), |w| w.to_string())
             )
             .to_string(),
         },
@@ -228,11 +229,7 @@ async fn cmd_tree(
         .await
     {
         Ok(()) => SlashDisposition::Handled {
-            output: t!(
-                acp_strings::TREE_LEAF_MOVED,
-                ordinal = ordinal.to_string()
-            )
-            .to_string(),
+            output: t!(acp_strings::TREE_LEAF_MOVED, ordinal = ordinal.to_string()).to_string(),
         },
         Err(error) => SlashDisposition::Failed {
             message: error.to_string(),

@@ -7,13 +7,13 @@ const SEPARATOR: &str = "=======";
 const REPLACE_MARKER: &str = ">>>>>>> REPLACE";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BlockError {
+pub(super) struct BlockError {
     pub line: usize,
     pub detail: String,
 }
 
 impl BlockError {
-    pub fn message(&self) -> String {
+    pub(super) fn message(&self) -> String {
         t!(
             EDIT_BLOCK_PARSE,
             line = self.line,
@@ -23,7 +23,7 @@ impl BlockError {
     }
 }
 
-pub fn parse_blocks(blocks: &str) -> Result<Vec<Replacement>, BlockError> {
+pub(super) fn parse_blocks(blocks: &str) -> Result<Vec<Replacement>, BlockError> {
     let mut replacements = Vec::new();
     let mut lines = blocks.lines().enumerate().peekable();
     while let Some((index, line)) = lines.next() {

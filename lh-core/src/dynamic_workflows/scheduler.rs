@@ -51,7 +51,7 @@ struct Barrier {
     results: Vec<Option<Value>>,
 }
 
-pub struct DriveThreadsRequest<'a> {
+pub(super) struct DriveThreadsRequest<'a> {
     pub lua: &'a Lua,
     pub state: &'a Arc<RunState>,
     pub approver: &'a SpawnApprover<'a>,
@@ -61,7 +61,7 @@ pub struct DriveThreadsRequest<'a> {
     pub initial: Vec<Vec<Value>>,
 }
 
-pub async fn drive_threads(
+pub(super) async fn drive_threads(
     request: DriveThreadsRequest<'_>,
 ) -> Result<Vec<Value>, DynamicWorkflowsError> {
     let state = request.state;
@@ -365,7 +365,9 @@ async fn drive_threads_inner(
     }
 }
 
-async fn drain_join_set(join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>) {
+async fn drain_join_set(
+    join_set: &mut JoinSet<(usize, Result<ChildOutcome, DynamicWorkflowsError>)>,
+) {
     let drain = async { while join_set.join_next().await.is_some() {} };
     if tokio::time::timeout(std::time::Duration::from_secs(2), drain)
         .await

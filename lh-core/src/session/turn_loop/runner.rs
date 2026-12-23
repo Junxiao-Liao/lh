@@ -160,11 +160,7 @@ impl SessionRunner {
         self.engine.approval.mode()
     }
 
-    pub fn set_approval_mode_override(
-        &self,
-        mode: crate::tools::ApprovalMode,
-        now: TimestampMs,
-    ) {
+    pub fn set_approval_mode_override(&self, mode: crate::tools::ApprovalMode, now: TimestampMs) {
         self.engine
             .approval
             .set_mode_override(mode, "acp_session", now);
@@ -411,8 +407,7 @@ impl SessionRunner {
             .open_live_context()
             .await
             .map_err(TurnLoopError::LiveContext)?
-            .map(|open| open.start_entry)
-            .unwrap_or(EntryOrdinal(0));
+            .map_or(EntryOrdinal(0), |open| open.start_entry);
         compaction_pass::run_pass(
             &self.engine,
             leaf,

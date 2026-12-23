@@ -1,6 +1,6 @@
 use sha2::{Digest, Sha256};
 
-pub fn tag(text: &str) -> String {
+pub(crate) fn tag(text: &str) -> String {
     let mut normalized = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         let (core, newline) = match line.strip_suffix('\n') {

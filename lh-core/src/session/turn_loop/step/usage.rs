@@ -1,8 +1,8 @@
 use crate::{
     entry_tree::EntryOrdinal,
+    session::turn_loop::engine::SessionEngine,
     session_debug_log::DebugEventKind,
     session_events::{RequestKind, SessionEvent},
-    session::turn_loop::engine::SessionEngine,
     store::TimestampMs,
 };
 
@@ -17,7 +17,10 @@ pub(in crate::session::turn_loop) struct UsageRecordInput<'a> {
     pub emit_completed: bool,
 }
 
-pub(in crate::session::turn_loop) async fn record_usage_best_effort(engine: &SessionEngine, record: UsageRecordInput<'_>) {
+pub(in crate::session::turn_loop) async fn record_usage_best_effort(
+    engine: &SessionEngine,
+    record: UsageRecordInput<'_>,
+) {
     let UsageRecordInput {
         usage_store,
         kind,
@@ -94,4 +97,3 @@ pub(super) async fn record_turn_usage_best_effort(
         .await;
     }
 }
-

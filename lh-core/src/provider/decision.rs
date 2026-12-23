@@ -87,7 +87,7 @@ pub(crate) fn parse_response(
             let probabilities = answer
                 .get("probabilities")
                 .and_then(Value::as_array)
-                .map(|items| {
+                .map_or_default(|items| {
                     items
                         .iter()
                         .filter_map(|item| {
@@ -97,8 +97,7 @@ pub(crate) fn parse_response(
                             ))
                         })
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             let confidence = answer
                 .get("confidence")
                 .and_then(Value::as_f64)

@@ -7,7 +7,7 @@ use std::{
 use super::types::InstallError;
 use rust_i18n::t;
 
-pub fn diff_directories(base: &Path, override_dir: &Path) -> Result<String, InstallError> {
+pub(super) fn diff_directories(base: &Path, override_dir: &Path) -> Result<String, InstallError> {
     let mut base_files = BTreeMap::new();
     collect_files(base, base, &mut base_files)?;
     let mut override_files = BTreeMap::new();

@@ -12,7 +12,7 @@ use super::{
 };
 
 #[derive(Debug)]
-pub enum ProjectMemoryError {
+pub(crate) enum ProjectMemoryError {
     Io {
         path: PathBuf,
         operation: String,

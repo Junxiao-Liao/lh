@@ -49,21 +49,20 @@ pub fn install_panic_hook() {
     std::panic::set_hook(Box::new(move |info| {
         restore_terminal(&context);
         let message = panic_message(info);
-        let location = info
-            .location()
-            .map(|location| {
+        let location = info.location().map_or_else(
+            || rust_i18n::t!("cli.crash_unknown_location").to_string(),
+            |location| {
                 format!(
                     "{}:{}:{}",
                     location.file(),
                     location.line(),
                     location.column()
                 )
-            })
-            .unwrap_or_else(|| rust_i18n::t!("cli.crash_unknown_location").to_string());
+            },
+        );
         let timestamp_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_millis())
-            .unwrap_or(0);
+            .map_or(0, |duration| duration.as_millis());
         let thread = std::thread::current();
         let entry = serde_json::json!({
             "timestamp_ms": timestamp_ms,
@@ -203,9 +202,7 @@ fn append_crash_log(path: &Path, line: &str) -> io::Result<()> {
 }
 
 fn rotate_if_needed(path: &Path, incoming_bytes: u64) -> io::Result<()> {
-    let current = fs::metadata(path)
-        .map(|metadata| metadata.len())
-        .unwrap_or(0);
+    let current = fs::metadata(path).map_or(0, |metadata| metadata.len());
     if current == 0 || current.saturating_add(incoming_bytes) <= MAX_CRASH_LOG_BYTES {
         return Ok(());
     }

@@ -145,7 +145,9 @@ impl QuestionEntryState {
     pub fn formatted_single_question_reply(&self) -> Option<String> {
         let base = self.formatted_base_answer()?;
         Some(match self.trimmed_note() {
-            Some(note) => t!(REPLY_WITH_NOTE, base = base.as_str(), note = note.as_str()).to_string(),
+            Some(note) => {
+                t!(REPLY_WITH_NOTE, base = base.as_str(), note = note.as_str()).to_string()
+            }
             None => base,
         })
     }

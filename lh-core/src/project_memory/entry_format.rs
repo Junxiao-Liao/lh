@@ -9,7 +9,7 @@ use super::{
 const FIELDS: [&str; 6] = ["title", "type", "hook", "created", "updated", "source"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FormatError {
+pub(super) enum FormatError {
     Delimiters,
     Field { key: String },
     Type { value: String },
@@ -33,7 +33,7 @@ impl std::fmt::Display for FormatError {
     }
 }
 
-pub fn parse(path: &str, text: &str) -> Result<MemoryEntry, FormatError> {
+pub(super) fn parse(path: &str, text: &str) -> Result<MemoryEntry, FormatError> {
     let normalized = text
         .strip_prefix('\u{feff}')
         .unwrap_or(text)
@@ -115,7 +115,7 @@ pub fn parse(path: &str, text: &str) -> Result<MemoryEntry, FormatError> {
     })
 }
 
-pub fn render(entry: &MemoryEntry) -> String {
+pub(crate) fn render(entry: &MemoryEntry) -> String {
     format!(
         "---\ntitle: {}\ntype: {}\nhook: {}\ncreated: {}\nupdated: {}\nsource: {}\n---\n\n{}\n",
         entry.title,

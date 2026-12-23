@@ -6,7 +6,9 @@ use crate::{
         effect::Effect,
         state::{AppState, EngineMessage, Overlay, ToastKind},
     },
-    models::{ModelEffortPicker, ModelEffortStage, ModelPickerTarget, ModelSlot, PickerContinuation},
+    models::{
+        ModelEffortPicker, ModelEffortStage, ModelPickerTarget, ModelSlot, PickerContinuation,
+    },
 };
 
 pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect> {
@@ -145,7 +147,7 @@ pub(super) fn handle(state: &mut AppState, message: EngineMessage) -> Vec<Effect
                 Ok(()) => {
                     let message = t!(
                         "app.model_set_saved",
-                        reference = reference.clone(),
+                        reference = reference,
                         scope = scope.as_str()
                     )
                     .to_string();

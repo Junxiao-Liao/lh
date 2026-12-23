@@ -27,7 +27,7 @@ fn tr(key: &str) -> String {
 }
 
 pub fn draw_btw_screen(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     overlay: &BtwOverlay,
     tick: usize,
@@ -39,7 +39,7 @@ pub fn draw_btw_screen(
         ("↑↓/pgup/pgdn", tr(strings::HINT_SCROLL)),
         ("esc", tr(strings::HINT_CLOSE)),
     ];
-    let hints: Vec<KeyHint> = hint_pairs
+    let hints: Vec<KeyHint<'_>> = hint_pairs
         .iter()
         .map(|(key, label)| KeyHint {
             key,

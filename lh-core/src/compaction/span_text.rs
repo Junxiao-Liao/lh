@@ -8,7 +8,7 @@ use crate::{
 
 const TRUNCATED_OUTPUT: &str = include_str!("../../prompts/compaction/truncated_output.md");
 
-pub const RESULT_CHAR_LIMIT: usize = 2000;
+pub(super) const RESULT_CHAR_LIMIT: usize = 2000;
 
 fn truncate(text: &str) -> String {
     let mut chars = text.chars();
@@ -20,7 +20,7 @@ fn truncate(text: &str) -> String {
     }
 }
 
-pub fn summarize_input(entries: &[MessageEntry]) -> String {
+pub(crate) fn summarize_input(entries: &[MessageEntry]) -> String {
     let mut lines = Vec::new();
     for entry in entries {
         match entry.kind {

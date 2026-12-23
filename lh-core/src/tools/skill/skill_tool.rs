@@ -12,14 +12,14 @@ use crate::{
     },
 };
 
-pub struct SkillTool {
+pub(crate) struct SkillTool {
     workspace_root: PathBuf,
     current_dir: Option<PathBuf>,
     home: Option<PathBuf>,
 }
 
 impl SkillTool {
-    pub fn new(
+    pub(crate) fn new(
         workspace_root: PathBuf,
         current_dir: Option<PathBuf>,
         home: Option<PathBuf>,

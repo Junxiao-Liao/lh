@@ -10,7 +10,7 @@ use crate::acp::{
     },
 };
 
-pub fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionUpdate> {
+pub(crate) fn encode_v2_update(update: DomainUpdate) -> Vec<v2::schema::SessionUpdate> {
     match update {
         DomainUpdate::UserMessage { message_id, text } => {
             vec![v2::schema::SessionUpdate::UserMessage(
@@ -220,10 +220,11 @@ fn v2_subagent_update(
         TaskState::Interrupted => v2::schema::StateUpdate::Idle(
             v2::schema::IdleStateUpdate::new().stop_reason(v2::schema::StopReason::Cancelled),
         ),
-        TaskState::Failed => v2::schema::StateUpdate::Idle(
-            v2::schema::IdleStateUpdate::new()
-                .stop_reason(v2::schema::StopReason::Error(v2::schema::ErrorStopReason::new())),
-        ),
+        TaskState::Failed => {
+            v2::schema::StateUpdate::Idle(v2::schema::IdleStateUpdate::new().stop_reason(
+                v2::schema::StopReason::Error(v2::schema::ErrorStopReason::new()),
+            ))
+        }
         TaskState::Unknown => v2::schema::StateUpdate::Idle(
             v2::schema::IdleStateUpdate::new().stop_reason(v2::schema::StopReason::EndTurn),
         ),

@@ -37,7 +37,7 @@ fn dimmed_theme(theme: &Theme) -> Theme {
 }
 
 pub(super) fn draw_split_content(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     surface: &ConfigSurface,
     theme: &Theme,
@@ -183,7 +183,7 @@ pub(super) fn draw_split_content(
 }
 
 pub(super) fn draw_narrow_content(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     surface: &ConfigSurface,
     theme: &Theme,
@@ -284,7 +284,7 @@ fn cursor_metrics(
 }
 
 fn register_model_list_viewport(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     overlay: ModelListOverlay,
     hit_map: &mut HitMap,
     theme: &Theme,
@@ -309,7 +309,10 @@ fn register_model_list_viewport(
     if width < 3 {
         return;
     }
-    let track_x = overlay.area.x.saturating_add(width.saturating_sub(2) as u16);
+    let track_x = overlay
+        .area
+        .x
+        .saturating_add(width.saturating_sub(2) as u16);
     let track = Rect::new(track_x, row, 1, height);
     if let Some(scrollbar) = render_scrollbar(
         frame,

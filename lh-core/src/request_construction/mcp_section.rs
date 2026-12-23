@@ -5,7 +5,7 @@ use crate::{
 
 const MCP_SECTION: &str = include_str!("../../prompts/sections/mcp.md");
 
-pub fn render_mcp_section(
+pub(crate) fn render_mcp_section(
     servers: &[McpServerSummary],
     tools: &[McpToolDescriptor],
 ) -> Option<String> {
@@ -16,7 +16,11 @@ pub fn render_mcp_section(
     let all_indexed = servers.iter().all(|server| server.indexed);
     if all_indexed && !tools.is_empty() && tools.len() <= COMPACT_TOOL_THRESHOLD {
         let mut sorted: Vec<&McpToolDescriptor> = tools.iter().collect();
-        sorted.sort_by(|left, right| left.server.cmp(&right.server).then(left.tool.cmp(&right.tool)));
+        sorted.sort_by(|left, right| {
+            left.server
+                .cmp(&right.server)
+                .then(left.tool.cmp(&right.tool))
+        });
         for tool in sorted {
             lines.push(format!("- {}.{}: {}", tool.server, tool.tool, tool.summary));
         }

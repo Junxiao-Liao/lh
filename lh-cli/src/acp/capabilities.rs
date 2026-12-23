@@ -2,17 +2,17 @@ use agent_client_protocol::{v1, v2};
 
 use super::commands::available_commands;
 
-pub const OPTION_ALLOW_ONCE: &str = "allow_once";
-pub const OPTION_ALLOW_SESSION: &str = "allow_session";
-pub const OPTION_ALLOW_PROJECT: &str = "allow_project";
-pub const OPTION_REJECT_ONCE: &str = "reject_once";
+pub(super) const OPTION_ALLOW_ONCE: &str = "allow_once";
+pub(super) const OPTION_ALLOW_SESSION: &str = "allow_session";
+pub(super) const OPTION_ALLOW_PROJECT: &str = "allow_project";
+pub(super) const OPTION_REJECT_ONCE: &str = "reject_once";
 
-pub const AUTH_METHOD_TERMINAL_LOGIN: &str = "login";
+pub(super) const AUTH_METHOD_TERMINAL_LOGIN: &str = "login";
 
-pub const CONFIG_MODE_ID: &str = "mode";
-pub const CONFIG_MODEL_ID: &str = "model";
-pub const CONFIG_THOUGHT_LEVEL_ID: &str = "thought_level";
-pub const SESSION_PLAN_ID: &str = "session-plan";
+pub(super) const CONFIG_MODE_ID: &str = "mode";
+pub(super) const CONFIG_MODEL_ID: &str = "model";
+pub(super) const CONFIG_THOUGHT_LEVEL_ID: &str = "thought_level";
+pub(super) const SESSION_PLAN_ID: &str = "session-plan";
 
 fn mid_turn_meta() -> serde_json::Map<String, serde_json::Value> {
     serde_json::Map::from_iter([(
@@ -21,15 +21,15 @@ fn mid_turn_meta() -> serde_json::Map<String, serde_json::Value> {
     )])
 }
 
-pub fn v1_agent_info() -> v1::schema::Implementation {
+pub(super) fn v1_agent_info() -> v1::schema::Implementation {
     v1::schema::Implementation::new("lh", crate::update::current_version()).title("lh")
 }
 
-pub fn v2_agent_info() -> v2::schema::Implementation {
+pub(super) fn v2_agent_info() -> v2::schema::Implementation {
     v2::schema::Implementation::new("lh", crate::update::current_version()).title("lh")
 }
 
-pub fn v1_agent_capabilities() -> v1::schema::AgentCapabilities {
+pub(super) fn v1_agent_capabilities() -> v1::schema::AgentCapabilities {
     let session = v1::schema::SessionCapabilities::new()
         .list(v1::schema::SessionListCapabilities::new())
         .resume(v1::schema::SessionResumeCapabilities::new())
@@ -42,7 +42,7 @@ pub fn v1_agent_capabilities() -> v1::schema::AgentCapabilities {
         .meta(mid_turn_meta())
 }
 
-pub fn v2_agent_capabilities() -> v2::schema::AgentCapabilities {
+pub(super) fn v2_agent_capabilities() -> v2::schema::AgentCapabilities {
     v2::schema::AgentCapabilities::new()
         .session(
             v2::schema::SessionCapabilities::new()
@@ -52,7 +52,7 @@ pub fn v2_agent_capabilities() -> v2::schema::AgentCapabilities {
         .meta(mid_turn_meta())
 }
 
-pub fn v1_auth_methods(
+pub(super) fn v1_auth_methods(
     client_caps: &v1::schema::ClientCapabilities,
 ) -> Vec<v1::schema::AuthMethod> {
     if !client_caps.auth.terminal {
@@ -68,7 +68,7 @@ pub fn v1_auth_methods(
     )]
 }
 
-pub fn v2_auth_methods(
+pub(super) fn v2_auth_methods(
     client_caps: &v2::schema::ClientCapabilities,
 ) -> Vec<v2::schema::AuthMethod> {
     let supports_terminal = client_caps
@@ -88,35 +88,37 @@ pub fn v2_auth_methods(
     )]
 }
 
-pub fn v1_supports_form_elicitation(client_caps: &v1::schema::ClientCapabilities) -> bool {
+pub(super) fn v1_supports_form_elicitation(client_caps: &v1::schema::ClientCapabilities) -> bool {
     client_caps
         .elicitation
         .as_ref()
         .is_some_and(|elicitation| elicitation.form.is_some())
 }
 
-pub fn v2_supports_form_elicitation(client_caps: &v2::schema::ClientCapabilities) -> bool {
+pub(super) fn v2_supports_form_elicitation(client_caps: &v2::schema::ClientCapabilities) -> bool {
     client_caps
         .elicitation
         .as_ref()
         .is_some_and(|elicitation| elicitation.form.is_some())
 }
 
-pub fn v1_supports_notices(client_caps: &v1::schema::ClientCapabilities) -> bool {
+pub(super) fn v1_supports_notices(client_caps: &v1::schema::ClientCapabilities) -> bool {
     client_caps
         .session
         .as_ref()
         .is_some_and(|session| session.notices.is_some())
 }
 
-pub fn v1_supports_compaction(client_caps: &v1::schema::ClientCapabilities) -> bool {
+pub(super) fn v1_supports_compaction(client_caps: &v1::schema::ClientCapabilities) -> bool {
     client_caps
         .session
         .as_ref()
         .is_some_and(|session| session.compaction.is_some())
 }
 
-pub fn v1_available_commands(catalog: &lh_core::api::skills::SkillCatalog) -> Vec<v1::schema::AvailableCommand> {
+pub(super) fn v1_available_commands(
+    catalog: &lh_core::api::skills::SkillCatalog,
+) -> Vec<v1::schema::AvailableCommand> {
     available_commands(catalog)
         .into_iter()
         .map(|command| {
@@ -131,7 +133,9 @@ pub fn v1_available_commands(catalog: &lh_core::api::skills::SkillCatalog) -> Ve
         .collect()
 }
 
-pub fn v2_available_commands(catalog: &lh_core::api::skills::SkillCatalog) -> Vec<v2::schema::AvailableCommand> {
+pub(super) fn v2_available_commands(
+    catalog: &lh_core::api::skills::SkillCatalog,
+) -> Vec<v2::schema::AvailableCommand> {
     available_commands(catalog)
         .into_iter()
         .map(|command| {

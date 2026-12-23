@@ -5,7 +5,7 @@ use super::{
 
 include!(concat!(env!("OUT_DIR"), "/builtin_skills.rs"));
 
-pub fn builtin_summaries() -> Vec<SkillSummary> {
+pub(super) fn builtin_summaries() -> Vec<SkillSummary> {
     EMBEDDED_SKILLS
         .iter()
         .filter_map(|(dir_name, markdown)| {
@@ -20,7 +20,7 @@ pub fn builtin_summaries() -> Vec<SkillSummary> {
         .collect()
 }
 
-pub fn load_builtin(name: &str) -> Option<SkillDocument> {
+pub(super) fn load_builtin(name: &str) -> Option<SkillDocument> {
     EMBEDDED_SKILLS.iter().find_map(|(dir_name, markdown)| {
         let parsed = parse_skill_markdown(dir_name, markdown).ok()?;
         (parsed.name == name).then_some(SkillDocument {

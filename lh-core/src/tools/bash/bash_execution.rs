@@ -64,9 +64,9 @@ pub struct RawRun {
     pub spool_failed: bool,
 }
 
-pub type ProgressFn = Arc<dyn Fn(&str) + Send + Sync>;
+pub(super) type ProgressFn = Arc<dyn Fn(&str) + Send + Sync>;
 
-pub struct HostCommand {
+pub(super) struct HostCommand {
     child: Option<Box<dyn ChildWrapper>>,
     capture: Arc<Mutex<OutputCapture>>,
     terminate: Arc<AtomicBool>,
@@ -85,28 +85,30 @@ impl Drop for HostCommand {
 
 impl HostCommand {
     #[cfg(not(feature = "sandbox"))]
-    pub fn capture(&self) -> Arc<Mutex<OutputCapture>> {
+    pub(super) fn capture(&self) -> Arc<Mutex<OutputCapture>> {
         Arc::clone(&self.capture)
     }
 
     #[cfg(not(feature = "sandbox"))]
-    pub fn terminate_flag(&self) -> Arc<AtomicBool> {
+    pub(super) fn terminate_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.terminate)
     }
 
-    pub fn wait(self, timeout: Option<Duration>, interrupt: &AtomicBool) -> RawRun {
+    pub(super) fn wait(self, timeout: Option<Duration>, interrupt: &AtomicBool) -> RawRun {
         let cancel = CancellationToken::new();
         self.wait_with_cancel(timeout, interrupt, &cancel)
     }
 
-    pub fn wait_with_cancel(
+    pub(super) fn wait_with_cancel(
         mut self,
         timeout: Option<Duration>,
         interrupt: &AtomicBool,
         cancel: &CancellationToken,
     ) -> RawRun {
         let exit = match self.child.as_mut() {
-            Some(child) => wait_for_exit(child.as_mut(), timeout, interrupt, &self.terminate, cancel),
+            Some(child) => {
+                wait_for_exit(child.as_mut(), timeout, interrupt, &self.terminate, cancel)
+            }
             None => RawExit::Unobserved,
         };
         self.child = None;
@@ -122,7 +124,7 @@ impl HostCommand {
     }
 }
 
-pub struct SpawnCommandSpec<'a> {
+pub(super) struct SpawnCommandSpec<'a> {
     pub command: &'a str,
     pub working_directory: &'a Path,
     pub environment: CommandEnvironment,
@@ -132,7 +134,7 @@ pub struct SpawnCommandSpec<'a> {
     pub progress: ProgressFn,
 }
 
-pub fn spawn_command(spec: SpawnCommandSpec<'_>) -> std::io::Result<HostCommand> {
+pub(super) fn spawn_command(spec: SpawnCommandSpec<'_>) -> std::io::Result<HostCommand> {
     let SpawnCommandSpec {
         command,
         working_directory,
@@ -157,7 +159,7 @@ pub fn spawn_command(spec: SpawnCommandSpec<'_>) -> std::io::Result<HostCommand>
     })
 }
 
-pub struct RunCommandSpec<'a> {
+pub(crate) struct RunCommandSpec<'a> {
     pub command: &'a str,
     pub working_directory: &'a Path,
     pub timeout: Duration,
@@ -168,7 +170,7 @@ pub struct RunCommandSpec<'a> {
     pub progress: ProgressFn,
 }
 
-pub fn run_command(spec: RunCommandSpec<'_>) -> RawRun {
+pub(crate) fn run_command(spec: RunCommandSpec<'_>) -> RawRun {
     let RunCommandSpec {
         command,
         working_directory,
@@ -206,7 +208,7 @@ pub fn run_command(spec: RunCommandSpec<'_>) -> RawRun {
     }
 }
 
-pub struct RunProgramSpec<'a> {
+pub(crate) struct RunProgramSpec<'a> {
     pub program: &'a str,
     pub args: &'a [String],
     pub working_directory: &'a Path,
@@ -218,7 +220,7 @@ pub struct RunProgramSpec<'a> {
     pub progress: ProgressFn,
 }
 
-pub fn run_program(spec: RunProgramSpec<'_>) -> RawRun {
+pub(crate) fn run_program(spec: RunProgramSpec<'_>) -> RawRun {
     let RunProgramSpec {
         program,
         args,
@@ -382,7 +384,7 @@ fn wait_for_exit(
             let _ = child.start_kill();
             let _ = child.wait();
             return RawExit::TimedOut {
-                seconds: timeout.map(|timeout| timeout.as_secs()).unwrap_or(0),
+                seconds: timeout.map_or(0, |timeout| timeout.as_secs()),
             };
         }
         thread::sleep(POLL_INTERVAL);

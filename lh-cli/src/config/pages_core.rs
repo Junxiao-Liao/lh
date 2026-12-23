@@ -12,7 +12,7 @@ use crate::{
     ui::{glyphs, tr, tr_replace},
 };
 
-pub fn build_hub_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
+pub(super) fn build_hub_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     let mut items = Vec::new();
     for &group in ConfigPageGroup::ALL {
         items.push(section_header(&group.title()));
@@ -39,7 +39,7 @@ pub fn build_hub_items(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     items
 }
 
-pub fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
+pub(super) fn build_page_items(page: ConfigPageId, snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
     match page {
         ConfigPageId::Models => build_models_page(snapshot),
         ConfigPageId::Approvals => build_approvals_page(snapshot),
@@ -88,14 +88,14 @@ fn build_models_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             None
         };
         items.push(ConfigItem {
-            label: slot.label().to_owned(),
+            label: slot.label().clone(),
             value,
             source: resolved.source,
             inherited: resolved.inherited,
             prefix: Some(slot.tree_prefix(&visible_slots)),
             meta,
             warning: false,
-            description: slot.description().to_owned(),
+            description: slot.description().clone(),
             reset_key,
             action: ConfigItemAction::PickModelSlot(slot),
             space_action: None,
@@ -186,7 +186,7 @@ fn build_editing_page(snapshot: &ConfigSnapshot) -> Vec<ConfigItem> {
             prefix: None,
             meta: None,
             warning: false,
-            description: ModelSlot::EditApply.description().to_owned(),
+            description: ModelSlot::EditApply.description().clone(),
             reset_key,
             action: ConfigItemAction::PickModelSlot(ModelSlot::EditApply),
             space_action: None,
@@ -329,9 +329,7 @@ pub(super) fn find_row<'a>(snapshot: &'a ConfigSnapshot, key: &str) -> Option<&'
 }
 
 pub(super) fn value_of(snapshot: &ConfigSnapshot, key: &str) -> String {
-    find_row(snapshot, key)
-        .map(|row| row.value.clone())
-        .unwrap_or_default()
+    find_row(snapshot, key).map_or_default(|row| row.value.clone())
 }
 
 pub(super) fn source_of(snapshot: &ConfigSnapshot, key: &str) -> Option<WriteScope> {

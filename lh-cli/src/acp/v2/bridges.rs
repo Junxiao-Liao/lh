@@ -259,12 +259,12 @@ fn build_permission_subject(
     seq: u64,
 ) -> schema::RequestPermissionSubject {
     match &request.command {
-        Some(command) => schema::RequestPermissionSubject::Command(
-            schema::CommandPermissionSubject::new(
+        Some(command) => {
+            schema::RequestPermissionSubject::Command(schema::CommandPermissionSubject::new(
                 command.clone(),
                 schema::AbsolutePath::new(cwd.to_path_buf()),
-            ),
-        ),
+            ))
+        }
         None => {
             let mut update = schema::ToolCallUpdate::new(format!("perm-{seq}"))
                 .title(request.title.clone())

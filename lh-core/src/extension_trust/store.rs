@@ -77,10 +77,12 @@ impl TrustStore {
             .writable()
             .await
             .map_err(TrustError::Database)?;
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<TrustError>(
-            self.database.path(),
-            t!(TRUST_RECORD),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<TrustError>(
+                self.database.path(),
+                t!(TRUST_RECORD),
+            ))?;
         ExtensionTrustRow::filter_by_extension_name(name.to_owned())
             .delete()
             .exec(&mut tx)
@@ -140,10 +142,12 @@ impl TrustStore {
         else {
             return Ok(false);
         };
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<TrustError>(
-            self.database.path(),
-            t!(TRUST_REVOKE),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<TrustError>(
+                self.database.path(),
+                t!(TRUST_REVOKE),
+            ))?;
         let existing = ExtensionTrustRow::filter_by_extension_name(name.to_owned())
             .exec(&mut tx)
             .await

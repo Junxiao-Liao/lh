@@ -74,7 +74,7 @@ pub(crate) struct ChildContext {
     pub sandbox: Arc<crate::sandbox::SessionSandbox>,
 }
 
-pub struct SessionEngine {
+pub(crate) struct SessionEngine {
     pub(in crate::session::turn_loop) session: Session,
     pub(in crate::session::turn_loop) database: SessionDatabase,
     pub(in crate::session::turn_loop) entry_tree: EntryTree,
@@ -99,7 +99,8 @@ pub struct SessionEngine {
     pub(in crate::session::turn_loop) interrupt_signal: Arc<InterruptSignal>,
     pub(in crate::session::turn_loop) turn_active: Arc<AtomicBool>,
     pub(in crate::session::turn_loop) pending_compaction: Arc<Mutex<Option<Option<String>>>>,
-    pub(in crate::session::turn_loop) pending_subtask: Arc<Mutex<Option<crate::session::turn_loop::subtask::SubtaskRequest>>>,
+    pub(in crate::session::turn_loop) pending_subtask:
+        Arc<Mutex<Option<crate::session::turn_loop::subtask::SubtaskRequest>>>,
     pub(in crate::session::turn_loop) provider_factory: Option<ProviderFactory>,
     pub(in crate::session::turn_loop) extensions: Arc<LoadedExtensions>,
     pub(in crate::session::turn_loop) owns_extensions: bool,
@@ -221,8 +222,9 @@ impl SessionEngine {
         } = capabilities;
         let mcp_trust: Arc<dyn TrustDecider> = extension_request
             .as_ref()
-            .map(|request| Arc::clone(&request.trust))
-            .unwrap_or_else(crate::mcp::default_trust_decider);
+            .map_or_else(crate::mcp::default_trust_decider, |request| {
+                Arc::clone(&request.trust)
+            });
         let extension_home = extension_request
             .as_ref()
             .map(|request| request.home.clone());

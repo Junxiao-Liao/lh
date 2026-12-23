@@ -31,7 +31,7 @@ struct V2ConnectionState {
     elicitation_supported: bool,
 }
 
-pub fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
+pub(super) fn build_agent(host: Arc<AcpHost>) -> impl ConnectTo<Client> {
     let conn_state = Arc::new(AsyncMutex::new(V2ConnectionState::default()));
     Agent
         .v2()

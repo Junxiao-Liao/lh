@@ -419,7 +419,7 @@ impl Pty {
             .crash_log_path
             .as_deref()
             .and_then(|path| std::fs::read_to_string(path).ok())
-            .map(|content| {
+            .map_or_default(|content| {
                 let tail: String = content
                     .chars()
                     .rev()
@@ -429,8 +429,7 @@ impl Pty {
                     .rev()
                     .collect();
                 format!("\ncrash_log_tail:\n{tail}")
-            })
-            .unwrap_or_default();
+            });
         io::Error::new(
             io::ErrorKind::TimedOut,
             format!(

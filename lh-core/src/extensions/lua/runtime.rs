@@ -25,8 +25,8 @@ use crate::{
     lua::{InstructionBudget, LuaError, from_lua, sandboxed_state, to_lua},
 };
 
-pub const EXTENSION_MEMORY_LIMIT: usize = 8 << 20;
-pub const EXTENSION_INSTRUCTION_BUDGET: u64 = 10_000_000;
+pub(super) const EXTENSION_MEMORY_LIMIT: usize = 8 << 20;
+pub(super) const EXTENSION_INSTRUCTION_BUDGET: u64 = 10_000_000;
 
 #[async_trait::async_trait]
 pub trait EffectHandler: Send {

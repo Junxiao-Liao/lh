@@ -2,21 +2,21 @@ use crate::{configuration::Configuration, session_events::ChildAccess};
 
 use super::spawn_resolution::{configured_model, enabled};
 
-pub struct AgentDefinition {
+pub(crate) struct AgentDefinition {
     pub name: &'static str,
     pub description: &'static str,
     pub access: ChildAccess,
     pub tools: &'static [&'static str],
 }
 
-pub const EXPLORE: AgentDefinition = AgentDefinition {
+pub(super) const EXPLORE: AgentDefinition = AgentDefinition {
     name: "explore",
     description: "Read-only codebase investigation.",
     access: ChildAccess::ReadOnly,
     tools: &["read", "bash"],
 };
 
-pub const GENERAL: AgentDefinition = AgentDefinition {
+pub(super) const GENERAL: AgentDefinition = AgentDefinition {
     name: "general",
     description: "Write-capable implementation.",
     access: ChildAccess::Write,
@@ -25,7 +25,7 @@ pub const GENERAL: AgentDefinition = AgentDefinition {
 
 const CATALOG: [&AgentDefinition; 2] = [&EXPLORE, &GENERAL];
 
-pub fn builtin(name: &str) -> Option<&'static AgentDefinition> {
+pub(crate) fn builtin(name: &str) -> Option<&'static AgentDefinition> {
     CATALOG.iter().copied().find(|agent| agent.name == name)
 }
 

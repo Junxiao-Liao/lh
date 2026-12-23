@@ -135,7 +135,11 @@ impl GatedStreamingChatServer {
         )
     }
 
-    fn start_sse(first_sse: String, second_sse: String, follow_up_reply: String) -> (Self, StreamGate) {
+    fn start_sse(
+        first_sse: String,
+        second_sse: String,
+        follow_up_reply: String,
+    ) -> (Self, StreamGate) {
         let (release, _) = watch::channel(false);
         let state = Arc::new(GatedState {
             turn: AtomicUsize::new(0),

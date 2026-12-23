@@ -94,7 +94,9 @@ pub const OFFICIAL_EXTENSIONS: &[OfficialExtension] = &[
     OfficialExtension {
         name: "fetch_trafilatura",
         manifest: include_str!("../../../extensions/fetch_trafilatura/extension.toml"),
-        entry: Some(include_str!("../../../extensions/fetch_trafilatura/main.lua")),
+        entry: Some(include_str!(
+            "../../../extensions/fetch_trafilatura/main.lua"
+        )),
     },
     OfficialExtension {
         name: "fetch_scrapling",
@@ -119,7 +121,9 @@ pub const OFFICIAL_EXTENSIONS: &[OfficialExtension] = &[
     OfficialExtension {
         name: "web_searcharvester",
         manifest: include_str!("../../../extensions/web_searcharvester/extension.toml"),
-        entry: Some(include_str!("../../../extensions/web_searcharvester/main.lua")),
+        entry: Some(include_str!(
+            "../../../extensions/web_searcharvester/main.lua"
+        )),
     },
 ];
 

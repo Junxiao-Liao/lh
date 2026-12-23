@@ -5,9 +5,9 @@ use super::{
     strings::{ARG_AGENT_REQUIRED, ARG_UNKNOWN_AGENT},
 };
 
-pub const BUILTIN_BACKEND: &str = "lh";
+pub(crate) const BUILTIN_BACKEND: &str = "lh";
 
-pub fn resolve_agent(
+pub(crate) fn resolve_agent(
     requested_agent: Option<&str>,
     default_agent: Option<&str>,
 ) -> Result<&'static AgentDefinition, String> {

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-pub const ACTIVE_LOG_NAME: &str = "debug.jsonl";
+pub(crate) const ACTIVE_LOG_NAME: &str = "debug.jsonl";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RotationBounds {
@@ -9,30 +9,34 @@ pub struct RotationBounds {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RotationStep {
+pub(crate) enum RotationStep {
     Remove(PathBuf),
     Rename { from: PathBuf, to: PathBuf },
 }
 
-pub fn active_log_path(session_output_dir: &Path) -> PathBuf {
+pub(crate) fn active_log_path(session_output_dir: &Path) -> PathBuf {
     session_output_dir.join(ACTIVE_LOG_NAME)
 }
 
-pub fn rotated_log_path(session_output_dir: &Path, index: u32) -> PathBuf {
+pub(crate) fn rotated_log_path(session_output_dir: &Path, index: u32) -> PathBuf {
     session_output_dir.join(format!("debug.{index}.jsonl"))
 }
 
-pub fn parse_rotated_index(file_name: &str) -> Option<u32> {
+pub(crate) fn parse_rotated_index(file_name: &str) -> Option<u32> {
     let rest = file_name.strip_prefix("debug.")?.strip_suffix(".jsonl")?;
     let index = rest.parse::<u32>().ok()?;
     (index >= 1).then_some(index)
 }
 
-pub fn needs_rotation(current_bytes: u64, next_line_bytes: u64, bounds: RotationBounds) -> bool {
+pub(crate) fn needs_rotation(
+    current_bytes: u64,
+    next_line_bytes: u64,
+    bounds: RotationBounds,
+) -> bool {
     current_bytes > 0 && current_bytes.saturating_add(next_line_bytes) > bounds.max_bytes
 }
 
-pub fn plan_rotation(
+pub(crate) fn plan_rotation(
     session_output_dir: &Path,
     bounds: RotationBounds,
     existing_indices: &[u32],

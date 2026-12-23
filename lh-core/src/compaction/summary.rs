@@ -14,22 +14,24 @@ pub struct CompactionSummaryPayload {
     pub previous_summary: Option<i64>,
 }
 
-pub fn encode_summary(payload: &CompactionSummaryPayload) -> Result<String, serde_json::Error> {
+pub(crate) fn encode_summary(
+    payload: &CompactionSummaryPayload,
+) -> Result<String, serde_json::Error> {
     serde_json::to_string(payload)
 }
 
-pub fn decode_summary(payload: &str) -> Result<CompactionSummaryPayload, serde_json::Error> {
+pub(crate) fn decode_summary(payload: &str) -> Result<CompactionSummaryPayload, serde_json::Error> {
     serde_json::from_str(payload)
 }
 
-pub fn render_summary_message(payload: &CompactionSummaryPayload) -> String {
+pub(crate) fn render_summary_message(payload: &CompactionSummaryPayload) -> String {
     render_template(
         prompt_text(HISTORY_SUMMARY),
         &[("summary", &payload.summary)],
     )
 }
 
-pub fn summary_instruction(user_instructions: Option<&str>) -> String {
+pub(super) fn summary_instruction(user_instructions: Option<&str>) -> String {
     let mut instruction = prompt_text(SUMMARY_SYSTEM).to_owned();
     if let Some(user) = user_instructions.filter(|text| !text.is_empty()) {
         instruction.push_str("\n\n");

@@ -44,10 +44,7 @@ impl McpClientManager {
     pub async fn close_all(&self) {
         let drained: Vec<Arc<dyn McpTransport>> = {
             let mut active = self.connections.lock().await;
-            active
-                .drain()
-                .map(|(_, conn)| conn.transport)
-                .collect()
+            active.drain().map(|(_, conn)| conn.transport).collect()
         };
         for transport in drained {
             transport.close().await;

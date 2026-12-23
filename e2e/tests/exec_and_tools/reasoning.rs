@@ -28,40 +28,82 @@ fn exec_recovers_from_malformed_tool_arguments() {
     });
     let server = MockLlmServer::start(
         vec![
-            MockTurnReply::Raw { content_type: "text/event-stream", payload: format!("data: {frame}\n\ndata: [DONE]\n\n") },
-            MockTurnReply::Text { text: "Recovered safely.".to_owned(), delay_ms: 0 },
-            MockTurnReply::Text { text: "Resume recovered safely.".to_owned(), delay_ms: 0 },
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: format!("data: {frame}\n\ndata: [DONE]\n\n"),
+            },
+            MockTurnReply::Text {
+                text: "Recovered safely.".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "Resume recovered safely.".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model_blocking("mock/m1");
 
-    let first = fixture.run_exec(&["--json", "--allow-mutations", "Recover from malformed calls"]);
+    let first = fixture.run_exec(&[
+        "--json",
+        "--allow-mutations",
+        "Recover from malformed calls",
+    ]);
     let first_json: Value = serde_json::from_slice(&first.stdout).unwrap();
     assert_eq!(first_json["final_text"], "Recovered safely.");
     assert!(!fixture.root.join("wrong.txt").exists());
     let session_id = first_json["session_id"].as_str().unwrap();
 
     let resumed = fixture.run_exec(&["--json", "--session", session_id, "Continue"]);
-    assert_eq!(serde_json::from_slice::<Value>(&resumed.stdout).unwrap()["final_text"], "Resume recovered safely.");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&resumed.stdout).unwrap()["final_text"],
+        "Resume recovered safely."
+    );
 
     let bodies = server.recorded_json_requests();
     assert_eq!(bodies.len(), 3);
     for body_index in [1, 2] {
         let messages = bodies[body_index]["messages"].as_array().unwrap();
-        for (call_id, expected_args) in [("malformed-ask", "{}"), ("malformed-write", "{}"), ("valid-read", read_arguments)] {
+        for (call_id, expected_args) in [
+            ("malformed-ask", "{}"),
+            ("malformed-write", "{}"),
+            ("valid-read", read_arguments),
+        ] {
             let call = messages
                 .iter()
-                .flat_map(|m| m.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default())
+                .flat_map(|m| {
+                    m.get("tool_calls")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default()
+                })
                 .find(|c| c["id"] == call_id)
                 .unwrap();
-            assert_eq!(call["function"]["arguments"].as_str().unwrap(), expected_args);
+            assert_eq!(
+                call["function"]["arguments"].as_str().unwrap(),
+                expected_args
+            );
         }
         for call_id in ["malformed-ask", "malformed-write"] {
-            assert!(messages.iter().any(|m| m["role"] == "tool" && m["tool_call_id"] == call_id && m["content"].as_str().unwrap_or_default().contains("arguments are missing or malformed JSON")));
+            assert!(messages.iter().any(|m| {
+                m["role"] == "tool"
+                    && m["tool_call_id"] == call_id
+                    && m["content"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .contains("arguments are missing or malformed JSON")
+            }));
         }
-        assert!(messages.iter().any(|m| m["role"] == "tool" && m["tool_call_id"] == "valid-read" && m["content"].as_str().unwrap_or_default().contains("marker-present")));
+        assert!(messages.iter().any(|m| {
+            m["role"] == "tool"
+                && m["tool_call_id"] == "valid-read"
+                && m["content"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("marker-present")
+        }));
     }
 }
 
@@ -81,23 +123,48 @@ fn exec_replays_malformed_responses_arguments_as_empty_object() {
     );
     let server = MockLlmServer::start(
         vec![
-            MockTurnReply::Raw { content_type: "text/event-stream", payload: first_sse },
-            MockTurnReply::Raw { content_type: "text/event-stream", payload: second_sse },
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: first_sse,
+            },
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: second_sse,
+            },
         ],
         "ALLOW",
     );
-    install_auth_provider(&fixture, &server.base_url(), "[provider.auth]\nkind = \"none\"\n", "responses");
+    install_auth_provider(
+        &fixture,
+        &server.base_url(),
+        "[provider.auth]\nkind = \"none\"\n",
+        "responses",
+    );
     fixture.configure_model_blocking("mock/m1");
 
     let output = fixture.run_exec(&["--json", "Recover responses replay"]);
-    assert_eq!(serde_json::from_slice::<Value>(&output.stdout).unwrap()["final_text"], "Responses recovered.");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()["final_text"],
+        "Responses recovered."
+    );
     let bodies = server.recorded_json_requests();
     let input = bodies[1]["input"].as_array().unwrap();
-    let call = input.iter().find(|item| item["type"] == "function_call").unwrap();
+    let call = input
+        .iter()
+        .find(|item| item["type"] == "function_call")
+        .unwrap();
     assert_eq!(call["call_id"], "responses-malformed-read");
     assert_eq!(call["arguments"], "{}");
-    let output_item = input.iter().find(|item| item["type"] == "function_call_output").unwrap();
-    assert!(output_item["output"].as_str().unwrap_or_default().contains("arguments are missing or malformed JSON"));
+    let output_item = input
+        .iter()
+        .find(|item| item["type"] == "function_call_output")
+        .unwrap();
+    assert!(
+        output_item["output"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("arguments are missing or malformed JSON")
+    );
 }
 
 #[test]
@@ -112,28 +179,79 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
     let second_json = json!({ "choices": [{ "message": { "role": "assistant", "content": "Files read.", "reasoning_text": "RAW_REPLAY" }, "finish_reason": "stop" }], "usage": { "prompt_tokens": 24, "completion_tokens": 4 } }).to_string();
     let server = MockLlmServer::start(
         vec![
-            MockTurnReply::Raw { content_type: "text/event-stream", payload: format!("data: {frame1}\n\ndata: {frame2}\n\ndata: {frame3}\n\ndata: [DONE]\n\n") },
-            MockTurnReply::Raw { content_type: "application/json", payload: second_json },
-            MockTurnReply::Text { text: "Same model continued.".to_owned(), delay_ms: 0 },
-            MockTurnReply::Text { text: "Other model continued.".to_owned(), delay_ms: 0 },
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: format!(
+                    "data: {frame1}\n\ndata: {frame2}\n\ndata: {frame3}\n\ndata: [DONE]\n\n"
+                ),
+            },
+            MockTurnReply::Raw {
+                content_type: "application/json",
+                payload: second_json,
+            },
+            MockTurnReply::Text {
+                text: "Same model continued.".to_owned(),
+                delay_ms: 0,
+            },
+            MockTurnReply::Text {
+                text: "Other model continued.".to_owned(),
+                delay_ms: 0,
+            },
         ],
         "ALLOW",
     );
     fixture.install_mock_provider(&server.base_url());
     fixture.configure_model_blocking("mock/m1");
     let first = fixture.run_exec(&["--json", "Read both files"]);
-    let session_id = serde_json::from_slice::<Value>(&first.stdout).unwrap()["session_id"].as_str().unwrap().to_owned();
-    assert_eq!(serde_json::from_slice::<Value>(&fixture.run_exec(&["--json", "--session", &session_id, "Continue same"]).stdout).unwrap()["final_text"], "Same model continued.");
-    assert_eq!(serde_json::from_slice::<Value>(&fixture.run_exec(&["--json", "--session", &session_id, "--model", "mock/m2", "Continue other"]).stdout).unwrap()["final_text"], "Other model continued.");
+    let session_id = serde_json::from_slice::<Value>(&first.stdout).unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        serde_json::from_slice::<Value>(
+            &fixture
+                .run_exec(&["--json", "--session", &session_id, "Continue same"])
+                .stdout
+        )
+        .unwrap()["final_text"],
+        "Same model continued."
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(
+            &fixture
+                .run_exec(&[
+                    "--json",
+                    "--session",
+                    &session_id,
+                    "--model",
+                    "mock/m2",
+                    "Continue other"
+                ])
+                .stdout
+        )
+        .unwrap()["final_text"],
+        "Other model continued."
+    );
 
     let bodies = server.recorded_json_requests();
-    let reasoning_keys = ["reasoning", "reasoning_content", "reasoning_text", "reasoning_details", "reasoning_opaque"];
+    let reasoning_keys = [
+        "reasoning",
+        "reasoning_content",
+        "reasoning_text",
+        "reasoning_details",
+        "reasoning_opaque",
+    ];
     let same_messages = bodies[1]["messages"].as_array().unwrap();
-    let call_turn = same_messages.iter().find(|m| m.get("tool_calls").is_some()).unwrap();
+    let call_turn = same_messages
+        .iter()
+        .find(|m| m.get("tool_calls").is_some())
+        .unwrap();
     assert_eq!(call_turn["reasoning_details"][0]["text"], "first second");
     assert_eq!(call_turn["reasoning_details"][1]["data"], "opaque-bytes");
     let continued_messages = bodies[2]["messages"].as_array().unwrap();
-    assert!(continued_messages.contains(&json!({ "role": "assistant", "content": "Files read.", "reasoning_text": "RAW_REPLAY" })));
+    assert!(continued_messages.contains(
+        &json!({ "role": "assistant", "content": "Files read.", "reasoning_text": "RAW_REPLAY" })
+    ));
     let other_messages = bodies[3]["messages"].as_array().unwrap();
     assert_eq!(bodies[3]["model"], "m2");
     for msg in other_messages.iter().filter(|m| m["role"] == "assistant") {
@@ -142,10 +260,19 @@ fn exec_replays_native_thinking_to_its_source_model_only() {
         }
     }
 
-    let replacement = MockLlmServer::start(vec![MockTurnReply::Text { text: "Replacement endpoint continued.".to_owned(), delay_ms: 0 }], "ALLOW");
+    let replacement = MockLlmServer::start(
+        vec![MockTurnReply::Text {
+            text: "Replacement endpoint continued.".to_owned(),
+            delay_ms: 0,
+        }],
+        "ALLOW",
+    );
     fixture.install_mock_provider(&replacement.base_url());
     fixture.run_exec(&["--json", "--session", &session_id, "Continue replacement"]);
-    let rep_msgs = replacement.recorded_json_requests()[0]["messages"].as_array().unwrap().clone();
+    let rep_msgs = replacement.recorded_json_requests()[0]["messages"]
+        .as_array()
+        .unwrap()
+        .clone();
     for msg in rep_msgs.iter().filter(|m| m["role"] == "assistant") {
         for key in reasoning_keys {
             assert!(msg.get(key).is_none(), "replacement leaked {key}: {msg}");
@@ -185,30 +312,61 @@ fn exec_responses_streams_persists_replays_reasoning_and_logs_protocol() {
     );
     let server = MockLlmServer::start(
         vec![
-            MockTurnReply::Raw { content_type: "text/event-stream", payload: first_sse },
-            MockTurnReply::Raw { content_type: "text/event-stream", payload: second_sse },
-            MockTurnReply::Raw { content_type: "text/event-stream", payload: third_sse },
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: first_sse,
+            },
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: second_sse,
+            },
+            MockTurnReply::Raw {
+                content_type: "text/event-stream",
+                payload: third_sse,
+            },
         ],
         "ALLOW",
     );
-    install_auth_provider(&fixture, &server.base_url(), "[provider.auth]\nkind = \"none\"\n", "responses");
+    install_auth_provider(
+        &fixture,
+        &server.base_url(),
+        "[provider.auth]\nkind = \"none\"\n",
+        "responses",
+    );
     fixture.configure_model_blocking("mock/m1");
     fixture.configure_key("thinking", "1");
 
     let first_run = fixture.run_exec(&["--json", "Inspect AGENTS.md"]);
-    let session_id = serde_json::from_slice::<Value>(&first_run.stdout).unwrap()["session_id"].as_str().unwrap().to_owned();
+    let session_id = serde_json::from_slice::<Value>(&first_run.stdout).unwrap()["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     fixture.run_exec(&["--json", "--session", &session_id, "Continue"]);
 
     let bodies = server.recorded_json_requests();
-    assert_eq!(bodies[0]["reasoning"], json!({ "effort": "high", "summary": "auto" }));
+    assert_eq!(
+        bodies[0]["reasoning"],
+        json!({ "effort": "high", "summary": "auto" })
+    );
     assert_eq!(bodies[0]["include"], json!(["reasoning.encrypted_content"]));
     let second_input = bodies[1]["input"].as_array().unwrap();
-    assert!(second_input.iter().any(|i| i["type"] == "reasoning" && i["id"] == "rs_open_1"));
+    assert!(
+        second_input
+            .iter()
+            .any(|i| i["type"] == "reasoning" && i["id"] == "rs_open_1")
+    );
     let third_input = bodies[2]["input"].as_array().unwrap();
-    assert!(third_input.iter().any(|i| i["type"] == "reasoning" && i["id"] == "rs_enc_2" && i["encrypted_content"] == "enc-backfill-2"));
+    assert!(third_input.iter().any(|i| i["type"] == "reasoning"
+        && i["id"] == "rs_enc_2"
+        && i["encrypted_content"] == "enc-backfill-2"));
 
-    let debug_text = fs::read_to_string(fixture.session_dir(&session_id).join("debug.jsonl")).unwrap();
-    let provider_events: Vec<Value> = debug_text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).filter(|e| e["kind"] == "provider_requested").collect();
+    let debug_text =
+        fs::read_to_string(fixture.session_dir(&session_id).join("debug.jsonl")).unwrap();
+    let provider_events: Vec<Value> = debug_text
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .filter(|e| e["kind"] == "provider_requested")
+        .collect();
     assert!(provider_events.len() >= 3);
     for event in provider_events {
         assert_eq!(event["protocol"], "responses");

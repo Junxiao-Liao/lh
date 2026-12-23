@@ -199,10 +199,8 @@ pub trait ChildSpawner: Send + Sync {
         now: TimestampMs,
     ) -> Result<ChildRunRecord, ChildSpawnError>;
 
-    async fn inspect_child(
-        &self,
-        child_id: &SessionId,
-    ) -> Result<ChildInspection, ChildSpawnError>;
+    async fn inspect_child(&self, child_id: &SessionId)
+    -> Result<ChildInspection, ChildSpawnError>;
 
     async fn child_record(&self, child_id: &SessionId) -> Option<ChildRunRecord>;
 }

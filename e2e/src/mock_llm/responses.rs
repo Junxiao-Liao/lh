@@ -58,8 +58,7 @@ pub(super) fn gated_stream_reply(
     release: watch::Sender<bool>,
 ) -> Response {
     let mut receiver = release.subscribe();
-    let initial =
-        futures_util::stream::iter(vec![Ok::<Bytes, Infallible>(Bytes::from(first_sse))]);
+    let initial = futures_util::stream::iter(vec![Ok::<Bytes, Infallible>(Bytes::from(first_sse))]);
     let remainder = futures_util::stream::once(async move {
         let _ = receiver.wait_for(|released| *released).await;
         Ok::<Bytes, Infallible>(Bytes::from(remainder_sse))

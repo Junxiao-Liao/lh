@@ -17,7 +17,7 @@ pub struct ConfigValidationIssue {
 
 pub use crate::configuration::extension_config_key_name;
 
-pub fn config_keys(loaded: &LoadedExtensions) -> Vec<KeyEntry> {
+pub(crate) fn config_keys(loaded: &LoadedExtensions) -> Vec<KeyEntry> {
     let mut keys = Vec::new();
     for extension in &loaded.extensions {
         for decl in &extension.config_keys {
@@ -36,7 +36,7 @@ pub fn config_keys(loaded: &LoadedExtensions) -> Vec<KeyEntry> {
 type ValidatorFn = fn(&str) -> bool;
 type InvalidMessageFn = fn(&str) -> String;
 
-pub fn key_entry(extension_name: &str, decl: &ConfigKeyDecl) -> KeyEntry {
+pub(crate) fn key_entry(extension_name: &str, decl: &ConfigKeyDecl) -> KeyEntry {
     let full_name = extension_config_key_name(extension_name, &decl.name);
     let (validates, invalid_message): (ValidatorFn, InvalidMessageFn) =
         match decl.value_type.as_str() {
@@ -113,10 +113,8 @@ pub fn validate_config_field_value(decl: &ConfigKeyDecl, value: &str) -> Result<
                 .to_string());
             }
         }
-        "float" | "number" => {
-            if !validate_float(trimmed) {
-                return Err(invalid_float(trimmed));
-            }
+        "float" | "number" if !validate_float(trimmed) => {
+            return Err(invalid_float(trimmed));
         }
         _ => {}
     }
@@ -240,18 +238,19 @@ pub(crate) fn parse_config_json(value_type: &str, text: &str) -> serde_json::Val
             text.trim().to_ascii_lowercase().as_str(),
             "true" | "1" | "yes" | "on"
         )),
-        "integer" | "int" => text
-            .trim()
-            .parse::<i64>()
-            .map(|number| serde_json::Value::Number(number.into()))
-            .unwrap_or_else(|_| serde_json::Value::String(text.to_owned())),
+        "integer" | "int" => text.trim().parse::<i64>().map_or_else(
+            |_| serde_json::Value::String(text.to_owned()),
+            |number| serde_json::Value::Number(number.into()),
+        ),
         "float" | "number" => text
             .trim()
             .parse::<f64>()
             .ok()
             .and_then(serde_json::Number::from_f64)
-            .map(serde_json::Value::Number)
-            .unwrap_or_else(|| serde_json::Value::String(text.to_owned())),
+            .map_or_else(
+                || serde_json::Value::String(text.to_owned()),
+                serde_json::Value::Number,
+            ),
         _ => serde_json::Value::String(text.to_owned()),
     }
 }

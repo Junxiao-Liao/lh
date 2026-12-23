@@ -31,15 +31,21 @@ pub enum TurnLoopError {
     Agents(AgentsError),
     DynamicWorkflows(DynamicWorkflowsError),
     DeepResearch(DeepResearchError),
-    Busy { lock_file: PathBuf },
-    SessionLockedByAnotherProcess { lock_file: PathBuf },
+    Busy {
+        lock_file: PathBuf,
+    },
+    SessionLockedByAnotherProcess {
+        lock_file: PathBuf,
+    },
     SessionLockIo {
         lock_file: PathBuf,
         source: std::io::Error,
     },
     EmptyInput,
     Interrupted,
-    PayloadEncode { source: serde_json::Error },
+    PayloadEncode {
+        source: serde_json::Error,
+    },
 }
 
 impl From<SessionError> for TurnLoopError {

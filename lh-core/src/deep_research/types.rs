@@ -1,6 +1,6 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as DeError};
 
-pub use crate::session_events::{
+pub(crate) use crate::session_events::{
     DeepResearchDepth, DeepResearchRunId, DeepResearchRunState, StopReason,
 };
 use crate::store::{SessionId, TimestampMs};
@@ -235,13 +235,13 @@ pub struct RetainedPassage {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum StepState {
+pub(super) enum StepState {
     Completed,
     Failed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StepRecord {
+pub(super) struct StepRecord {
     pub step_key: String,
     pub phase: String,
     pub round_index: u32,

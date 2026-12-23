@@ -5,7 +5,7 @@ use crate::{
     tools::results::{OutputFiles, ToolResult},
 };
 
-pub async fn load_images(
+pub(super) async fn load_images(
     result: &ToolResult,
     output_files: &OutputFiles,
     workspace_root: &Path,

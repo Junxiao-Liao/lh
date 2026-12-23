@@ -7,9 +7,11 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use lh_core::bootstrap;
-use lh_core::api::session::{Interrupt, SessionCapabilities, SessionRunner, SubmitHandle, TurnLoopError};
+use lh_core::api::session::{
+    Interrupt, SessionCapabilities, SessionRunner, SubmitHandle, TurnLoopError,
+};
 use lh_core::api::storage::{SessionId, TimestampMs};
+use lh_core::bootstrap;
 use tokio::sync::mpsc;
 
 use crate::app::state::{EngineMessage, TurnOutcome};
@@ -18,8 +20,7 @@ pub fn now_ms() -> TimestampMs {
     TimestampMs(
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_millis() as i64)
-            .unwrap_or(0),
+            .map_or(0, |duration| duration.as_millis() as i64),
     )
 }
 

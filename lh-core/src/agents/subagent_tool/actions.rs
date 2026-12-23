@@ -121,10 +121,7 @@ impl SubagentTool {
             background,
         } = spec;
         let Some(record) = self.spawner.child_record(&child_id).await else {
-            return self.rejected(
-                call,
-                ChildSpawnError::NotAChild { child_id }.to_string(),
-            );
+            return self.rejected(call, ChildSpawnError::NotAChild { child_id }.to_string());
         };
         if record.backend != BUILTIN_BACKEND {
             return self.rejected(
@@ -256,7 +253,11 @@ impl SubagentTool {
         }
     }
 
-    pub(super) async fn execute_inspect(&self, call: &ToolCall, child_id: Option<SessionId>) -> ToolResult {
+    pub(super) async fn execute_inspect(
+        &self,
+        call: &ToolCall,
+        child_id: Option<SessionId>,
+    ) -> ToolResult {
         match child_id {
             None => {
                 let children = self.spawner.all_children().await;

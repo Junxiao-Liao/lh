@@ -7,7 +7,7 @@ use super::{
 use crate::tools::files::lines;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FilePatch {
+pub(super) struct FilePatch {
     pub path: String,
     pub create: bool,
     pub delete: bool,
@@ -15,14 +15,14 @@ pub struct FilePatch {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Hunk {
+pub(super) struct Hunk {
     pub old_start: usize,
     pub old_lines: Vec<String>,
     pub new_lines: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum PatchError {
+pub(super) enum PatchError {
     Parse { line: usize, detail: String },
     ContextNotFound { index: usize, span: FreshSpan },
     Ambiguous { index: usize, count: usize },
@@ -30,7 +30,7 @@ pub enum PatchError {
 }
 
 impl PatchError {
-    pub fn message(&self, path: &str) -> String {
+    pub(super) fn message(&self, path: &str) -> String {
         match self {
             Self::Parse { line, detail } => {
                 t!(EDIT_DIFF_PARSE, line = line, detail = detail.as_str())
@@ -56,7 +56,7 @@ impl PatchError {
     }
 }
 
-pub fn parse(diff: &str) -> Result<Vec<FilePatch>, PatchError> {
+pub(super) fn parse(diff: &str) -> Result<Vec<FilePatch>, PatchError> {
     let mut files: Vec<FilePatch> = Vec::new();
     let mut current: Option<FilePatch> = None;
     let mut hunk: Option<Hunk> = None;
@@ -141,7 +141,7 @@ pub fn parse(diff: &str) -> Result<Vec<FilePatch>, PatchError> {
     Ok(files)
 }
 
-pub fn apply(text: &str, hunks: &[Hunk]) -> Result<String, PatchError> {
+pub(super) fn apply(text: &str, hunks: &[Hunk]) -> Result<String, PatchError> {
     let mut current: Vec<String> = lines(text).into_iter().map(str::to_owned).collect();
     let mut offset: isize = 0;
     for (index, hunk) in hunks.iter().enumerate() {

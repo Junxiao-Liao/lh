@@ -35,8 +35,7 @@ fn main() {
     let output = std::env::args()
         .skip(1)
         .find(|arg| !arg.starts_with("--"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("measurements"));
+        .map_or_else(|| PathBuf::from("measurements"), PathBuf::from);
     std::fs::create_dir_all(&output).expect("create output directory");
     let binary = binary_path();
     let machine = machine_tag();
@@ -74,8 +73,7 @@ fn binary_path() -> String {
                         .and_then(|dir| dir.parent())
                         .map(|dir| dir.join("lh"))
                 })
-                .map(|path| path.display().to_string())
-                .unwrap_or_else(|| "lh".to_owned())
+                .map_or_else(|| "lh".to_owned(), |path| path.display().to_string())
         })
 }
 

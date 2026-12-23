@@ -23,33 +23,25 @@ pub enum EntryPayload {
 pub fn decode_entry(entry: &MessageEntry) -> EntryPayload {
     match entry.kind {
         EntryKind::UserMessage => serde_json::from_str::<String>(&entry.payload)
-            .map(EntryPayload::UserMessage)
-            .unwrap_or_else(|_| malformed(entry)),
+            .map_or_else(|_| malformed(entry), EntryPayload::UserMessage),
         EntryKind::AssistantMessage => serde_json::from_str::<String>(&entry.payload)
-            .map(EntryPayload::AssistantMessage)
-            .unwrap_or_else(|_| malformed(entry)),
+            .map_or_else(|_| malformed(entry), EntryPayload::AssistantMessage),
         EntryKind::AssistantReasoning => {
             serde_json::from_str::<Vec<ReasoningBlock>>(&entry.payload)
-                .map(EntryPayload::AssistantReasoning)
-                .unwrap_or_else(|_| malformed(entry))
+                .map_or_else(|_| malformed(entry), EntryPayload::AssistantReasoning)
         }
         EntryKind::PartialAssistant => payload_partial_assistant(&entry.payload)
-            .map(EntryPayload::PartialAssistant)
-            .unwrap_or_else(|_| malformed(entry)),
+            .map_or_else(|_| malformed(entry), EntryPayload::PartialAssistant),
         EntryKind::ToolCall => serde_json::from_str::<ToolCall>(&entry.payload)
-            .map(EntryPayload::ToolCall)
-            .unwrap_or_else(|_| malformed(entry)),
+            .map_or_else(|_| malformed(entry), EntryPayload::ToolCall),
         EntryKind::ToolResult => serde_json::from_str::<ToolResult>(&entry.payload)
             .map(Box::new)
-            .map(EntryPayload::ToolResult)
-            .unwrap_or_else(|_| malformed(entry)),
+            .map_or_else(|_| malformed(entry), EntryPayload::ToolResult),
         EntryKind::TurnBoundary => EntryPayload::TurnBoundary,
         EntryKind::CompactionSummary => decode_summary(&entry.payload)
-            .map(EntryPayload::CompactionSummary)
-            .unwrap_or_else(|_| malformed(entry)),
+            .map_or_else(|_| malformed(entry), EntryPayload::CompactionSummary),
         EntryKind::SubtaskReport => payload_subtask_report(&entry.payload)
-            .map(EntryPayload::SubtaskReport)
-            .unwrap_or_else(|_| malformed(entry)),
+            .map_or_else(|_| malformed(entry), EntryPayload::SubtaskReport),
     }
 }
 

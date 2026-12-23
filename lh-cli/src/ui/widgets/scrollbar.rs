@@ -1,7 +1,7 @@
 use ratatui::{Frame, layout::Rect, style::Style};
 
-use crate::ui::glyphs::{SCROLL_THUMB, SCROLL_TRACK};
 use crate::theme::Theme;
+use crate::ui::glyphs::{SCROLL_THUMB, SCROLL_TRACK};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ScrollbarState {
@@ -64,7 +64,7 @@ pub fn clamp_scroll(scroll: usize, total: usize, viewport: usize) -> usize {
 }
 
 pub fn render_scrollbar(
-    frame: &mut Frame,
+    frame: &mut Frame<'_>,
     area: Rect,
     state: ScrollbarState,
     theme: &Theme,

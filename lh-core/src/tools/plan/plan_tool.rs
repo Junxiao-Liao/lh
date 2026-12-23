@@ -11,12 +11,12 @@ use crate::{
 use super::super::strings::PLAN_WRITE_FAILED;
 use super::{plan_arguments, plan_result};
 
-pub struct PlanTool {
+pub(crate) struct PlanTool {
     writer: Arc<dyn PlanWriter>,
 }
 
 impl PlanTool {
-    pub fn new(writer: Arc<dyn PlanWriter>) -> Self {
+    pub(crate) fn new(writer: Arc<dyn PlanWriter>) -> Self {
         Self { writer }
     }
 }

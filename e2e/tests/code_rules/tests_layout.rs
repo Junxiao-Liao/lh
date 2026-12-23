@@ -18,7 +18,11 @@ fn find_unit_test_attributes(text: &str) -> Vec<(usize, &'static str)> {
     violations
 }
 
-fn read_target_text(entry_file: &Path, feature_dir: Option<&Path>, violations: &mut Vec<String>) -> String {
+fn read_target_text(
+    entry_file: &Path,
+    feature_dir: Option<&Path>,
+    violations: &mut Vec<String>,
+) -> String {
     let mut combined = fs::read_to_string(entry_file).expect("readable E2E test file");
     if let Some(dir) = feature_dir {
         let mut files = Vec::new();
@@ -97,7 +101,10 @@ fn workspace_contains_no_unit_tests_or_non_e2e_targets() {
             ));
             continue;
         }
-        let stem = path.file_stem().and_then(|value| value.to_str()).unwrap_or("");
+        let stem = path
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or("");
         let candidate_dir = e2e_tests_dir.join(stem);
         let feature_dir = candidate_dir.is_dir().then_some(candidate_dir.as_path());
         let text = read_target_text(&path, feature_dir, &mut violations);

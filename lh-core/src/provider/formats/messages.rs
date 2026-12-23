@@ -11,7 +11,7 @@ use crate::provider::{
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const DEFAULT_MAX_TOKENS: u64 = 8192;
 
-pub struct Messages;
+pub(crate) struct Messages;
 
 impl WireFormat for Messages {
     fn name(&self) -> &'static str {

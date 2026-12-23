@@ -22,7 +22,7 @@ use super::{
 
 pub const MCP_LUA_MEMORY_LIMIT: usize = 4 * 1024 * 1024;
 pub const MCP_LUA_INSTRUCTION_BUDGET: u64 = 2_000_000;
-pub const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+pub(super) const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 pub const MAX_TIMEOUT_MS: u64 = 120_000;
 pub const MAX_OUTPUT_BYTES: usize = 64 * 1024;
 
@@ -48,7 +48,7 @@ struct BridgeRequest {
     response: oneshot::Sender<Result<Json, String>>,
 }
 
-pub async fn run_mcp_lua(
+pub(super) async fn run_mcp_lua(
     manager: &McpClientManager,
     script: &str,
     timeout_ms: u64,
@@ -169,11 +169,9 @@ fn build_restricted_lua(budget: &InstructionBudget) -> Result<Lua, McpError> {
         })?;
     let _ = math.raw_set("random", Value::Nil);
     let _ = math.raw_set("randomseed", Value::Nil);
-    budget
-        .install(&lua)
-        .map_err(|error| McpError::LuaRuntime {
-            detail: error.to_string(),
-        })?;
+    budget.install(&lua).map_err(|error| McpError::LuaRuntime {
+        detail: error.to_string(),
+    })?;
     Ok(lua)
 }
 
@@ -181,7 +179,8 @@ fn bind_json_global(lua: &Lua) -> Result<(), McpError> {
     let json_table = lua.create_table().map_err(runtime_err)?;
     let encode = lua
         .create_function(|_, value: Value| {
-            let parsed = from_lua(value).map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
+            let parsed =
+                from_lua(value).map_err(|error| mlua::Error::RuntimeError(error.to_string()))?;
             serde_json::to_string(&parsed)
                 .map_err(|error| mlua::Error::RuntimeError(error.to_string()))
         })
@@ -224,9 +223,8 @@ fn bind_mcp_global(
             let tx = search_tx.clone();
             async move {
                 let opts_json = match opts {
-                    Some(value) if !matches!(value, Value::Nil) => {
-                        from_lua(value).map_err(|error| mlua::Error::RuntimeError(error.to_string()))?
-                    }
+                    Some(value) if !matches!(value, Value::Nil) => from_lua(value)
+                        .map_err(|error| mlua::Error::RuntimeError(error.to_string()))?,
                     _ => Json::Object(Default::default()),
                 };
                 let server = opts_json
@@ -240,19 +238,17 @@ fn bind_mcp_global(
                 let names: Vec<String> = opts_json
                     .get("names")
                     .and_then(Json::as_array)
-                    .map(|items| {
+                    .map_or_default(|items| {
                         items
                             .iter()
                             .filter_map(Json::as_str)
                             .map(str::to_owned)
                             .collect()
-                    })
-                    .unwrap_or_default();
+                    });
                 let limit = opts_json
                     .get("limit")
                     .and_then(Json::as_u64)
-                    .map(|n| n as usize)
-                    .unwrap_or(DEFAULT_SEARCH_LIMIT);
+                    .map_or(DEFAULT_SEARCH_LIMIT, |n| n as usize);
                 let refresh = opts_json
                     .get("refresh")
                     .and_then(Json::as_bool)

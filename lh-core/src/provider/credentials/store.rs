@@ -124,10 +124,12 @@ impl CredentialStore {
             .await
             .map_err(CredentialError::Database)?;
         let (row, scopes) = row_from_credential(provider_id, auth_method, credential, now);
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<CredentialError>(
-            self.database.path(),
-            t!(CREDENTIAL_WRITE),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<CredentialError>(
+                self.database.path(),
+                t!(CREDENTIAL_WRITE),
+            ))?;
         CredentialRow::upsert_by_provider_id_and_auth_method(
             provider_id.to_owned(),
             auth_method.to_owned(),
@@ -192,10 +194,12 @@ impl CredentialStore {
         else {
             return Ok(());
         };
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<CredentialError>(
-            self.database.path(),
-            t!(CREDENTIAL_DELETE),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<CredentialError>(
+                self.database.path(),
+                t!(CREDENTIAL_DELETE),
+            ))?;
         CredentialScopeRow::filter_by_provider_id_and_auth_method(
             provider_id.to_owned(),
             auth_method.to_owned(),
@@ -234,10 +238,12 @@ impl CredentialStore {
         else {
             return Ok(());
         };
-        let mut tx = begin_write_tx(&mut db).await.map_err(failure::<CredentialError>(
-            self.database.path(),
-            t!(CREDENTIAL_DELETE),
-        ))?;
+        let mut tx = begin_write_tx(&mut db)
+            .await
+            .map_err(failure::<CredentialError>(
+                self.database.path(),
+                t!(CREDENTIAL_DELETE),
+            ))?;
         CredentialScopeRow::all()
             .delete()
             .exec(&mut tx)

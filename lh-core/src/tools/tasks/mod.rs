@@ -1,7 +1,7 @@
 mod completion;
 mod error;
 mod foreground;
-pub mod keys;
+pub(crate) mod keys;
 mod notification;
 mod orm;
 mod query;
@@ -13,12 +13,13 @@ mod strings;
 mod watchdog;
 
 pub use error::BackgroundTaskError;
-pub use foreground::ForegroundStart;
-pub use keys::config_keys;
+pub(crate) use foreground::ForegroundStart;
+pub(crate) use keys::config_keys;
 pub use notification::is_task_notification;
 pub use query::TaskQuery;
-pub use registry::{TaskRegistry, current_timestamp};
-pub use scheduler::{BackgroundStart, TaskStart};
+pub(crate) use registry::TaskRegistry;
+pub(crate) use registry::current_timestamp;
+pub(crate) use scheduler::{BackgroundStart, TaskStart};
 pub use store::TaskRecord;
 
 pub(crate) use orm::register;
