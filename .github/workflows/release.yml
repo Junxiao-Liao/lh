@@ -108,7 +108,7 @@ jobs:
     timeout-minutes: 45
     runs-on: ${{ matrix.runner }}
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         include:
           - name: Verify (Linux slim)
