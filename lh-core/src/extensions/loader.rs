@@ -7,6 +7,7 @@ use std::{
 use sha2::{Digest, Sha256};
 
 use crate::{
+    configuration::WriteScope,
     extensions::{
         capability::registration::{
             CatalogReaderRegistration, CommandRegistration, HookKind, Registration,
@@ -19,6 +20,7 @@ use crate::{
             discovery::{self, DiscoveredExtension, SourceKind},
             trust::TrustStore,
         },
+        state::{ExtensionStateRecord, ExtensionStateStore},
     },
     provider::ProviderDeclaration,
     store::{LazyDatabase, TimestampMs},
@@ -55,6 +57,10 @@ pub struct LoadedExtension {
     pub description: Option<String>,
     pub directory: PathBuf,
     pub source: SourceKind,
+    pub default_enabled: bool,
+    pub enabled: bool,
+    pub enabled_scope: Option<WriteScope>,
+    pub role_priority: Option<i32>,
     pub scripted: Option<ScriptedExtension>,
     pub provider: Option<ProviderDeclaration>,
     pub config_keys: Vec<ConfigKeyDecl>,
@@ -72,16 +78,20 @@ impl LoadedExtensions {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn load(
     workspace_root: &Path,
     home: &Path,
     explicit: &[PathBuf],
     project_database: LazyDatabase,
+    user_database: LazyDatabase,
     trust: &dyn TrustDecider,
     interrupt: Arc<AtomicBool>,
     now: TimestampMs,
 ) -> LoadedExtensions {
-    let trust_store = TrustStore::new(project_database);
+    let trust_store = TrustStore::new(project_database.clone());
+    let state_store = ExtensionStateStore::new(project_database, user_database);
+    let state_map = state_store.list_map().await.unwrap_or_default();
     let mut extensions = Vec::new();
     let mut errors = Vec::new();
     for discovered in discovery::discover(workspace_root, home, explicit) {
@@ -92,8 +102,10 @@ pub(crate) async fn load(
                 continue;
             }
         };
+        let state_record = state_map.get(&discovered.manifest.name);
         match load_one(
             &discovered,
+            state_record,
             &trust_store,
             trust,
             Arc::clone(&interrupt),
@@ -110,6 +122,7 @@ pub(crate) async fn load(
 
 async fn load_one(
     discovered: &DiscoveredExtension,
+    state_record: Option<&ExtensionStateRecord>,
     trust_store: &TrustStore,
     trust: &dyn TrustDecider,
     interrupt: Arc<AtomicBool>,
@@ -119,6 +132,29 @@ async fn load_one(
     let name = manifest.name.clone();
     if discovered.source.is_project() && manifest.provider.is_some() {
         return Err(ExtensionError::ProjectProvider { name });
+    }
+
+    let (enabled, enabled_scope) = match state_record {
+        Some(record) => (record.enabled, Some(record.scope)),
+        None => (manifest.default_enabled, None),
+    };
+
+    if !enabled {
+        return Ok(LoadedExtension {
+            name,
+            version: manifest.version.clone(),
+            description: manifest.description.clone(),
+            directory: discovered.directory.clone(),
+            source: discovered.source,
+            default_enabled: manifest.default_enabled,
+            enabled: false,
+            enabled_scope,
+            role_priority: manifest.role_priority,
+            scripted: None,
+            provider: manifest.provider.clone(),
+            config_keys: manifest.config_keys.clone(),
+            secrets: manifest.secrets.clone(),
+        });
     }
 
     let manifest_text = &discovered.raw_manifest;
@@ -221,6 +257,10 @@ async fn load_one(
         description: manifest.description.clone(),
         directory: discovered.directory.clone(),
         source: discovered.source,
+        default_enabled: manifest.default_enabled,
+        enabled: true,
+        enabled_scope,
+        role_priority: manifest.role_priority,
         scripted,
         provider: manifest.provider.clone(),
         config_keys: manifest.config_keys.clone(),

@@ -59,19 +59,22 @@ pub use dynamic_workflows::{
 };
 pub use entry_tree::{EntryKind, EntryOrdinal, EntryTreeError, MessageEntry};
 pub use extensions::manifest::{
-    TrustRecord, TrustStore, discovery::SourceKind as ExtensionSourceKind,
+    Manifest as ExtensionManifest, ManifestError as ExtensionManifestError, TrustRecord,
+    TrustStore, discovery::SourceKind as ExtensionSourceKind, parse as parse_extension_manifest,
 };
 pub use extensions::{
-    ConfigKeyDecl, CopyResult, ExtensionError, FailClosedTrust, GitSource, InstallError,
-    InstallRecord, InstallScope, InstallSource, InstallSourceKind, InstallStore, ListedExtension,
-    LoadedExtension, LoadedExtensions, ScaffoldFile, ScaffoldPlan, ScriptedExtension, SecretDecl,
-    StarterExtensionSpec, SyncEntry, TrustDecider, VerifyReport,
+    ConfigKeyDecl, ConfigValidationIssue, CopyResult, ExtensionActivationSource, ExtensionError,
+    ExtensionStateError, ExtensionStateRecord, ExtensionStateStore, FailClosedTrust, GitSource,
+    InstallError, InstallRecord, InstallScope, InstallSource, InstallSourceKind, InstallStore,
+    ListedExtension, LoadedExtension, LoadedExtensions, ScaffoldFile, ScaffoldPlan,
+    ScriptedExtension, SecretDecl, StarterExtensionSpec, SyncEntry, TrustDecider, VerifyReport,
     capability::{
         CatalogReaderRegistration, CommandRegistration, HookKind, ToolRegistration,
         default_secret_env_var, extension_secret_provider_id,
     },
     extension_config_key_name,
     lua::EffectHandler,
+    validate_config_field_value, validate_extension_config,
 };
 pub use input_admission::InputAdmissionError;
 pub use project_state::{

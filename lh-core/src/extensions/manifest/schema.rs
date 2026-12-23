@@ -18,6 +18,8 @@ pub struct Manifest {
     pub version: String,
     pub description: Option<String>,
     pub entry: Option<String>,
+    pub default_enabled: bool,
+    pub role_priority: Option<i32>,
     pub primitives: Vec<Primitive>,
     pub kinds: Vec<Kind>,
     pub provider: Option<ProviderDeclaration>,
@@ -96,14 +98,22 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfigKeyDecl {
     pub name: String,
+    pub label: Option<String>,
     pub value_type: String,
+    pub required: bool,
     pub default: Option<String>,
+    pub options: Vec<String>,
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    pub placeholder: Option<String>,
     pub description: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SecretDecl {
     pub name: String,
+    pub label: Option<String>,
+    pub required: bool,
     pub env_var: Option<String>,
     pub hosts: Vec<String>,
     pub description: Option<String>,
@@ -202,6 +212,8 @@ pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
         version: raw.version,
         description: raw.description,
         entry: raw.entry,
+        default_enabled: raw.default_enabled,
+        role_priority: raw.role_priority,
         primitives,
         kinds,
         provider,
@@ -409,7 +421,7 @@ fn parse_config_key(raw: &RawConfigKey) -> Result<ConfigKeyDecl, ManifestError> 
     }
     if !matches!(
         raw.value_type.as_str(),
-        "string" | "bool" | "boolean" | "integer" | "int" | "float" | "number"
+        "string" | "url" | "command" | "enum" | "bool" | "boolean" | "integer" | "int" | "float" | "number"
     ) {
         return Err(ManifestError::InvalidConfigKey(
             t!(
@@ -419,10 +431,49 @@ fn parse_config_key(raw: &RawConfigKey) -> Result<ConfigKeyDecl, ManifestError> 
             .to_string(),
         ));
     }
+    if raw.value_type == "enum" {
+        if raw.options.is_empty() {
+            return Err(ManifestError::InvalidConfigKey(
+                t!(
+                    crate::extensions::strings::VALIDATION_ENUM_OPTIONS_REQUIRED,
+                    name = raw.name.as_str()
+                )
+                .to_string(),
+            ));
+        }
+        if raw.options.iter().any(|opt| opt.trim().is_empty()) {
+            return Err(ManifestError::InvalidConfigKey(
+                t!(
+                    crate::extensions::strings::VALIDATION_ENUM_OPTION_EMPTY,
+                    name = raw.name.as_str()
+                )
+                .to_string(),
+            ));
+        }
+    }
+    if let (Some(min), Some(max)) = (raw.min, raw.max)
+        && min > max
+    {
+        return Err(ManifestError::InvalidConfigKey(
+            t!(
+                crate::extensions::strings::VALIDATION_INTEGER_RANGE_INVALID,
+                name = raw.name.as_str(),
+                min = min,
+                max = max
+            )
+            .to_string(),
+        ));
+    }
     Ok(ConfigKeyDecl {
         name: raw.name.clone(),
+        label: raw.label.clone(),
         value_type: raw.value_type.clone(),
+        required: raw.required,
         default: raw.default.clone(),
+        options: raw.options.clone(),
+        min: raw.min,
+        max: raw.max,
+        placeholder: raw.placeholder.clone(),
         description: raw.description.clone(),
     })
 }
@@ -473,10 +524,16 @@ fn parse_secret(raw: &RawSecret) -> Result<SecretDecl, ManifestError> {
     }
     Ok(SecretDecl {
         name: raw.name.clone(),
+        label: raw.label.clone(),
+        required: raw.required,
         env_var: raw.env_var.clone(),
         hosts,
         description: raw.description.clone(),
     })
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -487,6 +544,10 @@ struct RawManifest {
     description: Option<String>,
     #[serde(default)]
     entry: Option<String>,
+    #[serde(default = "default_true")]
+    default_enabled: bool,
+    #[serde(default)]
+    role_priority: Option<i32>,
     #[serde(default)]
     primitives: Vec<String>,
     #[serde(default)]
@@ -558,11 +619,24 @@ struct RawAuth {
 
 #[derive(Deserialize)]
 struct RawConfigKey {
+    #[serde(alias = "key")]
     name: String,
+    #[serde(default)]
+    label: Option<String>,
     #[serde(rename = "type")]
     value_type: String,
     #[serde(default)]
+    required: bool,
+    #[serde(default)]
     default: Option<String>,
+    #[serde(default)]
+    options: Vec<String>,
+    #[serde(default)]
+    min: Option<i64>,
+    #[serde(default)]
+    max: Option<i64>,
+    #[serde(default)]
+    placeholder: Option<String>,
     #[serde(default)]
     description: Option<String>,
 }
@@ -570,6 +644,10 @@ struct RawConfigKey {
 #[derive(Deserialize)]
 struct RawSecret {
     name: String,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    required: bool,
     #[serde(default)]
     env_var: Option<String>,
     #[serde(default)]

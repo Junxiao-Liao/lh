@@ -54,6 +54,7 @@ pub struct WorkspaceRuntime {
     protocol_store: ModelProtocolStore,
     project_grants: approval::ProjectGrantStore,
     trust_store: extensions::manifest::TrustStore,
+    extension_state: extensions::ExtensionStateStore,
     extensions: Arc<extensions::LoadedExtensions>,
     providers: ProviderSet,
     provider_errors: Vec<ProviderError>,
@@ -85,11 +86,13 @@ impl WorkspaceRuntime {
         let protocol_store = open_model_protocol_store(&project, &user);
         let project_grants = open_project_grants(project.clone());
         let trust_store = open_trust_store(project.clone());
+        let extension_state = open_extension_state_store(&project, &user);
         let extensions = Arc::new(
             load_extensions(
                 &workspace_root,
                 &home,
                 &project,
+                &user,
                 explicit_extensions,
                 trust,
                 interrupt,
@@ -127,6 +130,7 @@ impl WorkspaceRuntime {
             protocol_store,
             project_grants,
             trust_store,
+            extension_state,
             extensions,
             providers,
             provider_errors,
@@ -189,6 +193,10 @@ impl WorkspaceRuntime {
 
     pub fn trust_store(&self) -> &extensions::manifest::TrustStore {
         &self.trust_store
+    }
+
+    pub fn extension_state(&self) -> &extensions::ExtensionStateStore {
+        &self.extension_state
     }
 
     pub fn extensions(&self) -> &Arc<extensions::LoadedExtensions> {
@@ -297,6 +305,7 @@ impl WorkspaceRuntime {
                 &self.workspace_root,
                 &self.home,
                 &self.project,
+                &self.user,
                 explicit_extensions,
                 trust,
                 interrupt,
@@ -393,6 +402,9 @@ fn build_catalog_fetcher_with_http(
 ) -> CatalogFetcher {
     let mut readers = ReaderRegistry::new();
     for extension in &extensions.extensions {
+        if !extension.enabled {
+            continue;
+        }
         if let Some(scripted) = &extension.scripted {
             for reader in &scripted.readers {
                 readers.register(
@@ -414,6 +426,7 @@ pub fn build_provider_set(
     let declarations = extensions
         .extensions
         .iter()
+        .filter(|extension| extension.enabled)
         .filter_map(|extension| extension.provider.clone())
         .collect();
     ProviderSet::new(declarations)
@@ -522,6 +535,13 @@ pub fn open_trust_store(project: ProjectDatabase) -> extensions::manifest::Trust
     extensions::manifest::TrustStore::new(project.database)
 }
 
+pub fn open_extension_state_store(
+    project: &ProjectDatabase,
+    user: &UserDatabase,
+) -> extensions::ExtensionStateStore {
+    extensions::ExtensionStateStore::new(project.database.clone(), user.database.clone())
+}
+
 pub fn open_user_install_store(user: &UserDatabase) -> extensions::InstallStore {
     extensions::InstallStore::new(user.database.clone(), extensions::InstallScope::User)
 }
@@ -530,10 +550,12 @@ pub fn open_project_install_store(project: &ProjectDatabase) -> extensions::Inst
     extensions::InstallStore::new(project.database.clone(), extensions::InstallScope::Project)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn load_extensions(
     workspace_root: &Path,
     home: &Path,
     project: &ProjectDatabase,
+    user: &UserDatabase,
     explicit: &[PathBuf],
     trust: &dyn extensions::TrustDecider,
     interrupt: Arc<AtomicBool>,
@@ -544,6 +566,7 @@ pub async fn load_extensions(
         home,
         explicit,
         project.database.clone(),
+        user.database.clone(),
         trust,
         interrupt,
         now,

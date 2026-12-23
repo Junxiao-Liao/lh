@@ -5,6 +5,8 @@ use super::{DatabaseError, connect::failure};
 
 pub(crate) const SCHEMA_VERSION: i64 = 3;
 
+const CREATE_EXTENSION_STATE_SQL: &str = "CREATE TABLE IF NOT EXISTS extension_state (ext_name TEXT PRIMARY KEY NOT NULL, enabled INTEGER NOT NULL, source_kind TEXT NOT NULL, updated_at_ms INTEGER NOT NULL)";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DbSchemaKind {
     Project,
@@ -61,6 +63,12 @@ pub(crate) async fn ensure_schema_version(
         });
     }
     if version == SCHEMA_VERSION {
+        if matches!(kind, DbSchemaKind::Project | DbSchemaKind::User) {
+            toasty::sql::query(CREATE_EXTENSION_STATE_SQL)
+                .exec(db)
+                .await
+                .map_err(failure::<DatabaseError>(path, operation))?;
+        }
         return Ok(false);
     }
     if version == 0 {
@@ -172,7 +180,10 @@ async fn apply_v2_migration(
                 .await?;
             }
         }
-        DbSchemaKind::Project | DbSchemaKind::User | DbSchemaKind::Auth => {}
+        DbSchemaKind::Project | DbSchemaKind::User => {
+            execute(tx, CREATE_EXTENSION_STATE_SQL).await?;
+        }
+        DbSchemaKind::Auth => {}
     }
     execute(tx, "PRAGMA user_version = 3").await?;
     Ok(())

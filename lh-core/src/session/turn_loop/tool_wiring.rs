@@ -143,21 +143,27 @@ pub(super) fn register_extension_tools(
     events: &Arc<dyn EventSink>,
 ) {
     for extension in &extensions.extensions {
+        if !extension.enabled {
+            continue;
+        }
         if let Some(scripted) = &extension.scripted {
             for tool in &scripted.tools {
-                tools.register(Arc::new(ExtensionTool::new(
-                    extension.name.clone(),
-                    Arc::clone(&scripted.runtime),
-                    tool.clone(),
-                    scripted.declared.clone(),
-                    extension.config_keys.clone(),
-                    extension.secrets.clone(),
-                    workspace_root.to_path_buf(),
-                    session_id.to_owned(),
-                    write_locks.clone(),
-                    Some(configuration.clone()),
-                    extension_credentials.cloned(),
-                )));
+                tools.register(Arc::new(
+                    ExtensionTool::new(
+                        extension.name.clone(),
+                        Arc::clone(&scripted.runtime),
+                        tool.clone(),
+                        scripted.declared.clone(),
+                        extension.config_keys.clone(),
+                        extension.secrets.clone(),
+                        workspace_root.to_path_buf(),
+                        session_id.to_owned(),
+                        write_locks.clone(),
+                        Some(configuration.clone()),
+                        extension_credentials.cloned(),
+                    )
+                    .with_role_priority(extension.role_priority.unwrap_or(0)),
+                ));
             }
         }
     }

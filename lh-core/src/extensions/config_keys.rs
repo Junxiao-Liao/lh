@@ -1,8 +1,19 @@
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::{
     configuration::KeyEntry,
-    extensions::{LoadedExtensions, manifest::ConfigKeyDecl},
+    extensions::{
+        LoadedExtensions,
+        manifest::{ConfigKeyDecl, SecretDecl},
+    },
 };
 use rust_i18n::t;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigValidationIssue {
+    pub key: String,
+    pub message: String,
+}
 
 pub fn extension_config_key_name(extension_name: &str, key_name: &str) -> String {
     format!("ext.{extension_name}.{key_name}")
@@ -34,9 +45,139 @@ pub fn key_entry(extension_name: &str, decl: &ConfigKeyDecl) -> KeyEntry {
             "bool" | "boolean" => (validate_bool, invalid_bool),
             "integer" | "int" => (validate_integer, invalid_integer),
             "float" | "number" => (validate_float, invalid_float),
+            "url" => (validate_optional_url, invalid_url),
             _ => (validate_string, invalid_string),
         };
     KeyEntry::dynamic(full_name, decl.default.clone(), validates, invalid_message)
+}
+
+pub fn validate_config_field_value(decl: &ConfigKeyDecl, value: &str) -> Result<(), String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        if decl.required {
+            return Err(t!(
+                crate::extensions::strings::CONFIG_REQUIRED_MISSING,
+                name = decl.name.as_str()
+            )
+            .to_string());
+        }
+        return Ok(());
+    }
+    match decl.value_type.as_str() {
+        "url" => {
+            if !is_valid_http_url(trimmed) {
+                return Err(invalid_url(trimmed));
+            }
+        }
+        "command" => {
+            if trimmed.split_whitespace().next().is_none() {
+                return Err(t!(crate::extensions::strings::CONFIG_INVALID_COMMAND).to_string());
+            }
+        }
+        "enum" => {
+            if !decl.options.iter().any(|opt| opt == trimmed) {
+                let options = decl.options.join(", ");
+                return Err(t!(
+                    crate::extensions::strings::CONFIG_INVALID_ENUM,
+                    value = trimmed,
+                    options = options.as_str()
+                )
+                .to_string());
+            }
+        }
+        "bool" | "boolean" => {
+            if !validate_bool(trimmed) {
+                return Err(invalid_bool(trimmed));
+            }
+        }
+        "integer" | "int" => {
+            let Ok(number) = trimmed.parse::<i64>() else {
+                return Err(invalid_integer(trimmed));
+            };
+            if let Some(min) = decl.min
+                && number < min
+            {
+                return Err(t!(
+                    crate::extensions::strings::CONFIG_INTEGER_BELOW_MIN,
+                    value = number,
+                    min = min
+                )
+                .to_string());
+            }
+            if let Some(max) = decl.max
+                && number > max
+            {
+                return Err(t!(
+                    crate::extensions::strings::CONFIG_INTEGER_ABOVE_MAX,
+                    value = number,
+                    max = max
+                )
+                .to_string());
+            }
+        }
+        "float" | "number" => {
+            if !validate_float(trimmed) {
+                return Err(invalid_float(trimmed));
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+pub fn validate_extension_config(
+    config_keys: &[ConfigKeyDecl],
+    secrets: &[SecretDecl],
+    values: &BTreeMap<String, String>,
+    configured_secrets: &BTreeSet<String>,
+) -> Vec<ConfigValidationIssue> {
+    let mut issues = Vec::new();
+    for decl in config_keys {
+        let value = values
+            .get(&decl.name)
+            .map(String::as_str)
+            .or(decl.default.as_deref())
+            .unwrap_or("");
+        if let Err(message) = validate_config_field_value(decl, value) {
+            issues.push(ConfigValidationIssue {
+                key: decl.name.clone(),
+                message,
+            });
+        }
+    }
+    for secret in secrets {
+        if secret.required && !configured_secrets.contains(&secret.name) {
+            issues.push(ConfigValidationIssue {
+                key: secret.name.clone(),
+                message: t!(
+                    crate::extensions::strings::SECRET_REQUIRED_MISSING,
+                    name = secret.name.as_str()
+                )
+                .to_string(),
+            });
+        }
+    }
+    issues
+}
+
+fn is_valid_http_url(text: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(text) else {
+        return false;
+    };
+    matches!(parsed.scheme(), "http" | "https") && parsed.has_host()
+}
+
+fn validate_optional_url(text: &str) -> bool {
+    let trimmed = text.trim();
+    trimmed.is_empty() || is_valid_http_url(trimmed)
+}
+
+fn invalid_url(value: &str) -> String {
+    t!(
+        crate::extensions::strings::CONFIG_INVALID_URL,
+        value = value
+    )
+    .to_string()
 }
 
 fn validate_string(_text: &str) -> bool {
@@ -67,7 +208,8 @@ fn invalid_bool(value: &str) -> String {
 }
 
 fn validate_integer(text: &str) -> bool {
-    text.trim().parse::<i64>().is_ok()
+    let trimmed = text.trim();
+    trimmed.is_empty() || trimmed.parse::<i64>().is_ok()
 }
 
 fn invalid_integer(value: &str) -> String {
@@ -79,9 +221,11 @@ fn invalid_integer(value: &str) -> String {
 }
 
 fn validate_float(text: &str) -> bool {
-    text.trim()
-        .parse::<f64>()
-        .is_ok_and(|number| number.is_finite())
+    let trimmed = text.trim();
+    trimmed.is_empty()
+        || trimmed
+            .parse::<f64>()
+            .is_ok_and(|number| number.is_finite())
 }
 
 fn invalid_float(value: &str) -> String {

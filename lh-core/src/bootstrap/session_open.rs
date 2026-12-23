@@ -219,11 +219,13 @@ async fn open_runner_with_policy(
     let interrupt = Arc::new(AtomicBool::new(false));
     let (extensions, owns_extensions, extension_credentials) = match &capabilities.extensions {
         Some(request) => {
+            let user = open_user_database(&request.home);
             let loaded = extensions::load(
                 workspace_root,
                 &request.home,
                 &request.explicit_paths,
                 project.database.clone(),
+                user.database,
                 request.trust.as_ref(),
                 Arc::clone(&interrupt),
                 now,
