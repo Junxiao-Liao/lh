@@ -22,6 +22,7 @@ impl ChildGuard {
         self.child.id()
     }
 
+    #[cfg(unix)]
     pub fn signal(&self, signal: i32) -> io::Result<()> {
         self.child.signal(signal)
     }
