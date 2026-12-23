@@ -39,7 +39,7 @@ impl TaskRegistry {
         let spool_path = record
             .output_path
             .as_ref()
-            .map(|path| self.workspace_root.join(path));
+            .map(|path| crate::project_state::project_state_directory(&self.workspace_root).join(path));
         let spool_slice = match spool_path {
             Some(path) => {
                 let limit = DEFAULT_OUTPUT_LIMITS.max_bytes;
