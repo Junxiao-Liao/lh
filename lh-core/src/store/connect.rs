@@ -163,6 +163,7 @@ async fn connect_with(
     models: toasty::ModelSet,
     operation: impl Into<String>,
 ) -> Result<toasty::Db, DatabaseError> {
+    create_parent(path)?;
     let operation = operation.into();
     let mut attempt = 0u32;
     loop {

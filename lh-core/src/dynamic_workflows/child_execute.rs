@@ -171,13 +171,20 @@ async fn wait_completion_or_cancel(
     child_id: &crate::store::SessionId,
     completion: crate::agents::ChildCompletion,
 ) -> Result<Option<ChildRunResult>, DynamicWorkflowsError> {
+    let wait = completion.wait();
+    tokio::pin!(wait);
     tokio::select! {
         biased;
         _ = state.cancel.cancelled() => {
             state.spawner.interrupt_child(child_id);
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                &mut wait,
+            )
+            .await;
             Err(DynamicWorkflowsError::Interrupted)
         }
-        result = completion.wait() => Ok(result),
+        result = &mut wait => Ok(result),
     }
 }
 

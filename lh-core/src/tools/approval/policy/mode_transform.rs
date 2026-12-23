@@ -14,7 +14,13 @@ pub(in crate::tools::approval) enum Coverage {
 pub(in crate::tools::approval) fn coverage(mode: ApprovalMode, action: &Action, harness_state_write: bool) -> Coverage {
     match mode {
         ApprovalMode::Manual => Coverage::IgnoreGrants,
-        ApprovalMode::Yolo => Coverage::RunUnreviewed,
+        ApprovalMode::Yolo => {
+            if harness_state_write {
+                Coverage::IgnoreGrants
+            } else {
+                Coverage::RunUnreviewed
+            }
+        }
         ApprovalMode::AllowEdits => match action {
             Action::PathWrite(_) if !harness_state_write => Coverage::RunUnreviewed,
             _ => Coverage::ConsultGrants,
@@ -43,7 +49,13 @@ pub(in crate::tools::approval) fn verdict_effect(
     harness_state_write: bool,
     verdict: VerdictKind,
 ) -> VerdictEffect {
-    if matches!(action, Action::MemoryWrite(_)) || harness_state_write {
+    if harness_state_write {
+        return match verdict {
+            VerdictKind::Allow => VerdictEffect::DowngradeToAsk,
+            VerdictKind::Ask => VerdictEffect::AskUser,
+        };
+    }
+    if matches!(action, Action::MemoryWrite(_)) {
         return match (mode, verdict) {
             (ApprovalMode::Manual, VerdictKind::Allow) => VerdictEffect::DowngradeToAsk,
             (_, VerdictKind::Allow) => VerdictEffect::Run,

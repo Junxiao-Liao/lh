@@ -188,8 +188,7 @@ pub(super) async fn open_runner_from_runtime(
         .map_err(turn_loop::TurnLoopError::Session)?;
     let interrupt = Arc::new(AtomicBool::new(false));
     let mcp_manager = Arc::clone(runtime.mcp_manager());
-    let mcp_active = is_mcp_extension_enabled(runtime.extensions())
-        && mcp_manager.has_enabled_servers().await;
+    let mcp_active = is_mcp_extension_enabled(runtime.extensions());
     assemble_and_reconcile(AssembleRunnerRequest {
         workspace_root,
         sessions_dir: &sessions_dir,
@@ -262,10 +261,7 @@ async fn open_runner_with_policy(
                 None,
             ),
         };
-    let mcp_active = match &mcp_manager {
-        Some(manager) => is_mcp_extension_enabled(&extensions) && manager.has_enabled_servers().await,
-        None => false,
-    };
+    let mcp_active = mcp_manager.is_some() && is_mcp_extension_enabled(&extensions);
     assemble_and_reconcile(AssembleRunnerRequest {
         workspace_root,
         sessions_dir: &sessions_dir,

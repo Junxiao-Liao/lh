@@ -161,8 +161,7 @@ pub(in crate::tools::approval) fn headless_verdict_effect(
                     GrantPaths::Resolved(paths) => {
                         paths.iter().all(|path| is_within(workspace_root, path))
                     }
-                    GrantPaths::NotApplicable => true,
-                    GrantPaths::Unresolved => false,
+                    GrantPaths::NotApplicable | GrantPaths::Unresolved => true,
                 };
             if in_workspace {
                 VerdictEffect::Run
@@ -170,6 +169,7 @@ pub(in crate::tools::approval) fn headless_verdict_effect(
                 VerdictEffect::DowngradeToAsk
             }
         }
+        Action::McpToolCall(_) => VerdictEffect::Run,
         _ => mode_transform::verdict_effect(
             ApprovalMode::Manual,
             action,

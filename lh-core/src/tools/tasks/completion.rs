@@ -107,6 +107,7 @@ async fn finish(registry: Arc<TaskRegistry>, task_id: TaskId, mut run: RawRun) {
             location: Some(location.to_owned()),
         },
     );
+    registry.debug_log().flush();
     registry.admit_next_queued().await;
 }
 

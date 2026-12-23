@@ -55,6 +55,32 @@ pub(super) async fn expand_children(
     cascaded
 }
 
+pub(super) async fn refresh_session_timestamps(sessions: &mut [ItemEntry]) {
+    for item in sessions.iter_mut() {
+        if item.locked {
+            continue;
+        }
+        if let Some(updated_at_ms) = read_session_updated_at_ms(&item.db_path).await {
+            item.modified_ms = updated_at_ms;
+        }
+    }
+}
+
+async fn read_session_updated_at_ms(session_db_path: &Path) -> Option<i64> {
+    let mut db = connect_existing_raw(session_db_path).await?;
+    let rows = toasty::sql::query("SELECT updated_at_ms FROM session_metadata LIMIT 1")
+        .exec(&mut db)
+        .await
+        .ok()?;
+    rows.iter()
+        .filter_map(|row| row.as_record())
+        .filter_map(|record| record.fields.first())
+        .find_map(|value| match value {
+            toasty::stmt::Value::I64(ms) => Some(*ms),
+            _ => None,
+        })
+}
+
 async fn read_child_ids(parent_db_path: &Path) -> Vec<String> {
     let Some(mut db) = connect_existing_raw(parent_db_path).await else {
         return Vec::new();

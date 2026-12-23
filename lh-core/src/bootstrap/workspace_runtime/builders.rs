@@ -54,6 +54,32 @@ pub fn open_auth_database(home: &Path) -> AuthDatabase {
     }
 }
 
+pub async fn initialize_config_database(
+    path: &Path,
+    scope: crate::configuration::WriteScope,
+) -> Result<(), crate::store::DatabaseError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|source| {
+            crate::store::DatabaseError::CreateDirectory {
+                path: parent.to_path_buf(),
+                source,
+            }
+        })?;
+    }
+    let (models, kind) = match scope {
+        crate::configuration::WriteScope::Project => {
+            (project_models(), crate::store::DbSchemaKind::Project)
+        }
+        crate::configuration::WriteScope::Global => {
+            (user_models(), crate::store::DbSchemaKind::User)
+        }
+    };
+    let mut db = crate::store::connect(path, models).await?;
+    crate::store::ensure_schema_version(&mut db, path, "initialize", kind).await?;
+    crate::store::checkpoint_wal_truncate(&mut db).await;
+    Ok(())
+}
+
 pub fn open_credential_store(auth: AuthDatabase) -> CredentialStore {
     CredentialStore::new(auth.database)
 }

@@ -16,7 +16,7 @@ use super::{
     inspect::{directory_usage, path_modified_time},
     items::{
         ItemEntry, clear_directory_contents, collect_items, collect_project_dirs,
-        compact_database, expand_children, remove_item,
+        compact_database, expand_children, refresh_session_timestamps, remove_item,
     },
     keys::{GC_INTERVAL_MS, StoragePolicy},
 };
@@ -157,6 +157,7 @@ pub async fn prune_project(
     }
     let max_age_ms = i64::from(policy.max_session_age_days).saturating_mul(MS_PER_DAY);
     let mut sessions = collect_items(&project_dir.join("sessions"), true);
+    refresh_session_timestamps(&mut sessions).await;
     let mut runs = collect_items(&project_dir.join("deep_research"), false);
     sessions.sort_by(|left, right| right.modified_ms.cmp(&left.modified_ms));
     runs.sort_by(|left, right| right.modified_ms.cmp(&left.modified_ms));

@@ -51,6 +51,11 @@ pub use workspace_root::resolve_workspace_root;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub fn migrate_user_state_if_needed(home: &Path) {
+    let roots = user_state_roots(home);
+    migrate_legacy_root_if_needed(&roots, home);
+}
+
 pub fn ensure_state_tree(workspace_root: &Path) -> Result<PathBuf, StateError> {
     require_directory(workspace_root)?;
     let home = resolve_home_from_env(|key| std::env::var_os(key), cfg!(windows));
